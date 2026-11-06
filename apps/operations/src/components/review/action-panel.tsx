@@ -31,15 +31,18 @@ export function ActionPanel({
   readonly onConfirm: () => void;
   readonly children?: ReactNode;
 }) {
-  const { degraded } = useShell();
-  const disabled = degraded !== undefined || action.busy;
+  const { degraded, staleLists } = useShell();
+  const disabled = degraded !== undefined || staleLists === true || action.busy;
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <h3 id={`${id}-title`}>{title}</h3>
       <fieldset disabled={action.confirming || action.busy}>{children}</fieldset>
-      {degraded !== undefined ? (
+      {degraded !== undefined || staleLists === true ? (
         <p className="notice" role="status">
-          The server cannot be reached, so this action is switched off. What you typed is kept.
+          {degraded !== undefined
+            ? 'The server cannot be reached, so this action is switched off.'
+            : 'The list could not be read again, so this action is switched off until it can.'}{' '}
+          What you typed is kept.
         </p>
       ) : null}
       {action.confirming ? (

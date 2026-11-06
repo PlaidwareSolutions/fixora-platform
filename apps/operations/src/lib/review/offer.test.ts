@@ -113,6 +113,8 @@ describe('reviewOffer: a case held for a person (AC-06)', () => {
       kind: 'held_for_person',
       result: { offered: false, why: 'no_usable_media' },
       sendBack: true,
+      // A-27: "asks for more evidence or closes the case"
+      safetyClose: true,
     });
   });
 
@@ -156,5 +158,56 @@ describe('reviewOffer: an ordinary review (AC-07)', () => {
   it('offers nothing for a status it does not know', () => {
     expect(reviewOffer(entry({ status: 'COMPLETED' }), ME)).toEqual({ kind: 'none' });
     expect(reviewOffer(entry({ status: 'SOMETHING_NEW' }), ME)).toEqual({ kind: 'none' });
+  });
+});
+
+describe('reviewOffer: the safety close for a case held for a person (plan M-8; A-20, A-27, runbook step 5)', () => {
+  it('is offered only when nothing usable is there to stand a result on', () => {
+    const base = { hold_reasons: ['NO_ACTIVE_SAFETY_POLICY' as const] };
+    expect(reviewOffer(entry({ ...base, usable_media_count: 0 }), ME)).toHaveProperty(
+      'safetyClose',
+      true,
+    );
+    // a result is allowed: no close
+    expect(reviewOffer(entry({ ...base, usable_media_count: 2 }), ME)).not.toHaveProperty(
+      'safetyClose',
+    );
+    // an upload is still arriving (even with nothing usable yet): wait or send back, no close
+    expect(
+      reviewOffer(entry({ ...base, usable_media_count: 0, uploads_in_progress_count: 1 }), ME),
+    ).not.toHaveProperty('safetyClose');
+    expect(
+      reviewOffer(entry({ ...base, usable_media_count: 3, uploads_in_progress_count: 1 }), ME),
+    ).not.toHaveProperty('safetyClose');
+  });
+
+  it('is offered for a policy review as for no policy', () => {
+    expect(
+      reviewOffer(
+        entry({ hold_reasons: ['SAFETY_POLICY_REVIEW_REQUIRED'], usable_media_count: 0 }),
+        ME,
+      ),
+    ).toMatchObject({ kind: 'held_for_person', safetyClose: true, sendBack: true });
+  });
+});
+
+describe('reviewOffer: an unknown hold reason denies (minor 7)', () => {
+  it('offers nothing for a reason it was not told about, but MEDIA_FAILED alone falls through', () => {
+    const unknown = entry({ hold_reasons: ['SOMETHING_NEW' as never] });
+    expect(reviewOffer(unknown, ME)).toEqual({ kind: 'none' });
+    expect(
+      reviewOffer(
+        entry({ hold_reasons: ['NO_ACTIVE_SAFETY_POLICY', 'SOMETHING_NEW' as never] }),
+        ME,
+      ),
+    ).toEqual({ kind: 'none' });
+    expect(reviewOffer(entry({ hold_reasons: ['MEDIA_FAILED'] }), ME).kind).toBe('ordinary');
+    // a recorded escalation still ends in the safety close whatever else is said
+    expect(
+      reviewOffer(
+        entry({ safety_escalation_recorded: true, hold_reasons: ['SOMETHING_NEW' as never] }),
+        ME,
+      ).kind,
+    ).toBe('safety_close_only');
   });
 });

@@ -91,6 +91,33 @@ describe('WorkbenchBody offers', () => {
     expect(markup).toContain('data-testid="usable-count">1<');
   });
 
+  it('with no usable upload the safety close is offered with the send-back, and the copy promises no send-back (M1)', () => {
+    const markup = body({ hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'], usable_media_count: 0 });
+    expect(has(markup, 'safety-close')).toBe(true);
+    expect(has(markup, 'send-back')).toBe(true);
+    expect(markup).toContain('the server refuses it once its limit is reached');
+    // the close says it is for a case held for a person, not a refused one
+    const withDrafts = body(
+      { hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'], usable_media_count: 0 },
+      {},
+    );
+    expect(withDrafts).toContain('id="guidance-id"');
+  });
+
+  it('while a result is allowed, or an upload is arriving, the safety close is not offered (M1)', () => {
+    expect(has(body({ hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'] }), 'safety-close')).toBe(false);
+    expect(
+      has(
+        body({
+          hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'],
+          usable_media_count: 0,
+          uploads_in_progress_count: 1,
+        }),
+        'safety-close',
+      ),
+    ).toBe(false);
+  });
+
   it('with no usable upload the written result is not offered and the text says why; send-back stays (B3)', () => {
     const markup = body({ hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'], usable_media_count: 0 });
     expect(has(markup, 'conclude')).toBe(false);
@@ -197,6 +224,35 @@ describe('actions are switched off while the server cannot be reached (AC-12; B2
   });
 });
 
+describe('actions are switched off while the lists may be out of date (minor 2)', () => {
+  const ready = {
+    [`review-${REVIEW_ID}:guidance-id`]: 'GUIDE_ONE',
+    [`review-${REVIEW_ID}:guidance-version`]: '1',
+  };
+  it('a stale list disables the action and says so, without a degraded server', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    for (const [key, value] of Object.entries(ready)) services.drafts.set(key, value);
+    const deps = { drafts: services.drafts } as unknown as ReviewDeps;
+    const markup = render(
+      services,
+      <ShellContext.Provider value={{ userId: ME, staleLists: true }}>
+        <WorkbenchBody
+          entry={entry({ safety_escalation_recorded: true })}
+          userId={ME}
+          deps={deps}
+          onDone={noop}
+          onRefetch={noop}
+          onBlock={noop}
+          onNotice={noop}
+          notice={undefined}
+        />
+      </ShellContext.Provider>,
+    );
+    expect(markup).toMatch(/<button type="button" disabled="">Review and confirm/);
+    expect(markup).toContain('The list could not be read again');
+  });
+});
+
 describe('send-back shows the returns used', () => {
   it('names the count and does not claim the limit', () => {
     const markup = body({ evidence_returns_used: 1 });
@@ -229,7 +285,10 @@ describe('EvidenceList (AC-04; B16)', () => {
   const { services } = testServices();
 
   it('shows media elements when the storage origin is set', () => {
-    const markup = render(services, <EvidenceList assets={assets} inline />);
+    const markup = render(
+      services,
+      <EvidenceList assets={assets} origin="https://storage.example.test" />,
+    );
     expect(markup).toContain('<img');
     expect(markup).toContain('<video');
     expect(markup).toContain('<audio');
@@ -239,17 +298,36 @@ describe('EvidenceList (AC-04; B16)', () => {
   });
 
   it('without the origin shows counts and types only: no element, no link text', () => {
-    const markup = render(services, <EvidenceList assets={assets} inline={false} />);
+    const markup = render(services, <EvidenceList assets={assets} origin={undefined} />);
     expect(markup).not.toMatch(/<img|<video|<audio|signed-|https:/);
     expect(markup).toContain('3 verified item(s)');
     expect(markup).toContain('image/jpeg');
     expect(markup).toContain('Media cannot be shown here');
   });
 
-  it('says so when a case has no verified media', () => {
-    expect(render(services, <EvidenceList assets={[]} inline />)).toContain(
-      'No verified media is available',
+  it('a link that is not on the configured origin is listed by type and never rendered (minor 6)', () => {
+    const elsewhere = [{ ...assets[0], read_url: 'https://evil.example.test/x' }] as typeof assets;
+    const markup = render(
+      services,
+      <EvidenceList assets={elsewhere} origin="https://storage.example.test" />,
     );
+    expect(markup).not.toMatch(/<img|evil\.example/);
+    expect(markup).toContain('Media cannot be shown here');
+    expect(
+      render(
+        services,
+        <EvidenceList
+          assets={[{ ...assets[0], read_url: 'not a url' }] as typeof assets}
+          origin="https://storage.example.test"
+        />,
+      ),
+    ).not.toMatch(/<img/);
+  });
+
+  it('says so when a case has no verified media', () => {
+    expect(
+      render(services, <EvidenceList assets={[]} origin="https://storage.example.test" />),
+    ).toContain('No verified media is available');
   });
 });
 

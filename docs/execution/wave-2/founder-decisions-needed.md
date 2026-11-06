@@ -236,12 +236,13 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Blocks.** Nothing; typed entry works.
   - **Who.** Engineering lead (a Diagnosis change, FIX-OPSW-005 hand-off H-13a).
   - **Recommendation.** Yes, read-only, when counsel's lists exist.
-- **OD-OPSW-005-03 Stranded reviews.**
-  - **Question.** (a) May a reviewer safety-close a case held for a person when nothing usable is left and no return remains? The server accepts it today (it treats any check that did not allow a result as a refusal); the screen does not offer it. (b) What happens to a review whose named reviewer is gone, since no operation reassigns a review?
-  - **Why it matters.** Without an answer such cases wait for an engineer driving the routes.
-  - **Blocks.** A clean ending for those cases.
-  - **Who.** Founder, then Diagnosis (FIX-OPSW-005 hand-off H-13b).
-  - **Recommendation.** (a) Decide with counsel, because the close records safety guidance for a case with no safety concern. (b) A hand-over by a second administrator with a reason, audited; not built.
+- **OD-OPSW-005-03 A review whose named reviewer is gone, and the named-reviewer check on completion.**
+  - **Question.** (a) What happens to a review whose named reviewer is gone, since no operation reassigns a review? (b) Should `completeHumanReview` check the named reviewer? It does not today: another administrator can complete or send back a review through the API (the security review's finding).
+  - **Settled, not asked.** A case held for a person with nothing usable may be ended by the safety close: founder round 5 decision 4 ("the reviewer asks for more or closes"), A-20, A-27 and runbook step 5. The screen offers it.
+  - **Why it matters.** Without an answer (a) strands the review until an engineer drives the routes; (b) leaves role separation of the ordinary completion to the screens, which are not a guarantee.
+  - **Blocks.** A clean ending for a stranded review.
+  - **Who.** Founder (a), then Diagnosis (FIX-OPSW-005 hand-offs H-13b, H-13e).
+  - **Recommendation.** (a) A hand-over by a second administrator with a reason, audited; not built. (b) Check it, as the other two commands do.
 
 ### OD-W2-12 AI monthly spend ceiling (founder; spend)
 

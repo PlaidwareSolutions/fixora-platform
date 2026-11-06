@@ -173,7 +173,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   key_reused: {
     title: 'This request could not be sent safely',
-    body: 'Reload the page and try again. What you typed is kept.',
+    body: 'Change what you sent, or go back to the list and open the review again. A reload clears what you typed.',
   },
   case_held: {
     title: 'This case was refused by the safety check',
@@ -193,7 +193,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   not_named_reviewer: {
     title: 'Only the reviewer who started this review can do this',
-    body: 'Another person started this review. Nobody can take it over.',
+    body: 'Another person started this review. No operation reassigns a review.',
   },
   guidance_not_approved: {
     title: 'That guidance reference is not on the approved list',

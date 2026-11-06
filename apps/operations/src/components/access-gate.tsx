@@ -53,6 +53,7 @@ export function GateView({
         permissions={outcome.permissions}
         userId={outcome.userId}
         degraded={outcome.degraded}
+        onRetry={onRetry}
       >
         {children}
       </ShellFrame>

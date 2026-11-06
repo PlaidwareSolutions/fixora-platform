@@ -9,7 +9,7 @@ import { reviewOffer } from '../../lib/review/offer';
 import type { Refusal } from '../../lib/review/refusals';
 import type { ReviewDeps } from '../../lib/review/review-api';
 import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
-import { useShell } from '../../lib/shell-context';
+import { ShellContext, useShell } from '../../lib/shell-context';
 import { StateView } from '../state-view';
 import {
   CompleteAction,
@@ -40,7 +40,7 @@ function Back() {
 
 const WHY_READ_ONLY = {
   another_reviewer:
-    'Another reviewer started this review. Only the reviewer a review names can close or conclude it, and nobody can take it over.',
+    'Another reviewer started this review. Only the reviewer a review names can close or conclude it, and no operation reassigns a review.',
   user_unknown: 'Your account could not be matched to this review, so no action is offered.',
 } as const;
 
@@ -48,23 +48,24 @@ const WHY_RESULT_NOT_OFFERED = {
   upload_in_progress:
     'A written result is not offered: an upload is still arriving. Wait for it, or send the case back for more evidence.',
   no_usable_media:
-    'A written result is not offered: the case has no verified, processed upload to stand a result on. Send the case back for more evidence.',
+    'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (the server refuses it once its limit is reached) or close the case with safety guidance.',
 } as const;
 
 export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
-  const { state, refresh } = useReviewLists();
+  const { state, refresh, busy } = useReviewLists({ withHeld: false });
   const deps = useReviewDeps();
   const { drafts } = useServices();
-  const { userId } = useShell();
+  const shell = useShell();
+  const { userId } = shell;
   const [done, setDone] = useState<string | undefined>(undefined);
   const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
   const [notice, setNotice] = useState<Refusal | undefined>(undefined);
 
+  // the missing second factor shows its own screen, from the first read or from a re-read (AC-13)
+  const listRefusal =
+    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
   const secondFactor =
-    blocked ??
-    (state.phase === 'failed' && state.refusal.effect === 'second_factor'
-      ? state.refusal
-      : undefined);
+    blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
     return <StateView state="second_factor_required" reference={secondFactor.reference} />;
   }
@@ -91,6 +92,18 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
       <h1>AI review {shortRef(reviewId)}</h1>
       <NotForRealData />
       <Back />
+      <p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            shell.retryAccess?.();
+            refresh();
+          }}
+        >
+          Refresh
+        </button>
+      </p>
       {state.phase === 'loading' ? <p role="status">Reading the review.</p> : null}
       {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
@@ -102,20 +115,24 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
         </p>
       ) : null}
       {entry !== undefined && deps !== undefined ? (
-        <WorkbenchBody
-          entry={entry}
-          userId={userId}
-          onDone={(message) => {
-            drafts.clearScope(`review-${entry.review_id}`);
-            setDone(message);
-            refresh();
-          }}
-          onRefetch={refresh}
-          onBlock={setBlocked}
-          onNotice={setNotice}
-          notice={notice}
-          deps={deps}
-        />
+        <ShellContext.Provider
+          value={{ ...shell, staleLists: state.phase === 'ready' && state.stale !== undefined }}
+        >
+          <WorkbenchBody
+            entry={entry}
+            userId={userId}
+            onDone={(message) => {
+              drafts.clearScope(`review-${entry.review_id}`);
+              setDone(message);
+              refresh();
+            }}
+            onRefetch={refresh}
+            onBlock={setBlocked}
+            onNotice={setNotice}
+            notice={notice}
+            deps={deps}
+          />
+        </ShellContext.Provider>
       ) : null}
     </>
   );
@@ -202,6 +219,7 @@ export function WorkbenchBody({
               <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
             )}
             <SendBackAction {...props} />
+            {offer.safetyClose === true ? <SafetyCloseAction {...props} heldForPerson /> : null}
           </>
         ) : null}
         {offer.kind === 'ordinary' ? (

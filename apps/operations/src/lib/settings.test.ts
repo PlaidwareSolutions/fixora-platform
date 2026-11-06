@@ -111,14 +111,14 @@ describe('PUBLIC_EVIDENCE_ORIGIN (FIX-OPSW-005 D10)', () => {
     PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: 't',
   } as const;
 
-  it('is absent unless set, and an origin when set (the path is dropped)', () => {
+  it('is absent unless set, and an origin when set', () => {
     expect(clientSettingsFrom(configured).evidenceOrigin).toBeUndefined();
     expect(
       clientSettingsFrom({ ...configured, PUBLIC_EVIDENCE_ORIGIN: 'https://bucket.example.test' })
         .evidenceOrigin,
     ).toBe('https://bucket.example.test');
     expect(
-      clientSettingsFrom({ ...configured, PUBLIC_EVIDENCE_ORIGIN: 'https://bucket.example.test/x' })
+      clientSettingsFrom({ ...configured, PUBLIC_EVIDENCE_ORIGIN: 'https://bucket.example.test/' })
         .evidenceOrigin,
     ).toBe('https://bucket.example.test');
   });
@@ -130,6 +130,13 @@ describe('PUBLIC_EVIDENCE_ORIGIN (FIX-OPSW-005 D10)', () => {
       'https://user:pw@bucket.example.test',
       'https://bucket.example.test/?q=1',
       'https://bucket.example.test/#x',
+      // a path is refused, not stripped (minor 5)
+      'https://bucket.example.test/x',
+      'https://bucket.example.test/prefix/',
+      // a host with a wildcard or an unusual character
+      'https://*.example.test',
+      'https://buc_ket.example.test',
+      'https://bucket.example.test:8443/x',
     ]) {
       expect(
         () => clientSettingsFrom({ ...configured, PUBLIC_EVIDENCE_ORIGIN: value }),

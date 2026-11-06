@@ -42,7 +42,7 @@ A reviewer opens `/ops/ai-review` or a review's workbench (`/ops/ai-review/{revi
 5. **Evidence.** On request only ("Show evidence"), the screen calls `getDiagnosticEvidence`; the server audits every read and returns short-lived links for verified media. The links live in memory, are shown inline in an `img`, `video` or `audio` element when the deployment names the storage origin, and are dropped at expiry or on leaving. They are never written to a URL, log, report or browser storage. Without the storage origin the screen shows the count and types and says media cannot be shown here (plan H-11).
 6. **Conclude**, by the user the review names, one of:
    - **Safety close** (`closeWithSafetyGuidance`) for a case with a recorded escalation or a refused check: the reviewer types an approved guidance reference (id and version); no text is sent. The case becomes `CLOSED`; no result is created.
-   - **Written result** (`concludeHeldCaseWithResult`) for a case held for a person: a recommendation code the reviewer types, an optional private note and, outside production, an optional scope note. Offered only when the case has at least one usable upload and none arriving; otherwise the screen says why it is not offered.
+   - **Written result** (`concludeHeldCaseWithResult`) for a case held for a person: a recommendation code the reviewer types, an optional private note and, outside production, an optional scope note. Offered only when the case has at least one usable upload and none arriving; otherwise the screen says why it is not offered. With **nothing usable** (and no upload arriving) the safety close is offered too, beside the send-back, because the sources say "the reviewer asks for more or closes" (founder decisions, round 5 decision 4, `founder-decisions-needed.md` section 1; A-27: "asks for more evidence or closes the case"; A-20: a no-policy review "may still be ended by the safety close"; runbook step 5). It is not offered while a result is allowed or an upload is arriving, and the copy does not promise a send-back, which the server refuses at its limit.
    - **Send back for more evidence** (`completeHumanReview`, outcome `MORE_EVIDENCE_REQUIRED`) for a case held for a person or an ordinary review, never for an escalated or refused case; the screen shows how many returns were already used and handles the server's refusal at the governed limit.
    - **Complete** (`completeHumanReview`, outcome `RESULT_READY`) for an ordinary review (no hold, no escalation) as the runbook says.
 7. Every action first states what it will change and asks for confirmation, then sends one command with one `Idempotency-Key`, reused on a retry of the same submission and renewed when the reviewer edits. The result is shown; the lists are re-read.
@@ -60,7 +60,7 @@ A reviewer opens `/ops/ai-review` or a review's workbench (`/ops/ai-review/{revi
 ## Alternative Flows
 
 - The orchestrator is not switched on: the lists are empty and the screen says there is nothing waiting; it does not suggest a fault.
-- A review started by someone else: read-only, with the statement and the rule that nobody can take it over (no reassignment exists).
+- A review started by someone else: read-only, with the statement; no operation reassigns a review. (The server does not check the named reviewer on `completeHumanReview`, plan M-10 and H-13e, so the read-only view is presentation, not a guarantee.)
 - The evidence read refused because the case is no longer under review: the screen says so and offers the queue.
 
 ## Failure Flows
@@ -115,7 +115,7 @@ The API authorises every call (`diagnostic.review.read`, `diagnostic.evidence.re
 
 ## API Contracts
 
-The eight operations above and `getCurrentUserContext`. One read-only change to `HumanReviewQueueEntry` (amendment A-40): `reviewer_user_id` (uuid or null), `safety_escalation_recorded` (boolean) and `evidence_returns_used` (integer). The three fields are derived from rows the query already loads; no new route, command, column or event.
+The eight operations above and `getCurrentUserContext`. One read-only change to `HumanReviewQueueEntry` (amendment A-40): `reviewer_user_id` (uuid or null), `safety_escalation_recorded` (boolean) and `evidence_returns_used` (integer). The three fields are derived from data the Diagnosis domain already stores; no new route, command, column or event. They cost two more reads per review (the case's analyses and its reviews), so one queue read of the 100-review cap makes up to about 200 more reads: a known cost, not measured, to be watched (amendment A-40).
 
 ## Events Published / Consumed / Background Jobs / Data Changes / R2 Objects / Redis Usage
 
@@ -139,7 +139,7 @@ The FIX-OPSW-001 reporter (field allow-list, silent when deployed). Added events
 
 ## Security / Privacy
 
-The FIX-OPSW-001 headers; `img-src` and `media-src` gain the one storage origin from the optional `PUBLIC_EVIDENCE_ORIGIN` when it is set. Pages are client components with no data and no data import; protected data comes only through the API. No evidence link, transcript, object key, reviewer note, guidance text or token in a log, URL, report or browser storage. Evidence elements use `referrerpolicy="no-referrer"`. Evidence is requested only on a click, because every read is audited and issues links. The first server-enforced call (the queue) is the gate's chance to meet `AUTH_MULTI_FACTOR_REQUIRED` live (hand-off H-10).
+The FIX-OPSW-001 headers; `img-src` and `media-src` gain the one storage origin from the optional `PUBLIC_EVIDENCE_ORIGIN` when it is set. Pages are client components with no data and no data import; protected data comes only through the API. No evidence link, transcript, object key, reviewer note, guidance text or token in a log, URL, report or browser storage. The evidence `img` carries `referrerpolicy="no-referrer"`; `video` and `audio` take no such attribute, so the page's `Referrer-Policy: strict-origin-when-cross-origin` applies to them (plan F4). A link is rendered only when its origin is the configured evidence origin. Evidence is requested only on a click, because every read is audited and issues links. The first server-enforced call (the queue) is the gate's chance to meet `AUTH_MULTI_FACTOR_REQUIRED` live (hand-off H-10), but only after H-5a: until then no route answers it and the screens cannot show that state live.
 
 ## Offline Behavior
 
@@ -151,7 +151,7 @@ None. Re-read on focus, on reconnect and on request.
 
 ## Ops Fallback
 
-The runbook (`docs/runbooks/diagnosis-review.md`) stays the fallback: an engineer driving the routes. A review whose named reviewer is gone cannot be moved by this application, and a held case with nothing usable and no return left has the safety close as its only ending, which the screen does not offer until the founder answers OD-OPSW-005-03; the screens say what they offer and nothing more.
+The runbook (`docs/runbooks/diagnosis-review.md`) stays the fallback: an engineer driving the routes. A review whose named reviewer is gone cannot be moved by this application. A held case with nothing usable ends by asking for more evidence (while the limit allows) or by the safety close, which the screen offers (A-27: "asks for more evidence or closes the case"); the screens say what they offer and nothing more.
 
 ## Feature Flags
 
@@ -164,7 +164,7 @@ None.
 - [ ] AC-03 A `REQUESTED` review offers Start; the request carries the case version read and one idempotency key; after it the reviewer sees themselves as the named reviewer.
 - [ ] AC-04 Evidence is requested only by a click; links are held in memory, shown inline only when the storage origin is configured, dropped at expiry and on leaving, and never appear in a URL, log, report or storage.
 - [ ] AC-05 A refused or escalated case offers the safety close only: no result, no send-back, no route to AI, in any state of the screen.
-- [ ] AC-06 A case held for a person offers a written result (only with at least one usable upload and none arriving; otherwise a statement) and a send-back with the returns used shown; the server's refusals at the limit and at the floor are shown.
+- [ ] AC-06 A case held for a person offers a written result (only with at least one usable upload and none arriving; otherwise a statement), a send-back with the returns used shown, and, with nothing usable, the safety close; the server's refusals at the limit and at the floor are shown.
 - [ ] AC-07 An ordinary review offers complete (result ready) and send back; no other outcome is offered.
 - [ ] AC-08 A review another user started is read-only for this reviewer; `DIAGNOSIS_ACTOR_NOT_PERMITTED` is still handled.
 - [ ] AC-09 The result form carries the duty that a result must not tell the household to do the repair, offers no price field, and shows the server's figure, do-it-yourself, unapproved-code and unapproved-scope refusals with the text kept; the scope field is absent in production.
@@ -217,7 +217,7 @@ Every row of the failure table.
 | OD-OPSW-001-04 | The staff 8-hour session rule | Founder | Staff use |
 | OD-OPSW-005-01 | The storage origin the evidence links point at, per environment (`PUBLIC_EVIDENCE_ORIGIN`), set by the owner when the bucket host is known | Owner (deployment) | Seeing media in the application |
 | OD-OPSW-005-02 | A server read of the approved guidance references and recommendation codes, so the reviewer picks rather than types | Engineering lead (Diagnosis) | Nothing; typed entry works, with refusals |
-| OD-OPSW-005-03 | Whether a reviewer may safety-close a case held for a person with nothing usable and no return left (the server accepts it; the screen does not offer it), and what happens to a review whose named reviewer is gone (no reassignment exists) | Founder | A clean ending for those cases |
+| OD-OPSW-005-03 | What happens to a review whose named reviewer is gone (no operation reassigns a review), and whether `completeHumanReview` should check the named reviewer (it does not today; plan M-10, H-13e). (Whether a case held for a person with nothing usable may be safety-closed is decided: it may, A-20, A-27, runbook step 5; the screen offers it.) | Founder; Diagnosis specification | A clean ending for a stranded review |
 | OD-W2-04, OD-W2-07 | Hazards, thresholds, guidance wording, counsel approval | Founder, counsel | Invited users |
 | OD-W2-05 | Turnaround target and staffing beyond the named engineer | Founder | Beta |
 

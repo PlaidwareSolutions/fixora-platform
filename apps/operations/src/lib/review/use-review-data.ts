@@ -32,13 +32,15 @@ export function useReviewDeps(): ReviewDeps | undefined {
   );
 }
 
-export function useReviewLists(): {
+export function useReviewLists(options: { readonly withHeld?: boolean } = {}): {
   readonly state: ReviewListsState;
   readonly refresh: () => void;
   readonly busy: boolean;
 } {
   const deps = useReviewDeps();
   const { reporter } = useServices();
+  // the workbench needs the queue only: a failed held read must not block it
+  const withHeld = options.withHeld !== false;
   const [state, setState] = useState<ReviewListsState>({ phase: 'loading' });
   const [tick, setTick] = useState(0);
   const [answered, setAnswered] = useState(-1);
@@ -51,7 +53,12 @@ export function useReviewLists(): {
   useEffect(() => {
     if (deps === undefined) return;
     const run = ++latest.current;
-    void Promise.all([readQueue(deps), readHeld(deps)]).then(([queue, held]) => {
+    void Promise.all([
+      readQueue(deps),
+      withHeld
+        ? readHeld(deps)
+        : Promise.resolve({ ok: true as const, data: { cases: [] }, replayed: false }),
+    ]).then(([queue, held]) => {
       if (run !== latest.current) return;
       setAnswered(tick);
       if (queue.ok && held.ok) {
@@ -76,7 +83,7 @@ export function useReviewLists(): {
           : { phase: 'failed', refusal },
       );
     });
-  }, [deps, tick, reporter]);
+  }, [deps, tick, reporter, withHeld]);
 
   useEffect(() => {
     const onVisible = (): void => {

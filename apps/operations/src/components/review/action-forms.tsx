@@ -59,7 +59,7 @@ export function StartAction(props: ActionProps) {
     <ActionPanel
       id="start"
       title="Start review"
-      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it, and nobody can take it over."
+      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it, and no operation reassigns a review."
       valid
       action={action}
       onConfirm={() => {
@@ -75,7 +75,7 @@ export function StartAction(props: ActionProps) {
   );
 }
 
-export function SafetyCloseAction(props: ActionProps) {
+export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?: boolean }) {
   const { entry, deps } = props;
   const action = useAction();
   const handlers = useHandlers(props);
@@ -86,7 +86,7 @@ export function SafetyCloseAction(props: ActionProps) {
     <ActionPanel
       id="safety-close"
       title="Close with safety guidance"
-      statement="This closes the case with the approved safety guidance you name. The household receives no result. Only the reference is recorded: no text is sent. This cannot be undone."
+      statement={`This closes the case with the approved safety guidance you name. The household receives no result. Only the reference is recorded: no text is sent.${props.heldForPerson === true ? ' This case is held for a person, not refused; the close records safety guidance for it.' : ''} This cannot be undone.`}
       valid={CODE_PATTERN.test(guidanceId) && version !== undefined}
       action={action}
       onConfirm={() => {

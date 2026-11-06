@@ -12,8 +12,16 @@ import type { HumanReviewQueueEntry } from '@fixora/api-client';
  * - a real `deny`, an absent check and a recorded escalation end only in a safety close; no result,
  *   no send-back, and nothing refused goes to AI;
  * - a case held for a person may be concluded with a written result or sent back for more evidence;
- * - a written result needs at least one usable upload and no upload in progress (A-27);
- * - only the user the review names closes or concludes (A-12, A-20).
+ * - a written result needs at least one usable upload and no upload in progress (A-27); with nothing
+ *   usable "the reviewer asks for more evidence or closes the case" (A-27; founder round 5 decision 4;
+ *   A-20: a no-policy review "may still be ended by the safety close"; runbook step 5), so the safety
+ *   close is also offered then, and not while a result is allowed;
+ * - only the user the review names closes or concludes (A-12, A-20). `complete` is not checked for the
+ *   named reviewer by the server today (plan M-10, H-13e), so another reviewer is shown read only here
+ *   as presentation, not as a guarantee: the server is the authority for what is refused.
+ *
+ * An action hidden here is not offered; the API integration test sends several of them and records what
+ * the server does with each.
  */
 
 export type ResultNotOffered = 'upload_in_progress' | 'no_usable_media';
@@ -33,10 +41,18 @@ export type ReviewOffer =
       readonly result:
         { readonly offered: true } | { readonly offered: false; readonly why: ResultNotOffered };
       readonly sendBack: true;
+      /** The safety close is offered too: nothing usable to stand a result on (A-27). */
+      readonly safetyClose?: true;
     }
   | { readonly kind: 'ordinary'; readonly complete: true; readonly sendBack: true };
 
 const HELD_FOR_PERSON = ['NO_ACTIVE_SAFETY_POLICY', 'SAFETY_POLICY_REVIEW_REQUIRED'] as const;
+/** The closed hold reasons this screen understands; `MEDIA_FAILED` alone does not change what is offered. */
+const KNOWN_REASONS: ReadonlySet<string> = new Set([
+  'SAFETY_CHECK_REFUSED',
+  ...HELD_FOR_PERSON,
+  'MEDIA_FAILED',
+]);
 
 export function reviewOffer(entry: HumanReviewQueueEntry, userId: string | undefined): ReviewOffer {
   if (entry.status === 'REQUESTED') return { kind: 'start' };
@@ -46,6 +62,8 @@ export function reviewOffer(entry: HumanReviewQueueEntry, userId: string | undef
   if (entry.safety_escalation_recorded) {
     return { kind: 'safety_close_only', why: 'escalation_recorded' };
   }
+  // an unknown reason is a hold this screen was not told about: deny by default
+  if (entry.hold_reasons.some((reason) => !KNOWN_REASONS.has(reason))) return { kind: 'none' };
   if (entry.hold_reasons.includes('SAFETY_CHECK_REFUSED')) {
     return { kind: 'safety_close_only', why: 'check_refused' };
   }
@@ -62,6 +80,7 @@ export function reviewOffer(entry: HumanReviewQueueEntry, userId: string | undef
         kind: 'held_for_person',
         result: { offered: false, why: 'no_usable_media' },
         sendBack: true,
+        safetyClose: true,
       };
     }
     return { kind: 'held_for_person', result: { offered: true }, sendBack: true };

@@ -394,6 +394,79 @@ describe('FIX-OPSW-005: the reviewer chain of the Operations screens over HTTP',
     expect(await caseStatus(c.caseId)).toBe('DRAFT');
   });
 
+  test('the real return limit: a case sent back once (the governed limit here is one) is counted in the queue entry and refused a second return', async () => {
+    const reviewer = who('reviewer');
+    const first = await heldAndStarted(UNRESOLVED_POLICY());
+    expect(first.entry.evidence_returns_used).toBe(0);
+    const back = await complete(first.reviewId, reviewer, {
+      expected_version: first.entry.case_version,
+      outcome: 'MORE_EVIDENCE_REQUIRED',
+    });
+    expect([back.status, back.data.status]).toEqual([200, 'COMPLETED']);
+    // the household sends it again: submitted, media processing, held, routed, started
+    const draft = await a().admin.rows<{ version: number }>(
+      'SELECT version FROM diagnosis.diagnostic_cases WHERE id = $1',
+      [first.caseId],
+    );
+    a().diagnosis.safety.script(UNRESOLVED_POLICY());
+    const submitted = await a().call({
+      operationId: 'submitDiagnosticCase',
+      method: 'POST',
+      path: `/api/v1/diagnostics/${first.caseId}/submit`,
+      principal: who('owner'),
+      body: { expected_version: draft[0]?.version },
+    });
+    expect(submitted.status).toBe(202);
+    const media = await asWorker(a(), (tx) =>
+      a().diagnosis.application.commands.startMediaProcessing(tx, {
+        actor: WORKER_ACTOR,
+        operationId: randomUUID(),
+        caseId: first.caseId,
+        expectedVersion: Number(submitted.data.version),
+      }),
+    );
+    const listed = await held(who('reviewer'));
+    const row = (listed.data.cases as { diagnostic_case_id: string; version: number }[]).find(
+      (x) => x.diagnostic_case_id === first.caseId,
+    );
+    expect(row?.version).toBe(media.data.version);
+    const routed = await route(first.caseId, reviewer, Number(row?.version));
+    expect(routed.status).toBe(200);
+    const reviewId = String(routed.data.review_id);
+    const waiting = await entryOf(reviewId);
+    expect(waiting.evidence_returns_used).toBe(1);
+    expect((await start(reviewId, reviewer, waiting.case_version)).status).toBe(200);
+    const entry = await entryOf(reviewId);
+    expect(entry.evidence_returns_used).toBe(1);
+    // the screen cannot know the limit; the server refuses the second return, and nothing changes
+    const second = await complete(reviewId, reviewer, {
+      expected_version: entry.case_version,
+      outcome: 'MORE_EVIDENCE_REQUIRED',
+    });
+    expect([second.status, second.code]).toEqual([422, 'DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE']);
+    expect((await entryOf(reviewId)).status).toBe('IN_PROGRESS');
+    expect(await caseStatus(first.caseId)).toBe('REVIEWING');
+    // nothing usable beside it? the media is still there, so a written result is allowed instead
+    expect(entry).toMatchObject({ usable_media_count: 1 });
+  });
+
+  test('routing a case whose check allowed is refused with its own code, and writes nothing', async () => {
+    const created = await mediaProcessingCase(a(), f(), ALLOW_CHECK);
+    const refused = await route(created.caseId, who('reviewer'), created.version);
+    expect([refused.status, refused.code]).toEqual([409, 'DIAGNOSIS_CASE_NOT_HELD']);
+    expect(await caseStatus(created.caseId)).toBe('MEDIA_PROCESSING');
+  });
+
+  test('the not-approved code and scope refusals are not reachable here: this composition is the internal alpha (release false); they are proved in the domain (R-16) and the browser stub', async () => {
+    const c = await heldAndStarted(UNRESOLVED_POLICY());
+    // in the alpha any code of the right shape is accepted: the refusal does not exist to send
+    const accepted = await conclude(c.reviewId, who('reviewer'), {
+      expected_version: c.entry.case_version,
+      recommendation_code: 'NOT_ON_ANY_LIST',
+    });
+    expect([accepted.status, accepted.data.status]).toEqual([200, 'CUSTOMER_DECISION']);
+  });
+
   test('a refused case ends only in a safety close: the entry says so, every other ending is refused, the close takes a reference and no text', async () => {
     const c = await heldAndStarted(DENY_CHECK);
     const reviewer = who('reviewer');
@@ -545,6 +618,54 @@ describe('FIX-OPSW-005: the reviewer chain of the Operations screens over HTTP',
     const done = await complete(reviewId, reviewer, { ...v, outcome: 'RESULT_READY' });
     expect([done.status, done.data.status]).toEqual([200, 'COMPLETED']);
     expect(await caseStatus(held.caseId)).toBe('PRELIMINARY_RESULT_READY');
+  });
+
+  test('current behaviour pinned (plan M-10, H-13e): completeHumanReview does not check the named reviewer, so another administrator can complete an ordinary review', async () => {
+    const held = await mediaProcessingCase(a(), f(), ALLOW_CHECK);
+    const versions = await registerVersions(a());
+    const analyzing = await asWorker(a(), (tx) =>
+      a().diagnosis.application.commands.startAnalysis(tx, {
+        actor: WORKER_ACTOR,
+        operationId: randomUUID(),
+        caseId: held.caseId,
+        expectedVersion: held.version,
+      }),
+    );
+    const recorded = await asWorker(a(), (tx) =>
+      a().diagnosis.application.commands.requestHumanReview(tx, {
+        actor: WORKER_ACTOR,
+        operationId: randomUUID(),
+        caseId: held.caseId,
+        expectedVersion: analyzing.data.version,
+        analysis: {
+          kind: 'output',
+          output: {
+            outcome: 'HUMAN_REVIEW_REQUIRED',
+            providerKey: versions.providerKey,
+            modelVersionId: versions.modelVersionId,
+            promptVersionId: versions.promptVersionId,
+            ruleVersionId: versions.ruleVersionId,
+            inputReferences: [{ kind: 'intake_answer', id: randomUUID() }],
+            propertyContextVersion: 99,
+          },
+        },
+      }),
+    );
+    const reviewId = String(recorded.data.review_id);
+    const named = who('reviewer');
+    const waiting = await entryOf(reviewId);
+    expect((await start(reviewId, named, waiting.case_version)).status).toBe(200);
+    const entry = await entryOf(reviewId);
+    expect(entry.reviewer_user_id).toBe(reviewerId());
+    const other = await activeUser(a());
+    await assignReviewer(a(), other.userId);
+    // the screens show this review read only to the second administrator; the server, today, allows it
+    const done = await complete(reviewId, other.principal, {
+      expected_version: entry.case_version,
+      outcome: 'RESULT_READY',
+    });
+    expect([done.status, done.data.status]).toEqual([200, 'COMPLETED']);
+    // while the two commands that name the reviewer do refuse (pinned in the held-case test above)
   });
 
   test('finding M-8: the server accepts a safety close for a case held for a person, which the screen does not offer', async () => {

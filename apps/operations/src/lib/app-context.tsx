@@ -17,6 +17,7 @@ import {
 } from 'react';
 
 import { type DraftStore, createDraftStore } from './drafts';
+import { guardDrafts } from './person-guard';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
@@ -69,6 +70,8 @@ function build(settings: ClientSettings): AppServices {
       : undefined;
   const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
   const drafts = createDraftStore(() => session.getState().epoch ?? 0);
+  // an unknown person after an ended session drops what was typed (fails closed)
+  guardDrafts(session, provider, drafts);
   // an explicit sign-out drops everything that was typed
   session.onSignOut(() => {
     drafts.clear();

@@ -77,7 +77,7 @@ access is refused for the person. The last access grant is kept when a re-ask en
 `offline` (a notice shows and actions are switched off); every other denial removes the shell as before.
 
 Not available to a reviewer through any route yet: the model output, the property context, the approved lists,
-a single-review read, reassignment. Two kinds of review cannot be finished by this screen (plan M-8).
+a single-review read, reassignment. A review whose named reviewer is gone cannot be finished by this screen (plan M-8).
 
 ## Configuration
 
@@ -97,9 +97,9 @@ public variables on the service, the staff origin in the identity provider proje
 is not enforced anywhere**: no API route declares `requiredFactors: 'multi'` (ADR-0014 decision 3), the
 sign-in port has no TOTP call, and TOTP is off in the provider project. The shell recognises the server's
 answer but cannot create it (`GET /me` cannot answer it; the gate will learn it from the first staff-only
-route that declares the requirement), and shows no case data. Rule R-1: FIX-OPSW-005 must not go live, and no staff
+route that declares the requirement), and (before FIX-OPSW-005) showed no case data. Rule R-1: FIX-OPSW-005 must not go live, and no staff
 may use real data, before the review routes declare the requirement (hand-off H-5a) and the founder has chosen the
-session transport for staff (OD-OPSW-001-05). The shell alone, which shows no data, may deploy.
+session transport for staff (OD-OPSW-001-05). The shell alone used to show no data; it now carries the review screens (FIX-OPSW-005), so the provider configuration (hand-off H-3) must not be set on a deployed service before H-5a. No new manifest check.
 
 ## Staff use is blocked until the founder decides (FIX-OPSW-001 hand-offs)
 

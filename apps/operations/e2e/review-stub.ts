@@ -131,7 +131,7 @@ export class ReviewStub {
   /** Every request but `/me` answers this until cleared (the server is down). */
   down: ApiAnswer | undefined;
   /** The next request whose path matches answers this once. */
-  failNext: { match: RegExp; answer: ApiAnswer } | undefined;
+  failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
 
   /** Another administrator takes the review before this reviewer's request arrives. */
@@ -162,8 +162,8 @@ export class ReviewStub {
       this.violations.push(`${method} ${path}: no bearer credential`);
     }
     if (this.failNext?.match.test(path) === true) {
-      const { answer } = this.failNext;
-      this.failNext = undefined;
+      const { answer, times = 1 } = this.failNext;
+      this.failNext = times > 1 ? { ...this.failNext, times: times - 1 } : undefined;
       return answer;
     }
     if (this.down !== undefined) return this.down;
@@ -292,7 +292,7 @@ export class ReviewStub {
 
   private routeHeld(id: string, body: unknown): ApiAnswer {
     const held = this.held.find((h) => h.diagnostic_case_id === id);
-    if (held === undefined) return err(422, 'DIAGNOSIS_CASE_NOT_HELD');
+    if (held === undefined) return err(409, 'DIAGNOSIS_CASE_NOT_HELD');
     const conflict = this.version(body as Record<string, unknown>, held.version);
     if (conflict !== undefined) return conflict;
     const n = this.reviews.length + this.held.length + 20;
@@ -388,7 +388,10 @@ export class ReviewStub {
     }
     if (found.reviewer !== ME_ID) return err(403, 'DIAGNOSIS_ACTOR_NOT_PERMITTED');
     if (name === 'close') {
-      if (!found.escalation && !refused) return err(422, 'DIAGNOSIS_NOT_SAFETY_CASE');
+      // the server tests "the check did not allow a result", which a case held for a person meets
+      if (!found.escalation && !refused && !heldForPerson) {
+        return err(422, 'DIAGNOSIS_NOT_SAFETY_CASE');
+      }
       if (
         body.guidance_version !== 1 ||
         !this.approvedGuidance.includes(String(body.guidance_id))

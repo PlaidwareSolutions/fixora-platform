@@ -53,13 +53,25 @@ function Media({ asset, index }: { readonly asset: Evidence[number]; readonly in
 }
 
 /** The verified items of one read. Media elements only when the storage origin is set (the CSP then allows them). */
+/** Whether a link points at the one origin the content security policy allows (minor 6). */
+export function pointsAt(origin: string | undefined, link: string): boolean {
+  if (origin === undefined) return false;
+  try {
+    return new URL(link).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
 export function EvidenceList({
   assets,
-  inline,
+  origin,
 }: {
   readonly assets: Evidence;
-  readonly inline: boolean;
+  /** The configured evidence origin; a link elsewhere is listed by type and never rendered. */
+  readonly origin: string | undefined;
 }) {
+  const inline = (asset: Evidence[number]): boolean => pointsAt(origin, asset.read_url);
   return (
     <div data-testid="evidence-list">
       <p role="status">
@@ -67,7 +79,7 @@ export function EvidenceList({
           ? 'No verified media is available for this case.'
           : `${String(assets.length)} verified item(s).`}
       </p>
-      {assets.length > 0 && !inline ? (
+      {assets.length > 0 && !assets.every(inline) ? (
         <p className="notice">
           Media cannot be shown here: the storage origin is not set for this deployment (hand-off
           H-11). The types are listed below.
@@ -76,7 +88,7 @@ export function EvidenceList({
       <ul>
         {assets.map((asset, index) => (
           <li key={asset.asset_id}>
-            {inline ? (
+            {inline(asset) ? (
               <Media asset={asset} index={index} />
             ) : (
               <span>{`Evidence item ${String(index + 1)} (${asset.content_type})`}</span>
@@ -129,7 +141,6 @@ export function EvidencePanel({
     });
   };
 
-  const inline = settings.evidenceOrigin !== undefined;
   return (
     <section aria-labelledby="evidence-title" data-section="evidence">
       <h2 id="evidence-title">Evidence</h2>
@@ -151,7 +162,9 @@ export function EvidencePanel({
         <p role="status">The links expired and were dropped. Show the evidence again.</p>
       ) : null}
       {state.phase === 'refused' ? <ReviewNotice refusal={state.refusal} /> : null}
-      {state.phase === 'ready' ? <EvidenceList assets={state.assets} inline={inline} /> : null}
+      {state.phase === 'ready' ? (
+        <EvidenceList assets={state.assets} origin={settings.evidenceOrigin} />
+      ) : null}
     </section>
   );
 }

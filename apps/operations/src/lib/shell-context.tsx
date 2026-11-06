@@ -12,6 +12,10 @@ import type { KeptDenial } from './access';
 export interface ShellState {
   readonly userId?: string | undefined;
   readonly degraded?: KeptDenial | undefined;
+  /** Asks the server for access again (the gate's retry); shown with the degraded notice. */
+  readonly retryAccess?: (() => void) | undefined;
+  /** A list re-read failed and the lists shown may be out of date: actions are switched off. */
+  readonly staleLists?: boolean | undefined;
 }
 
 export const ShellContext = createContext<ShellState>({});

@@ -18,15 +18,15 @@ Done before any code, by reading the routes, the commands, the contract and the 
 | M-5 | Staff multi-factor on the review routes | `grep requiredFactors apps/api/src` finds the pipeline only; no review route declares it. | **Not enforced** (H-5a, rule R-1). Not built here: it would lock reviewers out until TOTP screens exist (H-5b, H-5c). |
 | M-6 | The gate learns `AUTH_MULTI_FACTOR_REQUIRED` | OPSW-001 H-10: `/me` cannot answer it. The queue read is the first staff-only call. | Handled: any call's `AUTH_MULTI_FACTOR_REQUIRED` shows the second-factor state from a data screen (own screen, not "sign in again"). Live only after H-5a. |
 | M-7 | Typed text survives a transient failure (OPSW-001 M-2) | The gate removed the shell on any non-success re-ask, including a tab-focus 503, and the page's state with it. | Fixed: the last grant is kept for `unavailable`, `timeout`, `offline`; drafts sit in an in-memory store above the gate for the other removals. |
-| M-8 | A review that cannot be finished | (a) A review whose named reviewer is gone: no reassignment exists (runbook). (b) A case held for a person with no usable upload and no return left (the limit is reached) and no escalation or refusal: `conclude` is refused (floor), `complete` is `DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE`. The safety close **is accepted** for such a case: `closeWithSafetyGuidance` tests `safetyCheckRefused`, which is true for any check that did not allow a result, a `review` outcome included (found by the API integration test; the runbook says a close is for an escalation or a refused check). | (a) strands the review; the server fails closed. (b) has one ending, the safety close, which this screen does **not** offer for a case held for a person: the founder decisions give such a case a written result or a send-back and say nothing about a close, and the close would tell the household nothing and record guidance for a case with no safety concern. Whether a reviewer may use it is a founder question (OD-OPSW-005-03); a test pins the server behaviour so a change is seen. |
+| M-8 | A review that cannot be finished | (a) A review whose named reviewer is gone: no reassignment exists (runbook). (b) A case held for a person with nothing usable: a written result is refused (floor). The sources say what then: founder round 5 decision 4 (`founder-decisions-needed.md` section 1): "the reviewer asks for more or closes"; A-27 (`03-diagnosis-ai.md`): "asks for more evidence or closes the case"; A-20: a no-policy review "may still be ended by the safety close"; runbook step 5: "ask for more evidence or close the case". The server agrees: `closeWithSafetyGuidance` accepts any check that did not allow a result. My first reading, that the close is only for an escalation or a refused check, was wrong. | (a) strands the review; the server fails closed (open: OD-OPSW-005-03). (b) The screen offers the safety close beside the send-back when nothing usable is there (no upload arriving), not while a result is allowed, and its copy does not promise a send-back, which the server refuses at the limit. |
 | M-9 | Open one review | No single-review read exists, and a completed review leaves the queue. The queue read is capped at 100, oldest first, with no paging. | The workbench finds its review in the queue read; a review not in it is "closed or not found". Beyond 100 open reviews the newest are not visible. Hand-off H-13c (a read of one review; paging). |
-| M-10 | `complete` for an ordinary review | `completeHumanReview` with `RESULT_READY` moves an ordinary case to `PRELIMINARY_RESULT_READY` and writes no recommendation; a result reaches the household only when the AI worker publishes one (Diagnosis A-20 open item "H-Result"; `getPreliminaryResult` answers "not ready" with no recommendation). It also does not check the named reviewer (any administrator may complete an ordinary review). | Offered as the runbook says ("Any other case is concluded with `complete`") with the statement of what it does; whether it yields a household result is a Diagnosis open item, reported. |
+| M-10 | `complete` for an ordinary review (and its named reviewer) | `completeHumanReview` with `RESULT_READY` moves an ordinary case to `PRELIMINARY_RESULT_READY` and writes no recommendation; a result reaches the household only when the AI worker publishes one (Diagnosis A-20 open item "H-Result"; `getPreliminaryResult` answers "not ready" with no recommendation). It also does not check the named reviewer: any administrator can complete or send back any review through the API (the security review's finding), so the read-only view the screens give another reviewer is presentation, not a guarantee. Not changed here; hand-off H-13e; a chain test pins today's behaviour. | Offered as the runbook says ("Any other case is concluded with `complete`") with the statement of what it does; whether it yields a household result is a Diagnosis open item, reported. |
 | M-11 | The staff app calls the API from a browser | CORS allows `idempotency-key`, `authorization`, the correlation and client headers (`apps/api/src/http/cors.ts`). Allowed origin and the live hand-offs are FIX-OPSW-001 H-1 to H-4. | Nothing new here. |
 | M-12 | Permissions for the screens | Migration 0024 gives `platform_admin` `diagnostic.review.read`, `diagnostic.review.complete`, `diagnostic.evidence.read`. | Present; a contract test reads the migration. |
 | M-13 | `getAITrace` (AI analysis outcomes and version references) | Exists, permission `diagnostic.review.read`. Not in the lane's operation list. | Not used: A-40 gives the one signal the screen needs (escalation recorded) without a second read. The AI output itself is not readable by a reviewer through any route: **the workbench shows no model output**, which the specification's journey 1 wants ("evidence, model output, property context"). Hand-off H-13d. |
 | M-14 | Property context | No read route for a reviewer. | Not shown. Hand-off H-13d. |
 
-**Honesty verdict.** The application can be built and proved in the repository, and everything it offers is something the server will accept for the person looking at it. It cannot work live until H-1 to H-4 (FIX-OPSW-001), H-11 (media), H-12 (cases reach it) and, for real data, H-5a and OD-OPSW-001-05 (rule R-1). It shows no AI output and no property context, and a review whose named reviewer is gone strands (M-8a), as does, until the founder answers M-8b, a held case with nothing usable and no return left. None of these needs a founder, legal, vendor, spend, environment or ADR decision to *build*; M-8 needs a founder decision to *resolve* and the plan records it instead of working round it.
+**Honesty verdict.** The application can be built and proved in the repository, and everything it offers is something the server will accept for the person looking at it. It cannot work live until H-1 to H-4 (FIX-OPSW-001), H-11 (media), H-12 (cases reach it) and, for real data, H-5a and OD-OPSW-001-05 (rule R-1). It shows no AI output and no property context, and a review whose named reviewer is gone strands (M-8a). None of these needs a founder, legal, vendor, spend, environment or ADR decision to *build*; M-8 needs a founder decision to *resolve* and the plan records it instead of working round it.
 
 ## 2. Hand-offs
 
@@ -35,13 +35,14 @@ None was done by this lane (no Railway, Cloudflare, provider or manifest action)
 | ID | What | Who | Blocks |
 | --- | --- | --- | --- |
 | H-1 to H-4, H-6 to H-9 | FIX-OPSW-001's hostname, CORS, public variables, provider allow-list, staff account, session rule, transport, edge baseline | Owner / lead | Running live |
-| H-5a | Declare `requiredFactors: 'multi'` (with `recentAuthentication` for the power actions) on the eight review routes **together with** the TOTP enrolment and challenge screens (H-5c) | FIX-DIAG / lead | **Rule R-1: going live and any real data** |
+| H-5a | Declare `requiredFactors: 'multi'` (with `recentAuthentication` for the power actions) on every staff route (the eight the screens call and `GET /manage/diagnostics/:id/trace`) **together with** the TOTP enrolment and challenge screens (H-5c) | FIX-DIAG / lead | **Rule R-1: going live and any real data** |
 | H-5b, H-5c | TOTP setting in the provider project; the enrol and challenge screens and the adapter calls | Owner; a requirement the lead names | Rule R-1 |
 | H-10 | The gate learns the multi-factor answer from a staff-only call: the queue read does it, once H-5a is declared | Lead | MFA screen live |
 | H-11 | Set `PUBLIC_EVIDENCE_ORIGIN` on `operations-web` to the origin of the signed evidence links (the bucket host) per environment; add it to the manifest and uncomment it in `apps/operations/.env.example` in the same change | Owner (host), lead (manifest) | Seeing media |
 | H-12 | Switch the FIX-DIAG-007 orchestrator on (queue route, storage variable, provider): until then no case reaches the queue | Owner / lead | Anything to review live |
 | H-13a | A Diagnosis read of the approved guidance references and recommendation codes | Lead (Diagnosis) | Picking instead of typing |
-| H-13b | How a stranded review ends: the named reviewer gone (no reassignment), and a held case with nothing usable and no return left (the server accepts a safety close, M-8b; whether the screen may offer it is the founder's) | Founder, then Diagnosis | Clean endings |
+| H-13b | How a review ends when its named reviewer is gone (no operation reassigns a review) | Founder, then Diagnosis | Clean endings |
+| H-13e | `completeHumanReview` does not check the named reviewer (`closeWithSafetyGuidance` and `concludeHeldCaseWithResult` do): another administrator can complete or send back a review through the API. Decide in the specification whether it should; not changed here. A chain test pins today's behaviour | Lead (Diagnosis specification) | Role separation of the ordinary completion |
 | H-13c | A read of one review; paging of the queue beyond 100 | Lead (Diagnosis) | Deep links to closed reviews; large queues |
 | H-13d | Reviewer reads of the AI output summary and the property context | Lead (Diagnosis, Home) | Specification journey 1 in full |
 | H-14 | `@axe-core/playwright` (already in the catalog at 4.14.0, previously `tests/e2e` only) is added as a dev dependency of `apps/operations` for the axe checks FIX-OPSW-001 required before the first data screen; the catalog comment in `pnpm-workspace.yaml` is updated | Lead (accept) | Nothing |
@@ -94,28 +95,32 @@ A client of eight Diagnosis operations. Pages hold no data; every datum comes th
 
 ### 3.4 Acceptance criteria to tests
 
+Only files that exist are named. `apps/operations/src/...`: `lib/review/offer.test.ts`, `lib/review/refusals.test.ts`, `lib/review/review-api.test.ts`, `lib/drafts.test.ts`, `lib/person-guard.test.ts`, `lib/access.test.ts`, `lib/gate.test.ts`, `lib/settings.test.ts`, `lib/security-headers.test.ts`, `lib/source-scan.test.ts`, `lib/seed.contract.test.ts`, `components/review/workbench.test.tsx`, `app/error.test.tsx`. Browser: `apps/operations/e2e/specs/review.spec.ts` (with `e2e/review-stub.ts`). API: `apps/api/src/ops-review-chain.integration.test.ts`. Domain: `domains/diagnosis-ai/src/application/commands/reviewer-result.integration.test.ts` (R-18).
+
 | AC | Proof |
 | --- | --- |
-| AC-01 | `offer.test.ts`, `queue-views.test.tsx`, browser: queue and held list, re-read on focus |
-| AC-02 | `review-api.test.ts` (route body and version), browser (request received) |
-| AC-03 | `review-api.test.ts`, browser (start request, then named reviewer) |
-| AC-04 | `evidence-view.test.tsx` (inline only with origin, expiry), `source-scan.test.ts` (read_url), `security-headers.test.ts`, `settings.test.ts`, browser |
-| AC-05 | `offer.test.ts` (every escalated/refused state offers the safety close only), browser |
-| AC-06 | `offer.test.ts`, `workbench.test.tsx` (counts, statement), browser, API test (floor, limit) |
-| AC-07 | `offer.test.ts`, browser |
-| AC-08 | `offer.test.ts`, browser, API test (impostor) |
-| AC-09 | `workbench.test.tsx` (duty text, no price field, scope absent in production), `refusals.test.ts`, browser (refusals keep the text), API test |
-| AC-10 | `review-api.test.ts` (version, key, retry same key, edit new key, conflict), `workbench.test.tsx`, browser (the stub checks keys) |
-| AC-11 | `drafts.test.ts`, `use-access.test.ts` decision tests, browser (503 on focus keeps the text; session expiry then sign-in) |
-| AC-12 | `access-keep.test.ts` (decision function), browser |
-| AC-13 | `refusals.test.ts`, browser (multi-factor from the queue read) |
-| AC-14 | `source-scan.test.ts`, `error.test.tsx`, built app |
-| AC-15 | `source-scan.test.ts`, `reporting.test.ts` |
-| AC-16 | browser axe on each screen and form |
-| AC-17 | domain query test, `contracts:validate`, generated client, `diagnosis-*` integration tests |
+| AC-01 | `offer.test.ts`; browser: the queue and held list render the server's fields; **re-read on focus, reconnect and refresh counted**. Not tested: the held list's own columns beyond the first row |
+| AC-02 | `review-api.test.ts` (body and version); browser (the request received); API test (`DIAGNOSIS_CASE_NOT_HELD` is 409) |
+| AC-03 | `review-api.test.ts`; browser (start request, then "You"); API test (queue shows the named reviewer) |
+| AC-04 | `workbench.test.tsx` (`EvidenceList`: inline only on the configured origin, a link elsewhere never rendered); `source-scan.test.ts` (`read_url` in one file); `security-headers.test.ts`; `settings.test.ts`; browser (image loads, no trace in URL, storage, cookies or console). Not tested: expiry in a browser |
+| AC-05 | `offer.test.ts`, `workbench.test.tsx`; browser; API test (every other ending refused) |
+| AC-06 | `offer.test.ts`, `workbench.test.tsx` (incl. the safety close when nothing usable, M1), browser, API test (floor reasons, the real return limit) |
+| AC-07 | `offer.test.ts`, `workbench.test.tsx`, browser, API test (ordinary review) |
+| AC-08 | `offer.test.ts`, `workbench.test.tsx`, browser (also a review taken between read and click), API test (impostor refused on close and conclude). **Not guaranteed by the server for `complete` (M-10, H-13e): pinned by a chain test** |
+| AC-09 | `workbench.test.tsx` (duty text, no price field, scope absent in production), `refusals.test.ts`, browser (refusals keep the text), API test (figure, do-it-yourself, invalid). The not-approved code and scope refusals are not reachable over HTTP in the API test (the harness is the alpha composition, release false); they are proved in the domain (R-16) and in the browser stub only |
+| AC-10 | `review-api.test.ts`, `drafts.test.ts`, browser (the stub checks keys, versions; a retry after 503, 429, a deadline), API test (replay, key reuse, stale version) |
+| AC-11 | `drafts.test.ts`, `person-guard.test.ts` (same, different and unknown person, sign-out, through the real session controller), browser (503 on focus, offline, ended session then sign-in, sign-out, drafts dropped on access refusal) |
+| AC-12 | `access.test.ts` (`nextAccess`), `gate.test.ts`, browser, `workbench.test.tsx` |
+| AC-13 | `refusals.test.ts`, `review-api.test.ts`, browser (first read and **re-read**, queue and workbench) |
+| AC-14 | `source-scan.test.ts`, `error.test.tsx`; the built app in the browser suite |
+| AC-15 | `source-scan.test.ts`, browser (no trace of a link) |
+| AC-16 | browser axe on the queue, held list, workbench states, forms, refusal, stale and degraded states |
+| AC-17 | domain R-18, API chain test, `seed.contract.test.ts` (fields required in the contract), `contracts:validate`, the generated client |
 | AC-18 | `ops-review-chain.integration.test.ts` |
-| AC-19 | this file, the requirement, the README, a page test |
+| AC-19 | this file, the requirement, the README, the review pages (`r1-notice` in the browser suite) |
 | AC-20 | this file; `check-planning-docs` |
+
+Not tested, so the box stays unticked or the gap is stated: a browser run that waits for evidence expiry; a client-side request timeout (only the server's `API_REQUEST_TIMEOUT` is driven); a video or audio element playing; the approved-list refusals over HTTP (see AC-09); cross-browser runs.
 
 ### 3.5 Critique round (self, two lenses)
 
@@ -178,7 +183,7 @@ Positive controls go through the real session controller, the real API client an
 
 | # | Finding | What was done |
 | --- | --- | --- |
-| F1 | The server accepts a safety close for a case held for a person (`safetyCheckRefused` is true for any check that did not allow a result). The API integration test found it when it expected `DIAGNOSIS_NOT_SAFETY_CASE`. | M-8 corrected; the screen does not offer the close for such a case; a test pins the behaviour; OD-OPSW-005-03 asks the founder. |
+| F1 | The API integration test expected `DIAGNOSIS_NOT_SAFETY_CASE` for a safety close of a case held for a person and got 200. The server accepts it, and the sources (M-8) say it is a legitimate ending. | M-8 corrected after review; the offering gives the close when nothing usable is there; a test pins the server behaviour. |
 | F2 | A refusal shown inside the action panel vanished when the refusal made the lists be read again (a taken review became read only and the panel went). Found by the browser suite. | Refusals are shown once by the workbench, above the actions; the panel no longer renders them. |
 | F3 | React renders a `<link rel="preload">` for an `<img>` in a static render. | Test expectations read the element, not the whole markup; in the browser the client does not add one. |
 | F4 | `video` and `audio` elements take no `referrerpolicy` attribute. | Only the `img` carries it; the page's own `Referrer-Policy: strict-origin-when-cross-origin` applies to the others (an origin only, no path). |
@@ -237,6 +242,8 @@ Each break was one edit, the named test run, then `git checkout -- <file>`. Ever
 | B36 | `safety_escalation_recorded` always false, domain rebuilt | API chain test (1) |
 | B37 | `evidence_returns_used` always 0 | domain R-18 (1) |
 
+After the review (minor 2, 7, 13, M1, M2) the following were broken by hand the same way; see 4.7.
+
 Breaks that did **not** fail the first time, and what was changed: B24 (the degraded test used an invalid form, so its button was disabled anyway; the test now uses a valid form and has a control), B29 (the break touched the wrong line; it now adds an id to a report), B21b and B36 (the API test read a stale build of the domain; the break now rebuilds first). B6 and the rest were first tries. Not broken by hand: the evidence expiry timer, "evidence on a click only" (no automatic read), the `Idempotency-Key` header presence (the stub records a violation, asserted empty, but no break was run), the axe runs (a deliberately inaccessible control was not added).
 
 ### 4.5 Battery and CI
@@ -246,3 +253,36 @@ The lead's battery and the CI run are recorded in the pull request and the compl
 ### 4.6 Waivers
 
 The axe waiver of FIX-OPSW-001 (plan 4.6) ends with this requirement: axe runs in a browser on every new data screen and form. Cross-browser: Chromium only, as before.
+
+### 4.7 Review fixes (the coordinator's review at 03372df)
+
+| Finding | Status |
+| --- | --- |
+| M1 safety close when nothing usable (sources quoted in M-8, F1, requirement, spec A-42; OD-OPSW-005-03 (a) withdrawn, (b) kept as a real open question) | Fixed: `reviewOffer` gives `safetyClose` only in the `no_usable_media` state; offer, workbench and browser tests and the stub updated; copy promises no send-back |
+| M2 second factor on a re-read | Fixed: queue and workbench read `state.stale`; browser test of a re-read on both pages |
+| M3 tests and records | Added: re-read on focus and reconnect; drafts dropped on access refusal (browser) and for a different or unknown person (`person-guard.test.ts`, real session controller); the real return limit, `DIAGNOSIS_CASE_NOT_HELD` (409) over HTTP; browser runs of a whole-API outage, a command 503, 429 and a server deadline, and the stale-list notice; section 3.4 names only existing files; the M-12 contract test now reads the three permissions, the eight paths and the three A-40 fields. **Not tested**: the not-approved code and scope refusals over HTTP (the API harness is the alpha, release false; proved in the domain R-16 and the stub), evidence expiry in a browser, a client-side request timeout |
+| Minor 1 stub matches the server | Fixed: a held-for-person close returns 200; `DIAGNOSIS_CASE_NOT_HELD` is 409 (confirmed over HTTP) |
+| Minor 2 actions off while a list is stale | Fixed (`staleLists` in the shell context); unit and browser tests |
+| Minor 3 retry and refresh | Fixed: the degraded notice has "Try again" (the gate's access retry); the workbench has Refresh, also after a first-read failure |
+| Minor 4 held-read failure must not block the workbench | Fixed: the workbench never reads the held list; browser test asserts zero held reads |
+| Minor 5 origin host and path | Fixed: host `[a-z0-9.-]`, a path is refused, not stripped; tests |
+| Minor 6 inline only on the configured origin | Fixed: `pointsAt`; test |
+| Minor 7 allow-listed hold reasons | Fixed: an unknown reason denies; MEDIA_FAILED alone falls through; tests |
+| Minor 8 queue refusal survives the row | Fixed: the queue holds the refusal; browser test |
+| Minor 9 key_reused copy | Fixed: no promise that a reload helps |
+| Minor 10 A-40 cost | Fixed: wording corrected, two more reads per review (about 200 for a 100-review read) recorded as a known cost, not measured |
+| Minor 11 R-1 wording | Fixed in backlog row 18, the FIX-OPSW-001 plan (honesty verdict and R-1) and the README: H-3 must not happen before H-5a; no new manifest check |
+| Minor 12 H-5a scope and caveat | Fixed: "every staff route, including GET /manage/diagnostics/:id/trace"; the requirement says the multi-factor screen is live only after H-5a |
+| Minor 13 drafts on an unknown person | Fixed **in the app** (`lib/person-guard.ts`), not in `packages/auth-client/src/session.ts`: that controller deliberately keeps the screen when the provider cannot tell (its own test says so) and is shared with the homeowner app, which another lane owns. The app drops its in-memory copies when either id is unknown after an ended session. The referrerpolicy line corrected to match F4 |
+| Also: `completeHumanReview` has no named-reviewer check | Not changed (server). Wording softened ("no operation reassigns a review"); the offer comment no longer says an action hidden here is refused there; a chain test pins today's behaviour; M-10 extended; H-13e added |
+
+Breaks by hand for the new rules (each one edit, test run, `git checkout`):
+
+| # | Break | Failed |
+| --- | --- | --- |
+| C1 | `safetyClose` offered with a usable upload (M1) | see the run table in the report |
+| C2 | `safetyClose` dropped in the `no_usable_media` state | |
+| C3 | `state.stale` second-factor test removed from the workbench (M2), built | |
+| C4 | `staleLists` ignored by the action panel (minor 2) | |
+| C5 | unknown hold reasons no longer deny (minor 7) | |
+| C6 | `guardDrafts` not clearing on an unknown person (minor 13) | |

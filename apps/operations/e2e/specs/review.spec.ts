@@ -656,3 +656,294 @@ test('the navigation reaches the queue from the home page', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'AI review', exact: true })).toBeVisible();
   expect(ME_ID).toBeTruthy();
 });
+
+// ---- review fixes: M1, M2, M3 and the minors -----------------------------------------------------
+
+const unavailable = {
+  status: 503,
+  body: {
+    error: { code: 'AUTH_AUTHORIZER_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+  },
+} as const;
+const mfa = {
+  status: 401,
+  body: {
+    error: { code: 'AUTH_MULTI_FACTOR_REQUIRED', message: 'x', retryable: false, details: {} },
+  },
+} as const;
+const focus = (page: Page) =>
+  page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+const reconnect = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
+const queueReads = (rs: ReviewStub) =>
+  rs.requestsTo(/^GET \/api\/v1\/manage\/diagnostic-reviews$/).length;
+const heldReads = (rs: ReviewStub) =>
+  rs.requestsTo(/^GET \/api\/v1\/manage\/diagnostics\/held$/).length;
+
+test('M1: with nothing usable the safety close is offered beside the send-back, and it ends the case', async ({
+  page,
+}) => {
+  const rs = new ReviewStub();
+  rs.reviews = [
+    review(1, { hold_reasons: HELD_PERSON, usable: 0 }),
+    review(2, { hold_reasons: HELD_PERSON, usable: 2 }),
+    review(3, { hold_reasons: HELD_PERSON, usable: 0, arriving: 1 }),
+  ];
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'send-back')).toBeVisible();
+  await expect(panel(page, 'safety-close')).toBeVisible();
+  await expect(panel(page, 'conclude')).toHaveCount(0);
+  await expect(page.getByTestId('result-not-offered')).toContainText(
+    'the server refuses it once its limit is reached',
+  );
+  await axe(page);
+  const form = panel(page, 'safety-close');
+  await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
+  await form.getByLabel('Guidance version').fill('1');
+  await press(form, 'Review and confirm').click();
+  await expect(page.getByTestId('safety-close-statement')).toContainText(
+    'held for a person, not refused',
+  );
+  await press(form, 'Confirm: Close with safety guidance').click();
+  await expect(page.getByTestId('done')).toContainText('The case is closed');
+  expect(rs.requestsTo(/close-with-safety-guidance$/)[0]?.body).toEqual({
+    expected_version: 7,
+    guidance_id: 'GUIDE_ONE',
+    guidance_version: 1,
+  });
+  // while a result is allowed, or an upload is arriving, no close
+  await page.goto(open(2));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  await expect(panel(page, 'safety-close')).toHaveCount(0);
+  await page.goto(open(3));
+  await expect(page.getByTestId('result-not-offered')).toBeVisible();
+  await expect(panel(page, 'safety-close')).toHaveCount(0);
+  noViolations(rs);
+});
+
+test('AC-01: the queue is read again on focus, on reconnect and on the button, and not otherwise', async ({
+  page,
+}) => {
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  await enter(page, rs);
+  await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(1);
+  await expect.poll(() => queueReads(rs)).toBe(1);
+  expect(heldReads(rs)).toBe(1);
+  rs.reviews.push(review(2, { status: 'REQUESTED', reviewer: null }));
+  await focus(page);
+  await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(2);
+  expect(queueReads(rs)).toBe(2);
+  rs.reviews.push(review(3));
+  await reconnect(page);
+  await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(3);
+  expect(queueReads(rs)).toBe(3);
+  rs.reviews.push(review(4));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(4);
+  expect(queueReads(rs)).toBe(4);
+  expect(heldReads(rs)).toBe(4);
+});
+
+test('AC-13: the missing second factor on a re-read of the queue or the workbench is its own screen', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  await enter(page, rs);
+  await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(1);
+  rs.failNext = { match: /diagnostic-reviews$/, answer: mfa };
+  await focus(page);
+  await expect(
+    page.getByRole('heading', { name: 'A second sign-in step is required' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Work email')).toHaveCount(0);
+  await axe(page);
+  await page.goto(open(1));
+  await expect(panel(page, 'complete')).toBeVisible();
+  rs.failNext = { match: /diagnostic-reviews$/, answer: mfa };
+  await focus(page);
+  await expect(
+    page.getByRole('heading', { name: 'A second sign-in step is required' }),
+  ).toBeVisible();
+  await expect(panel(page, 'complete')).toHaveCount(0);
+});
+
+test('a failed re-read keeps the lists, says so, switches the actions off and comes back on refresh', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'complete');
+  await form.getByLabel(/Private note/).fill('kept through a failed re-read');
+  rs.failNext = { match: /diagnostic-reviews$/, answer: unavailable };
+  await focus(page);
+  await expect(refusal(page)).toContainText('Fixora is temporarily unavailable');
+  await expect(form.getByLabel(/Private note/)).toHaveValue('kept through a failed re-read');
+  await expect(press(form, 'Review and confirm')).toBeDisabled();
+  await expect(form).toContainText('The list could not be read again');
+  await axe(page);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(refusal(page)).toHaveCount(0);
+  await expect(press(form, 'Review and confirm')).toBeEnabled();
+  await expect(form.getByLabel(/Private note/)).toHaveValue('kept through a failed re-read');
+});
+
+test('the whole API down at the first read: a refusal, then the queue on refresh', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  rs.down = unavailable;
+  await enter(page, rs);
+  await expect(refusal(page)).toContainText('Fixora is temporarily unavailable');
+  await expect(page.locator('[data-section="queue"]')).toHaveCount(0);
+  await axe(page);
+  rs.down = undefined;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(1);
+});
+
+test('the workbench refreshes after a failed first read, and does not wait for the held list', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  rs.failNext = { match: /diagnostic-reviews$/, answer: unavailable };
+  await enter(page, rs, open(1));
+  await expect(refusal(page)).toBeVisible();
+  await expect(panel(page, 'complete')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page, 'complete')).toBeVisible();
+  // a broken held list could not have blocked it: the workbench never asks for it
+  expect(heldReads(rs)).toBe(0);
+});
+
+test('a degraded shell offers a retry that asks the server again', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  const { stubs } = await enter(page, rs, open(1));
+  await expect(panel(page, 'complete')).toBeVisible();
+  const good = stubs.me;
+  stubs.me = { status: 503, body: unavailable.body };
+  await focus(page);
+  await expect(page.getByTestId('degraded')).toBeVisible();
+  stubs.me = good;
+  await page.getByTestId('degraded').getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('degraded')).toHaveCount(0);
+});
+
+test('a command that meets a 503, a 429 or a deadline keeps the text and reuses its key', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1), review(2), review(3)];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'complete');
+  await form.getByLabel(/Private note/).fill('a note for a flaky server');
+  // 503 on all three attempts of the runner: the refusal, the same key each time, the text kept
+  rs.failNext = { match: /\/complete$/, answer: unavailable, times: 3 };
+  await press(form, 'Review and confirm').click();
+  await press(form, 'Confirm: Complete as result ready').click();
+  await expect(refusal(page)).toContainText('Fixora is temporarily unavailable');
+  await expect(refusal(page)).toContainText('applied once');
+  await expect(form.getByLabel(/Private note/)).toHaveValue('a note for a flaky server');
+  const attempts = rs.requestsTo(/\/complete$/);
+  expect(attempts).toHaveLength(3);
+  expect(new Set(attempts.map((r) => r.key)).size).toBe(1);
+  // pressing again is the same submission: the same key, and now it goes through
+  await press(form, 'Review and confirm').click();
+  await press(form, 'Confirm: Complete as result ready').click();
+  await expect(page.getByTestId('done')).toBeVisible();
+  const all = rs.requestsTo(/\/complete$/);
+  expect(all).toHaveLength(4);
+  expect(all[3]?.key).toBe(all[0]?.key);
+
+  // 429 with a short Retry-After: waited out, retried with the same key, one success
+  await page.goto(open(2));
+  rs.failNext = {
+    match: /\/complete$/,
+    answer: {
+      status: 429,
+      headers: { 'retry-after': '1' },
+      body: { error: { code: 'RATE_LIMITED', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  const form2 = panel(page, 'complete');
+  await press(form2, 'Review and confirm').click();
+  await press(form2, 'Confirm: Complete as result ready').click();
+  await expect(page.getByTestId('done')).toBeVisible();
+  const limited = rs.requestsTo(/\/complete$/).slice(4);
+  expect(limited).toHaveLength(2);
+  expect(limited[1]?.key).toBe(limited[0]?.key);
+
+  // the server's own deadline: the timeout refusal, the text kept
+  await page.goto(open(3));
+  rs.failNext = {
+    match: /\/complete$/,
+    answer: {
+      status: 504,
+      body: { error: { code: 'API_REQUEST_TIMEOUT', message: 'x', retryable: true, details: {} } },
+    },
+    times: 3,
+  };
+  const form3 = panel(page, 'complete');
+  await form3.getByLabel(/Private note/).fill('kept after a deadline');
+  await press(form3, 'Review and confirm').click();
+  await press(form3, 'Confirm: Complete as result ready').click();
+  await expect(refusal(page)).toContainText('This is taking too long');
+  await expect(form3.getByLabel(/Private note/)).toHaveValue('kept after a deadline');
+  noViolations(rs);
+});
+
+test('a refusal of routing survives the row leaving the held list', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.held = [
+    {
+      diagnostic_case_id: caseId(5),
+      version: 5,
+      hold_reasons: HELD_PERSON,
+      usable: 1,
+      arriving: 0,
+      updated_at: '2026-11-05T09:00:00.000Z',
+    },
+  ];
+  await enter(page, rs);
+  const row = page.locator('[data-section="held"] tbody tr');
+  await row.getByRole('button', { name: 'Send to review' }).click();
+  // someone else routes it first: the held list no longer has it
+  rs.held = [];
+  await row.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByTestId('held-empty')).toBeVisible();
+  await expect(refusal(page)).toContainText('That case is not held any more');
+  await axe(page);
+});
+
+test('access refused for the person drops what was typed; a transient failure does not (use-access)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  const { stubs } = await enter(page, rs, open(1));
+  await panel(page, 'complete')
+    .getByLabel(/Private note/)
+    .fill('must go with the refusal');
+  const good = stubs.me;
+  stubs.me = {
+    status: 403,
+    body: { error: { code: 'AUTH_FORBIDDEN', message: 'x', retryable: false, details: {} } },
+  };
+  await focus(page);
+  await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
+  stubs.me = good;
+  await focus(page);
+  await expect(panel(page, 'complete').getByLabel(/Private note/)).toHaveValue('');
+});

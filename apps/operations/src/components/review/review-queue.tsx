@@ -8,7 +8,7 @@ import type { Refusal } from '../../lib/review/refusals';
 import { routeHeldCase } from '../../lib/review/review-api';
 import { useAction } from '../../lib/review/use-action';
 import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
-import { useShell } from '../../lib/shell-context';
+import { ShellContext, useShell } from '../../lib/shell-context';
 import { StateView } from '../state-view';
 import { ConfirmButton } from './confirm-button';
 import { holdLabels, shortRef, startedBy, when } from './labels';
@@ -53,15 +53,17 @@ function ReviewRow({
 function HeldRow({
   item,
   onRouted,
+  onRefusal,
 }: {
   readonly item: HeldCasesResponse['cases'][number];
   readonly onRouted: (
     routed: { readonly caseId: string; readonly reviewId: string } | null,
   ) => void;
+  /** The queue shows the refusal, so it survives this row leaving the list when the lists are read again. */
+  readonly onRefusal: (refusal: Refusal | undefined) => void;
 }) {
   const deps = useReviewDeps();
   const action = useAction();
-  const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
   return (
     <tr>
       <th scope="row">{shortRef(item.diagnostic_case_id)}</th>
@@ -76,6 +78,7 @@ function HeldRow({
           statement="This puts the case in the review queue. It does not clear a refusal and does not start AI analysis."
           onConfirm={() => {
             if (deps === undefined) return;
+            onRefusal(undefined);
             void action.run(
               'route',
               () => routeHeldCase(deps, item.diagnostic_case_id, item.version),
@@ -88,17 +91,13 @@ function HeldRow({
                   );
                 },
                 onRefusal: (refusal) => {
-                  if (refusal.effect === 'second_factor') setBlocked(refusal);
-                  else if (refusal.effect === 'refetch') onRouted(null);
+                  onRefusal(refusal);
+                  if (refusal.effect === 'refetch') onRouted(null);
                 },
               },
             );
           }}
         />
-        {action.refusal === undefined ? null : <ReviewNotice refusal={action.refusal} />}
-        {blocked === undefined ? null : (
-          <StateView state="second_factor_required" reference={blocked.reference} />
-        )}
       </td>
     </tr>
   );
@@ -111,8 +110,13 @@ export function ReviewQueue() {
     { readonly caseId: string; readonly reviewId: string } | undefined
   >(undefined);
 
-  if (state.phase === 'failed' && state.refusal.effect === 'second_factor') {
-    return <StateView state="second_factor_required" reference={state.refusal.reference} />;
+  const [rowRefusal, setRowRefusal] = useState<Refusal | undefined>(undefined);
+  const shell = useShell();
+  const listRefusal =
+    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
+  const blocking = rowRefusal?.effect === 'second_factor' ? rowRefusal : listRefusal;
+  if (blocking?.effect === 'second_factor') {
+    return <StateView state="second_factor_required" reference={blocking.reference} />;
   }
   return (
     <>
@@ -123,6 +127,7 @@ export function ReviewQueue() {
           Refresh
         </button>
       </p>
+      {rowRefusal === undefined ? null : <ReviewNotice refusal={rowRefusal} />}
       {routed === undefined ? null : (
         <p role="status" data-testid="routed">
           Case {shortRef(routed.caseId)} is in the queue.{' '}
@@ -163,38 +168,41 @@ export function ReviewQueue() {
               </table>
             )}
           </section>
-          <section aria-labelledby="held-title" data-section="held">
-            <h2 id="held-title">Held cases not yet in the queue</h2>
-            {state.lists.held.length === 0 ? (
-              <p data-testid="held-empty">No case is held.</p>
-            ) : (
-              <table>
-                <caption>Held cases, oldest first</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Case</th>
-                    <th scope="col">Held since</th>
-                    <th scope="col">Why it is held</th>
-                    <th scope="col">Usable uploads</th>
-                    <th scope="col">Uploads arriving</th>
-                    <th scope="col">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.lists.held.map((item) => (
-                    <HeldRow
-                      key={item.diagnostic_case_id}
-                      item={item}
-                      onRouted={(next) => {
-                        if (next !== null) setRouted(next);
-                        refresh();
-                      }}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
+          <ShellContext.Provider value={{ ...shell, staleLists: state.stale !== undefined }}>
+            <section aria-labelledby="held-title" data-section="held">
+              <h2 id="held-title">Held cases not yet in the queue</h2>
+              {state.lists.held.length === 0 ? (
+                <p data-testid="held-empty">No case is held.</p>
+              ) : (
+                <table>
+                  <caption>Held cases, oldest first</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Case</th>
+                      <th scope="col">Held since</th>
+                      <th scope="col">Why it is held</th>
+                      <th scope="col">Usable uploads</th>
+                      <th scope="col">Uploads arriving</th>
+                      <th scope="col">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.lists.held.map((item) => (
+                      <HeldRow
+                        key={item.diagnostic_case_id}
+                        item={item}
+                        onRefusal={setRowRefusal}
+                        onRouted={(next) => {
+                          if (next !== null) setRouted(next);
+                          refresh();
+                        }}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </ShellContext.Provider>
         </>
       ) : null}
     </>

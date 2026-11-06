@@ -17,8 +17,8 @@ export function ConfirmButton({
   readonly onConfirm: () => void;
 }) {
   const [asking, setAsking] = useState(false);
-  const { degraded } = useShell();
-  const disabled = degraded !== undefined || busy;
+  const { degraded, staleLists } = useShell();
+  const disabled = degraded !== undefined || staleLists === true || busy;
   if (!asking) {
     return (
       <button
