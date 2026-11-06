@@ -170,7 +170,7 @@ function assertRequest(id: string, request: Request<unknown>, operation: string)
 const stale = (currentVersion: number): AppError =>
   new AppError(VERSION_CONFLICT, { details: { current_version: currentVersion } });
 
-export function createTransitionService(deps: TransitionServiceDeps): TransitionService {
+export function createSupplyTransitionService(deps: TransitionServiceDeps): TransitionService {
   const clock = deps.clock ?? ((): Date => new Date());
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
   const technicianCounter = telemetry.counter(TECHNICIAN_TRANSITION);

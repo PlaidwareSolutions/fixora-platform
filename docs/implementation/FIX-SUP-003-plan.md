@@ -195,3 +195,7 @@ Commits `2be6b42` and after, same method, 10 of 10 caught in the end. One break 
 | Colleague check off | `transition-service`: a colleague with an empty scope |
 | Unknown operation recorded | `transition-service`: an unknown operation name |
 
+## 10. CI finding on `d12c312`
+
+CI failed in `@fixora/domain-diagnosis-ai#test`. Its `release-gate.test.ts` scans the whole repository for the text `createTransitionService(` outside Diagnosis and requires Diagnosis's `assertReleaseSettings` beside it, so this domain's factory of the same name tripped it. The local run had not shown it: the test reads outside its package, so Turbo replayed it from cache. Fixed on this side by naming the factory `createSupplyTransitionService`; no assertion was changed and `domains/diagnosis-ai` was not touched. The Diagnosis test could be narrowed by its owner.
+

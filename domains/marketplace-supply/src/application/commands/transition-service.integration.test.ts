@@ -19,10 +19,10 @@ import { satisfiedFor } from '../../domain/state-machines/fixtures.test-support.
 import {
   type CredentialCommand,
   type TechnicianCommand,
-  createTransitionService,
+  createSupplyTransitionService,
 } from './transition-service.js';
 
-const service = createTransitionService({
+const service = createSupplyTransitionService({
   technicians: technicianRepository,
   credentials: credentialRepository,
   operations: operationRepository,
