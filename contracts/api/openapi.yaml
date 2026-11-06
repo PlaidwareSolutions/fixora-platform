@@ -9115,6 +9115,7 @@ components:
           type: integer
         requested_at:
           type: string
+          format: date-time
         hold_reasons:
           type: array
           items:

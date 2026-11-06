@@ -12570,7 +12570,8 @@
             "type": "integer"
           },
           "requested_at": {
-            "type": "string"
+            "type": "string",
+            "format": "date-time"
           },
           "hold_reasons": {
             "type": "array",
