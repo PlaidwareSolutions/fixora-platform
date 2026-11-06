@@ -4,13 +4,13 @@ import type { ReactNode } from 'react';
 
 import type { ActionState } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
-import { ReviewNotice } from './review-notice';
 
 /**
  * One reviewer action (FIX-OPSW-005 D5): the fields, a button that moves to a confirmation step which
  * states what the action will change, and the server's last refusal. The fields are locked while the
  * statement is shown, so what is confirmed is what is sent. Actions are disabled while the server
- * cannot be reached (Operations App Specification section 11).
+ * cannot be reached (Operations App Specification section 11). A refusal is shown by the workbench,
+ * not here, because the refusal may remove this panel (the list is read again).
  */
 export function ActionPanel({
   id,
@@ -72,7 +72,6 @@ export function ActionPanel({
         </button>
       )}
       {action.busy ? <p role="status">Sending.</p> : null}
-      {action.refusal === undefined ? null : <ReviewNotice refusal={action.refusal} />}
     </section>
   );
 }

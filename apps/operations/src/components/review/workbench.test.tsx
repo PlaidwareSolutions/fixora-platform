@@ -47,6 +47,8 @@ function body(
         onDone={noop}
         onRefetch={noop}
         onBlock={noop}
+        onNotice={noop}
+        notice={undefined}
       />
     </ShellContext.Provider>,
   );

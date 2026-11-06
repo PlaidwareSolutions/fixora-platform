@@ -255,7 +255,9 @@ export function listHumanReviewQueue(
       const summary = found === undefined ? undefined : await holdSummary(deps.runtime, tx, found);
       // A-40: what decides the legal actions of a review, read from the case's own history
       const analyses =
-        found === undefined ? [] : await deps.runtime.analyses.listAnalyses(tx, review.diagnosticCaseId);
+        found === undefined
+          ? []
+          : await deps.runtime.analyses.listAnalyses(tx, review.diagnosticCaseId);
       const reviewsOfCase =
         found === undefined
           ? []

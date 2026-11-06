@@ -32,11 +32,14 @@ export interface ActionProps {
   readonly onRefetch: () => void;
   /** A refusal that replaces the screen (the second factor). */
   readonly onBlock: (refusal: Refusal) => void;
+  /** The server's last refusal, shown by the workbench; `undefined` clears it. */
+  readonly onNotice: (refusal: Refusal | undefined) => void;
 }
 
 function useHandlers(props: ActionProps) {
   return {
     onRefusal: (refusal: Refusal) => {
+      props.onNotice(refusal);
       if (refusal.effect === 'second_factor') props.onBlock(refusal);
       else if (refusal.effect === 'refetch') props.onRefetch();
     },
@@ -60,6 +63,7 @@ export function StartAction(props: ActionProps) {
       valid
       action={action}
       onConfirm={() => {
+        props.onNotice(undefined);
         void action.run('start', () => startReview(deps, entry.review_id, entry.case_version), {
           onOk: () => {
             props.onRefetch();
@@ -87,6 +91,7 @@ export function SafetyCloseAction(props: ActionProps) {
       action={action}
       onConfirm={() => {
         if (version === undefined) return;
+        props.onNotice(undefined);
         void action.run(
           'safety_close',
           () =>
@@ -152,6 +157,7 @@ export function ConcludeAction(props: ActionProps) {
       valid={CODE_PATTERN.test(code) && notes.length <= MAX_NOTE_LENGTH}
       action={action}
       onConfirm={() => {
+        props.onNotice(undefined);
         void action.run(
           'conclude',
           () =>
@@ -232,6 +238,7 @@ export function SendBackAction(props: ActionProps) {
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
       onConfirm={() => {
+        props.onNotice(undefined);
         void action.run(
           'send_back',
           () =>
@@ -280,6 +287,7 @@ export function CompleteAction(props: ActionProps) {
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
       onConfirm={() => {
+        props.onNotice(undefined);
         void action.run(
           'complete',
           () =>

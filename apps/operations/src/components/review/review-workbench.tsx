@@ -58,6 +58,7 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const { userId } = useShell();
   const [done, setDone] = useState<string | undefined>(undefined);
   const [blocked, setBlocked] = useState<Refusal | undefined>(undefined);
+  const [notice, setNotice] = useState<Refusal | undefined>(undefined);
 
   const secondFactor =
     blocked ??
@@ -111,6 +112,8 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
           }}
           onRefetch={refresh}
           onBlock={setBlocked}
+          onNotice={setNotice}
+          notice={notice}
           deps={deps}
         />
       ) : null}
@@ -125,6 +128,8 @@ export function WorkbenchBody({
   onDone,
   onRefetch,
   onBlock,
+  onNotice,
+  notice,
 }: {
   readonly entry: HumanReviewQueueEntry;
   readonly userId: string | undefined;
@@ -132,9 +137,11 @@ export function WorkbenchBody({
   readonly onDone: (message: string) => void;
   readonly onRefetch: () => void;
   readonly onBlock: (refusal: Refusal) => void;
+  readonly onNotice: (refusal: Refusal | undefined) => void;
+  readonly notice: Refusal | undefined;
 }) {
   const offer = reviewOffer(entry, userId);
-  const props = { entry, deps, onDone, onRefetch, onBlock };
+  const props = { entry, deps, onDone, onRefetch, onBlock, onNotice };
   return (
     <>
       <section aria-labelledby="facts-title" data-section="facts">
@@ -168,6 +175,7 @@ export function WorkbenchBody({
       <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">What you can do</h2>
+        {notice === undefined ? null : <ReviewNotice refusal={notice} />}
         {offer.kind === 'none' ? <p>No action is offered for this review.</p> : null}
         {offer.kind === 'read_only' ? (
           <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
