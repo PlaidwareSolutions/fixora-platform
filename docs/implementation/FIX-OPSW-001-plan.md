@@ -222,3 +222,13 @@ Fixed after the re-review: matcher without `health/` (`/health/x` carries the he
 ### 4.5 Battery and CI
 
 The lead's battery and the CI run are recorded in the pull request and the completion report, not here (this file must not change the head they ran on).
+
+### 4.7 Completion
+
+Independent HIGH review at `5cf0baa` (1 blocker, 6 major, 11 minor) and re-review at `bf0de8c` (blocker fixed, proved in a real browser, 1 new major, the rest small). The last round, ending at `abed47e`, was read by the lead and by a security pass, not re-reviewed at HIGH. `/security-review` method ran through a subagent on the exact diff at `5cf0baa` and again on the fix commits at `abed47e`, because the skill reads the main checkout's branch: nothing at threshold either time. Battery at `abed47e`: all 16 steps exit 0, with 10 browser tests; CI green on the same commit. The commit after it adds only this record and the requirement status.
+
+**Status: built and proved in the repository against a stubbed provider and API. Not deployed, not usable by staff. Staff MFA unenforced, session transport undecided. It does not meet the invited-beta gate on its own and does not count towards OD-W2-05 readiness until H-1 to H-5 and the ADR-0013 choice are closed.**
+
+AC-13 stays unticked: accessibility is checked on the markup and by accessible names, and the axe and cross-browser runs are waived under section 4.6, accepted by the lead under the owner's auto-adopt rule, and required before the first data screen. The `useAccess` reporter event names are unproved by any test.
+
+**After merge:** no migration, no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done.

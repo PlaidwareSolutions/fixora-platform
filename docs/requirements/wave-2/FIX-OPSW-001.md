@@ -1,6 +1,6 @@
 # FIX-OPSW-001 - Authentication and role-gated operations shell
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis (moved from Wave 8 by catalog correction C-3, 2026-11-04)  
 **Sequence:** 18 of 20  
 **Priority:** P0  
@@ -153,21 +153,21 @@ None: no client flag store exists.
 
 ## Acceptance Criteria
 
-- AC-01 A signed-out visitor sees the sign-in-required screen on every path (including one that does not exist) and no API call is made.
-- AC-02 A signed-in account whose permission list from the server lacks the entry permission sees the forbidden screen and none of the shell.
-- AC-03 An unregistered account and an account that is not `ACTIVE` each get their own screen.
-- AC-04 When the API refuses the credential (on entry or at a later re-ask) the shell is removed and the session-ended screen with the form is shown; signing in again re-asks the server.
-- AC-04b While the provider answers a sign-in the form stays on screen, so the code step and a failure are shown; every screen reached while signed in (forbidden, not registered, restricted, second factor, server down) offers sign-out.
-- AC-05 Each server-down state (unavailable, offline, timeout, rate limit, unexpected) has a screen with a retry and, for unexpected, the correlation id; the shell is not shown.
-- AC-06 `AUTH_MULTI_FACTOR_REQUIRED` has its own screen and is not mapped to "sign in again".
-- AC-07 A granted staff account sees the shell with navigation built from the server's permission list; the client holds no role literal.
-- AC-08 The entry permission is in the permission seed for the Wave 2 reviewer role and in no household role's cells (a test reads the migrations).
-- AC-09 The staff app refuses the test sign-in provider outside development, requests an 8-hour session, and offers only the email-code method; a deployment without the public variables shows "sign-in is not available" and still answers `/health`.
-- AC-10 No credential, token or session value reaches a URL, a log, a report, browser storage or the built bundle by Fixora code (the provider's own cookies and its SDK's `stytch_sdk_state_<token>` entry in `localStorage` are the provider's, not Fixora code's; source scans, the reporter test and `pnpm bundles:check`).
-- AC-11 Every API call is `api.call('getCurrentUserContext', ...)`; no other HTTP use exists in the app (source scan).
-- AC-12 Security headers are set on every page response and not on `/health`.
-- AC-13 Accessibility: skip link, landmarks, labelled fields, `role="alert"` on denials, visible focus (static checks; an axe browser run is not part of this requirement, see Out of Scope).
-- AC-14 The mismatches and owner hand-offs of the plan (origin, CORS, public variables, provider allow-list, multi-factor enforcement and screens, session cap) are recorded in the plan and the README, and the completion report states which of them stop the shell from running live.
+- [x] AC-01 A signed-out visitor sees the sign-in-required screen on every path (including one that does not exist) and no API call is made.
+- [x] AC-02 A signed-in account whose permission list from the server lacks the entry permission sees the forbidden screen and none of the shell.
+- [x] AC-03 An unregistered account and an account that is not `ACTIVE` each get their own screen.
+- [x] AC-04 When the API refuses the credential (on entry or at a later re-ask) the shell is removed and the session-ended screen with the form is shown; signing in again re-asks the server.
+- [x] AC-04b While the provider answers a sign-in the form stays on screen, so the code step and a failure are shown; every screen reached while signed in (forbidden, not registered, restricted, second factor, server down) offers sign-out.
+- [x] AC-05 Each server-down state (unavailable, offline, timeout, rate limit, unexpected) has a screen with a retry and, for unexpected, the correlation id; the shell is not shown.
+- [x] AC-06 `AUTH_MULTI_FACTOR_REQUIRED` has its own screen and is not mapped to "sign in again".
+- [x] AC-07 A granted staff account sees the shell with navigation built from the server's permission list; the client holds no role literal.
+- [x] AC-08 The entry permission is in the permission seed for the Wave 2 reviewer role and in no household role's cells (a test reads the migrations).
+- [x] AC-09 The staff app refuses the test sign-in provider outside development, requests an 8-hour session, and offers only the email-code method; a deployment without the public variables shows "sign-in is not available" and still answers `/health`.
+- [x] AC-10 No credential, token or session value reaches a URL, a log, a report, browser storage or the built bundle by Fixora code (the provider's own cookies and its SDK's `stytch_sdk_state_<token>` entry in `localStorage` are the provider's, not Fixora code's; source scans, the reporter test and `pnpm bundles:check`).
+- [x] AC-11 Every API call is `api.call('getCurrentUserContext', ...)`; no other HTTP use exists in the app (source scan).
+- [x] AC-12 Security headers are set on every page response and not on `/health`.
+- [ ] AC-13 Accessibility: skip link, landmarks, labelled fields, `role="alert"` on denials, visible focus (static checks; an axe browser run is not part of this requirement, see Out of Scope).
+- [x] AC-14 The mismatches and owner hand-offs of the plan (origin, CORS, public variables, provider allow-list, multi-factor enforcement and screens, session cap) are recorded in the plan and the README, and the completion report states which of them stop the shell from running live.
 
 ## Unit Tests
 
