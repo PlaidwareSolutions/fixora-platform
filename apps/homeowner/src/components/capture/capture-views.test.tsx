@@ -22,6 +22,7 @@ const REQUIREMENTS = {
   ],
   people_in_frame: { confirmation_key: 'k', text: 'SERVER PEOPLE TEXT' },
   declined_notice: 'SERVER DECLINED TEXT',
+  no_evidence_notice: 'SERVER NO EVIDENCE TEXT',
   guidance: [{ key: 'framing', text: 'SERVER GUIDE ONE' }],
 };
 const noop = () => undefined;
@@ -119,6 +120,14 @@ describe('the capture views show the server wording and nothing assumed', () => 
       view({ online: false, items: [{ ...base, reason: 'offline', retryable: true }] }),
     ).toContain('Resume');
     expect(view({ canSend: false })).toMatch(/disabled=""[^>]*>Send my case/);
+  });
+
+  it('with no verified file the server sentence and an explicit confirmation are shown before Send', () => {
+    const markup = view({ noEvidenceText: 'SERVER NO EVIDENCE TEXT', noEvidenceConfirmed: false });
+    expect(markup).toContain('SERVER NO EVIDENCE TEXT');
+    expect(markup).toContain('I confirm');
+    expect(markup).not.toContain('checked');
+    expect(view()).not.toContain('no-evidence-text');
   });
 
   it('a denied camera explains and keeps the file chooser', () => {

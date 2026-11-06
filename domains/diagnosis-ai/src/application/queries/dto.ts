@@ -241,5 +241,6 @@ export interface CaptureRequirementsResponse {
   }[];
   readonly people_in_frame: { readonly confirmation_key: string; readonly text: string };
   readonly declined_notice: string;
+  readonly no_evidence_notice: string;
   readonly guidance: readonly { readonly key: string; readonly text: string }[];
 }

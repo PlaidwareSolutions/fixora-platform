@@ -28,6 +28,8 @@ export interface CaptureWording {
   readonly consents: readonly CaptureConsentText[];
   readonly people_in_frame: { readonly confirmation_key: string; readonly text: string };
   readonly declined_notice: string;
+  /** Shown, with an explicit confirmation, before a case with no verified asset is sent (FIX-HO-005 M-4). */
+  readonly no_evidence_notice: string;
   readonly guidance: readonly CaptureGuidancePrompt[];
 }
 
@@ -58,6 +60,9 @@ export function placeholderCaptureWording(): CaptureWording {
       text: mark('the people-in-frame guidance and the permission confirmation'),
     }),
     declined_notice: mark('what a homeowner who declines media capture is told'),
+    no_evidence_notice: mark(
+      'what a homeowner confirms before sending a case with no photos or video',
+    ),
     guidance: Object.freeze(
       ['framing', 'steady_hold', 'slow_pan', 'context'].map((key) =>
         Object.freeze({ key, text: mark(`capture guidance prompt ${key}`) }),
@@ -97,6 +102,7 @@ export function assertCaptureWording(
     throw new TypeError(`${operation}: people_in_frame`);
   }
   if (!isText(s.declined_notice, 2000)) throw new TypeError(`${operation}: declined_notice`);
+  if (!isText(s.no_evidence_notice, 2000)) throw new TypeError(`${operation}: no_evidence_notice`);
   const guidance: unknown = s.guidance;
   const keys = new Set<string>();
   if (

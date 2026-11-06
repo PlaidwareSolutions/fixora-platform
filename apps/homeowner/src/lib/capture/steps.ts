@@ -30,11 +30,15 @@ export function peopleConfirmed(
 
 export function currentStep(input: {
   readonly requirements: Requirements;
+  /** Whether the page may connect to storage at all (`PUBLIC_STORAGE_ORIGIN` is set). */
+  readonly storageConfigured: boolean;
   readonly consents: Consents;
   readonly answers: readonly { readonly question_key: string; readonly answer: unknown }[];
 }): CaptureStep {
   // no limits stated by the server (OD-W2-02): nothing can be validated, so nothing is offered
   if (input.requirements.media_limits === null) return 'unavailable';
+  // limits set but no storage origin: the CSP would block every upload, so offer nothing (m-3)
+  if (!input.storageConfigured) return 'unavailable';
   if (!consentGranted(input.consents, 'media_capture')) return 'consent';
   if (!peopleConfirmed(input.answers, input.requirements.people_in_frame.confirmation_key)) {
     return 'people';

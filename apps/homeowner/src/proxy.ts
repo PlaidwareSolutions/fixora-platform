@@ -10,6 +10,9 @@ import { providerOrigins } from './lib/sign-in-provider';
  * scripts) and on the response, with the other security headers and `Cache-Control: no-store` on
  * every page. `/health` and the static assets are excluded by the matcher.
  */
+/** The one path that may use the camera and microphone. */
+const ROUTES_CAPTURE = '/diagnose/capture';
+
 export function proxy(request: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const settings = loadClientSettings();
@@ -17,6 +20,7 @@ export function proxy(request: NextRequest): NextResponse {
     nonce,
     apiOrigin: settings.apiBaseUrl,
     storageOrigin: settings.storageOrigin,
+    allowCapture: request.nextUrl.pathname === ROUTES_CAPTURE,
     provider: providerOrigins(settings.authProvider),
     developmentRuntime: process.env.NODE_ENV === 'development',
   });

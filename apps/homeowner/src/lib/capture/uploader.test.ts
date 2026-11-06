@@ -54,4 +54,10 @@ describe('putObject (AC-05, AC-07)', () => {
     expect(outcome).toEqual({ kind: 'network' });
     expect(JSON.stringify(outcome)).not.toContain('zq-secret');
   });
+
+  it('gives the transport the time the link has left as its timeout, and no value of its own (m-6)', async () => {
+    const transport = vi.fn<Transport>().mockResolvedValue({ status: 200 });
+    await send(transport, {}, NOW + 10_000);
+    expect(transport.mock.calls[0]?.[0].timeoutMs).toBe(50_000);
+  });
 });

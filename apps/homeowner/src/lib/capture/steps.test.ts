@@ -33,10 +33,13 @@ const withdrawn = (type: string) => ({
 describe('consent gating and the order of the steps (AC-01, AC-02, AC-03)', () => {
   it('consent comes first, then the people confirmation, then capture', () => {
     const base = { requirements: requirements(), answers: [] };
-    expect(currentStep({ ...base, consents: [] })).toBe('consent');
-    expect(currentStep({ ...base, consents: [granted('media_capture')] })).toBe('people');
+    expect(currentStep({ storageConfigured: true, ...base, consents: [] })).toBe('consent');
+    expect(
+      currentStep({ storageConfigured: true, ...base, consents: [granted('media_capture')] }),
+    ).toBe('people');
     expect(
       currentStep({
+        storageConfigured: true,
         requirements: requirements(),
         consents: [granted('media_capture')],
         answers: [{ question_key: KEY, answer: true }],
@@ -47,6 +50,7 @@ describe('consent gating and the order of the steps (AC-01, AC-02, AC-03)', () =
   it('a withdrawn consent puts the person back at the consent step, whatever else is done', () => {
     expect(
       currentStep({
+        storageConfigured: true,
         requirements: requirements(),
         consents: [withdrawn('media_capture')],
         answers: [{ question_key: KEY, answer: true }],
@@ -57,6 +61,7 @@ describe('consent gating and the order of the steps (AC-01, AC-02, AC-03)', () =
   it('the audio consent alone does not open capture', () => {
     expect(
       currentStep({
+        storageConfigured: true,
         requirements: requirements(),
         consents: [granted('audio_narration')],
         answers: [{ question_key: KEY, answer: true }],
@@ -73,7 +78,19 @@ describe('consent gating and the order of the steps (AC-01, AC-02, AC-03)', () =
   it('no limits from the server means nothing is offered', () => {
     expect(
       currentStep({
+        storageConfigured: true,
         requirements: requirements(null),
+        consents: [granted('media_capture')],
+        answers: [{ question_key: KEY, answer: true }],
+      }),
+    ).toBe('unavailable');
+  });
+
+  it('limits without a storage origin offer nothing, so the person is not led to a blocked upload', () => {
+    expect(
+      currentStep({
+        storageConfigured: false,
+        requirements: requirements(),
         consents: [granted('media_capture')],
         answers: [{ question_key: KEY, answer: true }],
       }),

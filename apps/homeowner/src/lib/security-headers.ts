@@ -9,6 +9,8 @@ export interface SecurityHeaderOptions {
   readonly apiOrigin: string;
   /** The one storage origin uploads go to (FIX-HO-005); nothing else is added to connect-src. */
   readonly storageOrigin?: string | undefined;
+  /** True only for the capture page: the one page that may use the camera and microphone (m-2). */
+  readonly allowCapture?: boolean;
   readonly provider: {
     readonly connect: readonly string[];
     readonly frame: readonly string[];
@@ -57,7 +59,10 @@ export function securityHeaders(options: SecurityHeaderOptions): Readonly<Record
     'content-security-policy': contentSecurityPolicy(options),
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'strict-origin-when-cross-origin',
-    'permissions-policy': 'camera=(self), microphone=(self), geolocation=()',
+    'permissions-policy':
+      options.allowCapture === true
+        ? 'camera=(self), microphone=(self), geolocation=()'
+        : 'camera=(), microphone=(), geolocation=()',
     'cache-control': 'no-store',
   });
 }

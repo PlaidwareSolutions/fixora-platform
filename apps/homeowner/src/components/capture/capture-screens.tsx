@@ -99,7 +99,7 @@ const sizeText = (bytes: number): string =>
     : `${String(Math.max(1, Math.round(bytes / 1000)))} KB`;
 
 function CaptureScreen({ caseId }: { readonly caseId: string }) {
-  const { api, session, reporter } = useServices();
+  const { api, session, reporter, settings } = useServices();
   const alive = useAlive();
   const online = useOnline();
   const loadedCase = useLoad(
@@ -162,6 +162,11 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   const narrationStream = useRef<MediaStream | undefined>(undefined);
   const narrationRecording = useRef<Recording | undefined>(undefined);
   const itemCounter = useRef(0);
+  // the same objects as `items`, updated at once, so a multi-file selection counts every file (m-5)
+  const itemsRef = useRef<readonly Item[]>([]);
+  // set by a withdrawal: nothing new is accepted until consent is granted again (M-2)
+  const blocked = useRef(false);
+  const [emptyConfirmed, setEmptyConfirmed] = useState(false);
   const checked = useRef(false);
   const [orphanIds, setOrphanIds] = useState<ReadonlySet<string> | undefined>(undefined);
 
@@ -188,15 +193,13 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     latestConsents ??
     (loadedConsents.result.phase === 'success' ? loadedConsents.result.data.consents : undefined);
 
-  // upload state that has to survive a render is held in `items`; mutate through this
+  // `itemsRef` is the one list; an item is changed in place and the state gets a new array, so the
+  // render and the counts of a multi-file selection read the same objects (m-5)
   const patch = useCallback((id: string, change: Partial<Item>): void => {
-    setItems((previous) =>
-      previous.map((item) => {
-        if (item.id !== id) return item;
-        Object.assign(item, change);
-        return { ...item };
-      }),
-    );
+    const found = itemsRef.current.find((item) => item.id === id);
+    if (found === undefined) return;
+    Object.assign(found, change);
+    setItems([...itemsRef.current]);
   }, []);
 
   // The server safety check before anything opens (A-18): once per page load, whatever way the
@@ -315,7 +318,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   }
 
   const limits = requirements.media_limits;
-  const step = currentStep({ requirements, consents, answers: current.intake_answers });
+  const step = currentStep({
+    requirements,
+    storageConfigured: settings.storageOrigin !== undefined,
+    consents,
+    answers: current.intake_answers,
+  });
   const fail = (state: ClientState, failure: ApiFailure, retry?: () => void): void => {
     setProblem({ state, failure, retry });
   };
@@ -339,6 +347,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         });
         return;
       }
+      blocked.current = false;
       await refreshConsents();
     });
   };
@@ -392,10 +401,11 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 
   const existingCount = (): number =>
     current.media.filter((asset) => asset.processing_status !== 'REJECTED').length +
-    items.filter((item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED').length;
+    itemsRef.current.filter((item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED').length;
 
   const addBlob = (blob: Blob, kind: Item['kind']): void => {
-    if (limits === null) return;
+    // nothing is taken in once consent is withdrawn, nor when the capture step is not the one shown
+    if (limits === null || blocked.current || step !== 'capture') return;
     const verdict = validateAsset({ type: blob.type, size: blob.size }, existingCount(), limits);
     if (!verdict.ok) {
       setNotes((previous) => [...previous, refusalText(verdict.reason)]);
@@ -425,7 +435,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       reason: undefined,
       retryable: false,
     };
-    setItems((previous) => [...previous, item]);
+    itemsRef.current = [...itemsRef.current, item];
+    setItems(itemsRef.current);
     void upload(item);
   };
 
@@ -575,15 +586,33 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 
   const withdraw = async (): Promise<void> => {
     await guard.current.run(async () => {
+      // stop what is in flight first: a recording, a narration, every upload not yet stored (M-2)
+      blocked.current = true;
+      recordingRef.current?.stop();
+      narrationRecording.current?.stop();
+      stopStream(narrationStream.current);
+      narrationStream.current = undefined;
+      setNarrating(false);
+      closeCamera();
+      const stopped = itemsRef.current.filter(
+        (item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED',
+      );
+      for (const item of stopped) {
+        item.handle.cancel();
+        patch(item.id, { state: 'REMOVED' });
+      }
+      itemsRef.current = itemsRef.current.filter((item) => !stopped.includes(item));
+      setItems(itemsRef.current);
+      await Promise.all(stopped.map((item) => item.handle.discard()));
       const outcome = await flow.withdrawConsent('media_capture');
       if (!alive()) return;
       if (!outcome.ok) {
+        blocked.current = false;
         fail(outcome.state, outcome.failure, () => {
           setProblem(undefined);
         });
         return;
       }
-      closeCamera();
       await refreshConsents();
     });
   };
@@ -598,13 +627,17 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     reason: item.reason,
     retryable: item.retryable,
   }));
-  const allowSend = canSubmit({
-    states: live.map((item) => item.state),
-    unfinishedOnServer: unfinished.length,
-    online,
-    submitting: sending,
-    submitted: false,
-  });
+  const verifiedCount = current.media.filter((asset) => asset.verified).length;
+  const needsEmptyConfirm = verifiedCount === 0;
+  const allowSend =
+    (!needsEmptyConfirm || emptyConfirmed) &&
+    canSubmit({
+      states: live.map((item) => item.state),
+      unfinishedOnServer: unfinished.length,
+      online,
+      submitting: sending,
+      submitted: false,
+    });
 
   const wording = <WordingMarker status={requirements.release_status} />;
   const notice = (
@@ -684,6 +717,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         narrating={narrating}
         online={online}
         canSend={allowSend}
+        {...(needsEmptyConfirm ? { noEvidenceText: requirements.no_evidence_notice } : {})}
+        noEvidenceConfirmed={emptyConfirmed}
+        onNoEvidenceChange={setEmptyConfirmed}
         sending={sending}
         accept={limits.allowed_content_types.join(',')}
         onStartCamera={() => {

@@ -883,6 +883,7 @@ export type CaptureRequirementsResponse = {
     readonly text: string;
   };
   readonly declined_notice: string;
+  readonly no_evidence_notice: string;
   readonly guidance: ReadonlyArray<{
     readonly key: string;
     readonly text: string;

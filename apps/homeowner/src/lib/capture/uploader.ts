@@ -37,6 +37,11 @@ export interface TransportRequest {
   readonly body: Blob;
   readonly onProgress?: ((sent: number, total: number) => void) | undefined;
   readonly signal?: AbortSignal | undefined;
+  /**
+   * How long the request may take: the time the link has left, the one upload setting there is
+   * (the server's link lifetime). The client invents no value of its own (FIX-HO-005 m-6).
+   */
+  readonly timeoutMs?: number | undefined;
 }
 
 /** Resolves with the HTTP status; rejects (with nothing the caller reads) when there was no answer. */
@@ -81,6 +86,7 @@ export async function putObject(input: {
       body,
       onProgress: input.onProgress,
       signal: input.signal,
+      timeoutMs: Math.max(1, link.expiresAt.getTime() - input.now()),
     });
     if (answer.status >= 200 && answer.status < 300) return { kind: 'stored' };
     if (answer.status === 412) return { kind: 'exists' };
@@ -97,6 +103,10 @@ export const xhrTransport: Transport = (request) =>
     xhr.open('PUT', request.url);
     for (const [name, value] of Object.entries(request.headers)) xhr.setRequestHeader(name, value);
     xhr.withCredentials = false;
+    if (request.timeoutMs !== undefined) xhr.timeout = request.timeoutMs;
+    xhr.ontimeout = () => {
+      reject(new Error('upload timed out'));
+    };
     if (request.onProgress !== undefined) {
       const report = request.onProgress;
       xhr.upload.onprogress = (event) => {

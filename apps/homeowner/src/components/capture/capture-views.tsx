@@ -183,6 +183,7 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   storage: 'The file could not be sent after several tries.',
   mismatch: 'The file that arrived was not the file that was sent. It was not kept.',
   attempts_exhausted: 'This file could not be sent after several tries.',
+  cancelled: 'This file was stopped because you withdrew your consent.',
   unexpected: 'Something went wrong with this file.',
 };
 
@@ -265,6 +266,9 @@ export function CaptureView({
   narrating,
   online,
   canSend,
+  noEvidenceText,
+  noEvidenceConfirmed,
+  onNoEvidenceChange,
   sending,
   accept,
   onStartCamera,
@@ -291,6 +295,10 @@ export function CaptureView({
   readonly narrating: boolean;
   readonly online: boolean;
   readonly canSend: boolean;
+  /** Set when the case has no verified asset: the server's sentence to confirm before sending. */
+  readonly noEvidenceText?: string | undefined;
+  readonly noEvidenceConfirmed?: boolean;
+  readonly onNoEvidenceChange?: (confirmed: boolean) => void;
   readonly sending: boolean;
   readonly accept: string;
   readonly onStartCamera: () => void;
@@ -424,6 +432,25 @@ export function CaptureView({
         Sending is the last step. After it, files can no longer be added.
         {unfinished.length > 0 ? ' Remove the unfinished file first.' : ''}
       </p>
+      {noEvidenceText === undefined ? null : (
+        <p>
+          <span id="no-evidence-text" data-testid="no-evidence-text">
+            {noEvidenceText}
+          </span>
+          <br />
+          <label>
+            <input
+              type="checkbox"
+              checked={noEvidenceConfirmed === true}
+              aria-describedby="no-evidence-text"
+              onChange={(event) => {
+                onNoEvidenceChange?.(event.target.checked);
+              }}
+            />{' '}
+            I confirm
+          </label>
+        </p>
+      )}
       <button type="button" onClick={onSend} disabled={!canSend}>
         {sending ? 'Sending' : 'Send my case'}
       </button>

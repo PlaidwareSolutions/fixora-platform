@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createReporter } from '../reporting';
 import type { ClientReport } from '../reporting';
 import { scriptedProvider } from '../test-services';
-import { type CaptureDeps, createCaptureFlow } from './flow';
+import { type CaptureDeps, MAX_EXPIRIES, createCaptureFlow } from './flow';
 import type { Transport } from './uploader';
 
 const CASE = '33333333-3333-4333-8333-333333333333';
@@ -36,8 +36,12 @@ interface Call {
 function setup(
   script: {
     request?: (index: number) => ApiResult<unknown> | undefined;
-    confirm?: (index: number) => 'ok' | 'mismatch' | 'not_uploaded' | 'unavailable';
+    confirm?: (index: number) => 'ok' | 'mismatch' | 'not_uploaded' | 'unavailable' | 'conflict';
     puts?: (index: number) => number | 'throw';
+    /** How far the server clock is behind the client: links are issued already (nearly) ended. */
+    serverBehindMs?: number;
+    /** Holds every send until released (to cancel or overlap uploads). */
+    gate?: Promise<void>;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -73,7 +77,7 @@ function setup(
             asset_id: `asset-${String(requests)}`,
             upload_url: `https://storage.example.test/${SECRET}-${String(requests)}?X-Signature=${SECRET}`,
             method: 'PUT',
-            expires_at: new Date(clock + 900_000).toISOString(),
+            expires_at: new Date(clock - (script.serverBehindMs ?? 0) + 900_000).toISOString(),
             required_headers: {
               'content-type': 'video/webm',
               'content-length': '4',
@@ -89,6 +93,7 @@ function setup(
         if (mode === 'not_uploaded') {
           return Promise.resolve(fail(apiFailure(409, 'DIAGNOSIS_MEDIA_NOT_UPLOADED')));
         }
+        if (mode === 'conflict') return Promise.resolve(fail(apiFailure(409, 'VERSION_CONFLICT')));
         if (mode === 'unavailable')
           return Promise.resolve(fail(apiFailure(503, 'DATABASE_UNAVAILABLE')));
         if (mode === 'mismatch') {
@@ -123,13 +128,16 @@ function setup(
       return Promise.resolve(good({}));
     },
   };
-  const transport: Transport = (request) => {
+  const signals: (AbortSignal | undefined)[] = [];
+  const transport: Transport = async (request) => {
     urls.push(request.url);
+    signals.push(request.signal);
+    if (script.gate !== undefined) await script.gate;
+    if (request.signal?.aborted === true) throw new Error('aborted');
     const outcome = script.puts?.(puts) ?? 200;
     puts += 1;
-    return outcome === 'throw'
-      ? Promise.reject(new Error(`failed ${request.url}`))
-      : Promise.resolve({ status: outcome });
+    if (outcome === 'throw') throw new Error(`failed ${request.url}`);
+    return { status: outcome };
   };
   const deps: CaptureDeps = {
     api: api as never,
@@ -145,6 +153,7 @@ function setup(
     calls,
     reports,
     urls,
+    signals,
     ops: () => calls.map((call) => call.operation),
     advance: (ms: number) => {
       clock += ms;
@@ -415,5 +424,109 @@ describe('what leaves the flow (AC-07)', () => {
     await t.flow.createUpload(CASE, FILE).run();
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+});
+
+describe('uploads of one case run one at a time (FIX-HO-005 M-1)', () => {
+  const SECOND = { localId: 'f2', blob: BLOB, contentType: 'video/webm' };
+
+  it('two files started together never overlap: the second asks for its link after the first is confirmed', async () => {
+    const t = setup();
+    const a = t.flow.createUpload(CASE, FILE);
+    const b = t.flow.createUpload(CASE, SECOND);
+    const [one, two] = await Promise.all([a.run(), b.run()]);
+    expect(one.ok && two.ok).toBe(true);
+    expect(t.ops()).toEqual([
+      'requestMediaUpload',
+      'confirmMediaUpload',
+      'requestMediaUpload',
+      'confirmMediaUpload',
+    ]);
+  });
+
+  it('a version conflict on a request or a confirmation is a re-read and a new try with a new key', async () => {
+    let asks = 0;
+    let confirms = 0;
+    const t = setup({
+      request: () => (asks++ === 0 ? fail(apiFailure(409, 'VERSION_CONFLICT')) : undefined),
+      confirm: () => (confirms++ === 0 ? 'conflict' : 'ok'),
+    });
+    const result = await t.flow.createUpload(CASE, FILE).run();
+    expect(result.ok).toBe(true);
+    const requests = t.calls.filter((c) => c.operation === 'requestMediaUpload');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.key).not.toBe(requests[1]?.key);
+    const confirmsSent = t.calls.filter((c) => c.operation === 'confirmMediaUpload');
+    expect(confirmsSent).toHaveLength(2);
+    expect(confirmsSent[0]?.key).not.toBe(confirmsSent[1]?.key);
+  });
+
+  it('a conflict that never clears ends as a retryable failure, not a loop', async () => {
+    const t = setup({ request: () => fail(apiFailure(409, 'VERSION_CONFLICT')) });
+    const result = await t.flow.createUpload(CASE, FILE).run();
+    expect(result).toEqual({ ok: false, reason: 'unavailable', retryable: true });
+    expect(t.calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it('a second press while a run is pending joins it: one send (m-7)', async () => {
+    const t = setup();
+    const upload = t.flow.createUpload(CASE, FILE);
+    const [one, two] = await Promise.all([upload.run(), upload.run()]);
+    expect(one).toBe(two);
+    expect(t.urls).toHaveLength(1);
+  });
+});
+
+describe('cancel stops an upload (FIX-HO-005 M-2)', () => {
+  it('a send in progress is aborted, nothing is confirmed, and discard frees the asset', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const t = setup({ gate });
+    const upload = t.flow.createUpload(CASE, FILE);
+    const running = upload.run();
+    await vi.waitFor(() => {
+      expect(t.urls).toHaveLength(1);
+    });
+    upload.cancel();
+    release();
+    expect(await running).toEqual({ ok: false, reason: 'cancelled', retryable: false });
+    expect(t.signals[0]?.aborted).toBe(true);
+    expect(t.ops()).not.toContain('confirmMediaUpload');
+    await upload.discard();
+    expect(t.ops()).toContain('abandonMediaUpload');
+  });
+
+  it('a queued upload cancelled before it starts never asks for a link', async () => {
+    const t = setup();
+    const first = t.flow.createUpload(CASE, FILE);
+    const second = t.flow.createUpload(CASE, {
+      localId: 'f2',
+      blob: BLOB,
+      contentType: 'video/webm',
+    });
+    const running = [first.run(), second.run()];
+    second.cancel();
+    const [one, two] = await Promise.all(running);
+    expect(one?.ok).toBe(true);
+    expect(two).toMatchObject({ ok: false, reason: 'cancelled' });
+    expect(t.ops().filter((op) => op === 'requestMediaUpload')).toHaveLength(1);
+  });
+});
+
+describe('links that end early are bounded (FIX-HO-005 M-3)', () => {
+  it('a device clock ahead of the server fails the file after MAX_EXPIRIES links, not for ever', async () => {
+    const t = setup({ serverBehindMs: 1_000_000 });
+    const upload = t.flow.createUpload(CASE, FILE);
+    expect(await upload.run()).toEqual({
+      ok: false,
+      reason: 'attempts_exhausted',
+      retryable: false,
+    });
+    expect(t.ops().filter((op) => op === 'requestMediaUpload')).toHaveLength(MAX_EXPIRIES);
+    expect(t.urls).toHaveLength(0);
+    // every link was freed
+    expect(t.ops().filter((op) => op === 'abandonMediaUpload')).toHaveLength(MAX_EXPIRIES);
   });
 });

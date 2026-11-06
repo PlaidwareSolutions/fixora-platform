@@ -99,6 +99,7 @@ describe('FIX-HO-005: capture and upload through @fixora/api-client', () => {
       ...read.data.consents.map((c) => c.purpose_text),
       read.data.people_in_frame.text,
       read.data.declined_notice,
+      read.data.no_evidence_notice,
       ...read.data.guidance.map((g) => g.text),
     ]) {
       expect(text).toMatch(/^PLACEHOLDER \(not for release\)/);

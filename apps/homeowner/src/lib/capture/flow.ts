@@ -31,6 +31,14 @@ import { type PutOutcome, type Transport, type UploadLink, putObject } from './u
 export const MAX_PUT_ATTEMPTS = 4;
 /** A link that failed twice is not tried a third time: an opaque failure may be an expired link. */
 export const MAX_FAILURES_PER_LINK = 2;
+/**
+ * A file may see this many links end before they are used (by the local clock, or refused as
+ * expired); the last one fails the file instead of asking for another. A device clock ahead of the
+ * server would otherwise ask for links for ever (FIX-HO-005 M-3).
+ */
+export const MAX_EXPIRIES = 2;
+/** Re-reads after a version conflict on a request or a confirmation (M-1). */
+export const MAX_CONFLICTS = 3;
 
 export type FailureReason =
   | 'consent_required'
@@ -43,6 +51,7 @@ export type FailureReason =
   | 'storage'
   | 'mismatch'
   | 'attempts_exhausted'
+  | 'cancelled'
   | 'unexpected';
 
 export type UploadResult =
@@ -60,6 +69,8 @@ export interface UploadHandle {
   readonly state: MediaState;
   /** The server asset this upload holds right now, if any; for the screen's own bookkeeping only. */
   readonly assetId: string | undefined;
+  /** Stops the upload where it is (a withdrawn consent); a send in progress is aborted. */
+  cancel(): void;
   /** Best effort: frees the unfinished asset of a file the person removes. */
   discard(): Promise<void>;
 }
@@ -122,6 +133,16 @@ export function reasonOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }
 
 export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
   const book = createIntentBook();
+  // one upload at a time per case: each confirmed asset moves the case version, so two at once collide
+  const queues = new Map<string, Promise<unknown>>();
+  const enqueue = <T>(caseId: string, work: () => Promise<T>): Promise<T> => {
+    const result = (queues.get(caseId) ?? Promise.resolve()).then(work, work);
+    queues.set(
+      caseId,
+      result.catch(() => undefined),
+    );
+    return result;
+  };
   const now = deps.now ?? ((): number => Date.now());
   const online = deps.online ?? ((): boolean => true);
   const sleep = deps.sleep ?? defaultSleep;
@@ -244,6 +265,13 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       let putAttempts = 0;
       let requestSeq = 0;
       let reportedStart = false;
+      let expiries = 0;
+      let conflicts = 0;
+      let cancelled = false;
+      let running: Promise<UploadResult> | undefined;
+      const abort = new AbortController();
+      // a function, so no narrowing hides a cancel that arrives while an await is pending
+      const isCancelled = (): boolean => cancelled;
       const pendingAbandons: string[] = [];
 
       const go = (event: MediaEvent): void => {
@@ -297,14 +325,14 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         }
       };
 
-      const requestLink = async (): Promise<UploadResult | undefined> => {
+      const requestLink = async (): Promise<UploadResult | 'retry' | undefined> => {
         const body = {
           content_type: file.contentType,
           size_bytes: file.blob.size,
           purpose: purposeOf(file.contentType),
         };
         const outcome = await run(
-          `request:${file.localId}:${String(requestSeq)}`,
+          `request:${file.localId}:${String(requestSeq)}:${String(conflicts)}`,
           JSON.stringify(body),
           (intent) =>
             deps.api.call('requestMediaUpload', {
@@ -315,6 +343,11 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             }),
         );
         if (!outcome.ok) {
+          if (outcome.state === 'conflict') {
+            // the case moved under us: read again and ask again, with a new key
+            conflicts += 1;
+            return conflicts > MAX_CONFLICTS ? fail('unavailable', true) : 'retry';
+          }
           const { reason, retryable } = reasonOf(outcome);
           return fail(reason, retryable);
         }
@@ -334,13 +367,16 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       const confirm = async (): Promise<UploadResult | undefined> => {
         const id = assetId;
         if (id === undefined) return fail('unexpected', false);
-        const outcome = await run<MediaAssetResponse>(`confirm:${id}`, '', (intent) =>
-          deps.api.call('confirmMediaUpload', {
-            params: { diagnosticId: caseId, assetId: id },
-            body: {},
-            idempotencyKey: intent.idempotencyKey,
-            correlationId: intent.correlationId,
-          }),
+        const outcome = await run<MediaAssetResponse>(
+          `confirm:${id}:${String(conflicts)}`,
+          '',
+          (intent) =>
+            deps.api.call('confirmMediaUpload', {
+              params: { diagnosticId: caseId, assetId: id },
+              body: {},
+              idempotencyKey: intent.idempotencyKey,
+              correlationId: intent.correlationId,
+            }),
         );
         if (!outcome.ok) {
           if (codeOf(outcome) === 'DIAGNOSIS_MEDIA_NOT_UPLOADED') {
@@ -348,6 +384,10 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             stored = false;
             linkFailures += 1;
             return undefined;
+          }
+          if (outcome.state === 'conflict') {
+            conflicts += 1;
+            return conflicts > MAX_CONFLICTS ? fail('unavailable', true) : undefined;
           }
           const { reason, retryable } = reasonOf(outcome);
           return fail(reason, retryable);
@@ -370,6 +410,80 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         return { ok: true, asset };
       };
 
+      /** A link that ended before use: counted, replaced, and the last one fails the file (M-3). */
+      const expire = async (): Promise<UploadResult | undefined> => {
+        expiries += 1;
+        discardLink();
+        await flushAbandons();
+        return expiries >= MAX_EXPIRIES ? fail('attempts_exhausted', false) : undefined;
+      };
+
+      const work = async (): Promise<UploadResult> => {
+        if (state === 'UPLOADED') return fail('unexpected', false);
+        if (state === 'SELECTED_OR_CAPTURED') go('validate');
+        else if (state === 'FAILED') go('retry');
+        for (;;) {
+          if (isCancelled()) return fail('cancelled', false);
+          await flushAbandons();
+          if (!stored) {
+            if (link !== undefined && now() >= link.expiresAt.getTime()) {
+              const ended = await expire();
+              if (ended !== undefined) return ended;
+            } else if (link !== undefined && linkFailures >= MAX_FAILURES_PER_LINK) {
+              discardLink();
+              await flushAbandons();
+            }
+            if (link === undefined) {
+              if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
+              const refused = await requestLink();
+              if (refused === 'retry') continue;
+              if (refused !== undefined) return refused;
+            }
+            const current = link;
+            if (current === undefined) return fail('unexpected', false);
+            if (isCancelled()) return fail('cancelled', false);
+            if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
+            putAttempts += 1;
+            toUploading();
+            if (!reportedStart) {
+              reportedStart = true;
+              funnel('upload_started');
+            } else funnel('upload_retried');
+            const put: PutOutcome = await putObject({
+              link: current,
+              body: file.blob,
+              transport: deps.transport,
+              now,
+              signal: abort.signal,
+              onProgress: (sent, total) => {
+                hooks.onProgress?.(sent, total);
+              },
+            });
+            if (isCancelled()) return fail('cancelled', false);
+            if (put.kind === 'stored' || put.kind === 'exists') {
+              stored = true;
+            } else if (put.kind === 'expired') {
+              putAttempts -= 1;
+              const ended = await expire();
+              if (ended !== undefined) return ended;
+              continue;
+            } else if (put.kind === 'mismatch') {
+              return fail('unexpected', false);
+            } else {
+              linkFailures += 1;
+              if (!online()) return fail('offline', true);
+              if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('storage', false);
+              await sleep(250 * putAttempts);
+              continue;
+            }
+          }
+          if (isCancelled()) return fail('cancelled', false);
+          toUploading();
+          const done = await confirm();
+          if (done !== undefined) return done;
+        }
+      };
+
       const handle: UploadHandle = {
         get state() {
           return state;
@@ -383,63 +497,16 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
           link = undefined;
           await flushAbandons();
         },
-        async run() {
-          if (state === 'UPLOADED') return fail('unexpected', false);
-          if (state === 'SELECTED_OR_CAPTURED') go('validate');
-          else if (state === 'FAILED') go('retry');
-          for (;;) {
-            await flushAbandons();
-            if (!stored) {
-              if (
-                link !== undefined &&
-                (now() >= link.expiresAt.getTime() || linkFailures >= MAX_FAILURES_PER_LINK)
-              ) {
-                discardLink();
-                await flushAbandons();
-              }
-              if (link === undefined) {
-                if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
-                const refused = await requestLink();
-                if (refused !== undefined) return refused;
-              }
-              const current = link;
-              if (current === undefined) return fail('unexpected', false);
-              if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
-              putAttempts += 1;
-              toUploading();
-              if (!reportedStart) {
-                reportedStart = true;
-                funnel('upload_started');
-              } else funnel('upload_retried');
-              const put: PutOutcome = await putObject({
-                link: current,
-                body: file.blob,
-                transport: deps.transport,
-                now,
-                onProgress: (sent, total) => {
-                  hooks.onProgress?.(sent, total);
-                },
-              });
-              if (put.kind === 'stored' || put.kind === 'exists') {
-                stored = true;
-              } else if (put.kind === 'expired') {
-                putAttempts -= 1;
-                discardLink();
-                continue;
-              } else if (put.kind === 'mismatch') {
-                return fail('unexpected', false);
-              } else {
-                linkFailures += 1;
-                if (!online()) return fail('offline', true);
-                if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('storage', false);
-                await sleep(250 * putAttempts);
-                continue;
-              }
-            }
-            toUploading();
-            const done = await confirm();
-            if (done !== undefined) return done;
-          }
+        cancel() {
+          cancelled = true;
+          abort.abort();
+        },
+        run() {
+          // a second press while one run is pending joins it: never two sends of one file
+          running ??= enqueue(caseId, work).finally(() => {
+            running = undefined;
+          });
+          return running;
         },
       };
       return handle;

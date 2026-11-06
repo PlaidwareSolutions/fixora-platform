@@ -28,6 +28,7 @@ describe('the placeholder capture wording', () => {
       ...set.consents.map((c) => c.purpose_text),
       set.people_in_frame.text,
       set.declined_notice,
+      set.no_evidence_notice,
       ...set.guidance.map((g) => g.text),
     ];
     expect(texts.length).toBeGreaterThan(4);
@@ -56,6 +57,7 @@ describe('assertCaptureWording', () => {
     refuses((s) => (s.consents = []));
     refuses((s) => (s.release_status = 'MAYBE'));
     refuses((s) => (s.declined_notice = ''));
+    refuses((s) => (s.no_evidence_notice = ''));
     refuses((s) => (s.people_in_frame = { confirmation_key: 'Bad Key', text: 'x' }));
     refuses(
       (s) =>

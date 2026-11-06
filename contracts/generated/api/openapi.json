@@ -11939,6 +11939,7 @@
           "consents",
           "people_in_frame",
           "declined_notice",
+          "no_evidence_notice",
           "guidance"
         ],
         "additionalProperties": false,
@@ -12036,6 +12037,10 @@
           },
           "declined_notice": {
             "description": "The sentence shown when the homeowner declines media capture.",
+            "type": "string"
+          },
+          "no_evidence_notice": {
+            "description": "The sentence the homeowner explicitly confirms before a case with no verified asset is sent.",
             "type": "string"
           },
           "guidance": {

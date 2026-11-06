@@ -476,4 +476,108 @@ test('the page allows the storage origin and no other in connect-src, and the ca
   const connect = csp.split('; ').find((d) => d.startsWith('connect-src')) ?? '';
   expect(connect.split(' ')).toEqual(['connect-src', "'self'", API_ORIGIN, STORAGE_ORIGIN]);
   expect(response?.headers()['permissions-policy']).toContain('camera=(self)');
+  // every other page keeps the camera and microphone off
+  const other = await page.goto('/home');
+  expect(other?.headers()['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
+});
+
+test('M-1, m-5: files chosen together upload one after the other, and the count limit holds across the selection', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  const input = page.getByLabel('Choose photos or video');
+  await input.setInputFiles([file('a.webm'), file('b.webm', 'video/webm', 3000)]);
+  await expect(received(page)).toHaveCount(2);
+  const data = await readCase(principal, caseId);
+  expect(data.media.filter((m) => m.verified)).toHaveLength(2);
+  expect(data.media.filter((m) => !m.verified && m.processing_status !== 'REJECTED')).toHaveLength(
+    0,
+  );
+  // no request failed on a version conflict
+  expect(seen.requests.filter((r) => r.url.includes('/media/upload-requests'))).toHaveLength(2);
+  // the case holds at most four: two more are taken, the fifth and sixth file of a larger selection are refused
+  await input.setInputFiles([file('c.webm'), file('d.webm'), file('e.webm'), file('f.webm')]);
+  await expect(received(page)).toHaveCount(4);
+  await expect(page.getByTestId('refusals').locator('li')).toHaveCount(2);
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(4);
+});
+
+test('M-2: withdrawing during a recording stops it, takes nothing in, and returns to consent', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const stored = (await storedObjects()).count;
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByRole('button', { name: 'Open the camera' }).click();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('asset')).toHaveCount(0);
+  expect((await storedObjects()).count).toBe(stored);
+  expect((await readCase(principal, caseId)).media).toEqual([]);
+});
+
+test('M-2: withdrawing during an upload aborts it and leaves no unfinished asset', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  let hold: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    hold = resolve;
+  });
+  let started: () => void = () => undefined;
+  const sending = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  await page.route(`${STORAGE_ORIGIN}/**`, async (route) => {
+    if (route.request().method() !== 'PUT') {
+      await route.continue();
+      return;
+    }
+    started();
+    await gate;
+    await route.abort('failed').catch(() => undefined);
+  });
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await sending;
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  hold();
+  const data = await readCase(principal, caseId);
+  expect(data.media.filter((m) => m.verified)).toHaveLength(0);
+  await expect
+    .poll(async () => {
+      const fresh = await readCase(principal, caseId);
+      return fresh.media.filter((m) => !m.verified && m.processing_status !== 'REJECTED').length;
+    })
+    .toBe(0);
+});
+
+test('M-4: a case with no verified file needs an explicit confirmation before it is sent', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await expect(page.getByTestId('no-evidence-text')).toContainText('PLACEHOLDER');
+  const send = page.getByRole('button', { name: 'Send my case' });
+  await expect(send).toBeDisabled();
+  await checkAccessibility();
+  await page.getByLabel('I confirm').check();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect((await readCase(principal, caseId)).media).toEqual([]);
 });

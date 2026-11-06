@@ -23,7 +23,7 @@ describe('securityHeaders (AC-14)', () => {
     expect(headers).toMatchObject({
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
-      'permissions-policy': 'camera=(self), microphone=(self), geolocation=()',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=()',
       'cache-control': 'no-store',
     });
   });
@@ -68,5 +68,20 @@ describe('securityHeaders (AC-14)', () => {
         developmentRuntime: false,
       })['content-security-policy'] ?? '';
     expect(without).not.toContain(storage);
+  });
+
+  it('allows the camera and microphone to self on the capture page only (FIX-HO-005 m-2)', () => {
+    const base = {
+      nonce: NONCE,
+      apiOrigin: 'https://api.example.test',
+      provider: { connect: [], frame: [], script: [] },
+      developmentRuntime: false,
+    };
+    expect(securityHeaders({ ...base, allowCapture: true })['permissions-policy']).toBe(
+      'camera=(self), microphone=(self), geolocation=()',
+    );
+    expect(securityHeaders(base)['permissions-policy']).toBe(
+      'camera=(), microphone=(), geolocation=()',
+    );
   });
 });

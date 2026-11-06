@@ -115,6 +115,7 @@ export const getCaptureRequirements = (
         consents: wording.consents,
         people_in_frame: wording.people_in_frame,
         declined_notice: wording.declined_notice,
+        no_evidence_notice: wording.no_evidence_notice,
         guidance: wording.guidance,
       }),
     );
