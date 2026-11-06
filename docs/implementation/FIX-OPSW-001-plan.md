@@ -188,6 +188,24 @@ Each break was one edit, the named test file run, then `git checkout -- <file>`.
 
 B9 as first planned (drop the `FORBIDDEN` name check) would not have failed, because the allow-list already drops every such field; the reporter keeps both on purpose (defence in depth), so the break targets the allow-list.
 
+### 4.4b Review fixes and their breaks (after the review of `5cf0baa`)
+
+Fixed: B1 (the form stays mounted for `signing_in`; sign-in failures shown), M1 (sign-out on every screen reached while signed in), M2 (browser test in `apps/operations/e2e`, wired into `pnpm test:e2e`; axe waiver, section 4.6), M3 (requirement wording, H-7 replaced), M4 (proxy matcher and test), M5 (hand-offs H-8 to H-10, R-1, backlog, sequence, manifest), M6 (pages are client components, scan), minor 3 (health check fails on a misconfiguration; D9 wording), 4 (`access_denied`, `access_check_failed`, `sign_in_failed`; sink silent when deployed), 5 (tighter tests, 429, timeout), 6 (names), 7 (AC-10), 9 (placeholder text on the screen); minor hand-offs M-1 to M-5 recorded in section 2.
+
+| # | Break (one edit, test run, `git checkout`) | Failed |
+| --- | --- | --- |
+| N1 | `signing_in` returns `loading` again | `gate.test.ts` (1) |
+| N2 | `signOut: true` removed from denials | `gate.test.ts` (1) |
+| N3 | matcher back to `health\|` | `proxy.test.ts` (3: `/healthzzz`, `/health-check`, `/healthy/x`) |
+| N4 | `'use client'` removed from `/ops` | `source-scan.test.ts` (1) |
+| N5 | the configuration check removed from `/health` | `app/health/route.test.ts` (2) |
+| N6 | the sign-out button removed from `GateView` | `access-gate.test.tsx` (5) |
+| N7 | `signing_in` returns `loading`, built and run in a browser | browser: 4 failed (email-code journey, forbidden, focus, server down) |
+| N8 | the `visibilitychange` listener removed, built | browser: the focus test failed |
+| N9 | matcher back to `health\|`, built | browser: the CSP-on-`/healthzzz` test failed |
+
+Not broken by hand: the reporter names in `use-access.ts` (no test runs the hook), and the deployed-sink statement.
+
 ### 4.5 Battery and CI
 
 The lead's battery and the CI run are recorded in the pull request and the completion report, not here (this file must not change the head they ran on).
