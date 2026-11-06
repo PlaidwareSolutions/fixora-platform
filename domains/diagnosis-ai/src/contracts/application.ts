@@ -138,7 +138,7 @@ import {
   assertReleaseMediaLimits,
   assertReleaseSettings,
   intakeQuestionsOf,
-  reviewerScopeProseAllowed,
+  governanceWithEvidenceReturns,
   placeholderGovernance,
 } from '../domain/state-machines/settings.js';
 import {
@@ -201,6 +201,7 @@ export type {
   IntakeQuestionSet,
   IntakeSection,
 } from '../domain/value-objects/intake-questions.js';
+export { governanceWithEvidenceReturns };
 export type {
   MediaLimits,
   DiagnosisGovernance,
@@ -411,7 +412,8 @@ export function createDiagnosisApplication(
     safety: options.safety,
     store: options.objectStore,
     mediaLimits: governance.mediaLimits,
-    scopeProseApproved: reviewerScopeProseAllowed(governance.settings, options.release === true),
+    release: options.release === true,
+    approvedRecommendationCodes: governance.settings.approvedRecommendationCodes ?? [],
     systemActors: options.systemActors,
     logger: logger.child({ domain: DOMAIN }),
     counters: Object.freeze({

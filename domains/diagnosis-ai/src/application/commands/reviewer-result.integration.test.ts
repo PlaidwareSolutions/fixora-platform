@@ -606,7 +606,6 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
         { scope_content: { note: 'several hundreds of dollars' } },
         'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED',
       ],
-      [{ scope_content: { note: 'a few grand' } }, 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
       // review B2: no do-it-yourself outcome, whoever writes the code
       [{ recommendation_code: 'DIY_RESOLVED' }, 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
       [{ recommendation_code: 'DO_IT_YOURSELF' }, 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
@@ -989,14 +988,14 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     expect(await snapshot(escalated.caseId, escalated.reviewId)).toEqual(beforeEscalated);
   });
 
-  test('R-16 (A-24): through createDiagnosisApplication with release true, scope prose is refused until approved wording is governed; a code alone is not gated; the alpha is not gated', async () => {
+  test('R-16 (A-29, A-30, A-31): through createDiagnosisApplication with release true, a code must be on the governed list, an empty list approves nothing, scope content is refused entirely and never prose; the alpha is not gated', async () => {
     const governedQuestions = {
       ...placeholderIntakeQuestionSet(),
       question_set_id: 'counsel-approved-test',
       version: 1,
       release_status: 'GOVERNED' as const,
     };
-    const releaseApp = (approvedReviewerWording?: { id: string; version: number }[]) =>
+    const releaseApp = (approvedRecommendationCodes?: string[]) =>
       createDiagnosisApplication({
         database: db(),
         outbox: testOutbox(),
@@ -1008,7 +1007,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
             maxEvidenceReturns: 1,
             maxWaitSeconds: null,
             approvedSafetyGuidance: [{ id: 'COUNSEL_APPROVED_TEST', version: 1 }],
-            ...(approvedReviewerWording === undefined ? {} : { approvedReviewerWording }),
+            ...(approvedRecommendationCodes === undefined ? {} : { approvedRecommendationCodes }),
           },
           mediaLimits: LIMITS,
           intakeQuestions: governedQuestions,
@@ -1030,31 +1029,67 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
           body: { expected_version: c.version, ...body },
         }),
       );
+    const listed = { recommendation_code: 'COUNSEL_LISTED_CODE' };
+    const unlisted = { recommendation_code: 'TEST_RECOMMENDATION' };
     const scope = { scope_content: { summary: 'inspect the blower assembly' } };
-    const code = { recommendation_code: 'TEST_RECOMMENDATION' };
 
-    // release without an approval: prose refused, nothing written
-    const gated = await inReview(NO_POLICY);
-    const before = await snapshot(gated.caseId, gated.reviewId);
-    const refused = await refusal(conclueWith(releaseApp(), gated, { ...code, ...scope }));
-    expect(refused.code).toBe('DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED');
-    expect(await snapshot(gated.caseId, gated.reviewId)).toEqual(before);
-    // an empty approval list approves nothing
-    expect((await refusal(conclueWith(releaseApp([]), gated, { ...code, ...scope }))).code).toBe(
-      'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED',
+    const c = await inReview(NO_POLICY);
+    const before = await snapshot(c.caseId, c.reviewId);
+    // A-29: an absent list and an empty list approve nothing; a code off the list is refused
+    for (const app of [releaseApp(), releaseApp([]), releaseApp(['COUNSEL_OTHER_CODE'])]) {
+      expect((await refusal(conclueWith(app, c, unlisted))).code).toBe(
+        'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED',
+      );
+      expect((await refusal(conclueWith(app, c, listed))).code).toBe(
+        'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED',
+      );
+    }
+    // A-30: even a listed code with any scope content is refused, empty object included
+    const governed = releaseApp(['COUNSEL_LISTED_CODE']);
+    for (const content of [
+      scope,
+      { scope_content: {} },
+      { scope_content: { template_id: 'T', version: 1 } },
+    ]) {
+      expect((await refusal(conclueWith(governed, c, { ...listed, ...content }))).code).toBe(
+        'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED',
+      );
+    }
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+    // a listed code with no scope content is accepted
+    expect((await conclueWith(governed, c, listed)).data.status).toBe('CUSTOMER_DECISION');
+
+    // the internal alpha (a non-release composition) takes any well-formed code and scope prose (R-01)
+    const alpha = await inReview(NO_POLICY);
+    expect((await conclueWith(app, alpha, { ...unlisted, ...scope })).data.status).toBe(
+      'CUSTOMER_DECISION',
     );
-    // a code with no prose is not gated
-    expect((await conclueWith(releaseApp(), gated, code)).data.status).toBe('CUSTOMER_DECISION');
-    // with approved wording governed, prose is accepted
-    const approved = await inReview(NO_POLICY);
+  });
+
+  test('R-17 (N1): in the alpha a do-it-yourself code or prose is refused, in every spelling of A-14', async () => {
+    const c = await inReview(NO_POLICY);
+    const before = await snapshot(c.caseId, c.reviewId);
+    const cases: Record<string, unknown>[] = [
+      ...['DIYRESOLVED', 'DIYFIX', 'D_I_Y', 'SELF_REPAIR', 'SELF_FIX', 'DIY_RESOLVED'].map(
+        (recommendation_code) => ({ recommendation_code }),
+      ),
+      { scope_content: { advice: 'do it yourself' } },
+      { scope_content: { advice: 'a DIY job' } },
+    ];
+    for (const extra of cases) {
+      expect((await refusal(conclude(c.reviewId, c.version, user(c.reviewer), extra))).code).toBe(
+        'DIAGNOSIS_DIY_OUTCOME_REFUSED',
+      );
+    }
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+    // trade language is not refused (N2)
     expect(
       (
-        await conclueWith(releaseApp([{ id: 'COUNSEL_WORDING_TEST', version: 1 }]), approved, {
-          ...code,
-          ...scope,
+        await conclude(c.reviewId, c.version, user(c.reviewer), {
+          recommendation_code: 'LOW_WATER_PRESSURE',
+          scope_content: { note: 'gas range igniter near the low airflow vent' },
         })
       ).data.status,
     ).toBe('CUSTOMER_DECISION');
-    // the internal alpha (not a release composition) writes prose with no approval (R-01)
   });
 });

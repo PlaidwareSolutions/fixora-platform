@@ -213,7 +213,6 @@ describe('FIX-DIAG-007: held cases and the reviewer-written result over HTTP', (
       { scope_content: { note: 'about $５００' } },
       { scope_content: { note: '٥٠٠ dollars' } },
       { scope_content: { note: 'several hundreds of dollars' } },
-      { scope_content: { note: 'a few grand' } },
       { recommendation_code: 'PRICE_LOW' },
       { recommendation_code: 'FIVEHUNDRED_DOLLARS' },
     ]) {

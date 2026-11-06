@@ -301,8 +301,18 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
         onStep?.(step);
       };
       // a case moves at most through four stored states in one delivery
+      let seen = '';
       for (let guard = 0; guard < 6; guard += 1) {
         const plan = await readPlan(caseId);
+        // a step that replayed changed nothing: this delivery is stale (an old event of a case that
+        // went back for more evidence and was resubmitted). It ends as skipped, with no false
+        // failure; the newer delivery drives the case (review N6)
+        const here = `${plan.status}:${String(plan.version)}`;
+        if (here === seen) {
+          noted('StartMediaProcessing', 'stale');
+          return 'skipped';
+        }
+        seen = here;
         if (plan.status === 'SUBMITTED') {
           begin('StartMediaProcessing');
           await commit((tx) =>

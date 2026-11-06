@@ -527,6 +527,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         error('DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'),
         error('DIAGNOSIS_DIY_OUTCOME_REFUSED'),
         error('DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED'),
+        error('DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED'),
         error('DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT'),
       ],
       handle: async (request) =>

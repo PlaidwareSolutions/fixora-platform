@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 import {
   GOVERNED_SETTINGS_PLACEHOLDER,
   assertReleaseSettings,
+  placeholderRecommendationCode,
   placeholderSafetyGuidance,
 } from './settings.js';
 
@@ -108,6 +109,28 @@ describe('release gate: the governed placeholder is not wired into production co
     }).not.toThrow();
     expect(() => {
       assertReleaseSettings({ maxEvidenceReturns: -1, maxWaitSeconds: null });
+    }).toThrow(TypeError);
+    // FIX-DIAG-007 N4: the placeholder code is not a code counsel approved; an empty list is allowed
+    // (it approves nothing) and a real code is allowed; a malformed code is a defect
+    const governed = {
+      maxEvidenceReturns: 2,
+      maxWaitSeconds: null,
+      approvedSafetyGuidance: [{ id: 'COUNSEL_APPROVED_TEST', version: 1 }],
+    };
+    expect(() => {
+      assertReleaseSettings({
+        ...governed,
+        approvedRecommendationCodes: [placeholderRecommendationCode()],
+      });
+    }).toThrow(/placeholder code/);
+    expect(() => {
+      assertReleaseSettings({ ...governed, approvedRecommendationCodes: [] });
+    }).not.toThrow();
+    expect(() => {
+      assertReleaseSettings({ ...governed, approvedRecommendationCodes: ['COUNSEL_LISTED_CODE'] });
+    }).not.toThrow();
+    expect(() => {
+      assertReleaseSettings({ ...governed, approvedRecommendationCodes: ['not a code'] });
     }).toThrow(TypeError);
   });
 });

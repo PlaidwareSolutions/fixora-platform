@@ -173,7 +173,7 @@ Each rule was broken once in the source after the commit, the named tests were r
 | B2 do-it-yourself outcome | `recommendationCodeViolation` refuses a code whose tokens include `diy` or `yourself` (or `doityourself` written together) with the new `DIAGNOSIS_DIY_OUTCOME_REFUSED`, for the reviewer's code and the worker's. It invents no vocabulary. The runbook says a result may not tell the homeowner to do the repair. The A-14 unit test now sees a recommendation code, and R-07, the HTTP test and the worker publish test cover it. A DIY idea in the scope prose is covered only by the reviewer's duty (the runbook), not by code. |
 | M1 `POLICY_UNRESOLVED` is not always "no policy" | Trust & Risk was not changed. The one change is minimal and in `@fixora/platform-policy`: `evaluatePolicy` throws `noActiveVersionError()` (`POLICY_UNRESOLVED` with the closed `details.basis = NO_ACTIVE_VERSION`) only when the source has no active version. A governed placeholder and a resolution fault (ambiguity, moved ancestor) stay a bare `POLICY_UNRESOLVED`. Diagnosis stores a `review` check with no policy only for the basis (`isNoActiveVersion`); anything else is `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE` and refuses the submit and the safety check, storing nothing. **A placeholder version counts as a fault, the safe reading.** Every test that scripted a bare `POLICY_UNRESOLVED` as "no policy" now scripts `noActiveVersionError()`. Tests: platform-policy evaluate and index tests, R-13. |
 | M2 no-policy case must wait for media | Fixed: only `REFUSED` routes at once; D-5 reconciled; a test (no-policy with pending media waits, then routes, no provider call). |
-| M3 `requiredFactors: 'multi'` | No code change. Recorded as the named pre-beta gate **H-5a** in the requirement and section 7: `conclude-with-result` and `close-with-safety-guidance` join the H-5a list of FIX-OPSW-001. |
+| M3 `requiredFactors: 'multi'` | No code change. Recorded as the named pre-beta gate **H-5a** in the requirement and section 7: `concludeHeldCaseWithResult` (`conclude-with-result`), `closeWithSafetyGuidance` (`close-with-safety-guidance`) and `listHeldCases` (`GET /manage/diagnostics/held`) join the H-5a list of FIX-OPSW-001. |
 | usage before validation | `readUsage` runs first; a malformed billed answer's units are recorded (test). |
 | requirement concurrency line, AC-P2 lease | Corrected; AC-P2-04 added. |
 | plan critique item 7 | Corrected (old-event replay). |
@@ -230,4 +230,26 @@ Each rule was broken once in the source after the commit, the named tests were r
 | D4 the evidence floor removed | the unit test `A-27: a result needs a usable asset ...` and R-12 failed |
 
 No break was made for "a stored check is cleared": no operation writes or deletes a check, so R-15 compares the rows instead (identical after the return, a second appended by the next submit).
+
+## 11. Founder decisions of 2026-11-06 and the final review round
+
+Recorded first in `founder-decisions-needed.md` section 1 (round 5 additions) and amendments A-28 to A-31. No migration, actor or event contract; no new Diagnosis manifest port.
+
+| Item | Outcome |
+| --- | --- |
+| 1. Return count | `GOVERNED_EVIDENCE_RETURNS = 2` in `apps/api/src/composition/diagnosis.ts`, applied through the domain helper `governanceWithEvidenceReturns` (the placeholder governance with the count set; every other value stays the placeholder, so production still refuses it). One composition serves Development, Staging and production. Proved over `composeDiagnosis` itself: a unit test of the options for the three environments, and an integration test in Development and in Staging (a held case goes back twice, the third return is `DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE`). `maxWaitSeconds` stays unset (the other half of OD-DIAG-003-01 is open) |
+| 2. Governed code list | `approvedRecommendationCodes` in the settings; `runtime.release` and the list gate `ConcludeHeldCaseWithResult` with `DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED`; an absent or empty list approves nothing; the alpha is unchanged; no list is written. `assertReleaseSettings` refuses a list that holds the placeholder code (one line, N4) and a malformed code (a defect) |
+| 3. Templates | **The simpler reading.** A release composition refuses all `scope_content` (`DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED`, now meaning "no scope content for invited users"); the yes/no setting `approvedReviewerWording` is removed. Approved templates, picked by id and version, are a **named hand-off** (an additive field of the command once counsel supplies one); no shape change was made. The alpha still takes scope prose |
+| Scope of the gates | They apply only to a production composition (`release: true`, set by the API from `APP_ENV`); Development, Staging and tests are the alpha |
+| N1 | `recommendationCodeViolation` reads the code as letters run together (`DIY`, `YOURSELF`, `SELFREPAIR`, `SELFFIX`): `DIYRESOLVED`, `DIYFIX`, `D_I_Y`, `SELF_REPAIR`, `SELF_FIX`. `contentIsDiy` reads scope prose (keys and values) by words and up to three words joined (`do it yourself`, `a DIY job`, `d i y`); used by the reviewer's scope in the alpha and by `publishPreliminaryResult`. Only the words of A-14; the earlier test code `DIYAN_PART` (a code that merely begins with the letters) is now refused, which is the conservative reading of the compact form |
+| N2 | The ambiguous money words (low, high, min, max, rate, range, total) are read in keys only; values and codes read the clear ones (price, cost, fee, dollar, usd, quote, bucks, cent and plurals); `grand` is dropped, so "a few grand" now passes (best-effort, as the header says). `LOW_WATER_PRESSURE`, `HIGH_VOLTAGE_HAZARD`, `REPLACE_RANGE_HOOD`, `CHECK_FLOW_RATE`, `HIGH_PRIORITY`, `gas range igniter`, `unit near Grand Parkway` and `low airflow` pass; `PRICE_LOW` stays refused |
+| N5 | Digits are `\p{N}`; a token made only of number words run together (`FIVEHUNDRED`, `TWOTHOUSAND_PLUS`) is a figure, by segmentation, so a real word such as `STONE` or `TENANT` is not. CJK numerals and slang stay best-effort |
+| N6 | The orchestrator ends a delivery as `skipped` when a step replayed and the next read shows the same status and version (no failure row, no change); the newer event drives the case. Test: an old event replayed after a return and a resubmit. This corrects plan section 5 item 7 for real |
+| N7 | `safety-check.ts` header corrected: no active version stores a no-policy review; a placeholder version or a resolution fault is a fault and refuses the submit with the retryable `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE`; a placeholder version in an environment is an owner error. The retryable code is kept |
+| M2 docs | Requirement Primary Flow step 1 and A-19 now say a refused case routes at once and any other held case waits first, and describe the stale-delivery skip |
+| M3 | H-5a in section 7 names `concludeHeldCaseWithResult` and `listHeldCases` (above) |
+
+### 11.1 Break-by-hand record (final round)
+
+(Written after the breaks, below.)
 

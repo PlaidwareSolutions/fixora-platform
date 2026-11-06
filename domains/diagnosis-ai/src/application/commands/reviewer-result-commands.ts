@@ -8,11 +8,13 @@ import {
   DIAGNOSIS_ACTOR_NOT_PERMITTED,
   DIAGNOSIS_DIY_OUTCOME_REFUSED,
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
+  DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED,
   DIAGNOSIS_REVIEW_NOT_FOUND,
   DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isCode, isText } from '../../domain/value-objects/checks.js';
 import {
+  contentIsDiy,
   holdsNoFigures,
   recommendationCodeViolation,
 } from '../../domain/value-objects/figures-guard.js';
@@ -86,11 +88,19 @@ export async function concludeHeldCaseWithResult(
     const codeProblem = recommendationCodeViolation(code);
     if (codeProblem === 'diy') throw new AppError(DIAGNOSIS_DIY_OUTCOME_REFUSED);
     if (codeProblem === 'figure') throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
+    // A-29: invited users get a governed list of codes only; an empty list approves nothing. The
+    // gate is the production composition's alone (A-31): the internal alpha is not gated.
+    if (runtime.release && !runtime.approvedRecommendationCodes.includes(code)) {
+      throw new AppError(DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED);
+    }
     const scope = body.scope_content;
     if (scope !== undefined) {
       if (!isRecord(scope) || Array.isArray(scope)) throw requestInvalid(['scope_content']);
-      // A-24: free text for the household needs approved wording in a release composition
-      if (!runtime.scopeProseApproved) throw new AppError(DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED);
+      // A-30: a release composition accepts no scope content (approved templates are a named
+      // hand-off, no template exists) and never free prose
+      if (runtime.release) throw new AppError(DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED);
+      // A-14: the words of prose are read too (the alpha)
+      if (contentIsDiy(scope)) throw new AppError(DIAGNOSIS_DIY_OUTCOME_REFUSED);
       if (!holdsNoFigures(scope)) throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     }
     const notes = body.notes === undefined ? null : body.notes;

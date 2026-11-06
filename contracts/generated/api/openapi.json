@@ -8106,7 +8106,7 @@
       "post": {
         "operationId": "concludeHeldCaseWithResult",
         "summary": "Conclude a case held for a person with a reviewer-written result",
-        "description": "ConcludeHeldCaseWithResult (amendment A-20): the named reviewer, the user the review names, concludes a case whose safety check named no active policy with a preliminary result they write: a recommendation code and an optional scope, neither with any price or estimate figure. The result is labelled preliminary and its source is HUMAN_REVIEWED. A refused case (a deny, a check that names a policy and did not allow) is refused with DIAGNOSIS_CASE_HELD and ends only in a safety close; a case whose check allowed uses the ordinary completion; an escalated case is refused. Permission diagnostic.review.complete.",
+        "description": "ConcludeHeldCaseWithResult (amendments A-20, A-25 to A-30): the named reviewer, the user the review names, concludes a case whose safety check named no active policy with a preliminary result they write: a recommendation code and an optional scope, neither with any price or estimate figure. The result is labelled preliminary and its source is HUMAN_REVIEWED. A refused case (a deny, a check that names a policy and did not allow) is refused with DIAGNOSIS_CASE_HELD and ends only in a safety close; a case whose check allowed uses the ordinary completion; an escalated case is refused. Permission diagnostic.review.complete.",
         "security": [
           {
             "bearerAuth": []
@@ -8219,6 +8219,7 @@
           "DIAGNOSIS_INVALID_STATE_TRANSITION",
           "DIAGNOSIS_NOT_HELD_FOR_PERSON",
           "DIAGNOSIS_RECORD_MISMATCH",
+          "DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED",
           "DIAGNOSIS_REQUEST_INVALID",
           "DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT",
           "DIAGNOSIS_REVIEW_COMPLETED",

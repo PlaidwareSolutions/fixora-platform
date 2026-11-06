@@ -23,6 +23,7 @@ import {
 import { readAnalysisSubmission } from '../../domain/value-objects/analysis-submission.js';
 import { isCode, isConfidence } from '../../domain/value-objects/checks.js';
 import {
+  contentIsDiy,
   holdsNoFigures,
   recommendationCodeViolation,
 } from '../../domain/value-objects/figures-guard.js';
@@ -407,6 +408,9 @@ export async function publishPreliminaryResult(
     const confidence = input.confidence ?? null;
     if (confidence !== null && !isConfidence(confidence)) throw requestInvalid(['confidence']);
     const hasScope = input.scopeContent !== undefined;
+    if (hasScope && contentIsDiy(input.scopeContent)) {
+      throw new AppError(DIAGNOSIS_DIY_OUTCOME_REFUSED);
+    }
     if (hasScope && !holdsNoFigures(input.scopeContent)) {
       throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     }

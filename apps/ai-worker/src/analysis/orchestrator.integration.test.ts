@@ -281,6 +281,7 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
   interface Submitted {
     readonly caseId: string;
     readonly userId: string;
+    readonly context: ReturnType<typeof property>;
     readonly assetIds: readonly string[];
   }
 
@@ -353,13 +354,13 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
         propertyContext: context,
       }),
     );
-    return { caseId, userId, assetIds };
+    return { caseId, userId, context, assetIds };
   }
 
   /** The dispatched job of the `DIAGNOSTIC_CASE_SUBMITTED` row, as the outbox dispatcher builds it. */
-  async function jobFor(c: Submitted, attempt = 1, final = true): Promise<EventJob> {
+  async function jobFor(c: Submitted, attempt = 1, final = true, nth = 0): Promise<EventJob> {
     const row = must(
-      (await rowsOf(c.caseId)).find((r) => r.event_type === CASE_SUBMITTED_EVENT_TYPE),
+      (await rowsOf(c.caseId)).filter((r) => r.event_type === CASE_SUBMITTED_EVENT_TYPE)[nth],
     );
     const envelope: EventEnvelope = {
       event_id: row.id,
@@ -883,6 +884,59 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
         ['output', 3],
       ]),
     );
+  });
+
+  test('review N6: an old event replayed after the case went back for more evidence and was resubmitted ends as skipped, with no failure row and no change; the newer event drives the case', async () => {
+    const c = await submitted(NO_POLICY, { assets: 1 });
+    const r = rig();
+    const first = await jobFor(c);
+    await r.processor.process(first);
+    expect((await caseState(c.caseId)).status).toBe('REVIEW_REQUIRED');
+    // a reviewer sends it back for more evidence, and the household submits again
+    const review = must(
+      (await diagnosis.queries.listHumanReviewQueue(200)).reviews.find(
+        (x) => x.diagnostic_case_id === c.caseId,
+      ),
+    );
+    const reviewer = randomUUID();
+    const started = await inTx((tx) =>
+      diagnosis.commands.startHumanReview(tx, {
+        actor: { type: 'user', userId: reviewer },
+        operationId: randomUUID(),
+        reviewId: review.review_id,
+        body: { expected_version: review.case_version },
+      }),
+    );
+    await inTx((tx) =>
+      diagnosis.commands.requestMoreEvidence(tx, {
+        actor: { type: 'user', userId: reviewer },
+        operationId: randomUUID(),
+        reviewId: review.review_id,
+        body: { expected_version: started.data.case_version },
+      }),
+    );
+    expect((await caseState(c.caseId)).status).toBe('DRAFT');
+    const draft = await caseState(c.caseId);
+    safety.scriptNoActivePolicy();
+    await inTx((tx) =>
+      diagnosis.commands.submitDiagnosticCase(tx, {
+        actor: { type: 'user', userId: c.userId },
+        operationId: randomUUID(),
+        caseId: c.caseId,
+        body: { expected_version: draft.version },
+        propertyContext: c.context,
+      }),
+    );
+    const resubmitted = await caseState(c.caseId);
+    expect(resubmitted.status).toBe('SUBMITTED');
+    // the old event replays: nothing changes, nothing fails
+    await r.processor.process({ ...first, attempt: 2 });
+    expect(await caseState(c.caseId)).toEqual(resubmitted);
+    expect(await openFailures(first.id)).toEqual([]);
+    expect(r.provider.calls()).toBe(0);
+    // the newer event drives the case to a reviewer again
+    await r.processor.process(await jobFor(c, 1, true, 1));
+    expect((await caseState(c.caseId)).status).toBe('REVIEW_REQUIRED');
   });
 
   test('a crash after each step: the redelivery continues from the stored state and produces the one result', async () => {

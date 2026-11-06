@@ -252,8 +252,8 @@ export const DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT = defineError({
 });
 
 /**
- * The scope prose a reviewer writes needs approved wording in a release composition (amendment
- * A-24): until counsel approves a template or wording, invited users do not receive it.
+ * A release composition accepts no scope content from a reviewer (amendment A-30): invited users get
+ * counsel-approved templates only, picked by reference, and no template exists yet.
  */
 export const DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED = defineError({
   code: 'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED',
@@ -261,6 +261,19 @@ export const DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED = defineError({
   status: 422,
   retryable: false,
   message: 'Free text for the household is not approved yet.',
+  owner: SAFETY_OWNER,
+});
+
+/**
+ * A release composition accepts only a recommendation code on the governed list (amendment A-29);
+ * an empty list approves nothing.
+ */
+export const DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED = defineError({
+  code: 'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'This recommendation code is not approved.',
   owner: SAFETY_OWNER,
 });
 
@@ -298,6 +311,7 @@ export const DIAGNOSIS_SAFETY_ERRORS = Object.freeze([
   DIAGNOSIS_DIY_OUTCOME_REFUSED,
   DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT,
   DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED,
+  DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED,
 ]);
 
 export const DIAGNOSIS_ERRORS = Object.freeze([
