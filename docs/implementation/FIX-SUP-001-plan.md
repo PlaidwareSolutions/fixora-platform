@@ -97,3 +97,29 @@ OD-W3-02, 03, 04, 07, 09, 10; OD-SUP-001-01; OD-SUP-001-02. Their effect is in `
 4. A required `expires_at` is left to FIX-SUP-003's guard and a `CHECK` on verified states, so a submitted credential can still lack it.
 5. D-7's trigger reads `credentials` inside the schema only, so the migration still names one schema.
 6. `aggregate_operations` has no foreign key: it serves three roots. A wrong id only wastes a row.
+
+## 8. Break-by-hand record
+
+Commit `529f557`, 2026-11-06. Each rule was broken once by hand, the named suite was run on local PostgreSQL 16, the named test failed with exit 1, and the file was restored with `git checkout`. 17 of 17 caught; the tree was clean afterwards.
+
+| Rule broken | Test that failed |
+| --- | --- |
+| Credential holder foreign key removed | `credential-repository`: cannot name another contractor |
+| Insurance holder `CHECK` removed | `credential-repository`: held by a contractor only |
+| Detail-kind foreign key removed | `credential-repository`: sit on a credential of its kind |
+| Evidence key guard off | `credential-repository`: the guard refuses a key |
+| Evidence identity guard off (`bucket`) | `credential-repository`: identity of an object is fixed |
+| Training update trigger removed | `append-only`: training record |
+| Background update trigger removed | `append-only`: background check |
+| `amount_minor` column added | `schema`: no column stores |
+| `partner_role` column added | `schema`: no column stores |
+| User-required `CHECK` removed | `technician-repository`: past INVITED |
+| Decided-status `CHECK` removed | `credential-repository`: a decided state needs |
+| `REVOKED` added to the vocabulary | `schema`: every vocabulary equals |
+| A conflict constraint dropped from the list | `technician-repository`: unique opaque codes |
+| `status_changed_at` always moves | `technician-repository`: status_changed_at |
+| A repository exported from `public.ts` | `public.contract`: runtime exports |
+| The credential DTO leaks the decider | `dto`: no decider |
+| The evidence key loses the holder | `evidence-key`: three private prefixes |
+
+Not broken by hand: the log-needle test, which needs a repository that logs, and none does.
