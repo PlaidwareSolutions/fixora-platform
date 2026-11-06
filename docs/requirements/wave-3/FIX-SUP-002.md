@@ -35,6 +35,9 @@ Contractor administrators, technicians and Operations staff, through the API.
 - `service_profiles.approved_at` gets its writer here (FIX-SUP-003 D-12).
 - A decider's scope comes from Identity; a failed read is an unknown scope, which refuses.
 - Audit rows are written here, from the transition records (invariant 6).
+- A step gate names its step and technician; check that the policy behind it is the one for that step, because no policy name exists yet (FIX-SUP-003 review).
+- A decider's `contractorIds` must list every membership: an empty list means "acts for nobody". The service checks technicians itself but cannot see an administrator (FIX-SUP-003 review); FIX-SUP-005 proves it.
+- Whoever adds an evidence deletion path locks the credential row (FIX-SUP-003 review).
 
 ## Policy Decisions
 

@@ -42,7 +42,7 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 ### OD-SUP-003-02 Leaving `SUSPENDED`, `INACTIVE` and `REJECTED` (founder)
 
 - **Question.** Can a suspended technician return, can an inactive one come back, can a rejected one re-apply, and who decides?
-- **Why.** The specification lists them as exceptions and defines no way out. The build has no such row: `SUSPENDED` can only go to `INACTIVE`; `INACTIVE` and `REJECTED` are terminal.
+- **Why.** The specification lists them as exceptions and defines no way out. The build has no such row: `SUSPENDED` can only go to `INACTIVE`; `INACTIVE` and `REJECTED` are terminal. So today a suspension can end only in termination, a wrongly suspended technician has no remedy, and a technician still in onboarding cannot be held at all, only deactivated. These are operating rules the build had to pick to stay closed; the founder may want others.
 - **Blocks.** Reinstatement only, which also touches FIX-RISK-012 (manual overrides).
 - **Recommendation.** Suspended returns to `ACTIVE` through a person with a recorded reason, after the same eligibility check; inactive and rejected start a new onboarding. Needed before the paid pilot.
 
@@ -53,9 +53,20 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 - **Blocks.** Verifying such a credential. Answer with OD-W3-02.
 - **Recommendation.** Keep the refusal unless the OD-W3-02 list names one; if it does, add a per-credential review date instead of "never".
 
+### Added to OD-W3-11: credential review needs a document (founder; goes with OD-W3-11)
+
+- **Question.** May a person verify a credential with no uploaded document, for example by checking a state licence lookup?
+- **Why.** The build refuses to verify a credential without a confirmed upload. That fails closed, but it is an operating rule, and it closes off a manual-only review path.
+- **Recommendation.** Keep the refusal; if lookups are wanted, record the lookup as evidence.
+
+### Added to OD-W3-02: a trade with no required credential (founder with counsel)
+
+- **Why.** An empty requirement set counts as "no requirements", so nobody is eligible. A trade that truly needs no credential could not be activated.
+- **Recommendation.** Keep it; every supported trade names at least one credential or the rule is changed then.
+
 ## 3. Catalog corrections and amendments
 
 W3-C1 to W3-C5 (outline section 8) stay proposals; the catalog is unchanged. The specification amendments the early-start branches carry are recorded as dated amendments on those branches for the lead to accept or drop:
 
 - FIX-SUP-001: `License` and `InsurancePolicy` are detail records of a `Credential`, which holds their state; `InsurancePolicy` is held by contractors only.
-- FIX-SUP-003: the entry states of `REJECTED`, `SUSPENDED` and `INACTIVE`.
+- FIX-SUP-003: the entry states of `REJECTED`, `SUSPENDED` and `INACTIVE`; invariant 4 extended to everyone of the contractor and to credential decisions; `EXPIRING` counts as current until its time.
