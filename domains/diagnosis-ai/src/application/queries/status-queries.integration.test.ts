@@ -471,6 +471,23 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
     }
   });
 
+  test('age is time in the status: a save that keeps the status does not reset it', async () => {
+    const c = await submit(ALLOW);
+    // two hours in SUBMITTED, then a save that changes no status (updated_at moves, status_changed_at does not)
+    await inTx((tx) =>
+      tx.query(
+        "UPDATE diagnosis.diagnostic_cases SET status_changed_at = now() - interval '2 hours', updated_at = now() WHERE id = $1",
+        [c.caseId],
+      ),
+    );
+    try {
+      settings.maxWaitSeconds = 3600;
+      expect(await status(c.caseId)).toMatchObject({ step: 'RECEIVED', stuck: true });
+    } finally {
+      settings.maxWaitSeconds = null;
+    }
+  });
+
   test('time in state is recorded per read with the step as the only label (no identifier)', async () => {
     const c = await draft();
     exporter.clear();

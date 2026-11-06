@@ -161,6 +161,10 @@ Status through each state using the fake provider; stream drop.
 
 Stream failure, 404, expiry.
 
+## Dated scope note (2026-11-06, FIX-HO-006 plan M4)
+
+AC-03 is met **without a reason code**: no reason for a return to capture exists in the system (review notes are confidential, the analysis keeps an outcome only), and a reason vocabulary is the founder's and counsel's. The status shows the server's wording for the step and returns to capture; a reason is added with that vocabulary. Primary Flow 5 links to the result only when FIX-HO-007 exists (the result read answers in `CUSTOMER_DECISION`, not `PRELIMINARY_RESULT_READY`). SSE is not used; polling is (Preconditions allow it).
+
 ## Out of Scope
 
 - The result view (FIX-HO-007).

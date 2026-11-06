@@ -51,6 +51,13 @@ describe('statusStep: one step for every case status (AC-01)', () => {
     );
   });
 
+  test('a close with no recommendation is the safety stop, fail-safe: a later non-safety close needs its own step', () => {
+    expect(statusStep(facts('CLOSED'))).toBe('STOPPED');
+    // today a close either carries a recommendation (a result) or is the safety close; nothing else
+    // closes a case, so no third reading exists to fall into
+    expect(CASE_STATUSES.filter((s) => statusStep(facts(s)) === 'STOPPED')).toEqual(['CLOSED']);
+  });
+
   test('a draft is "more evidence" only when it was returned', () => {
     expect(statusStep(facts('DRAFT'))).toBe('NOT_SENT');
     expect(statusStep(facts('DRAFT', { returnedForEvidence: true }))).toBe('MORE_EVIDENCE');

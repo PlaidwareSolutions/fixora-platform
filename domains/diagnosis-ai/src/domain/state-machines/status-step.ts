@@ -39,7 +39,9 @@ export function statusStep(facts: StatusFacts): StatusStep {
       return 'PREPARING_RESULT';
     case 'CUSTOMER_DECISION':
       return 'READY';
-    // a close without a recommendation is the safety close (A-12), never a result
+    // a close without a recommendation is the safety close (A-12), never a result. Fail-safe by
+    // design: if a later requirement adds a close that is not a safety close and not a result, it
+    // needs its own step here, or it would read as a stop (pinned by a test)
     case 'CLOSED':
       return facts.hasRecommendation ? 'READY' : 'STOPPED';
   }

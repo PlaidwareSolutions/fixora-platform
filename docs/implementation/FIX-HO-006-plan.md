@@ -113,6 +113,8 @@ Each rule was broken once by hand after the code was committed (`5e236b3`), the 
 | 9.11 | A read writes nothing | a case-operation row written by the query | the HTTP integration test failed (row counts changed 2 to 4). A first attempt with an audit write also failed three tests, but it threw on a malformed actor, so it is not counted as isolating the rule. Restored. |
 | 9.12 | No wording or answer in a log | the query logs the stuck sentence | the HTTP integration test failed (the log scan found it); the positive control sends the same values through the real logger onto the same sink and the scan finds them. Restored. |
 
+| 9.13 | Time in state is time in the status (review M1) | `diagnosis-queries.ts`: age taken from `updatedAt` instead of `statusChangedAt` | 1 test failed ("a save that keeps the status does not reset it": a case two hours in `SUBMITTED` whose `updated_at` was just moved read as not stuck). The earlier clock-shift tests passed with either column, which is why this test sets the two columns apart. Restored. |
+
 ## 10. Record
 
 **Failures along the way.** A first run of the domain integration test failed: the fixed test clock sat before the database's own time, so an analysis was "stale" (fixed by running the clock at real time plus an offset). `contracts:validate` and two contract counts (`80` to `82`, `18` to `20`) needed the two new operations. A first source scan flagged type names and the word "result" in identifiers (narrowed to sentences). The React lint rule refused a `setState` in an effect (the display time now travels with the loaded status). Prettier reformatted the OpenAPI file after generation; the generated copies were verified unchanged by `contracts:validate`.
@@ -122,3 +124,15 @@ Each rule was broken once by hand after the code was committed (`5e236b3`), the 
 **Shared with FIX-DIAG-007, text conflicts only:** `contracts/api/openapi.yaml` and the generated JSON, `packages/api-client/src/generated/*`, `domains/diagnosis-ai/manifest.yaml`, `src/contracts/application.ts`, `settings.ts`, `diagnosis-queries.ts`, `dto.ts`, `release-composition.test.ts`, `release-gate.test.ts`, `apps/api/src/api.contract.test.ts` (the counts `82` and `20` become `84` and `22` with that lane's two routes), `diagnosis-matrix.integration.test.ts` and the amendment document.
 
 **After merge:** no migration, no new Railway variable, no environment change. A deployed Diagnosis composition must supply governed status wording before a production start (it refuses the placeholder); until then Development and Staging run the placeholder. Smoke on Development and Staging once main CI has finished and the deploy is done.
+
+## 11. Review fixes (STANDARD review at 7c9eb21: no blocker, 1 major, 5 minor)
+
+| Item | Outcome |
+| --- | --- |
+| M1 wrong timestamp for time in state | Fixed. The age is `now - statusChangedAt` (set only when the status changes), not `updatedAt` (set on every save). The histogram and `stuck` both use it. New integration test with the two columns apart; broken by hand (9.13). |
+| m1 AC-03 | Recorded plainly: **AC-03 is met without a reason code.** The step `MORE_EVIDENCE` shows the server's wording and returns to capture; no reason is shown because none exists, pending the vocabulary decision (founder and counsel). Also written into the requirement as a dated scope note. |
+| m2 `CLOSED` with no recommendation is always the stop | Kept (fail-safe, matches A-12). Comment in `status-step.ts` and a test pinning that the only status reading as `STOPPED` without a recorded stop is `CLOSED`; a later close that is not a safety close and not a result needs its own step. |
+| m3 AC-07 live regions | Fixed. One polite region holds the title, text, stale label, the server's safety and stuck sentences and the turnaround; `StaleNotice` has no role of its own. View test: exactly one `role="status"` and one `aria-live`, and every one of those sentences inside it. |
+| m4 `PREPARING_RESULT` polls without end | Accepted, known limit tied to hand-off H-Result of FIX-DIAG-007: nothing publishes an AI result, so a case can wait there for ever; while the tab is visible it is read every 60 s at the ceiling. Revisit when a result rule exists. |
+| m5 release gate trusts the flag | Accepted, no change: `assertReleaseStatusWording` trusts `release_status`, as the intake and capture gates do. |
+| Open-case list index | `diagnostic_cases_property_id_idx` (migration `0021`, btree on `property_id`) covers the lookup by property; the `status NOT IN` filter, the ordering by `created_at` and the limit of 20 run over that property's rows. No composite index exists and none is added (no migration). |

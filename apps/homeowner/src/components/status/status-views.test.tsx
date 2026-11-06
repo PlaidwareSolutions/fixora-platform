@@ -110,6 +110,33 @@ describe('waits, stale data and the live region (AC-06, AC-07)', () => {
     expect(ready).not.toContain('status-refresh');
   });
 
+  it('AC-07: one polite region holds the step and every sentence that can appear while polling', () => {
+    const markup = html(
+      status({
+        step: 'WITH_A_PERSON',
+        safety_notice: 'SERVER REVIEW WORDING',
+        stuck: true,
+        stuck_notice: 'SERVER STUCK',
+        turnaround_notice: 'SERVER TURNAROUND',
+      }),
+      { stale: true },
+    );
+    expect(markup.match(/role="status"/g)).toHaveLength(1);
+    expect(markup.match(/aria-live=/g)).toHaveLength(1);
+    const start = markup.indexOf('data-testid="status-live"');
+    const end = markup.indexOf('</div>', start);
+    const region = markup.slice(start, end);
+    for (const text of [
+      'SERVER TITLE WITH_A_PERSON',
+      'SERVER REVIEW WORDING',
+      'SERVER STUCK',
+      'SERVER TURNAROUND',
+      'status-stale',
+    ]) {
+      expect(region, text).toContain(text);
+    }
+  });
+
   it('the ways forward are plain links to the capture and the questions', () => {
     const more = html(status({ step: 'MORE_EVIDENCE', status: 'DRAFT' }));
     expect(more).toContain(`href="/diagnose/capture?case=${CASE_ID}"`);

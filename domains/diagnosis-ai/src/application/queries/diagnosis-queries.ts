@@ -174,7 +174,8 @@ export const getAnalysisStatus = (
       returnedForEvidence: outcomes.includes('MORE_EVIDENCE_REQUIRED'),
       stopRecorded: check?.outcome === 'deny' || outcomes.includes('SAFETY_ESCALATION'),
     });
-    const ageMs = Math.max(0, runtime.clock().getTime() - aggregate.case.updatedAt.getTime());
+    // time in the status, not time since the last save: a save that keeps the status must not reset it
+    const ageMs = Math.max(0, runtime.clock().getTime() - aggregate.case.statusChangedAt.getTime());
     deps.stateAge?.record(ageMs, { step });
     const stuck = isStuck(step, ageMs, deps.settings.maxWaitSeconds);
     const wording = deps.statusWording;

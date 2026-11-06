@@ -18,7 +18,7 @@ type Status = AnalysisStatusResponse;
 /** Kept data through a retryable failure, never presented as current (AC-06). */
 export function StaleNotice({ onRetry }: { readonly onRetry: () => void }) {
   return (
-    <p role="status" data-testid="status-stale">
+    <p data-testid="status-stale">
       This may be out of date.{' '}
       <button type="button" onClick={onRetry}>
         Try again
@@ -46,12 +46,23 @@ function Links({ caseId, step }: { readonly caseId: string; readonly step: strin
   );
 }
 
-/** A refresh in progress or waiting for the person: the governed step text, in one live region. */
-function StepText({ data }: { readonly data: Status }) {
+/**
+ * The one polite live region (AC-07): the step title and text and every sentence that can appear
+ * while the screen polls (the stale label, the server's safety and stuck sentences, the turnaround)
+ * are inside it, so each is announced when it appears.
+ */
+function LiveRegion({
+  data,
+  children,
+}: {
+  readonly data: Status;
+  readonly children: React.ReactNode;
+}) {
   return (
     <div role="status" aria-live="polite" data-testid="status-live" data-step={data.step}>
       <h2 data-testid="status-title">{data.notice.title}</h2>
       <p data-testid="status-text">{data.notice.text}</p>
+      {children}
     </div>
   );
 }
@@ -132,10 +143,13 @@ export function StatusView({
   return (
     <section data-testid="status-page" data-kind={view.kind}>
       <h1>Progress</h1>
-      {stale ? <StaleNotice onRetry={onRetry} /> : null}
-      <StepText data={data} />
-      {data.safety_notice === null ? null : <p data-testid="safety-notice">{data.safety_notice}</p>}
-      <StuckAndTurnaround data={data} />
+      <LiveRegion data={data}>
+        {stale ? <StaleNotice onRetry={onRetry} /> : null}
+        {data.safety_notice === null ? null : (
+          <p data-testid="safety-notice">{data.safety_notice}</p>
+        )}
+        <StuckAndTurnaround data={data} />
+      </LiveRegion>
       <Links caseId={caseId} step={data.step} />
       {view.polls ? (
         <p>
