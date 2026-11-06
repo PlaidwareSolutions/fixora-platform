@@ -23,6 +23,7 @@ import {
   analysisFor,
   caseAt,
   reviewFor,
+  processedAsset,
 } from './fixtures.test-support.js';
 import {
   closeWithSafetyGuidance,
@@ -88,7 +89,7 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
         completedAt: new Date('2026-11-04T11:00:00Z'),
         history: HISTORY,
         settings: SETTINGS_RETURNS_2,
-        checkRefused: false,
+        hold: 'NONE',
       });
     case 'routeHeldCaseToReview':
       return routeHeldCaseToReview(c, { check: undefined, assets: [] });
@@ -115,6 +116,7 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
           completedAt: new Date('2026-11-04T11:00:00Z'),
           analyses: [],
           check: { allowsResult: false, policyName: null },
+          assets: [processedAsset()],
         },
       );
   }

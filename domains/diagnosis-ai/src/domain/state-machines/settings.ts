@@ -25,6 +25,22 @@ export interface DiagnosisSettings {
    * reference is NOT FOR RELEASE: `assertReleaseSettings` refuses a list that is empty or holds it.
    */
   readonly approvedSafetyGuidance?: readonly SafetyGuidanceRef[];
+  /**
+   * The approvals of the wording a reviewer may write for the household (FIX-DIAG-007 A-24, founder
+   * round 5 decision 1): an id and a version of a template or wording counsel approved, never text.
+   * Absent or empty approves nothing. In the internal alpha a reviewer's scope prose is allowed
+   * without one; a release (production) composition refuses scope prose until one is listed. Unlike
+   * the guidance list this is not required at start-up: it gates the prose, not the product.
+   */
+  readonly approvedReviewerWording?: readonly SafetyGuidanceRef[];
+}
+
+/**
+ * True when a reviewer may write scope prose for the household: always outside a release
+ * composition (the internal alpha), and in one only when an approval of the wording is listed.
+ */
+export function reviewerScopeProseAllowed(settings: DiagnosisSettings, release: boolean): boolean {
+  return !release || (settings.approvedReviewerWording ?? []).length > 0;
 }
 
 /** NOT FOR RELEASE: a stand-in so the build and the tests have a reference; it carries no wording. */
@@ -60,6 +76,12 @@ export function assertSettings(settings: DiagnosisSettings, operation: string): 
     if (value !== null && !isCount(value)) {
       throw new TypeError(`${operation}: ${key} must be null or a non-negative integer`);
     }
+  }
+  const wording: unknown = settings.approvedReviewerWording;
+  if (wording !== undefined && (!Array.isArray(wording) || !wording.every(isSafetyGuidanceRef))) {
+    throw new TypeError(
+      `${operation}: approvedReviewerWording must be a list of wording references`,
+    );
   }
   const approved: unknown = settings.approvedSafetyGuidance;
   if (

@@ -196,3 +196,28 @@ Each rule was broken once in the source after the commit, the named tests were r
 | B2 do-it-yourself codes no longer refused | unit `a recommendation code: figures and do-it-yourself outcomes...` and `and no recommendation can be one...` failed (`DIY_RESOLVED: expected undefined to be 'diy'`); R-07 and the worker publish test (`review, publication and queries`) failed. A first attempt with a `sed` that did not match changed nothing and every test passed, which showed the break had not been applied; it was redone with a script |
 | M1 any `POLICY_UNRESOLVED` read as "no policy" | R-13 failed (`expected a refusal`: the bare and the other-basis errors were accepted and stored) |
 | M2 a no-policy case routes at once | `review M2: a case held for a person waits for unfinished media...` failed |
+
+## 10. Founder decisions of round 5 (2026-11-06), built from 5ad658d
+
+Recorded first in `docs/execution/wave-2/founder-decisions-needed.md` section 1 and in amendments A-24 to A-27 (A-23 is FIX-HO-005's). No migration, no actor, no event contract, no Railway variable, no new Diagnosis manifest port.
+
+| Decision | Built | Notes |
+| --- | --- | --- |
+| 1. Reviewer free text: alpha only, release gate | `DiagnosisSettings.approvedReviewerWording` (a governed list of id and version references, never text; empty approves nothing), `reviewerScopeProseAllowed(settings, release)`, `runtime.scopeProseApproved`, and `DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED` (422) on `scope_content` in `ConcludeHeldCaseWithResult` | In the pattern of `assertReleaseSettings` but **not** a start-up refusal: it gates the prose, not the product, so a release composition starts without it and refuses only the prose. No template is written. A code with no prose and the private notes are not gated. Test R-16 goes through `createDiagnosisApplication` with `release: true` (refused with no list, refused with an empty list, a code alone passes, accepted with a governed approval) |
+| 2. A policy's `review` is held for a person | `SafetyCheckFacts.outcome`; `safetyHoldOf` returns `NONE`, `HELD_FOR_PERSON` (outcome `review`, with or without a policy) or `REFUSED` (a `deny`, an absent check); the held list gives `SAFETY_POLICY_REVIEW_REQUIRED` for a named review and `NO_ACTIVE_SAFETY_POLICY` for none | `StartAnalysis` is unchanged and still refuses on `allowsResult`, so AI stays off (R-14 asserts it both ways: a policy review is analysed by nobody, a deny is not concluded). `routeHeldCaseToReview` is unchanged. `stickySafety` still reads any non-allow as sticky for cancel |
+| 3. Back for more evidence | `completeHumanReview` takes `hold: SafetyHold` (replacing `checkRefused`): `RESULT_READY` is refused for any hold (the result of a held case is the conclusion command), `MORE_EVIDENCE_REQUIRED` is refused only for `REFUSED`; the A-15 escalation refusal still comes first | The governed return limit still applies (`maxEvidenceReturns`; none configured is unroutable, as before, and `OD-DIAG-003-01` stays open). R-15 proves: both kinds of held case go back to `DRAFT`; the stored check rows are identical after; the next submit appends a second check; a deny gives `DIAGNOSIS_CASE_HELD` and an escalated case `DIAGNOSIS_SAFETY_ESCALATION_ACTIVE`, each with nothing written. The FIX-DIAG-005 HTTP test that expected `MORE_EVIDENCE_REQUIRED` to be refused for a no-policy case now expects it refused for a deny only (a decision supersedes it) |
+| 4. Floor for a written result | `evidenceFloor(assets)` (usable = non-derived, verified, `PROCESSED`, `ACTIVE`; in progress = `PENDING_UPLOAD`, `UPLOADED`, `PROCESSING`); `ConcludeHeldCaseWithResult` is refused with `DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT` (`details.reason` `UPLOAD_IN_PROGRESS` or `NO_USABLE_MEDIA`) after the hold and escalation checks | A failed upload beside good evidence does not block; the held list and the review queue now carry `hold_reasons`, `usable_media_count`, `uploads_in_progress_count` (additive; `HumanReviewQueueEntry`). Runbook line 33 corrected. A floor, not the rule of OD-DIAG-002-02 |
+
+### 10.1 Plan critique
+
+1. **Does decision 2 weaken A-13?** Only for `review`: a `deny` and an absent check are as before. A policy that asks for a person to review is exactly the case a person can now conclude. The reviewer still writes the result and the AI is still off, so the policy's request is honoured, not bypassed.
+2. **Is sending a held case back "clearing the check"?** No. Nothing writes or deletes a `safety_checks` row (the table is append-only and R-15 compares the rows); the next submit appends a new one that may differ.
+3. **The return limit.** Decision 3 says a reviewer may send it back; the existing limit is a governed safety valve (OD-DIAG-003-01) and was kept rather than removed. If the founder wants returns without a limit, that is a settings change, not code.
+4. **The floor counts uploads, not quality.** A processed upload may still be useless; that is the reviewer's judgement and the full rule is OD-DIAG-002-02.
+5. **A pending upload blocks even beside good evidence.** The decision says no upload in progress; the reviewer waits or closes. The orchestrator already waits for the same state before routing a held-for-person case.
+6. **Scope prose versus the alpha.** The gate keys off the composition's `release` flag, which `apps/api` sets from `APP_ENV`; the internal alpha therefore writes prose and production does not, with no flag store (a founder rule).
+
+### 10.2 Break-by-hand record (round 5)
+
+(Written after the breaks, below.)
+

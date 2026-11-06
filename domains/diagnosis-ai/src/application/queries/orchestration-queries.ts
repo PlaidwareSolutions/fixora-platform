@@ -6,6 +6,7 @@ import { DIAGNOSIS_CASE_NOT_FOUND } from '../../domain/errors/diagnosis-errors.j
 import {
   type SafetyCheckFacts,
   type SafetyHold,
+  evidenceFloor,
   mediaFailed,
   safetyHoldOf,
 } from '../../domain/state-machines/safety-operations.js';
@@ -55,14 +56,43 @@ const factsOf = (
 ): SafetyCheckFacts | undefined =>
   check === undefined
     ? undefined
-    : { allowsResult: check.allowsResult, policyName: check.policyName };
+    : { allowsResult: check.allowsResult, policyName: check.policyName, outcome: check.outcome };
 
-function holdReasons(hold: SafetyHold, failed: boolean): HoldReason[] {
+/** What a reviewer reads about a held case: why it is held and what evidence it stands on. */
+export interface HoldSummary {
+  readonly hold: SafetyHold;
+  readonly failed: boolean;
+  readonly reasons: readonly HoldReason[];
+  readonly usableMedia: number;
+  readonly uploadsInProgress: number;
+}
+
+export async function holdSummary(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  aggregate: DiagnosticCaseAggregate,
+): Promise<HoldSummary> {
+  const check = await runtime.app.findLatestSafetyCheck(tx, aggregate.case.id);
+  const hold = safetyHoldOf(factsOf(check));
+  const failed = mediaFailed(aggregate.mediaAssets);
   const reasons: HoldReason[] = [];
   if (hold === 'REFUSED') reasons.push('SAFETY_CHECK_REFUSED');
-  if (hold === 'NO_ACTIVE_POLICY') reasons.push('NO_ACTIVE_SAFETY_POLICY');
+  if (hold === 'HELD_FOR_PERSON') {
+    reasons.push(
+      check?.policyName === null || check === undefined
+        ? 'NO_ACTIVE_SAFETY_POLICY'
+        : 'SAFETY_POLICY_REVIEW_REQUIRED',
+    );
+  }
   if (failed) reasons.push('MEDIA_FAILED');
-  return reasons;
+  const floor = evidenceFloor(aggregate.mediaAssets);
+  return Object.freeze({
+    hold,
+    failed,
+    reasons: Object.freeze(reasons),
+    usableMedia: floor.usable,
+    uploadsInProgress: floor.inProgress,
+  });
 }
 
 async function holdOf(
@@ -70,11 +100,8 @@ async function holdOf(
   tx: Transaction,
   aggregate: DiagnosticCaseAggregate,
 ): Promise<{ hold: SafetyHold; failed: boolean }> {
-  const check = await runtime.app.findLatestSafetyCheck(tx, aggregate.case.id);
-  return {
-    hold: safetyHoldOf(factsOf(check)),
-    failed: mediaFailed(aggregate.mediaAssets),
-  };
+  const summary = await holdSummary(runtime, tx, aggregate);
+  return { hold: summary.hold, failed: summary.failed };
 }
 
 export async function getOrchestrationPlan(
@@ -155,15 +182,17 @@ export function listHeldCases(
     for (const candidate of candidates) {
       const aggregate = await runtime.cases.loadCase(tx, candidate.id);
       if (aggregate === undefined) continue;
-      const { hold, failed } = await holdOf(runtime, tx, aggregate);
-      const reasons = holdReasons(hold, failed);
+      const summary = await holdSummary(runtime, tx, aggregate);
+      const reasons = summary.reasons;
       if (reasons.length === 0) continue;
       cases.push(
         Object.freeze({
           diagnostic_case_id: aggregate.case.id,
           version: aggregate.case.version,
           status: aggregate.case.status,
-          hold_reasons: Object.freeze(reasons),
+          hold_reasons: reasons,
+          usable_media_count: summary.usableMedia,
+          uploads_in_progress_count: summary.uploadsInProgress,
           updated_at: aggregate.case.updatedAt.toISOString(),
         }),
       );

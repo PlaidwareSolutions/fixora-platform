@@ -45,7 +45,12 @@ function refusal(work: () => unknown): AppError {
 }
 
 const ALLOW = { allowsResult: true, policyName: 'safety.routing' };
-const DENY = { allowsResult: false, policyName: 'safety.routing' };
+const DENY = { allowsResult: false, policyName: 'safety.routing', outcome: 'deny' as const };
+const POLICY_REVIEW = {
+  allowsResult: false,
+  policyName: 'safety.routing',
+  outcome: 'review' as const,
+};
 const NO_POLICY = { allowsResult: false, policyName: null };
 
 function asset(over: Partial<MediaAsset> = {}): MediaAsset {
@@ -307,7 +312,7 @@ describe('the review of a refused or escalated case cannot clear it (A-13, A-15)
             ...base,
             outcome,
             history: { analyses: [], reviews: [] },
-            checkRefused: true,
+            hold: 'REFUSED' as const,
           }),
         ).code,
         outcome,
@@ -320,7 +325,7 @@ describe('the review of a refused or escalated case cannot clear it (A-13, A-15)
             ...base,
             outcome,
             history: { analyses: [], reviews: [] },
-            checkRefused: true,
+            hold: 'REFUSED' as const,
           }),
         ).code,
         outcome,
@@ -336,7 +341,7 @@ describe('the review of a refused or escalated case cannot clear it (A-13, A-15)
             ...base,
             outcome,
             history: { analyses: [analysisFor(c, 'SAFETY_ESCALATION')], reviews: [] },
-            checkRefused: false,
+            hold: 'NONE' as const,
           }),
         ).code,
         outcome,
@@ -349,9 +354,62 @@ describe('the review of a refused or escalated case cannot clear it (A-13, A-15)
       ...base,
       outcome: 'RESULT_READY',
       history: { analyses: [], reviews: [] },
-      checkRefused: false,
+      hold: 'NONE' as const,
     });
     expect(out.state.case.status).toBe('PRELIMINARY_RESULT_READY');
+  });
+
+  test('A-25, A-26: a case held for a person cannot get a result here, and may go back for more evidence', () => {
+    const held = {
+      ...base,
+      history: { analyses: [], reviews: [] },
+      hold: 'HELD_FOR_PERSON' as const,
+    };
+    // the result of a held case is ConcludeHeldCaseWithResult, never this operation
+    expect(
+      refusal(() => completeHumanReview(c, review, { ...held, outcome: 'RESULT_READY' })).code,
+    ).toBe('DIAGNOSIS_CASE_HELD');
+    // it may go back for capture, under the governed return limit
+    const back = completeHumanReview(c, review, { ...held, outcome: 'MORE_EVIDENCE_REQUIRED' });
+    expect(back.state.case.status).toBe('DRAFT');
+    expect(back.review).toMatchObject({ status: 'COMPLETED', outcome: 'MORE_EVIDENCE_REQUIRED' });
+    // with no return limit configured it is unroutable, as for any case
+    expect(
+      refusal(() =>
+        completeHumanReview(c, review, {
+          ...held,
+          outcome: 'MORE_EVIDENCE_REQUIRED',
+          settings: { maxEvidenceReturns: null, maxWaitSeconds: null },
+        }),
+      ).code,
+    ).toBe('DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE');
+  });
+
+  test('A-26: an escalated case and a refused case still cannot go back, whatever else holds', () => {
+    const history = { analyses: [analysisFor(c, 'SAFETY_ESCALATION')], reviews: [] };
+    for (const hold of ['HELD_FOR_PERSON', 'NONE', 'REFUSED'] as const) {
+      expect(
+        refusal(() =>
+          completeHumanReview(c, review, {
+            ...base,
+            outcome: 'MORE_EVIDENCE_REQUIRED',
+            history,
+            hold,
+          }),
+        ).code,
+        hold,
+      ).toBe('DIAGNOSIS_SAFETY_ESCALATION_ACTIVE');
+    }
+    expect(
+      refusal(() =>
+        completeHumanReview(c, review, {
+          ...base,
+          outcome: 'MORE_EVIDENCE_REQUIRED',
+          history: { analyses: [], reviews: [] },
+          hold: 'REFUSED',
+        }),
+      ).code,
+    ).toBe('DIAGNOSIS_CASE_HELD');
   });
 });
 
@@ -447,13 +505,24 @@ describe('decision 3: no do-it-yourself outcome exists in Wave 2 (A-14)', () => 
   });
 });
 
-describe('safetyHoldOf (A-20): held for a person is only "no active policy"', () => {
-  test('allow is none; no policy is held for a person; a deny, a named non-allow and an absent check are refused', () => {
+describe('safetyHoldOf (A-20, A-25): a review is held for a person, a deny and an absent check are refused', () => {
+  test('allow is none; no policy and a policy review are held for a person; a deny and an absent check are refused', () => {
     expect(safetyHoldOf(ALLOW)).toBe('NONE');
-    expect(safetyHoldOf(NO_POLICY)).toBe('NO_ACTIVE_POLICY');
+    expect(safetyHoldOf(NO_POLICY)).toBe('HELD_FOR_PERSON');
+    expect(safetyHoldOf(POLICY_REVIEW)).toBe('HELD_FOR_PERSON');
     expect(safetyHoldOf(DENY)).toBe('REFUSED');
-    expect(safetyHoldOf({ allowsResult: false, policyName: 'safety.routing' })).toBe('REFUSED');
     expect(safetyHoldOf(undefined)).toBe('REFUSED');
+  });
+
+  test('a caller that gives no outcome is read strictly: a named non-allow is a deny', () => {
+    expect(safetyHoldOf({ allowsResult: false, policyName: 'safety.routing' })).toBe('REFUSED');
+    expect(safetyHoldOf({ allowsResult: false, policyName: null })).toBe('HELD_FOR_PERSON');
+  });
+
+  test('a hold never allows a result: StartAnalysis reads allowsResult, not the hold', () => {
+    for (const check of [NO_POLICY, POLICY_REVIEW, DENY, undefined]) {
+      expect(safetyCheckRefused(check)).toBe(true);
+    }
   });
 });
 
@@ -526,6 +595,7 @@ describe('concludeHeldCaseWithResult (A-20)', () => {
     completedAt: new Date('2026-11-05T10:00:00Z'),
     analyses: [],
     check: NO_POLICY,
+    assets: [asset({ processingStatus: 'PROCESSED' })],
     ...extra,
   });
 
@@ -548,12 +618,49 @@ describe('concludeHeldCaseWithResult (A-20)', () => {
     expect(out.review.safetyGuidance ?? null).toBeNull();
   });
 
-  test('a real deny, a named non-allow and an absent check are refused as held, never concluded', () => {
-    for (const check of [DENY, { allowsResult: false, policyName: 'safety.routing' }, undefined]) {
+  test('a real deny and an absent check are refused as held, never concluded', () => {
+    for (const check of [DENY, undefined]) {
       expect(refusal(() => concludeHeldCaseWithResult(c, review, input({ check }))).code).toBe(
         'DIAGNOSIS_CASE_HELD',
       );
     }
+  });
+
+  test('A-25: a policy review is held for a person and is concluded like no policy', () => {
+    const out = concludeHeldCaseWithResult(c, review, input({ check: POLICY_REVIEW }));
+    expect(out.state.case.status).toBe('PRELIMINARY_RESULT_READY');
+  });
+
+  test('A-27: a result needs a usable asset and no upload in progress; a failed upload beside good evidence is allowed', () => {
+    const reason = (assets: MediaAsset[]) => {
+      const error = refusal(() => concludeHeldCaseWithResult(c, review, input({ assets })));
+      expect(error.code).toBe('DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT');
+      return error.details?.reason;
+    };
+    expect(reason([])).toBe('NO_USABLE_MEDIA');
+    // nothing usable: failed, rejected, unverified, deleted or only derived
+    expect(reason([asset({ processingStatus: 'FAILED' })])).toBe('NO_USABLE_MEDIA');
+    expect(
+      reason([asset({ processingStatus: 'REJECTED', processingFailureCode: 'MEDIA_CORRUPT' })]),
+    ).toBe('NO_USABLE_MEDIA');
+    expect(reason([asset({ verifiedAt: null })])).toBe('NO_USABLE_MEDIA');
+    expect(reason([asset({ deletionStatus: 'DELETED' })])).toBe('NO_USABLE_MEDIA');
+    expect(reason([asset({ sourceAssetId: randomUUID() })])).toBe('NO_USABLE_MEDIA');
+    // an upload still arriving blocks, even beside good evidence
+    for (const processingStatus of ['PENDING_UPLOAD', 'UPLOADED', 'PROCESSING'] as const) {
+      expect(
+        reason([asset(), asset({ processingStatus, verifiedAt: null })]),
+        processingStatus,
+      ).toBe('UPLOAD_IN_PROGRESS');
+    }
+    // a failed upload beside good evidence does not
+    expect(
+      concludeHeldCaseWithResult(
+        c,
+        review,
+        input({ assets: [asset(), asset({ processingStatus: 'FAILED' })] }),
+      ).state.case.status,
+    ).toBe('PRELIMINARY_RESULT_READY');
   });
 
   test('a case whose check allowed is not held for a person (it uses CompleteHumanReview)', () => {
@@ -626,7 +733,7 @@ describe('concludeHeldCaseWithResult (A-20)', () => {
           completedAt: new Date('2026-11-05T10:00:00Z'),
           history: { analyses: [], reviews: [] },
           settings: SETTINGS_WITH_GUIDANCE,
-          checkRefused: safetyCheckRefused(NO_POLICY),
+          hold: safetyHoldOf(NO_POLICY),
         }),
       ).code,
     ).toBe('DIAGNOSIS_CASE_HELD');

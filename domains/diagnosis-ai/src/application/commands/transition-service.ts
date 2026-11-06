@@ -45,6 +45,7 @@ import {
   concludeHeldCaseWithResult,
   routeHeldCaseToReview,
   safetyCheckRefused,
+  safetyHoldOf,
   stickySafety,
 } from '../../domain/state-machines/safety-operations.js';
 import { type DiagnosisSettings, assertSettings } from '../../domain/state-machines/settings.js';
@@ -179,7 +180,7 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
     const check = await deps.safetyChecks.findLatestSafetyCheck(tx, caseId);
     return check === undefined
       ? undefined
-      : { allowsResult: check.allowsResult, policyName: check.policyName };
+      : { allowsResult: check.allowsResult, policyName: check.policyName, outcome: check.outcome };
   }
 
   async function apply(
@@ -233,6 +234,7 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
           completedAt: command.completedAt,
           analyses: await deps.analyses.listAnalyses(tx, c.id),
           check: await latestCheck(tx, c.id),
+          assets: aggregate.mediaAssets,
         });
       }
       case 'applyAnalysisFailure':
@@ -262,7 +264,7 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
           completedAt: command.completedAt,
           history: { analyses, reviews },
           settings,
-          checkRefused: safetyCheckRefused(await latestCheck(tx, c.id)),
+          hold: safetyHoldOf(await latestCheck(tx, c.id)),
         });
       }
     }

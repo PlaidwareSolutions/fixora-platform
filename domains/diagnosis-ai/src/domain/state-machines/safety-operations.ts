@@ -13,6 +13,7 @@ import {
   DIAGNOSIS_INVALID_STATE_TRANSITION,
   DIAGNOSIS_NOT_HELD_FOR_PERSON,
   DIAGNOSIS_NOT_SAFETY_CASE,
+  DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT,
   DIAGNOSIS_REVIEW_COMPLETED,
   DIAGNOSIS_SAFETY_ESCALATION_ACTIVE,
   DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED,
@@ -53,6 +54,11 @@ export interface SafetyCheckFacts {
   readonly allowsResult: boolean;
   /** Null when no policy was active when the check was taken. */
   readonly policyName: string | null;
+  /**
+   * The stored outcome. Absent (a caller that has only the two fields above) it is read as `review`
+   * when no policy was active and as `deny` otherwise, the stricter reading.
+   */
+  readonly outcome?: 'allow' | 'deny' | 'review';
 }
 
 /**
@@ -63,18 +69,45 @@ export const safetyCheckRefused = (check: SafetyCheckFacts | undefined): boolean
   check?.allowsResult !== true;
 
 /**
- * The two kinds of safety hold (amendment A-20, founder decision of round 4, decision 2).
- * `NO_ACTIVE_POLICY` is held for a person: the latest stored check exists, does not allow a result
- * and names no policy (none was active). `REFUSED` is every other check that does not allow: a
- * `deny`, a check that names a policy and did not allow, and an absent check (fail closed). A check
- * that allows is `NONE`. Neither hold sends the case to AI analysis.
+ * The two kinds of safety hold (amendments A-20 and A-25; founder decision of round 4, decision 2,
+ * extended by round 5, decision 2). `HELD_FOR_PERSON`: the latest stored check exists, did not allow a
+ * result and has the outcome `review`, whether or not a policy was active (no policy stores a
+ * `review`; so does a policy that asks for review). `REFUSED`: a `deny`, and an absent check (fail
+ * closed). A check that allows is `NONE`. Neither hold sends the case to AI analysis.
  */
-export type SafetyHold = 'NONE' | 'NO_ACTIVE_POLICY' | 'REFUSED';
+export type SafetyHold = 'NONE' | 'HELD_FOR_PERSON' | 'REFUSED';
 
 export function safetyHoldOf(check: SafetyCheckFacts | undefined): SafetyHold {
   if (check === undefined) return 'REFUSED';
   if (check.allowsResult) return 'NONE';
-  return check.policyName === null ? 'NO_ACTIVE_POLICY' : 'REFUSED';
+  const outcome = check.outcome ?? (check.policyName === null ? 'review' : 'deny');
+  return outcome === 'review' ? 'HELD_FOR_PERSON' : 'REFUSED';
+}
+
+/**
+ * The evidence floor of a written result (A-27, founder round 5 decision 4): how many uploaded
+ * assets are usable (verified, processed, active) and how many uploads are still in progress. A
+ * failed or rejected upload is neither: it does not block good evidence beside it.
+ */
+export function evidenceFloor(assets: readonly MediaAsset[]): {
+  readonly usable: number;
+  readonly inProgress: number;
+} {
+  const uploaded = assets.filter((a) => a.sourceAssetId === null);
+  return Object.freeze({
+    usable: uploaded.filter(
+      (a) =>
+        a.processingStatus === 'PROCESSED' &&
+        a.verifiedAt !== null &&
+        a.deletionStatus === 'ACTIVE',
+    ).length,
+    inProgress: uploaded.filter(
+      (a) =>
+        a.processingStatus === 'PENDING_UPLOAD' ||
+        a.processingStatus === 'UPLOADED' ||
+        a.processingStatus === 'PROCESSING',
+    ).length,
+  });
 }
 
 const isFailed = (a: MediaAsset): boolean =>
@@ -256,10 +289,12 @@ export interface ConcludeHeldInput {
   readonly analyses: readonly AIAnalysisAggregate[];
   /** The latest stored safety check, or `undefined` when none was stored. */
   readonly check: SafetyCheckFacts | undefined;
+  /** The case's media assets, for the evidence floor (A-27). */
+  readonly assets: readonly MediaAsset[];
 }
 
 /**
- * A-20. The named reviewer concludes a case held for a person (no active policy) with a result they
+ * A-20, A-25, A-27. The named reviewer concludes a case held for a person (no active policy) with a result they
  * write. `REVIEWING` to `PRELIMINARY_RESULT_READY`; the review `IN_PROGRESS` to `COMPLETED` with
  * outcome `RESULT_READY`. It stores and changes no check, and does not send the case to AI analysis.
  * A recorded escalation is refused first (A-15); a refused check is `DIAGNOSIS_CASE_HELD`; a case
@@ -292,6 +327,18 @@ export function concludeHeldCaseWithResult(
   const hold = safetyHoldOf(input.check);
   if (hold === 'REFUSED') throw new AppError(DIAGNOSIS_CASE_HELD);
   if (hold === 'NONE') throw new AppError(DIAGNOSIS_NOT_HELD_FOR_PERSON);
+  // A-27: a written result needs evidence to stand on and no upload still arriving
+  const floor = evidenceFloor(input.assets);
+  if (floor.inProgress > 0) {
+    throw new AppError(DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT, {
+      details: { reason: 'UPLOAD_IN_PROGRESS' },
+    });
+  }
+  if (floor.usable === 0) {
+    throw new AppError(DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT, {
+      details: { reason: 'NO_USABLE_MEDIA' },
+    });
+  }
   const transition = transitionRecord(c, operation, 'PRELIMINARY_RESULT_READY', {
     reviewId: review.id,
   });

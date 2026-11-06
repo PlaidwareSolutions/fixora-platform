@@ -9,6 +9,7 @@ import {
   DIAGNOSIS_DIY_OUTCOME_REFUSED,
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
   DIAGNOSIS_REVIEW_NOT_FOUND,
+  DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isCode, isText } from '../../domain/value-objects/checks.js';
 import {
@@ -88,6 +89,8 @@ export async function concludeHeldCaseWithResult(
     const scope = body.scope_content;
     if (scope !== undefined) {
       if (!isRecord(scope) || Array.isArray(scope)) throw requestInvalid(['scope_content']);
+      // A-24: free text for the household needs approved wording in a release composition
+      if (!runtime.scopeProseApproved) throw new AppError(DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED);
       if (!holdsNoFigures(scope)) throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     }
     const notes = body.notes === undefined ? null : body.notes;

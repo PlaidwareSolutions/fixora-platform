@@ -4,6 +4,7 @@ import {
   DENY_CHECK,
   type DiagnosisActors,
   UNRESOLVED_POLICY,
+  addProcessedMedia,
   assignReviewer,
   mediaProcessingCase,
   setUpDiagnosisActors,
@@ -133,8 +134,13 @@ describe('FIX-DIAG-007: held cases and the reviewer-written result over HTTP', (
   });
 
   /** A held case found, routed and started over HTTP; the reviewer is the named reviewer. */
-  async function startedReview(policy: Parameters<typeof mediaProcessingCase>[2]) {
+  async function startedReview(
+    policy: Parameters<typeof mediaProcessingCase>[2],
+    withMedia = true,
+  ) {
     const held = await mediaProcessingCase(a(), f(), policy);
+    // the floor of a written result (A-27): one verified, processed upload
+    if (withMedia) await addProcessedMedia(a(), held.caseId);
     const reviewer = who('reviewer');
     const listed = await listHeld(reviewer);
     expect(listed.status).toBe(200);
@@ -172,6 +178,8 @@ describe('FIX-DIAG-007: held cases and the reviewer-written result over HTTP', (
       'hold_reasons',
       'status',
       'updated_at',
+      'uploads_in_progress_count',
+      'usable_media_count',
       'version',
     ]);
   });
@@ -331,5 +339,74 @@ describe('FIX-DIAG-007: held cases and the reviewer-written result over HTTP', (
         (x) => x.diagnostic_case_id === held.caseId,
       ),
     ).toBe(false);
+  });
+
+  test('round 5 over HTTP: a policy review is concluded like no policy; no media is refused with a stable code; a held case goes back for more evidence; a deny does not', async () => {
+    const reviewer = who('reviewer');
+    const body = { recommendation_code: 'TEST_INSPECT_BLOWER' };
+    // A-25: a policy that asks for review (named, outcome review) is held for a person
+    const policyReview = {
+      policyName: 'diagnosis.safety-check',
+      policyVersion: 'v3',
+      outcome: 'review',
+      reasonCodes: ['HUMAN_REVIEW_REQUIRED_BY_VERSION'],
+    } as const;
+    const pr = await startedReview(policyReview);
+    const listedReason = await listHeld(reviewer);
+    expect(listedReason.status).toBe(200);
+    const done = await conclude(pr.reviewId, reviewer, { expected_version: pr.version, ...body });
+    expect([done.status, done.data.status]).toEqual([200, 'CUSTOMER_DECISION']);
+
+    // A-27: nothing usable is refused with the stable code and reason, and nothing is written
+    const bare = await startedReview(UNRESOLVED_POLICY(), false);
+    const before = await rowsFor(bare.caseId, bare.reviewId);
+    const refused = await conclude(bare.reviewId, reviewer, {
+      expected_version: bare.version,
+      ...body,
+    });
+    expect([refused.status, refused.code]).toEqual([422, 'DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT']);
+    expect((refused.body.error as { details?: unknown }).details).toEqual({
+      reason: 'NO_USABLE_MEDIA',
+    });
+    expect(await rowsFor(bare.caseId, bare.reviewId)).toEqual(before);
+    // the review queue shows the reviewer why and what evidence there is
+    const queue = await a().call({
+      operationId: 'listHumanReviewQueue',
+      method: 'GET',
+      path: `${M}/diagnostic-reviews`,
+      principal: reviewer,
+    });
+    const entry = (queue.data.reviews as Record<string, unknown>[]).find(
+      (x) => x.review_id === bare.reviewId,
+    );
+    expect(entry).toMatchObject({
+      hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'],
+      usable_media_count: 0,
+      uploads_in_progress_count: 0,
+    });
+
+    // A-26: it goes back for more evidence (the governed return limit allows one)
+    const back = await a().call({
+      operationId: 'completeHumanReview',
+      method: 'POST',
+      path: `${M}/diagnostic-reviews/${bare.reviewId}/complete`,
+      principal: reviewer,
+      body: { expected_version: bare.version, outcome: 'MORE_EVIDENCE_REQUIRED' },
+    });
+    expect([back.status, back.data.status]).toEqual([200, 'COMPLETED']);
+    expect((await caseRow(bare.caseId))?.status).toBe('DRAFT');
+    expect((await rowsFor(bare.caseId, bare.reviewId)).checks).toEqual(before.checks);
+
+    // a real deny cannot go back, and is not concluded
+    const denied = await startedReview(DENY_CHECK);
+    const goBack = await a().call({
+      operationId: 'completeHumanReview',
+      method: 'POST',
+      path: `${M}/diagnostic-reviews/${denied.reviewId}/complete`,
+      principal: reviewer,
+      body: { expected_version: denied.version, outcome: 'MORE_EVIDENCE_REQUIRED' },
+    });
+    expect([goBack.status, goBack.code]).toEqual([422, 'DIAGNOSIS_CASE_HELD']);
+    expect((await caseRow(denied.caseId))?.status).toBe('REVIEWING');
   });
 });

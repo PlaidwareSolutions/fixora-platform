@@ -5926,10 +5926,12 @@ paths:
         - DIAGNOSIS_NOT_HELD_FOR_PERSON
         - DIAGNOSIS_RECORD_MISMATCH
         - DIAGNOSIS_REQUEST_INVALID
+        - DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT
         - DIAGNOSIS_REVIEW_COMPLETED
         - DIAGNOSIS_REVIEW_NOT_FOUND
         - DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE
         - DIAGNOSIS_SAFETY_ESCALATION_ACTIVE
+        - DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED
         - DIAGNOSIS_WRITE_REJECTED
         - EXPECTED_VERSION_INVALID
         - EXPECTED_VERSION_REQUIRED
@@ -9078,7 +9080,56 @@ components:
         reviews:
           type: array
           items:
-            $ref: '#/components/schemas/HumanReviewResponse'
+            $ref: '#/components/schemas/HumanReviewQueueEntry'
+    HumanReviewQueueEntry:
+      description: 'A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving.'
+      type: object
+      required:
+        - review_id
+        - diagnostic_case_id
+        - status
+        - outcome
+        - version
+        - case_version
+        - requested_at
+        - hold_reasons
+        - usable_media_count
+        - uploads_in_progress_count
+      additionalProperties: false
+      properties:
+        review_id:
+          type: string
+          format: uuid
+        diagnostic_case_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        outcome:
+          type:
+            - string
+            - 'null'
+        version:
+          type: integer
+        case_version:
+          type: integer
+        requested_at:
+          type: string
+        hold_reasons:
+          type: array
+          items:
+            type: string
+            enum:
+              - SAFETY_CHECK_REFUSED
+              - NO_ACTIVE_SAFETY_POLICY
+              - SAFETY_POLICY_REVIEW_REQUIRED
+              - MEDIA_FAILED
+        usable_media_count:
+          type: integer
+          minimum: 0
+        uploads_in_progress_count:
+          type: integer
+          minimum: 0
     HeldCasesResponse:
       description: 'The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only.'
       type: object
@@ -9095,6 +9146,8 @@ components:
               - version
               - status
               - hold_reasons
+              - usable_media_count
+              - uploads_in_progress_count
               - updated_at
             additionalProperties: false
             properties:
@@ -9113,7 +9166,14 @@ components:
                   enum:
                     - SAFETY_CHECK_REFUSED
                     - NO_ACTIVE_SAFETY_POLICY
+                    - SAFETY_POLICY_REVIEW_REQUIRED
                     - MEDIA_FAILED
+              usable_media_count:
+                type: integer
+                minimum: 0
+              uploads_in_progress_count:
+                type: integer
+                minimum: 0
               updated_at:
                 type: string
                 format: date-time

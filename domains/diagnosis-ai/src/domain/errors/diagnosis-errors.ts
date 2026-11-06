@@ -238,6 +238,33 @@ export const DIAGNOSIS_NOT_HELD_FOR_PERSON = defineError({
 });
 
 /**
+ * A reviewer-written result needs evidence to stand on (amendment A-27): at least one verified,
+ * processed media asset and no upload in progress. `details.reason` is `NO_USABLE_MEDIA` or
+ * `UPLOAD_IN_PROGRESS`. A floor, not the minimum-evidence rule (OD-DIAG-002-02).
+ */
+export const DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT = defineError({
+  code: 'DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'There is not enough evidence to write a result yet.',
+  owner: SAFETY_OWNER,
+});
+
+/**
+ * The scope prose a reviewer writes needs approved wording in a release composition (amendment
+ * A-24): until counsel approves a template or wording, invited users do not receive it.
+ */
+export const DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED = defineError({
+  code: 'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'Free text for the household is not approved yet.',
+  owner: SAFETY_OWNER,
+});
+
+/**
  * A recommendation may not be a do-it-yourself outcome (amendment A-14; FIX-DIAG-007 review B2).
  * It is refused whoever writes it, the reviewer or the worker.
  */
@@ -269,6 +296,8 @@ export const DIAGNOSIS_SAFETY_ERRORS = Object.freeze([
   DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED,
   DIAGNOSIS_NOT_HELD_FOR_PERSON,
   DIAGNOSIS_DIY_OUTCOME_REFUSED,
+  DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT,
+  DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED,
 ]);
 
 export const DIAGNOSIS_ERRORS = Object.freeze([

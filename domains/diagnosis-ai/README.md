@@ -115,6 +115,13 @@ Amendments A-19 to A-22 of the specification. Part 2 (the real AI provider adapt
   send the case to AI analysis. A `REFUSED` case is `DIAGNOSIS_CASE_HELD`, an `allow` case is
   `DIAGNOSIS_NOT_HELD_FOR_PERSON`, an escalated case is `DIAGNOSIS_SAFETY_ESCALATION_ACTIVE`.
   `CompleteHumanReview` is unchanged and still cannot give a refused or no-policy case a result.
+- **Round 5 (A-24 to A-27).** A policy's `review` is held for a person like no policy (`safetyHoldOf`
+  returns `HELD_FOR_PERSON`; only a `deny` and an absent check are `REFUSED`); a held case may go back
+  for more evidence under the return limit, and no check is cleared; the reviewer's scope prose is
+  refused in a release composition unless `approvedReviewerWording` is governed (`runtime.scopeProseApproved`);
+  a written result needs one verified, processed upload and none arriving
+  (`DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT`). The held list and the review queue show the hold reasons
+  and the evidence counts.
 - **`ListHeldCases`** (`GET /api/v1/manage/diagnostics/held`, `diagnostic.review.read`): the held
   cases in `MEDIA_PROCESSING`, oldest first, with the case version to route at and closed reasons.
 - No migration, no system actor, no event contract was added. `stepOperationId(base, step)` derives

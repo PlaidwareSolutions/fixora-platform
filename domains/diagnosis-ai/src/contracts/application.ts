@@ -138,6 +138,7 @@ import {
   assertReleaseMediaLimits,
   assertReleaseSettings,
   intakeQuestionsOf,
+  reviewerScopeProseAllowed,
   placeholderGovernance,
 } from '../domain/state-machines/settings.js';
 import {
@@ -410,6 +411,7 @@ export function createDiagnosisApplication(
     safety: options.safety,
     store: options.objectStore,
     mediaLimits: governance.mediaLimits,
+    scopeProseApproved: reviewerScopeProseAllowed(governance.settings, options.release === true),
     systemActors: options.systemActors,
     logger: logger.child({ domain: DOMAIN }),
     counters: Object.freeze({

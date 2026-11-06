@@ -92,6 +92,13 @@ const DENY = {
   reasonCodes: ['TEST_REASON'],
 } as const;
 /** The marker for "no safety policy is active": the fake answers as the real system does. */
+/** A policy that asks for review (round 5, decision 2): held for a person like no policy. */
+const POLICY_REVIEW = {
+  policyName: 'diagnosis.safety-check',
+  policyVersion: 'v3',
+  outcome: 'review',
+  reasonCodes: ['HUMAN_REVIEW_REQUIRED_BY_VERSION'],
+} as const;
 const NO_POLICY = 'NO_ACTIVE_POLICY' as const;
 const worker = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
 /** Engineering values for the tests: a call bound the hanging tests reach, and no real back-off. */
@@ -409,6 +416,7 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
     const cases: [string, Submitted][] = [
       ['deny', await submitted(DENY)],
       ['no active policy', await submitted(NO_POLICY)],
+      ['policy review', await submitted(POLICY_REVIEW)],
       ['failed media', await submitted(ALLOW, { assets: 1, final: 'FAILED' })],
     ];
     for (const [label, c] of cases) {

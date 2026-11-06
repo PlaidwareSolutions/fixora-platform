@@ -976,7 +976,21 @@ export type HumanReviewResponse = {
 
 /** The open human reviews, oldest first. */
 export type HumanReviewQueueResponse = {
-  readonly reviews: readonly HumanReviewResponse[];
+  readonly reviews: readonly HumanReviewQueueEntry[];
+};
+
+/** A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving. */
+export type HumanReviewQueueEntry = {
+  readonly review_id: string;
+  readonly diagnostic_case_id: string;
+  readonly status: string;
+  readonly outcome: string | null;
+  readonly version: number;
+  readonly case_version: number;
+  readonly requested_at: string;
+  readonly hold_reasons: ReadonlyArray<"SAFETY_CHECK_REFUSED" | "NO_ACTIVE_SAFETY_POLICY" | "SAFETY_POLICY_REVIEW_REQUIRED" | "MEDIA_FAILED">;
+  readonly usable_media_count: number;
+  readonly uploads_in_progress_count: number;
 };
 
 /** The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only. */
@@ -985,7 +999,9 @@ export type HeldCasesResponse = {
     readonly diagnostic_case_id: string;
     readonly version: number;
     readonly status: string;
-    readonly hold_reasons: ReadonlyArray<"SAFETY_CHECK_REFUSED" | "NO_ACTIVE_SAFETY_POLICY" | "MEDIA_FAILED">;
+    readonly hold_reasons: ReadonlyArray<"SAFETY_CHECK_REFUSED" | "NO_ACTIVE_SAFETY_POLICY" | "SAFETY_POLICY_REVIEW_REQUIRED" | "MEDIA_FAILED">;
+    readonly usable_media_count: number;
+    readonly uploads_in_progress_count: number;
     readonly updated_at: string;
   }>;
 };
