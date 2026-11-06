@@ -257,8 +257,6 @@ export type NewCredential =
 export interface CredentialState {
   readonly id: string;
   readonly status: CredentialStatus;
-  readonly issuedAt: Date | null;
-  readonly expiresAt: Date | null;
   readonly decidedAt: Date | null;
   readonly decidedByUserId: string | null;
   readonly decisionReasonCode: string | null;

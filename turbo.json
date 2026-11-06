@@ -18,6 +18,27 @@
     "test": {
       "dependsOn": ["^build"]
     },
+    "@fixora/domain-diagnosis-ai#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/**/*.{ts,tsx,mjs,js}",
+        "$TURBO_ROOT$/domains/**/*.{ts,tsx,mjs,js}",
+        "$TURBO_ROOT$/packages/**/*.{ts,tsx,mjs,js}",
+        "$TURBO_ROOT$/platform/**/*.{ts,tsx,mjs,js}",
+        "$TURBO_ROOT$/scripts/**/*.{ts,tsx,mjs,js}",
+        "$TURBO_ROOT$/tests/**/*.{ts,tsx,mjs,js}",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/platform/database/migrations/**",
+        "$TURBO_ROOT$/contracts/**",
+        "$TURBO_ROOT$/docs/runbooks/**",
+        "$TURBO_ROOT$/docs/implementation/FIX-DIAG-*-plan.md"
+      ]
+    },
+    "@fixora/domain-marketplace-supply#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/implementation/FIX-SUP-*-plan.md"]
+    },
     "@fixora/architecture-tests#test": {
       "dependsOn": ["^build"],
       "cache": false

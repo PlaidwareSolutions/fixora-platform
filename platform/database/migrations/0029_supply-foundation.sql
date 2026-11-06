@@ -268,7 +268,9 @@ CREATE INDEX credentials_technician_id_idx ON supply.credentials (technician_id)
 CREATE INDEX credentials_status_expires_idx ON supply.credentials (status, expires_at);
 
 -- The holder and the kind are fixed once the row exists: the evidence key and the detail rows are
--- derived from them (Data Architecture section 16), so a change would leave them disagreeing.
+-- derived from them (Data Architecture section 16), so a change would leave them disagreeing. The
+-- code, the submitted time and the dates are fixed too: no operation changes them, and a decision
+-- (verified, expiring, expired) rests on the expiry that was submitted (OD-SUP-003-03).
 CREATE FUNCTION supply.credentials_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -279,6 +281,13 @@ BEGIN
     OR NEW.kind IS DISTINCT FROM OLD.kind THEN
     RAISE EXCEPTION 'supply.credentials holder columns are fixed'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'credentials_holder_fixed';
+  END IF;
+  IF NEW.credential_code IS DISTINCT FROM OLD.credential_code
+    OR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at
+    OR NEW.issued_at IS DISTINCT FROM OLD.issued_at
+    OR NEW.expires_at IS DISTINCT FROM OLD.expires_at THEN
+    RAISE EXCEPTION 'supply.credentials code and dates are fixed'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'credentials_code_dates_fixed';
   END IF;
   RETURN NEW;
 END;

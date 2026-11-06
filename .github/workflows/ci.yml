@@ -75,7 +75,10 @@ jobs:
       # Turborepo's own task cache, restored from the previous run and saved after this one (owner
       # decision of 2026-11-01 on CI cycle time): a task whose inputs are unchanged, as most packages
       # are in most pull requests, is replayed from the cache instead of run again. Turborepo hashes
-      # every input, so a hit is exact and a miss runs the task; no task's result can be stale.
+      # a task's declared inputs (by default its own package and its dependencies' outputs), so a hit
+      # is exact only for what is declared: a test that reads files outside its package declares them
+      # as root-relative `inputs` in turbo.json (the Diagnosis release-gate scan, the Supply plan
+      # table), or its task sets `cache: false`.
       - uses: actions/cache@v4
         with:
           path: .turbo/cache
