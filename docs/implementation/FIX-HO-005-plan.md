@@ -130,3 +130,21 @@ The reporter control: a report whose state is the link is dropped by the real `c
 | 9.5 | Uploads of one case run one at a time (M-1) | `enqueue` runs the work at once | 2 tests failed (no overlap; the queued cancel). Restored. |
 | 9.6 | Withdrawal stops an upload (M-2) | `cancel()` does nothing | 2 tests failed (send aborted; queued cancel). Restored. |
 | 9.7 | Expired links are bounded (M-3) | the bound raised by 100 | 1 test failed (clock ahead of the server). Restored. |
+
+## 11. Re-review fixes (at 433fda7)
+
+| Item | Outcome |
+| --- | --- |
+| N-1 (blocker) the camera was blocked on the main path | Done. `Permissions-Policy` belongs to the loaded document, and the only route into `/diagnose/capture` was a `Link` (a soft navigation), so the document kept `camera=()` until a reload. The link is now a plain `<a href>`. I searched every route in: the only reference is that link (`outcome.kind` views of the intake screen); no router push or replace goes to the capture path. New E2E: intake screen, click the link, open the camera, with no `goto` and no reload. Every earlier E2E used `page.goto`, which is why it was missed. |
+| N-2 | Done. Only the code `VERSION_CONFLICT` is a re-read; `DIAGNOSIS_CASE_NOT_EDITABLE` (409) on a request or a confirmation ends at once with "this case can no longer take files". Unit tests for both calls and a view test for the message. |
+| N-3 | Done. Every `cancelled` exit pushes the held asset to the abandon list and flushes it. Unit test: a cancel while the upload request is in flight frees the asset the late answer creates and sends nothing. |
+| N-4 | Done. The splice in the abandon flush is guarded. |
+| N-5 | Done. A withdrawal that succeeds but whose consent read fails shows a retryable state (retry reads the consents again). A failed withdrawal has **already discarded** the unfinished items and unblocked the screen: the person may add files again, and what was in flight is gone. |
+| m-6 note | A stalled send can hold the case queue for as long as the link has left (the timeout is the link's remaining time). A Remove control now exists on a file being sent: it cancels the send and frees the asset. |
+| Worker test | `apps/worker/src/retention-deferred.test.ts`: the one test with the cold dynamic import has an explicit 30 s timeout and a one-line comment. Nothing else changed there. |
+
+### Break-by-hand record, re-review
+
+| # | Rule | Break | Result |
+| --- | --- | --- | --- |
+| 9.8 | The way into capture is a hard navigation (N-1) | The plain link restored to a `Link` | The new E2E failed (the viewfinder never appeared). Restored. |
