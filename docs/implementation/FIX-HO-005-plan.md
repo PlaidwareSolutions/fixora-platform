@@ -148,3 +148,11 @@ The reporter control: a report whose state is the link is dropped by the real `c
 | # | Rule | Break | Result |
 | --- | --- | --- | --- |
 | 9.8 | The way into capture is a hard navigation (N-1) | The plain link restored to a `Link` | The new E2E failed (the viewfinder never appeared). Restored. |
+
+## 12. Completion
+
+Independent STANDARD review at `84b1d25` (no blocker, 4 major, 10 minor) and re-review at `433fda7` (a new blocker, N-1: the review's own suggestion to limit the camera permission to the capture path blocked the camera on the main route in, and 2 major). The last round, ending at `d9830d8`, was read by the lead, not re-reviewed; N-1 is proved by an E2E that clicks through from intake and failed when broken by hand. Battery at `d9830d8`: all 16 steps exit 0; CI green on the same commit. The commit after it adds only this record and the requirement status.
+
+AC-03, AC-04 and AC-08 stay unticked, as the requirement's dated Scope correction states. No real-device browser check was run.
+
+**After merge:** no migration, no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done. A deployed environment offers no upload until OD-W2-02 and `PUBLIC_STORAGE_ORIGIN` are set.
