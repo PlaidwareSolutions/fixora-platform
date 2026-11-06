@@ -176,11 +176,24 @@ describe('the result form (AC-09; B20)', () => {
   });
 });
 
-describe('actions are switched off while the server cannot be reached (AC-12)', () => {
+describe('actions are switched off while the server cannot be reached (AC-12; B24)', () => {
+  // a valid form, so the button would be enabled if the server could be reached
+  const ready = {
+    [`review-${REVIEW_ID}:guidance-id`]: 'GUIDE_ONE',
+    [`review-${REVIEW_ID}:guidance-version`]: '1',
+  };
+
+  it('the same form is enabled when the server answers', () => {
+    const markup = body({ safety_escalation_recorded: true }, { drafts: ready });
+    expect(markup).toMatch(/<button type="button">Review and confirm/);
+    expect(markup).not.toContain('The server cannot be reached');
+  });
+
   it('the button is disabled and the text says so, and the typed fields stay', () => {
-    const markup = body({ safety_escalation_recorded: true }, { degraded: true });
-    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>Review and confirm/);
+    const markup = body({ safety_escalation_recorded: true }, { degraded: true, drafts: ready });
+    expect(markup).toMatch(/<button type="button" disabled="">Review and confirm/);
     expect(markup).toContain('The server cannot be reached');
+    expect(markup).toContain('value="GUIDE_ONE"');
   });
 });
 
