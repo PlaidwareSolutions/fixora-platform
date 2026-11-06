@@ -170,4 +170,78 @@ Positive controls go through the real session controller, the real API client an
 
 ## 4. Phase 2 record
 
-(Filled in as the work proceeds.)
+### 4.1 Built
+
+`apps/operations`: the queue and workbench pages (`/ops/ai-review`, `/ops/ai-review/[reviewId]`), `error.tsx` and `global-error.tsx`; `src/lib/review/` (offering, bodies, refusals, the review calls, hooks); `src/lib/drafts.ts` (the in-memory draft store above the gate); `nextAccess` and the degraded shell (last grant kept for `unavailable`, `timeout`, `offline`); the evidence panel and `PUBLIC_EVIDENCE_ORIGIN` in the settings, the proxy and the CSP; the navigation entry and the home link; README and `.env.example`. Diagnosis (amendment A-40, the one server change): three derived fields on `HumanReviewQueueEntry` in `dto.ts` and `diagnosis-queries.ts`, `contracts/api/openapi.yaml`, the generated `openapi.json` and `types.ts`, and a domain test (R-18). `apps/api/src/ops-review-chain.integration.test.ts` (AC-18). `@axe-core/playwright` added as a dev dependency of `apps/operations` (catalogued version; `pnpm-lock.yaml` gains one entry; hand-off H-14). Docs: requirement, this record, the specification amendments (A-40 in the Diagnosis specification; A-41 to A-44 in the Operations specification), the founder register (OD-OPSW-005-01 to -03), the backlog, the manifest, the sequence, the runbook pointer. Nothing in `apps/homeowner` or `domains/marketplace-supply`; no migration; no Railway, Cloudflare, provider or manifest action.
+
+### 4.2 Findings made while building (beyond section 1)
+
+| # | Finding | What was done |
+| --- | --- | --- |
+| F1 | The server accepts a safety close for a case held for a person (`safetyCheckRefused` is true for any check that did not allow a result). The API integration test found it when it expected `DIAGNOSIS_NOT_SAFETY_CASE`. | M-8 corrected; the screen does not offer the close for such a case; a test pins the behaviour; OD-OPSW-005-03 asks the founder. |
+| F2 | A refusal shown inside the action panel vanished when the refusal made the lists be read again (a taken review became read only and the panel went). Found by the browser suite. | Refusals are shown once by the workbench, above the actions; the panel no longer renders them. |
+| F3 | React renders a `<link rel="preload">` for an `<img>` in a static render. | Test expectations read the element, not the whole markup; in the browser the client does not add one. |
+| F4 | `video` and `audio` elements take no `referrerpolicy` attribute. | Only the `img` carries it; the page's own `Referrer-Policy: strict-origin-when-cross-origin` applies to the others (an origin only, no path). |
+| F5 | `context.setOffline` does not stop `route()`-fulfilled requests. | The offline test aborts the API requests with a later route. |
+| F6 | The API integration test reads the domain's built output, so a break of the domain source did not fail it until the domain was rebuilt. | The breaks rebuild first; the battery builds before it tests. |
+
+### 4.3 Gaps stated plainly
+
+- `useReviewLists`, `useAction`, `useDraft` and the evidence timer (effects) are proved by the browser suite only; the component tests render static markup.
+- The browser suite proves this app against a stub that applies the server's rules where the screens depend on them (`e2e/review-stub.ts`). It proves neither the Diagnosis server nor the identity provider; the API integration test covers the server side of the same chain against the real `Authorizer`.
+- Nothing was run against a deployed environment, the real provider, a real bucket or a real video (the browser test loads a stubbed image; a video or audio element was not played).
+- Chromium only (audience: staff on a managed desktop browser; not decided).
+- The evidence expiry timer is proved by reading its code and by the unit tests of the list, not by a browser test that waits for expiry (the stub's links last 120 seconds).
+- The model output and the property context are not shown (no route; H-13d).
+- The evidence read is not audited from the client's side and cannot be: it is the server's audit row, asserted in the API test.
+- A held case's `MEDIA_FAILED`-only entry is treated as an ordinary review (no safety hold): the offering follows the server's fields.
+- The ordinary `complete` is offered because the runbook says to use it; whether it yields a household result depends on a worker publishing one (Diagnosis open item "H-Result", M-10). The statement on the screen says so.
+
+### 4.4 Break by hand (after the commits that have the tests)
+
+Each break was one edit, the named test run, then `git checkout -- <file>`. Every break failed the tests it names; the working tree was clean afterwards. Logs: `scratchpad/o5/breaks-*.log`.
+
+| # | Break | Failed |
+| --- | --- | --- |
+| B1 | the refused-case branch of `reviewOffer` disabled | `offer.test.ts` (1), `workbench.test.tsx` (1) |
+| B2 | the escalation branch disabled | `offer.test.ts` (1), `workbench.test.tsx` (2) |
+| B3 | the usable-upload floor removed | `offer.test.ts` (1), `workbench.test.tsx` (1) |
+| B4 | the in-progress floor removed | `offer.test.ts` (1), `workbench.test.tsx` (1) |
+| B5 | the named-reviewer test removed | `offer.test.ts` (2), `workbench.test.tsx` (1) |
+| B6 | `sendBack` added to the safety-close-only offer | `offer.test.ts` (1) |
+| B7 | `expected_version` dropped from the conclude body | `review-api.test.ts` (1) |
+| B8 | a new key for every press | `review-api.test.ts` (1) |
+| B9 | the key kept after an edit | `drafts.test.ts` (1), `review-api.test.ts` (2) |
+| B10 | `forbidden` added to the kept denials | `access.test.ts` (1) |
+| B11a | `unavailable` dropped from the kept denials | `access.test.ts` (1) |
+| B11b | the same, built and run in a browser | browser: the 503-on-focus test |
+| B12 | the sign-out cleanup of the drafts removed, built | browser: "signing out drops what was typed" |
+| B13 | the person epoch ignored | `drafts.test.ts` (1) |
+| B14 | the multi-factor code mapped to a session that ended | `refusals.test.ts` (2), `review-api.test.ts` (1) |
+| B15 | the figure refusal mapped to the fallback | `refusals.test.ts` (1) |
+| B16 | media elements rendered without the origin | `workbench.test.tsx` (1) |
+| B17 | a `sessionStorage` write of the link | `source-scan.test.ts` (1) |
+| B18 | `'use client'` removed from the queue page | `source-scan.test.ts` (1) |
+| B19 | `img-src` widened to `*` | `security-headers.test.ts` (2) |
+| B20 | the scope field shown in production | `workbench.test.tsx` (1) |
+| B24 | the actions not disabled while degraded | `workbench.test.tsx` (1) |
+| B28 | the degraded mark dropped from the gate | `gate.test.ts` (1) |
+| B29 | an id added to a report | `source-scan.test.ts` (1) |
+| B32 | the draft write-through removed, built | browser: the ended-session test |
+| B33 | the conflict refusal no longer re-reads, built | browser: the version-conflict test |
+| B34 | the proxy no longer passes the evidence origin, built | browser: the evidence test (the CSP blocks the image) |
+| B35 | the named-reviewer test removed, built | browser: the read-only test |
+| B21a | `reviewer_user_id` always null | domain R-18 (1) |
+| B21b | the same, domain rebuilt | API chain test (4) |
+| B36 | `safety_escalation_recorded` always false, domain rebuilt | API chain test (1) |
+| B37 | `evidence_returns_used` always 0 | domain R-18 (1) |
+
+Breaks that did **not** fail the first time, and what was changed: B24 (the degraded test used an invalid form, so its button was disabled anyway; the test now uses a valid form and has a control), B29 (the break touched the wrong line; it now adds an id to a report), B21b and B36 (the API test read a stale build of the domain; the break now rebuilds first). B6 and the rest were first tries. Not broken by hand: the evidence expiry timer, "evidence on a click only" (no automatic read), the `Idempotency-Key` header presence (the stub records a violation, asserted empty, but no break was run), the axe runs (a deliberately inaccessible control was not added).
+
+### 4.5 Battery and CI
+
+The lead's battery and the CI run are recorded in the pull request and the completion report, not here (this file must not change the head they ran on).
+
+### 4.6 Waivers
+
+The axe waiver of FIX-OPSW-001 (plan 4.6) ends with this requirement: axe runs in a browser on every new data screen and form. Cross-browser: Chromium only, as before.
