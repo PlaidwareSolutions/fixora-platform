@@ -1,0 +1,168 @@
+import type { ApiResult } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import {
+  MULTI_FACTOR_CODE,
+  NAVIGATION,
+  OPERATIONS_ENTRY_PERMISSION,
+  accessFromResult,
+  decideContext,
+  navigationFor,
+} from './access';
+
+const STAFF = {
+  registered: true,
+  user_id: '11111111-1111-4111-8111-111111111111',
+  account_status: 'ACTIVE',
+  version: 1,
+  households: [],
+  permissions: [OPERATIONS_ENTRY_PERMISSION, 'diagnostic.evidence.read'],
+};
+const HOMEOWNER = {
+  registered: true,
+  account_status: 'ACTIVE',
+  households: [{ household_id: '22222222-2222-4222-8222-222222222222', household_role: 'owner' }],
+  permissions: ['account.read', 'diagnostic.create'],
+};
+
+describe('decideContext (AC-02, AC-03, AC-07)', () => {
+  it('grants only a registered, active account that holds the entry permission', () => {
+    const decision = decideContext(STAFF);
+    expect(decision).toMatchObject({ phase: 'granted' });
+    expect(decision.phase === 'granted' && decision.permissions).toContain(
+      OPERATIONS_ENTRY_PERMISSION,
+    );
+  });
+
+  it('denies a homeowner (no entry permission) as forbidden, whatever else they hold', () => {
+    expect(decideContext(HOMEOWNER)).toEqual({ phase: 'denied', state: 'forbidden' });
+  });
+
+  it('denies an account with an empty permission list', () => {
+    expect(decideContext({ ...STAFF, permissions: [] })).toEqual({
+      phase: 'denied',
+      state: 'forbidden',
+    });
+  });
+
+  it('denies an unregistered principal, even one that lists the permission', () => {
+    expect(
+      decideContext({ registered: false, permissions: [OPERATIONS_ENTRY_PERMISSION] }),
+    ).toEqual({ phase: 'denied', state: 'not_registered' });
+  });
+
+  it.each(['PENDING_VERIFICATION', 'SUSPENDED', 'CLOSED'])(
+    'denies status %s even with the permission',
+    (status) => {
+      expect(decideContext({ ...STAFF, account_status: status })).toEqual({
+        phase: 'denied',
+        state: 'account_restricted',
+      });
+    },
+  );
+
+  it.each([
+    undefined,
+    null,
+    'ACTIVE',
+    [],
+    {},
+    { registered: 'yes' },
+    { registered: true },
+    { ...STAFF, account_status: undefined },
+    { ...STAFF, permissions: undefined },
+    { ...STAFF, permissions: 'diagnostic.review.read' },
+    { ...STAFF, permissions: [OPERATIONS_ENTRY_PERMISSION, 7] },
+  ])('denies a malformed answer as unexpected (%j)', (data) => {
+    expect(decideContext(data)).toEqual({ phase: 'denied', state: 'unexpected' });
+  });
+});
+
+const CORRELATION = '33333333-3333-4333-8333-333333333333';
+function failure(status: number, code: string): ApiResult<unknown> {
+  return {
+    ok: false,
+    failure: {
+      kind: 'api',
+      status,
+      code,
+      message: 'ignored presentation text',
+      retryable: false,
+      details: {},
+      correlationId: CORRELATION,
+    },
+  };
+}
+function ok(data: unknown): ApiResult<unknown> {
+  return { ok: true, status: 200, data, replayed: false, correlationId: CORRELATION };
+}
+
+describe('accessFromResult (AC-04 to AC-06)', () => {
+  it('decides from the data of a success', () => {
+    expect(accessFromResult(ok(STAFF)).phase).toBe('granted');
+    expect(accessFromResult(ok(HOMEOWNER))).toMatchObject({ state: 'forbidden' });
+  });
+
+  it.each([
+    [401, 'AUTH_REQUIRED', 'session_expired'],
+    [401, 'AUTH_CREDENTIAL_EXPIRED', 'session_expired'],
+    [401, 'AUTH_RECENT_SIGN_IN_REQUIRED', 'session_expired'],
+    [403, 'AUTH_FORBIDDEN', 'forbidden'],
+    [403, 'API_ACTOR_NOT_REGISTERED', 'not_registered'],
+    [403, 'IDENTITY_ACCOUNT_RESTRICTED', 'account_restricted'],
+    [503, 'AUTH_AUTHORIZER_UNAVAILABLE', 'unavailable'],
+    [503, 'DATABASE_UNAVAILABLE', 'unavailable'],
+    [503, 'AUTH_PROVIDER_UNAVAILABLE', 'unavailable'],
+    [504, 'API_REQUEST_TIMEOUT', 'timeout'],
+    [429, 'RATE_LIMITED', 'rate_limited'],
+    [500, 'INTERNAL_UNEXPECTED', 'unexpected'],
+    [404, 'SOMETHING_NOT_FOUND', 'unexpected'],
+    [422, 'VALIDATION_FAILED', 'unexpected'],
+  ])('maps %i %s to %s', (status, code, state) => {
+    expect(accessFromResult(failure(status, code))).toMatchObject({ phase: 'denied', state });
+  });
+
+  it('gives a missing second factor its own state, not "sign in again" (AC-06)', () => {
+    expect(accessFromResult(failure(401, MULTI_FACTOR_CODE))).toEqual({
+      phase: 'denied',
+      state: 'second_factor_required',
+      reference: CORRELATION,
+    });
+  });
+
+  it('maps network, timeout, aborted and malformed failures', () => {
+    const f = (kind: 'network' | 'timeout' | 'aborted'): ApiResult<unknown> => ({
+      ok: false,
+      failure: { kind, correlationId: CORRELATION },
+    });
+    expect(accessFromResult(f('network'))).toMatchObject({ state: 'offline' });
+    expect(accessFromResult(f('timeout'))).toMatchObject({ state: 'timeout' });
+    expect(accessFromResult(f('aborted'))).toMatchObject({ state: 'unexpected' });
+    expect(
+      accessFromResult({
+        ok: false,
+        failure: { kind: 'malformed', status: 200, correlationId: CORRELATION },
+      }),
+    ).toMatchObject({ state: 'unexpected' });
+  });
+
+  it('never grants on any failure', () => {
+    for (const code of ['AUTH_FORBIDDEN', 'X', MULTI_FACTOR_CODE]) {
+      for (const status of [200, 204, 400, 401, 403, 500, 503]) {
+        expect(accessFromResult(failure(status, code)).phase).toBe('denied');
+      }
+    }
+  });
+});
+
+describe('navigationFor (AC-07)', () => {
+  it('shows an entry only when the server list holds its permission', () => {
+    expect(navigationFor([OPERATIONS_ENTRY_PERMISSION]).map((e) => e.path)).toEqual(['/ops']);
+    expect(navigationFor(['account.read'])).toEqual([]);
+    expect(navigationFor([])).toEqual([]);
+  });
+
+  it('has an entry for the home only in Wave 2: no queue or case entry', () => {
+    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops']);
+  });
+});

@@ -180,6 +180,43 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Who.** Founder on an engineering ADR amendment (an ADR rule change, not delegated).
 - **Recommendation.** Settle it once for Home, Identity and Diagnosis in a single amendment.
 
+### OD-OPSW-001-01 to OD-OPSW-001-06 Operations shell: hosting, access and staff sign-in (founder; owner actions)
+
+Raised by FIX-OPSW-001 (`docs/requirements/wave-2/FIX-OPSW-001.md`, plan sections 1 and 2). Engineering recommends; the founder decides in a question round. The shell shows no data, so it may deploy before these are decided; the binding rule R-1 is that FIX-OPSW-005 must not go live, and no staff may use real data, before the review routes declare staff multi-factor (plan H-5a) and OD-OPSW-001-05 is decided.
+
+- **OD-OPSW-001-01 Public origin of `operations-web`.**
+  - **Question.** Which hostname does `operations-web` get on Development and on Staging?
+  - **Why it matters.** Today `hosts["operations-web"]` is `null` in both Cloudflare configs and the Railway manifests set no custom domain or `PORT`, so the shell cannot be reached.
+  - **Blocks.** Running the shell on a deployed environment (and smoke check 8 for this service).
+  - **Who.** Founder (domain choice, owner action).
+  - **Recommendation.** A host on the same temporary zone as the other web roles, after OD-OPSW-001-06 is decided; a restricted host only.
+- **OD-OPSW-001-02 CORS and provider allow-list.**
+  - **Question.** Confirm adding that origin to `API_CORS_ALLOWED_ORIGINS` and to the identity provider project's authorised domains, per environment.
+  - **Blocks.** Sign-in and the browser's API call.
+  - **Who.** Founder (owner action in the dashboard) and lead (manifest).
+  - **Recommendation.** Yes, exactly the one origin per environment; no wildcard, no loopback outside Development.
+- **OD-OPSW-001-03 Staff multi-factor.**
+  - **Question.** Turn on TOTP in the provider project, have the review routes declare `requiredFactors: 'multi'` (ADR-0014 decision 3), and build the enrolment and challenge screens?
+  - **Why it matters.** OD-HO-001-04 item 4 requires multi-factor for staff; today no route enforces it and the sign-in port has no TOTP call.
+  - **Blocks.** FIX-OPSW-005 going live and any staff use of real data (R-1); not the shell.
+  - **Who.** Founder (the setting); engineering (routes and screens, a requirement the lead names).
+  - **Recommendation.** Yes, in that order: the server enforcement first (it is the control), the setting, then the screens.
+- **OD-OPSW-001-04 How the staff 8-hour session rule is enforced.**
+  - **Question.** A staff account can hold a 30-day session made in the homeowner application, which breaks OD-HO-001-04 item 7. Which control enforces 8 hours?
+  - **Options.** (a) a server-side staff session-age check beside `requiredFactors` in the API pipeline; (b) a separate provider project for staff. A project-wide provider limit would also cut homeowners and is not offered.
+  - **Trade-off.** (a) is one code change and keeps one project and one set of users, but needs the session start time on the verdict (an amendment to ADR-0014). (b) separates the credentials fully, but adds a project, a second account store and a token per environment (possible spend).
+  - **Blocks.** Treating 8 hours as enforced; decided before the invited beta.
+  - **Recommendation.** (a); engineering does not choose.
+- **OD-OPSW-001-05 Session transport for staff (ADR-0013 decisions 1 and 3).**
+  - **Question.** Option A (bearer from the provider's script-readable cookies, accepted for Development, Staging and the alpha), B (HttpOnly cookie mode with a custom domain) or C (a backend-for-frontend)?
+  - **Why it matters.** A script-readable 8-hour staff session is a larger exposure than a homeowner's; the ADR already says to revisit before the beta.
+  - **Blocks.** FIX-OPSW-005 going live and any staff use of real data (R-1).
+  - **Recommendation.** C for the staff consoles at the latest when they ship (the ADR's own view); B only if the homeowner choice is B.
+- **OD-OPSW-001-06 Edge access mechanism for `operations-web`.**
+  - **Question.** `platform/security/edge/baseline.json` lists `operations-web` as `access: restricted` with `accessMechanism` unresolved (OD-SEC-002-06) and `originLock` unresolved (OD-SEC-002-07). What restricts the host at the edge?
+  - **Blocks.** Binding a hostname (OD-OPSW-001-01).
+  - **Recommendation.** Decide with OD-SEC-002-06 and -07 in one round; no hostname before an access mechanism.
+
 ### OD-W2-12 AI monthly spend ceiling (founder; spend)
 
 - **Question.** How much may Fixora spend on AI per month in Development, Staging and the beta?
