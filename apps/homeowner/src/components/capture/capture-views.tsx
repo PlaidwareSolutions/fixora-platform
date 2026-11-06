@@ -510,15 +510,3 @@ export function SentResult({
     </section>
   );
 }
-
-export function StatusPlaceholder() {
-  return (
-    <section data-testid="status-placeholder">
-      <h1>Progress</h1>
-      <p>This page shows what happens next once it is built. Nothing is shown here yet.</p>
-      <p>
-        <Link href={ROUTES.home}>Back to home</Link>
-      </p>
-    </section>
-  );
-}

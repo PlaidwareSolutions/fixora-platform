@@ -39,6 +39,8 @@ export function diagnosisRoutesForTests(input: {
   readonly store?: ObjectStore;
   readonly mediaLimits?: MediaLimits;
 }): DiagnosisRoutesOptions & {
+  /** The governed settings the application reads each time; a test sets `maxWaitSeconds` (FIX-HO-006). */
+  readonly settings: { maxEvidenceReturns: number | null; maxWaitSeconds: number | null };
   readonly consent: ReturnType<typeof createStaticMediaConsent>;
   readonly safety: ReturnType<typeof createStaticSafetyPolicy>;
   readonly store: ReturnType<typeof createMemoryObjectStore>;
@@ -49,18 +51,19 @@ export function diagnosisRoutesForTests(input: {
   const safety = createStaticSafetyPolicy();
   const memoryStore = createMemoryObjectStore();
   const store = input.store ?? memoryStore;
+  const settings = {
+    maxEvidenceReturns: 1 as number | null,
+    maxWaitSeconds: null as number | null,
+    // a test reference standing for guidance counsel has approved; it carries no wording
+    approvedSafetyGuidance: [{ id: 'TEST_GUIDANCE', version: 1 }],
+  };
   const application = createDiagnosisApplication({
     database: input.database,
     logger: input.logger,
     telemetry: input.telemetry,
     outbox: input.outbox,
     governance: {
-      settings: {
-        maxEvidenceReturns: 1,
-        maxWaitSeconds: null,
-        // a test reference standing for guidance counsel has approved; it carries no wording
-        approvedSafetyGuidance: [{ id: 'TEST_GUIDANCE', version: 1 }],
-      },
+      settings,
       mediaLimits: input.mediaLimits ?? TEST_MEDIA_LIMITS,
     },
     consent,
@@ -69,6 +72,7 @@ export function diagnosisRoutesForTests(input: {
   });
   return {
     application,
+    settings,
     propertyContext: input.propertyContext ?? (() => Promise.resolve(undefined)),
     consent: staticConsent,
     safety,

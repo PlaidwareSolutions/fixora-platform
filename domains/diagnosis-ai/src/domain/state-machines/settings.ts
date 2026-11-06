@@ -6,6 +6,7 @@ import {
   type IntakeQuestionSet,
   placeholderIntakeQuestionSet,
 } from '../value-objects/intake-questions.js';
+import { type StatusWording, placeholderStatusWording } from '../value-objects/status-wording.js';
 import { isCode } from '../value-objects/checks.js';
 import { type SafetyGuidanceRef, isSafetyGuidanceRef } from '../value-objects/vocabulary.js';
 
@@ -166,6 +167,11 @@ export interface DiagnosisGovernance {
    * prompts. Absent means the placeholder wording, which is NOT FOR RELEASE (OD-W2-07).
    */
   readonly captureWording?: CaptureWording;
+  /**
+   * The governed status wording (FIX-HO-006, A-32): the sentence for each step of the progress
+   * screen. Absent means the placeholder, which is NOT FOR RELEASE (OD-W2-05, OD-W2-07).
+   */
+  readonly statusWording?: StatusWording;
 }
 
 /**
@@ -181,7 +187,13 @@ export function placeholderGovernance(): DiagnosisGovernance {
     mediaLimits: null,
     intakeQuestions: placeholderIntakeQuestionSet(),
     captureWording: placeholderCaptureWording(),
+    statusWording: placeholderStatusWording(),
   });
+}
+
+/** The status wording a composition serves: the governed one, or the placeholder when none was given. */
+export function statusWordingOf(governance: DiagnosisGovernance): StatusWording {
+  return governance.statusWording ?? placeholderStatusWording();
 }
 
 /** The capture wording a composition serves: the governed one, or the placeholder when none was given. */

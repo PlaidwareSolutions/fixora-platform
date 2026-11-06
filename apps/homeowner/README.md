@@ -210,8 +210,43 @@ case id is the only thing in the URL.
 - **Funnel events** (names and closed reasons only): `capture_consent_granted`,
   `capture_permission_denied`, `upload_started`, `upload_retried`, `upload_confirmed`,
   `upload_failed`, `capture_submitted`.
-- `/diagnose/status` is an honest placeholder owned by FIX-HO-006.
+- `/diagnose/status` is the progress screen of FIX-HO-006 (below).
 
 - **Deploy checklist, uploads:** before an environment offers upload, set `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` (the storage endpoint origin the signed links point at) and the media limits (OD-W2-02). With limits set and no storage origin the screen shows "not available yet" instead of a blocked upload.
 - **One at a time:** uploads of one case run in a queue; a version conflict is re-read and retried. A withdrawal stops recordings and uploads in flight. A link issued before a withdrawal can still complete on the server (A-23).
 - **No verified file:** Send asks for an explicit confirmation of the server's sentence before a case with nothing received is sent.
+
+## Progress of a case (FIX-HO-006)
+
+`/diagnose/status?case=<uuid>`: where a submitted case is. Record: `docs/implementation/FIX-HO-006-plan.md`.
+The case id is the only thing in the URL.
+
+- **The server decides the step.** `GET .../analysis-status` (Diagnosis amendment A-32) returns one
+  `step` (`NOT_SENT`, `MORE_EVIDENCE`, `RECEIVED`, `PROCESSING`, `ANALYSING`, `WAITING_FOR_PERSON`,
+  `WITH_A_PERSON`, `PREPARING_RESULT`, `READY`, `STOPPED`, `CANCELLED`), derived from stored facts, with
+  the governed title and text of that step. `src/lib/status/steps.ts` says only how the screen
+  behaves for each step (view, whether it refreshes, which way forward); it holds **no wording**.
+  Only the current step is shown, never a roadmap of later ones (no claim that AI is analysing).
+- **A stop replaces the status.** `STOPPED` (a `deny` check, a recorded escalation, a safety close)
+  shows the server's A-17 safety wording as an alert with the support path and nothing else. A stored
+  `review` is shown as the server's wording inside the progress view: neither a stop nor an all-clear;
+  an `allow` wording is never shown. `READY` means the result read answers (the same rule the server
+  uses); there is no link to a result yet (FIX-HO-007 adds it).
+- **Polling, not a stream** (plan M1, D1). One short `GET` per refresh, no request open for the
+  analysis: after a read settles the first refresh follows after 5 s, doubling while nothing changes
+  to a 60 s ceiling (an engineering setting, `src/lib/status/polling.ts`, not a promise to the
+  person); also on return to the app, on `online` and on "Try again". None in a final step or a step
+  that waits for the person. A failed refresh keeps the last status, marked "This may be out of
+  date" (memory only; a reload while offline shows the offline state).
+- **More evidence** is a plain link back to capture. The server stores no reason for a return, so
+  none is shown (plan M4, a hand-off). **Stuck:** the server sets `stuck` only past the governed
+  `maxWaitSeconds` (open) in an automatic step; the screen then shows the server's sentence and the
+  support path. A turnaround is shown only if the server sends one (OD-W2-05, none today).
+- **Resume:** `/diagnose` lists the open cases of the chosen home (A-33, `GET /diagnostics?property_id=`)
+  as links to this screen.
+- **Funnel events:** `diagnostic_status_viewed`, `diagnostic_status_recovered` (state = the step; no
+  id, wording or time).
+- **Tests:** `src/lib/status/*.test.ts` (step table over the contract enum, refresh rule, source
+  scans), `src/components/status/status-views.test.tsx`, and `tests/e2e/src/specs/ho-006-status.spec.ts`
+  (each state through the scripted pipeline of the E2E composition, which calls the real commands as the AI
+  worker because nothing else moves a case yet).
