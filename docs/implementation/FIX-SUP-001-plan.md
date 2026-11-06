@@ -7,7 +7,7 @@
 
 ## 1. Check before building
 
-Walked against `main` at `b547293`.
+Walked against `main` at `b547293`. The branch now sits on `main` at `af4963a` (the merge base, checked 2026-11-06 at the re-review fixes), and `0029` is still the next free migration number there.
 
 | Step | Finding |
 | --- | --- |
@@ -164,3 +164,20 @@ One reviewer, tier HIGH, three lenses, read only, at `ed828d1`, in a detached wo
 | "No seed" test passes only on a reset database | Minor | Not changed: a just-migrated database is what it tests |
 | Surface test for update methods is shallow | Minor | Not changed: the trigger test is the proof |
 | No recorded PostgreSQL 18 run | Caveat | The battery runs it on the final head |
+
+## 10. Re-review
+
+A second review of `e45a9f7` returned two findings that belong to this branch (M2 and M6; M1, M3, M4 and M5 are in the operations and tests of FIX-SUP-003). Fixed at `7946120`, on top of `main` at `af4963a`.
+
+| Finding | Severity | Resolution |
+| --- | --- | --- |
+| M2: nothing fixed a credential's code or dates after a decision | Should-fix | Fixed. No operation changes `credential_code`, `submitted_at`, `issued_at` or `expires_at` (FIX-SUP-003 has no renewal or resubmission; a renewal would be a new credential), so `credentials_guard` now fixes all four from the moment the row exists (`credentials_code_dates_fixed`), and `saveCredential` no longer writes `issued_at` or `expires_at`: they are gone from `UPDATE_SQL` and from `CredentialState`. Migration `0029` edited in place; no new migration. Test: a direct `UPDATE` of each of the four is refused and the row is unchanged |
+| M6: tests that read outside their package replayed from the Turbo cache | Should-fix | Fixed with declared `inputs` in `turbo.json` (Turbo 2.11.4 takes root-relative `$TURBO_ROOT$` globs): `@fixora/domain-diagnosis-ai#test` (the release-gate scan reads every source file in the repository, the plan tables, the runbook, the event contracts and a migration) and `@fixora/domain-marketplace-supply#test` (the plan table). Checked with `turbo run test --dry=json`: editing a Supply plan or an `apps/api` source file changes the task hash. No parallel job added; a change to a source file elsewhere reruns the Diagnosis unit tests, a few seconds. The false comment in `.github/workflows/ci.yml` is corrected |
+
+Hand-off, not changed: the Diagnosis release-gate scan is not narrowed. It still walks the whole repository, which is why its inputs are broad.
+
+Break-by-hand for M2, after the fix was committed, on local PostgreSQL 16 on a fresh database:
+
+| Rule broken | Test that failed |
+| --- | --- |
+| The `expires_at` clause removed from `credentials_guard` | `credential-repository`: the code, the submitted time and the dates of a credential are fixed once it exists (1 failed, 45 passed); the file was restored with `git checkout` and the suite passed again, 46 of 46 |
