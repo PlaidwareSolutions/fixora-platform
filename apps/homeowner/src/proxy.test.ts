@@ -7,7 +7,7 @@ describe('the proxy matcher', () => {
   const source = config.matcher[0]?.source ?? '';
   const matches = (path: string): boolean => new RegExp(`^${source}$`).test(path);
 
-  it('skips only /health, its sub-paths, static assets and the favicon', () => {
+  it('skips only /health, static assets and the favicon', () => {
     for (const path of [
       '/health',
       '/health/live',
@@ -23,6 +23,7 @@ describe('the proxy matcher', () => {
     for (const path of [
       '/',
       '/home',
+      '/health/x',
       '/healthzzz',
       '/health-check',
       '/healthy/x',
