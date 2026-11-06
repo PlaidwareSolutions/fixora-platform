@@ -58,6 +58,7 @@ import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
+import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createE2eStorage } from './e2e-storage.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
@@ -504,6 +505,35 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           const body = (await readJson(request)) as { outcome?: unknown };
           const done = typeof body.outcome === 'string' && scriptSafety(body.outcome);
           send(response, done ? 204 : 400, {});
+          return;
+        }
+        // FIX-HO-006 D8: one step of the scripted pipeline, by the real commands as the AI worker
+        if (request.method === 'POST' && url.pathname === '/diagnosis/advance') {
+          const body = (await readJson(request)) as { case_id?: unknown; step?: unknown };
+          if (typeof body.case_id !== 'string' || !isPipelineStep(body.step)) {
+            send(response, 400, {});
+            return;
+          }
+          try {
+            send(
+              response,
+              200,
+              await advanceCase(diagnosis.application, database, body.case_id, body.step),
+            );
+          } catch (error) {
+            send(response, 409, { code: isAppError(error) ? error.code : 'ERROR' });
+          }
+          return;
+        }
+        // FIX-HO-006 D8: the governed waiting age (`maxWaitSeconds`); `null` is the open default
+        if (request.method === 'POST' && url.pathname === '/diagnosis/max-wait') {
+          const body = (await readJson(request)) as { seconds?: unknown };
+          if (body.seconds !== null && !(typeof body.seconds === 'number' && body.seconds >= 1)) {
+            send(response, 400, {});
+            return;
+          }
+          diagnosis.settings.maxWaitSeconds = body.seconds;
+          send(response, 204, {});
           return;
         }
         // FIX-HO-005: the loopback storage controls (counts and sizes only, never a key or a link)
