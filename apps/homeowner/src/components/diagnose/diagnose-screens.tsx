@@ -29,7 +29,6 @@ import { useLoad } from '../../lib/use-server';
 import { Protected } from '../protected';
 import { StateView, type ViewState } from '../state-view';
 import {
-  CapturePlaceholder,
   OutcomeScreen,
   PlaceholderMarker,
   QuestionsView,
@@ -399,14 +398,6 @@ export function IntakePage() {
       <Suspense fallback={<StateView state="loading" />}>
         <IntakeEntry />
       </Suspense>
-    </Protected>
-  );
-}
-
-export function CapturePage() {
-  return (
-    <Protected>
-      <CapturePlaceholder />
     </Protected>
   );
 }

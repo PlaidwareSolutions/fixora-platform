@@ -29,6 +29,14 @@ export const FUNNEL_EVENTS = Object.freeze([
   'diagnostic_started',
   'diagnostic_question_answered',
   'diagnostic_safety_shown',
+  // FIX-HO-005 (capture and upload): names and closed reasons only, never a link, key, file name or case id
+  'capture_consent_granted',
+  'capture_permission_denied',
+  'upload_started',
+  'upload_retried',
+  'upload_confirmed',
+  'upload_failed',
+  'capture_submitted',
 ] as const);
 
 export interface ClientReport {

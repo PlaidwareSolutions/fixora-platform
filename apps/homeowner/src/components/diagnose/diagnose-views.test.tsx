@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Question } from '../../lib/diagnose/answers';
 import { StateView, type ViewState } from '../state-view';
 import {
-  CapturePlaceholder,
   OutcomeScreen,
   PlaceholderMarker,
   QuestionsView,
@@ -160,11 +159,6 @@ describe('the outcome screen (AC-04)', () => {
 describe('the other screens', () => {
   it('the sent view states the status label only', () => {
     expect(html(<SentView statusLabel="Sent" />)).toContain('Sent');
-  });
-  it('the capture placeholder is honest: nothing can be added', () => {
-    const markup = html(<CapturePlaceholder />);
-    expect(markup).toContain('not built yet');
-    expect(markup).not.toContain('<input');
   });
 });
 

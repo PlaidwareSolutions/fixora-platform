@@ -123,3 +123,26 @@ export async function scriptSafety(
 ): Promise<void> {
   await post('/diagnosis/safety', { outcome });
 }
+
+/**
+ * FIX-HO-005: the loopback storage the E2E uploads go to. `expireStorageLinks` ends every link
+ * issued so far (the next upload to one is refused with a 403 without CORS headers, as R2 does);
+ * `refuseStorage(n)` refuses the next n uploads; `storedObjects` counts what the store holds (sizes
+ * only, never a key or a link).
+ */
+export async function expireStorageLinks(): Promise<void> {
+  await post('/storage/expire-links');
+}
+
+export async function refuseStorage(count: number): Promise<void> {
+  await post('/storage/refuse', { count });
+}
+
+export async function storedObjects(): Promise<{
+  readonly count: number;
+  readonly sizes: readonly number[];
+}> {
+  const response = await fetch(`${CONTROL_ORIGIN}/storage/objects`);
+  if (!response.ok) throw new Error(`control storage answered ${String(response.status)}`);
+  return (await response.json()) as { count: number; sizes: number[] };
+}

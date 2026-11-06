@@ -1,4 +1,8 @@
 import {
+  type CaptureWording,
+  placeholderCaptureWording,
+} from '../value-objects/capture-requirements.js';
+import {
   type IntakeQuestionSet,
   placeholderIntakeQuestionSet,
 } from '../value-objects/intake-questions.js';
@@ -157,6 +161,11 @@ export interface DiagnosisGovernance {
    * means the placeholder set, which is NOT FOR RELEASE (OD-W2-03, OD-W2-04).
    */
   readonly intakeQuestions?: IntakeQuestionSet;
+  /**
+   * The governed capture wording (FIX-HO-005, A-23): consent purposes, people in frame, guidance
+   * prompts. Absent means the placeholder wording, which is NOT FOR RELEASE (OD-W2-07).
+   */
+  readonly captureWording?: CaptureWording;
 }
 
 /**
@@ -171,7 +180,13 @@ export function placeholderGovernance(): DiagnosisGovernance {
     }),
     mediaLimits: null,
     intakeQuestions: placeholderIntakeQuestionSet(),
+    captureWording: placeholderCaptureWording(),
   });
+}
+
+/** The capture wording a composition serves: the governed one, or the placeholder when none was given. */
+export function captureWordingOf(governance: DiagnosisGovernance): CaptureWording {
+  return governance.captureWording ?? placeholderCaptureWording();
 }
 
 /** The question set a composition serves: the governed one, or the placeholder when none was given. */

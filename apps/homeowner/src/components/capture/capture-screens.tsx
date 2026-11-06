@@ -1,0 +1,796 @@
+'use client';
+
+import {
+  type ApiFailure,
+  type ClientState,
+  type DiagnosticCaseResponse,
+  type EffectiveConsentResponse,
+  type SubmittedDiagnosticCaseResponse,
+  isUuid,
+} from '@fixora/api-client';
+import { useSearchParams } from 'next/navigation';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+
+import {
+  type DevicePort,
+  openCamera,
+  openMicrophone,
+  recordableType,
+  startRecording,
+  stopStream,
+  type Recording,
+} from '../../lib/capture/camera';
+import { type FailureReason, type UploadHandle, createCaptureFlow } from '../../lib/capture/flow';
+import { allowedFamily, validateAsset } from '../../lib/capture/limits';
+import type { MediaState } from '../../lib/capture/media-state';
+import { canSubmit, currentStep, microphoneAllowed } from '../../lib/capture/steps';
+import { xhrTransport } from '../../lib/capture/uploader';
+import { useServices } from '../../lib/app-context';
+import { createIntakeFlow } from '../../lib/diagnose/flow';
+import { createGuard } from '../../lib/diagnose/guard';
+import { type OutcomeView, outcomeView } from '../../lib/diagnose/outcome';
+import { useAlive } from '../../lib/onboarding-property/use-alive';
+import { ROUTES } from '../../lib/routes';
+import { useLoad } from '../../lib/use-server';
+import { OutcomeScreen, SentView } from '../diagnose/diagnose-views';
+import { Protected } from '../protected';
+import { StateView, type ViewState } from '../state-view';
+import { caseStatusLabel } from '../../lib/diagnose/outcome';
+import {
+  type CaptureDevice,
+  CaptureView,
+  ConsentView,
+  DeclinedView,
+  type ItemView,
+  PeopleView,
+  SentResult,
+  UnavailableView,
+  WordingMarker,
+  refusalText,
+} from './capture-views';
+
+/** The capture and upload screen (FIX-HO-005 D3 to D9): thin glue over the flow and the views. */
+
+interface Item {
+  readonly id: string;
+  readonly kind: 'video' | 'audio' | 'file';
+  readonly blob: Blob;
+  readonly handle: UploadHandle;
+  state: MediaState;
+  progress: number | undefined;
+  reason: FailureReason | undefined;
+  retryable: boolean;
+}
+
+interface Problem {
+  readonly state: ViewState;
+  readonly failure: ApiFailure | undefined;
+  readonly retry: (() => void) | undefined;
+}
+
+function subscribeOnline(notify: () => void): () => void {
+  window.addEventListener('online', notify);
+  window.addEventListener('offline', notify);
+  return () => {
+    window.removeEventListener('online', notify);
+    window.removeEventListener('offline', notify);
+  };
+}
+
+function useOnline(): boolean {
+  return useSyncExternalStore(
+    subscribeOnline,
+    () => navigator.onLine,
+    () => true,
+  );
+}
+
+const sizeText = (bytes: number): string =>
+  bytes >= 1_000_000
+    ? `${(bytes / 1_000_000).toFixed(1)} MB`
+    : `${String(Math.max(1, Math.round(bytes / 1000)))} KB`;
+
+function CaptureScreen({ caseId }: { readonly caseId: string }) {
+  const { api, session, reporter, settings } = useServices();
+  const alive = useAlive();
+  const online = useOnline();
+  const loadedCase = useLoad(
+    (correlationId) =>
+      api.call('getDiagnosticCase', { params: { diagnosticId: caseId }, correlationId }),
+    `case:${caseId}`,
+  );
+  const loadedRequirements = useLoad(
+    (correlationId) =>
+      api.call('getCaptureRequirements', { params: { diagnosticId: caseId }, correlationId }),
+    `capture:${caseId}`,
+  );
+  const loadedQuestions = useLoad(
+    (correlationId) =>
+      api.call('getIntakeQuestions', { params: { diagnosticId: caseId }, correlationId }),
+    `questions:${caseId}`,
+  );
+  const loadedConsents = useLoad(
+    (correlationId) => api.call('getEffectiveConsent', { correlationId }),
+    'consents',
+  );
+  const flow = useMemo(
+    () =>
+      createCaptureFlow(
+        {
+          api,
+          session,
+          reporter,
+          transport: xhrTransport,
+          online: () => navigator.onLine,
+        },
+        () => window.location.pathname,
+      ),
+    [api, session, reporter],
+  );
+  const intake = useMemo(
+    () => createIntakeFlow({ api, session, reporter }, () => window.location.pathname),
+    [api, session, reporter],
+  );
+
+  const guard = useRef(createGuard());
+  const [latestCase, setLatestCase] = useState<DiagnosticCaseResponse | undefined>(undefined);
+  const [latestConsents, setLatestConsents] = useState<
+    EffectiveConsentResponse['consents'] | undefined
+  >(undefined);
+  const [safety, setSafety] = useState<OutcomeView | undefined>(undefined);
+  const [problem, setProblem] = useState<Problem | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  const [items, setItems] = useState<readonly Item[]>([]);
+  const [notes, setNotes] = useState<readonly string[]>([]);
+  const [device, setDevice] = useState<CaptureDevice>('idle');
+  const [narrating, setNarrating] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<SubmittedDiagnosticCaseResponse | undefined>(undefined);
+  const [removedOrphans, setRemovedOrphans] = useState<readonly string[]>([]);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | undefined>(undefined);
+  const recordingRef = useRef<Recording | undefined>(undefined);
+  const narrationStream = useRef<MediaStream | undefined>(undefined);
+  const narrationRecording = useRef<Recording | undefined>(undefined);
+  const itemCounter = useRef(0);
+  // the same objects as `items`, updated at once, so a multi-file selection counts every file (m-5)
+  const itemsRef = useRef<readonly Item[]>([]);
+  // set by a withdrawal: nothing new is accepted until consent is granted again (M-2)
+  const blocked = useRef(false);
+  const [emptyConfirmed, setEmptyConfirmed] = useState(false);
+  const checked = useRef(false);
+  const [orphanIds, setOrphanIds] = useState<ReadonlySet<string> | undefined>(undefined);
+
+  const serverCase = loadedCase.result.phase === 'success' ? loadedCase.result.data : undefined;
+  // the unfinished assets found at load cannot be resumed (the file is gone with the page)
+  if (serverCase !== undefined && orphanIds === undefined) {
+    setOrphanIds(
+      new Set(
+        serverCase.media
+          .filter((asset) => !asset.verified && asset.processing_status !== 'REJECTED')
+          .map((asset) => asset.asset_id),
+      ),
+    );
+  }
+  const current =
+    serverCase !== undefined && latestCase !== undefined && latestCase.version >= serverCase.version
+      ? latestCase
+      : serverCase;
+  const requirements =
+    loadedRequirements.result.phase === 'success' ? loadedRequirements.result.data : undefined;
+  const questions =
+    loadedQuestions.result.phase === 'success' ? loadedQuestions.result.data : undefined;
+  const consents =
+    latestConsents ??
+    (loadedConsents.result.phase === 'success' ? loadedConsents.result.data.consents : undefined);
+
+  // `itemsRef` is the one list; an item is changed in place and the state gets a new array, so the
+  // render and the counts of a multi-file selection read the same objects (m-5)
+  const patch = useCallback((id: string, change: Partial<Item>): void => {
+    const found = itemsRef.current.find((item) => item.id === id);
+    if (found === undefined) return;
+    Object.assign(found, change);
+    setItems([...itemsRef.current]);
+  }, []);
+
+  // The server safety check before anything opens (A-18): once per page load, whatever way the
+  // person arrived. The stop is the server's; this screen decides nothing about danger.
+  useEffect(() => {
+    if (checked.current || current?.status !== 'DRAFT' || questions === undefined) return;
+    checked.current = true;
+    void guard.current.run(async () => {
+      const result = await intake.checkSafety(caseId, questions.outcome_notices);
+      if (!alive()) return;
+      if (!result.ok) {
+        setProblem({
+          state: result.outcome.state,
+          failure: result.outcome.failure,
+          retry: () => {
+            checked.current = false;
+            setProblem(undefined);
+            setSafety(undefined);
+            loadedCase.retry();
+          },
+        });
+        return;
+      }
+      setSafety(result.view);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per load, on the first readable draft
+  }, [current?.status, questions]);
+
+  // a stream is stopped when the screen goes away
+  useEffect(
+    () => () => {
+      stopStream(streamRef.current);
+      stopStream(narrationStream.current);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (device !== 'live' && device !== 'recording') return;
+    const video = videoRef.current;
+    if (video !== null && streamRef.current !== undefined) video.srcObject = streamRef.current;
+  }, [device]);
+
+  const refreshCase = useCallback(async (): Promise<DiagnosticCaseResponse | undefined> => {
+    const fresh = await flow.readCase(caseId);
+    if (!alive()) return undefined;
+    if (fresh.ok) {
+      setLatestCase(fresh.data);
+      return fresh.data;
+    }
+    return undefined;
+  }, [flow, caseId, alive]);
+
+  /** Reads the consents again; answers the failure when the read did not work. */
+  const refreshConsents = useCallback(async (): Promise<ApiFailure | undefined> => {
+    const fresh = await session.withRenewal(
+      () => api.call('getEffectiveConsent', {}),
+      (answer) => !answer.ok && answer.failure.kind === 'api' && answer.failure.status === 401,
+    );
+    if (!alive()) return undefined;
+    if (fresh.ok) {
+      setLatestConsents(fresh.data.consents);
+      return undefined;
+    }
+    return fresh.failure;
+  }, [api, session, alive]);
+
+  if (
+    [loadedCase, loadedRequirements, loadedQuestions, loadedConsents].some(
+      (part) => part.result.phase === 'loading',
+    )
+  ) {
+    return <StateView state="loading" />;
+  }
+  for (const part of [loadedCase, loadedRequirements, loadedQuestions, loadedConsents]) {
+    if (part.result.phase === 'error') {
+      return (
+        <StateView
+          state={part.result.state}
+          reference={part.result.failure.correlationId}
+          onRetry={() => {
+            loadedCase.retry();
+            loadedRequirements.retry();
+            loadedQuestions.retry();
+            loadedConsents.retry();
+          }}
+        />
+      );
+    }
+  }
+  if (
+    current === undefined ||
+    requirements === undefined ||
+    questions === undefined ||
+    consents === undefined
+  ) {
+    return <StateView state="loading" />;
+  }
+  if (sent !== undefined) {
+    const view = outcomeView(sent, questions.outcome_notices);
+    return (
+      <SentResult
+        kind={view.kind}
+        outcome={view.kind === 'neutral' ? undefined : view.outcome}
+        notice={view.kind === 'neutral' ? undefined : view.notice}
+        statusHref={ROUTES.diagnoseStatus(caseId)}
+      />
+    );
+  }
+  if (current.status !== 'DRAFT') return <SentView statusLabel={caseStatusLabel(current.status)} />;
+  if (problem !== undefined) {
+    return (
+      <StateView
+        state={problem.state}
+        {...(problem.failure === undefined ? {} : { reference: problem.failure.correlationId })}
+        {...(problem.retry === undefined ? {} : { onRetry: problem.retry })}
+      />
+    );
+  }
+  if (safety === undefined) return <StateView state="loading" />;
+  if (safety.kind === 'stop' || safety.kind === 'neutral') {
+    return <OutcomeScreen view={safety} />;
+  }
+
+  const limits = requirements.media_limits;
+  const step = currentStep({
+    requirements,
+    storageConfigured: settings.storageOrigin !== undefined,
+    consents,
+    answers: current.intake_answers,
+  });
+  const fail = (state: ClientState, failure: ApiFailure, retry?: () => void): void => {
+    setProblem({ state, failure, retry });
+  };
+
+  const grant = async (narration: boolean): Promise<void> => {
+    await guard.current.run(async () => {
+      setBusy(true);
+      const media = await flow.grantConsent('media_capture');
+      const audio = media.ok && narration ? await flow.grantConsent('audio_narration') : media;
+      if (!alive()) return;
+      setBusy(false);
+      if (!media.ok) {
+        fail(media.state, media.failure, () => {
+          setProblem(undefined);
+        });
+        return;
+      }
+      if (!audio.ok) {
+        fail(audio.state, audio.failure, () => {
+          setProblem(undefined);
+        });
+        return;
+      }
+      blocked.current = false;
+      await refreshConsents();
+    });
+  };
+
+  const confirmPeople = async (): Promise<void> => {
+    await guard.current.run(async () => {
+      setBusy(true);
+      const outcome = await flow.confirmPeople(
+        caseId,
+        current.version,
+        requirements.people_in_frame.confirmation_key,
+      );
+      if (!alive()) return;
+      setBusy(false);
+      if (!outcome.ok) {
+        if (outcome.state === 'conflict') loadedCase.retry();
+        fail(outcome.state, outcome.failure, () => {
+          setProblem(undefined);
+        });
+        return;
+      }
+      setLatestCase(outcome.data);
+    });
+  };
+
+  const upload = async (item: Item): Promise<void> => {
+    patch(item.id, { reason: undefined, retryable: false, progress: 0 });
+    const result = await item.handle.run();
+    if (!alive()) return;
+    if (result.ok) {
+      patch(item.id, { state: 'UPLOADED', progress: undefined });
+      await refreshCase();
+      return;
+    }
+    patch(item.id, {
+      state: item.handle.state,
+      reason: result.reason,
+      retryable: result.retryable,
+    });
+    if (result.reason === 'consent_required') await refreshConsents();
+    if (result.reason === 'safety_denied') {
+      // the server refused the link on a deny: the server's own wording, no way on
+      setSafety(
+        outcomeView(
+          { safety_check: { outcome: 'deny', allows_result: false, reason_codes: [] } },
+          questions.outcome_notices,
+        ),
+      );
+    }
+  };
+
+  const existingCount = (): number =>
+    current.media.filter((asset) => asset.processing_status !== 'REJECTED').length +
+    itemsRef.current.filter((item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED').length;
+
+  const addBlob = (blob: Blob, kind: Item['kind']): void => {
+    // nothing is taken in once consent is withdrawn, nor when the capture step is not the one shown
+    if (limits === null || blocked.current || step !== 'capture') return;
+    const verdict = validateAsset({ type: blob.type, size: blob.size }, existingCount(), limits);
+    if (!verdict.ok) {
+      setNotes((previous) => [...previous, refusalText(verdict.reason)]);
+      return;
+    }
+    itemCounter.current += 1;
+    const id = `f${String(itemCounter.current)}`;
+    const handle = flow.createUpload(
+      caseId,
+      { localId: id, blob, contentType: verdict.contentType },
+      {
+        onState: (state) => {
+          patch(id, { state });
+        },
+        onProgress: (sent, total) => {
+          patch(id, { progress: total === 0 ? 0 : Math.round((sent / total) * 100) });
+        },
+      },
+    );
+    const item: Item = {
+      id,
+      kind,
+      blob,
+      handle,
+      state: 'SELECTED_OR_CAPTURED',
+      progress: undefined,
+      reason: undefined,
+      retryable: false,
+    };
+    itemsRef.current = [...itemsRef.current, item];
+    setItems(itemsRef.current);
+    void upload(item);
+  };
+
+  const device_ = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
+  const port: DevicePort | undefined =
+    device_ === undefined ? undefined : { getUserMedia: (c) => device_.getUserMedia(c) };
+
+  const startCamera = async (): Promise<void> => {
+    setDevice('requesting');
+    const opened = await openCamera(port);
+    if (!alive()) {
+      if (opened.ok) stopStream(opened.stream);
+      return;
+    }
+    if (!opened.ok) {
+      setDevice(opened.reason);
+      if (opened.reason === 'denied') {
+        reporter.report({
+          kind: 'funnel',
+          name: 'capture_permission_denied',
+          route: window.location.pathname,
+          state: 'camera',
+        });
+      }
+      return;
+    }
+    streamRef.current = opened.stream;
+    setDevice('live');
+  };
+
+  const closeCamera = (): void => {
+    stopStream(streamRef.current);
+    streamRef.current = undefined;
+    setDevice('idle');
+  };
+
+  const videoTypes = limits === null ? [] : allowedFamily(limits, 'video');
+  const audioTypes = limits === null ? [] : allowedFamily(limits, 'audio');
+  const canRecordVideo =
+    typeof MediaRecorder !== 'undefined' &&
+    port !== undefined &&
+    recordableType(videoTypes, 'video', (type) => MediaRecorder.isTypeSupported(type)) !==
+      undefined;
+  const canRecordAudio =
+    typeof MediaRecorder !== 'undefined' &&
+    port !== undefined &&
+    recordableType(audioTypes, 'audio', (type) => MediaRecorder.isTypeSupported(type)) !==
+      undefined;
+
+  const record = (): void => {
+    const stream = streamRef.current;
+    const type = recordableType(videoTypes, 'video', (t) => MediaRecorder.isTypeSupported(t));
+    if (stream === undefined || type === undefined || limits === null) return;
+    recordingRef.current = startRecording({
+      stream,
+      type,
+      maxSeconds: limits.max_duration_seconds,
+      onDone: (blob) => {
+        if (!alive()) return;
+        closeCamera();
+        addBlob(blob, 'video');
+      },
+    });
+    setDevice('recording');
+  };
+
+  const narrate = async (): Promise<void> => {
+    if (limits === null) return;
+    const type = recordableType(audioTypes, 'audio', (t) => MediaRecorder.isTypeSupported(t));
+    if (type === undefined) return;
+    // the microphone is asked for only with the audio narration consent in hand (AC-02)
+    const opened = await openMicrophone(port, microphoneAllowed(consents));
+    if (!alive()) {
+      if (opened.ok) stopStream(opened.stream);
+      return;
+    }
+    if (!opened.ok) {
+      if (opened.reason === 'denied') {
+        reporter.report({
+          kind: 'funnel',
+          name: 'capture_permission_denied',
+          route: window.location.pathname,
+          state: 'microphone',
+        });
+      }
+      setNotes((previous) => [...previous, 'The microphone could not be used here.']);
+      return;
+    }
+    narrationStream.current = opened.stream;
+    narrationRecording.current = startRecording({
+      stream: opened.stream,
+      type,
+      maxSeconds: limits.max_duration_seconds,
+      onDone: (blob) => {
+        stopStream(narrationStream.current);
+        narrationStream.current = undefined;
+        if (!alive()) return;
+        setNarrating(false);
+        addBlob(blob, 'audio');
+      },
+    });
+    setNarrating(true);
+  };
+
+  const unfinished = current.media
+    .filter(
+      (asset) =>
+        !asset.verified &&
+        asset.processing_status !== 'REJECTED' &&
+        orphanIds?.has(asset.asset_id) === true &&
+        !removedOrphans.includes(asset.asset_id),
+    )
+    .map((asset) => ({ id: asset.asset_id }));
+
+  const removeOrphan = async (assetId: string): Promise<void> => {
+    const outcome = await flow.abandon(caseId, assetId);
+    if (!alive()) return;
+    if (outcome.ok || outcome.state === 'not_found') {
+      setRemovedOrphans((previous) => [...previous, assetId]);
+      await refreshCase();
+      return;
+    }
+    fail(outcome.state, outcome.failure, () => {
+      setProblem(undefined);
+    });
+  };
+
+  const send = async (): Promise<void> => {
+    await guard.current.run(async () => {
+      setSending(true);
+      // the version of the case now, because every confirmed asset moved it
+      const fresh = await refreshCase();
+      const outcome = await flow.submit(caseId, (fresh ?? current).version);
+      if (!alive()) return;
+      setSending(false);
+      if (!outcome.ok) {
+        if (outcome.state === 'conflict') await refreshCase();
+        fail(outcome.state, outcome.failure, () => {
+          setProblem(undefined);
+        });
+        return;
+      }
+      stopStream(streamRef.current);
+      setSent(outcome.data);
+    });
+  };
+
+  const withdraw = async (): Promise<void> => {
+    await guard.current.run(async () => {
+      // stop what is in flight first: a recording, a narration, every upload not yet stored (M-2)
+      blocked.current = true;
+      recordingRef.current?.stop();
+      narrationRecording.current?.stop();
+      stopStream(narrationStream.current);
+      narrationStream.current = undefined;
+      setNarrating(false);
+      closeCamera();
+      const stopped = itemsRef.current.filter(
+        (item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED',
+      );
+      for (const item of stopped) {
+        item.handle.cancel();
+        patch(item.id, { state: 'REMOVED' });
+      }
+      itemsRef.current = itemsRef.current.filter((item) => !stopped.includes(item));
+      setItems(itemsRef.current);
+      await Promise.all(stopped.map((item) => item.handle.discard()));
+      const outcome = await flow.withdrawConsent('media_capture');
+      if (!alive()) return;
+      if (!outcome.ok) {
+        blocked.current = false;
+        fail(outcome.state, outcome.failure, () => {
+          setProblem(undefined);
+        });
+        return;
+      }
+      // the withdrawal worked and unfinished files are already discarded; if the consents cannot be
+      // read again the person sees a retryable state, not a page that silently ignores files
+      const unread = await refreshConsents();
+      if (unread !== undefined) {
+        fail('unavailable', unread, () => {
+          setProblem(undefined);
+          void refreshConsents();
+        });
+      }
+    });
+  };
+
+  const live = items.filter((item) => item.state !== 'REMOVED');
+  const views: ItemView[] = live.map((item, index) => ({
+    id: item.id,
+    label: `${item.kind === 'video' ? 'Video' : item.kind === 'audio' ? 'Narration' : 'File'} ${String(index + 1)}`,
+    sizeText: sizeText(item.blob.size),
+    state: item.state,
+    progress: item.progress,
+    reason: item.reason,
+    retryable: item.retryable,
+  }));
+  const verifiedCount = current.media.filter((asset) => asset.verified).length;
+  const needsEmptyConfirm = verifiedCount === 0;
+  const allowSend =
+    (!needsEmptyConfirm || emptyConfirmed) &&
+    canSubmit({
+      states: live.map((item) => item.state),
+      unfinishedOnServer: unfinished.length,
+      online,
+      submitting: sending,
+      submitted: false,
+    });
+
+  const wording = <WordingMarker status={requirements.release_status} />;
+  const notice = (
+    <section data-testid="safety-notice" data-outcome={safety.outcome}>
+      <h2>Please read this</h2>
+      <p data-testid="outcome-notice">{safety.notice}</p>
+    </section>
+  );
+
+  if (step === 'unavailable' || limits === null) {
+    return (
+      <>
+        {wording}
+        <UnavailableView />
+      </>
+    );
+  }
+  if (declined && step === 'consent') {
+    return (
+      <>
+        {wording}
+        <DeclinedView
+          notice={requirements.declined_notice}
+          onChange={() => {
+            setDeclined(false);
+          }}
+        />
+      </>
+    );
+  }
+  if (step === 'consent') {
+    return (
+      <>
+        {wording}
+        {notice}
+        <ConsentView
+          requirements={requirements}
+          busy={busy}
+          onGrant={(narration) => {
+            void grant(narration);
+          }}
+          onDecline={() => {
+            setDeclined(true);
+          }}
+        />
+      </>
+    );
+  }
+  if (step === 'people') {
+    return (
+      <>
+        {wording}
+        {notice}
+        <PeopleView
+          text={requirements.people_in_frame.text}
+          busy={busy}
+          onConfirm={() => {
+            void confirmPeople();
+          }}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      {wording}
+      {notice}
+      <CaptureView
+        requirements={requirements}
+        items={views}
+        unfinished={unfinished}
+        notes={notes}
+        device={device}
+        videoRef={videoRef}
+        videoOffered={canRecordVideo}
+        narrationOffered={canRecordAudio && microphoneAllowed(consents)}
+        narrating={narrating}
+        online={online}
+        canSend={allowSend}
+        {...(needsEmptyConfirm ? { noEvidenceText: requirements.no_evidence_notice } : {})}
+        noEvidenceConfirmed={emptyConfirmed}
+        onNoEvidenceChange={setEmptyConfirmed}
+        sending={sending}
+        accept={limits.allowed_content_types.join(',')}
+        onStartCamera={() => {
+          void startCamera();
+        }}
+        onRecord={record}
+        onStopRecording={() => {
+          recordingRef.current?.stop();
+        }}
+        onCloseCamera={closeCamera}
+        onNarrate={() => {
+          void narrate();
+        }}
+        onStopNarration={() => {
+          narrationRecording.current?.stop();
+        }}
+        onFiles={(files) => {
+          for (const file of Array.from(files)) addBlob(file, 'file');
+        }}
+        onRetry={(id) => {
+          const item = items.find((entry) => entry.id === id);
+          if (item !== undefined) void upload(item);
+        }}
+        onRemove={(id) => {
+          const item = items.find((entry) => entry.id === id);
+          if (item === undefined) return;
+          // a file still being sent is stopped, then freed on the server
+          item.handle.cancel();
+          void item.handle.discard();
+          patch(id, { state: 'REMOVED' });
+        }}
+        onRemoveUnfinished={(id) => {
+          void removeOrphan(id);
+        }}
+        onSend={() => {
+          void send();
+        }}
+        onWithdraw={() => {
+          void withdraw();
+        }}
+      />
+    </>
+  );
+}
+
+function CaptureEntry() {
+  const caseId = useSearchParams().get('case');
+  if (caseId === null || !isUuid(caseId)) return <StateView state="not_found" />;
+  return <CaptureScreen caseId={caseId} />;
+}
+
+export function CapturePage() {
+  return (
+    <Protected>
+      <Suspense fallback={<StateView state="loading" />}>
+        <CaptureEntry />
+      </Suspense>
+    </Protected>
+  );
+}

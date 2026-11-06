@@ -39,4 +39,6 @@ export const ROUTES = Object.freeze({
   diagnoseIntake: '/diagnose/intake',
   /** FIX-HO-005 owns this route; FIX-HO-004 lands on an honest placeholder. */
   diagnoseCapture: (caseId: string) => `/diagnose/capture?case=${encodeURIComponent(caseId)}`,
+  /** FIX-HO-006 owns this route; FIX-HO-005 links to it after an accepted submit. */
+  diagnoseStatus: (caseId: string) => `/diagnose/status?case=${encodeURIComponent(caseId)}`,
 });

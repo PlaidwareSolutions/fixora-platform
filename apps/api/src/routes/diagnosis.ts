@@ -343,6 +343,15 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       },
     }),
     route({
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId/capture-requirements',
+      operationId: 'getCaptureRequirements',
+      permission: DIAGNOSTIC_READ,
+      resource: visibleCase,
+      errors: READ_ERRORS,
+      handle: async (request) => ok(await queries.getCaptureRequirements(caseId(request))),
+    }),
+    route({
       method: 'POST',
       path: '/diagnostics/:diagnosticId/submit',
       operationId: 'submitDiagnosticCase',

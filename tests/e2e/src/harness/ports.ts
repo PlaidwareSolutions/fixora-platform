@@ -14,8 +14,10 @@ export const E2E_PORTS = Object.freeze({
   api: port('E2E_API_PORT', 4310),
   control: port('E2E_CONTROL_PORT', 4311),
   web: port('E2E_WEB_PORT', 3101),
+  storage: port('E2E_STORAGE_PORT', 4312),
 });
 
 export const API_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.api)}`;
 export const CONTROL_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.control)}`;
 export const WEB_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.web)}`;
+export const STORAGE_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.storage)}`;

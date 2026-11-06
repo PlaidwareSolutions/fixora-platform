@@ -1,10 +1,13 @@
-export { API_ORIGIN, CONTROL_ORIGIN, E2E_PORTS, WEB_ORIGIN } from './ports.js';
+export { API_ORIGIN, CONTROL_ORIGIN, E2E_PORTS, STORAGE_ORIGIN, WEB_ORIGIN } from './ports.js';
 export { HOMEOWNER_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {
   addHouseholdMember,
   expirePrincipal,
   drainOutbox,
+  expireStorageLinks,
+  refuseStorage,
+  storedObjects,
   grantPlatformAdmin,
   failProvider,
   mintPrincipal,

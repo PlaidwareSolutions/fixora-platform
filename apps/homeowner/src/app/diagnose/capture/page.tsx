@@ -1,6 +1,6 @@
-import { CapturePage } from '../../../components/diagnose/diagnose-screens';
+import { CapturePage } from '../../../components/capture/capture-screens';
 
-/** `/diagnose/capture`: owned by FIX-HO-005; this requirement lands on an honest placeholder. */
+/** `/diagnose/capture`: consent, capture, upload and the final send (FIX-HO-005). */
 export default function Page() {
   return <CapturePage />;
 }

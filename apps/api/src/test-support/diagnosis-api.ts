@@ -5,6 +5,7 @@
  */
 import {
   type DiagnosisApplication,
+  type MediaConsentPort,
   type MediaLimits,
   type PropertyContext,
   createDiagnosisApplication,
@@ -14,6 +15,7 @@ import {
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
+import type { ObjectStore } from '@fixora/platform-storage';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
 import type { DiagnosisRoutesOptions } from '../routes/diagnosis.js';
@@ -32,15 +34,21 @@ export function diagnosisRoutesForTests(input: {
   /** The suite's real outbox over the repository contracts (FIX-DIAG-004 D-8). */
   readonly outbox: Outbox;
   readonly propertyContext?: (propertyId: string) => Promise<PropertyContext | undefined>;
+  /** The E2E composition: the real consent ledger, loopback storage and its own limits (FIX-HO-005). */
+  readonly consent?: MediaConsentPort;
+  readonly store?: ObjectStore;
+  readonly mediaLimits?: MediaLimits;
 }): DiagnosisRoutesOptions & {
   readonly consent: ReturnType<typeof createStaticMediaConsent>;
   readonly safety: ReturnType<typeof createStaticSafetyPolicy>;
   readonly store: ReturnType<typeof createMemoryObjectStore>;
   readonly application: DiagnosisApplication;
 } {
-  const consent = createStaticMediaConsent();
+  const staticConsent = createStaticMediaConsent();
+  const consent = input.consent ?? staticConsent;
   const safety = createStaticSafetyPolicy();
-  const store = createMemoryObjectStore();
+  const memoryStore = createMemoryObjectStore();
+  const store = input.store ?? memoryStore;
   const application = createDiagnosisApplication({
     database: input.database,
     logger: input.logger,
@@ -53,7 +61,7 @@ export function diagnosisRoutesForTests(input: {
         // a test reference standing for guidance counsel has approved; it carries no wording
         approvedSafetyGuidance: [{ id: 'TEST_GUIDANCE', version: 1 }],
       },
-      mediaLimits: TEST_MEDIA_LIMITS,
+      mediaLimits: input.mediaLimits ?? TEST_MEDIA_LIMITS,
     },
     consent,
     safety,
@@ -62,8 +70,8 @@ export function diagnosisRoutesForTests(input: {
   return {
     application,
     propertyContext: input.propertyContext ?? (() => Promise.resolve(undefined)),
-    consent,
+    consent: staticConsent,
     safety,
-    store,
+    store: memoryStore,
   };
 }

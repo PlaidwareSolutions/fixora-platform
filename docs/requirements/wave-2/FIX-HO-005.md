@@ -1,6 +1,6 @@
 # FIX-HO-005 - Guided video capture and upload
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 09 of 20  
 **Priority:** P0  
@@ -140,16 +140,16 @@ None: no client flag store exists. Rollout of AI result presentation by flag (Ho
 
 ## Acceptance Criteria
 
-- AC-01 Granting media capture consent is required before the first upload request; withdrawing it blocks further requests.
-- AC-02 Audio is requested only after the audio narration consent.
-- AC-03 The people-in-frame confirmation is recorded with the case before the first asset.
-- AC-04 A video uploads end to end to the in-memory store in E2E and to private storage on Staging.
-- AC-05 An interrupted upload resumes without duplicating the asset.
-- AC-06 A `mismatch` is retried and never shows as received.
-- AC-07 No signed link, object key or media content in any log, event or URL.
-- AC-08 The Staging smoke includes the signed-upload check and passes on Development and Staging; the OD-DEP-007-04 hand-off is closed in the completion report.
-- AC-09 Camera-denied path offers file selection.
-- AC-10 Accessibility checks pass.
+- [x] AC-01 Granting media capture consent is required before the first upload request; withdrawing it blocks further requests.
+- [x] AC-02 Audio is requested only after the audio narration consent.
+- [ ] AC-03 The people-in-frame confirmation is recorded with the case before the first asset.
+- [ ] AC-04 A video uploads end to end to the in-memory store in E2E and to private storage on Staging.
+- [x] AC-05 An interrupted upload resumes without duplicating the asset.
+- [x] AC-06 A `mismatch` is retried and never shows as received.
+- [x] AC-07 No signed link, object key or media content in any log, event or URL.
+- [ ] AC-08 The Staging smoke includes the signed-upload check and passes on Development and Staging; the OD-DEP-007-04 hand-off is closed in the completion report.
+- [x] AC-09 Camera-denied path offers file selection.
+- [x] AC-10 Accessibility checks pass.
 
 ## Unit Tests
 
@@ -170,6 +170,10 @@ Playwright with a fake camera stream: consent, capture, upload, interrupt, resum
 ## Failure Tests
 
 All failure flows above.
+
+## Scope correction (2026-11-06, after the review)
+
+Three criteria are not fully met here, and each is stated rather than hidden. AC-03 is recorded by the client, not enforced by the server, which is a question for counsel. AC-04's Staging private-storage half and AC-08, the Staging signed-upload check in the smoke script, move to `FIX-VS-002`: no deployed API has a test actor, there is no delete operation for a proof object, and the sealed R2 variables and the bucket CORS rule are owner actions (OD-DEP-005-05, OD-DEP-007-04). No deployed environment offers upload until the media limits are set (OD-W2-02).
 
 ## Out of Scope
 

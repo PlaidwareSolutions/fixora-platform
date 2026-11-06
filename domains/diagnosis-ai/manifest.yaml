@@ -77,6 +77,8 @@ operations:
     - GetIntakeQuestions
     # Amendment A-22 (2026-11-05): the reviewer's list of held cases
     - ListHeldCases
+    # Amendment A-23 (2026-11-05): the capture limits and governed wording of FIX-HO-005
+    - GetCaptureRequirements
   # Section 16
   jobs:
     - ValidateMedia
