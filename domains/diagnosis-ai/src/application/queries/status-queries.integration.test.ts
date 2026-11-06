@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
-import { AppError, isAppError } from '@fixora/platform-errors';
+import { isAppError } from '@fixora/platform-errors';
 import { systemActorId } from '@fixora/platform-events';
 import {
   createLogger,
@@ -12,7 +12,6 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -149,10 +148,11 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
     return { caseId: created.data.diagnostic_case_id, version: created.data.version, userId, ctx };
   }
   async function submit(
-    policy: Parameters<typeof safety.script>[0] | Error = ALLOW,
+    policy: Parameters<typeof safety.script>[0] | Error | 'none' = ALLOW,
     ctx = newProperty(),
   ): Promise<Held> {
-    safety.script(policy);
+    if (policy === 'none') safety.scriptNoActivePolicy();
+    else safety.script(policy);
     const c = await draft(ctx);
     const out = await inTx((tx) =>
       app.commands.submitDiagnosticCase(tx, {
@@ -274,7 +274,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
     const review = await intakeNotice((await draft()).caseId, 'review');
     const deny = await intakeNotice((await draft()).caseId, 'deny');
     expect(review).toBeDefined();
-    const submitted = await submit(new AppError(POLICY_UNRESOLVED));
+    const submitted = await submit('none');
     const received = await status(submitted.caseId);
     expect(received).toMatchObject({
       step: 'RECEIVED',
@@ -447,9 +447,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
 
   test('stuck: only in an automatic step, only past the governed age, never while the age is open', async () => {
     const received = await submit(ALLOW);
-    const waiting = await route(
-      await workerStep(await submit(new AppError(POLICY_UNRESOLVED)), 'startMediaProcessing'),
-    );
+    const waiting = await route(await workerStep(await submit('none'), 'startMediaProcessing'));
     try {
       offsetMs = 24 * 3_600_000;
       // the age is open (null): nothing is ever stuck

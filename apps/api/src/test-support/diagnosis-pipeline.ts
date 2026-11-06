@@ -64,7 +64,7 @@ export async function advanceCase(
             await c.publishPreliminaryResult(tx, {
               ...base,
               expectedVersion,
-              recommendationCode: 'E2E_RECOMMENDATION_CODE',
+              recommendationCode: 'RECOMMENDATION_CODE_FOR_TESTS',
             })
           ).data;
       }
