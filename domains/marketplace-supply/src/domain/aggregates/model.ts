@@ -1,0 +1,353 @@
+import type { Transaction } from '@fixora/platform-database';
+
+import type {
+  CredentialKind,
+  CredentialStatus,
+  EvidenceDeletionStatus,
+  EvidenceProcessingStatus,
+  EvidenceRetentionPolicy,
+  OperationAggregate,
+  TechnicianStatus,
+} from '../value-objects/vocabulary.js';
+
+/**
+ * The aggregates and repository interfaces of Marketplace Supply (FIX-SUP-001 decisions D-1, D-15,
+ * D-16). Domain-private: `contracts/public.ts` exports identifiers and DTO types only. Every
+ * repository method takes the caller's `Transaction` and opens none; a call outside one is a
+ * `TypeError`. The repositories write no audit row and no event: commands do (FIX-SUP-002,
+ * FIX-SUP-004).
+ */
+
+// reference data --------------------------------------------------------------------------------
+
+export interface Trade {
+  readonly id: string;
+  readonly tradeCode: string;
+}
+
+export interface Skill {
+  readonly id: string;
+  readonly tradeId: string;
+  readonly skillCode: string;
+}
+
+export interface ReferenceRepository {
+  createTrade(tx: Transaction, input: { readonly tradeCode: string }): Promise<Trade>;
+  createSkill(
+    tx: Transaction,
+    input: { readonly tradeId: string; readonly skillCode: string },
+  ): Promise<Skill>;
+  listTrades(tx: Transaction): Promise<readonly Trade[]>;
+  listSkills(tx: Transaction, tradeId: string): Promise<readonly Skill[]>;
+}
+
+// contractor ------------------------------------------------------------------------------------
+
+export interface Contractor {
+  readonly id: string;
+  readonly legalName: string;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewContractor {
+  readonly id?: string;
+  readonly legalName: string;
+}
+
+/** A save compares `version` and bumps it. */
+export interface ContractorState {
+  readonly id: string;
+  readonly legalName: string;
+  readonly version: number;
+}
+
+export interface ContractorRepository {
+  createContractor(tx: Transaction, input: NewContractor): Promise<Contractor>;
+  loadContractor(tx: Transaction, id: string): Promise<Contractor | undefined>;
+  saveContractor(tx: Transaction, next: ContractorState): Promise<Contractor>;
+}
+
+// technician ------------------------------------------------------------------------------------
+
+export interface Technician {
+  readonly id: string;
+  readonly contractorId: string;
+  /** Customer & Identity id, by reference only; null while invited (decision D-3). */
+  readonly userId: string | null;
+  readonly status: TechnicianStatus;
+  readonly statusChangedAt: Date;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewTechnician {
+  readonly id?: string;
+  readonly contractorId: string;
+  readonly userId?: string | null;
+}
+
+export interface TechnicianState {
+  readonly id: string;
+  readonly userId: string | null;
+  readonly status: TechnicianStatus;
+  readonly version: number;
+}
+
+export interface ServiceProfile {
+  readonly id: string;
+  readonly technicianId: string;
+  readonly approvedAt: Date | null;
+  readonly approvedByUserId: string | null;
+}
+
+/** A dated window of supply intent (invariant 5); never an assignment. */
+export interface AvailabilityWindow {
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+}
+
+export interface TrainingRecord {
+  readonly id: string;
+  readonly technicianId: string;
+  readonly trainingCode: string;
+  readonly completedAt: Date;
+  readonly recordedByUserId: string;
+}
+
+export interface NewTrainingRecord {
+  readonly technicianId: string;
+  readonly trainingCode: string;
+  readonly completedAt: Date;
+  readonly recordedByUserId: string;
+}
+
+export interface BackgroundCheck {
+  readonly id: string;
+  readonly technicianId: string;
+  readonly providerKey: string;
+  readonly providerReference: string | null;
+  readonly outcomeCode: string;
+  readonly occurredAt: Date;
+}
+
+export interface NewBackgroundCheck {
+  readonly technicianId: string;
+  readonly providerKey: string;
+  readonly providerReference?: string | null;
+  readonly outcomeCode: string;
+  readonly occurredAt: Date;
+}
+
+/** The technician with everything a command of the aggregate needs to read. */
+export interface TechnicianAggregate {
+  readonly technician: Technician;
+  readonly serviceProfile: ServiceProfile | null;
+  readonly skillIds: readonly string[];
+  readonly equipmentCodes: readonly string[];
+  readonly preferenceCodes: readonly string[];
+  /** The trades the technician has a minimum ticket for; `null` is "every trade". No figure (D-10). */
+  readonly minimumTicketTradeIds: readonly (string | null)[];
+  readonly availability: readonly AvailabilityWindow[];
+  readonly trainingRecords: readonly TrainingRecord[];
+  readonly backgroundChecks: readonly BackgroundCheck[];
+}
+
+export interface TechnicianRepository {
+  createTechnician(tx: Transaction, input: NewTechnician): Promise<Technician>;
+  loadTechnician(tx: Transaction, id: string): Promise<TechnicianAggregate | undefined>;
+  listTechniciansForContractor(
+    tx: Transaction,
+    contractorId: string,
+    limit: number,
+  ): Promise<readonly Technician[]>;
+  saveTechnician(tx: Transaction, next: TechnicianState): Promise<Technician>;
+  ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile>;
+  replaceSkills(tx: Transaction, technicianId: string, skillIds: readonly string[]): Promise<void>;
+  replaceEquipment(tx: Transaction, technicianId: string, codes: readonly string[]): Promise<void>;
+  replacePreferences(
+    tx: Transaction,
+    technicianId: string,
+    codes: readonly string[],
+  ): Promise<void>;
+  replaceMinimumTickets(
+    tx: Transaction,
+    technicianId: string,
+    tradeIds: readonly (string | null)[],
+  ): Promise<void>;
+  replaceAvailability(
+    tx: Transaction,
+    technicianId: string,
+    windows: readonly AvailabilityWindow[],
+  ): Promise<void>;
+  recordTraining(tx: Transaction, input: NewTrainingRecord): Promise<TrainingRecord>;
+  recordBackgroundCheck(tx: Transaction, input: NewBackgroundCheck): Promise<BackgroundCheck>;
+}
+
+// credential ------------------------------------------------------------------------------------
+
+export interface Credential {
+  readonly id: string;
+  readonly contractorId: string;
+  /** Null when the contractor itself holds the credential (decision D-6). */
+  readonly technicianId: string | null;
+  readonly kind: CredentialKind;
+  readonly credentialCode: string;
+  readonly status: CredentialStatus;
+  readonly statusChangedAt: Date;
+  readonly submittedAt: Date;
+  readonly issuedAt: Date | null;
+  readonly expiresAt: Date | null;
+  readonly decidedAt: Date | null;
+  readonly decidedByUserId: string | null;
+  readonly decisionReasonCode: string | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface LicenseDetail {
+  readonly licenseNumber: string;
+  readonly issuingAuthority: string;
+  readonly jurisdiction: string;
+  readonly tradeId: string | null;
+}
+
+export interface InsuranceDetail {
+  readonly carrierName: string;
+  readonly policyNumber: string;
+  readonly effectiveAt: Date;
+}
+
+interface NewCredentialBase {
+  readonly id?: string;
+  readonly contractorId: string;
+  readonly technicianId?: string | null;
+  readonly credentialCode: string;
+  readonly submittedAt: Date;
+  readonly issuedAt?: Date | null;
+  readonly expiresAt?: Date | null;
+}
+
+export type NewCredential =
+  | (NewCredentialBase & { readonly kind: 'LICENSE'; readonly license: LicenseDetail })
+  | (NewCredentialBase & { readonly kind: 'INSURANCE'; readonly insurance: InsuranceDetail })
+  | (NewCredentialBase & { readonly kind: 'OTHER' });
+
+export interface CredentialState {
+  readonly id: string;
+  readonly status: CredentialStatus;
+  readonly issuedAt: Date | null;
+  readonly expiresAt: Date | null;
+  readonly decidedAt: Date | null;
+  readonly decidedByUserId: string | null;
+  readonly decisionReasonCode: string | null;
+  readonly version: number;
+}
+
+export interface EvidenceObject {
+  readonly id: string;
+  readonly ownerDomain: string;
+  readonly ownerEntityType: string;
+  readonly ownerEntityId: string;
+  readonly bucket: string;
+  readonly objectKey: string;
+  readonly contentType: string;
+  readonly sizeBytes: number;
+  readonly checksum: string | null;
+  readonly classification: 'RESTRICTED';
+  readonly retentionPolicy: EvidenceRetentionPolicy;
+  readonly deletionStatus: EvidenceDeletionStatus;
+  readonly uploadedBy: string;
+  readonly uploadedAt: Date | null;
+  readonly verifiedAt: Date | null;
+  readonly processingStatus: EvidenceProcessingStatus;
+}
+
+export interface NewEvidenceObject {
+  readonly id?: string;
+  readonly credentialId: string;
+  readonly bucket: string;
+  readonly contentType: string;
+  readonly sizeBytes: number;
+  readonly checksum?: string | null;
+  readonly uploadedBy: string;
+}
+
+export interface EvidenceUpload {
+  readonly id: string;
+  readonly uploadedAt: Date;
+  readonly verifiedAt: Date;
+}
+
+export interface CredentialAggregate {
+  readonly credential: Credential;
+  readonly license: LicenseDetail | null;
+  readonly insurance: InsuranceDetail | null;
+  readonly evidence: readonly EvidenceObject[];
+}
+
+export interface CredentialRepository {
+  createCredential(tx: Transaction, input: NewCredential): Promise<CredentialAggregate>;
+  loadCredential(tx: Transaction, id: string): Promise<CredentialAggregate | undefined>;
+  listCredentialsForTechnician(
+    tx: Transaction,
+    technicianId: string,
+  ): Promise<readonly Credential[]>;
+  listCredentialsForContractor(
+    tx: Transaction,
+    contractorId: string,
+  ): Promise<readonly Credential[]>;
+  saveCredential(tx: Transaction, next: CredentialState): Promise<Credential>;
+  addEvidence(tx: Transaction, input: NewEvidenceObject): Promise<EvidenceObject>;
+  /** Confirms an upload after `verifyUpload`: an issued link is not an upload (Constitution 23). */
+  confirmEvidenceUpload(tx: Transaction, input: EvidenceUpload): Promise<EvidenceObject>;
+}
+
+// service zones ---------------------------------------------------------------------------------
+
+export interface ServiceZone {
+  readonly id: string;
+  readonly contractorId: string;
+  readonly technicianId: string | null;
+  readonly tradeId: string | null;
+  /** Home Intelligence id, by reference only. */
+  readonly serviceRegionId: string | null;
+  readonly postalCode: string | null;
+}
+
+export type NewServiceZone = Pick<ServiceZone, 'tradeId' | 'serviceRegionId' | 'postalCode'>;
+
+export interface ServiceZoneScope {
+  readonly contractorId: string;
+  readonly technicianId: string | null;
+}
+
+export interface ServiceZoneRepository {
+  listZones(tx: Transaction, scope: ServiceZoneScope): Promise<readonly ServiceZone[]>;
+  replaceZones(
+    tx: Transaction,
+    scope: ServiceZoneScope,
+    zones: readonly NewServiceZone[],
+  ): Promise<readonly ServiceZone[]>;
+}
+
+// operations ------------------------------------------------------------------------------------
+
+export interface OperationRepository {
+  /** `recorded: false` is a replay of a committed operation id (decision D-17). */
+  recordOperation(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+    command: string,
+  ): Promise<{ readonly recorded: boolean }>;
+  /** The command an operation id was recorded for, to tell a replay from a mismatch. */
+  commandOf(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+  ): Promise<string | undefined>;
+}

@@ -1,10 +1,24 @@
 /**
- * @fixora/domain-marketplace-supply - public application contract (`contracts/public.ts`).
+ * @fixora/domain-marketplace-supply - the cross-domain facade (`contracts/public.ts`, entry `.`).
  *
- * FIX-REPO-004 establishes this domain package's structure and boundary only. This file is the
- * domain's sole public entry point ("." in the exports map): other domains and applications can
- * import nothing else from this package. The application facade, commands, queries and DTOs it
- * will expose are defined by the domain's foundation requirements against
- * docs/04-domains/04-marketplace-supply.md. Nothing is exported until they land.
+ * FIX-SUP-001: identifiers, the closed vocabularies and the response DTOs, as types and constants
+ * only. No repository, row, SQL, `Transaction` or persistence type is exported; the contract test
+ * holds the runtime export list. The commands and queries arrive with FIX-SUP-002.
  */
-export {};
+export {
+  CREDENTIAL_KINDS,
+  CREDENTIAL_STATUSES,
+  EVIDENCE_DELETION_STATUSES,
+  EVIDENCE_PROCESSING_STATUSES,
+  EVIDENCE_RETENTION_POLICIES,
+  TECHNICIAN_STATUSES,
+} from '../domain/value-objects/vocabulary.js';
+export type {
+  CredentialKind,
+  CredentialStatus,
+  EvidenceDeletionStatus,
+  EvidenceProcessingStatus,
+  EvidenceRetentionPolicy,
+  TechnicianStatus,
+} from '../domain/value-objects/vocabulary.js';
+export type { ContractorDto, CredentialDto, TechnicianDto } from '../domain/aggregates/dto.js';

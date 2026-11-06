@@ -357,3 +357,9 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-06: FIX-SUP-001
+
+Proposed by the Wave 3 early-start lane; the Wave 2 lead accepts or drops it at merge.
+
+- **Section 3, Owned entities.** `License` and `InsurancePolicy` are detail records of one `Credential`, which holds their state, expiry and decision, so the credential machine of section 5 applies to them and no insurance machine exists. An `InsurancePolicy` is held by a contractor only (Data Architecture section 16 has no technician insurance prefix).
