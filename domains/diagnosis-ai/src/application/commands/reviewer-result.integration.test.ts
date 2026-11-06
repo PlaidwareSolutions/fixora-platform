@@ -35,6 +35,7 @@ import {
   registerVersions,
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { placeholderCaptureWording } from '../../domain/value-objects/capture-requirements.js';
 import { placeholderIntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
 
 /**
@@ -995,6 +996,12 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
       version: 1,
       release_status: 'GOVERNED' as const,
     };
+    const governedCaptureWording = {
+      ...placeholderCaptureWording(),
+      wording_set_id: 'counsel-approved-test',
+      version: 1,
+      release_status: 'GOVERNED' as const,
+    };
     const releaseApp = (approvedRecommendationCodes?: string[]) =>
       createDiagnosisApplication({
         database: db(),
@@ -1011,6 +1018,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
           },
           mediaLimits: LIMITS,
           intakeQuestions: governedQuestions,
+          captureWording: governedCaptureWording,
         },
         consent,
         safety,

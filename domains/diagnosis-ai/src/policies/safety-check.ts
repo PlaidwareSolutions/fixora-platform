@@ -6,14 +6,10 @@ import { definePolicy } from '@fixora/platform-policy';
  * to declare its policy with its context schema; the definition holds structure only. Its single
  * parameter is supplied by a Trust & Risk policy version, and the version that would supply it does
  * not exist: hazards, thresholds and DIY rules are OD-W2-04, the founder's and counsel's, so no
- * hazard code, no number and no rule is written here. With **no active version** evaluation fails
- * closed (`POLICY_UNRESOLVED` with the basis `NO_ACTIVE_VERSION`) and the caller stores a `review`
- * check with no policy: the case is held for a person (amendments A-20, A-25). A version that
- * names `unresolved('OD-W2-04')` (a governed placeholder) or a resolution fault is a **fault**, not
- * the absence of a policy: it is `POLICY_UNRESOLVED` without that basis, the submit is refused with
- * the retryable `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE`, and nothing is stored (FIX-DIAG-007 review
- * M1, N7). A placeholder version in an environment is an owner error: it should not be active. A
- * hazard list is added by a reviewed change to this definition once OD-W2-04 is answered.
+ * hazard code, no number and no rule is written here. With no active version, or a version that
+ * names `unresolved('OD-W2-04')`, evaluation fails closed (`POLICY_UNRESOLVED`) and the caller
+ * treats the case as needing human review. A hazard list is added by a reviewed change to this
+ * definition once OD-W2-04 is answered.
  *
  * The context carries counts, a boolean and a version number: no intake answer, no media key and
  * no personal data (PE-25).
