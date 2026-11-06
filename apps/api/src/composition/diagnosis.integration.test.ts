@@ -5,6 +5,7 @@ import {
   createStaticMediaConsent,
   createStaticSafetyPolicy,
 } from '@fixora/domain-diagnosis-ai/application';
+import type { Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
 import {
   NOOP_TELEMETRY,
@@ -58,9 +59,9 @@ describe('the API composition governs the evidence-return count', () => {
         environment,
         outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       });
-      const inTx = <T>(work: Parameters<IdentityApi['faults']['transaction']>[0]) =>
+      const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
         runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
-          a().faults.transaction(work as never),
+          a().faults.transaction(work),
         );
       const userId = randomUUID();
       const context = {
@@ -71,7 +72,7 @@ describe('the API composition governs the evidence-return count', () => {
         archived: false,
         hasEquipment: () => Promise.resolve(true),
       };
-      const created = await inTx<{ data: { diagnostic_case_id: string; version: number } }>((tx) =>
+      const created = await inTx((tx) =>
         application.commands.createDiagnosticCase(tx, {
           actor: { type: 'user', userId },
           body: {},
@@ -83,7 +84,7 @@ describe('the API composition governs the evidence-return count', () => {
       const reviewer = randomUUID();
       const outcomes: string[] = [];
       for (let round = 1; round <= 3; round += 1) {
-        const submitted = await inTx<{ data: { version: number } }>((tx) =>
+        const submitted = await inTx((tx) =>
           application.commands.submitDiagnosticCase(tx, {
             actor: { type: 'user', userId },
             operationId: randomUUID(),
@@ -92,7 +93,7 @@ describe('the API composition governs the evidence-return count', () => {
             propertyContext: context,
           }),
         );
-        const processing = await inTx<{ data: { version: number } }>((tx) =>
+        const processing = await inTx((tx) =>
           application.commands.startMediaProcessing(tx, {
             actor: worker,
             operationId: randomUUID(),
@@ -100,7 +101,7 @@ describe('the API composition governs the evidence-return count', () => {
             expectedVersion: submitted.data.version,
           }),
         );
-        const routed = await inTx<{ data: { version: number; review_id: string } }>((tx) =>
+        const routed = await inTx((tx) =>
           application.commands.routeHeldCaseToReview(tx, {
             actor: worker,
             operationId: randomUUID(),
@@ -108,11 +109,12 @@ describe('the API composition governs the evidence-return count', () => {
             body: { expected_version: processing.data.version },
           }),
         );
-        const started = await inTx<{ data: { case_version: number } }>((tx) =>
+        const reviewId = String(routed.data.review_id);
+        const started = await inTx((tx) =>
           application.commands.startHumanReview(tx, {
             actor: { type: 'user', userId: reviewer },
             operationId: randomUUID(),
-            reviewId: routed.data.review_id,
+            reviewId,
             body: { expected_version: routed.data.version },
           }),
         );
@@ -121,7 +123,7 @@ describe('the API composition governs the evidence-return count', () => {
             application.commands.requestMoreEvidence(tx, {
               actor: { type: 'user', userId: reviewer },
               operationId: randomUUID(),
-              reviewId: routed.data.review_id,
+              reviewId,
               body: { expected_version: started.data.case_version },
             }),
           );
