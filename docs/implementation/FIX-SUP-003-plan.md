@@ -123,3 +123,33 @@ Nothing stops the work. Only the revocation record waits on a decision.
 - `activateTechnician` through the service reads the technician's and the contractor's credentials and the technician's skills itself, so a caller cannot pass in a stale list. Only the requirement set, the block state and the service area come from the caller.
 - Not done by design: progress report, manifest change, migration, routes, events, audit rows.
 
+
+## 7. Break-by-hand record
+
+Commit `7ac0477`, 2026-11-06. Each rule was broken once by hand, the named suite was run (integration on local PostgreSQL 16), the named test failed with exit 1, and the file was restored with `git checkout`. 23 of 23 caught; the tree was clean afterwards.
+
+| Rule broken | Test that failed |
+| --- | --- |
+| A row added from `SUSPENDED` to `ACTIVE` | `transitions`: no way back |
+| A row removed, so plan and code differ | `plan-table`: the technician rows |
+| Gate accepts `UNDETERMINED` | `guards`: goes to a person |
+| Gate accepts `NOT_SATISFIED` | `guards`: a plain refusal |
+| A gated step skips the gate | `technician-operations`: never moves (5 steps) |
+| Invariant 4: contractor not checked | `guards`: whatever their role is called |
+| Invariant 4: technician not checked | `guards`: the technician is refused |
+| Unknown scope passes | `guards`: fails closed |
+| Approval skips the decider | `technician-operations`: invariant 4 |
+| Verification skips the decider | `credential-operations`: invariant 4 |
+| Expiry time ignored | `eligibility`: a stale VERIFIED |
+| No requirement set passes | `eligibility`: never a pass |
+| Unknown block passes | `eligibility`: an unknown block state |
+| Unknown service area passes | `eligibility`: an unknown service area |
+| Inactive counts as eligible | `eligibility`: not ACTIVE |
+| Activation skips eligibility | `technician-operations`: G-4 |
+| Verification needs no evidence | `credential-operations`: nothing unseen |
+| Verification accepts a past expiry | `credential-operations`: G-5 |
+| Expiry before its time | `credential-operations`: G-7 |
+| Service skips the version check | `transition-service`: a stale version |
+| Service misses an id reuse | `transition-service`: a repeated operation id |
+| Service drops the holder's user | `transition-service`: holder cannot verify |
+| Service ignores contractor-held credentials | `transition-service`: a contractor-held credential |
