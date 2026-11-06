@@ -136,3 +136,11 @@ Each rule was broken once by hand after the code was committed (`5e236b3`), the 
 | m4 `PREPARING_RESULT` polls without end | Accepted, known limit tied to hand-off H-Result of FIX-DIAG-007: nothing publishes an AI result, so a case can wait there for ever; while the tab is visible it is read every 60 s at the ceiling. Revisit when a result rule exists. |
 | m5 release gate trusts the flag | Accepted, no change: `assertReleaseStatusWording` trusts `release_status`, as the intake and capture gates do. |
 | Open-case list index | `diagnostic_cases_property_id_idx` (migration `0021`, btree on `property_id`) covers the lookup by property; the `status NOT IN` filter, the ordering by `created_at` and the limit of 20 run over that property's rows. No composite index exists and none is added (no migration). |
+
+## 12. Completion
+
+Independent STANDARD review at `7c9eb21` (no blocker, 1 major, 5 minor). The lead read the fix commits at `935b641` as the re-review: time in state now reads `statusChangedAt`, one polite live region holds every polling sentence, and no new defect was found. The reviewer ran no tests; the evidence for tests is the full battery at `935b641` (all 16 steps exit 0) and CI on the merged head.
+
+AC-03 stays unticked: it is met without a reason code, as the requirement's dated scope note states. AC-02 is met as the polling equivalent, because no stream exists. No real-device browser check was run.
+
+**After merge:** no migration, no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done. A deployed case stays at `received` until the FIX-DIAG-007 orchestrator is switched on. A production composition must supply governed status wording, which already sits behind a closed release gate.

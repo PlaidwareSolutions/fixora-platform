@@ -1,6 +1,6 @@
 # FIX-HO-006 - Diagnostic processing status
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 10 of 20  
 **Priority:** P1  
@@ -133,13 +133,13 @@ None: no client flag store exists. Rollout of AI result presentation by flag (Ho
 
 ## Acceptance Criteria
 
-- AC-01 Each server state maps to one visible step; a table test covers all states.
-- AC-02 After a dropped stream the screen refetches and shows the current state.
-- AC-03 `MORE_EVIDENCE_REQUIRED` returns to capture with the reason.
-- AC-04 A safety escalation replaces the status with the stop screen.
-- AC-05 No request stays open for the analysis.
-- AC-06 Offline shows the last status marked stale.
-- AC-07 Accessibility: status changes announced to assistive technology.
+- [x] AC-01 Each server state maps to one visible step; a table test covers all states.
+- [x] AC-02 After a dropped stream the screen refetches and shows the current state.
+- [ ] AC-03 `MORE_EVIDENCE_REQUIRED` returns to capture with the reason.
+- [x] AC-04 A safety escalation replaces the status with the stop screen.
+- [x] AC-05 No request stays open for the analysis.
+- [x] AC-06 Offline shows the last status marked stale.
+- [x] AC-07 Accessibility: status changes announced to assistive technology.
 
 ## Unit Tests
 
