@@ -126,7 +126,19 @@ Commit `529f557`, 2026-11-06. Each rule was broken once by hand, the named suite
 | The credential DTO leaks the decider | `dto`: no decider |
 | The evidence key loses the holder | `evidence-key`: three private prefixes |
 
-Not broken by hand: the log-needle test, which needs a repository that logs, and none does.
+Second pass after the review fixes, commit `c1af2c2`, same method, 7 of 7 caught:
+
+| Rule broken | Test that failed |
+| --- | --- |
+| Credential holder trigger removed | `credential-repository`: fixed once it exists |
+| Verified size made free | `credential-repository`: stays as verified |
+| Deleted object allowed back | `credential-repository`: stays as verified |
+| Upload confirmation ignores status | `credential-repository`: only a pending active |
+| A replace ignores the version | `technician-repository`: one wins |
+| Retried create not a conflict | `technician-repository`: retried create |
+| Unknown technician record unchecked | `technician-repository`: unknown technician |
+
+Not broken by hand: the two log-needle tests, which need a repository or platform layer that logs row content, and none does.
 
 ## 9. Independent review
 
