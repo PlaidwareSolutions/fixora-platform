@@ -1,0 +1,173 @@
+# FIX-OPSW-005 - Implementation Record
+
+**Requirement:** `docs/requirements/wave-2/FIX-OPSW-005.md` (AI review queue and workbench; Wave 2, sequence 19 of 20, P0; owner `client/operations`; dependencies FIX-OPSW-001, FIX-DIAG-002, FIX-DIAG-004, FIX-DIAG-005 DONE on `main`). Review tier **HIGH**: staff authorisation, protected evidence, a safety close. `/security-review` before ready.
+**Branch and PR:** `req/FIX-OPSW-005-review-queue`, worktree `/Users/nawaz/projects/fixora-opsw005`, draft pull request #233, from `main` at `af4963a`.
+**Not for release:** the contact path, the "not for real data" notice and every statement of what an action does that is not taken from the runbook or an amendment are marked on the screen. Functional state text is UI copy of the same kind as FIX-OPSW-001's.
+**Binding rule R-1:** must not go live, and no staff may use real data in it, before the review routes declare `requiredFactors: 'multi'` (H-5a) and the founder has chosen the staff session transport (OD-OPSW-001-05). This lane does not declare `requiredFactors` (it would lock reviewers out until TOTP exists, H-5c). Reported, not built around.
+
+## 1. Check of the requirement against what is built
+
+Done before any code, by reading the routes, the commands, the contract and the seed. The question asked of each row: can a reviewer do the job through the eight operations, and if not, what is missing and who must act.
+
+| # | Needed for the reviewer to work | What is built | Verdict |
+| --- | --- | --- | --- |
+| M-1 | A reviewer picks a guidance reference or a recommendation code from the approved list | No route reads `approvedSafetyGuidance` or `approvedRecommendationCodes`. The production composition supplies no guidance (production does not start), the alpha accepts any shape-valid code and any non-placeholder test guidance. | **A reviewer can only type** the id and version or the code, and learn of an unapproved one from the refusal. Screens handle `DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED` and `DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED`. Hand-off H-13a (a read of the governed lists). |
+| M-2 | Know which action the server will accept for a review | `HumanReviewQueueEntry` carries status, case version, hold reasons and the two media counts. Which action is legal turns on (a) who started the review (`close` and `conclude` need the named reviewer), (b) whether an escalation is recorded (it decides safety-close-only, and is **not** in the hold reasons) and (c) how many returns were used. None is in the answer. | **Cannot offer only legal actions.** Minimal Diagnosis change A-40: three derived read-only fields on the queue entry (reviewer, escalation flag, returns used). Named here as the one server change of the lane. |
+| M-3 | Show the evidence | `getDiagnosticEvidence` returns signed links to private R2 objects. The operations CSP is `img-src 'self' data:` and has no `media-src`, so a browser blocks every link. The storage host of the signed links is not configured anywhere the app reads. | **Cannot display media.** Optional `PUBLIC_EVIDENCE_ORIGIN` widens `img-src` and `media-src`; unset, the screen shows counts and types only and says so. Hand-off H-11 (owner sets it when the bucket host is known). |
+| M-4 | A case reaches the queue | The orchestrator of FIX-DIAG-007 Part 1 is not switched on in any environment (runbook step 2). A submitted case sits in `SUBMITTED`; the held list shows only `MEDIA_PROCESSING` cases; routing refuses `SUBMITTED`. | **In a deployed environment the queue and the held list are empty.** The chain is proved in the repository (API integration test, stubs). Hand-off H-12 (owner/lead: switch the orchestrator on). |
+| M-5 | Staff multi-factor on the review routes | `grep requiredFactors apps/api/src` finds the pipeline only; no review route declares it. | **Not enforced** (H-5a, rule R-1). Not built here: it would lock reviewers out until TOTP screens exist (H-5b, H-5c). |
+| M-6 | The gate learns `AUTH_MULTI_FACTOR_REQUIRED` | OPSW-001 H-10: `/me` cannot answer it. The queue read is the first staff-only call. | Handled: any call's `AUTH_MULTI_FACTOR_REQUIRED` shows the second-factor state from a data screen (own screen, not "sign in again"). Live only after H-5a. |
+| M-7 | Typed text survives a transient failure (OPSW-001 M-2) | The gate removed the shell on any non-success re-ask, including a tab-focus 503, and the page's state with it. | Fixed: the last grant is kept for `unavailable`, `timeout`, `offline`; drafts sit in an in-memory store above the gate for the other removals. |
+| M-8 | A review that cannot be finished | (a) A review whose named reviewer is gone: no reassignment exists (runbook). (b) A case held for a person with no usable upload, no return left (the limit is reached) and no escalation or refusal: `conclude` is refused (floor), `complete` is `DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE`, and the safety close is `DIAGNOSIS_NOT_SAFETY_CASE`. | **Both strand the case**; the server fails closed. The screen says so and offers nothing. Hand-off H-13b / OD-OPSW-005-03 (a founder decision on how such a case ends; not invented here). |
+| M-9 | Open one review | No single-review read exists, and a completed review leaves the queue. The queue read is capped at 100, oldest first, with no paging. | The workbench finds its review in the queue read; a review not in it is "closed or not found". Beyond 100 open reviews the newest are not visible. Hand-off H-13c (a read of one review; paging). |
+| M-10 | `complete` for an ordinary review | `completeHumanReview` with `RESULT_READY` moves an ordinary case to `PRELIMINARY_RESULT_READY` and writes no recommendation; a result reaches the household only when the AI worker publishes one (Diagnosis A-20 open item "H-Result"; `getPreliminaryResult` answers "not ready" with no recommendation). It also does not check the named reviewer (any administrator may complete an ordinary review). | Offered as the runbook says ("Any other case is concluded with `complete`") with the statement of what it does; whether it yields a household result is a Diagnosis open item, reported. |
+| M-11 | The staff app calls the API from a browser | CORS allows `idempotency-key`, `authorization`, the correlation and client headers (`apps/api/src/http/cors.ts`). Allowed origin and the live hand-offs are FIX-OPSW-001 H-1 to H-4. | Nothing new here. |
+| M-12 | Permissions for the screens | Migration 0024 gives `platform_admin` `diagnostic.review.read`, `diagnostic.review.complete`, `diagnostic.evidence.read`. | Present; a contract test reads the migration. |
+| M-13 | `getAITrace` (AI analysis outcomes and version references) | Exists, permission `diagnostic.review.read`. Not in the lane's operation list. | Not used: A-40 gives the one signal the screen needs (escalation recorded) without a second read. The AI output itself is not readable by a reviewer through any route: **the workbench shows no model output**, which the specification's journey 1 wants ("evidence, model output, property context"). Hand-off H-13d. |
+| M-14 | Property context | No read route for a reviewer. | Not shown. Hand-off H-13d. |
+
+**Honesty verdict.** The application can be built and proved in the repository, and everything it offers is something the server will accept for the person looking at it. It cannot work live until H-1 to H-4 (FIX-OPSW-001), H-11 (media), H-12 (cases reach it) and, for real data, H-5a and OD-OPSW-001-05 (rule R-1). It shows no AI output and no property context, and two kinds of case strand (M-8). None of these needs a founder, legal, vendor, spend, environment or ADR decision to *build*; M-8 needs a founder decision to *resolve* and the plan records it instead of working round it.
+
+## 2. Hand-offs
+
+None was done by this lane (no Railway, Cloudflare, provider or manifest action).
+
+| ID | What | Who | Blocks |
+| --- | --- | --- | --- |
+| H-1 to H-4, H-6 to H-9 | FIX-OPSW-001's hostname, CORS, public variables, provider allow-list, staff account, session rule, transport, edge baseline | Owner / lead | Running live |
+| H-5a | Declare `requiredFactors: 'multi'` (with `recentAuthentication` for the power actions) on the eight review routes **together with** the TOTP enrolment and challenge screens (H-5c) | FIX-DIAG / lead | **Rule R-1: going live and any real data** |
+| H-5b, H-5c | TOTP setting in the provider project; the enrol and challenge screens and the adapter calls | Owner; a requirement the lead names | Rule R-1 |
+| H-10 | The gate learns the multi-factor answer from a staff-only call: the queue read does it, once H-5a is declared | Lead | MFA screen live |
+| H-11 | Set `PUBLIC_EVIDENCE_ORIGIN` on `operations-web` to the origin of the signed evidence links (the bucket host) per environment; add it to the manifest and uncomment it in `apps/operations/.env.example` in the same change | Owner (host), lead (manifest) | Seeing media |
+| H-12 | Switch the FIX-DIAG-007 orchestrator on (queue route, storage variable, provider): until then no case reaches the queue | Owner / lead | Anything to review live |
+| H-13a | A Diagnosis read of the approved guidance references and recommendation codes | Lead (Diagnosis) | Picking instead of typing |
+| H-13b | A way to end a stranded case (nothing usable and no return left; named reviewer gone) | Founder, then Diagnosis | Clean endings |
+| H-13c | A read of one review; paging of the queue beyond 100 | Lead (Diagnosis) | Deep links to closed reviews; large queues |
+| H-13d | Reviewer reads of the AI output summary and the property context | Lead (Diagnosis, Home) | Specification journey 1 in full |
+| H-14 | `@axe-core/playwright` (already in the catalog at 4.14.0, previously `tests/e2e` only) is added as a dev dependency of `apps/operations` for the axe checks FIX-OPSW-001 required before the first data screen; the catalog comment in `pnpm-workspace.yaml` is updated | Lead (accept) | Nothing |
+| M-1 (OPSW-001) | `loginOrCreate` creates a provider user for any visitor who can reach the form | Decide with H-5c | |
+| M-3 (OPSW-001) | The shared `classifyFailure` reads the multi-factor code as `session_expired`; this app overrides it locally | Lead, `@fixora/api-client` | |
+| M-4 (OPSW-001) | Shared client-foundation package (this app copies nothing new) | Lead | |
+
+## 3. Phase 1 plan
+
+### 3.1 Understanding
+
+A client of eight Diagnosis operations. Pages hold no data; every datum comes through `@fixora/api-client`. The offering function is a pure function of one queue entry and the signed-in user id; the forms send what the contract defines and nothing else. Typed text lives in an in-memory store above the gate.
+
+### 3.2 Decisions
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| D1 | Routes `/ops/ai-review` (queue and held list) and `/ops/ai-review/[reviewId]` (workbench, read with `useParams`), a navigation entry "AI review" shown for `diagnostic.review.read`, a link on the home page. | Specification section 5 (`/ops/ai-review/:id`); illustrative names. |
+| D2 | Amendment A-40 (Diagnosis): three derived read-only fields on `HumanReviewQueueEntry`: `reviewer_user_id`, `safety_escalation_recorded`, `evidence_returns_used`. Computed in `listHumanReviewQueue` from the review row, the case's analyses and its reviews. No migration, route, event or permission. | M-2. The screen must not guess which action is legal. |
+| D3 | `reviewOffer(entry, userId)` (pure): `read_only` (another reviewer started it), `start` (REQUESTED), `safety_close_only` (escalation recorded or hold reason `SAFETY_CHECK_REFUSED`), `held_for_person` (written result if usable > 0 and arriving = 0, else a statement; send back), `ordinary` (complete, send back). Anything unrecognised offers nothing. | Founder decisions of 2026-11-05/06; deny by default. |
+| D4 | No client rule for the return limit or the approved lists; the screen shows `evidence_returns_used` and handles `DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE`, `..._NOT_APPROVED`. | The limit is governed configuration; the lists are unreadable (M-1). |
+| D5 | Each action is two steps: a statement of what it will change, then Confirm. The statements are taken from the runbook and A-12/A-20/A-26 and are marked as UI text; no hazard, threshold or household wording. | Specification section 3 ("Every manual action states what it will change"). |
+| D6 | One `Intent` per submission held with the draft; a retry reuses it (via `runCommand`); any edit of a field renews it. `VERSION_CONFLICT` re-reads, keeps text. Calls go through `session.withRenewal` with the app's `isExpiredAnswer` (the multi-factor code is not an expired session). | Client Standard 21, 22; OPSW-001 F1. |
+| D7 | Drafts: an in-memory store in `AppServices` (above the gate), keyed by review id and field, with the person epoch it was written under. Cleared by explicit sign-out (`session.onSignOut`), read as empty under a different epoch, and cleared when access is refused for the person (`forbidden`, `not_registered`, `account_restricted`). Kept across `session_expired`, `second_factor_required` and transient failures. Never written to storage. | M-7; Specification section 10 ("session expiry preserves safe drafts") and "no note in browser storage". |
+| D8 | `useAccess` keeps the last grant when a re-ask ends `unavailable`, `timeout` or `offline` and exposes `degraded`; `ShellFrame` shows a notice and the action buttons are disabled while degraded. Every other denial replaces the grant as before. | M-7 and the owner's instruction; Specification section 11 (disable authoritative actions when disconnected). |
+| D9 | Evidence on click only; links in component state; inline `img`/`video`/`audio` by `content_type` prefix when `PUBLIC_EVIDENCE_ORIGIN` is set, with `referrerPolicy="no-referrer"`; dropped at `expires_at` (timer from the server's value) and on unmount; a source scan keeps `read_url` inside the evidence component only. | M-3; audit per read; privacy. |
+| D10 | `PUBLIC_EVIDENCE_ORIGIN` is optional (public-config section), validated as an https origin (http loopback in development), documented in comments of `.env.example`, added to `img-src` and `media-src` only. | The Railway rule on `.env.example` keys (as OPSW-001 F3). |
+| D11 | The scope field is not shown when `PUBLIC_APP_ENV` is `production`; elsewhere it is optional and sent as `scope_content: { summary }`. The server refuses it in production (`DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED`), which the screen handles too. `summary` is the key the Diagnosis tests use; it is a shape, not a vocabulary, and A-30's templates will change the shape additively. | A-24, A-30, A-31. |
+| D12 | The result form says, in functional text, that a result must not tell the household to do the repair themselves and must carry no price, range or estimate figure. No client filter of text. | Runbook duty; the server's filter is best effort (A-14), so the duty is stated. |
+| D13 | Refusal mapping reads `code` (never `message`) into closed messages (requirement table), each with an effect (`keep`, `refetch`, `second_factor`, `session`), and a final fallback "refused" with the correlation id. | OPSW-001 D5; deny by default. |
+| D14 | The queue is re-read on `visibilitychange` to visible, `online` and a refresh button; no timer. | OPSW-001 D7; no invented interval. |
+| D15 | `error.tsx` and `global-error.tsx` (client components, static text, a reload button, no data and no error text). | OPSW-001 M-5. |
+| D16 | Reporter events `review_action` (state `<action>:<ok\|refused\|failed>`, closed names) and `review_load_failed`. No ids, codes, notes, links. | Specification sections 15, 20. |
+| D17 | Browser tests: a real-shaped stub of the API (class `ReviewStub`) that keeps state, checks the bearer, the `Idempotency-Key`, the method, path and body against the contract's shapes and answers the contract's envelopes and codes; tests assert what the stub received. Failing on any console error is kept. Axe (WCAG 2.2 AA tags) on each data screen and each action form. | Owner's instruction; OPSW-001 waiver. |
+| D18 | One API integration test, `apps/api/src/ops-review-chain.integration.test.ts`, drives the chain through `startIdentityApi` (the real pipeline, PostgreSQL and the real `Authorizer`): staff list, route, start, evidence refused/allowed, send back, conclude, safety close, and each refusal the screens handle, with the bodies and keys of the contract's shapes; a unit test in the app pins the app's body builders to the same shapes. | Owner's instruction. |
+
+### 3.3 Operations called
+
+| Operation | Use |
+| --- | --- |
+| `getCurrentUserContext` | the gate; now also the user id (to know "mine") |
+| `listHumanReviewQueue` | queue and workbench |
+| `listHeldCases` | held list |
+| `routeHeldCaseToReview` | route |
+| `startHumanReview` | start |
+| `getDiagnosticEvidence` | evidence |
+| `completeHumanReview` | complete, send back |
+| `concludeHeldCaseWithResult` | written result |
+| `closeWithSafetyGuidance` | safety close |
+
+### 3.4 Acceptance criteria to tests
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | `offer.test.ts`, `queue-views.test.tsx`, browser: queue and held list, re-read on focus |
+| AC-02 | `review-api.test.ts` (route body and version), browser (request received) |
+| AC-03 | `review-api.test.ts`, browser (start request, then named reviewer) |
+| AC-04 | `evidence-view.test.tsx` (inline only with origin, expiry), `source-scan.test.ts` (read_url), `security-headers.test.ts`, `settings.test.ts`, browser |
+| AC-05 | `offer.test.ts` (every escalated/refused state offers the safety close only), browser |
+| AC-06 | `offer.test.ts`, `workbench.test.tsx` (counts, statement), browser, API test (floor, limit) |
+| AC-07 | `offer.test.ts`, browser |
+| AC-08 | `offer.test.ts`, browser, API test (impostor) |
+| AC-09 | `workbench.test.tsx` (duty text, no price field, scope absent in production), `refusals.test.ts`, browser (refusals keep the text), API test |
+| AC-10 | `review-api.test.ts` (version, key, retry same key, edit new key, conflict), `workbench.test.tsx`, browser (the stub checks keys) |
+| AC-11 | `drafts.test.ts`, `use-access.test.ts` decision tests, browser (503 on focus keeps the text; session expiry then sign-in) |
+| AC-12 | `access-keep.test.ts` (decision function), browser |
+| AC-13 | `refusals.test.ts`, browser (multi-factor from the queue read) |
+| AC-14 | `source-scan.test.ts`, `error.test.tsx`, built app |
+| AC-15 | `source-scan.test.ts`, `reporting.test.ts` |
+| AC-16 | browser axe on each screen and form |
+| AC-17 | domain query test, `contracts:validate`, generated client, `diagnosis-*` integration tests |
+| AC-18 | `ops-review-chain.integration.test.ts` |
+| AC-19 | this file, the requirement, the README, a page test |
+| AC-20 | this file; `check-planning-docs` |
+
+### 3.5 Critique round (self, two lenses)
+
+**Security lens.**
+1. *The offering function as authority.* It is presentation. Every command is re-authorised by the server and the named-reviewer rule is the domain's (A-12). Proved by the API test, which sends every action the screens hide and watches the refusal.
+2. *Evidence links.* Issued per click, audited per read, short-lived, held only in component state, `no-referrer`, origin-scoped CSP. Residual: the browser's own memory and, with ADR-0013 option A, script-readable provider cookies (OPSW-001 critique 4). A link copied by hand cannot be prevented; the runbook says not to.
+3. *Typed notes.* In memory only, cleared on sign-out and for a different person. Residual: they stay in memory after session expiry until the next sign-in (by the specification's draft rule) and for a refusal that is not a person refusal.
+4. *Third-party reads of a draft.* No storage, no URL, no report. The reporter allow-list refuses any other field.
+5. *Staff MFA is not enforced.* True (M-5, R-1); stated on the review pages, in the README and in the requirement. Not built around.
+6. *Idempotency-key reuse across edits.* Renewed on edit; `IDEMPOTENCY_KEY_REUSED` is shown, never retried with a new key.
+7. *Open redirect, XSS.* No stored destination; React escaping; no `dangerouslySetInnerHTML` (scanned); CSP unchanged except the one evidence origin.
+8. *A-40 leaks.* `reviewer_user_id` is an internal uuid shown to holders of `diagnostic.review.read`, who can already list every review; it names a staff member, not a household.
+
+**Feasibility and governance lens.**
+1. *Lane files.* `apps/operations`, the three Diagnosis files of A-40 (`dto.ts`, `diagnosis-queries.ts`, tests), `contracts/api/openapi.yaml` and the generated client files, `apps/api/src/ops-review-chain.integration.test.ts`, `pnpm-workspace.yaml` (comment) and `pnpm-lock.yaml` (axe link), and docs. Nothing in `apps/homeowner` or `domains/marketplace-supply`. A conflict is possible only in `openapi.yaml`'s queue schema and `docs/04-domains/03-diagnosis-ai.md`; both changes are additive.
+2. *Spec amendment.* A-40 in the Diagnosis specification; A-41 to A-44 in the Operations specification, numbered from A-40 as instructed.
+3. *No decision invented.* The return limit, the approved lists, hazards, thresholds, guidance wording, the code vocabulary, templates and turnaround are not in the client. The only strings written are functional UI text and statements taken from the runbook.
+4. *Scope.* No other queue, no case workspace, no search.
+5. *Axe dependency.* Already catalogued; moved to a second package (H-14).
+6. *CI time.* The browser suite grows; it runs inside the existing `test:e2e` task.
+
+### 3.6 Break-by-hand plan (after the commit that has the tests)
+
+Each break is one edit, a run of the named test (it must fail), then `git checkout -- <file>`.
+
+| # | Rule | Break | Test expected to fail |
+| --- | --- | --- | --- |
+| B1 | Escalated or refused: safety close only | `reviewOffer` offers a written result for `SAFETY_CHECK_REFUSED` | `offer.test.ts` |
+| B2 | Escalation recorded: safety close only | drop the `safety_escalation_recorded` branch | `offer.test.ts` |
+| B3 | Floor: no result without a usable upload | drop the `usable > 0` test | `offer.test.ts` |
+| B4 | Floor: none arriving | drop the `inProgress === 0` test | `offer.test.ts` |
+| B5 | Only the named reviewer acts | offer actions to another reviewer | `offer.test.ts` |
+| B6 | Send back not for escalated or refused | offer send back in `safety_close_only` | `offer.test.ts` |
+| B7 | Version is sent | omit `expected_version` from the conclude body | `review-api.test.ts` |
+| B8 | One key per submission, reused on retry | a new key per attempt | `review-api.test.ts` |
+| B9 | An edit renews the key | keep the key after an edit | `workbench.test.tsx` |
+| B10 | Last grant kept for the three states only | keep the grant for `forbidden` too | `access-keep.test.ts` |
+| B11 | Last grant is kept | do not keep it for `unavailable` | `access-keep.test.ts`, browser (503 on focus) |
+| B12 | Drafts cleared on sign-out | do not clear on sign-out | `drafts.test.ts` |
+| B13 | Drafts do not cross people | ignore the epoch | `drafts.test.ts` |
+| B14 | Multi-factor code is its own state | map it to `session` | `refusals.test.ts` |
+| B15 | Figure/DIY refusal keeps the text and says so | map `DIAGNOSIS_ESTIMATE_FIGURE_REFUSED` to the fallback | `refusals.test.ts` |
+| B16 | Evidence shown only with the origin | render without the origin check | `evidence-view.test.tsx` |
+| B17 | Evidence link not stored | write `read_url` to `sessionStorage` | `source-scan.test.ts` |
+| B18 | Pages hold no data | `'use client'` removed from a new page | `source-scan.test.ts` |
+| B19 | CSP origin only when set | `img-src` always `*` | `security-headers.test.ts` |
+| B20 | Scope absent in production | show the field in production | `workbench.test.tsx` |
+| B21 | API: the named reviewer rule (server) | not broken (server code is not this lane's) | the API test asserts it; a break of the A-40 field instead: `reviewer_user_id` always null | `ops-review-chain.integration.test.ts` (and the domain test) |
+| B22 | Browser: the 503 on focus keeps the typed text | B11 built | browser |
+
+Positive controls go through the real session controller, the real API client and the real reporter, never a stand-in.
+
+## 4. Phase 2 record
+
+(Filled in as the work proceeds.)
