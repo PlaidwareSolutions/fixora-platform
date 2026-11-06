@@ -93,8 +93,27 @@ After the code is committed and green, each rule is broken once by hand, the tes
 
 ## 7. Break-by-hand record
 
-(Filled in after the code is committed.)
+Each rule was broken once by hand after the code was committed (`git status` clean before and after each), the named tests run, the failure read for its reason, and the file restored with `git checkout`. Breaks in the domain that the HTTP tests read ran after a rebuild of the domain package (the API resolves it from `dist`; a first attempt without the rebuild passed, which is why the break was repeated with it). Browser breaks ran through the real E2E after a rebuild of the app.
+
+| # | Rule | Break | Result |
+| --- | --- | --- | --- |
+| 7.1 | A recorded stop is never served a result (A-46, AC-02) | `getPreliminaryResult`: the `isStopRecorded` refusal removed | 1 domain integration test failed (the A-46 test); repeated through HTTP after a domain rebuild: 1 failed (A-46 over HTTP). Restored. |
+| 7.2 | A release composition returns no scope prose (round 5 additions) | the `runtime.release ? null` removed | 1 domain integration test failed (the release composition test). Restored. |
+| 7.3 | `reviewed_notice` only when a person reviewed | always returned | 1 unit test failed (presentation). Restored. |
+| 7.4 | The release gate refuses the placeholder (AC-08) | the `GOVERNED` check disabled | 2 tests failed (the unit gate and the real constructor with `release: true`). Restored. |
+| 7.5 | A recommendation reads as governed words, never the raw code | the fallback returns the code | 1 unit test failed. Restored. |
+| 7.6 | The safety instruction is on the result (AC-01, AC-06, AC-07) | the safety block removed from `ResultView` | 4 view tests failed (all sections, stale keeps safety, first, another wording). The real E2E failed on `result-safety` not found (right reason, read from the error). Restored. |
+| 7.7 | Safety first (AC-07) | the safety block moved after the live region | 1 view test failed (document order). Restored. |
+| 7.8 | A stop is shown alone (AC-02) | the stop branch removed from `ResultScreenView` | 2 view tests failed (the stop view, and a stop wins even when a result was read). Restored. |
+| 7.9 | The client writes no sentence | a sentence added to the result view | 1 source-scan test failed. Restored. |
+| 7.10 | A stale result is labelled and keeps its safety text (AC-06) | (a) the safety block hidden when stale; (b) the stale notice removed | (a) 2 view tests failed; (b) 3 view tests failed. Restored. |
+| 7.11 | No raw code, number or source type is shown | the recommendation code rendered | 5 tests failed (4 view, 1 scan). Restored. |
+| 7.12 | No price, range or number format (AC-03) | `toFixed` added beside the confidence | 2 tests failed (the scan and the render test with no digit). Restored. |
+| 7.13 | Only `READY` links to the result (H-Result) | `PREPARING_RESULT` given the result action | 2 tests failed (step table, status view). Restored. |
+| 7.14 | No case id in a report | the next-step event carries the case id | 1 source-scan test failed. Restored. |
+| 7.15 | A stop is never followed by a result read | the result read made for every step | 7 load tests failed (each non-ready step). Restored. |
+| 7.16 | No wording in a log | the result read logs the safety instruction | 1 HTTP test failed (the log scan; its positive control uses the real logger). Restored. |
 
 ## 8. Record
 
-(Filled in at hand-over.)
+**Failures along the way.** The first insert of a stored `deny` in the domain test used a text policy version (the column is an integer). The first HTTP test counted audit rows around a household setup (moved before the snapshot). The first browser run used `getByRole('alert')` on the whole page and found Next.js's route announcer (scoped to the page). The first browser run looked for a start-screen link to a closed case (a closed case is not an open case; that test opens the address, stated in the spec). A first no-digit check counted the decision ids in the placeholder's closing sentence (stripped, as the unit test does). A first HTTP break test passed because the API reads the domain from `dist` (repeated after a rebuild). The root `turbo run test:e2e -- <file>` also runs the operations app's config and fails with no match: the specs were run with `playwright test` in `tests/e2e` on non-default ports so as not to clash with a lane that holds the default ones.
