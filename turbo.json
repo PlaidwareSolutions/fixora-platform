@@ -18,6 +18,10 @@
     "test": {
       "dependsOn": ["^build"]
     },
+    "@fixora/architecture-tests#test": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
     "test:architecture": {
       "dependsOn": ["^build"],
       "cache": false
