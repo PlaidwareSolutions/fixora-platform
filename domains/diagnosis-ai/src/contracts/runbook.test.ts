@@ -23,6 +23,16 @@ describe('the Diagnosis review runbook', () => {
     expect(runbook).toMatch(/stranded/);
   });
 
+  test('FIX-DIAG-007: it says how a held case is found, that the orchestrator is not switched on, and what a reviewer may write for a case with no active policy', () => {
+    expect(runbook).toMatch(/GET \/api\/v1\/manage\/diagnostics\/held/);
+    expect(runbook).toMatch(/not switched on in any environment/);
+    expect(runbook).toMatch(/conclude-with-result/);
+    expect(runbook).toMatch(/no price, range or estimate figure/);
+    expect(runbook).toMatch(/does not clear the check/);
+    // the refusals stay in the document: a deny is only a safety close
+    expect(runbook).toMatch(/real `deny`/);
+  });
+
   test('it is listed in the runbook index and invents no guidance wording', () => {
     expect(read('docs/runbooks/README.md')).toMatch(/diagnosis-review\.md/);
     expect(runbook).not.toMatch(/gas|smoke|carbon monoxide|evacuate|call 911/i);

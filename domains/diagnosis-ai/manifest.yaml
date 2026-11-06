@@ -62,6 +62,8 @@ operations:
     - CloseWithSafetyGuidance
     # Amendment A-18 (2026-11-05): the pre-capture safety check of FIX-HO-004
     - CheckCaseSafety
+    # Amendment A-20 (2026-11-05): the reviewer-written result for a case held for a person
+    - ConcludeHeldCaseWithResult
   # Section 8
   queries:
     - GetDiagnosticCase
@@ -73,6 +75,8 @@ operations:
     - ListHumanReviewQueue
     # Amendment A-17 (2026-11-05): the governed intake question set of FIX-HO-004
     - GetIntakeQuestions
+    # Amendment A-22 (2026-11-05): the reviewer's list of held cases
+    - ListHeldCases
     # Amendment A-23 (2026-11-05): the capture limits and governed wording of FIX-HO-005
     - GetCaptureRequirements
     # Amendments A-32 and A-33 (2026-11-06): the household's status (GetAnalysisStatus routed and
@@ -112,6 +116,8 @@ consumes:
   - EQUIPMENT_IDENTIFIED
   # Amendment A-11 (2026-11-05): the own event the admission consumer reads
   - MEDIA_UPLOADED
+  # Amendment A-19 (2026-11-05): the own event the orchestrator job reads
+  - DIAGNOSTIC_CASE_SUBMITTED
   - PROPERTY_FACT_CONFIRMED
   - WORK_COMPLETED
   - SERVICE_OUTCOME_RECORDED

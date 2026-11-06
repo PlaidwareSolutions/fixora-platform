@@ -24,6 +24,7 @@ import {
   requireLegalOperation,
   transitionRecord,
 } from './operation-support.js';
+import type { SafetyHold } from './safety-operations.js';
 import { type DiagnosisSettings, assertSettings, evidenceReturnAllowed } from './settings.js';
 
 /**
@@ -100,10 +101,12 @@ export interface CompleteHumanReviewInput {
   readonly history: CaseHistory;
   readonly settings: DiagnosisSettings;
   /**
-   * True when the latest stored safety check refused the case or none exists (FIX-DIAG-005 A-13).
-   * A reviewer of such a case cannot clear the refusal: only the safety close completes its review.
+   * What the latest stored safety check makes of the case (A-13, A-25, A-26). A reviewer cannot clear
+   * a hold: `REFUSED` (a deny, an absent check) is closed only by the safety close; a case
+   * `HELD_FOR_PERSON` is concluded with `ConcludeHeldCaseWithResult` or sent back for more evidence
+   * here. Neither gets a result from this operation.
    */
-  readonly checkRefused: boolean;
+  readonly hold: SafetyHold;
 }
 
 /**
@@ -150,9 +153,11 @@ export function completeHumanReview(
   ) {
     throw new AppError(DIAGNOSIS_SAFETY_ESCALATION_ACTIVE);
   }
+  // RESULT_READY: any hold (the result of a held case is ConcludeHeldCaseWithResult, which asks for
+  // the evidence floor); MORE_EVIDENCE_REQUIRED: only a refused case cannot go back (A-26)
   if (
-    (input.outcome === 'RESULT_READY' || input.outcome === 'MORE_EVIDENCE_REQUIRED') &&
-    input.checkRefused
+    (input.outcome === 'RESULT_READY' && input.hold !== 'NONE') ||
+    (input.outcome === 'MORE_EVIDENCE_REQUIRED' && input.hold === 'REFUSED')
   ) {
     throw new AppError(DIAGNOSIS_CASE_HELD);
   }

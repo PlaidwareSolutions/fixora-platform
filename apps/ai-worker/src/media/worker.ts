@@ -18,6 +18,13 @@ import {
   assertJobTimeoutCoversSteps,
   createMediaPipeline,
 } from './pipeline.js';
+import {
+  type OrchestratorSettings,
+  assertJobTimeoutCoversAnalysis,
+  createOrchestrator,
+} from '../analysis/orchestrator.js';
+import type { MultimodalReasoningProvider } from '../analysis/ports.js';
+import { createCaseJobProcessor, isCaseSubmittedJob } from '../analysis/processor.js';
 import { createMediaJobProcessor } from './processor.js';
 
 /** The queue the media jobs run on (Initial Deployment Specification section 22). */
@@ -30,6 +37,16 @@ export const AI_MEDIA_QUEUE: QueueName = 'ai-media';
  * vendor (OD-W2-01), and the limits behind `diagnosis` are the founder's (OD-W2-02). Every operating
  * value is stated here and none has a default.
  */
+/**
+ * What turns the orchestrator on beside the media jobs (FIX-DIAG-007 plan D-13): the AI provider
+ * port (only a fake exists; a real adapter is Part 2, OD-W2-01) and the engineering settings, none
+ * of which has a default. Absent, `DIAGNOSTIC_CASE_SUBMITTED` is not handled here.
+ */
+export interface AnalysisJobsOptions {
+  readonly provider: MultimodalReasoningProvider;
+  readonly settings: OrchestratorSettings;
+}
+
 export interface MediaWorkerOptions {
   readonly database: Database;
   readonly logger: Logger;
@@ -44,6 +61,8 @@ export interface MediaWorkerOptions {
   readonly writer: DerivedObjectWriter;
   readonly transcription?: TranscriptionProvider;
   readonly pipeline: MediaPipelineSettings;
+  /** Turns the orchestrator on; absent, nothing but the media jobs runs. */
+  readonly analysis?: AnalysisJobsOptions;
   /** Concurrency, attempts, back-off, the job bound and retention of the event-job worker. */
   readonly worker: EventJobWorkerSettings;
   /** `ai-media` unless a test names another. */
@@ -81,14 +100,47 @@ export function createMediaWorker(options: MediaWorkerOptions): EventJobWorker {
     telemetry: options.telemetry,
     statementTimeoutMs: options.worker.jobTimeoutMs,
   });
+  const orchestrator =
+    options.analysis === undefined
+      ? undefined
+      : createOrchestrator({
+          database: options.database,
+          diagnosis: options.diagnosis,
+          store: options.store,
+          provider: options.analysis.provider,
+          settings: options.analysis.settings,
+          logger: options.logger,
+          telemetry: options.telemetry,
+        });
+  if (options.analysis !== undefined) {
+    assertJobTimeoutCoversAnalysis(options.analysis.settings, options.worker.jobTimeoutMs);
+  }
+  const caseJobs =
+    orchestrator === undefined
+      ? undefined
+      : createCaseJobProcessor({
+          database: options.database,
+          contracts: options.contracts,
+          orchestrator,
+          logger: options.logger,
+          telemetry: options.telemetry,
+        });
   return createEventJobWorker({
     connection: options.connection,
     environment: options.environment,
     logger: options.logger,
     settings: options.worker,
     queue: options.queue ?? AI_MEDIA_QUEUE,
-    process: (job) => processor.process(job),
-    onExhausted: (job, error) => processor.onExhausted(job, error),
+    // one queue, two events: the case-submitted dispatch goes to the orchestrator when it is composed,
+    // every other job to the media processor exactly as before
+    process: (job) =>
+      caseJobs !== undefined && isCaseSubmittedJob(job)
+        ? caseJobs.process(job)
+        : processor.process(job),
+    onExhausted: (job, error) =>
+      caseJobs !== undefined && isCaseSubmittedJob(job)
+        ? caseJobs.onExhausted(job, error)
+        : processor.onExhausted(job, error),
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
   });
 }

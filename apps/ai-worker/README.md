@@ -75,11 +75,40 @@ media limits.
   (Deployment Manifest section 11); Railway runs no HTTP check on it (FIX-DEP-001, decision D9).
 - Telemetry: nothing here records a metric yet (FIX-OBS-002 conventions apply when work arrives).
 
+## The orchestrator (FIX-DIAG-007, Part 1; built on a fake provider, not switched on)
+
+`src/analysis/` drives a submitted case (specification amendment A-19). A delivery of
+`DIAGNOSTIC_CASE_SUBMITTED` on `ai-media` runs the orchestrator job: it reads one snapshot of the case
+(`GetOrchestrationPlan`) and runs the step the stored state calls for, each as a command with an
+operation id derived from the event id and the step (a duplicate delivery or a crash replays):
+
+- `SUBMITTED`: `StartMediaProcessing`.
+- `MEDIA_PROCESSING`: a case that is held (the safety check refused it or named no active policy; or
+  its media failed and was not replaced) goes to `RouteHeldCaseToReview` and stops, with no provider
+  call; otherwise it waits (a retryable error) while an upload is still unfinished, then
+  `StartAnalysis`.
+- `ANALYZING`: the provider port (`MultimodalReasoningProvider`) is called with a timeout and bounded
+  retries with back-off; its versioned answer is validated (`ValidateStructuredAIOutput`) and recorded
+  with `RecordAIAnalysis`. A timeout, an error, a malformed or unsupported-schema answer and an
+  unsupported-content answer never become a result: the case goes to review. An AI result stays at
+  `PRELIMINARY_RESULT_READY`; nothing is published to the household (no rule turns an analysis into
+  a recommendation yet).
+- Terminal failure: one `platform.job_failures` row (`ai-media:RunOrchestrator`), and a case still
+  `ANALYZING` is sent to review.
+
+Every operating value (`callTimeoutMs`, `providerAttempts`, `backoffMs`, `readLinkSeconds`) comes from
+the composition; none has a default, and the job bound must cover them. The only provider is a fake in
+`src/test-support/`; no vendor name or SDK exists, and the real adapter is Part 2 (OD-W2-01 and an
+Accepted AI provider ADR). It is composed only through `media.analysis`; no deployment passes it, no
+queue route sends `DIAGNOSTIC_CASE_SUBMITTED` to `ai-media`, and the placeholder start-up is unchanged.
+Telemetry: `diagnosis.orchestrator_steps`, `diagnosis.ai_call_duration`, `diagnosis.ai_usage_units`
+(units, not money: no price list exists), `diagnosis.orchestrator_exhausted`.
+
 ## Recorded gap
 
 No Wave 0 requirement gave this deployable work. FIX-REPO-002 recorded that no requirement owns the
 AI-worker process bootstrap; FIX-DEP-001 narrowed the gap to the placeholder start-up. The media
-jobs are now FIX-DIAG-006 (built, not switched on) and the AI provider FIX-DIAG-007; what stays
+jobs are now FIX-DIAG-006 (built, not switched on) and the orchestrator FIX-DIAG-007 Part 1 (built on a fake, not switched on; its real provider adapter is Part 2); what stays
 unowned is the deployment side of switching them on: the `storage` and AI configuration of the
 service and FFmpeg in its image (owner items). No owner is invented here.
 

@@ -1,5 +1,5 @@
 import { recordAuditEvent } from '@fixora/platform-audit';
-import { AppError, isAppError } from '@fixora/platform-errors';
+import { type AppError, isAppError } from '@fixora/platform-errors';
 import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { systemActorId } from '@fixora/platform-events';
@@ -10,7 +10,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -291,7 +291,7 @@ describe('FIX-DIAG-002: the application layer', () => {
 
   test('submit: no active policy, deny, review and allow; a failing policy writes nothing (AC-05, AC-07)', async () => {
     const app = make();
-    safety.script(new AppError(POLICY_UNRESOLVED));
+    safety.script(noActiveVersionError());
     const none = await submitted(app);
     expect(none.submit.safety_check).toEqual({
       outcome: 'review',
@@ -390,7 +390,7 @@ describe('FIX-DIAG-002: the application layer', () => {
     expect(r1.data).toMatchObject({ accepted: true, status: 'PRELIMINARY_RESULT_READY' });
 
     // invariant 3 in code: a case whose stored check is not `allow` never reaches an analysis
-    safety.script(new AppError(POLICY_UNRESOLVED));
+    safety.script(noActiveVersionError());
     const held = await submitted(app);
     const afterMedia = await inTx((tx) =>
       app.commands.startMediaProcessing(tx, {
@@ -556,6 +556,29 @@ describe('FIX-DIAG-002: the application layer', () => {
     expect((await refusal(publish({ steps: [1, 2] }, ready.version))).code).toBe(
       'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED',
     );
+    // review B1, B2: the worker's recommendation code is held to the same rules as a reviewer's
+    for (const [code, error] of [
+      ['DIY_RESOLVED', 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
+      ['DO_IT_YOURSELF', 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
+      ['PRICE_LOW', 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+    ] as const) {
+      expect(
+        (
+          await refusal(
+            inTx((tx) =>
+              app.commands.publishPreliminaryResult(tx, {
+                actor: worker,
+                operationId: newId(),
+                caseId: a.caseId,
+                expectedVersion: ready.version,
+                recommendationCode: code,
+              }),
+            ),
+          )
+        ).code,
+        code,
+      ).toBe(error);
+    }
     expect((await app.queries.getAnalysisStatus(a.caseId)).status).toBe('PRELIMINARY_RESULT_READY');
     expect((await refusal(app.queries.getPreliminaryResult(a.caseId))).code).toBe(
       'DIAGNOSIS_RESULT_NOT_READY',

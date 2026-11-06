@@ -13,6 +13,7 @@ import {
   POLICY_REVIEW_REQUIRED,
   POLICY_SOURCE_UNAVAILABLE,
   POLICY_UNRESOLVED,
+  noActiveVersionError,
 } from './errors.js';
 import { MAX_POLICY_SNAPSHOT_BYTES, frozenJsonCopy, jsonBytes } from './json.js';
 import type { PolicyScope, PolicySource } from './source.js';
@@ -170,9 +171,7 @@ export async function evaluatePolicy<P extends ParameterSpec>(
     throw sourceUnavailable(source, `threw ${describeThrown(thrown)} while resolving a version`);
   }
   if (returned === undefined) {
-    throw new AppError(POLICY_UNRESOLVED, {
-      cause: new Error(`no active version of policy "${definition.name}"`),
-    });
+    throw noActiveVersionError(new Error(`no active version of policy "${definition.name}"`));
   }
   const reading = readVersion(returned, definition);
   if (reading.kind === 'invalid') {

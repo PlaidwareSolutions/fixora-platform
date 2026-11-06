@@ -1,4 +1,4 @@
-import { defineError } from '@fixora/platform-errors';
+import { AppError, defineError, isAppError } from '@fixora/platform-errors';
 
 const OWNER = 'FIX-PLAT-006';
 
@@ -6,8 +6,9 @@ const OWNER = 'FIX-PLAT-006';
  * The four stable policy errors (FIX-PLAT-006 D-7). A denial, a review routing and an unresolved
  * policy are "policy denied" (API & Contract Specification section 7: 403) and final; a source
  * that cannot give a usable version is an in-process dependency failure, following
- * `DATABASE_UNAVAILABLE` and `AUTH_AUTHORIZER_UNAVAILABLE`. None carries `details`: the context,
- * the version values and the decision reference never reach a client through them.
+ * `DATABASE_UNAVAILABLE` and `AUTH_AUTHORIZER_UNAVAILABLE`. None carries `details` except one closed
+ * basis on "no active version" (FIX-DIAG-007 review M1): the context, the version values and the
+ * decision reference never reach a client through them.
  */
 
 /** The active policy denies the action (the Day-4 Target Architecture section 15.4 example name). */
@@ -42,6 +43,32 @@ export const POLICY_UNRESOLVED = defineError({
   message: 'This action cannot proceed until the applicable policy is decided.',
   owner: OWNER,
 });
+
+/**
+ * The closed basis that tells "no version of the policy is active" from the other causes of
+ * `POLICY_UNRESOLVED` (a governed placeholder among the values; a resolution fault: an ambiguity or a
+ * moved ancestor). Only the first is the absence of a policy; the others are faults and must not be
+ * read as permission by a caller (FIX-DIAG-007 review M1). A placeholder version is a fault, the safe
+ * reading.
+ */
+export const POLICY_BASIS_NO_ACTIVE_VERSION = 'NO_ACTIVE_VERSION';
+
+/** `POLICY_UNRESOLVED` for a policy with no active version, carrying the closed basis. */
+export function noActiveVersionError(cause?: unknown): AppError {
+  return new AppError(POLICY_UNRESOLVED, {
+    details: { basis: POLICY_BASIS_NO_ACTIVE_VERSION },
+    ...(cause === undefined ? {} : { cause }),
+  });
+}
+
+/** True only for `POLICY_UNRESOLVED` that says no version is active. */
+export function isNoActiveVersion(error: unknown): boolean {
+  return (
+    isAppError(error) &&
+    error.code === POLICY_UNRESOLVED.code &&
+    error.details?.basis === POLICY_BASIS_NO_ACTIVE_VERSION
+  );
+}
 
 /** The source threw something that is not an application error, or returned an invalid version. */
 export const POLICY_SOURCE_UNAVAILABLE = defineError({

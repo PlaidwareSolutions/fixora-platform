@@ -6,10 +6,10 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { AppError } from '@fixora/platform-errors';
+import type { AppError } from '@fixora/platform-errors';
 import { systemActorId } from '@fixora/platform-events';
 import { runWithContext } from '@fixora/platform-observability';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import type { Transaction } from '@fixora/platform-database';
 
 import { createPropertyCall, grantHousehold, homeowner } from './home-api.js';
@@ -189,7 +189,7 @@ export async function mediaProcessingCase(
   return { caseId, version: media.data.version };
 }
 
-export const UNRESOLVED_POLICY = (): AppError => new AppError(POLICY_UNRESOLVED);
+export const UNRESOLVED_POLICY = (): AppError => noActiveVersionError();
 
 /** A case with a recorded SAFETY_ESCALATION analysis, waiting for a reviewer (REVIEW_REQUIRED). */
 export async function escalatedCase(
@@ -244,4 +244,22 @@ export async function otherHouseholdProperty(api: IdentityApi): Promise<{
   const propertyId = String(created.data.property_id);
   await grantHousehold(api, propertyId, other.householdId);
   return { propertyId, principal: other.principal };
+}
+
+/**
+ * One verified, processed upload on the case: what the media pipeline leaves, and the floor of a
+ * reviewer-written result (FIX-DIAG-007 A-27). A metadata row only; no object is stored.
+ */
+export async function addProcessedMedia(api: IdentityApi, caseId: string): Promise<string> {
+  const id = randomUUID();
+  await api.admin.rows(
+    `INSERT INTO diagnosis.media_assets
+       (id, owner_entity_id, bucket, object_key, content_type, size_bytes, retention_policy,
+        uploaded_by, uploaded_at, verified_at, processing_status)
+     VALUES ($1, $2, 'test-bucket', $4, 'video/mp4', 500, 'DIAGNOSTIC_RAW_MEDIA', $3, now(), now(),
+        'PROCESSED')
+     RETURNING id`,
+    [id, caseId, randomUUID(), `diagnostics/${caseId}/original/${id}`],
+  );
+  return id;
 }

@@ -1,0 +1,390 @@
+import {
+  AI_WORKER_KEY,
+  type AnalysisFailureReason,
+  type DiagnosisApplication,
+  type OrchestrationPlan,
+  stepOperationId,
+} from '@fixora/domain-diagnosis-ai/application';
+import type { Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { systemActorId } from '@fixora/platform-events';
+import {
+  type Logger,
+  type Telemetry,
+  defineCounter,
+  defineHistogram,
+} from '@fixora/platform-observability';
+import type { ObjectStore } from '@fixora/platform-storage';
+
+import type { PortCall } from '../media/ports.js';
+import { AI_ORCHESTRATOR_WAITING, AI_PROVIDER_TIMEOUT } from './errors.js';
+import { readUsage, validateProviderAnswer } from './output.js';
+import type { AnalysisRequest, MultimodalReasoningProvider, ProviderAnswer } from './ports.js';
+
+export const ORCHESTRATOR_STEPS_COUNTER = defineCounter({
+  name: 'diagnosis.orchestrator_steps',
+  unit: '1',
+  description: 'Orchestrator steps by outcome (FIX-DIAG-007 D-8)',
+  labels: ['step', 'outcome'],
+});
+export const ORCHESTRATOR_EXHAUSTED_COUNTER = defineCounter({
+  name: 'diagnosis.orchestrator_exhausted',
+  unit: '1',
+  description: 'Orchestrator jobs that ran out of attempts or time (a terminal failure)',
+  labels: ['step'],
+});
+export const AI_CALL_DURATION = defineHistogram({
+  name: 'diagnosis.ai_call_duration',
+  unit: 'ms',
+  description: 'Duration of one AI provider call (FIX-DIAG-007 D-8)',
+  labels: ['outcome'],
+});
+export const AI_USAGE_UNITS_COUNTER = defineCounter({
+  name: 'diagnosis.ai_usage_units',
+  unit: '1',
+  description: 'Units the AI provider reported using; money is not computed (OD-W2-12)',
+  labels: ['kind'],
+});
+
+/** The steps of the orchestrator, in the order they can run; the closed labels of its telemetry. */
+export const ORCHESTRATOR_STEPS = Object.freeze([
+  'StartMediaProcessing',
+  'RouteHeldCaseToReview',
+  'StartAnalysis',
+  'RunMultimodalAnalysis',
+  'RecordAIAnalysis',
+] as const);
+export type OrchestratorStep = (typeof ORCHESTRATOR_STEPS)[number];
+
+/**
+ * The engineering settings of the orchestrator; no default, the composition states each (FIX-DIAG-007
+ * D-7, the rule of FIX-DIAG-006 D-10). They are not business values.
+ */
+export interface OrchestratorSettings {
+  /** The longest one provider call may take before it is aborted, in milliseconds. */
+  readonly callTimeoutMs: number;
+  /** How many times the provider is called for one analysis, at least 1 (`AIProviderRetry`). */
+  readonly providerAttempts: number;
+  /** The wait before the second call; it doubles for each further one, in milliseconds. */
+  readonly backoffMs: number;
+  /** The lifetime of a signed read link handed to the provider, in seconds (the store may shorten it). */
+  readonly readLinkSeconds: number;
+}
+
+/**
+ * The longest one analysis may hold the job: every provider call at its bound plus every back-off
+ * wait (the commits are short and inside the job bound of the queue worker). The job bound must
+ * cover it, or a healthy retry would be abandoned by the worker (the lesson of FIX-DIAG-006 m2).
+ */
+export function orchestratorMinimumJobMs(settings: OrchestratorSettings): number {
+  return (
+    settings.providerAttempts * settings.callTimeoutMs +
+    settings.backoffMs * (2 ** (settings.providerAttempts - 1) - 1)
+  );
+}
+
+/** Refuses a job bound shorter than an analysis can take; no default for any of the values. */
+export function assertJobTimeoutCoversAnalysis(
+  settings: OrchestratorSettings,
+  jobTimeoutMs: unknown,
+): void {
+  if (typeof jobTimeoutMs !== 'number' || !Number.isSafeInteger(jobTimeoutMs) || jobTimeoutMs < 1) {
+    throw new TypeError(
+      'orchestrator: jobTimeoutMs must be a positive integer; there is no default',
+    );
+  }
+  if (jobTimeoutMs < orchestratorMinimumJobMs(settings)) {
+    throw new TypeError(
+      'orchestrator: jobTimeoutMs must cover every provider call and back-off of one analysis',
+    );
+  }
+}
+
+export interface OrchestratorOptions {
+  readonly database: { transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> };
+  readonly diagnosis: DiagnosisApplication;
+  readonly store: Pick<ObjectStore, 'signRead'>;
+  readonly provider: MultimodalReasoningProvider;
+  readonly settings: OrchestratorSettings;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  /** Test seam for the back-off wait. */
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * `routed`: the case is held and now waits for a person. `analysed`: the provider's answer was
+ * recorded (a result, a review or a return to capture, by the existing rules). `skipped`: nothing to
+ * drive in the stored state.
+ */
+export type OrchestratorOutcome = 'routed' | 'analysed' | 'skipped';
+
+export interface Orchestrator {
+  /**
+   * Drives the case one delivery of `DIAGNOSTIC_CASE_SUBMITTED` named: reads the stored state and
+   * runs the step it calls for, repeatedly, until the case waits for a person, holds a recorded
+   * analysis, or has nothing to drive. Every command carries an operation id that is a function of
+   * the delivery's event id and the step, so a repeat, a retry and a redelivery after a crash
+   * produce the one result.
+   */
+  run(input: {
+    readonly eventId: string;
+    readonly caseId: string;
+    /** Called as each step begins, so a caller that abandons the run knows where it was. */
+    readonly onStep?: (step: OrchestratorStep) => void;
+  }): Promise<OrchestratorOutcome>;
+  /**
+   * The terminal failure of a delivery: a case still `ANALYZING` is sent to review with a recorded
+   * failure instead of being left in `ANALYZING`. Any other state is left as it is.
+   */
+  failAnalysis(input: { readonly eventId: string; readonly caseId: string }): Promise<boolean>;
+}
+
+const sleepFor = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    const fail = (): void => {
+      reject(new AppError(AI_PROVIDER_TIMEOUT));
+    };
+    if (signal.aborted) fail();
+    else signal.addEventListener('abort', fail, { once: true });
+  });
+}
+
+export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
+  const { database, diagnosis, store, provider, settings } = options;
+  for (const name of [
+    'callTimeoutMs',
+    'providerAttempts',
+    'backoffMs',
+    'readLinkSeconds',
+  ] as const) {
+    const value: unknown = settings[name];
+    const floor = name === 'backoffMs' ? 0 : 1;
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < floor) {
+      throw new TypeError(
+        `createOrchestrator: settings.${name} must be an integer of at least ${String(floor)}; there is no default`,
+      );
+    }
+  }
+  const logger = options.logger.child({ component: 'orchestrator' });
+  const steps = options.telemetry.counter(ORCHESTRATOR_STEPS_COUNTER);
+  const callDuration = options.telemetry.histogram(AI_CALL_DURATION);
+  const usageUnits = options.telemetry.counter(AI_USAGE_UNITS_COUNTER);
+  const sleep = options.sleep ?? sleepFor;
+  const actor = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
+
+  const noted = (step: OrchestratorStep, outcome: string): void => {
+    try {
+      steps.add(1, { step, outcome });
+      logger.info('orchestrator step', { step, outcome });
+    } catch {
+      // telemetry never fails the work it observes
+    }
+  };
+  const commit = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    database.transaction(work);
+  const readPlan = (caseId: string): Promise<OrchestrationPlan> =>
+    diagnosis.queries.getOrchestrationPlan({ actor, caseId });
+
+  /** `AIProviderRetry`: bounded calls with back-off. A bad answer is not retried; a failure is. */
+  async function callProvider(
+    request: AnalysisRequest,
+  ): Promise<
+    | { readonly kind: 'answer'; readonly answer: ProviderAnswer }
+    | { readonly kind: 'failure'; readonly reason: AnalysisFailureReason }
+  > {
+    let reason: AnalysisFailureReason = 'PROVIDER_ERROR';
+    for (let attempt = 1; attempt <= settings.providerAttempts; attempt += 1) {
+      if (attempt > 1) await sleep(settings.backoffMs * 2 ** (attempt - 2));
+      const started = Date.now();
+      const signal = AbortSignal.timeout(settings.callTimeoutMs);
+      const call: PortCall = { signal };
+      try {
+        const answer = await Promise.race([provider.analyze(request, call), aborted(signal)]);
+        try {
+          callDuration.record(Date.now() - started, { outcome: 'answered' });
+        } catch {
+          // telemetry never fails the work it observes
+        }
+        return { kind: 'answer', answer };
+      } catch (error) {
+        const timedOut = isAppError(error) && error.code === AI_PROVIDER_TIMEOUT.code;
+        reason = timedOut ? 'TIMEOUT' : 'PROVIDER_ERROR';
+        try {
+          callDuration.record(Date.now() - started, { outcome: timedOut ? 'timeout' : 'error' });
+        } catch {
+          // telemetry never fails the work it observes
+        }
+        noted('RunMultimodalAnalysis', timedOut ? 'timeout' : 'error');
+      }
+    }
+    return { kind: 'failure', reason };
+  }
+
+  const requestOf = (plan: OrchestrationPlan): AnalysisRequest => ({
+    caseId: plan.diagnostic_case_id,
+    propertyContextVersion: plan.property_context_version,
+    evidence: plan.evidence.media.map((m) => ({
+      assetId: m.asset_id,
+      contentType: m.content_type,
+      readUrl: store.signRead({ key: m.object_key, expiresInSeconds: settings.readLinkSeconds })
+        .url,
+      derived: m.derived,
+    })),
+    transcripts: plan.evidence.transcripts.map((t) => ({ assetId: t.asset_id, text: t.text })),
+    intakeAnswers: plan.evidence.intake_answers.map((a) => ({
+      questionKey: a.question_key,
+      answer: a.answer,
+    })),
+  });
+
+  const record = (
+    eventId: string,
+    plan: OrchestrationPlan,
+    analysis:
+      | { readonly kind: 'output'; readonly output: unknown }
+      | { readonly kind: 'failure'; readonly reason: AnalysisFailureReason },
+  ) =>
+    commit((tx) =>
+      diagnosis.commands.recordAIAnalysis(tx, {
+        actor,
+        operationId: stepOperationId(eventId, 'record-analysis'),
+        caseId: plan.diagnostic_case_id,
+        expectedVersion: plan.version,
+        analysis,
+      }),
+    );
+
+  async function analyse(
+    eventId: string,
+    plan: OrchestrationPlan,
+    onStep: (step: OrchestratorStep) => void,
+  ): Promise<void> {
+    onStep('RunMultimodalAnalysis');
+    const called = await callProvider(requestOf(plan));
+    onStep('RecordAIAnalysis');
+    if (called.kind === 'failure') {
+      await record(eventId, plan, { kind: 'failure', reason: called.reason });
+      noted('RecordAIAnalysis', 'failure_recorded');
+      return;
+    }
+    // the provider bills for an answer whether or not it is usable: read the usage first, so a
+    // malformed answer's units are recorded too (review minor)
+    const billed = readUsage(called.answer);
+    try {
+      if (billed !== undefined) {
+        usageUnits.add(billed.inputUnits, { kind: 'input' });
+        usageUnits.add(billed.outputUnits, { kind: 'output' });
+      }
+    } catch {
+      // telemetry never fails the work it observes
+    }
+    // ValidateStructuredAIOutput: an invalid answer is never a result, and is not retried
+    const checked = validateProviderAnswer(called.answer);
+    if (!checked.ok) {
+      await record(eventId, plan, { kind: 'failure', reason: 'MALFORMED_OUTPUT' });
+      noted('RecordAIAnalysis', 'malformed');
+      return;
+    }
+    const recorded = await record(eventId, plan, { kind: 'output', output: checked.output });
+    noted('RecordAIAnalysis', recorded.data.accepted ? 'recorded' : 'rejected');
+  }
+
+  const orchestrator: Orchestrator = {
+    async run({ eventId, caseId, onStep }): Promise<OrchestratorOutcome> {
+      const begin = (step: OrchestratorStep): void => {
+        onStep?.(step);
+      };
+      // a case moves at most through four stored states in one delivery
+      let seen = '';
+      for (let guard = 0; guard < 6; guard += 1) {
+        const plan = await readPlan(caseId);
+        // a step that replayed changed nothing: this delivery is stale (an old event of a case that
+        // went back for more evidence and was resubmitted). It ends as skipped, with no false
+        // failure; the newer delivery drives the case (review N6)
+        const here = `${plan.status}:${String(plan.version)}`;
+        if (here === seen) {
+          noted('StartMediaProcessing', 'stale');
+          return 'skipped';
+        }
+        seen = here;
+        if (plan.status === 'SUBMITTED') {
+          begin('StartMediaProcessing');
+          await commit((tx) =>
+            diagnosis.commands.startMediaProcessing(tx, {
+              actor,
+              operationId: stepOperationId(eventId, 'start-media'),
+              caseId,
+              expectedVersion: plan.version,
+            }),
+          );
+          noted('StartMediaProcessing', 'done');
+          continue;
+        }
+        if (plan.status === 'MEDIA_PROCESSING') {
+          // only a case the check REFUSED needs no media: it goes to a person at once. A case held
+          // for a person (no active policy) waits for unfinished media like any other, so the
+          // reviewer meets its final evidence (FIX-DIAG-007 review M2)
+          const refused = plan.safety_hold === 'REFUSED';
+          if (!refused && plan.pending_media_count > 0) {
+            noted('StartAnalysis', 'waiting');
+            throw new AppError(AI_ORCHESTRATOR_WAITING);
+          }
+          if (plan.safety_hold !== 'NONE' || plan.media_failed) {
+            begin('RouteHeldCaseToReview');
+            await commit((tx) =>
+              diagnosis.commands.routeHeldCaseToReview(tx, {
+                actor,
+                operationId: stepOperationId(eventId, 'route'),
+                caseId,
+                body: { expected_version: plan.version },
+              }),
+            );
+            noted('RouteHeldCaseToReview', 'routed');
+            return 'routed';
+          }
+          begin('StartAnalysis');
+          await commit((tx) =>
+            diagnosis.commands.startAnalysis(tx, {
+              actor,
+              operationId: stepOperationId(eventId, 'start-analysis'),
+              caseId,
+              expectedVersion: plan.version,
+            }),
+          );
+          noted('StartAnalysis', 'done');
+          continue;
+        }
+        if (plan.status === 'ANALYZING') {
+          await analyse(eventId, plan, begin);
+          return 'analysed';
+        }
+        noted('StartMediaProcessing', 'skipped');
+        return 'skipped';
+      }
+      throw new Error('the orchestrator did not settle the case');
+    },
+
+    async failAnalysis({ eventId, caseId }): Promise<boolean> {
+      const plan = await readPlan(caseId);
+      if (plan.status !== 'ANALYZING') return false;
+      await commit((tx) =>
+        diagnosis.commands.recordAIAnalysis(tx, {
+          actor,
+          operationId: stepOperationId(eventId, 'exhausted'),
+          caseId,
+          expectedVersion: plan.version,
+          analysis: { kind: 'failure', reason: 'PROVIDER_ERROR' },
+        }),
+      );
+      noted('RecordAIAnalysis', 'exhausted');
+      return true;
+    },
+  };
+  return Object.freeze(orchestrator);
+}

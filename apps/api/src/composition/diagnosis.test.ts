@@ -3,6 +3,7 @@ import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform
 import { describe, expect, test } from 'vitest';
 
 import {
+  GOVERNED_EVIDENCE_RETURNS,
   composeDiagnosis,
   createRetentionHoldAdapter,
   diagnosisApplicationOptions,
@@ -34,6 +35,17 @@ describe('the Diagnosis composition release gate', () => {
     expect(diagnosisApplicationOptions(deps('production')).release).toBe(true);
     expect(diagnosisApplicationOptions(deps('staging')).release).toBe(false);
     expect(diagnosisApplicationOptions(deps('development')).release).toBe(false);
+  });
+
+  test("every environment governs the founder's evidence-return count (OD-DIAG-003-01, 2026-11-06) and nothing else", () => {
+    for (const environment of ['development', 'staging', 'production'] as const) {
+      const governance = diagnosisApplicationOptions(deps(environment)).governance;
+      expect(governance?.settings.maxEvidenceReturns, environment).toBe(GOVERNED_EVIDENCE_RETURNS);
+      expect(GOVERNED_EVIDENCE_RETURNS).toBe(2);
+      // how long a case may wait stays open, and the media limits stay unset
+      expect(governance?.settings.maxWaitSeconds).toBeNull();
+      expect(governance?.mediaLimits).toBeNull();
+    }
   });
 
   test('production refuses the placeholder governance; staging and development accept it', () => {

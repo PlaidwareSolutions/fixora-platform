@@ -6,6 +6,7 @@ import {
   type RetentionHoldPort,
   type SafetyPolicyPort,
   createDiagnosisApplication,
+  governanceWithEvidenceReturns,
 } from '@fixora/domain-diagnosis-ai/application';
 import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
 import type { AppEnvironment } from '@fixora/platform-config';
@@ -92,6 +93,14 @@ export interface DiagnosisCompositionDependencies {
  * override, and the release gate on in production (D-12): the placeholder governance is refused
  * there.
  */
+/**
+ * OD-DIAG-003-01, the count only (founder decision, 2026-11-06, round 5 additions): a case may go
+ * back for more evidence twice. Governed configuration, set here and not as a code default of the
+ * domain; every environment uses it. The other half of the decision, how long a case may wait
+ * (`maxWaitSeconds`), stays open and unset.
+ */
+export const GOVERNED_EVIDENCE_RETURNS = 2;
+
 export function diagnosisApplicationOptions(
   deps: DiagnosisCompositionDependencies,
 ): DiagnosisApplicationOptions {
@@ -103,6 +112,7 @@ export function diagnosisApplicationOptions(
     consent: deps.consent,
     safety: deps.safety,
     retentionHold: deps.retentionHold,
+    governance: governanceWithEvidenceReturns(GOVERNED_EVIDENCE_RETURNS),
     release: deps.environment === 'production',
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
   });

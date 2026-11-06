@@ -26,7 +26,7 @@ import { stubApiDomains } from './test-support/domains.js';
 /**
  * FIX-DIAG-005 AC-01 and AC-02: the Diagnosis authorization matrix, route-table driven, through the
  * real pipeline, PostgreSQL and the composed Customer & Identity `Authorizer` (FIX-ID-005; no test
- * authoriser). Every one of the 15 Diagnosis routes is called by each of six actors; every cell
+ * authoriser). Every one of the 19 Diagnosis routes is called by each of six actors; every cell
  * asserts its status and code, and every non-2xx cell asserts that nothing was written: no
  * `diagnosis` row, audit row or outbox row (and, for a refusal of the pipeline, no idempotency
  * record).
@@ -214,6 +214,21 @@ const ROUTES: readonly MatrixRoute[] = [
     cells: reviewerCells([404, 'DIAGNOSIS_REVIEW_NOT_FOUND']),
   },
   {
+    // FIX-DIAG-007 (A-20): the named reviewer's own result; a household member is refused like any non-reviewer
+    operationId: 'concludeHeldCaseWithResult',
+    method: 'POST',
+    path: (c) => `${M}/diagnostic-reviews/${c.unknownReviewId}/conclude-with-result`,
+    body: () => ({ expected_version: 1, recommendation_code: 'TEST_CODE' }),
+    cells: reviewerCells([404, 'DIAGNOSIS_REVIEW_NOT_FOUND']),
+  },
+  {
+    // FIX-DIAG-007 (A-22): the reviewer's list of held cases
+    operationId: 'listHeldCases',
+    method: 'GET',
+    path: () => `${M}/diagnostics/held`,
+    cells: reviewerCells([200, undefined]),
+  },
+  {
     operationId: 'routeHeldCaseToReview',
     method: 'POST',
     path: (c) => `${M}/diagnostics/${c.caseId}/route-to-review`,
@@ -336,7 +351,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
       .map((route) => route.operationId)
       .sort();
     expect(ROUTES.map((r) => r.operationId).sort()).toEqual(running);
-    expect(running).toHaveLength(20);
+    expect(running).toHaveLength(22);
     // every cell is defined for every actor
     for (const route of ROUTES)
       expect(Object.keys(route.cells).sort()).toEqual([...ACTOR_KINDS].sort());
@@ -599,6 +614,19 @@ describe('FIX-DIAG-005: the worker-driven commands accept only the registered AI
       );
       expect(accepted, `${name} as the worker`).toBeInstanceOf(AppError);
     }
+    expect(await diagnosisCounts(a())).toEqual(before);
+
+    // the orchestrator's snapshot is the worker's alone: every impostor is a TypeError, the worker reads
+    for (const [label, actor] of impostors) {
+      const failure = await q.getOrchestrationPlan({ actor, caseId: held.caseId }).then(
+        () => new Error('accepted'),
+        (error: unknown) => error,
+      );
+      expect(failure, `getOrchestrationPlan as ${label}`).toBeInstanceOf(TypeError);
+    }
+    expect(
+      (await q.getOrchestrationPlan({ actor: WORKER_ACTOR, caseId: held.caseId })).status,
+    ).toBe('MEDIA_PROCESSING');
     expect(await diagnosisCounts(a())).toEqual(before);
 
     // BeginMediaProcessing is the consumer's alone: the worker is the impostor there

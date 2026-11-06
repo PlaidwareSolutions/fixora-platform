@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import type { AIAnalysisAggregate, DiagnosticCase, HumanReview } from '../aggregates/model.js';
+import type {
+  AIAnalysisAggregate,
+  DiagnosticCase,
+  HumanReview,
+  MediaAsset,
+} from '../aggregates/model.js';
 import type { AnalysisOutcome, CaseStatus, ReviewStatus } from '../value-objects/vocabulary.js';
 import type { SafetyPolicyRef } from './operation-support.js';
 import type { SafetyGuidanceRef } from '../value-objects/vocabulary.js';
@@ -102,5 +107,29 @@ export function reviewFor(
     version: options.version ?? 2,
     createdAt: T0,
     updatedAt: T0,
+  });
+}
+
+/** A verified, processed, active uploaded asset: the evidence floor of a written result (A-27). */
+export function processedAsset(): MediaAsset {
+  return Object.freeze({
+    id: randomUUID(),
+    ownerDomain: 'diagnosis-ai',
+    ownerEntityType: 'DiagnosticCase',
+    ownerEntityId: randomUUID(),
+    bucket: 'b',
+    objectKey: 'diagnostics/c/original/x',
+    contentType: 'video/mp4',
+    sizeBytes: 1,
+    checksum: null,
+    classification: 'RESTRICTED',
+    retentionPolicy: 'DIAGNOSTIC_RAW_MEDIA',
+    deletionStatus: 'ACTIVE',
+    uploadedBy: randomUUID(),
+    uploadedAt: T0,
+    verifiedAt: T0,
+    processingStatus: 'PROCESSED',
+    sourceAssetId: null,
+    processingFailureCode: null,
   });
 }

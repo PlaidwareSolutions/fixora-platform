@@ -224,6 +224,72 @@ export const DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED = defineError({
   owner: SAFETY_OWNER,
 });
 
+/**
+ * A reviewer-written result is for a case held for a person (no active safety policy, amendment
+ * A-20). A case whose check allowed a result uses `CompleteHumanReview`.
+ */
+export const DIAGNOSIS_NOT_HELD_FOR_PERSON = defineError({
+  code: 'DIAGNOSIS_NOT_HELD_FOR_PERSON',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The case is not held for a person to conclude with a result.',
+  owner: SAFETY_OWNER,
+});
+
+/**
+ * A reviewer-written result needs evidence to stand on (amendment A-27): at least one verified,
+ * processed media asset and no upload in progress. `details.reason` is `NO_USABLE_MEDIA` or
+ * `UPLOAD_IN_PROGRESS`. A floor, not the minimum-evidence rule (OD-DIAG-002-02).
+ */
+export const DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT = defineError({
+  code: 'DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'There is not enough evidence to write a result yet.',
+  owner: SAFETY_OWNER,
+});
+
+/**
+ * A release composition accepts no scope content from a reviewer (amendment A-30): invited users get
+ * counsel-approved templates only, picked by reference, and no template exists yet.
+ */
+export const DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED = defineError({
+  code: 'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'Free text for the household is not approved yet.',
+  owner: SAFETY_OWNER,
+});
+
+/**
+ * A release composition accepts only a recommendation code on the governed list (amendment A-29);
+ * an empty list approves nothing.
+ */
+export const DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED = defineError({
+  code: 'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'This recommendation code is not approved.',
+  owner: SAFETY_OWNER,
+});
+
+/**
+ * A recommendation may not be a do-it-yourself outcome (amendment A-14; FIX-DIAG-007 review B2).
+ * It is refused whoever writes it, the reviewer or the worker.
+ */
+export const DIAGNOSIS_DIY_OUTCOME_REFUSED = defineError({
+  code: 'DIAGNOSIS_DIY_OUTCOME_REFUSED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'A do-it-yourself outcome is not available.',
+  owner: SAFETY_OWNER,
+});
+
 export const DIAGNOSIS_TRANSITION_ERRORS = Object.freeze([
   DIAGNOSIS_INVALID_STATE_TRANSITION,
   DIAGNOSIS_RECORD_MISMATCH,
@@ -241,6 +307,11 @@ export const DIAGNOSIS_SAFETY_ERRORS = Object.freeze([
   DIAGNOSIS_CASE_NOT_HELD,
   DIAGNOSIS_NOT_SAFETY_CASE,
   DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED,
+  DIAGNOSIS_NOT_HELD_FOR_PERSON,
+  DIAGNOSIS_DIY_OUTCOME_REFUSED,
+  DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT,
+  DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED,
+  DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED,
 ]);
 
 export const DIAGNOSIS_ERRORS = Object.freeze([

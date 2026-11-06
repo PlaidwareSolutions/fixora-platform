@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { systemActorId } from '@fixora/platform-events';
 import { runWithContext } from '@fixora/platform-observability';
 import type { Transaction } from '@fixora/platform-database';
-import { AppError } from '@fixora/platform-errors';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
@@ -139,7 +138,7 @@ describe('FIX-DIAG-002: diagnosis routes with the real Authorizer', () => {
     expect([confirmed.status, confirmed.data.verified]).toEqual([200, true]);
     expect(JSON.stringify(confirmed.body)).not.toContain(`diagnostics/${caseId}`);
 
-    d.safety.script(new AppError(POLICY_UNRESOLVED));
+    d.safety.script(noActiveVersionError());
     const fresh = await a().call({
       operationId: 'getDiagnosticCase',
       method: 'GET',

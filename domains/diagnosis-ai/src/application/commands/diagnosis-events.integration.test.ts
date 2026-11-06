@@ -11,8 +11,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
-import { AppError } from '@fixora/platform-errors';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import type { Outbox } from '@fixora/platform-outbox';
 import { type OutboxEventRow, readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
@@ -514,7 +513,7 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
   test('an unresolved policy holds the case: submitted, then never analysed', async () => {
     const app = make();
     const c = await open(app);
-    safety.script(new AppError(POLICY_UNRESOLVED));
+    safety.script(noActiveVersionError());
     try {
       const held = await submit(app, c);
       const m = await worker2(app, held, 'startMediaProcessing', newId());

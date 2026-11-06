@@ -147,7 +147,7 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(82);
+    expect(published).toBe(84);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
@@ -233,7 +233,7 @@ describe('the Home Intelligence negative responses in the contract', () => {
 
 /**
  * FIX-DIAG-005 AC-01 (contract half): every negative response of the Diagnosis authorization matrix
- * is published. Each of the 15 Diagnosis operations declares 401 `AUTH_REQUIRED`, 403
+ * is published. Each of the 19 Diagnosis operations declares 401 `AUTH_REQUIRED`, 403
  * `AUTH_FORBIDDEN` and 503 `AUTH_AUTHORIZER_UNAVAILABLE`; each case route (a path with a case id) the
  * 404 `DIAGNOSIS_CASE_NOT_FOUND`; each review route the 404 `DIAGNOSIS_REVIEW_NOT_FOUND`; each
  * versioned command the 409 `VERSION_CONFLICT`; and each mutation the 400 of a malformed request.
@@ -244,7 +244,7 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
   const byId = new Map(contract.operations.map((operation) => [operation.operationId, operation]));
 
   test('every Diagnosis operation publishes the authorization failures, the hidden 404s, the version conflict and the bad request', () => {
-    expect(DIAGNOSIS).toHaveLength(20);
+    expect(DIAGNOSIS).toHaveLength(22);
     for (const route of DIAGNOSIS) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const operation = byId.get(route.operationId);
@@ -272,6 +272,16 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
       ['closeWithSafetyGuidance', '422', 'DIAGNOSIS_NOT_SAFETY_CASE'],
       ['closeWithSafetyGuidance', '422', 'DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED'],
       ['routeHeldCaseToReview', '409', 'DIAGNOSIS_CASE_NOT_HELD'],
+      // FIX-DIAG-007 (amendment A-20): the reviewer-written result for a case held for a person
+      ['concludeHeldCaseWithResult', '403', 'DIAGNOSIS_ACTOR_NOT_PERMITTED'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_CASE_HELD'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_NOT_HELD_FOR_PERSON'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_SAFETY_ESCALATION_ACTIVE'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_ESTIMATE_FIGURE_REFUSED'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_DIY_OUTCOME_REFUSED'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED'],
+      ['concludeHeldCaseWithResult', '422', 'DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT'],
     ];
     for (const [operationId, status, code] of pairs) {
       const route = DIAGNOSIS.find((r) => r.operationId === operationId);

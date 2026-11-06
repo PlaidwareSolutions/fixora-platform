@@ -12,6 +12,12 @@ const PLAN_SAFETY = new URL(
   import.meta.url,
 );
 
+/** The row FIX-DIAG-007 adds (amendment A-20) is listed in its own plan. */
+const PLAN_REVIEWER = new URL(
+  '../../../../../docs/implementation/FIX-DIAG-007-plan.md',
+  import.meta.url,
+);
+
 function planRows(plan: URL, heading: string): string[] {
   const text = readFileSync(plan, 'utf8');
   const start = text.indexOf(heading);
@@ -40,6 +46,7 @@ describe('the plan tables and the code (AC-7)', () => {
     const plan = [
       ...planRows(PLAN, '## 2. Transition table'),
       ...planRows(PLAN_SAFETY, '## 2. State machine: rows added'),
+      ...planRows(PLAN_REVIEWER, '## 2. State machine: rows added'),
     ];
     const code = CASE_TRANSITIONS.map((t) => `${t.from}|${t.operation}|${t.to}`);
     expect(new Set(plan).size).toBe(plan.length);
