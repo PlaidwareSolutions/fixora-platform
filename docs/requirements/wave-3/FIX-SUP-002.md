@@ -38,6 +38,12 @@ Contractor administrators, technicians and Operations staff, through the API.
 - A step gate names its step and technician; check that the policy behind it is the one for that step, because no policy name exists yet (FIX-SUP-003 review).
 - A decider's `contractorIds` must list every membership: an empty list means "acts for nobody". The service checks technicians itself but cannot see an administrator (FIX-SUP-003 review); FIX-SUP-005 proves it.
 - Whoever adds an evidence deletion path locks the credential row (FIX-SUP-003 review).
+- The actor comes from the signed-in caller or the invitation, never a request body: `decider.userId`, `decider.contractorIds`, `actorUserId` and the `userId` of `startProfile` (Wave 3 security review, 2026-11-06).
+- G-3 only excludes people, and allows anyone outside the contractor, including another contractor's administrator. A positive check that the person may decide sits in front of it. Activate, suspend and deactivate have no such check at the domain layer, so this requirement decides who may call them.
+- The `bucket` of `addEvidence` comes from configuration; `verified_at` comes from a real upload check.
+- `replaceSkills` has no state guard: decide what may change after approval.
+- A replay returns the raw `Technician`: map it to a DTO, which omits `user_id`.
+- A credential's code, submitted time and dates are fixed by the database once it exists, so a renewal is a new credential, not an update (FIX-SUP-001 re-review).
 
 ## Policy Decisions
 
