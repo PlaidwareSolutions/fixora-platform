@@ -156,8 +156,14 @@ Method: the fix is committed first; each rule is broken once by editing the name
 
 ## 8. Not run, and limits
 
-Recorded at the end, in the report.
+- **A browser or screen journey:** none exists (API only). The API-level journey is tested over HTTP against the real pipeline, authoriser and PostgreSQL.
+- **A rate limit on acceptance** (M-10, H-6): not bound; no limiter is composed.
+- **The expiry job on the real scheduler of `fixora-worker`:** the job function is tested against PostgreSQL and the worker settings by unit tests; the worker's `bootstrap.integration.test.ts` runs without the three settings, as every environment does until OD-W3-08 is decided. No test starts the worker with the settings set and watches the scheduler run the job.
+- **A real Supply contractor created through Supply code:** Supply has no create command yet (FIX-SUP-002); the API tests insert the `supply.contractors` row by SQL, which `apps/api` tests may do, and the facade reads it through Supply's own repository.
+- **The deployed environments:** nothing here was deployed or smoke-tested. `ORGANIZATION_INVITATION_LIFETIME_MS` is left unset in every Railway manifest, so the deployed API refuses to create invitations, as the requirement asks.
+- **Concurrency beyond the two races tested** (acceptance against revocation, two removals of one member). `CloseAccount` racing a removal rests on the single lock order (user, then membership, in id order) and on PostgreSQL's deadlock detection; it has no race test.
+- **The several-administrators question** is not decided and not tested in its "yes" form.
 
 ## 9. Results
 
-Filled in at the end of the build.
+Filled in by the report to the lead (head SHA, CI on that head, battery run).
