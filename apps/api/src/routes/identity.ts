@@ -238,11 +238,13 @@ function access(
   declared: IdentityPermission,
   resource?: RouteAccess['resource'],
   allowUnregistered = false,
+  recentAuthentication = false,
 ): RouteAccess {
   return Object.freeze({
     permission: declared.permission,
     ...(resource === undefined ? {} : { resource }),
     ...(allowUnregistered ? { allowUnregistered: true } : {}),
+    ...(recentAuthentication ? { recentAuthentication: true } : {}),
   });
 }
 
@@ -332,6 +334,16 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
         }
         return ok(await queries.getCurrentUserContext(request.principal.identity));
       },
+    }),
+    // FIX-HO-021 D7: the recent sign-in check a client passes before it changes a passkey. Passkeys
+    // live at the identity provider, so this is the server's verdict on ADR-0014's 15-minute rule,
+    // not an enforcement point; it changes nothing and reads nothing.
+    route({
+      method: 'GET',
+      path: '/me/recent-sign-in',
+      operationId: 'confirmRecentSignIn',
+      access: access(ACCOUNT_READ, self, false, true),
+      handle: () => Promise.resolve(ok({ confirmed: true })),
     }),
     route({
       method: 'GET',

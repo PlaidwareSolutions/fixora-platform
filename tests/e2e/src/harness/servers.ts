@@ -1,7 +1,15 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { API_ORIGIN, CONTROL_ORIGIN, E2E_PORTS, STORAGE_ORIGIN, WEB_ORIGIN } from './ports.js';
+import {
+  API_ORIGIN,
+  CONTROL_ORIGIN,
+  E2E_PORTS,
+  IDP_WEB_ORIGIN,
+  IDP_WEB_READY_URL,
+  STORAGE_ORIGIN,
+  WEB_ORIGIN,
+} from './ports.js';
 
 /**
  * The two servers of the harness (FIX-HO-001 D14), as Playwright `webServer` entries: Playwright
@@ -48,6 +56,17 @@ export const HOMEOWNER_ENV: Readonly<Record<string, string>> = Object.freeze({
   NEXT_TELEMETRY_DISABLED: '1',
 });
 
+/**
+ * FIX-HO-021 D10: the same build composed with the identity provider adapter (`stytch`); the browser
+ * specs inject a stand-in for the vendor's SDK, so no network call leaves the machine. The token is
+ * a well-formed test token, not a project.
+ */
+export const HOMEOWNER_IDP_ENV: Readonly<Record<string, string>> = Object.freeze({
+  ...HOMEOWNER_ENV,
+  PUBLIC_AUTH_PROVIDER: 'stytch',
+  PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: 'public-token-test-e2e-standin-0001',
+});
+
 export function webServers(): WebServerEntry[] {
   const path = process.env.PATH ?? '';
   return [
@@ -60,7 +79,7 @@ export function webServers(): WebServerEntry[] {
         DATABASE_URL: databaseUrl(),
         E2E_API_PORT: String(E2E_PORTS.api),
         E2E_CONTROL_PORT: String(E2E_PORTS.control),
-        E2E_WEB_ORIGIN: WEB_ORIGIN,
+        E2E_WEB_ORIGIN: `${WEB_ORIGIN},${IDP_WEB_ORIGIN}`,
         E2E_STORAGE_PORT: String(E2E_PORTS.storage),
       },
       reuseExistingServer: false,
@@ -73,6 +92,16 @@ export function webServers(): WebServerEntry[] {
       cwd: resolve(root, 'apps/homeowner'),
       url: `${WEB_ORIGIN}/health`,
       env: { PATH: path, ...HOMEOWNER_ENV },
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      command: `node ${resolve(root, 'apps/homeowner/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.webIdp)} --hostname 127.0.0.1`,
+      cwd: resolve(root, 'apps/homeowner'),
+      url: IDP_WEB_READY_URL,
+      env: { PATH: path, ...HOMEOWNER_IDP_ENV },
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'ignore',

@@ -26,10 +26,22 @@ describe('SignInMethods', () => {
     );
     const markup = render(services, <SignInMethods />);
     expect(markup).toContain('type="password"');
-    expect(markup).toContain('Sign in with a passkey');
     expect(markup).toContain('Continue with Google');
     expect(markup).not.toContain('Continue with Apple');
     expect(markup).not.toContain('type="checkbox"');
+  });
+
+  it('links the password form to sign-up and reset, and shows no passkey control before the browser says it can (FIX-HO-021 D8)', () => {
+    const { services } = testServices(
+      scriptedProvider({ methods: ['email_code', 'password', 'passkey'] }),
+    );
+    const markup = render(services, <SignInMethods />);
+    expect(markup).toContain('href="/forgot-password"');
+    expect(markup).toContain('href="/sign-up"');
+    // a server render has no passkey support, so no passkey control is shown
+    expect(markup).not.toContain('Sign in with a passkey');
+    // the password field is the existing sign-in one: no length or pattern rule of Fixora's
+    expect(markup).not.toMatch(/minlength|pattern=/i);
   });
 
   it('says sign-in is unavailable when the provider offers nothing', () => {

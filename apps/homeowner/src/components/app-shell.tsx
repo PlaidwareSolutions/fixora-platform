@@ -42,6 +42,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 <Link href={ROUTES.diagnose}>Diagnose</Link>
               </li>
             ) : null}
+            {signedIn ? (
+              <li>
+                <Link href={ROUTES.accountPasskeys}>Passkeys</Link>
+              </li>
+            ) : null}
             <li>
               <Link href={ROUTES.support}>Support</Link>
             </li>

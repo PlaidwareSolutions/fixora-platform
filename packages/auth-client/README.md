@@ -35,6 +35,13 @@ Each adapter is on its own entry, so a client bundles only the one it composes:
 - The transport of the credential to the API is ADR-0013 (Accepted 2026-11-03); only `credential()` and the API
   client's credential hook know it.
 
-## Password creation and passkey registration (FIX-HO-001, additive)
+## Password sign-up, reset and passkeys (FIX-HO-021, additive)
 
-`SignInRequest` `{ method: 'password', create: true }` creates the password and starts the session at sign-up (the provider's strength rule answers `weak_password`); `SignInProvider.registerPasskey?()` and `SessionController.registerPasskey()` add a passkey for a signed-in person (`not_supported` otherwise). The Stytch adapter implements both through the SDK's documented `passwords.create` and `webauthn.register`; unverified against a live project.
+The `create` flag of FIX-HO-001 is removed: creating a password at the provider starts a session with an unverified address, sends nothing, and answers a known address differently from a new one. `SignInRequest` `{ method: 'password' }` now takes a `step`:
+
+- `sign_in` (default): unchanged.
+- `sign_up`: creates the password (a duplicate address is swallowed), ends any session that creation started, sends a verification code to the address either way and answers `code_sent`. The code is confirmed with the `email_code` `confirm` step, which also signs the person in. Never leaves a session; the provider's strength rule answers `weak_password`, with its own words in `detail` (dropped if they would repeat the password).
+- `reset_start`: asks for a reset message; answers `reset_sent` for any address (only a limit or an outage is shown).
+- `reset_complete` `{ token, password }`: sets the password and signs in; a spent or expired token is `expired`.
+
+`email_code` `send` takes `attach: true` to verify the address of the live session (the pending screen) instead of signing in. `SignInProvider.listPasskeys?()`, `removePasskey?(id)` and `accountEmail?()` (and the same on `SessionController`) are additive; `registerPasskey?()` is as before. The Stytch adapter implements them through the SDK's `passwords.resetByEmailStart`/`resetByEmail`, `otps.email.send`, `user.get` and `user.deleteWebauthnRegistration`; every method name here is unverified against a live project (FIX-HO-021 AC-11).

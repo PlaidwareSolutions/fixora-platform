@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { createNoticeStore } from './notices';
 import { type ClientSettings, clientSettingsFrom } from './settings';
-import { HOMEOWNER_OFFERED, createSignInProvider } from './sign-in-provider';
+import { ROUTES } from './routes';
+import {
+  HOMEOWNER_OFFERED,
+  OFFERED_SCREENS,
+  TEST_SDK_GLOBAL,
+  createSignInProvider,
+} from './sign-in-provider';
 
 const TOKEN = 'public-token-test-00000000-0000-0000-0000-000000000000';
 
@@ -44,12 +50,29 @@ describe('createSignInProvider in a server render (node: no window, no document)
   });
 });
 
-describe('the methods the homeowner app offers (review 3)', () => {
-  it('offers the email code only, and no OAuth button, until a screen and credentials exist', () => {
+describe('the methods the homeowner app offers (review 3, FIX-HO-021 AC-07, AC-09)', () => {
+  it('offers email code, password and passkey, and no OAuth button (founder decision 2026-11-07)', () => {
     const provider = createSignInProvider(stytchSettings(), undefined);
-    expect(provider.methods).toEqual(['email_code']);
+    expect(provider.methods).toEqual(['email_code', 'password', 'passkey']);
     expect(provider.oauthProviders).toEqual([]);
-    expect(HOMEOWNER_OFFERED.methods).toEqual(['email_code']);
+    expect(HOMEOWNER_OFFERED.methods).toEqual(['email_code', 'password', 'passkey']);
+    expect(HOMEOWNER_OFFERED.oauthProviders).toEqual([]);
+  });
+
+  it('fails when a method is offered that no screen makes usable', () => {
+    for (const method of HOMEOWNER_OFFERED.methods) {
+      expect(OFFERED_SCREENS[method].length, `${method} has a screen`).toBeGreaterThan(0);
+    }
+    // every named screen is a page of this app
+    const known = new Set<string>(
+      Object.values(ROUTES).filter((v) => typeof v === 'string') as string[],
+    );
+    for (const method of HOMEOWNER_OFFERED.methods) {
+      for (const screen of OFFERED_SCREENS[method]) expect(known.has(screen), screen).toBe(true);
+    }
+    // the OAuth method has no screen, so it may not be offered (AC-09)
+    expect(OFFERED_SCREENS.oauth).toEqual([]);
+    expect(HOMEOWNER_OFFERED.methods).not.toContain('oauth');
   });
 
   it('brings a method back with the one configuration change, and keeps the adapter whole', () => {
@@ -93,4 +116,49 @@ describe('a sign-out the provider could not confirm (review 19)', () => {
     notices.dismiss('provider_session_may_be_live');
     expect(notices.has('provider_session_may_be_live')).toBe(false);
   });
+});
+
+describe('the SDK stand-in of the browser tests (FIX-HO-021 D10)', () => {
+  const standIn = () => ({ session: { getTokens: () => null } });
+  const withGlobal = async (run: () => Promise<void>) => {
+    (globalThis as Record<string, unknown>)[TEST_SDK_GLOBAL] = standIn;
+    try {
+      await run();
+    } finally {
+      delete (globalThis as Record<string, unknown>)[TEST_SDK_GLOBAL];
+    }
+  };
+  const settingsIn = (appEnv: 'development' | 'staging' | 'production') =>
+    clientSettingsFrom({
+      PUBLIC_APP_ENV: appEnv,
+      PUBLIC_API_BASE_URL:
+        appEnv === 'development' ? 'http://127.0.0.1:4310' : 'https://api.example.com',
+      PUBLIC_AUTH_PROVIDER: 'stytch',
+      PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: TOKEN,
+      SERVICE_VERSION: '1.0.0',
+    });
+
+  it('is read in development', async () => {
+    await withGlobal(async () => {
+      const provider = createSignInProvider(settingsIn('development'), undefined);
+      // the stand-in answers: no session, so the credential is undefined (and the real SDK never loads)
+      expect(await provider.credential()).toBeUndefined();
+    });
+  });
+
+  it.each(['staging', 'production'] as const)(
+    'is never read in %s: the real SDK would load instead',
+    async (env) => {
+      let realLoaded = false;
+      await withGlobal(async () => {
+        const provider = createSignInProvider(settingsIn(env), undefined, {});
+        // no `load` is wired, so the adapter would import the vendor module; the stand-in is not used
+        await provider.credential().catch(() => {
+          realLoaded = true;
+        });
+      });
+      // the stand-in global answers `undefined` without throwing; the real import cannot run here
+      expect(realLoaded).toBe(true);
+    },
+  );
 });
