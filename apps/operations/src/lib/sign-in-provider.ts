@@ -23,8 +23,9 @@ export const STAFF_SESSION_MINUTES = 8 * 60;
 
 /**
  * The sign-in methods this app offers: the email code, the one method that works live today. No
- * password, passkey or OAuth; staff multi-factor is a hand-off (plan H-5). The adapter keeps every
- * method; adding one back is this one edit.
+ * password, passkey or OAuth. The second factor (an authenticator app, FIX-SEC-004) is the
+ * adapter's `secondFactor`, kept by the spread below. The adapter keeps every method; adding one
+ * back is this one edit.
  */
 export const STAFF_OFFERED_METHODS: readonly SignInMethodName[] = Object.freeze(['email_code']);
 
@@ -64,6 +65,8 @@ export function createSignInProvider(
         publicToken: settings.providerPublicToken,
         sessionMinutes: STAFF_SESSION_MINUTES,
         passkeyDomain: () => window.location.hostname,
+        // FIX-SEC-004 D14 (FIX-OPSW-001 M-1): the staff form never creates a provider user
+        createUsers: false,
         ...(extras.onRevokeFailed === undefined ? {} : { onRevokeFailed: extras.onRevokeFailed }),
         ...(extras.load === undefined ? {} : { load: extras.load }),
       });

@@ -132,7 +132,7 @@ export interface RefusalCopy {
 export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.freeze({
   second_factor: {
     title: 'A second sign-in step is required',
-    body: 'Staff accounts need a second factor. Setting one up is not available in this application yet.',
+    body: 'Your session needs its second sign-in step. Reload the page to enter the code from your authenticator app.',
   },
   session_limit: {
     title: 'Your staff session reached its 8-hour limit',

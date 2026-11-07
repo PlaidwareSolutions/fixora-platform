@@ -10,11 +10,16 @@ export type {
   OAuthProviderName,
   RegisterPasskeyOutcome,
   RestoreOutcome,
+  SecondFactorEnrolment,
+  SecondFactorOutcome,
+  SecondFactorPort,
+  SecondFactorStatus,
   SignInFailureReason,
   SignInMethodName,
   SignInOutcome,
   SignInProvider,
   SignInRequest,
+  StartEnrolmentOutcome,
 } from './port.js';
 export { createSessionController } from './session.js';
 export type {

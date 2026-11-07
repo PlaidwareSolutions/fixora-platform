@@ -77,6 +77,47 @@ export type RegisterPasskeyOutcome =
 
 export type RestoreOutcome = 'signed_in' | 'signed_out' | 'unavailable';
 
+/**
+ * FIX-SEC-004 Part 3 (ADR-0014 decision 3; OD-OPSW-001-03): the second factor of a signed-in
+ * person, an authenticator-app code (TOTP). Additive after the freeze; only the identity provider's
+ * adapter implements it. Whether the person has one is the provider's fact (`unknown` when it cannot
+ * be read). The server decides whether a route needs it; nothing here grants anything.
+ */
+export type SecondFactorStatus = 'enrolled' | 'not_enrolled' | 'unknown';
+
+/**
+ * What the provider returns when an enrolment starts: the shared secret for manual entry, the same
+ * secret as a QR image (a `data:image/png;base64,` URL, absent when the provider gave none) and the
+ * recovery codes. Shown once, held in memory only, never logged, stored, reported or put in a URL.
+ */
+export interface SecondFactorEnrolment {
+  readonly secret: string;
+  readonly qrImage?: string;
+  readonly recoveryCodes: readonly string[];
+}
+
+export type StartEnrolmentOutcome =
+  | { readonly kind: 'started'; readonly enrolment: SecondFactorEnrolment }
+  | { readonly kind: 'failed'; readonly reason: SignInFailureReason };
+
+export type SecondFactorOutcome =
+  { readonly kind: 'verified' } | { readonly kind: 'failed'; readonly reason: SignInFailureReason };
+
+/**
+ * The second-factor calls (FIX-SEC-004 D11). Each needs a live session of the person and adds the
+ * factor to that session; none starts a session. A code is six digits; anything else is refused as
+ * `invalid` without asking the provider. `not_supported` from `startEnrolment` means the provider
+ * project does not offer the factor (the owner's setting, FIX-SEC-004 Part 2).
+ */
+export interface SecondFactorPort {
+  status(): Promise<SecondFactorStatus>;
+  startEnrolment(): Promise<StartEnrolmentOutcome>;
+  /** The first code from the newly enrolled authenticator: verifies the enrolment and the session. */
+  confirmEnrolment(code: string): Promise<SecondFactorOutcome>;
+  /** A code from an already enrolled authenticator, for this session. */
+  challenge(code: string): Promise<SecondFactorOutcome>;
+}
+
 /** The origins the app's Content-Security-Policy must allow for this provider (D10); no vendor name elsewhere. */
 export interface ContentSecurityOrigins {
   readonly connect: readonly string[];
@@ -105,6 +146,8 @@ export interface SignInProvider {
    * shown, logged or sent anywhere.
    */
   subject?(): string | undefined;
+  /** FIX-SEC-004: the second factor (additive after the freeze; absent when the provider cannot). */
+  readonly secondFactor?: SecondFactorPort;
   /** The credential for the next API request, refreshed by the provider as needed; `undefined` when signed out. */
   credential(): Promise<string | undefined>;
   /** Ends the session at the provider and clears every copy the adapter holds. Never throws. */
