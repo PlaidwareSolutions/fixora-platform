@@ -69,3 +69,5 @@ A client of eight Diagnosis operations. Pages hold no data; every datum comes th
 | D5 | the held close statement falls back to the plain one | `workbench.test.tsx` (1) |
 
 D1 first failed to apply (the string had been reformatted by prettier); it was re-run with the real text.
+
+The first battery on the re-review fixes failed at `e2e` (exit 1): my browser test still expected the old close statement ("held for a person, not refused") after the statement was rewritten; the unit tests had been updated and the browser test had not. The browser test now asserts the new text (the household notice and the recorded outcome). The shared harness suite then reported an interrupted run (exit 130) because turbo stopped it after that failure; it passed in earlier batteries. The same battery also logged `createdb ... port 55477 refused` at its start (the PostgreSQL 18 cluster was down while the script created the scratch database), so its `pg18` line is not clean evidence; the next battery is the one reported.

@@ -700,9 +700,10 @@ test('M1: with nothing usable the safety close is offered beside the send-back, 
   await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
   await form.getByLabel('Guidance version').fill('1');
   await press(form, 'Review and confirm').click();
-  await expect(page.getByTestId('safety-close-statement')).toContainText(
-    'held for a person, not refused',
-  );
+  const statement = page.getByTestId('safety-close-statement');
+  await expect(statement).toContainText('held for a person; it was not refused');
+  await expect(statement).toContainText('safety-stop notice');
+  await expect(statement).toContainText('outcome safety escalation');
   await press(form, 'Confirm: Close with safety guidance').click();
   await expect(page.getByTestId('done')).toContainText('The case is closed');
   expect(rs.requestsTo(/close-with-safety-guidance$/)[0]?.body).toEqual({
