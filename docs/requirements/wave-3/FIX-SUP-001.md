@@ -1,6 +1,6 @@
 # FIX-SUP-001 - Marketplace Supply: schema, aggregate and repository foundation
 
-**Status:** DRAFT  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 01 (proposed; see `docs/execution/wave-3/execution-sequence.md`)  
 **Priority:** P0  
@@ -137,14 +137,14 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] Migrations create every owned entity; `pnpm db:validate` passes statically and against PostgreSQL 16 and 18.
-- [ ] No foreign key crosses a schema; the architecture suite refuses a cross-domain table write or repository import.
-- [ ] A technician credential cannot name a contractor other than the technician's, and insurance is held by a contractor only.
-- [ ] Evidence metadata carries the section 17 columns, a unique object key whose prefix must match the credential holder, and classification `RESTRICTED`.
-- [ ] Background-check and training records have no update path (test).
-- [ ] No column stores a role, an assignment, a price, an insurance minimum or a retention duration (test).
-- [ ] Repository integration tests cover create, load, compare-and-set conflict and rollback.
-- [ ] Public contract exports no repository or persistence type.
+- [x] Migrations create every owned entity; `pnpm db:validate` passes statically and against PostgreSQL 16 and 18.
+- [x] No foreign key crosses a schema; the architecture suite refuses a cross-domain table write or repository import.
+- [x] A technician credential cannot name a contractor other than the technician's, and insurance is held by a contractor only.
+- [x] Evidence metadata carries the section 17 columns, a unique object key whose prefix must match the credential holder, and classification `RESTRICTED`.
+- [x] Background-check and training records have no update path (test).
+- [x] No column stores a role, an assignment, a price, an insurance minimum or a retention duration (test).
+- [x] Repository integration tests cover create, load, compare-and-set conflict and rollback.
+- [x] Public contract exports no repository or persistence type.
 
 ## Unit Tests
 

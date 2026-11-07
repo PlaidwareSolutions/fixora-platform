@@ -74,8 +74,9 @@ domains/<domain>/
 - **Library preset.** `tsconfig.json` extends `@fixora/tsconfig/library.json`, so domain logic
   carries no Node.js globals; `node.json` is allowed once a requirement adds Node-dependent
   infrastructure (`REPO_DOMAIN_TSCONFIG_PRESET`). `customer-identity` switched to `node.json` with
-  its repositories (FIX-ID-001), `home-intelligence` with its repository (FIX-HOME-001), and
-  `trust-risk` with its domain model (FIX-RISK-001).
+  its repositories (FIX-ID-001), `home-intelligence` with its repository (FIX-HOME-001),
+  `trust-risk` with its domain model (FIX-RISK-001), and `marketplace-supply` with its repositories
+  (FIX-SUP-001).
 - **Tests beside the source.** A test sits in the leaf directory of the code it tests, as
   `*.test.ts` (unit, hermetic) or `*.integration.test.ts` (real PostgreSQL, see "Repository
   tests"); a shared test helper is a `*.test-support.ts` file in the same leaf. `tsconfig.build.json`

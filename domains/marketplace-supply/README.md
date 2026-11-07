@@ -7,12 +7,39 @@ Marketplace Supply domain module. Owning PostgreSQL schema: `supply`. Specificat
 
 ## Status
 
-Skeleton created by FIX-REPO-004. The package compiles, typechecks and lints; `manifest.yaml`
-declares the boundary transcribed from the specification; both contract entry points are
-intentionally empty. Entities, state machines, commands, queries, repositories, migrations, events
-and tests arrive with the domain's foundation requirements (Build System Reference section 14,
-Layer 2). The schema itself is created by FIX-DATA-001. Nothing is added ahead of those
-requirements.
+FIX-SUP-001 adds the schema foundation (migration `0029`): every entity of specification section 3,
+the aggregates, the domain-private repositories and the type-only public contract. Commands,
+queries, routes and events arrive with FIX-SUP-002 and FIX-SUP-004, and state rules with FIX-SUP-003.
+
+## Aggregates
+
+| Aggregate      | Tables                                                                                                                                                                       | Repository                   |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Contractor     | `contractors`                                                                                                                                                                | `contractor-repository.ts`   |
+| Technician     | `technicians`, `service_profiles`, `technician_skills`, `equipment_expertise`, `job_preferences`, `minimum_tickets`, `availability`, `training_records`, `background_checks` | `technician-repository.ts`   |
+| Credential     | `credentials`, `licenses`, `insurance_policies`, `evidence_objects`                                                                                                          | `credential-repository.ts`   |
+| Service zones  | `service_zones`                                                                                                                                                              | `service-zone-repository.ts` |
+| Reference data | `trades`, `skills`                                                                                                                                                           | `reference-repository.ts`    |
+| Operation ids  | `aggregate_operations`                                                                                                                                                       | `operation-repository.ts`    |
+
+Every repository method takes the caller's `Transaction`. Repositories log nothing and write no
+audit row and no event.
+
+## Data classification
+
+Credential state, licence and policy numbers, background-check results, training records, the
+evidence objects and their metadata are RESTRICTED. `legal_name` and user ids are CONFIDENTIAL.
+Trades and skills are INTERNAL. Evidence bytes live in private R2 under
+`contractors/{id}/credentials/`, `contractors/{id}/insurance/` and `technicians/{id}/credentials/`;
+PostgreSQL holds metadata only, and a key is never authorization.
+
+## What is deliberately absent
+
+No role, permission or membership (Customer & Identity, OD-W3-07). No assignment (Fulfillment,
+invariant 5). No minimum-ticket figure (FD-12, OD-SUP-001-01). No insurance minimum (OD-W3-03). No
+retention duration: `SUPPLY_RETENTION_UNDECIDED` keeps everything until OD-W3-09 is decided. No
+seeded trade, skill or credential list (OD-W2-03, OD-W3-02). No vendor (OD-W3-04). `provider_key` is
+an opaque token.
 
 ## Boundary
 
@@ -26,6 +53,5 @@ requirements.
   `domains/README.md`).
 - Layers under `src/` follow Repository & Workspace Specification section 5; `domains/README.md`
   documents the layout and the validator rules that keep it.
-- Compiled with `@fixora/tsconfig/library.json`: no Node.js globals until a requirement adds
-  Node-dependent infrastructure and switches the preset.
+- Compiled with `@fixora/tsconfig/node.json` since FIX-SUP-001, for the repository infrastructure.
 - Other domains never write the `supply` schema, and this domain never writes theirs.
