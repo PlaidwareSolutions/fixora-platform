@@ -2,10 +2,10 @@
 
 | Record | |
 |---|---|
-| Prepared | 2026-11-02 |
+| Prepared | 2026-11-02; Wave 2 additions and question 10 added 2026-11-07 |
 | For | The founder's outside counsel (United States; launch in Texas) |
 | From | Fixora engineering, for the founder |
-| Purpose | Get counsel's answers to eight open questions before Fixora's beta, the first release to real users |
+| Purpose | Get counsel's answers to ten open questions before Fixora's beta, the first release to real users: the original eight, the Wave 2 additions (question 9) and one new question about closing a case with no safety concern (question 10) |
 | Status | Questions only. Nothing in this brief is a legal conclusion. The options listed are the business and engineering options recorded in Fixora's documents, not legal advice. |
 
 ## How to read this brief
@@ -15,7 +15,7 @@ Each question section has the same five parts:
 1. **The question** in plain terms.
 2. **What Fixora does today.** The safe default the system applies until counsel answers. Each default either keeps everything or deletes nothing, and refuses any action that depends on the answer.
 3. **Options recorded.** The options the founder and engineering have written down, with their trade-offs as the documents state them.
-4. **What it blocks, and by when.** All eight questions must be answered before beta. None of them stops the current build.
+4. **What it blocks, and by when.** All ten questions must be answered before beta. None of them stops the current build.
 5. **Sources.** The document paths, relative to the Fixora repository. Documents under `docs/adr/` are architecture decisions that the founder accepted on 2026-11-02.
 
 "Statement n" refers to a numbered statement of founder decision FD-14 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`). The section "State-law areas" at the end lists law that may apply, as questions only.
@@ -40,8 +40,10 @@ Each question section has the same five parts:
 | 6 | OD-DATA-006-05 | How long backups may keep deleted data; what must happen after a restore | Production backups; production restore procedure |
 | 7 | OD-0010-2 | Retention of policy decision records and policy versions | Any purge of these records |
 | 8 | FD-14 F-1 | Review of FD-14 statements 1 to 7 | Release of all consent text; beta |
+| 9 | OD-W2-07 item 6 | Wave 2 additions: safety wording and disclaimers; liability for AI-assisted guidance; voice or face as a biometric concern; who may see media; export format and deadline | Release of safety wording; any invited user reaching a result; the export; the beta |
+| 10 | OD-OPSW-005-03 (a) | What a household reads, and what is recorded, when a reviewer closes a case with no safety concern | Invited users reaching a closed case |
 
-Engineering suggests one counsel engagement covering all eight, because they share facts and several answers depend on each other (FD-14 F-1 entry in the Wave 1 decision register). That is a cost suggestion, not a legal view.
+Engineering suggests one counsel engagement covering all ten, because they share facts and several answers depend on each other (FD-14 F-1 entry in the Wave 1 decision register). That is a cost suggestion, not a legal view.
 
 ## Background the questions share
 
@@ -437,6 +439,78 @@ Release of any consent text, and so beta. Needed before beta.
 
 ---
 
+## 9. OD-W2-07 item 6: Wave 2 additions (video diagnosis, review and export)
+
+Added 2026-11-07. Wave 2 builds the video diagnosis journey, so these five questions, listed in the Wave 2 register (`docs/execution/wave-2/founder-decisions-needed.md`, OD-W2-07 item 6), join the brief. The Wave 1 sections above stand unchanged.
+
+### The question
+
+1. **Safety wording and disclaimers (FD-13).** What must the homeowner-facing wording of safety guidance and any disclaimer say, or not say, before an invited homeowner reads it?
+2. **Liability (FD-04).** What liability follows from AI-assisted guidance, and from any do-it-yourself outcome? (Wave 2 offers no do-it-yourself outcome: every non-trivial case is reviewed by a person; the question concerns the guidance and any later outcome.)
+3. **Voice or face as a biometric concern.** Is capturing or storing a voice or a face in a homeowner's video or audio a biometric matter under Texas law? The state-law list below already asks it as a question; this item asks for an answer, because the capture screen depends on it.
+4. **Who may see the media.** May the media be shown to Fixora reviewers, and sent to the AI vendor, under the consents as worded?
+5. **Export format and deadline.** In what format, and by what deadline, must Fixora give a person a copy of their data, including diagnosis media? (The wider list of consumer rights is question 1.)
+
+### What Fixora does today
+
+- Every consent text, safety text and disclaimer is a placeholder marked "not for release". The build proceeds, and a release gate refuses reviewer free text for invited users until counsel approves a template or wording.
+- Wave 2 offers no do-it-yourself outcome. A named human reviewer closes a safety-escalated case with approved guidance, and the close is audited.
+- No real customer media goes to an AI vendor; test media only. No AI vendor is chosen.
+- The export is a placeholder, clearly marked, until counsel names its scope and timing.
+
+### Options recorded
+
+The documents record no option for items 1 to 4; they are open legal questions. For item 5 the Wave 2 register records a machine-readable archive with a media list, a human-readable summary, or both (OD-W2-08); it is a business and engineering option, not a legal view.
+
+### Questions for counsel
+
+Items 1 to 5 above are the questions. Counsel is also asked whether any answer changes the consent wording in question 8.
+
+### What it blocks, and by when
+
+Release of any safety wording; an invited homeowner reaching a result; sending real media to an AI vendor; the export in FIX-ID-006; the invited beta. Needed before beta.
+
+### Sources
+
+- `docs/execution/wave-2/founder-decisions-needed.md`: OD-W2-04, OD-W2-07 item 6, OD-W2-08, OD-W2-09
+- `docs/01-business/founder-decisions/FD-14-retention-consent.md`: statements 1, 4, 5 and 7
+
+---
+
+## 10. OD-OPSW-005-03 (a): A case a reviewer closes with no safety concern
+
+Added 2026-11-07. This is a question for counsel, and for the founder. Fixora has not written any wording for it, and none is proposed here.
+
+### The question
+
+What should a household read, and what should Fixora record, when a reviewer closes a case and finds no safety concern?
+
+### What Fixora does today
+
+A reviewer can end a case held for a person with nothing usable by the safety close (founder decision of 2026-11-06). The household then reads the safety-stop notice, which is the notice used when the safety check refuses a case, and the review records the outcome as a safety escalation, the closure basis as "safety check not allowed", and a "safety closed" event, although no refusal or escalation was stored. The screen for the reviewer says what really happens. No separate step or wording exists for a close with no safety concern.
+
+### Options recorded
+
+None. A separate step with its own wording is what the question would need; no source defines it.
+
+### Questions for counsel
+
+1. What must a household be told, and in what words, when its case is closed and no safety concern was found?
+2. What may Fixora record about that close, and what must it not record (for example, may the record say "safety" at all)?
+3. Does the answer depend on why the case was closed (nothing usable, no active policy, a policy's `review` outcome)?
+4. Does the household need a way to ask for the case to be looked at again?
+
+### What it blocks, and by when
+
+An invited homeowner reaching a closed case. Needed before invited users.
+
+### Sources
+
+- `docs/execution/wave-2/founder-decisions-needed.md`: OD-OPSW-005-03 and section 1 (rounds 3 to 5)
+- `docs/requirements/wave-2/FIX-OPSW-005.md`: Open Decisions (hand-off H-13f)
+
+---
+
 ## State-law areas counsel may wish to consider
 
 These are questions, not conclusions. Fixora's documents record no legal analysis of any of them.
@@ -451,7 +525,7 @@ These are questions, not conclusions. Fixora's documents record no legal analysi
 
 ## What Fixora asks counsel to return
 
-1. A short answer or a set of constraints for each of questions 1 to 8.
+1. A short answer or a set of constraints for each of questions 1 to 10.
 2. Draft text: terms of service, privacy notice, and the five consent wordings.
 3. A list of the consumer rights the app must support at beta, with any response deadlines.
 4. A table of minimum (and, where relevant, maximum) retention periods for audit, consent, terms, policy decision and backup data, with payment, tax and claims periods to follow with a CPA before the paid pilot.

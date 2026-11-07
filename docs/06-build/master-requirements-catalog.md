@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 225  
+**Total catalog items:** 227  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -67,6 +67,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-SEC-001` | Secret management and browser-bundle guardrails | Security | 0 | platform | - | - | P0 |
 | `FIX-SEC-002` | WAF/rate-limit/Turnstile baseline | Security | 0 | platform | - | - | P0 |
 | `FIX-SEC-003` | Audit event foundation | Security | 0 | platform | - | - | P0 |
+| `FIX-SEC-004` | Staff sign-in hardening: multi-factor, session age and backend-for-frontend | Security | 2 | platform | Operations | FIX-HO-001,FIX-ID-005,FIX-SEC-002,FIX-OPSW-001,FIX-OPSW-005 | P0 |
 | `FIX-DEP-001` | Create Railway Development project and ten resources | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-002` | Create Railway Staging project and ten resources | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-003` | Create Railway Production project and ten resources | Deployment | 11 | platform | - | - | P0 |
@@ -81,6 +82,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ID-004` | Customer & Identity: canonical events and consumers | Domain | 1 | customer-identity | - | FIX-ID-002,FIX-EVT-002 | P0 |
 | `FIX-ID-005` | Customer & Identity: authorization, policy, audit and failure tests | Domain | 1 | customer-identity | - | FIX-ID-002 | P0 |
 | `FIX-ID-006` | Customer & Identity: homeowner privacy controls and data export | Domain | 2 | customer-identity | Homeowner | FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001,FIX-DIAG-004,FIX-DIAG-008,FIX-DATA-007,FIX-RISK-002 | P0 |
+| `FIX-ID-007` | Customer & Identity: organization membership, partner roles and invitations (W3-C1) | Domain | 3 | customer-identity | - | FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-SUP-001 | P0 |
 | `FIX-HOME-001` | Home Intelligence: schema, aggregate and repository foundation | Domain | 1 | home-intelligence | - | - | P0 |
 | `FIX-HOME-002` | Home Intelligence: command/query application layer | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
 | `FIX-HOME-003` | Home Intelligence: state-machine and invariant enforcement | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
@@ -265,6 +267,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - Splitting a requirement creates new child IDs or new IDs with traceability.
 - Completed requirements remain in the catalog.
 - 2026-11-04 (owner-approved, Wave 2 plan): 6 rows added (FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B, FIX-HO-021; 219 to 225); FIX-OPSW-001 and FIX-OPSW-005 moved from Wave 8 to Wave 2; the Wave 2 dependency columns now carry the specification-derived dependencies (FIX identifiers). No ID was reused or renumbered.
+- 2026-11-07 (owner-approved, founder decision round 7, item 1): 2 rows added (FIX-SEC-004, Wave 2, staff sign-in hardening; FIX-ID-007, Wave 3, the Identity organization row W3-C1; 225 to 227). Wave totals are now `0=41,1=21,2=21,3=26,4=11,5=22,6=11,7=14,8=30,9=15,10=6,11=9`. No other row changed; W3-C2 to W3-C5 remain proposals. No ID was reused or renumbered.
 
 # 5. Implementation Order
 

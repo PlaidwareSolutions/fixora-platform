@@ -1,8 +1,8 @@
 # FIX-SUP-005 - Marketplace Supply: authorization, policy, audit and failure tests
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 09 (proposed)  
+**Sequence:** 09 (approved 2026-11-07)  
 **Priority:** P0  
 **Owner:** marketplace-supply  
 **Participating domains:** Marketplace Supply; Customer & Identity; Trust & Risk  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-SUP-002, FIX-SUP-004, FIX-ID-005, FIX-RISK-010, FIX-RISK-013  
 **Required reading:** Marketplace Supply Domain Specification; ADR-0011, ADR-0012; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
+> Early draft from the Wave 3 outline, READY for planning: its place in the sequence was approved by the owner on 2026-11-07. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
 
 ## Business Objective
 

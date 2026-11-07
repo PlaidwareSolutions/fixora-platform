@@ -1,8 +1,8 @@
 # FIX-CON-008 - Availability overview
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 19 (proposed)  
+**Sequence:** 19 (approved 2026-11-07)  
 **Priority:** P1  
 **Owner:** platform  
 **Participating domains:** Marketplace Supply and Customer & Identity through the API  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-CON-001, FIX-SUP-002  
 **Required reading:** Contractor App Specification; Client Experience Standard; FIX-HO-001 record (shell, generated client, session, E2E harness); ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
+> Early draft from the Wave 3 outline, READY for planning: its place in the sequence was approved by the owner on 2026-11-07. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
 
 ## Business Objective
 

@@ -2,7 +2,7 @@
 
 **Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 01 (proposed; see `docs/execution/wave-3/execution-sequence.md`)  
+**Sequence:** 01 (approved 2026-11-07; see `docs/execution/wave-3/execution-sequence.md`)  
 **Priority:** P0  
 **Owner:** marketplace-supply  
 **Participating domains:** Marketplace Supply (owner of the `supply` schema); Customer & Identity, Home Intelligence and Trust & Risk by reference only (identifiers, no foreign keys across schemas)  
@@ -171,7 +171,7 @@ Rolled-back write leaves nothing; conflicting version is refused with the stable
 - Commands, queries and routes (FIX-SUP-002).
 - State transition rules (FIX-SUP-003).
 - Events and consumers (FIX-SUP-004).
-- Organization membership, partner roles and invitations (the proposed Identity row, W3-C1).
+- Organization membership, partner roles and invitations (FIX-ID-007, W3-C1).
 - Any provider adapter or job.
 
 ## Open Decisions
@@ -182,7 +182,7 @@ Rolled-back write leaves nothing; conflicting version is refused with the stable
 | OD-W3-09 | Retention of credential documents | Founder with counsel | The value of `retention_policy`; placeholder keeps everything |
 | OD-W3-02, OD-W3-03 | Credential and insurance rules | Founder with counsel and broker | Nothing here: `credential_code` is opaque, no coverage column exists |
 | OD-SUP-001-01 | The shape of `MinimumTicket` (FD-12 lists minimum ticket as open) | Founder | The amount column; the table stores no figure until then |
-| OD-SUP-001-02 | Which identifier is the `organization` scope id of ADR-0012 R8. Proposed: `supply.contractors.id` | Founder, with the R9 amendment | Nothing here; the Identity row needs it |
+| OD-SUP-001-02 | Which identifier is the `organization` scope id of ADR-0012 R8. Proposed: `supply.contractors.id` | Founder, with the R9 amendment | Nothing here. **Decided 2026-11-07 (founder round 6): option A, `supply.contractors.id`;** FIX-ID-007 carries it out |
 
 Register IDs and recommendations are in `docs/execution/wave-3/founder-decisions-needed.md`. No value above is invented.
 
