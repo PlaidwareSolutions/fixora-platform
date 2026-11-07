@@ -298,9 +298,10 @@ Reached from the `READY` step of the progress screen. The case id is the only th
 
 ## FIX-HO-021 (password sign-up, reset and passkeys)
 
+- **Sign-up is email first** (code, then password), so no account holds a password or a passkey before its address is proven; passkeys are managed only on an `ACTIVE` account (screen and server).
 - **Offered methods:** `HOMEOWNER_OFFERED` is email code, password and passkey; Google and Apple are not offered (founder decision 2026-11-07). `OFFERED_SCREENS` names the screens that make each method usable and a test fails when an offered method has none.
 - **No password rule of Fixora's** (OD-HO-021-03): the provider's reason is shown; no length, pattern or meter.
 - **Token page:** `/reset-password` is served `no-store` and `Referrer-Policy: no-referrer`; the token is read once, the address replaced at once, the token kept in memory only.
 - **Funnel events:** `sign_up_started`, `verification_sent`, `email_verification_completed` (fired when the server says the account is active), `reset_requested`, `reset_completed`, `passkey_registered`, `passkey_removed`. No address, code, token or credential id.
-- **Test seam:** with `PUBLIC_APP_ENV=development` and the identity provider adapter, `globalThis.__FIXORA_TEST_SDK__` (if present) replaces the vendor SDK. The browser suites use it; no other environment reads it.
+- **Test seam:** with `PUBLIC_APP_ENV=development` and the identity provider adapter, `globalThis.__FIXORA_TEST_SDK__` (if present) replaces the vendor SDK. The browser suites use it; staging and production never read it. A deployed Development environment sets `development` too, so the seam is not a deployment barrier; it does nothing unless script already running on the page's origin defines the global.
 - **Live proof not done** (AC-11): see `docs/implementation/FIX-HO-021-plan.md`.

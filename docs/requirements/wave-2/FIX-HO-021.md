@@ -210,3 +210,11 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier HIGH (authentication); `/security-review` run (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+# Amendment 2026-11-07: Policy Decisions, the 15-minute rule for passkeys
+
+Passkeys are registered and removed at the identity provider, from the browser, so no Fixora route is on that path and the server cannot refuse the provider call. The server's verdict on the 15-minute rule is the check `GET /api/v1/me/recent-sign-in`, which the client must pass first; it is **advisory**, not an enforcement point, until the founder decides on server-mediated registration (an ADR; hand-off H1 in `docs/implementation/FIX-HO-021-plan.md`). The same check refuses an account that is not `ACTIVE`, so no passkey is added or removed before the address is proven.
+
+# Amendment 2026-11-07: Primary Flow 1, sign-up is email first
+
+Sign-up sends a code, confirms it and only then sets the password inside the provider's fresh email-factor window, so no account holds a password or passkey before its address is proven. A password created first (as Primary Flow 1 reads) could be used to take the account over once the real owner verifies.

@@ -16,8 +16,8 @@ import type {
  * (architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE`); the SDK is loaded on first use, so a client
  * that composes another adapter never downloads it.
  *
- * Methods: email one-time code, password (sign-in; sign-up, which creates the password and sends a verification code, never
- * leaving a session; reset by email), Google and Apple
+ * Methods: email one-time code, password (sign-in; sign-up email first: a code, then the password inside the provider's fresh
+ * email-factor window; reset by email), Google and Apple
  * (OAuth redirect to `/auth/callback`), passkey (sign-in, and `registerPasskey` for a signed-in
  * person). Password creation and passkey registration call the SDK's documented `passwords.create`
  * and `webauthn.register`; whether the dashboard needs more than the toggles the owner set
@@ -62,12 +62,20 @@ interface VendorClient {
     ): Promise<unknown>;
   };
   readonly passwords: {
-    /** Sign-up: creates the user and starts a session (documented headless `passwords.create`). */
-    create(options: {
-      email: string;
+    /**
+     * Sets the password of the signed-in user (documented headless `passwords.resetBySession`); the
+     * provider requires a recent email factor on the session. Used for sign-up (after the code) so
+     * no account holds a password before its address is proven.
+     */
+    resetBySession(options: {
       password: string;
       session_duration_minutes: number;
     }): Promise<unknown>;
+    /** The provider's own strength check (`passwords.strengthCheck`); Fixora has no password rule. */
+    strengthCheck(options: { email: string; password: string }): Promise<{
+      readonly valid_password?: boolean;
+      readonly feedback?: { readonly warning?: string; readonly suggestions?: readonly string[] };
+    }>;
     authenticate(options: {
       email: string;
       password: string;
@@ -211,15 +219,6 @@ function failed(error: unknown, secret?: string): SignInOutcome {
   return safe ? { kind: 'failed', reason, detail: message } : { kind: 'failed', reason };
 }
 
-/** The provider's answer to a sign-up for an address that already has an account (unverified type name). */
-function isDuplicate(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { error_type?: unknown }).error_type === 'duplicate_email'
-  );
-}
-
 export function createStytchSignInProvider(options: StytchSignInOptions): SignInProvider {
   if (!PUBLIC_TOKEN.test(options.publicToken)) {
     throw new TypeError(
@@ -266,6 +265,14 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
   }
 
   async function signIn(request: SignInRequest): Promise<SignInOutcome> {
+    // the address in play belongs to the request that named it: any other request starts clean, so
+    // a stale address of an earlier attempt is never offered a code later
+    if (
+      !(request.method === 'email_code' && request.step === 'confirm') &&
+      !(request.method === 'password' && request.step === 'set_password')
+    ) {
+      knownEmail = undefined;
+    }
     try {
       const sdk = await vendor();
       switch (request.method) {
@@ -290,39 +297,54 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
         case 'password':
           switch (request.step) {
             case 'sign_up': {
-              // Creating the password signs the person in with an unverified address and sends
-              // nothing; a duplicate address would answer differently from a new one. So: create (a
-              // duplicate is swallowed), end any session the creation started, then send a code to
-              // the address either way. The person confirms it with the email-code step.
+              // email first: only a code is sent, and the same call serves a known and a new
+              // address; no password exists until the code has been confirmed (see set_password)
               knownEmail = request.email;
-              let created = false;
-              try {
-                await sdk.passwords.create({
-                  email: request.email,
-                  password: request.password,
-                  ...minutes,
-                });
-                created = true;
-              } catch (error) {
-                if (!isDuplicate(error)) {
-                  const outcome = failed(error, request.password);
-                  // a refusal the person cannot fix by retyping (a project setting that is off, a
-                  // credential the project does not accept) fails closed as "unavailable"; only a
-                  // malformed entry (400) reads as "check what you entered"
-                  return outcome.kind === 'failed' &&
-                    outcome.reason === 'invalid' &&
-                    statusOf(error) !== 400
-                    ? { kind: 'failed', reason: 'unavailable' }
-                    : outcome;
-                }
-              }
-              if (created) await end(sdk);
               methodId = (
                 await sdk.otps.email.loginOrCreate(request.email, {
                   expiration_minutes: EMAIL_CODE_MINUTES,
                 })
               ).method_id;
               return { kind: 'code_sent' };
+            }
+            case 'set_password': {
+              if (sdk.session.getTokens() === null || beyondCap(sdk)) {
+                return { kind: 'failed', reason: 'expired' };
+              }
+              const email = accountAddress();
+              // the provider's own strength check first, for every address (OD-HO-021-03)
+              if (email !== undefined) {
+                const check = await sdk.passwords.strengthCheck({
+                  email,
+                  password: request.password,
+                });
+                if (check.valid_password === false) {
+                  const detail = [check.feedback?.warning, ...(check.feedback?.suggestions ?? [])]
+                    .filter((part): part is string => typeof part === 'string' && part !== '')
+                    .join(' ');
+                  const safe =
+                    detail !== '' && detail.length <= 300 && !detail.includes(request.password);
+                  return safe
+                    ? { kind: 'failed', reason: 'weak_password', detail }
+                    : { kind: 'failed', reason: 'weak_password' };
+                }
+              }
+              try {
+                await sdk.passwords.resetBySession({ password: request.password, ...minutes });
+              } catch (error) {
+                const outcome = failed(error, request.password);
+                // the provider no longer accepts the email factor as fresh: start the sign-up again
+                if (outcome.kind === 'failed' && outcome.reason === 'invalid') {
+                  // 401: the session or its email factor is no longer fresh; anything else the
+                  // person cannot fix by retyping fails closed
+                  return {
+                    kind: 'failed',
+                    reason: statusOf(error) === 401 ? 'expired' : 'unavailable',
+                  };
+                }
+                return outcome;
+              }
+              return { kind: 'signed_in' };
             }
             case 'reset_start': {
               const redirect = resetUrl();
@@ -385,8 +407,25 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
           return { kind: 'failed', reason: 'not_supported' };
       }
     } catch (error) {
-      return failed(error);
+      return failed(
+        error,
+        request.method === 'password' && 'password' in request ? request.password : undefined,
+      );
     }
+  }
+
+  /** The provider session's own address first (it is the one a code verifies); the page's as a fallback. */
+  function accountAddress(): string | undefined {
+    if (loaded !== undefined) {
+      try {
+        const emails = loaded.user.getSync()?.emails ?? [];
+        const pick = emails.find((entry) => entry.verified !== true) ?? emails[0];
+        if (typeof pick?.email === 'string' && pick.email !== '') return pick.email;
+      } catch {
+        // the user data is not available (the project setting is off): fall back
+      }
+    }
+    return knownEmail;
   }
 
   return Object.freeze({
@@ -455,17 +494,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
         return { kind: 'failed', reason: reasonOf(error) };
       }
     },
-    accountEmail(): string | undefined {
-      if (knownEmail !== undefined) return knownEmail;
-      if (loaded === undefined) return undefined;
-      try {
-        const emails = loaded.user.getSync()?.emails ?? [];
-        const pick = emails.find((entry) => entry.verified !== true) ?? emails[0];
-        return typeof pick?.email === 'string' && pick.email !== '' ? pick.email : undefined;
-      } catch {
-        return undefined;
-      }
-    },
+    accountEmail: accountAddress,
     subject(): string | undefined {
       // the SDK's local session is read synchronously once the SDK has loaded; before that, unknown
       if (loaded === undefined) return undefined;

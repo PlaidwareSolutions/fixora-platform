@@ -14,11 +14,10 @@ import { SignUpFlow } from './sign-up-flow';
 describe('the password forms', () => {
   const { services } = testServices(scriptedProvider({ methods: ['email_code', 'password'] }));
 
-  it('sign-up asks for an email and a new password with no length, pattern or strength rule', () => {
+  it('sign-up starts with the address only: no password field exists before the address is proven', () => {
     const markup = render(services, <SignUpFlow />);
-    expect(markup).toContain('autoComplete="new-password"');
-    expect(markup).toContain('type="password"');
-    expect(markup).not.toMatch(/minlength|maxlength|pattern=|meter|strength/i);
+    expect(markup).toContain('type="email"');
+    expect(markup).not.toContain('type="password"');
     expect(markup).not.toContain('type="checkbox"');
   });
 

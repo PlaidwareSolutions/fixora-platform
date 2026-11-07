@@ -1,7 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import type { Page } from '@playwright/test';
 
+import { SERVER_LOG_DIR } from './servers.js';
 import {
   type SignInFacts,
   type TestPrincipal,
@@ -94,6 +97,9 @@ export class IdentitySimulator {
   isVerified(email: string): boolean | undefined {
     return this.users.get(email)?.verified;
   }
+  hasPassword(email: string): boolean {
+    return this.users.get(email)?.password !== undefined;
+  }
   passkeyCount(email: string): number {
     return this.users.get(email)?.passkeys.length ?? 0;
   }
@@ -145,21 +151,23 @@ export class IdentitySimulator {
     const args = (raw ?? {}) as Record<string, unknown>;
     if (this.down) return fail(503, 'service_unavailable');
     switch (op) {
-      case 'password.create': {
-        const email = String(args.email);
-        const password = String(args.password);
+      case 'password.strength': {
+        // the provider's own policy, the same for every address
+        return String(args.password).length < SIM_MIN_PASSWORD
+          ? { valid_password: false, feedback: { warning: 'Use at least 12 characters.' } }
+          : { valid_password: true };
+      }
+      case 'password.setBySession': {
+        const user = this.userOfJwt(args.jwt);
+        if (user === undefined) return fail(401, 'session_not_found');
         if (!this.manageUserData) return fail(403, 'user_data_management_off');
-        if (this.users.has(email)) return fail(409, 'duplicate_email');
-        if (password.length < SIM_MIN_PASSWORD) {
-          return fail(
-            400,
-            'weak_password',
-            'This password is too short. Use at least 12 characters.',
-          );
+        // the provider requires a fresh email factor: a session that never proved an address has none
+        if (!user.verified) return fail(401, 'session_not_found');
+        if (String(args.password).length < SIM_MIN_PASSWORD) {
+          return fail(400, 'weak_password', 'Use at least 12 characters.');
         }
-        const user: SimUser = { email, password, verified: false, passkeys: [] };
-        this.users.set(email, user);
-        return this.session(user, { factors: ['password'], emailVerified: false });
+        user.password = String(args.password);
+        return {};
       }
       case 'otp.send': {
         const email = String(args.email);
@@ -346,8 +354,11 @@ export async function installIdentityProvider(page: Page, sim: IdentitySimulator
           start(await call('otp.authenticate', { code, methodId, jwt: jwt() })),
       },
       passwords: {
-        create: async (o: { email: string; password: string }) =>
-          start(await call('password.create', o)),
+        strengthCheck: (o: { email: string; password: string }) => call('password.strength', o),
+        resetBySession: async (o: { password: string }) => {
+          await call('password.setBySession', { jwt: jwt(), password: o.password });
+          return {};
+        },
         authenticate: async (o: { email: string; password: string }) =>
           start(await call('password.authenticate', o)),
         resetByEmailStart: (o: { email: string; reset_password_redirect_url: string }) =>
@@ -401,4 +412,12 @@ export async function installIdentityProvider(page: Page, sim: IdentitySimulator
       },
     });
   });
+}
+
+/** Everything the API and the two web servers have written so far (for the AC-08 searches). */
+export function serverLogs(): string {
+  if (!existsSync(SERVER_LOG_DIR)) return '';
+  return readdirSync(SERVER_LOG_DIR)
+    .map((name) => readFileSync(resolve(SERVER_LOG_DIR, name), 'utf8'))
+    .join('\n');
 }

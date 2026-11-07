@@ -1,4 +1,4 @@
-import { IDP_WEB_ORIGIN } from '../harness/index.js';
+import { IDP_WEB_ORIGIN, api } from '../harness/index.js';
 import { expect, test } from '../harness/idp-fixtures.js';
 
 /**
@@ -98,4 +98,36 @@ test('D8: a browser without passkey support shows no passkey control and nothing
   await page.goto('/sign-in');
   await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sign in with password' })).toBeVisible();
+});
+
+test('B1: an account whose address is not proven cannot reach passkey management, in the screen or at the server', async ({
+  page,
+  idp,
+  authenticator,
+}) => {
+  await authenticator();
+  idp.seed(EMAIL, { password: PASSWORD, verified: false });
+  await page.goto('/sign-in');
+  await page.getByLabel('Email').nth(1).fill(EMAIL);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in with password' }).click();
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/account\/pending$/);
+  // no navigation entry offers passkeys while pending
+  await expect(page.getByRole('link', { name: 'Passkeys' })).toHaveCount(0);
+  // the screen, reached by its address, refuses and offers no add control
+  await page.goto('/account/passkeys');
+  await expect(
+    page.getByRole('heading', { name: 'Passkeys come after your email is confirmed' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a passkey' })).toHaveCount(0);
+  expect(idp.passkeyCount(EMAIL)).toBe(0);
+  // the server refuses the recent sign-in check for the same account
+  const principal = idp.principalOf(EMAIL);
+  expect(principal).toBeDefined();
+  if (principal !== undefined) {
+    const answer = await api(principal, 'GET', '/me/recent-sign-in');
+    expect(answer.status).toBe(422);
+    expect(JSON.stringify(answer.body)).toContain('IDENTITY_ACCOUNT_RESTRICTED');
+  }
 });

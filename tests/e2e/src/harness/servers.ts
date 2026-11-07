@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,6 +22,18 @@ import {
  * - the E2E API composition `apps/api/dist/e2e/test-support/e2e-server.js` over `DATABASE_URL`;
  * - `next start` of the built homeowner app with the fixture sign-in provider (development only).
  */
+
+/**
+ * The servers' output goes to files so the browser specs can search it for secrets (FIX-HO-021
+ * AC-08: no password, code or token in any server log). One directory per run.
+ */
+// the run id is set once by the first process that loads this module (the runner) and inherited by
+// its workers, so one run has one directory and an old run's files are never read
+process.env.E2E_LOG_RUN ??= String(Date.now());
+export const SERVER_LOG_DIR = resolve(
+  tmpdir(),
+  `fixora-e2e-logs-${String(E2E_PORTS.api)}-${process.env.E2E_LOG_RUN}`,
+);
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
@@ -69,9 +83,11 @@ export const HOMEOWNER_IDP_ENV: Readonly<Record<string, string>> = Object.freeze
 
 export function webServers(): WebServerEntry[] {
   const path = process.env.PATH ?? '';
+  mkdirSync(SERVER_LOG_DIR, { recursive: true });
+  const log = (name: string): string => `>> '${resolve(SERVER_LOG_DIR, name)}' 2>&1`;
   return [
     {
-      command: 'node dist/e2e/test-support/e2e-server.js',
+      command: `node dist/e2e/test-support/e2e-server.js ${log('api.log')}`,
       cwd: resolve(root, 'apps/api'),
       url: `${CONTROL_ORIGIN}/ready`,
       env: {
@@ -88,7 +104,7 @@ export function webServers(): WebServerEntry[] {
       stderr: 'pipe',
     },
     {
-      command: `node ${resolve(root, 'apps/homeowner/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.web)} --hostname 127.0.0.1`,
+      command: `node ${resolve(root, 'apps/homeowner/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.web)} --hostname 127.0.0.1 ${log('web.log')}`,
       cwd: resolve(root, 'apps/homeowner'),
       url: `${WEB_ORIGIN}/health`,
       env: { PATH: path, ...HOMEOWNER_ENV },
@@ -98,7 +114,7 @@ export function webServers(): WebServerEntry[] {
       stderr: 'pipe',
     },
     {
-      command: `node ${resolve(root, 'apps/homeowner/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.webIdp)} --hostname 127.0.0.1`,
+      command: `node ${resolve(root, 'apps/homeowner/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.webIdp)} --hostname 127.0.0.1 ${log('web-idp.log')}`,
       cwd: resolve(root, 'apps/homeowner'),
       url: IDP_WEB_READY_URL,
       env: { PATH: path, ...HOMEOWNER_IDP_ENV },

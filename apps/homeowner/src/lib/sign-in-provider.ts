@@ -88,7 +88,9 @@ const UNAVAILABLE: SignInProvider = Object.freeze({
 
 /**
  * The SDK stand-in of the browser end-to-end tests (FIX-HO-021 D10): read from one global, and only
- * when the app runs in `development` (as for the fixture adapter), never in a deployed environment.
+ * when `PUBLIC_APP_ENV` is `development` (as for the fixture adapter). A deployed Development
+ * environment sets that value too, so this is not a deployment barrier: the seam does nothing unless
+ * something has already run script on the page's origin to define the global (plan decision D10).
  * Absent the global, the real SDK loads.
  */
 export const TEST_SDK_GLOBAL = '__FIXORA_TEST_SDK__';

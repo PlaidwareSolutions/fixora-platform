@@ -343,7 +343,15 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       path: '/me/recent-sign-in',
       operationId: 'confirmRecentSignIn',
       access: access(ACCOUNT_READ, self, false, true),
-      handle: () => Promise.resolve(ok({ confirmed: true })),
+      errors: [ACCOUNT_RESTRICTED],
+      // an account whose address is not proven (or is suspended or closed) may not change a passkey:
+      // a passkey added before verification would outlive it and let the one who added it in
+      handle: (request) => {
+        if (request.actor?.kind !== 'user' || request.actor.status !== 'ACTIVE') {
+          throw new AppError(ACCOUNT_RESTRICTED);
+        }
+        return Promise.resolve(ok({ confirmed: true }));
+      },
     }),
     route({
       method: 'GET',

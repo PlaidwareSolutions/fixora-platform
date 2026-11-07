@@ -232,7 +232,7 @@ paths:
     get:
       operationId: confirmRecentSignIn
       summary: Confirm a recent sign-in
-      description: 'FIX-HO-021 D7: answers 200 when the session signed in within the last 15 minutes (OD-HO-001-04 item 6, ADR-0014 decision 2) and AUTH_RECENT_SIGN_IN_REQUIRED otherwise. Changes and reads nothing. A client passes it before it adds or removes a passkey at the identity provider; the check is the server verdict on the rule, not an enforcement point for the provider call. Permission account.read; open to every account status.'
+      description: 'FIX-HO-021 D7: answers 200 when the session signed in within the last 15 minutes (OD-HO-001-04 item 6, ADR-0014 decision 2) and AUTH_RECENT_SIGN_IN_REQUIRED otherwise. Changes and reads nothing. Refused with IDENTITY_ACCOUNT_RESTRICTED unless the account is ACTIVE: a passkey must not be added or removed on an account whose address is not proven. A client passes it before it adds or removes a passkey at the identity provider; the check is the server verdict on the rule, not an enforcement point for the provider call. Permission account.read; open to every account status.'
       security:
         - bearerAuth: []
       responses:
@@ -255,6 +255,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -273,6 +275,7 @@ paths:
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
+        - IDENTITY_ACCOUNT_RESTRICTED
         - INTERNAL_UNEXPECTED
   /api/v1/me/permissions:
     get:

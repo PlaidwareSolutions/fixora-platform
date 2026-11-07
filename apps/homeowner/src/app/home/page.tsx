@@ -47,6 +47,9 @@ function Home() {
       <p>
         <Link href={ROUTES.diagnose}>Start a diagnosis</Link>
       </p>
+      <p>
+        <Link href={ROUTES.accountPasskeys}>Passkeys</Link>
+      </p>
     </>
   );
 }

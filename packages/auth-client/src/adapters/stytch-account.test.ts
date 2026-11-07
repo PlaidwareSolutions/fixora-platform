@@ -25,6 +25,7 @@ interface Script {
   resetStartError?: Error;
   resetError?: Error;
   signedIn?: boolean;
+  signedInEmail?: string;
   registrations?: { webauthn_registration_id: string; name?: string; verified?: boolean }[];
 }
 
@@ -66,12 +67,20 @@ function standIn(script: Script = {}) {
       },
     },
     passwords: {
-      create: (o: { email: string; password: string }) => {
-        calls.push(`create:${o.email}`);
+      strengthCheck: (o: { email: string; password: string }) => {
+        calls.push(`strength:${o.email}`);
+        // the provider's policy, for every address alike
+        return Promise.resolve(
+          o.password.length < 12
+            ? { valid_password: false, feedback: { warning: 'Add another word or two.' } }
+            : { valid_password: true },
+        );
+      },
+      resetBySession: (o: { password: string }) => {
+        calls.push('setPassword');
         if (script.createError !== undefined) return Promise.reject(script.createError);
-        if (known.has(o.email)) return Promise.reject(error(409, 'duplicate_email'));
-        known.add(o.email);
-        tokens = { session_token: 'st', session_jwt: 'a.b.c' };
+        if (tokens === null) return Promise.reject(error(401, 'session_not_found'));
+        void o;
         return Promise.resolve({});
       },
       authenticate: (o: { email: string; password: string }) => {
@@ -97,7 +106,10 @@ function standIn(script: Script = {}) {
       },
     },
     user: {
-      getSync: () => ({ emails: [{ email: 'cached@example.test', verified: false }] }),
+      getSync: () =>
+        tokens === null
+          ? null
+          : { emails: [{ email: script.signedInEmail ?? 'cached@example.test', verified: false }] },
       get: () =>
         Promise.resolve({
           emails: [],
@@ -124,80 +136,115 @@ const make = (load: () => Promise<{ createStytchHeadlessClient: () => unknown }>
     now: () => STARTED + 1000,
   });
 
-const signUp = (email: string, password = PASSWORD) =>
-  ({ method: 'password', step: 'sign_up', email, password }) as const;
+const signUp = (email: string) => ({ method: 'password', step: 'sign_up', email }) as const;
+const setPassword = (password = PASSWORD) =>
+  ({ method: 'password', step: 'set_password', password }) as const;
 
-describe('password sign-up (AC-01, no enumeration)', () => {
-  it('creates the password, ends the session it started, sends a code and leaves nobody signed in', async () => {
+describe('password sign-up, email first (AC-01, no enumeration on screen)', () => {
+  it('sends only a code, creates no password, and leaves nobody signed in', async () => {
     const { calls, load } = standIn();
     const provider = make(load);
     expect(await provider.signIn(signUp('new@example.test'))).toEqual({ kind: 'code_sent' });
-    expect(calls).toEqual([
-      'create:new@example.test',
-      'revoke:true',
-      'loginOrCreate:new@example.test',
-    ]);
+    expect(calls).toEqual(['loginOrCreate:new@example.test']);
     expect(await provider.credential()).toBeUndefined();
-    // the code then signs the person in (this is what verifies the address at the provider)
-    expect(
-      await provider.signIn({ method: 'email_code', step: 'confirm', code: '123456' }),
-    ).toEqual({
-      kind: 'signed_in',
-    });
-    expect(await provider.credential()).toBe('a.b.c');
   });
 
-  it('answers a known address exactly as a new one (same outcome, same visible effect)', async () => {
+  it('puts the code before the password: no password can be set until the code is confirmed', async () => {
+    const { calls, load } = standIn();
+    const provider = make(load);
+    await provider.signIn(signUp('new@example.test'));
+    // before the code: refused, nothing sent to the provider
+    expect(await provider.signIn(setPassword())).toEqual({ kind: 'failed', reason: 'expired' });
+    expect(calls).not.toContain('setPassword');
+    expect(
+      await provider.signIn({ method: 'email_code', step: 'confirm', code: '123456' }),
+    ).toEqual({ kind: 'signed_in' });
+    expect(await provider.signIn(setPassword())).toEqual({ kind: 'signed_in' });
+    const order = calls.filter((c) => c.startsWith('confirm') || c === 'setPassword');
+    expect(order).toEqual(['confirm:m-1', 'setPassword']);
+  });
+
+  it('answers a known and a new address with the same outcome and the same call pattern', async () => {
     const fresh = standIn();
     const known = standIn({ known: ['old@example.test'] });
     const a = await make(fresh.load).signIn(signUp('new@example.test'));
-    const providerKnown = make(known.load);
-    const b = await providerKnown.signIn(signUp('old@example.test'));
+    const b = await make(known.load).signIn(signUp('old@example.test'));
     expect(b).toEqual(a);
-    expect(await providerKnown.credential()).toBeUndefined(); // no session either way
-    // a code is sent to the address in both cases
-    expect(fresh.calls.at(-1)).toBe('loginOrCreate:new@example.test');
-    expect(known.calls.at(-1)).toBe('loginOrCreate:old@example.test');
+    expect(known.calls.map((c) => c.split(':')[0])).toEqual(
+      fresh.calls.map((c) => c.split(':')[0]),
+    );
   });
 
-  it("carries the provider's own reason for a weak password, but never the password", async () => {
-    const weak = standIn({ createError: error(400, 'weak_password', 'Add another word or two.') });
-    expect(await make(weak.load).signIn(signUp('a@example.test', 'abc'))).toEqual({
-      kind: 'failed',
-      reason: 'weak_password',
-      detail: 'Add another word or two.',
-    });
-    const echo = standIn({
-      createError: error(400, 'weak_password', `Your password ${PASSWORD} is weak`),
-    });
-    const outcome = await make(echo.load).signIn(signUp('a@example.test'));
+  it('checks the strength first, for every address, so a weak password always answers weak_password', async () => {
+    for (const known of [true, false]) {
+      const { calls, load } = standIn({
+        signedIn: true,
+        signedInEmail: 'a@example.test',
+        known: known ? ['a@example.test'] : [],
+      });
+      const outcome = await make(load).signIn(setPassword('abc'));
+      expect(outcome).toEqual({
+        kind: 'failed',
+        reason: 'weak_password',
+        detail: 'Add another word or two.',
+      });
+      expect(calls).toEqual(['strength:a@example.test']); // never reached the set
+    }
+  });
+
+  it('never repeats the password in the provider reason', async () => {
+    const { load } = standIn({ signedIn: true, signedInEmail: 'a@example.test' });
+    const outcome = await make(load).signIn(setPassword('Add'));
+    expect(JSON.stringify(outcome)).not.toContain('"detail":"Add another');
     expect(outcome).toEqual({ kind: 'failed', reason: 'weak_password' });
-    expect(JSON.stringify(outcome)).not.toContain(PASSWORD);
   });
 
-  it('fails closed, with nothing created and no code sent, when a project setting refuses creation', async () => {
-    // the type name is unknown (unverified): a 403 the person cannot fix by retyping fails closed
-    const refused = standIn({ createError: error(403, 'user_data_management_off') });
-    const outcome = await make(refused.load).signIn(signUp('a@example.test'));
-    expect(outcome).toEqual({ kind: 'failed', reason: 'unavailable' });
-    expect(refused.calls).toEqual(['create:a@example.test']);
+  it('fails closed on a setting that is off and as expired when the fresh-email window has lapsed', async () => {
+    const refused = standIn({
+      signedIn: true,
+      signedInEmail: 'a@example.test',
+      createError: error(403, 'user_data_management_off'),
+    });
+    expect(await make(refused.load).signIn(setPassword())).toEqual({
+      kind: 'failed',
+      reason: 'unavailable',
+    });
+    const lapsed = standIn({
+      signedIn: true,
+      signedInEmail: 'a@example.test',
+      createError: error(401, 'session_not_found'),
+    });
+    expect(await make(lapsed.load).signIn(setPassword())).toEqual({
+      kind: 'failed',
+      reason: 'expired',
+    });
   });
 
   it('shows the wait state on a rate limit, and a retryable state when the code cannot be sent', async () => {
-    const limited = standIn({ createError: error(429) });
+    const limited = standIn({ otpError: error(429) });
     expect(await make(limited.load).signIn(signUp('a@example.test'))).toEqual({
       kind: 'failed',
       reason: 'rate_limited',
     });
     const down = standIn({ otpError: error(503) });
-    const provider = make(down.load);
-    expect(await provider.signIn(signUp('b@example.test'))).toEqual({
+    expect(await make(down.load).signIn(signUp('b@example.test'))).toEqual({
       kind: 'failed',
       reason: 'unavailable',
     });
-    expect(await provider.credential()).toBeUndefined(); // no session is left behind
-    // recovery: the same address can ask for the code again (resend) or sign in and verify from pending
-    expect(down.calls).toContain('revoke:true');
+  });
+
+  it('does not offer a stale address: the provider session wins, and a new request clears the old one', async () => {
+    const { load } = standIn({ signedIn: true, signedInEmail: 'session@example.test' });
+    const provider = make(load);
+    await provider.restore();
+    await provider.signIn({ method: 'email_code', step: 'send', email: 'typed@example.test' });
+    // the session's own address is what a code would verify
+    expect(provider.accountEmail?.()).toBe('session@example.test');
+    const bare = standIn();
+    const other = make(bare.load);
+    await other.signIn({ method: 'email_code', step: 'send', email: 'first@example.test' });
+    await other.signIn({ method: 'password', step: 'reset_start', email: 'second@example.test' });
+    expect(other.accountEmail?.()).toBeUndefined();
   });
 });
 
@@ -330,15 +377,16 @@ describe('verification resend and the address in play', () => {
     expect(calls).toEqual(['send:a@example.test', 'loginOrCreate:a@example.test']);
   });
 
-  it('knows the address from the page, or from the provider session after a reload, and forgets it at sign-out', async () => {
+  it('knows the address from the provider session after a reload, or from the page before one, and forgets it at sign-out', async () => {
     const { load } = standIn({ signedIn: true });
     const provider = make(load);
     await provider.restore();
     expect(provider.accountEmail?.()).toBe('cached@example.test');
-    await provider.signIn({ method: 'password', email: 'typed@example.test', password: 'x' });
-    expect(provider.accountEmail?.()).toBe('typed@example.test');
-    await provider.signOut();
-    expect(provider.accountEmail?.()).toBe('cached@example.test');
+    const typed = make(standIn().load);
+    await typed.signIn({ method: 'password', email: 'typed@example.test', password: 'x' });
+    expect(typed.accountEmail?.()).toBe('typed@example.test');
+    await typed.signOut();
+    expect(typed.accountEmail?.()).toBeUndefined();
   });
 });
 

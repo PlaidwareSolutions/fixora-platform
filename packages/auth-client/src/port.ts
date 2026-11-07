@@ -42,17 +42,22 @@ export type SignInRequest =
       readonly password: string;
     }
   /**
-   * Sign-up (FIX-HO-021 D2): creates the password, sends a verification code to the address whether
-   * or not the account was new, and leaves **no** session. The answer is `code_sent` either way, so
-   * a sign-up never tells a known address from an unknown one; the code is confirmed with the
-   * `email_code` `confirm` step. The provider's strength rule answers `weak_password`.
+   * Sign-up, step one (FIX-HO-021, email first): sends a verification code to the address and
+   * answers `code_sent`. No account holds a password or a passkey before its address is proven:
+   * the code is confirmed with the `email_code` `confirm` step (which signs the person in with a
+   * verified address), and only then `set_password` chooses the password. A known address is sent
+   * a sign-in code instead; the screen is the same either way. The sameness is Fixora's, on screen:
+   * what the provider's network answers reveal for known and unknown addresses, to a script holding
+   * the public token, is the provider's (AC-11 checks it; plan hand-off H3).
    */
-  | {
-      readonly method: 'password';
-      readonly step: 'sign_up';
-      readonly email: string;
-      readonly password: string;
-    }
+  | { readonly method: 'password'; readonly step: 'sign_up'; readonly email: string }
+  /**
+   * Sign-up, step two, and "add a password" while signed in: sets the password of the person who
+   * just proved their address, inside the provider's fresh email-factor window. The provider's own
+   * strength check runs first, for every address, so a weak password always answers
+   * `weak_password`. An expired window is `expired` (start again). Fixora has no password rule.
+   */
+  | { readonly method: 'password'; readonly step: 'set_password'; readonly password: string }
   /** Asks for a reset message; answers `reset_sent` for any address (no account enumeration). */
   | { readonly method: 'password'; readonly step: 'reset_start'; readonly email: string }
   /**

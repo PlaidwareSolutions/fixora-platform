@@ -1,10 +1,12 @@
 'use client';
 
 import type { PasskeyEntry } from '@fixora/auth-client';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
 import { StateView, type ViewState } from '../state-view';
 import { useServices, useSessionStatus } from '../../lib/app-context';
+import { useLoad } from '../../lib/use-server';
 import { changePasskey } from '../../lib/account/passkeys';
 import { usePasskeySupport } from '../../lib/account/use-passkey-support';
 import { ROUTES } from '../../lib/routes';
@@ -20,7 +22,7 @@ type Listing =
   | { readonly phase: 'listed'; readonly passkeys: readonly PasskeyEntry[] }
   | { readonly phase: 'error'; readonly state: ViewState };
 
-export function PasskeysFlow() {
+function PasskeysManager() {
   const { api, session, reporter } = useServices();
   const status = useSessionStatus();
   const supported = usePasskeySupport();
@@ -172,4 +174,35 @@ export function PasskeysFlow() {
       ) : null}
     </>
   );
+}
+
+/**
+ * The gate (FIX-HO-021 B1): passkeys are managed only on an `ACTIVE` account, read from the server.
+ * A passkey added before the address is proven would outlive the verification and let the one who
+ * added it in; the server refuses the recent sign-in check for such an account too.
+ */
+export function PasskeysFlow() {
+  const { api } = useServices();
+  const { result, retry } = useLoad(
+    (correlationId) => api.call('getCurrentUserContext', { correlationId }),
+    'me-passkeys',
+  );
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') {
+    return (
+      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+    );
+  }
+  if (!result.data.registered || result.data.account_status !== 'ACTIVE') {
+    return (
+      <section data-state="passkeys_need_active_account" aria-labelledby="passkeys-gate-heading">
+        <h1 id="passkeys-gate-heading">Passkeys come after your email is confirmed</h1>
+        <p>Confirm your email address first, then you can add a passkey.</p>
+        <p>
+          <Link href={ROUTES.accountPending}>Confirm your email</Link>
+        </p>
+      </section>
+    );
+  }
+  return <PasskeysManager />;
 }

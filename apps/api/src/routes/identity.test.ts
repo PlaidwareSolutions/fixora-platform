@@ -378,3 +378,23 @@ describe('the recent sign-in check (FIX-HO-021 D7)', () => {
     expect(route?.idempotency).toBe('none');
   });
 });
+
+describe('the recent sign-in check refuses an account whose address is not proven (FIX-HO-021 B1)', () => {
+  const route = ROUTES.find((candidate) => candidate.operationId === 'confirmRecentSignIn');
+  const call = (status: string | undefined) =>
+    route?.handle({
+      actor: status === undefined ? { kind: 'unregistered' } : { kind: 'user', id: 'u', status },
+    } as never);
+
+  test('answers only for an ACTIVE account', async () => {
+    await expect(call('ACTIVE')).resolves.toMatchObject({ status: 200 });
+  });
+
+  test.each(['PENDING_VERIFICATION', 'SUSPENDED', 'CLOSED'])('refuses %s', async (status) => {
+    await expect(call(status)).rejects.toMatchObject({ code: 'IDENTITY_ACCOUNT_RESTRICTED' });
+  });
+
+  test('refuses a caller with no account', async () => {
+    await expect(call(undefined)).rejects.toMatchObject({ code: 'IDENTITY_ACCOUNT_RESTRICTED' });
+  });
+});
