@@ -67,3 +67,15 @@ export function isStuck(
 ): boolean {
   return maxWaitSeconds !== null && AUTOMATIC_STEPS.has(step) && stateAgeMs > maxWaitSeconds * 1000;
 }
+
+/**
+ * The one rule for "a stop is recorded" (FIX-HO-006 A-32, FIX-HO-007 A-46): the latest stored check
+ * is `deny`, or an analysis or a review ended `SAFETY_ESCALATION`. Both the status read and the
+ * result read use it, so the two cannot disagree: a stopped case is never served a result.
+ */
+export function isStopRecorded(
+  latestCheckOutcome: string | undefined,
+  outcomes: readonly (string | null)[],
+): boolean {
+  return latestCheckOutcome === 'deny' || outcomes.includes('SAFETY_ESCALATION');
+}

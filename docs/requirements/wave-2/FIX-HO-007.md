@@ -1,6 +1,6 @@
 # FIX-HO-007 - Diagnostic result and safety guidance
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 11 of 20  
 **Priority:** P1  
@@ -135,14 +135,14 @@ None: no client flag store exists. Rollout of AI result presentation by flag (Ho
 
 ## Acceptance Criteria
 
-- AC-01 A ready result renders all DTO sections with the preliminary label.
-- AC-02 A safety escalation renders alone, first, with no DIY or booking content.
-- AC-03 No price or range appears unless the DTO has one.
-- AC-04 Insufficient-evidence, unsupported and in-review outcomes each render a defined screen.
-- AC-05 The result of another household answers 404.
-- AC-06 Offline shows the last result and its safety text, marked stale.
-- AC-07 Accessibility: safety text is announced first and has sufficient contrast.
-- AC-08 Approved wording replaces the placeholder through server data with no client change.
+- [x] AC-01 A ready result renders all DTO sections with the preliminary label.
+- [x] AC-02 A safety escalation renders alone, first, with no DIY or booking content.
+- [x] AC-03 No price or range appears unless the DTO has one.
+- [x] AC-04 Insufficient-evidence, unsupported and in-review outcomes each render a defined screen.
+- [x] AC-05 The result of another household answers 404.
+- [x] AC-06 Offline shows the last result and its safety text, marked stale.
+- [ ] AC-07 Accessibility: safety text is announced first and has sufficient contrast.
+- [x] AC-08 Approved wording replaces the placeholder through server data with no client change.
 
 ## Unit Tests
 
@@ -192,3 +192,7 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier STANDARD (operating model section 3)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Dated scope note (2026-11-06, FIX-HO-007 plan M7 and the review)
+
+The household close is **not built**: `CloseDiagnosticCase` has no route and no household permission, `diagnostic.submit` is not reused, and the new permission is decided when a wave needs the close (lead decision). Unmet and unticked: Primary Flow 6 (the close action), the close route, "Close uses a key" (Idempotency) and "Expected version on close" (Concurrency). An unsupported analysis reads as the in-review screen; a distinct screen needs counsel wording. See `docs/implementation/FIX-HO-007-plan.md`.

@@ -225,7 +225,7 @@ test('AC-01, AC-03: an allowed case is analysed, goes to a person, comes back fo
   await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
 });
 
-test('AC-01: a reviewer result is "being prepared" until the result read answers, then ready, with no link yet', async ({
+test('AC-01: a reviewer result is "being prepared" until the result read answers, then ready, and only then linked', async ({
   page,
   signInAs,
   checkAccessibility,
@@ -243,14 +243,15 @@ test('AC-01: a reviewer result is "being prepared" until the result read answers
   await step(page, 'PREPARING_RESULT');
   // the status never claims a result while the result read refuses
   expect((await api(principal, 'GET', `/diagnostics/${caseId}/result`)).status).toBe(409);
-  await expect(page.getByRole('link', { name: /result/i })).toHaveCount(0);
+  await expect(page.locator('a[href*="result"]')).toHaveCount(0);
   await checkAccessibility();
 
   await advanceCase(caseId, 'publish');
   await reaches(page, 'READY');
   expect((await api(principal, 'GET', `/diagnostics/${caseId}/result`)).status).toBe(200);
   await expect(page.getByTestId('status-refresh')).toHaveCount(0);
-  await expect(page.locator('a[href*="result"]')).toHaveCount(0);
+  // FIX-HO-007: ready is the one step that links to the result
+  await expect(page.locator('a[href*="result"]')).toHaveCount(1);
   await checkAccessibility();
 });
 

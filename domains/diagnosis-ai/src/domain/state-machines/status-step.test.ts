@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { STATUS_STEPS } from '../value-objects/status-wording.js';
 import { CASE_STATUSES, type CaseStatus } from '../value-objects/vocabulary.js';
-import { type StatusFacts, isStuck, statusStep } from './status-step.js';
+import { type StatusFacts, isStopRecorded, isStuck, statusStep } from './status-step.js';
 
 /**
  * FIX-HO-006, amendment A-32: the step a household sees. The table is total over the case statuses
@@ -111,5 +111,19 @@ describe('isStuck: a waiting case is stuck only past the governed age', () => {
     ] as const) {
       expect(isStuck(step, 1000 * HOUR_MS, 60)).toBe(false);
     }
+  });
+});
+
+describe('isStopRecorded (FIX-HO-007, A-46: the one rule both reads use)', () => {
+  test('a stored deny, an escalated analysis and an escalated review are a stop', () => {
+    expect(isStopRecorded('deny', [])).toBe(true);
+    expect(isStopRecorded('allow', ['SAFETY_ESCALATION'])).toBe(true);
+    expect(isStopRecorded(undefined, [null, 'SAFETY_ESCALATION'])).toBe(true);
+  });
+
+  test('review, allow, no check and ordinary outcomes are not a stop', () => {
+    expect(isStopRecorded('review', ['RESULT_READY', 'UNSUPPORTED', null])).toBe(false);
+    expect(isStopRecorded('allow', ['MORE_EVIDENCE_REQUIRED'])).toBe(false);
+    expect(isStopRecorded(undefined, [])).toBe(false);
   });
 });

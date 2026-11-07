@@ -144,8 +144,13 @@ import {
   intakeQuestionsOf,
   governanceWithEvidenceReturns,
   placeholderGovernance,
+  resultWordingOf,
   statusWordingOf,
 } from '../domain/state-machines/settings.js';
+import {
+  assertReleaseResultWording,
+  assertResultWording,
+} from '../domain/value-objects/result-wording.js';
 import {
   assertReleaseStatusWording,
   assertStatusWording,
@@ -211,6 +216,11 @@ export type {
   CaptureGuidancePrompt,
   CaptureWording,
 } from '../domain/value-objects/capture-requirements.js';
+export {
+  type RecommendationText,
+  type ResultReleaseStatus,
+  type ResultWording,
+} from '../domain/value-objects/result-wording.js';
 export {
   STATUS_STEPS,
   type StatusStep,
@@ -417,6 +427,8 @@ export function createDiagnosisApplication(
   assertCaptureWording(captureWording, owner);
   const statusWording = statusWordingOf(governance);
   assertStatusWording(statusWording, owner);
+  const resultWording = resultWordingOf(governance);
+  assertResultWording(resultWording, owner);
   // FIX-DIAG-003 D-24 and FIX-DIAG-002 D-11, D-12: the placeholders are not for release
   if (options.release === true) {
     assertReleaseSettings(governance.settings);
@@ -424,6 +436,7 @@ export function createDiagnosisApplication(
     assertReleaseIntakeQuestions(governance.intakeQuestions);
     assertReleaseCaptureWording(governance.captureWording);
     assertReleaseStatusWording(governance.statusWording);
+    assertReleaseResultWording(governance.resultWording);
   }
   const transitions = createTransitionService({
     cases: diagnosticCaseRepository,
@@ -466,6 +479,7 @@ export function createDiagnosisApplication(
     intakeQuestions,
     captureWording,
     statusWording,
+    resultWording,
     settings: governance.settings,
     stateAge: telemetry.histogram(CASE_STATE_AGE),
   });

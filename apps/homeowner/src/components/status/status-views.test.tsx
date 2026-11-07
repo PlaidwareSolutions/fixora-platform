@@ -145,7 +145,10 @@ describe('waits, stale data and the live region (AC-06, AC-07)', () => {
     expect(html(status({ step: 'RECEIVED' }))).not.toContain('status-action');
   });
 
-  it('claims no result link before the result route exists', () => {
-    expect(html(status({ step: 'READY' }))).not.toMatch(/href="[^"]*result/);
+  it('FIX-HO-007: only the READY step links to the result; being prepared has no link (H-Result)', () => {
+    expect(html(status({ step: 'READY' }))).toContain(`href="/diagnose/result?case=${CASE_ID}"`);
+    for (const step of Object.keys(STEP_VIEWS).filter((key) => key !== 'READY')) {
+      expect(html(status({ step: step as never })), step).not.toMatch(/href="[^"]*result/);
+    }
   });
 });
