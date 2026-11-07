@@ -333,6 +333,15 @@ requirements:
   deps: '-'
   priority: P0
   status: PLANNED
+- id: FIX-SEC-004
+  title: 'Staff sign-in hardening: multi-factor, session age and backend-for-frontend'
+  category: Security
+  wave: 2
+  owner: platform
+  clients: Operations
+  deps: FIX-HO-001,FIX-ID-005,FIX-SEC-002,FIX-OPSW-001,FIX-OPSW-005
+  priority: P0
+  status: PLANNED
 - id: FIX-DEP-001
   title: Create Railway Development project and ten resources
   category: Deployment
@@ -457,6 +466,15 @@ requirements:
   owner: customer-identity
   clients: Homeowner
   deps: FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001,FIX-DIAG-004,FIX-DIAG-008,FIX-DATA-007,FIX-RISK-002
+  priority: P0
+  status: PLANNED
+- id: FIX-ID-007
+  title: 'Customer & Identity: organization membership, partner roles and invitations (W3-C1)'
+  category: Domain
+  wave: 3
+  owner: customer-identity
+  clients: '-'
+  deps: FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-SUP-001
   priority: P0
   status: PLANNED
 - id: FIX-HOME-001

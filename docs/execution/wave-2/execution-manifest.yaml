@@ -1,7 +1,7 @@
 wave: 2
 # Dependencies are the merge gate (execution-sequence.md, "Ordered Sequence"). The plan merges to main on the founder's decision of 2026-11-04.
 # Early-start analysis is in the sequence. Approved 2026-11-03: lane A (FIX-DIAG-001, FIX-DIAG-003) alongside Wave 1; no other early start is approved.
-# FIX-DIAG-006 to FIX-DIAG-008 are Parts B to D of FIX-DIAG-004: their detailed requirement is still docs/requirements/wave-2/FIX-DIAG-004.md until each part's plan cuts its own file (FIX-DIAG-006 has: docs/requirements/wave-2/FIX-DIAG-006.md). FIX-OPSW-001 has docs/requirements/wave-2/FIX-OPSW-001.md; FIX-OPSW-005 has docs/requirements/wave-2/FIX-OPSW-005.md.
+# FIX-DIAG-006 to FIX-DIAG-008 are Parts B to D of FIX-DIAG-004: their detailed requirement is still docs/requirements/wave-2/FIX-DIAG-004.md until each part's plan cuts its own file (FIX-DIAG-006 has: docs/requirements/wave-2/FIX-DIAG-006.md). FIX-OPSW-001 has docs/requirements/wave-2/FIX-OPSW-001.md; FIX-OPSW-005 has docs/requirements/wave-2/FIX-OPSW-005.md; FIX-SEC-004 (added 2026-11-07, founder round 7) has docs/requirements/wave-2/FIX-SEC-004.md and no Claude prompt, as FIX-OPSW-001 and FIX-OPSW-005.
 requirements:
 - sequence: 1
   id: FIX-DIAG-001
@@ -246,6 +246,19 @@ requirements:
   - FIX-DATA-004
   requirement: docs/requirements/wave-2/FIX-VS-002.md
   prompt: docs/prompts/wave-2/FIX-VS-002_CLAUDE_PROMPT.md
+- sequence: 21
+  id: FIX-SEC-004
+  title: 'Staff sign-in hardening: multi-factor, session age and backend-for-frontend'
+  dependencies:
+  - FIX-HO-001
+  - FIX-ID-005
+  - FIX-SEC-002
+  - FIX-OPSW-001
+  - FIX-OPSW-005
+  - ADR-0013
+  - ADR-0014
+  requirement: docs/requirements/wave-2/FIX-SEC-004.md
+  prompt: null
 carried_in:
 - id: OD-DEP-007-04
   title: Staging signed-upload smoke check

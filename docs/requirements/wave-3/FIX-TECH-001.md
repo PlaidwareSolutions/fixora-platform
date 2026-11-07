@@ -1,16 +1,16 @@
 # FIX-TECH-001 - Authentication and technician context
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 11 (proposed)  
+**Sequence:** 11 (approved 2026-11-07)  
 **Priority:** P0  
 **Owner:** platform  
 **Participating domains:** Marketplace Supply and Customer & Identity through the API  
 **Client applications:** Technician  
-**Dependencies:** FIX-HO-001, FIX-SUP-002, FIX-ID-005, ADR-0013, ADR-0014, the proposed Identity row  
+**Dependencies:** FIX-HO-001, FIX-SUP-002, FIX-ID-005, ADR-0013, ADR-0014, FIX-ID-007  
 **Required reading:** Technician App Specification; Client Experience Standard; FIX-HO-001 record; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
+> Early draft from the Wave 3 outline, READY for planning: its place in the sequence was approved by the owner on 2026-11-07. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
 
 ## Business Objective
 

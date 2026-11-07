@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 3
 
-**Status:** DRAFT. Nothing here is approved. The owner is asked only through the Wave 2 lead, in one batch.
+**Status:** Updated 2026-11-07 after founder rounds 6 and 7. The Wave 3 sequence and outline are approved as they stand; the entries below say which decisions the founder answered, which the lead adopted under the owner's standing auto-adopt rule (recorded as such, not as founder answers), and which stay open. The owner is asked only through the Wave 2 lead, in one batch.
 **Register:** OD-W3-01 to OD-W3-14 are defined, with options, in `docs/execution/wave-2/founder-decisions-needed.md` section 4 and the outline. This file does not repeat them: it records what the early-start build found and adds the new items.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor.
 
@@ -9,7 +9,7 @@
 
 | ID | Register says | Found |
 | --- | --- | --- |
-| OD-W3-07 | Blocks FIX-SUP-001 | It does not. Roles are Customer & Identity assignments (ADR-0012 R8), and Supply stores no role. Only the sole-proprietor question touches the schema (see OD-SUP-001-02 and the note below). It still blocks the Identity row, FIX-SUP-002's organization checks, FIX-CON-001 and FIX-CON-011 |
+| OD-W3-07 (decided 2026-11-07, round 6 item 4: the proposed default, a sole proprietor is a one-person organization) | Blocks FIX-SUP-001 | It does not. Roles are Customer & Identity assignments (ADR-0012 R8), and Supply stores no role. Only the sole-proprietor question touches the schema (see OD-SUP-001-02 and the note below). It blocked the Identity row (now `FIX-ID-007`), FIX-SUP-002's organization checks, FIX-CON-001 and FIX-CON-011 |
 | OD-W3-02 | Blocks FIX-SUP-003 states | It does not block the states. Required credentials are an input to the eligibility check; with none supplied the answer is "not eligible" |
 | OD-W3-05 | Blocks `PAYMENT_PENDING` for real activation | Confirmed. The gate exists and refuses until FIX-SUP-002 can supply a satisfied decision |
 | OD-W3-09 | Keep everything until decided | Adopted as the placeholder class `SUPPLY_RETENTION_UNDECIDED`, with no duration |
@@ -27,12 +27,16 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 
 ### OD-SUP-001-02 The organization scope id (founder, with the ADR-0012 R9 amendment)
 
+**Decided 2026-11-07 (founder, round 6 item 4): option A, `supply.contractors.id`.** The ADR-0012 R9 amendment is recorded the same day. It no longer blocks FIX-SUP-002 beyond `FIX-ID-007` (sequence 03). The options and recommendation below stay as the record.
+
 - **Question.** ADR-0012 R8 needs an `organization` scope id. Which record is the organization?
 - **Options.** (A) `supply.contractors.id`: no new entity. (B) A separate organization record in Customer & Identity, which a contractor then references.
 - **Blocks.** Nothing in FIX-SUP-001 or 003. It blocks the proposed Identity row (W3-C1) and FIX-SUP-002.
 - **Recommendation.** A. `IDS` lists membership under Identity but names no organization entity, and the contractor is the only organization Wave 3 has. A later partner kind would amend the ADR.
 
 ### OD-SUP-003-01 Revoked credentials (founder)
+
+**Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (option A, recommended): not a founder answer.** A `REVOKED` state is added later, as an amendment and an expand migration, and before any real technician is activated. The founder may overrule it.
 
 - **Question.** Invariant 3 says "expired/revoked credentials must remove eligibility", and the credential machine has no revoked state. How is a licence revoked mid-term recorded?
 - **Options.** (A) Add a `REVOKED` state from `VERIFIED` and `EXPIRING`, with a new operation: an amendment and an expand migration. (B) Treat revocation as a Trust & Risk eligibility block (FIX-RISK-010), so the credential row stays as it was. (C) Reuse `REJECTED` from `VERIFIED`: simplest, but it blurs "never valid" and "stopped being valid".
@@ -41,12 +45,16 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 
 ### OD-SUP-003-02 Leaving `SUSPENDED`, `INACTIVE` and `REJECTED` (founder)
 
+**Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (the recommendation): not a founder answer.** A suspended technician returns to `ACTIVE` through a person with a recorded reason, after the same eligibility check; an inactive or rejected one starts a new onboarding. Built before the paid pilot. The founder may overrule it.
+
 - **Question.** Can a suspended technician return, can an inactive one come back, can a rejected one re-apply, and who decides?
 - **Why.** The specification lists them as exceptions and defines no way out. The build has no such row: `SUSPENDED` can only go to `INACTIVE`; `INACTIVE` and `REJECTED` are terminal. So today a suspension can end only in termination, a wrongly suspended technician has no remedy, and a technician still in onboarding cannot be held at all, only deactivated. These are operating rules the build had to pick to stay closed; the founder may want others.
 - **Blocks.** Reinstatement only, which also touches FIX-RISK-012 (manual overrides).
 - **Recommendation.** Suspended returns to `ACTIVE` through a person with a recorded reason, after the same eligibility check; inactive and rejected start a new onboarding. Needed before the paid pilot.
 
 ### OD-SUP-003-03 Credentials with no expiry (founder with counsel)
+
+**Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (keep the refusal): not a founder answer.** Whether any required credential has no expiry stays with OD-W3-02, which is open.
 
 - **Question.** Does any required credential have no expiry date?
 - **Why.** The machine ends in `EXPIRED`, and a credential counts as current only with an expiry time in the future. The build refuses to verify a credential with no expiry.
@@ -55,18 +63,36 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 
 ### Added to OD-W3-11: credential review needs a document (founder; goes with OD-W3-11)
 
+**Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (keep the refusal; a lookup would be recorded as evidence): not a founder answer.** OD-W3-11 itself stays open.
+
 - **Question.** May a person verify a credential with no uploaded document, for example by checking a state licence lookup?
 - **Why.** The build refuses to verify a credential without a confirmed upload. That fails closed, but it is an operating rule, and it closes off a manual-only review path.
 - **Recommendation.** Keep the refusal; if lookups are wanted, record the lookup as evidence.
 
 ### Added to OD-W3-02: a trade with no required credential (founder with counsel)
 
+**Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (keep the refusal): not a founder answer.** OD-W3-02, OD-W3-03 and OD-W3-09 and every money, legal or threshold value stay open.
+
 - **Why.** An empty requirement set counts as "no requirements", so nobody is eligible. A trade that truly needs no credential could not be activated.
 - **Recommendation.** Keep it; every supported trade names at least one credential or the rule is changed then.
 
 ## 3. Catalog corrections and amendments
 
-W3-C1 to W3-C5 (outline section 8) stay proposals; the catalog is unchanged. The specification amendments the early-start branches carry are recorded as dated amendments on those branches for the lead to accept or drop:
+**W3-C1 is applied** (round 7 item 1, 2026-11-07): the catalog row `FIX-ID-007`. **W3-C2 to W3-C5 (outline section 8) stay proposals**; no other Wave 3 row changed. The specification amendments the early-start branches carried were recorded as dated amendments for the lead to accept or drop; **the lead accepted both on 2026-11-07** (under the owner's delegation of specification amendments, recorded here, not as founder answers):
 
 - FIX-SUP-001: `License` and `InsurancePolicy` are detail records of a `Credential`, which holds their state; `InsurancePolicy` is held by contractors only.
 - FIX-SUP-003: the entry states of `REJECTED`, `SUSPENDED` and `INACTIVE`; invariant 4 extended to everyone of the contractor and to credential decisions; `EXPIRING` counts as current until its time.
+
+## 4. Founder rounds 6 and 7 (2026-11-07), as they touch Wave 3
+
+Founder answers (all the recommended options):
+
+- The Wave 3 sequence and outline are approved as they stand on `main`. W3-C2 to W3-C5 stay proposals.
+- OD-SUP-001-02 option A: the organization scope id is `supply.contractors.id`, with the ADR-0012 R9 amendment of 2026-11-07.
+- OD-W3-07 takes its proposed default: a sole proprietor is a one-person organization.
+- Round 7 item 1: one new Wave 3 catalog row, `FIX-ID-007` (W3-C1), sequence 03. The catalog is 227 rows, Wave 3 = 26.
+- OD-W3-14 option A: the inviter copies a one-time link. The lifetime of OD-W3-08 stays a placeholder setting, undecided.
+
+Adopted by the lead, not founder answers (see the entries above): OD-SUP-003-01 option A, OD-SUP-003-02, OD-SUP-003-03 and the additions beside OD-W3-02 and OD-W3-11 (keep the refusals), and acceptance of the FIX-SUP-001 and FIX-SUP-003 specification amendments.
+
+Still open: OD-W3-01 to -06, -08, -09, -10, -11, -12 and -13, every money, legal or threshold value, and the question whether one organization may have more than one `contractor_admin` user (raised by `docs/requirements/wave-3/FIX-ID-007.md`).

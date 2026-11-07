@@ -1,9 +1,9 @@
 # FIXORA
 # Wave 2 Execution Sequence
 
-**Requirements:** 20 catalog rows in sequence: the 12 rows that already carried Wave 2, three new Diagnosis rows (FIX-DIAG-006 to FIX-DIAG-008, the split of FIX-DIAG-004), FIX-HOME-007 (FIX-HOME-005 part B), FIX-EVT-003B, FIX-HO-021 (password sign-up and passkeys) and, moved forward from Wave 8, FIX-OPSW-001 and FIX-OPSW-005
+**Requirements:** 21 catalog rows in sequence: the 12 rows that already carried Wave 2, three new Diagnosis rows (FIX-DIAG-006 to FIX-DIAG-008, the split of FIX-DIAG-004), FIX-HOME-007 (FIX-HOME-005 part B), FIX-EVT-003B, FIX-HO-021 (password sign-up and passkeys) and, moved forward from Wave 8, FIX-OPSW-001 and FIX-OPSW-005, then FIX-SEC-004 (staff sign-in hardening, added 2026-11-07)
 **Wave:** 2 - Diagnosis
-**Status:** The plan merges to `main` on the founder's decision of 2026-11-04 (round 2, item 1); open decisions stay as named placeholders (`founder-decisions-needed.md`). The sequence itself still takes effect as an entry gate only as section "Entry Gates" says. The owner approved one early start on 2026-11-03 (lane A, FIX-DIAG-001 and FIX-DIAG-003) and no other. The catalog corrections the owner approved on 2026-11-04 are applied (see the end of this file); Wave 3 corrections are not. Nothing here changes the Wave 1 documents, the progress report, `CLAUDE.md` or a specification.
+**Status:** The plan merges to `main` on the founder's decision of 2026-11-04 (round 2, item 1); open decisions stay as named placeholders (`founder-decisions-needed.md`). The sequence itself still takes effect as an entry gate only as section "Entry Gates" says. The owner approved one early start on 2026-11-03 (lane A, FIX-DIAG-001 and FIX-DIAG-003) and no other. The catalog corrections the owner approved on 2026-11-04 are applied, and the one row the founder added on 2026-11-07 (FIX-SEC-004, round 7 item 1) (see the end of this file); the Wave 3 corrections W3-C2 to W3-C5 are not. Nothing here changes the Wave 1 documents, the progress report, `CLAUDE.md` or a specification.
 **Authority:** this plan follows `CLAUDE.md`'s order. The catalog's dependency column for the Wave 2 rows now carries the specification-derived dependencies (correction C-4, applied 2026-11-04); see "Catalog corrections" at the end.
 
 ## Purpose
@@ -16,7 +16,7 @@ The revised roadmap's exit gate (section 10, Phase D): "An invited real user can
 
 Before the 2026-11-04 catalog corrections the catalog (`docs/06-build/master-requirements-catalog.md` and `.yaml`) had 219 rows, **12 of them in Wave 2**: FIX-ID-006, FIX-DIAG-001 to 005, FIX-RISK-006, FIX-VS-002, FIX-HO-004 to 007. The coordinator had expected 13 and the progress report said 12; the report was right, and the thirteenth deliverable was FIX-HOME-005 part B, which had no row of its own.
 
-The owner approved the corrections on 2026-11-04 and they are applied. The catalog now has **225 rows, 20 of them in Wave 2**:
+The owner approved the corrections on 2026-11-04 and they are applied. The catalog had **225 rows, 20 of them in Wave 2**, until the founder's round 7 (2026-11-07) added FIX-SEC-004 (it now has **227 rows, 21 of them in Wave 2**; see the last row of the table):
 
 | Change | Rows | Wave 2 | Catalog |
 | --- | --- | ---: | ---: |
@@ -26,8 +26,9 @@ The owner approved the corrections on 2026-11-04 and they are applied. The catal
 | C-6 FIX-EVT-003B | +1 | 17 | 224 |
 | New: FIX-HO-021 (password sign-up, email verification, password reset, passkey registration) | +1 | 18 | 225 |
 | C-3 FIX-OPSW-001 and FIX-OPSW-005 move from Wave 8 to Wave 2 | 0 new rows | 20 | 225 |
+| New (founder round 7, 2026-11-07, item 1): FIX-SEC-004 staff sign-in hardening; with FIX-ID-007 in Wave 3 the catalog total is 227 | +1 | 21 | 227 |
 
-Wave totals are now `0=41,1=21,2=20,3=25,4=11,5=22,6=11,7=14,8=30,9=15,10=6,11=9` (sum 225). FIX-DIAG-004 keeps its ID for Part A. The OD-DEP-007-04 smoke check is still not a row: it is an acceptance criterion of FIX-HO-005. IDs are never reused: FIX-HOME-007 is the final ID of the part B row (an earlier draft of this plan called it FIX-HOME-005B; the files were renamed before any work began).
+Wave totals are now `0=41,1=21,2=21,3=26,4=11,5=22,6=11,7=14,8=30,9=15,10=6,11=9` (sum 227; Wave 3 gains FIX-ID-007). FIX-DIAG-004 keeps its ID for Part A. The OD-DEP-007-04 smoke check is still not a row: it is an acceptance criterion of FIX-HO-005. IDs are never reused: FIX-HOME-007 is the final ID of the part B row (an earlier draft of this plan called it FIX-HOME-005B; the files were renamed before any work began).
 
 ## Real dependencies, not the catalog's
 
@@ -64,6 +65,7 @@ Catalog `deps: -` is not reliable. The dependencies in the table below come from
 | 18 | `FIX-OPSW-001` | Authentication/role-gated shell (moved from Wave 8) | FIX-HO-001, FIX-ID-005, FIX-SEC-002 |
 | 19 | `FIX-OPSW-005` | AI review queue/workbench (moved from Wave 8) | FIX-OPSW-001, FIX-DIAG-002, FIX-DIAG-004, FIX-DIAG-005 |
 | 20 | `FIX-VS-002` | Video-first Diagnose end-to-end | FIX-DIAG-001, FIX-DIAG-002, FIX-DIAG-003, FIX-DIAG-004, FIX-DIAG-005, FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-RISK-006, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-ID-006, FIX-HOME-007, FIX-EVT-003B, FIX-VS-001, FIX-DATA-004 |
+| 21 | `FIX-SEC-004` | Staff sign-in hardening: multi-factor, session age and backend-for-frontend (added 2026-11-07) | FIX-HO-001, FIX-ID-005, FIX-SEC-002, FIX-OPSW-001, FIX-OPSW-005, ADR-0013, ADR-0014 |
 
 The Dependencies column is a merge gate, identifiers only, as in Wave 1. An `ADR-NNNN` dependency is met when that ADR is Accepted on `main`. The catalog rows carry the same FIX identifiers (ADRs stay here). Part-level conditions that identifiers cannot carry are in the notes below. Two things the identifiers cannot carry: FIX-DIAG-007's real adapter waits for the AI vendor decision (OD-W2-01) and an Accepted AI provider ADR, whose number does not exist yet (the build proceeds on the fake provider); FIX-OPSW-001 has its requirement file (its dependencies are confirmed: FIX-HO-001, FIX-ID-005, FIX-SEC-002); FIX-OPSW-005 has none yet, so its dependencies are the analysis below, to be confirmed when its file is written.
 
@@ -83,7 +85,8 @@ The Dependencies column is a merge gate, identifiers only, as in Wave 1. An `ADR
 - **Events consumed by Diagnosis (specification section 10).** `PROPERTY_CREATED` and `EQUIPMENT_IDENTIFIED` are registered. `PROPERTY_FACT_CONFIRMED` is `pending` in the registry and `WORK_COMPLETED`, `SERVICE_OUTCOME_RECORDED` have no producer before Waves 5 to 7: they are not built in Wave 2 (A-3).
 - **No operations domain.** The Operations domain and its AI review workbench are Wave 8 (FIX-OPS-001 to 005, FIX-OPSW-005). Specification section 25 item 11 ("Ops fallback exists") and the revised roadmap's human-review requirement therefore have no tool in Wave 2. Decided 2026-11-03 (OD-W2-05 and correction C-3), applied to the catalog 2026-11-04: FIX-OPSW-001 and FIX-OPSW-005 move forward before the invited beta. The Operations domain rows (FIX-OPS-001 to 005) are not moved; the analysis under the Ordered Sequence table finds the reviewer surface does not need them. The interim fallback is the review queue, the job failure records and a runbook.
 - **No policy is active anywhere.** With no safety policy active the outcome is human review (fail closed). The hazard list, thresholds and DIY catalog (FD-03, FD-04) are founder values (OD-W2-04).
-- **ADR-0013 and OD-0011-1** are due for revisit before the invited beta (OD-W2-10).
+- **FIX-SEC-004 (added 2026-11-07, founder round 6 items 1 to 3 and round 7 item 1).** Staff sign-in hardening: server enforcement of staff multi-factor and the 8-hour session age on every staff route (Part 1), the TOTP setting in the provider project, an owner action at the lead's cue (Part 2), the enrolment and challenge screens (Part 3), and the staff session transport as a backend-for-frontend inside `apps/operations` (Part 4, ADR-0013 amendment). **The order is fixed and rule R-1 stands until all four parts are done.** It is sequence 21 because it gates going live, not because it follows FIX-VS-002: it is independent of the Diagnosis rows and merges before the invited beta. Part 4 proposes no new deployable; that reading needs a Constitution check in the plan, and a new deployable would need an ADR and the owner.
+- **ADR-0013 and OD-0011-1** are due for revisit before the invited beta (OD-W2-10). ADR-0013 is settled for the staff consoles (option C, amendment of 2026-11-07); the homeowner app's choice stays.
 
 ## Which requirements could start before the Wave 1 exit gate (FIX-VS-001)
 
@@ -109,7 +112,7 @@ The Dependencies column is a merge gate, identifiers only, as in Wave 1. An `ADR
 | `FIX-HOME-007` | Cannot until OD-0011-2 and OD-RISK-002-04 are decided; then could | Founder's own condition (Wave 1 sequence, 2026-11-03 Q4); code inputs are DONE. |
 | `FIX-HO-021` | Could, once a slot and `apps/homeowner` are free | FIX-HO-001 is DONE; no Diagnosis input. Live proof waits for the owner's Stytch variables and settings (OD-HO-021-02). |
 | `FIX-EVT-003B` | Could, once a slot is free | FIX-ID-004 is DONE; touches the outbox, queues and worker only. |
-| `FIX-OPSW-001`, `FIX-OPSW-005` | FIX-OPSW-001: started by the owner on 2026-11-05 (requirement file written); FIX-OPSW-005: started by the owner on 2026-11-06 (requirement file written) | FIX-OPSW-005 needs FIX-OPSW-001, FIX-DIAG-002, 004 and 005, all DONE; its requirement file is `docs/requirements/wave-2/FIX-OPSW-005.md`. **Binding rule R-1: FIX-OPSW-005 must not go live, and no staff may use real data, before the review routes declare staff multi-factor (FIX-OPSW-001 plan H-5a) and the founder has chosen the staff session transport (OD-OPSW-001-05). The FIX-OPSW-001 shell alone showed no data, but from FIX-OPSW-005 it carries the review screens: the provider configuration (H-3) must not happen before H-5a.** |
+| `FIX-OPSW-001`, `FIX-OPSW-005` | FIX-OPSW-001: started by the owner on 2026-11-05 (requirement file written); FIX-OPSW-005: started by the owner on 2026-11-06 (requirement file written) | FIX-OPSW-005 needs FIX-OPSW-001, FIX-DIAG-002, 004 and 005, all DONE; its requirement file is `docs/requirements/wave-2/FIX-OPSW-005.md`. *(2026-11-07: FIX-SEC-004 now carries the work that lifts R-1, in a fixed order.)* **Binding rule R-1: FIX-OPSW-005 must not go live, and no staff may use real data, before the review routes declare staff multi-factor (FIX-OPSW-001 plan H-5a) and the founder has chosen the staff session transport (OD-OPSW-001-05). The FIX-OPSW-001 shell alone showed no data, but from FIX-OPSW-005 it carries the review screens: the provider configuration (H-3) must not happen before H-5a.** |
 
 Summary: **approved** to start early: FIX-DIAG-001 and FIX-DIAG-003 (lane A, 2026-11-03), if a slot is free. **Could** start early, if the owner approves: FIX-DIAG-004 and FIX-DIAG-006 (Parts A and B), FIX-RISK-006 (all server-side, in packages Wave 1 does not touch), FIX-DIAG-002 and FIX-DIAG-005 once FIX-ID-005 has merged. **Cannot** start before the gate: all four homeowner screens, FIX-ID-006, FIX-VS-002, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007 and FIX-OPSW-005 (FIX-OPSW-001 was started by the owner on 2026-11-05). FIX-HO-021 and FIX-EVT-003B could, if the owner approves and a slot is free.
 
@@ -122,7 +125,7 @@ Summary: **approved** to start early: FIX-DIAG-001 and FIX-DIAG-003 (lane A, 202
 | C - Identity and Home | FIX-HOME-007, FIX-ID-006 (FIX-ID-006's screens are in `apps/homeowner`: lane D's file rule applies) | customer-identity, home-intelligence |
 | D - Homeowner client | FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-HO-021, then FIX-VS-002 | client/homeowner; FIX-VS-002 diagnosis-ai |
 | E - Platform events | FIX-EVT-003B | platform (outbox, queues, worker); after FIX-ID-004 is DONE |
-| F - Reviewer surface | FIX-OPSW-001, FIX-OPSW-005 (before the invited beta) | client/operations; staff MFA is already decided (OD-HO-001-04) |
+| F - Reviewer surface | FIX-OPSW-001, FIX-OPSW-005, then FIX-SEC-004 Parts 1 to 4 in that order (before the invited beta) | client/operations and platform; staff MFA is already decided (OD-HO-001-04), and its build order was fixed on 2026-11-07 |
 
 Rules (the Wave 1 conventions, proposed for approval): FIX-DIAG-001 runs alone first because it sets the `diagnosis` migration layout; afterwards at most **three requirements in implementation at once** (Wave 1 holds the slots; lane A takes a free one, and Wave 1 merges still come first); two requirements run in parallel only on disjoint packages. The shared files to watch: `apps/api/src/bootstrap.ts` (every domain composition), the Customer & Identity permission seed (FIX-DIAG-002, FIX-ID-006), `contracts/api/openapi.yaml`, `contracts/events/registry.json`, `@fixora/platform-retention` (FIX-DIAG-008), `apps/ai-worker` (FIX-DIAG-006, FIX-DIAG-007), `apps/homeowner` (lane D, which now includes FIX-HO-021). Each plan records a file-ownership map before implementation.
 
@@ -130,7 +133,7 @@ Rules (the Wave 1 conventions, proposed for approval): FIX-DIAG-001 runs alone f
 
 Each criterion is checked on `main` by a test, a command or a recorded run.
 
-- All 20 catalog rows of Wave 2 DONE; `node scripts/progress-metrics.mjs` shows Wave 2 at 20 / 20. FIX-HO-021, FIX-EVT-003B, FIX-OPSW-001 and FIX-OPSW-005 are DONE before the first invited users or the invited beta, as their decisions say; FIX-VS-002 itself depends on FIX-EVT-003B and FIX-HOME-007 only.
+- All 21 catalog rows of Wave 2 DONE; `node scripts/progress-metrics.mjs` shows Wave 2 at 21 / 21. FIX-HO-021, FIX-EVT-003B, FIX-OPSW-001, FIX-OPSW-005 and FIX-SEC-004 are DONE before the first invited users or the invited beta, as their decisions say; FIX-VS-002 itself depends on FIX-EVT-003B and FIX-HOME-007 only.
 - Diagnosis persists only in `diagnosis`, changes state only through its operations, and imports no other domain's repository; the architecture suite refuses a violation.
 - Cross-domain calls follow ADR-0011; the Diagnosis port graph is acyclic.
 - AI analysis, human review and technician finding are separate records; every AI result records provider, model, prompt, rule and property-context versions; a provider timeout or malformed output never produces a result (tests).
@@ -143,10 +146,10 @@ Each criterion is checked on `main` by a test, a command or a recorded run.
 - A job lost from Redis after publication is redispatched from the outbox and applied once per consumer (FIX-EVT-003B tests).
 - The Staging signed-upload check is part of `scripts/railway/smoke.mjs` and passes on Development and Staging (OD-DEP-007-04 closed).
 - FIX-VS-002 passes in CI and on Staging with one correlation id through the chain; the smoke check passes at the last Wave 2 merge.
-- The beta entry checklist exists with every open item tied to its register ID: AI vendor terms (OD-W2-09), counsel answers (OD-W2-07), reviewer surface (OD-W2-05: alpha script; FIX-OPSW-001 and FIX-OPSW-005 before the beta; turnaround target open), ADR-0013 and OD-0011-1 revisits (OD-W2-10), safety policy (OD-W2-04), media limits (OD-W2-02).
+- The beta entry checklist exists with every open item tied to its register ID: AI vendor terms (OD-W2-09), counsel answers (OD-W2-07), reviewer surface (OD-W2-05: alpha script; FIX-OPSW-001, FIX-OPSW-005 and FIX-SEC-004 before the beta, with rule R-1 lifted; turnaround target open), ADR-0013 and OD-0011-1 revisits (OD-W2-10), safety policy (OD-W2-04), media limits (OD-W2-02).
 - Every open decision met is recorded with its register ID.
 
-## Catalog corrections (applied 2026-11-04; Wave 3 corrections remain proposed)
+## Catalog corrections (applied 2026-11-04 and 2026-11-07; Wave 3 corrections W3-C2 to W3-C5 remain proposed)
 
 The founder approved these in round 2 (2026-11-04, item 3) and they are applied to `docs/06-build/master-requirements-catalog.md` and `.yaml`. They were not applied by the progress report, which still carries the old counts until the next reconciliation (see "Tooling and counts").
 
@@ -160,11 +163,16 @@ The founder approved these in round 2 (2026-11-04, item 3) and they are applied 
 | C-6 | Add FIX-EVT-003B | Added (Wave 2, platform, deps FIX-EVT-003, FIX-ID-004) |
 | C-7 | Add the password and passkey item | FIX-HO-021 (homeowner client series, the first unused ID after FIX-HO-020; Wave 2, platform, deps FIX-HO-001, FIX-ID-005, FIX-SEC-002) |
 
-The Wave 3 catalog corrections (`docs/execution/wave-3/outline.md`, W3-C1 onward) are **not approved** and stay proposed; nothing in the catalog changes for Wave 3.
+The founder's rounds 6 and 7 (2026-11-07) approved the Wave 3 sequence and outline as they stand on `main` and applied one Wave 3 correction: **W3-C1** (FIX-ID-007, the Identity organization row; catalog 225 to 227 with FIX-SEC-004 in Wave 2). **W3-C2 to W3-C5 stay proposals** (`docs/execution/wave-3/outline.md`, section 8); nothing else in the catalog changes for Wave 3.
+
+| # | Correction | Applied as |
+| --- | --- | --- |
+| C-8 | Add staff sign-in hardening (round 6 items 1 to 3; round 7 item 1) | FIX-SEC-004 (Wave 2, platform, clients Operations, deps FIX-HO-001, FIX-ID-005, FIX-SEC-002, FIX-OPSW-001, FIX-OPSW-005; ADRs stay here), applied 2026-11-07 |
+| W3-C1 | Add the Identity organization work (round 7 item 1) | FIX-ID-007 (Wave 3, customer-identity, deps FIX-ID-002, FIX-ID-003, FIX-ID-004, FIX-ID-005, FIX-SUP-001), applied 2026-11-07 |
 
 ## Tooling and counts
 
-- `scripts/progress-metrics.mjs` reads the catalog and the requirement files from the working tree, so it already reports 225 requirements and Wave 2 at 20. The sequence table is parsed by its numeric rows, so all 20 are in the sequence. `FIX-HO-021`, `FIX-HOME-007` and `FIX-EVT-003B` have requirement files and catalog rows (no `NOT_IN_CATALOG`); the other new rows have no requirement file yet, which the tool allows.
+- `scripts/progress-metrics.mjs` reads the catalog and the requirement files from the working tree, so it reports 227 requirements and Wave 2 at 21 (it reported 225 and 20 until 2026-11-07). The sequence table is parsed by its numeric rows, so all 21 are in the sequence. `FIX-HO-021`, `FIX-HOME-007` and `FIX-EVT-003B` have requirement files and catalog rows (no `NOT_IN_CATALOG`); the other new rows have no requirement file yet, which the tool allows.
 - The progress report's claims block (`catalog_total: 219` and `wave_totals: ...2=12...8=32...`) is changed only by a reconciliation, so `node scripts/progress-metrics.mjs --check` will report `PROGRESS_COUNT_MISMATCH` for `catalog_total` and `wave_totals` as soon as this plan is on `main`, on top of the stale `main_sha` it already reports between reconciliations. The smallest compatible step is the next reconciliation (or a one-line claims update by whoever reconciles): `catalog_total: 225` and `wave_totals: 0=41,1=21,2=20,3=25,4=11,5=22,6=11,7=14,8=30,9=15,10=6,11=9`; the prose count in the report ("219") is changed in the same pass. No other claim moves.
 - No pinned count exists in `scripts/validate-workspace.mjs` or the Wave 2 manifest: the manifest lists requirements, not totals.
 

@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 2 and Wave 3
 
-**Status:** Merged to `main` on the founder's decision of 2026-11-04; open decisions stay as named placeholders. This file asks nothing by itself: the owner answers in question rounds, not in pull request approvals, and an answer is then recorded in a founder-decision record (`docs/01-business/founder-decisions/`).
+**Status:** Merged to `main` on the founder's decision of 2026-11-04; open decisions stay as named placeholders. Rounds 6 and 7 (2026-11-07) are recorded in section 1 and in the entries they change. This file asks nothing by itself: the owner answers in question rounds, not in pull request approvals, and an answer is then recorded in a founder-decision record (`docs/01-business/founder-decisions/`).
 **Covers:** Wave 2 (Diagnosis) and Wave 3 (Supply / Technician Onboarding).
 **Rule:** this file invents no value and chooses no vendor (Architecture Constitution section 33; `CLAUDE.md`, "Core Rules"). Where a recommendation is given it is about the order, the process or a safe default, never a threshold or a vendor.
 
@@ -55,6 +55,16 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 | Recommendation codes for invited users (OD-W2-04; round 5 additions) | For invited users a reviewer may pick a recommendation code only from a list counsel and the founder approve. In a release composition `ConcludeHeldCaseWithResult` refuses any code not on the governed list; an empty list approves nothing. The internal alpha is unchanged. No code list is written | Founder decision, 2026-11-06 |
 | Approved templates only for invited users (OD-W2-04; round 5 additions) | Approval means approved templates only: for invited users a reviewer picks a counsel-approved template and free prose stays off. This replaces the yes/no gate of round 5 decision 1. No template is written | Founder decision, 2026-11-06 |
 | AI vendor criteria (OD-W2-01, in part) | Criteria adopted: a contract that meets FD-14 statement 7 in writing, US processing, a data-processing agreement, no training on inputs, a documented deletion route, a price Fixora can model. Option A: one multimodal provider. A short bake-off on non-customer test media comes before the founder chooses. No vendor is chosen; the spend ceiling (OD-W2-12) is asked with prices in hand | Founder decision round 3, 2026-11-05 |
+| Staff multi-factor, build order (OD-OPSW-001-03; round 6 item 1) | Staff multi-factor is built next, in this fixed order: server enforcement on every staff route; then the TOTP setting in the provider project (an owner action at the lead's cue); then the enrolment and challenge screens. Carried by the new row `FIX-SEC-004` (round 7 item 1). Rule R-1 stands until all of it is done | Founder decision round 6, 2026-11-07, item 1 |
+| Staff 8-hour session (OD-OPSW-001-04, option (a); round 6 item 2) | The 8-hour staff session is a server-side session-age check beside `requiredFactors` in the API pipeline, in one Stytch project; no separate staff project. Needs the session start time on the verdict: ADR-0014 amendment of 2026-11-07 | Founder decision round 6, 2026-11-07, item 2 |
+| Staff session transport (OD-OPSW-001-05, option C; round 6 item 3) | The staff session transport for the staff consoles is a backend-for-frontend, recorded as the ADR-0013 amendment of 2026-11-07. Proposed shape: a server route layer inside `apps/operations`, no new deployable; a Constitution check is owed in FIX-SEC-004's plan before code. The homeowner app's choice (OD-W2-10) is not decided | Founder decision round 6, 2026-11-07, item 3 |
+| Wave 3 sequence and organization scope (round 6 item 4) | The Wave 3 execution sequence and outline are approved as they stand on `main` (W3-C2 to W3-C5 stay proposals). OD-SUP-001-02 option A: the organization scope id is `supply.contractors.id`, with the ADR-0012 R9 amendment of 2026-11-07. OD-W3-07 takes its proposed default: a sole proprietor is a one-person organization | Founder decision round 6, 2026-11-07, item 4 |
+| Password and passkey only for FIX-HO-021 (OD-HO-021-01 and -02; round 6 item 5) | FIX-HO-021 delivers password and passkeys only. The owner turns on Stytch `Manage user data` at the lead's cue. Google and Apple come later (OD-HO-021-01 stays open: credentials, and Apple's paid membership is a spend decision) | Founder decision round 6, 2026-11-07, item 5 |
+| Two new catalog rows (round 7 item 1) | `FIX-SEC-004` (Wave 2) and `FIX-ID-007` (Wave 3, W3-C1) added; catalog 227 rows, Wave 2 = 21, Wave 3 = 26 | Founder decision round 7, 2026-11-07, item 1 |
+| Invitation delivery (OD-W3-14, option A; round 7 item 2) | The inviter copies a one-time link and sends it themselves: no vendor, no spend. The invitation lifetime (OD-W3-08) stays a placeholder setting, undecided | Founder decision round 7, 2026-11-07, item 2 |
+| Counsel brief (OD-W2-07; round 7 item 3) | The lead updates the brief (done: the Wave 2 additions and one new question, 2026-11-07). The owner chooses the lawyer and sends it | Founder decision round 7, 2026-11-07, item 3 |
+| AI vendor evidence (OD-W2-01, in part; round 7 item 4) | The lead prepares an evidence table with no recommendation and no spend; the owner then picks who enters the bake-off. No vendor is chosen | Founder decision round 7, 2026-11-07, item 4 |
+| Adopted by the lead under the owner's standing auto-adopt rule (2026-11-07). **Not founder answers** | OD-SUP-003-01 option A: a `REVOKED` credential state, built later and before any real technician. OD-SUP-003-02: a suspended technician returns to `ACTIVE` through a person with a recorded reason after the same eligibility check; inactive and rejected start a new onboarding; before the paid pilot. OD-SUP-003-03 and the additions beside OD-W3-02 and OD-W3-11: keep the refusals. The FIX-SUP-001 and FIX-SUP-003 specification amendments are accepted. OD-OPSW-005-03 (b): a hand-over by a second administrator with a reason, audited, and the named-reviewer check on `completeHumanReview`; not built. The founder may overrule any of these | Lead, 2026-11-07, under `owner-auto-adopt-recommended`; see the Wave 3 register |
 
 ## 2. How the decisions are grouped
 
@@ -82,6 +92,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 - **Recommendation.** Decide the criteria now, the vendor later: a contract that meets FD-14 statement 7 in writing, US processing, a data-processing agreement, no training on inputs, a documented deletion route, a price Fixora can model against the $50 budget plus a to-be-set AI budget. Run a short bake-off on non-customer test media before the round. Engineering recommends no vendor. Record the choice in an ADR (FD-14 consequences table, "Media sent to AI vendors").
 - **Related.** A monthly AI spend ceiling is a separate commercial value (OD-W2-12).
+- **Round 7, item 4 (2026-11-07).** The lead prepares an evidence table of candidate vendors against the adopted criteria, with **no recommendation and no spend**; the owner then picks who enters the bake-off. The vendor, the model and the spend ceiling stay open.
 
 ### OD-W2-02 Media rules: length, size, types, number of clips (founder, engineering proposes)
 
@@ -152,7 +163,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
   3. Brief question 3 (OD-ID-001-01): terms and privacy notice text.
   4. Brief question 4 (FD-14 F-6): when a hold applies to raw media, who may place it.
   5. Wording of the five consents (brief question 2 and 8).
-  6. **Additions proposed for the brief:** the homeowner-facing wording of safety guidance and disclaimers (FD-13); liability for AI-assisted guidance and for any DIY outcome (FD-04); whether voice or face in media is a biometric concern under Texas law (the brief's state-law list item 3 covers it as a question; ask for an answer); whether media may be shown to Fixora reviewers and to the AI vendor under the consents as worded; export format and deadline.
+  6. **Additions proposed for the brief:** the homeowner-facing wording of safety guidance and disclaimers (FD-13); liability for AI-assisted guidance and for any DIY outcome (FD-04); whether voice or face in media is a biometric concern under Texas law (the brief's state-law list item 3 covers it as a question; ask for an answer); whether media may be shown to Fixora reviewers and to the AI vendor under the consents as worded; export format and deadline. **Done 2026-11-07 (round 7 item 3):** these five additions are in the brief as its section 9, with one more question (section 10, below). The lead updated the brief; **the owner chooses the lawyer and sends it.**
+  7. **Added to the brief 2026-11-07:** what a household reads, and what is recorded, when a reviewer closes a case with no safety concern (OD-OPSW-005-03 (a)). A question only; no legal wording is written.
 - **Recommendation.** One counsel engagement, as the brief already suggests, sent as soon as the founder agrees; the brief's own priority order above.
 
 ### OD-W2-08 Data export: scope, format, deadline (counsel, then founder)
@@ -171,7 +183,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-10 Items already due to be revisited before the invited beta (founder)
 
-- ADR-0013: keep Bearer transport, move to the cookie mode or a backend-for-frontend (ADR-0013 consequence 3).
+- ADR-0013: keep Bearer transport, move to the cookie mode or a backend-for-frontend (ADR-0013 consequence 3). **Staff consoles settled 2026-11-07 (option C, backend-for-frontend; ADR-0013 amendment); the homeowner app's choice stays open.**
 - ADR-0011 OD-0011-1: is registration screened by risk before beta.
 - Both are scheduled by their own records; they are listed here so the beta checklist has one place.
 - **Recommendation.** Ask them in the same round as the beta checklist, after Wave 2 is built, not now.
@@ -204,21 +216,25 @@ Raised by FIX-OPSW-001 (`docs/requirements/wave-2/FIX-OPSW-001.md`, plan section
   - **Blocks.** FIX-OPSW-005 going live and any staff use of real data (R-1); not the shell.
   - **Who.** Founder (the setting); engineering (routes and screens, a requirement the lead names).
   - **Recommendation.** Yes, in that order: the server enforcement first (it is the control), the setting, then the screens.
+  - **Decided 2026-11-07 (founder, round 6, item 1).** Yes, in that order, built as `FIX-SEC-004` Parts 1 to 3. The TOTP setting is an owner action at the lead's cue. R-1 stands until it is done.
 - **OD-OPSW-001-04 How the staff 8-hour session rule is enforced.**
   - **Question.** A staff account can hold a 30-day session made in the homeowner application, which breaks OD-HO-001-04 item 7. Which control enforces 8 hours?
   - **Options.** (a) a server-side staff session-age check beside `requiredFactors` in the API pipeline; (b) a separate provider project for staff. A project-wide provider limit would also cut homeowners and is not offered.
   - **Trade-off.** (a) is one code change and keeps one project and one set of users, but needs the session start time on the verdict (an amendment to ADR-0014). (b) separates the credentials fully, but adds a project, a second account store and a token per environment (possible spend).
   - **Blocks.** Treating 8 hours as enforced; decided before the invited beta.
   - **Recommendation.** (a); engineering does not choose.
+  - **Decided 2026-11-07 (founder, round 6, item 2).** Option (a), one Stytch project; the ADR-0014 amendment of 2026-11-07 records the session start time on the verdict. Built in `FIX-SEC-004` Part 1.
 - **OD-OPSW-001-05 Session transport for staff (ADR-0013 decisions 1 and 3).**
   - **Question.** Option A (bearer from the provider's script-readable cookies, accepted for Development, Staging and the alpha), B (HttpOnly cookie mode with a custom domain) or C (a backend-for-frontend)?
   - **Why it matters.** A script-readable 8-hour staff session is a larger exposure than a homeowner's; the ADR already says to revisit before the beta.
   - **Blocks.** FIX-OPSW-005 going live and any staff use of real data (R-1).
   - **Recommendation.** C for the staff consoles at the latest when they ship (the ADR's own view); B only if the homeowner choice is B.
+  - **Decided 2026-11-07 (founder, round 6, item 3).** Option C, recorded in the ADR-0013 amendment of 2026-11-07. Built in `FIX-SEC-004` Part 4, the final part; proposed inside `apps/operations` with no new deployable, with a Constitution check owed in the plan.
 - **OD-OPSW-001-06 Edge access mechanism for `operations-web`.**
   - **Question.** `platform/security/edge/baseline.json` lists `operations-web` as `access: restricted` with `accessMechanism` unresolved (OD-SEC-002-06) and `originLock` unresolved (OD-SEC-002-07). What restricts the host at the edge?
   - **Blocks.** Binding a hostname (OD-OPSW-001-01).
   - **Recommendation.** Decide with OD-SEC-002-06 and -07 in one round; no hostname before an access mechanism.
+  - **Still open (2026-11-07).** OD-SEC-002-06 (the Operations and Management access mechanism; Cloudflare Access would be an ADR candidate) and OD-SEC-002-07 (origin lock-down) were not part of rounds 6 and 7. `FIX-SEC-004` states them as open and does not replace them.
 
 ### OD-OPSW-005-01 to OD-OPSW-005-03 AI review workbench: media, lists and stranded reviews (owner; founder)
 
@@ -242,6 +258,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Question (b), founder.** What happens to a review whose named reviewer is gone, since no operation reassigns a review? And should `completeHumanReview` check the named reviewer? It does not today: another administrator can complete or send back a review through the API.
   - **Blocks.** (a) invited users (hand-off H-13f); (b) a clean ending for a stranded review (H-13b, H-13e).
   - **Recommendation.** (a) Decide with counsel before invited users; until then the screen says what really happens. (b) A hand-over by a second administrator with a reason, audited, and the named-reviewer check as the other two commands have it; neither built.
+  - **2026-11-07.** (b) adopted by the lead under the owner's standing auto-adopt rule (not a founder answer; not built). (a) stays open for the founder and counsel, and is now a question in the counsel brief (section 10).
 
 ### OD-W2-12 AI monthly spend ceiling (founder; spend)
 
@@ -252,17 +269,18 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
 
 ### OD-W2-13 Child IDs for the catalog corrections (owner)
 
-- **Decided 2026-11-04 (round 2, item 3).** C-1, C-2, C-3, C-4 and C-6 are approved and applied to the catalog, with FIX-HO-021 added: new IDs FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B and FIX-HO-021; FIX-OPSW-001 and FIX-OPSW-005 now Wave 2. Totals: 225 rows, Wave 2 = 20, Wave 8 = 30. See the execution sequence, "Catalog corrections". Wave 3 corrections (`docs/execution/wave-3/outline.md`) are not approved.
+- **Decided 2026-11-04 (round 2, item 3).** C-1, C-2, C-3, C-4 and C-6 are approved and applied to the catalog, with FIX-HO-021 added: new IDs FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B and FIX-HO-021; FIX-OPSW-001 and FIX-OPSW-005 now Wave 2. Totals: 225 rows, Wave 2 = 20, Wave 8 = 30. See the execution sequence, "Catalog corrections". Wave 3 corrections (`docs/execution/wave-3/outline.md`) were not approved on that date. **2026-11-07 (round 7, item 1):** two further rows were added, `FIX-SEC-004` (Wave 2) and `FIX-ID-007` (Wave 3, W3-C1): 227 rows, Wave 2 = 21, Wave 3 = 26; W3-C2 to W3-C5 stay proposals.
 
 ### OD-HO-021-01 and OD-HO-021-02 Sign-in provider setup for FIX-HO-021 (owner)
 
 - **OD-HO-021-01.** Credentials for Sign in with Google (an OAuth client) and Sign in with Apple (a paid Apple Developer Program membership). Apple's membership is a spend decision and stays the founder's. Blocks only offering Google or Apple in `HOMEOWNER_OFFERED`.
-- **OD-HO-021-02.** Turn on `Manage user data` (and any other SDK setting the plan names) in the Stytch project, with the sealed variables of OD-HO-001-03. Blocks the live proof and password and passkey in a real environment.
+- **Round 6, item 5 (2026-11-07).** FIX-HO-021 delivers password and passkeys only; Google and Apple come later and OD-HO-021-01 stays open.
+- **OD-HO-021-02.** Turn on `Manage user data` (and any other SDK setting the plan names) in the Stytch project, with the sealed variables of OD-HO-001-03. Blocks the live proof and password and passkey in a real environment. **The owner turns it on at the lead's cue (round 6, item 5, 2026-11-07).**
 - **OD-HO-021-03.** Any password rule beyond the provider's policy is a founder value; none is proposed.
 
 ## 4. Wave 3 decisions
 
-The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due before Wave 3 supply onboarding. None of the decisions below blocks Wave 2.
+The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due before Wave 3 supply onboarding. None of the decisions below blocks Wave 2. **Round 6 (2026-11-07) approved the Wave 3 sequence and outline as they stand; the entries below note what rounds 6 and 7 settled. OD-W3-01 to -06, -09, -10, -11, -12 and -13 stay open.**
 
 ### OD-W3-01 Contractor legal classification (FD-05, counsel)
 
@@ -316,12 +334,14 @@ The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due bef
 - **Question.** Is the contractor admin a distinct role from the technician; are owner and office manager separate; is a sole proprietor both? Proposed default in the ADR: one `contractor_admin` per organization, a sole proprietor holds both roles.
 - **Blocks.** FIX-SUP-001, FIX-CON-001, FIX-CON-011, the organization-scope part of the `Authorizer` (R9 needs an ADR amendment by the first requirement that seeds such a role).
 - **Recommendation.** Adopt the proposed default; the R9 amendment is an ADR change for the founder.
+- **Decided 2026-11-07 (founder, round 6, item 4).** The proposed default is taken: a sole proprietor is a one-person organization. The organization scope id is `supply.contractors.id` (OD-SUP-001-02 option A), with the ADR-0012 R9 amendment of 2026-11-07. The row is `FIX-ID-007`. Whether one organization may have more than one `contractor_admin` user is not decided.
 
 ### OD-W3-08 Invitations to organizations (OD-ID-002-01, OD-ID-003-01, founder)
 
 - **Question.** How long an invitation is valid and what marks it as sent.
 - **Blocks.** FIX-CON-004 and technician invitation (`InviteTechnician`); Wave 1 deferred invitations for this reason (Wave 1 FIX-HO-001, Open Decisions).
 - **Recommendation.** Ask with the Wave 3 round; engineering proposes values only as placeholders in configuration.
+- **2026-11-07 (round 7, item 2).** The lifetime stays a placeholder setting, **undecided**: no default in code, and creating an invitation fails closed in a real environment until it is set (`FIX-ID-007`).
 
 ### OD-W3-09 Retention of credential and insurance documents (FD-14 F-4, founder with counsel)
 
@@ -355,11 +375,12 @@ The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due bef
 - **Blocks.** FIX-CON-004 in practice.
 - **Options.** (A) The inviter copies a one-time link and sends it themselves: no vendor, fine at pilot scale. (B) The identity provider sends it: ties invitations to the vendor. (C) Pull an Engagement email slice forward: a new provider and a catalog change.
 - **Recommendation.** A for the pilot; it needs no vendor or spend.
+- **Decided 2026-11-07 (founder, round 7, item 2).** Option A. Carried out in `FIX-ID-007`; blocks nothing further.
 
 ## 5. Asks in order
 
-1. Send the counsel engagement now (OD-W2-07), because counsel is the longest lead time.
+1. Send the counsel engagement now (OD-W2-07), because counsel is the longest lead time. The brief is updated (2026-11-07); the owner chooses the lawyer and sends it.
 2. Round B: OD-W2-01 and OD-W2-02 together; OD-W2-12 right after.
 3. Round C: OD-W2-03, OD-W2-04. OD-W2-05 and OD-W2-06 are decided (2026-11-03, section 1).
-4. Round D: OD-W3-01 to OD-W3-14, starting with OD-W3-12, OD-W3-07, OD-W3-06.
+4. Round D: OD-W3-01 to OD-W3-14, starting with OD-W3-12, OD-W3-07, OD-W3-06. Rounds 6 and 7 (2026-11-07) settled OD-W3-07, OD-W3-14 and OD-SUP-001-02 and approved the sequence; the rest of round D stays to ask.
 5. Catalog corrections OD-W2-13: decided 2026-11-04 (Wave 3 corrections still to ask).
