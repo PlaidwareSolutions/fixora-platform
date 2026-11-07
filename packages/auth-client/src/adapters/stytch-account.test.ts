@@ -76,11 +76,10 @@ function standIn(script: Script = {}) {
             : { valid_password: true },
         );
       },
-      resetBySession: (o: { password: string }) => {
+      resetBySession: () => {
         calls.push('setPassword');
         if (script.createError !== undefined) return Promise.reject(script.createError);
         if (tokens === null) return Promise.reject(error(401, 'session_not_found'));
-        void o;
         return Promise.resolve({});
       },
       authenticate: (o: { email: string; password: string }) => {
