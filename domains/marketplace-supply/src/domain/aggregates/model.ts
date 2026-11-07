@@ -174,6 +174,8 @@ export interface TechnicianRepository {
     limit: number,
   ): Promise<readonly Technician[]>;
   saveTechnician(tx: Transaction, next: TechnicianState): Promise<Technician>;
+  /** True when the user is a technician of the contractor, in any status (FIX-SUP-003 G-3). */
+  isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean>;
   ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile>;
   replaceSkills(
     tx: Transaction,

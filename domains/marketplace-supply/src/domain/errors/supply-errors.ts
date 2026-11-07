@@ -92,3 +92,126 @@ export const SUPPLY_ERRORS = Object.freeze([
   SUPPLY_WRITE_CONFLICT,
   SUPPLY_WRITE_REJECTED,
 ]);
+
+const TRANSITION_OWNER = 'FIX-SUP-003';
+
+/**
+ * The stable refusals of the FIX-SUP-003 operations (decision D-13). Messages are fixed text; the
+ * only `details` are closed vocabulary values and codes (a state, an operation name, a reason code),
+ * never an id, a licence, a policy number or a name. Each refusal writes nothing.
+ */
+
+/** A (state, operation) pair that is not in the transition table, or a terminal state left. */
+export const SUPPLY_INVALID_STATE_TRANSITION = defineError({
+  code: 'SUPPLY_INVALID_STATE_TRANSITION',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation is not allowed in the current state.',
+  owner: TRANSITION_OWNER,
+  description: 'details.from and details.operation name the state and the operation.',
+});
+
+/** An operation id was already used for a different operation on the aggregate. */
+export const SUPPLY_IDEMPOTENCY_MISMATCH = defineError({
+  code: 'SUPPLY_IDEMPOTENCY_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation id was used for a different operation.',
+  owner: TRANSITION_OWNER,
+});
+
+/** G-2: the step's gate answered no. `details.reason_codes` holds the policy's codes. */
+export const SUPPLY_STEP_GATE_NOT_SATISFIED = defineError({
+  code: 'SUPPLY_STEP_GATE_NOT_SATISFIED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The requirements of this onboarding step are not met.',
+  owner: TRANSITION_OWNER,
+});
+
+/** G-2: no clear answer, which fails closed to a person (specification section 17). */
+export const SUPPLY_STEP_GATE_UNDETERMINED = defineError({
+  code: 'SUPPLY_STEP_GATE_UNDETERMINED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'This onboarding step could not be decided and needs review.',
+  owner: TRANSITION_OWNER,
+  description: 'details.ops_review is true: the command layer routes the case to a person.',
+});
+
+/** G-3, invariant 4: the decider acts for the subject's contractor, or is the technician. */
+export const SUPPLY_SELF_APPROVAL_REFUSED = defineError({
+  code: 'SUPPLY_SELF_APPROVAL_REFUSED',
+  category: 'POLICY',
+  status: 403,
+  retryable: false,
+  message: 'This decision must be made by someone independent of the contractor.',
+  owner: TRANSITION_OWNER,
+});
+
+/** G-3: the decider's scope could not be read, so independence cannot be shown. */
+export const SUPPLY_DECIDER_SCOPE_UNKNOWN = defineError({
+  code: 'SUPPLY_DECIDER_SCOPE_UNKNOWN',
+  category: 'POLICY',
+  status: 403,
+  retryable: false,
+  message: 'The independence of this decision could not be confirmed.',
+  owner: TRANSITION_OWNER,
+});
+
+/** G-4: `details.reason_codes` holds the closed eligibility reasons. */
+export const SUPPLY_NOT_ELIGIBLE = defineError({
+  code: 'SUPPLY_NOT_ELIGIBLE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The technician does not meet the eligibility requirements.',
+  owner: TRANSITION_OWNER,
+});
+
+/** G-5: no expiry, or one already past (OD-SUP-003-03). */
+export const SUPPLY_CREDENTIAL_EXPIRY_INVALID = defineError({
+  code: 'SUPPLY_CREDENTIAL_EXPIRY_INVALID',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'A verified credential needs an expiry date in the future.',
+  owner: TRANSITION_OWNER,
+});
+
+/** G-5: no active evidence object with a verified upload. */
+export const SUPPLY_CREDENTIAL_EVIDENCE_MISSING = defineError({
+  code: 'SUPPLY_CREDENTIAL_EVIDENCE_MISSING',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The credential has no confirmed evidence to verify.',
+  owner: TRANSITION_OWNER,
+});
+
+/** G-7: the expiry time has not passed. */
+export const SUPPLY_CREDENTIAL_NOT_EXPIRED = defineError({
+  code: 'SUPPLY_CREDENTIAL_NOT_EXPIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The credential has not reached its expiry time.',
+  owner: TRANSITION_OWNER,
+});
+
+export const SUPPLY_TRANSITION_ERRORS = Object.freeze([
+  SUPPLY_INVALID_STATE_TRANSITION,
+  SUPPLY_IDEMPOTENCY_MISMATCH,
+  SUPPLY_STEP_GATE_NOT_SATISFIED,
+  SUPPLY_STEP_GATE_UNDETERMINED,
+  SUPPLY_SELF_APPROVAL_REFUSED,
+  SUPPLY_DECIDER_SCOPE_UNKNOWN,
+  SUPPLY_NOT_ELIGIBLE,
+  SUPPLY_CREDENTIAL_EXPIRY_INVALID,
+  SUPPLY_CREDENTIAL_EVIDENCE_MISSING,
+  SUPPLY_CREDENTIAL_NOT_EXPIRED,
+]);

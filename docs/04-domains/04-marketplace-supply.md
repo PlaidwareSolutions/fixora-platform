@@ -363,3 +363,10 @@ The domain foundation is complete when:
 Proposed by the Wave 3 early-start lane; the Wave 2 lead accepts or drops it at merge.
 
 - **Section 3, Owned entities.** `License` and `InsurancePolicy` are detail records of one `Credential`, which holds their state, expiry and decision, so the credential machine of section 5 applies to them and no insurance machine exists. A credential of kind `OTHER` has no detail record; `OTHER` is not a category. An `InsurancePolicy` is held by a contractor only (Data Architecture section 16 has no technician insurance prefix).
+
+# Amendment 2026-11-06: FIX-SUP-003
+
+Proposed by the Wave 3 early-start lane; the Wave 2 lead accepts or drops it at merge.
+
+- **Section 5, State machines.** `REJECTED` is entered from `REVIEW`; `SUSPENDED` from `APPROVED` and `ACTIVE`; `INACTIVE` from every state that is not terminal, so a withdrawn invitation can end. These are operating choices, not a neutral reading. `REJECTED` and `INACTIVE` are terminal and `SUSPENDED` leaves only for `INACTIVE`, so until OD-SUP-003-02 is decided a suspension can end only in termination, and a technician still in onboarding cannot be held, only deactivated. A credential reaches `EXPIRED` only through `EXPIRING`, as drawn; eligibility reads the expiry time and does not wait for the status, and a credential in `EXPIRING` still counts as current until that time.
+- **Section 6, Invariants.** Invariant 4 is extended and enforced on scope, not role. Its text covers administrators and eligibility requirements; the build refuses anyone acting for the technician's contractor, any technician of that contractor, and the technician, for the approval and rejection of a technician and the verification and rejection of a credential; an unknown scope is refused too. Invariant 3 says "revoked", and section 5 has no such state: OD-SUP-003-01.

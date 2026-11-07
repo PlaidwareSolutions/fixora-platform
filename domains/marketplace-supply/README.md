@@ -9,7 +9,16 @@ Marketplace Supply domain module. Owning PostgreSQL schema: `supply`. Specificat
 
 FIX-SUP-001 adds the schema foundation (migration `0029`): every entity of specification section 3,
 the aggregates, the domain-private repositories and the type-only public contract. Commands,
-queries, routes and events arrive with FIX-SUP-002 and FIX-SUP-004, and state rules with FIX-SUP-003.
+queries, routes and events arrive with FIX-SUP-002 and FIX-SUP-004. FIX-SUP-003 adds the state rules.
+
+## State machines
+
+`domain/state-machines/transitions.ts` is the one list of status moves; the operations beside it are
+pure and service-only. `application/commands/transition-service.ts` runs one operation in the
+caller's transaction: operation id, version check, operation, compare-and-set save. A caller that
+catches a refusal must roll back. Guards take what they need as inputs: a step gate from policy, a
+decider with the contractors they act for, and the eligibility inputs. Absent or unknown input
+refuses, so nothing activates until FIX-SUP-002 can supply a requirement set (OD-W3-02).
 
 ## Aggregates
 
