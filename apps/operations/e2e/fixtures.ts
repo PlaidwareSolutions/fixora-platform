@@ -84,6 +84,22 @@ export function expectConsoleErrors(pattern: RegExp): void {
   test.info().annotations.push({ type: 'expect-console-errors', description: pattern.source });
 }
 
+/** A custom answer of the API stub for a request that is not `GET /api/v1/me` (FIX-OPSW-005). */
+export interface ApiAnswer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers?: Record<string, string>;
+  /** Hold the answer for this many milliseconds (a slow server). */
+  readonly delayMs?: number;
+}
+
+export interface ApiRequestView {
+  readonly method: string;
+  readonly path: string;
+  readonly headers: Record<string, string>;
+  readonly body: unknown;
+}
+
 export interface Stubs {
   /** Requests that reached the API origin, as `METHOD path`. */
   readonly apiRequests: string[];
@@ -99,6 +115,8 @@ export interface Stubs {
   codeFails: boolean;
   /** The provider cannot send the code. */
   sendFails: boolean;
+  /** Answers every API request but `GET /api/v1/me`; unset: 404 as before. */
+  handler: ((request: ApiRequestView) => ApiAnswer | undefined) | undefined;
 }
 
 function jwt(): string {
@@ -159,6 +177,7 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
     me,
     codeFails: false,
     sendFails: false,
+    handler: undefined,
   };
 
   await page.route(`${API_ORIGIN}/**`, async (route) => {
@@ -177,6 +196,27 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
     if (request.method() === 'GET' && path === '/api/v1/me') {
       stubs.meAuthorizations.push(request.headers().authorization ?? '');
       await json(route, stubs.me.status, stubs.me.body, cors);
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = request.postData() === null ? undefined : JSON.parse(request.postData() ?? '');
+    } catch {
+      parsed = undefined;
+    }
+    const answer = stubs.handler?.({
+      method: request.method(),
+      path,
+      headers: request.headers(),
+      body: parsed,
+    });
+    if (answer !== undefined) {
+      if (answer.delayMs !== undefined) await new Promise((r) => setTimeout(r, answer.delayMs));
+      await json(route, answer.status, answer.body, {
+        ...cors,
+        'access-control-expose-headers': 'idempotency-replayed, retry-after',
+        ...answer.headers,
+      });
       return;
     }
     await json(route, 404, { error: { code: 'NOT_FOUND', message: 'x', retryable: false } }, cors);

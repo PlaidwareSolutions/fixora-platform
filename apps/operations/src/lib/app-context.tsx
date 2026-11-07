@@ -16,6 +16,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { type DraftStore, createDraftStore } from './drafts';
+import { guardDrafts } from './person-guard';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
@@ -34,6 +36,8 @@ export interface AppServices {
   readonly api: ApiClient | undefined;
   readonly reporter: ClientReporter;
   readonly notices: NoticeStore;
+  /** What a reviewer typed; above the gate so it outlives the shell (FIX-OPSW-005 D7). */
+  readonly drafts: DraftStore;
 }
 
 export const AppContext = createContext<AppServices | null>(null);
@@ -46,7 +50,8 @@ function tabStorage(): Storage | undefined {
   }
 }
 
-function build(settings: ClientSettings): AppServices {
+/** The composition root, exported so a test can prove its wiring (sign-out and person guard). */
+export function build(settings: ClientSettings): AppServices {
   const notices = createNoticeStore();
   // the tab's storage is handed to the provider only for the development fixture, which keeps its
   // test token there; Fixora code itself never reads or writes it
@@ -65,7 +70,14 @@ function build(settings: ClientSettings): AppServices {
         })
       : undefined;
   const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
-  return { settings, provider, session, api, reporter, notices };
+  const drafts = createDraftStore(() => session.getState().epoch ?? 0);
+  // an unknown person after an ended session drops what was typed (fails closed)
+  guardDrafts(session, provider, drafts);
+  // an explicit sign-out drops everything that was typed
+  session.onSignOut(() => {
+    drafts.clear();
+  });
+  return { settings, provider, session, api, reporter, notices, drafts };
 }
 
 export function AppProviders({

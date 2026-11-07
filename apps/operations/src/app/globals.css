@@ -92,3 +92,67 @@ input {
 .notice {
   color: var(--muted);
 }
+
+/* FIX-OPSW-005: review screens */
+.notice {
+  color: var(--muted);
+  border-left: 4px solid var(--line);
+  padding-left: 0.75rem;
+}
+.notice-box {
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 0.5rem 1rem;
+  margin: 0.75rem 0;
+}
+.notice-box h3 {
+  margin: 0.25rem 0;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.5rem 0;
+}
+th,
+td {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 0.5rem;
+  vertical-align: top;
+}
+.action {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.5rem 1rem;
+  margin: 1rem 0;
+}
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+textarea {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+.media {
+  max-width: 100%;
+  max-height: 24rem;
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+dd {
+  margin: 0;
+}

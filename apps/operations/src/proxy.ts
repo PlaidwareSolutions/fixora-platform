@@ -16,6 +16,7 @@ export function proxy(request: NextRequest): NextResponse {
   const headers = securityHeaders({
     nonce,
     apiOrigin: settings.apiBaseUrl,
+    evidenceOrigin: settings.evidenceOrigin,
     provider: providerOrigins(settings.authProvider),
     developmentRuntime: process.env.NODE_ENV === 'development',
   });

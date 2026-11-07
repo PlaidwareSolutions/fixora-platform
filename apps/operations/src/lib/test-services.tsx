@@ -3,6 +3,7 @@ import { createSessionController } from '@fixora/auth-client';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { createDraftStore } from './drafts';
 import { AppContext, type AppServices } from './app-context';
 import { createNoticeStore } from './notices';
 import { type ClientReport, createReporter } from './reporting';
@@ -48,6 +49,7 @@ export function testServices(
     api: undefined,
     reporter: createReporter((report) => reports.push(report)),
     notices: createNoticeStore(),
+    drafts: createDraftStore(() => session.getState().epoch ?? 0),
   };
   return { services, session, reports };
 }

@@ -173,6 +173,14 @@ export interface HumanReviewQueueEntry extends HumanReviewResponse {
   readonly hold_reasons: readonly HoldReason[];
   readonly usable_media_count: number;
   readonly uploads_in_progress_count: number;
+  /**
+   * A-40: the user the review names (null until it is started), whether any analysis recorded a
+   * safety escalation, and how many times the case already went back for more evidence. Derived
+   * from rows the query loads; they let a reviewer screen offer only what the server will accept.
+   */
+  readonly reviewer_user_id: string | null;
+  readonly safety_escalation_recorded: boolean;
+  readonly evidence_returns_used: number;
 }
 
 export interface HumanReviewQueueResponse {

@@ -1,0 +1,23 @@
+'use client';
+
+import { createContext, useContext } from 'react';
+
+import type { KeptDenial } from './access';
+
+/**
+ * What the shell tells the screens inside it (FIX-OPSW-005 D8): the signed-in user's id, so a
+ * screen knows which review is "mine" (presentation only; the server decides), and whether the last
+ * access re-ask could not be answered, in which case the screens disable their actions.
+ */
+export interface ShellState {
+  readonly userId?: string | undefined;
+  readonly degraded?: KeptDenial | undefined;
+  /** Asks the server for access again (the gate's retry); shown with the degraded notice. */
+  readonly retryAccess?: (() => void) | undefined;
+  /** A list re-read failed and the lists shown may be out of date: actions are switched off. */
+  readonly staleLists?: boolean | undefined;
+}
+
+export const ShellContext = createContext<ShellState>({});
+
+export const useShell = (): ShellState => useContext(ShellContext);
