@@ -99,4 +99,38 @@ State that passkey registration and removal happen at the identity provider and 
 
 ## 3. Implementation record
 
-(Appended as the work proceeds.)
+### 3.1 What was built
+
+- `packages/auth-client`: port additions (`step` on the password request, `reset_sent`, `detail` on a failure, `attach` on the email-code send, `listPasskeys`, `removePasskey`, `accountEmail`, `PasskeyEntry`); the `create` flag removed (M1). Stytch adapter: sign-up, reset start and complete, attach-send, passkey list and removal, address in memory. All additive except the removed `create`, which no screen used. **Coordination note (2026-11-07):** FIX-SEC-004 (#242) extends the same port and adapter with TOTP and factor calls; these additions touch different request variants and optional members, so a merge should be mechanical; the one shared line is the `SignInRequest` union.
+- `apps/api`: `GET /api/v1/me/recent-sign-in` (`confirmRecentSignIn`), OpenAPI, generated contract and client; E2E control server: sign-in facts on mint and renew, and `POST /principals/{token}/age`.
+- `apps/homeowner`: `/sign-up`, `/forgot-password`, `/reset-password`, `/account/passkeys`, guarded `/account/pending`, sign-in links, passkey control by browser support, `HOMEOWNER_OFFERED`, `OFFERED_SCREENS`, `no-referrer` for the token page, funnel names, the development-only SDK stand-in seam, navigation entry.
+- `tests/e2e`: identity-provider simulator and SDK stand-in, a second homeowner server (as `localhost`, because a passkey's relying party id cannot be an IP address), leak recorder, virtual authenticator, `ho-021-password.spec.ts` and `ho-021-passkeys.spec.ts`.
+- No migration (the coordinator's 0031 was not needed). No event, no new permission.
+
+### 3.2 Deviations from the plan
+
+- Pending-screen resend and code confirmation call the provider directly, not through the session controller, because `signing_in` would unmount the protected screen and lose the form (found while building).
+- The weak-password detail is dropped whenever it contains the password as a substring (a test password of `short` against a message containing "too short" showed this; the simulator's tests now use a different probe). Safe, if occasionally terse.
+- AC-02's audit check asserts the actor type `system` and the VerifyUser action; the registry key to actor row mapping is proven by `apps/api/src/email-verification.integration.test.ts` (existing).
+
+### 3.3 Break-by-hand (each committed first, restored with `git checkout`)
+
+| Break | Failing test (reason checked) |
+| --- | --- |
+| sign-up no longer swallows a duplicate | `answers a known address exactly as a new one`: got `failed`, expected `code_sent` |
+| sign-up keeps the session it started | `creates the password, ends the session ...`: the call list lacked `revoke:true` |
+| reset start shows the provider's not-found | `answers a known and an unknown address alike`: got `failed invalid`, expected `reset_sent` |
+| password echoed in the weak-password detail | `carries the provider's own reason ... never the password`: detail present |
+| spent reset token no longer one stable state | `completes with a good token ...`: got `invalid`, expected `expired` |
+| token left in the address | `takeResetToken` tests: no `replaceState` call |
+| `no-referrer` removed from the token page | `proxy.test`: got `strict-origin-when-cross-origin` |
+| passkey change skips the server check (unit) | `changePasskey` tests: got `done`, expected `step_up` |
+| passkey change skips the server check (component, browser) | `ho-021-passkeys` step-up heading never appeared |
+| offered method without a screen | `fails when a method is offered that no screen makes usable` |
+| test SDK read outside development | `is never read in staging/production` |
+| route loses `recentAuthentication` | `routes/identity.test`: flag false |
+| `minLength` added to the password field | `account-forms.test`: not to match `minlength` (first missed: the unit test did not exist; added after the break found no failure) |
+
+### 3.4 Not run
+
+Live provider proof (AC-11); any Stytch, Railway, Staging or Cloudflare action. The vendor SDK method names for passkey list and removal, `duplicate_email`, the verification of an address by a code after `passwords.create`, and reset ending other sessions are unverified.
