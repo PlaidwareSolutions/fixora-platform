@@ -152,3 +152,14 @@ Live provider proof (AC-11); any Stytch, Railway, Staging or Cloudflare action. 
 4. What the provider's raw answers reveal for known versus unknown addresses on sign-up (the code send), reset start and password sign-in. If they differ: hand-off H3.
 5. The weak-password and duplicate ordering is no longer exposed, but confirm the strength check answers the same for known and unknown addresses.
 6. The passkey list and removal method names; that the project accepts `webauthn.register` for the app origin; that a reset ends other sessions.
+
+**Break-by-hand for the review round** (committed first, restored with `git checkout`, the homeowner build redone for the browser breaks):
+
+| Break | Failing test (reason checked) |
+| --- | --- |
+| password may be set before the code is confirmed | `puts the code before the password`: `setPassword` was called |
+| strength check removed | `checks the strength first ...`: got `signed_in`, expected `weak_password` |
+| old address kept across requests | `does not offer a stale address`: got `first@example.test`, expected none |
+| server accepts a pending account at the recent sign-in check | `refuses PENDING_VERIFICATION`, `SUSPENDED` and `CLOSED` |
+| passkeys screen no longer reads the account state (browser) | `B1` spec: the refusal heading never appeared |
+| reset token written to the console (browser) | the reset spec: the console search found the token |
