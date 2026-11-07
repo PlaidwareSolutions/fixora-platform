@@ -40,7 +40,10 @@ describe('the step table (AC-01)', () => {
 
   it('offers a way forward only where the person must act', () => {
     const acting = CONTRACT_STEPS.filter((s) => viewOf(s).action !== undefined);
-    expect(acting.sort()).toEqual(['MORE_EVIDENCE', 'NOT_SENT']);
+    expect(acting.sort()).toEqual(['MORE_EVIDENCE', 'NOT_SENT', 'READY']);
+    // FIX-HO-007: the result is reached from READY only; PREPARING_RESULT has no way to a result
+    expect(viewOf('READY').action).toBe('result');
+    expect(viewOf('PREPARING_RESULT').action).toBeUndefined();
     expect(viewOf('MORE_EVIDENCE').action).toBe('capture');
     expect(viewOf('NOT_SENT').action).toBe('questions');
   });

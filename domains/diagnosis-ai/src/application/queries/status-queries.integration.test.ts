@@ -392,6 +392,43 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
     });
   });
 
+  test('FIX-HO-007 M5: an unsupported analysis reads as the review it becomes, not as an error, a stop or a distinct outcome', async () => {
+    const versions = await inTx((tx) => registerVersions(tx));
+    const analysing = await workerStep(
+      await workerStep(await submit(ALLOW), 'startMediaProcessing'),
+      'startAnalysis',
+    );
+    const out = await inTx((tx) =>
+      app.commands.recordAIAnalysis(tx, {
+        actor: worker,
+        operationId: newId(),
+        caseId: analysing.caseId,
+        expectedVersion: analysing.version,
+        analysis: {
+          kind: 'output',
+          output: {
+            outcome: 'UNSUPPORTED',
+            providerKey: versions.providerKey,
+            modelVersionId: versions.modelVersionId,
+            promptVersionId: versions.promptVersionId,
+            ruleVersionId: versions.ruleVersionId,
+            inputReferences: [{ kind: 'intake_answer', id: newId() }],
+            propertyContextVersion: 3,
+          },
+        },
+      }),
+    );
+    expect(out.data.status).toBe('REVIEW_REQUIRED');
+    const read = await status(analysing.caseId);
+    // the same step and the same governed words as any case waiting for a person; no result exists
+    expect(read).toMatchObject({ step: 'WAITING_FOR_PERSON', safety_notice: null });
+    expect(read.notice.text).toMatch(/waiting for a person/);
+    const result = await inTx(() => app.queries.getPreliminaryResult(analysing.caseId)).catch(
+      (e: unknown) => e,
+    );
+    expect(isAppError(result) && result.code).toBe('DIAGNOSIS_RESULT_NOT_READY');
+  });
+
   test('a case sent back for more evidence is MORE_EVIDENCE, a never-sent draft is NOT_SENT', async () => {
     const neverSent = await draft();
     const held = await allowedInReview();

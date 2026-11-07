@@ -12914,7 +12914,8 @@
           "diagnostic_case_id",
           "status",
           "recommendations",
-          "scope"
+          "scope",
+          "presentation"
         ],
         "additionalProperties": false,
         "properties": {
@@ -12945,7 +12946,8 @@
               "required": [
                 "recommendation_code",
                 "source_type",
-                "confidence"
+                "confidence",
+                "text"
               ],
               "properties": {
                 "recommendation_code": {
@@ -12959,16 +12961,79 @@
                     "number",
                     "null"
                   ]
+                },
+                "text": {
+                  "description": "The governed words for this recommendation (A-45); never the raw code.",
+                  "type": "string"
                 }
               }
             }
           },
           "scope": {
+            "description": "The reviewer scope; content is null in a release composition (A-46).",
             "type": [
               "object",
               "null"
             ],
             "additionalProperties": true
+          },
+          "presentation": {
+            "description": "The governed wording of the result screen (A-45). The client adds no wording of its own.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "wording_set_id",
+              "wording_version",
+              "release_status",
+              "preliminary_label",
+              "confidence_notice",
+              "limitations_notice",
+              "safety_instruction",
+              "next_step_notice",
+              "booking_notice",
+              "reviewed_notice"
+            ],
+            "properties": {
+              "wording_set_id": {
+                "type": "string"
+              },
+              "wording_version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "release_status": {
+                "type": "string",
+                "enum": [
+                  "NOT_FOR_RELEASE",
+                  "GOVERNED"
+                ]
+              },
+              "preliminary_label": {
+                "type": "string"
+              },
+              "confidence_notice": {
+                "type": "string"
+              },
+              "limitations_notice": {
+                "type": "string"
+              },
+              "safety_instruction": {
+                "type": "string"
+              },
+              "next_step_notice": {
+                "type": "string"
+              },
+              "booking_notice": {
+                "type": "string"
+              },
+              "reviewed_notice": {
+                "description": "Present only when a person reviewed the result; no reviewer detail.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       },

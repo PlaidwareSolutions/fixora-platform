@@ -26,6 +26,12 @@
  * but are no longer evidence. A declaration whose trees do not match, or whose revert is not on
  * main, is reported as ROLLBACK_INVALID and excludes nothing.
  *
+ * A commit whose subject starts with a requirement ID but which changed only documents (a planning
+ * note, not implementation) is declared as `not_implementation: <sha>` (comma-separated full SHAs).
+ * It stays in history and is no longer evidence. A declared commit that is not on main, or that
+ * touched anything outside `docs/`, is reported as NOT_IMPLEMENTATION_INVALID and excludes nothing,
+ * so the declaration can never hide code.
+ *
  * One source for the plan, one for the evidence. The catalog, the list of requirement files, their
  * working statuses and the execution sequences are read from the working tree, which is the pull
  * request's own tree: a pull request that adds a catalog row together with its requirement file
@@ -245,6 +251,43 @@ export function parseRollbacks(value) {
 }
 
 /**
+ * Parses the report's `not_implementation:` claim: comma-separated full commit SHAs, or `none`.
+ * Malformed entries are a usage error, never silently ignored.
+ */
+export function parseNotImplementation(value) {
+  if (value === undefined || value === '' || value === 'none') return [];
+  return value.split(',').map((item) => {
+    if (!/^[0-9a-f]{40}$/.test(item.trim()))
+      throw new Error(`invalid not_implementation entry: ${JSON.stringify(item.trim())}`);
+    return item.trim();
+  });
+}
+
+/**
+ * The declared commits that really are documents only and on main. Anything else is returned as
+ * invalid and excludes nothing.
+ */
+export function notImplementationCommits(root, ref, shas) {
+  const excluded = new Set();
+  const invalid = [];
+  for (const sha of shas) {
+    if (tryGit(root, ['merge-base', '--is-ancestor', sha, ref]) === null) {
+      invalid.push({ sha, reason: `not reachable from ${ref}` });
+      continue;
+    }
+    const files = (tryGit(root, ['show', '--format=', '--name-only', sha]) ?? '')
+      .split('\n')
+      .filter(Boolean);
+    if (files.length === 0 || files.some((file) => !file.startsWith('docs/'))) {
+      invalid.push({ sha, reason: 'changed something other than documents' });
+      continue;
+    }
+    excluded.add(sha);
+  }
+  return { excluded, invalid };
+}
+
+/**
  * Commits a declared rollback removed from main's effective content: everything reachable from
  * the revert commit's parent but not from the base. A declaration counts only when the revert
  * commit is reachable from `ref` and its tree equals the base commit's tree, which is exactly what
@@ -408,6 +451,21 @@ export function compute(root, options = {}) {
     });
   }
 
+  const declared = notImplementationCommits(
+    root,
+    main.ref,
+    options.notImplementation ??
+      parseNotImplementation(parseReportClaims(reportText)?.not_implementation),
+  );
+  for (const item of declared.invalid) {
+    discrepancies.push({
+      code: 'NOT_IMPLEMENTATION_INVALID',
+      id: item.sha.slice(0, 7),
+      message: `not_implementation entry ${item.sha} rejected: ${item.reason}`,
+    });
+  }
+  const notEvidence = new Set([...rolledBack.excluded, ...declared.excluded]);
+
   const seen = new Set();
   for (const { id, path, inTree } of checked) {
     if (seen.has(id)) continue;
@@ -417,7 +475,7 @@ export function compute(root, options = {}) {
     const worktreeText = inTree ? readAt(root, null, path) : null;
     const mainStatus = mainText ? parseRequirementStatus(mainText) : null;
     const worktreeStatus = worktreeText ? parseRequirementStatus(worktreeText) : null;
-    const mergedCommits = implementationCommits(root, main.ref, id, rolledBack.excluded);
+    const mergedCommits = implementationCommits(root, main.ref, id, notEvidence);
     const lifecycle = classify({ mainStatus, worktreeStatus, mergedCommits });
     const entry = catalogById.get(id);
     if (!entry && inTree)

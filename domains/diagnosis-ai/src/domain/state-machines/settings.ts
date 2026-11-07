@@ -6,6 +6,7 @@ import {
   type IntakeQuestionSet,
   placeholderIntakeQuestionSet,
 } from '../value-objects/intake-questions.js';
+import { type ResultWording, placeholderResultWording } from '../value-objects/result-wording.js';
 import { type StatusWording, placeholderStatusWording } from '../value-objects/status-wording.js';
 import { isCode } from '../value-objects/checks.js';
 import { type SafetyGuidanceRef, isSafetyGuidanceRef } from '../value-objects/vocabulary.js';
@@ -172,6 +173,12 @@ export interface DiagnosisGovernance {
    * screen. Absent means the placeholder, which is NOT FOR RELEASE (OD-W2-05, OD-W2-07).
    */
   readonly statusWording?: StatusWording;
+  /**
+   * The governed result wording (FIX-HO-007, A-45): the label, summary, confidence, limits, safety
+   * instruction, next step and booking sentences of the result screen. Absent means the
+   * placeholder, which is NOT FOR RELEASE (OD-W2-04, OD-W2-07).
+   */
+  readonly resultWording?: ResultWording;
 }
 
 /**
@@ -188,7 +195,13 @@ export function placeholderGovernance(): DiagnosisGovernance {
     intakeQuestions: placeholderIntakeQuestionSet(),
     captureWording: placeholderCaptureWording(),
     statusWording: placeholderStatusWording(),
+    resultWording: placeholderResultWording(),
   });
+}
+
+/** The result wording a composition serves: the governed one, or the placeholder when none was given. */
+export function resultWordingOf(governance: DiagnosisGovernance): ResultWording {
+  return governance.resultWording ?? placeholderResultWording();
 }
 
 /** The status wording a composition serves: the governed one, or the placeholder when none was given. */
