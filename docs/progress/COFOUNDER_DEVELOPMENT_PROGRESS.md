@@ -4,7 +4,7 @@
 
 | Report identity | |
 |---|---|
-| Last updated | 2026-11-06 |
+| Last updated | 2026-11-07 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
 | As of `main` commit | `841b440e5982a0dc0f2f6062ab17d57246206dc3` |
 | Prepared on | branch `docs/reconcile-ho007`, at `main` `841b440`, the merge of pull request #235. This copy is the post-merge reconciliation required by Operating Manual section 24 for the merges since the last report: #234 (the last reconciliation), #230 (the Wave 3 planning drafts, `64596f4`), #236 (a progress tool fix, `cd19afc`) and #235 FIX-HO-007 (`841b440`). |
