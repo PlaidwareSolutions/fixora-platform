@@ -71,3 +71,13 @@ A client of eight Diagnosis operations. Pages hold no data; every datum comes th
 D1 first failed to apply (the string had been reformatted by prettier); it was re-run with the real text.
 
 The first battery on the re-review fixes failed at `e2e` (exit 1): my browser test still expected the old close statement ("held for a person, not refused") after the statement was rewritten; the unit tests had been updated and the browser test had not. The browser test now asserts the new text (the household notice and the recorded outcome). The shared harness suite then reported an interrupted run (exit 130) because turbo stopped it after that failure; it passed in earlier batteries. The same battery also logged `createdb ... port 55477 refused` at its start (the PostgreSQL 18 cluster was down while the script created the scratch database), so its `pg18` line is not clean evidence; the next battery is the one reported.
+
+## 4. Completion
+
+Independent HIGH review and `/security-review` method at `03372df` (HIGH: no blocker, 3 major, 13 minor; security: no findings). HIGH re-review of the fixes at `15bec7a` (no blocker, 2 major, 8 minor). The lead read the last round: the reviewer is told what a held close really does, and the held line comes from the offer. The reviewers ran no tests. The evidence for tests is the full battery at `5a8cff9` (16 of 16) and CI on the merged head.
+
+AC-04 stays unticked: evidence expiry and a playing video or audio element were not proven in a browser. AC-18 stays unticked: the not-approved code and scope refusals are proved in the domain and the stub, not over HTTP, because the API harness is the alpha composition. No cross-browser run. One battery run at `e13bccb` lost a test worker in `@fixora/api` (`Worker exited unexpectedly`); the file was not identified and the step passed on the next run.
+
+**DONE here means merged code, not live.** Rule R-1 stands: this application must not go live, and no staff may use real data in it, before H-5a and the session transport decision (OD-OPSW-001-03, OD-OPSW-001-05). OD-OPSW-005-03 (a) and H-13f block invited users.
+
+**After merge:** no migration, no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done.

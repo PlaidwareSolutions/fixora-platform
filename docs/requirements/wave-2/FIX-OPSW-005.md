@@ -1,6 +1,6 @@
 # FIX-OPSW-005 - AI review queue and workbench
 
-**Status:** IN_PROGRESS  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis (moved from Wave 8 by catalog correction C-3, 2026-11-04)  
 **Sequence:** 19 of 20  
 **Priority:** P0  
@@ -159,26 +159,26 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] AC-01 The queue lists open reviews oldest first with status, hold reasons, usable and in-progress counts, who started it and the returns used, and the held cases with their reasons; both re-read on focus, reconnect and refresh.
-- [ ] AC-02 "Send to review" calls `routeHeldCaseToReview` with the version the list showed and opens the returned review; the screen says routing does not clear a refusal.
-- [ ] AC-03 A `REQUESTED` review offers Start; the request carries the case version read and one idempotency key; after it the reviewer sees themselves as the named reviewer.
+- [x] AC-01 The queue lists open reviews oldest first with status, hold reasons, usable and in-progress counts, who started it and the returns used, and the held cases with their reasons; both re-read on focus, reconnect and refresh.
+- [x] AC-02 "Send to review" calls `routeHeldCaseToReview` with the version the list showed and opens the returned review; the screen says routing does not clear a refusal.
+- [x] AC-03 A `REQUESTED` review offers Start; the request carries the case version read and one idempotency key; after it the reviewer sees themselves as the named reviewer.
 - [ ] AC-04 Evidence is requested only by a click; links are held in memory, shown inline only when the storage origin is configured, dropped at expiry and on leaving, and never appear in a URL, log, report or storage.
-- [ ] AC-05 A refused or escalated case offers the safety close only: no result, no send-back, no route to AI, in any state of the screen.
-- [ ] AC-06 A case held for a person offers a written result (only with at least one usable upload and none arriving; otherwise a statement), a send-back with the returns used shown, and, with nothing usable, the safety close; the server's refusals at the limit and at the floor are shown.
-- [ ] AC-07 An ordinary review offers complete (result ready) and send back; no other outcome is offered.
-- [ ] AC-08 A review another user started is read-only for this reviewer; `DIAGNOSIS_ACTOR_NOT_PERMITTED` is still handled.
-- [ ] AC-09 The result form carries the duty that a result must not tell the household to do the repair, offers no price field, and shows the server's figure, do-it-yourself, unapproved-code and unapproved-scope refusals with the text kept; the scope field is absent in production.
-- [ ] AC-10 Every action states what it will change and asks for confirmation before sending; each command sends the case version and an idempotency key; a retry reuses the key; an edit renews it; a conflict re-reads and keeps the text.
-- [ ] AC-11 Typed text survives a transient failure, including a tab-focus 503, an offline period, a timeout and a session expiry followed by sign-in; it is dropped on sign-out, for a different person and when access is refused for the person.
-- [ ] AC-12 The last grant is kept on `unavailable`, `timeout` and `offline`; actions are disabled while it is degraded; every other denial still removes the shell.
-- [ ] AC-13 `AUTH_MULTI_FACTOR_REQUIRED` from any call shows the second-factor screen; `AUTH_RECENT_SIGN_IN_REQUIRED` shows session ended with the text kept.
-- [ ] AC-14 Every page under `src/app` except the root layout starts with `'use client'`, is not async and imports no data; `error.tsx` and `global-error.tsx` exist and show no data.
-- [ ] AC-15 No evidence link, object key, note, guidance reference or token reaches a log, URL, report or browser storage (source scans and the reporter test).
-- [ ] AC-16 Axe (WCAG 2.2 AA rules) runs clean in a browser on the queue, the held list, the workbench in each state and each action form, and the refusal and degraded states (the FIX-OPSW-001 waiver ends here).
-- [ ] AC-17 Amendment A-40: `listHumanReviewQueue` returns `reviewer_user_id`, `safety_escalation_recorded` and `evidence_returns_used`; the contract, the generated client and the server tests agree.
+- [x] AC-05 A refused or escalated case offers the safety close only: no result, no send-back, no route to AI, in any state of the screen.
+- [x] AC-06 A case held for a person offers a written result (only with at least one usable upload and none arriving; otherwise a statement), a send-back with the returns used shown, and, with nothing usable, the safety close; the server's refusals at the limit and at the floor are shown.
+- [x] AC-07 An ordinary review offers complete (result ready) and send back; no other outcome is offered.
+- [x] AC-08 A review another user started is read-only for this reviewer; `DIAGNOSIS_ACTOR_NOT_PERMITTED` is still handled.
+- [x] AC-09 The result form carries the duty that a result must not tell the household to do the repair, offers no price field, and shows the server's figure, do-it-yourself, unapproved-code and unapproved-scope refusals with the text kept; the scope field is absent in production.
+- [x] AC-10 Every action states what it will change and asks for confirmation before sending; each command sends the case version and an idempotency key; a retry reuses the key; an edit renews it; a conflict re-reads and keeps the text.
+- [x] AC-11 Typed text survives a transient failure, including a tab-focus 503, an offline period, a timeout and a session expiry followed by sign-in; it is dropped on sign-out, for a different person and when access is refused for the person.
+- [x] AC-12 The last grant is kept on `unavailable`, `timeout` and `offline`; actions are disabled while it is degraded; every other denial still removes the shell.
+- [x] AC-13 `AUTH_MULTI_FACTOR_REQUIRED` from any call shows the second-factor screen; `AUTH_RECENT_SIGN_IN_REQUIRED` shows session ended with the text kept.
+- [x] AC-14 Every page under `src/app` except the root layout starts with `'use client'`, is not async and imports no data; `error.tsx` and `global-error.tsx` exist and show no data.
+- [x] AC-15 No evidence link, object key, note, guidance reference or token reaches a log, URL, report or browser storage (source scans and the reporter test).
+- [x] AC-16 Axe (WCAG 2.2 AA rules) runs clean in a browser on the queue, the held list, the workbench in each state and each action form, and the refusal and degraded states (the FIX-OPSW-001 waiver ends here).
+- [x] AC-17 Amendment A-40: `listHumanReviewQueue` returns `reviewer_user_id`, `safety_escalation_recorded` and `evidence_returns_used`; the contract, the generated client and the server tests agree.
 - [ ] AC-18 One API integration test drives the chain the screens send (list, route, start, evidence, conclude, send back, safety close, and each refusal) through the real pipeline and the real `Authorizer`.
-- [ ] AC-19 Rule R-1 is stated in this file, in the plan, in `apps/operations/README.md` and on the review pages, and the report says what stops it going live.
-- [ ] AC-20 The mismatches and hand-offs of the plan (M-1 to M-12, H-5a, H-10, H-11 and the others) are recorded; the backlog, the manifest and the sequence no longer say no requirement file exists.
+- [x] AC-19 Rule R-1 is stated in this file, in the plan, in `apps/operations/README.md` and on the review pages, and the report says what stops it going live.
+- [x] AC-20 The mismatches and hand-offs of the plan (M-1 to M-12, H-5a, H-10, H-11 and the others) are recorded; the backlog, the manifest and the sequence no longer say no requirement file exists.
 
 ## Unit Tests
 
