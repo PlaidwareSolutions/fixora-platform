@@ -991,6 +991,46 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     expect(await snapshot(escalated.caseId, escalated.reviewId)).toEqual(beforeEscalated);
   });
 
+  test('R-18 (A-40): the queue entry names the reviewer, the escalation and the returns used; an unstarted review names nobody', async () => {
+    const queue = async (reviewId: string) =>
+      (await app.queries.listHumanReviewQueue(200)).reviews.find((x) => x.review_id === reviewId);
+    // routed, not started: nobody is named
+    const waiting = await mediaProcessing(NO_POLICY, 1);
+    const routed = await route(waiting);
+    expect(await queue(routed.reviewId)).toMatchObject({
+      status: 'REQUESTED',
+      reviewer_user_id: null,
+      safety_escalation_recorded: false,
+      evidence_returns_used: 0,
+    });
+    // started: the named reviewer, no escalation, nothing returned yet
+    const held = await inReview(NO_POLICY);
+    expect(await queue(held.reviewId)).toMatchObject({
+      status: 'IN_PROGRESS',
+      reviewer_user_id: held.reviewer,
+      safety_escalation_recorded: false,
+      evidence_returns_used: 0,
+    });
+    // an earlier completed review that sent the case back is counted
+    await inTx((tx) =>
+      tx.query(
+        `INSERT INTO diagnosis.human_reviews
+           (id, diagnostic_case_id, status, reviewer_user_id, outcome, requested_at, completed_at)
+         VALUES ($1, $2, 'COMPLETED', $3, 'MORE_EVIDENCE_REQUIRED', now() - interval '2 hours', now() - interval '1 hour')`,
+        [newId(), held.caseId, held.reviewer],
+      ),
+    );
+    expect((await queue(held.reviewId))?.evidence_returns_used).toBe(1);
+    // a recorded escalation is flagged
+    const escalated = await afterAnalysis('SAFETY_ESCALATION');
+    expect(await queue(escalated.reviewId)).toMatchObject({
+      reviewer_user_id: escalated.reviewer,
+      safety_escalation_recorded: true,
+    });
+    const ordinary = await afterAnalysis('HUMAN_REVIEW_REQUIRED');
+    expect((await queue(ordinary.reviewId))?.safety_escalation_recorded).toBe(false);
+  });
+
   test('R-16 (A-29, A-30, A-31): through createDiagnosisApplication with release true, a code must be on the governed list, an empty list approves nothing, scope content is refused entirely and never prose; the alpha is not gated', async () => {
     const governedQuestions = {
       ...placeholderIntakeQuestionSet(),

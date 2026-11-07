@@ -36,7 +36,8 @@ saveExact: true
 # post-install script; domains, applications and browser packages never import it.
 # FIX-HO-001 adds the browser end-to-end runner the Repository & Workspace Specification section 3
 # names (@playwright/test, behind tests/e2e only), the WCAG rule engine of its AC-15
-# (@axe-core/playwright, tests/e2e only) and the identity provider's browser SDK
+# (@axe-core/playwright, tests/e2e and, from FIX-OPSW-005, apps/operations/e2e: the axe checks
+# FIX-OPSW-001 required before the first data screen) and the identity provider's browser SDK
 # (@stytch/vanilla-js, behind @fixora/auth-client's one adapter module only; OD-HO-001-04).
 catalogMode: strict
 catalog:

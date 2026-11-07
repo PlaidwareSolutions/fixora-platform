@@ -102,3 +102,61 @@ describe('clientSettingsFrom (AC-09)', () => {
     );
   });
 });
+
+describe('PUBLIC_EVIDENCE_ORIGIN (FIX-OPSW-005 D10)', () => {
+  const configured = {
+    ...BASE,
+    PUBLIC_AUTH_PROVIDER: 'stytch',
+    PUBLIC_API_BASE_URL: 'https://api.example.test',
+    PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: 't',
+  } as const;
+
+  it('is absent unless set, and an origin when set', () => {
+    expect(clientSettingsFrom(configured).evidenceOrigin).toBeUndefined();
+    expect(
+      clientSettingsFrom({ ...configured, PUBLIC_EVIDENCE_ORIGIN: 'https://bucket.example.test' })
+        .evidenceOrigin,
+    ).toBe('https://bucket.example.test');
+    expect(
+      clientSettingsFrom({ ...configured, PUBLIC_EVIDENCE_ORIGIN: 'https://bucket.example.test/' })
+        .evidenceOrigin,
+    ).toBe('https://bucket.example.test');
+  });
+
+  it('refuses a value that is not an https origin, and http outside loopback in development', () => {
+    for (const value of [
+      'not a url',
+      'http://bucket.example.test',
+      'https://user:pw@bucket.example.test',
+      'https://bucket.example.test/?q=1',
+      'https://bucket.example.test/#x',
+      // a path is refused, not stripped (minor 5)
+      'https://bucket.example.test/x',
+      'https://bucket.example.test/prefix/',
+      // a host with a wildcard or an unusual character
+      'https://*.example.test',
+      'https://buc_ket.example.test',
+      'https://bucket.example.test:8443/x',
+    ]) {
+      expect(
+        () => clientSettingsFrom({ ...configured, PUBLIC_EVIDENCE_ORIGIN: value }),
+        value,
+      ).toThrow(/PUBLIC_EVIDENCE_ORIGIN/);
+    }
+    for (const loopback of [
+      'http://127.0.0.1:9000',
+      'http://[::1]:9000',
+      'http://localhost:9000',
+    ]) {
+      expect(
+        clientSettingsFrom({
+          ...configured,
+          PUBLIC_APP_ENV: 'development',
+          PUBLIC_AUTH_PROVIDER: 'fixture',
+          PUBLIC_EVIDENCE_ORIGIN: loopback,
+        }).evidenceOrigin,
+        loopback,
+      ).toBe(loopback);
+    }
+  });
+});

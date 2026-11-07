@@ -1,6 +1,6 @@
 import type { SessionState } from '@fixora/auth-client';
 
-import type { AccessState, DenialState } from './access';
+import type { AccessState, DenialState, KeptDenial } from './access';
 
 /**
  * The one decision of what a page shows (FIX-OPSW-001 D6): a pure function of whether sign-in is
@@ -20,7 +20,13 @@ export type ScreenState =
 export type RetryKind = 'restore' | 'access';
 
 export type GateOutcome =
-  | { readonly kind: 'shell'; readonly permissions: readonly string[] }
+  | {
+      readonly kind: 'shell';
+      readonly permissions: readonly string[];
+      readonly userId?: string;
+      /** The last re-ask could not be answered; the shell stays and actions are disabled. */
+      readonly degraded?: KeptDenial;
+    }
   | {
       readonly kind: 'screen';
       readonly state: ScreenState;
@@ -78,7 +84,14 @@ export function gate(input: {
   if (access.phase === 'checking') {
     return { kind: 'screen', state: 'loading', signIn: false, signOut: true };
   }
-  if (access.phase === 'granted') return { kind: 'shell', permissions: access.permissions };
+  if (access.phase === 'granted') {
+    return {
+      kind: 'shell',
+      permissions: access.permissions,
+      ...(access.userId === undefined ? {} : { userId: access.userId }),
+      ...(access.degraded === undefined ? {} : { degraded: access.degraded }),
+    };
+  }
   return {
     kind: 'screen',
     state: access.state,

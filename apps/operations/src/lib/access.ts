@@ -29,10 +29,45 @@ export type DenialState =
   | 'rate_limited'
   | 'unexpected';
 
+/**
+ * The failures of the access re-ask that leave the last grant in place (FIX-OPSW-005 D8, hand-off
+ * M-2): the server or the network could not answer, which says nothing about the person. Every other
+ * denial replaces the grant.
+ */
+export type KeptDenial = 'unavailable' | 'timeout' | 'offline';
+export const KEPT_DENIALS: ReadonlySet<DenialState> = new Set<DenialState>([
+  'unavailable',
+  'timeout',
+  'offline',
+]);
+
 export type AccessState =
   | { readonly phase: 'checking' }
-  | { readonly phase: 'granted'; readonly permissions: readonly string[] }
+  | {
+      readonly phase: 'granted';
+      readonly permissions: readonly string[];
+      /** The server's id of the signed-in user, for knowing which review is "mine" (presentation). */
+      readonly userId?: string;
+      /** Set when the last re-ask could not be answered and the previous grant was kept. */
+      readonly degraded?: KeptDenial;
+    }
   | { readonly phase: 'denied'; readonly state: DenialState; readonly reference?: string };
+
+/**
+ * The access state after a new answer. Pure: the previous grant is kept, marked degraded, when the
+ * new answer is a failure of the server or network (and only then); every other answer replaces it,
+ * so a revoked permission or a refused account removes the shell at once.
+ */
+export function nextAccess(previous: AccessState | undefined, answer: AccessState): AccessState {
+  if (
+    previous?.phase === 'granted' &&
+    answer.phase === 'denied' &&
+    KEPT_DENIALS.has(answer.state)
+  ) {
+    return Object.freeze({ ...previous, degraded: answer.state as KeptDenial });
+  }
+  return answer;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -60,7 +95,11 @@ export function decideContext(data: unknown): AccessState {
   if (!permissions.includes(OPERATIONS_ENTRY_PERMISSION)) {
     return { phase: 'denied', state: 'forbidden' };
   }
-  return { phase: 'granted', permissions: Object.freeze([...permissions]) };
+  return {
+    phase: 'granted',
+    permissions: Object.freeze([...permissions]),
+    ...(typeof data.user_id === 'string' ? { userId: data.user_id } : {}),
+  };
 }
 
 const DENIAL_BY_CLIENT_STATE: Readonly<Record<string, DenialState>> = Object.freeze({
@@ -93,7 +132,7 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
   return { phase: 'denied', state, reference: failure.correlationId };
 }
 
-/** One navigation entry and the permission that shows it. Wave 2 has the home only. */
+/** One navigation entry and the permission that shows it. Wave 2 has the home and the AI review queue. */
 export interface NavEntry {
   readonly label: string;
   readonly path: string;
@@ -104,6 +143,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
     path: '/ops',
+    permission: OPERATIONS_ENTRY_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'AI review',
+    path: '/ops/ai-review',
     permission: OPERATIONS_ENTRY_PERMISSION,
   }),
 ]);

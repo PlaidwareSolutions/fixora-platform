@@ -69,3 +69,63 @@ describe('the one operation (AC-11)', () => {
     expect(contract).toMatch(/\/api\/v1\/me:\n\s+get:\n\s+operationId: getCurrentUserContext/);
   });
 });
+
+describe('the review screens: permissions and operations (FIX-OPSW-005 M-12, AC-17)', () => {
+  it.each(['diagnostic.review.read', 'diagnostic.review.complete', 'diagnostic.evidence.read'])(
+    '%s is granted to platform_admin only and is in no household role cell',
+    (key) => {
+      const permission = `'${key}'`;
+      const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(grants.length).toBeGreaterThan(0);
+      expect(grants.every((s) => s.includes("r.key = 'platform_admin'"))).toBe(true);
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it('the eight operations exist in the contract with the paths and methods the screens call', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const expected: [string, string, string][] = [
+      ['listHumanReviewQueue', 'get', '/api/v1/manage/diagnostic-reviews:'],
+      ['listHeldCases', 'get', '/api/v1/manage/diagnostics/held:'],
+      ['getDiagnosticEvidence', 'get', '/api/v1/manage/diagnostics/{diagnosticId}/evidence:'],
+      [
+        'routeHeldCaseToReview',
+        'post',
+        '/api/v1/manage/diagnostics/{diagnosticId}/route-to-review:',
+      ],
+      ['startHumanReview', 'post', '/api/v1/manage/diagnostic-reviews/{reviewId}/start:'],
+      ['completeHumanReview', 'post', '/api/v1/manage/diagnostic-reviews/{reviewId}/complete:'],
+      [
+        'closeWithSafetyGuidance',
+        'post',
+        '/api/v1/manage/diagnostic-reviews/{reviewId}/close-with-safety-guidance:',
+      ],
+      [
+        'concludeHeldCaseWithResult',
+        'post',
+        '/api/v1/manage/diagnostic-reviews/{reviewId}/conclude-with-result:',
+      ],
+    ];
+    for (const [id, method, path] of expected) {
+      const at = contract.indexOf(`  ${path}\n    ${method}:\n      operationId: ${id}\n`);
+      expect(at, id).toBeGreaterThan(-1);
+    }
+  });
+
+  it('the queue entry carries the three fields of amendment A-40, all required', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const entry = contract.slice(contract.indexOf('    HumanReviewQueueEntry:'));
+    const required = entry.slice(0, entry.indexOf('      properties:'));
+    for (const field of [
+      'reviewer_user_id',
+      'safety_escalation_recorded',
+      'evidence_returns_used',
+    ]) {
+      expect(required).toContain(`        - ${field}`);
+    }
+  });
+});

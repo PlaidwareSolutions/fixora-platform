@@ -51,3 +51,27 @@ describe('securityHeaders (AC-12)', () => {
     ).toThrow(/nonce/);
   });
 });
+
+describe('the evidence origin (FIX-OPSW-005 AC-04; B19)', () => {
+  const csp = (evidenceOrigin?: string): string =>
+    securityHeaders({
+      nonce: NONCE,
+      provider: NO_PROVIDER,
+      evidenceOrigin,
+      developmentRuntime: false,
+    })['content-security-policy'] ?? '';
+
+  it('without it, media and images come from the app only', () => {
+    expect(csp()).toContain("img-src 'self' data:;");
+    expect(csp()).toContain("media-src 'self';");
+  });
+
+  it('with it, only img-src and media-src name it, and nothing else widens', () => {
+    const policy = csp('https://bucket.example.test');
+    expect(policy).toContain("img-src 'self' data: https://bucket.example.test;");
+    expect(policy).toContain("media-src 'self' https://bucket.example.test;");
+    expect(policy).toContain("connect-src 'self';");
+    expect(policy).toContain("default-src 'self'");
+    expect(policy.match(/bucket\.example\.test/g)).toHaveLength(2);
+  });
+});

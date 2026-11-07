@@ -15,6 +15,11 @@ export interface ClientSettings {
   readonly apiBaseUrl?: string;
   readonly authProvider: AuthProviderSetting;
   readonly providerPublicToken?: string;
+  /**
+   * The one origin evidence links point at (FIX-OPSW-005 D10); absent: media is not shown in the
+   * browser. Added to `img-src` and `media-src` only.
+   */
+  readonly evidenceOrigin?: string;
   readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
 }
 
@@ -23,7 +28,33 @@ export interface SettingsInput {
   readonly PUBLIC_API_BASE_URL?: string | undefined;
   readonly PUBLIC_AUTH_PROVIDER?: AuthProviderSetting | undefined;
   readonly PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN?: string | undefined;
+  readonly PUBLIC_EVIDENCE_ORIGIN?: string | undefined;
   readonly SERVICE_VERSION: string;
+}
+
+/** An https origin (http on loopback in development) with no path; absent when not set. */
+function originOf(value: string | undefined, development: boolean): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('PUBLIC_EVIDENCE_ORIGIN must be an absolute URL');
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(development && loopback && url.protocol === 'http:')) {
+    throw new Error('PUBLIC_EVIDENCE_ORIGIN must be https (http only on loopback in development)');
+  }
+  // a plain host name or address: no wildcard, no unusual characters, no path to strip
+  if ((!loopback && !/^[a-z0-9.-]+$/.test(url.hostname)) || url.pathname !== '/') {
+    throw new Error('PUBLIC_EVIDENCE_ORIGIN must be an origin: a host name and no path');
+  }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+    throw new Error(
+      'PUBLIC_EVIDENCE_ORIGIN must be an origin without credentials, query or fragment',
+    );
+  }
+  return url.origin;
 }
 
 const VERSION = /^[A-Za-z0-9._:+/-]{1,128}$/;
@@ -54,6 +85,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
   if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {
     throw new Error('PUBLIC_API_BASE_URL must be https (http only on loopback in development)');
   }
+  const evidenceOrigin = originOf(input.PUBLIC_EVIDENCE_ORIGIN, development);
   if (provider === 'fixture' && !development) {
     throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');
   }
@@ -65,6 +97,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     configured: true,
     apiBaseUrl: api.origin,
     authProvider: provider,
+    ...(evidenceOrigin === undefined ? {} : { evidenceOrigin }),
     ...(provider === 'stytch' && input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN !== undefined
       ? { providerPublicToken: input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN }
       : {}),
