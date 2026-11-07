@@ -381,7 +381,7 @@ describe('the recent sign-in check (FIX-HO-021 D7)', () => {
 
 describe('the recent sign-in check refuses an account whose address is not proven (FIX-HO-021 B1)', () => {
   const route = ROUTES.find((candidate) => candidate.operationId === 'confirmRecentSignIn');
-  const call = (status: string | undefined) =>
+  const call = async (status: string | undefined) =>
     route?.handle({
       actor: status === undefined ? { kind: 'unregistered' } : { kind: 'user', id: 'u', status },
     } as never);
