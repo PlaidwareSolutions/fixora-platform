@@ -328,23 +328,14 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       ),
     );
     const expiring = await invite(inviter, organizationId, ['technician']);
-    const later = new Date(now.getTime());
-    now = new Date(T0.getTime() + TEST_LIFETIME_MS + 1);
+    const startedAt = new Date(now.getTime());
     const outsider = (await userAt(h(), 'ACTIVE')).userId;
     try {
-      const cases: Record<string, unknown> = {
-        unknown: 'A'.repeat(43),
-        malformed: 'not a secret',
-        'wrong type': 42,
-        used: used.secret,
-        revoked: revoked.secret,
-        expired: expiring.secret,
-      };
       const refusals = new Map<
         string,
         { code: string | undefined; message: string; details: unknown }
       >();
-      for (const [label, token] of Object.entries(cases)) {
+      const attempt = async (label: string, token: unknown): Promise<void> => {
         const ran = await accept(outsider, token);
         expect(ran.ok, label).toBe(false);
         expect(ran.tables, label).toEqual([]);
@@ -355,7 +346,20 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
           status?: number;
         };
         refusals.set(label, { code: error.code, message: error.message, details: error.details });
-      }
+      };
+      // inside the lifetime, so the used and revoked links are refused for being used or revoked
+      // and for no other reason (a clock past expiry would hide the single-use rule)
+      const cases: Record<string, unknown> = {
+        unknown: 'A'.repeat(43),
+        malformed: 'not a secret',
+        'wrong type': 42,
+        used: used.secret,
+        revoked: revoked.secret,
+      };
+      for (const [label, token] of Object.entries(cases)) await attempt(label, token);
+      // and only now the clock passes the expiry of the third link
+      now = new Date(T0.getTime() + TEST_LIFETIME_MS + 1);
+      await attempt('expired', expiring.secret);
       const distinct = new Set([...refusals.values()].map((r) => JSON.stringify(r)));
       expect([...distinct]).toEqual([
         JSON.stringify({
@@ -370,7 +374,7 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         ),
       ).toBe(0);
     } finally {
-      now = later;
+      now = startedAt;
     }
   });
 
