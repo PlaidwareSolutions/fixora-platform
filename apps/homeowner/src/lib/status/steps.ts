@@ -16,8 +16,8 @@ export interface StepView {
   readonly kind: StepKind;
   /** The step can still change by itself, so the screen refreshes (no request stays open). */
   readonly polls: boolean;
-  /** The way forward the person can take: back to the questions, or back to capture. */
-  readonly action?: 'questions' | 'capture';
+  /** The way forward the person can take: the questions, capture, or (when ready) the result. */
+  readonly action?: 'questions' | 'capture' | 'result';
 }
 
 const progress: StepView = Object.freeze({ kind: 'progress', polls: true });
@@ -31,7 +31,8 @@ export const STEP_VIEWS: Readonly<Record<StatusStep, StepView>> = Object.freeze(
   WAITING_FOR_PERSON: progress,
   WITH_A_PERSON: progress,
   PREPARING_RESULT: progress,
-  READY: Object.freeze({ kind: 'ready', polls: false }),
+  // only `READY` leads to the result: it means the result read answers (FIX-HO-007, H-Result)
+  READY: Object.freeze({ kind: 'ready', polls: false, action: 'result' }),
   STOPPED: Object.freeze({ kind: 'stop', polls: false }),
   CANCELLED: Object.freeze({ kind: 'ended', polls: false }),
 });

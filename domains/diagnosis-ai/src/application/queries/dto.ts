@@ -112,8 +112,25 @@ export interface PreliminaryResultResponse {
     readonly recommendation_code: string;
     readonly source_type: string;
     readonly confidence: number | null;
+    /** Governed words for this recommendation (A-45); never the raw code. */
+    readonly text: string;
   }[];
+  /** `content` is `null` in a release composition: approved templates only (A-45, A-46). */
   readonly scope: { readonly scope_version: number; readonly content: unknown } | null;
+  /** The governed wording of the result screen (A-45). No client-side wording. */
+  readonly presentation: {
+    readonly wording_set_id: string;
+    readonly wording_version: number;
+    readonly release_status: string;
+    readonly preliminary_label: string;
+    readonly confidence_notice: string;
+    readonly limitations_notice: string;
+    readonly safety_instruction: string;
+    readonly next_step_notice: string;
+    readonly booking_notice: string;
+    /** Present only when a person reviewed the result; no reviewer detail. */
+    readonly reviewed_notice: string | null;
+  };
 }
 
 export interface EvidenceResponse {

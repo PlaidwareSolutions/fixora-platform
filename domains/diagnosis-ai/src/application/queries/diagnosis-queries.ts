@@ -10,13 +10,18 @@ import {
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
 import type { DiagnosisSettings } from '../../domain/state-machines/settings.js';
-import { isStuck, statusStep } from '../../domain/state-machines/status-step.js';
+import { isStopRecorded, isStuck, statusStep } from '../../domain/state-machines/status-step.js';
 import type { CaptureWording } from '../../domain/value-objects/capture-requirements.js';
 import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
 import {
   escalationRecorded,
   evidenceReturns,
 } from '../../domain/state-machines/case-operations.js';
+import {
+  type ResultWording,
+  recommendationTextFor,
+  resultPresentation,
+} from '../../domain/value-objects/result-wording.js';
 import type { StatusWording } from '../../domain/value-objects/status-wording.js';
 import type { ReviewStatus } from '../../domain/value-objects/vocabulary.js';
 import {
@@ -59,6 +64,8 @@ export interface QueryDeps {
   readonly captureWording: CaptureWording;
   /** The governed status wording (FIX-HO-006, A-32); the placeholder when none was composed. */
   readonly statusWording: StatusWording;
+  /** The governed result wording (FIX-HO-007, A-45); the placeholder when none was composed. */
+  readonly resultWording: ResultWording;
   /** The governed settings: `maxWaitSeconds` decides when a waiting case is "stuck" (A-32). */
   readonly settings: DiagnosisSettings;
   /** Records the time in state of each status read; no identifier is a label (FIX-HO-006 D11). */
@@ -176,7 +183,7 @@ export const getAnalysisStatus = (
       status: aggregate.case.status,
       hasRecommendation: recommendations.length > 0,
       returnedForEvidence: outcomes.includes('MORE_EVIDENCE_REQUIRED'),
-      stopRecorded: check?.outcome === 'deny' || outcomes.includes('SAFETY_ESCALATION'),
+      stopRecorded: isStopRecorded(check?.outcome, outcomes),
     });
     // time in the status, not time since the last save: a save that keeps the status must not reset it
     const ageMs = Math.max(0, runtime.clock().getTime() - aggregate.case.statusChangedAt.getTime());
@@ -250,7 +257,12 @@ export function listDiagnosticCases(
 
 const PUBLISHED = new Set(['CUSTOMER_DECISION', 'CLOSED']);
 
-/** Labelled preliminary and not technician-confirmed; carries no figure (AC-08). */
+/**
+ * Labelled preliminary and not technician-confirmed; carries no figure (AC-08). FIX-HO-007 (A-45,
+ * A-46): the governed words travel with it (`presentation`, and a `text` for each recommendation),
+ * a case with a recorded stop is never served (it answers the same "not ready" as a safety close),
+ * and a release composition returns no scope prose (round 5 additions: approved templates only).
+ */
 export const getPreliminaryResult = (
   deps: QueryDeps,
   caseId: string,
@@ -261,20 +273,41 @@ export const getPreliminaryResult = (
     // FIX-DIAG-005 A-12: a case closed by the safety close is CLOSED but was never presented a
     // result. With no recommendation there is no result, whatever the status, so it is not served.
     if (recommendations.length === 0) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
-    const scopes = await deps.runtime.results.listPreliminaryScopes(tx, aggregate.case.id);
+    // A-46: safety overrides everything (invariant 3). The rule is the status read's own.
+    const id = aggregate.case.id;
+    const analyses = await deps.runtime.analyses.listAnalyses(tx, id);
+    const reviews = await deps.runtime.reviews.listReviewsForCase(tx, id);
+    const check = await deps.runtime.app.findLatestSafetyCheck(tx, id);
+    const outcomes = [
+      ...analyses.map((a) => a.analysis.outcome),
+      ...reviews.map((review) => review.outcome),
+    ];
+    if (isStopRecorded(check?.outcome, outcomes)) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
+    const scopes = await deps.runtime.results.listPreliminaryScopes(tx, id);
     const scope = scopes.at(-1);
+    const wording = deps.resultWording;
     return Object.freeze({
       label: 'PRELIMINARY' as const,
       technician_confirmed: false as const,
-      diagnostic_case_id: aggregate.case.id,
+      diagnostic_case_id: id,
       status: aggregate.case.status,
       recommendations: recommendations.map((r) => ({
         recommendation_code: r.recommendationCode,
         source_type: r.sourceType,
         confidence: r.confidence,
+        text: recommendationTextFor(wording, r.recommendationCode),
       })),
       scope:
-        scope === undefined ? null : { scope_version: scope.scopeVersion, content: scope.content },
+        scope === undefined
+          ? null
+          : {
+              scope_version: scope.scopeVersion,
+              content: deps.runtime.release ? null : scope.content,
+            },
+      presentation: resultPresentation(
+        wording,
+        recommendations.map((r) => r.sourceType),
+      ),
     });
   });
 
