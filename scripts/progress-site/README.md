@@ -71,16 +71,21 @@ you** with up to three items, **momentum and CI on main** in one tile, with the 
 verdict against `STALL_AFTER_MS` and the latest run on `main` as two badges, and **report**
 freshness against `main`) and, last, the static **delivery timeline**, two cells wide from tablet
 width so its trend reads clearly (owner requests of 2026-11-01); the headline figures from the
-claims block and the derived visuals in one row: a combined **Progress** tile (the wave's
-progress, its exit gate and the whole plan, each a section with its own label and bar), a combined
+claims block and the derived visuals in one row: a combined **Progress** tile, two cells wide from
+tablet width (owner request of 2026-11-07), holding the wave's progress, its exit gate and the whole
+plan, each a section with its own label and bar; a combined
 tile of **next up** (the last merge and any work in progress) and the **founder decisions** (the
 first ones needed), a Blocked tile only when something is blocked, the static **hosting spend**
-tile and, last, the **Now** tile, three cells wide from tablet width, only while an open pull
-request carries a status block (see "The Now tile" below; layout by owner request of 2026-11-02);
+tile and, last, the **Now** tile, three cells wide at tablet width and two on desktop, only while an
+open pull request carries a status block (see "The Now tile" below; layout by owner requests of
+2026-11-02 and 2026-11-07);
 then one cell per roadmap wave. The summary, the progress tile and the exit gate tile follow the wave
 the Current Wave Detail ledger covers: while it has work left they show the first wave with work
 left; once every one of its requirements is merged and the next wave has no ledger yet, they keep
-describing the completed wave ("complete", its gate all met) and name the next step: the report's
+describing the completed wave ("complete", its gate all met) and name the next step. So the
+ledger must move as soon as the next wave is the one under way: the reconciliation makes section 6
+that wave's ledger and exit gate and moves the finished wave to Appendix E, or the site keeps
+showing the finished wave. The next step is the report's
 optional `next_step` claim, plain text of at most 200 characters (the build fails closed otherwise),
 or, without it, the next wave's plan for the founder's approval; they never claim the next wave
 starts by itself. Under the wave row come the links to the details (layout by owner request of 2026-11-01). The build writes two more
