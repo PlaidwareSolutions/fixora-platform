@@ -56,6 +56,8 @@ import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
 import { createConsumerRouter } from './consumers.js';
 import {
   accountDeletionSection,
+  organizationInvitationSettingsFrom,
+  organizationInvitationsSection,
   accountDeletionSettingsFrom,
   assertRedeliveryHorizon,
   MARKER_WINDOW_MS,
@@ -191,6 +193,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       policyEffectiveDateSection,
       eventConsumerSection,
       accountDeletionSection,
+      organizationInvitationsSection,
     ],
   });
   const settings = dispatchSettingsFrom(config.outbox);
@@ -207,6 +210,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   const consumerSettings = eventConsumerSettingsFrom(config.event_consumer);
   assertRedeliveryHorizon(settings, consumerSettings);
   const accountDeletionSettings = accountDeletionSettingsFrom(config.account_deletion);
+  // FIX-ID-007 (OD-W3-08): no lifetime in code; the expiry job exists only once the setting does
+  const organizationInvitations = organizationInvitationSettingsFrom(
+    config.organization_invitations,
+  );
   const contracts = loadEventContracts({
     repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),
   });
@@ -299,6 +306,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           outbox,
           retentionHolds: options.customerIdentity?.retentionHolds ?? UNRESOLVED_RETENTION_HOLDS,
           accountDeletion: accountDeletionSettings,
+          ...(organizationInvitations === undefined ? {} : { organizationInvitations }),
           ...(options.customerIdentity?.fixtureDeletionRule === undefined
             ? {}
             : { fixtureDeletionRule: options.customerIdentity.fixtureDeletionRule }),
@@ -340,7 +348,15 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           database,
           logger,
           telemetry,
-          jobs: [retentionJob, policyJob, customerIdentity.accountDeletionJob, redispatchJob],
+          jobs: [
+            retentionJob,
+            policyJob,
+            customerIdentity.accountDeletionJob,
+            ...(customerIdentity.organizationInvitationExpiryJob === undefined
+              ? []
+              : [customerIdentity.organizationInvitationExpiryJob]),
+            redispatchJob,
+          ],
         });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
@@ -393,6 +409,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               retentionJob.name,
               policyJob.name,
               customerIdentity.accountDeletionJob.name,
+              ...(customerIdentity.organizationInvitationExpiryJob === undefined
+                ? []
+                : [customerIdentity.organizationInvitationExpiryJob.name]),
               redispatchJob.name,
             ],
             interval_ms: retentionSettings.intervalMs,

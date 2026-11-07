@@ -52,6 +52,11 @@ operations:
     - AssignRole
     - RevokeRole
     - ReinstateUser
+    # amendment of 2026-11-07 (FIX-ID-007)
+    - InviteToOrganization
+    - AcceptOrganizationInvitation
+    - RevokeOrganizationInvitation
+    - RemoveOrganizationMember
   # Section 8
   queries:
     - GetCurrentUserContext
@@ -62,12 +67,16 @@ operations:
     - GetCommunicationPreferences
     - GetPermissions
     - GetOrganizationMemberships
+    # amendment of 2026-11-07 (FIX-ID-007)
+    - ListOrganizationMembers
   # Section 16
   jobs:
     - ExpireHouseholdInvitations
     - ReconcileAuthIdentityReferences
     - PrivacyExportPreparation
     - AccountDeletionWorkflow
+    # amendment of 2026-11-07 (FIX-ID-007); composed only once the invitation lifetime setting exists
+    - ExpireOrganizationInvitations
 # Section 9
 publishes:
   - USER_REGISTERED
@@ -90,6 +99,11 @@ publishes:
   - USER_REINSTATED
   - HOUSEHOLD_OWNER_PROMOTED
   - USER_DELETION_DUE
+  # amendment of 2026-11-07 (FIX-ID-007), in amendment order
+  - ORGANIZATION_MEMBERSHIP_STARTED
+  - ORGANIZATION_MEMBERSHIP_ENDED
+  - ORGANIZATION_INVITATION_CREATED
+  - ORGANIZATION_INVITATION_ACCEPTED
 # Section 10, and the amendment of 2026-11-03 (USER_DELETION_DUE)
 consumes:
   - PROPERTY_CREATED

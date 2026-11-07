@@ -54,6 +54,7 @@ import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import { createMediaConsentAdapter } from '../composition/diagnosis.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
+import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
@@ -416,6 +417,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         { checks: [], checkTimeoutMs: 1000, draining: () => false },
         {
           customerIdentity: application,
+          organization: {
+            application,
+            organizations: composeOrganizationConfirmation({ decisionDatabase }),
+          },
           homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
           diagnosis,
           trustRisk: {

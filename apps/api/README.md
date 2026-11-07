@@ -349,6 +349,24 @@ invalid entry stops the process before anything opens, and the start line counts
 (`declared_policies`). The frozen set is what the first composer of the Trust & Risk facade or
 commands (FIX-ID-004, FIX-RISK-005) passes on; the worker keeps the same list.
 
+## Organization routes (FIX-ID-007)
+
+`src/routes/organization.ts` mounts six routes of Customer & Identity under `/api/v1`
+(`inviteToOrganization`, `revokeOrganizationInvitation`, `listOrganizationMembers` and
+`removeOrganizationMember` under `/organizations/{organizationId}`, `acceptOrganizationInvitation` at
+`/organization-invitations/accept`, `getOrganizationMemberships` at `/me/organization-memberships`).
+The organization is a contractor company of Marketplace Supply (ADR-0012 R9 amendment of
+2026-11-07, mechanism (a)): a route that names one declares `access.organization`, a resolver the
+pipeline calls after `access.resource` and before any transaction, which confirms the id through
+the Supply facade on the decision pool (`src/composition/organization.ts`) and hands the result to
+`authorize` as `organizationId`. An unknown organization yields no id, and the authoriser denies
+with the same 403 as an organization the caller does not belong to; a failed read is a retryable
+503 with nothing written. A response may also carry `once`: fields merged into the first answer
+only and never stored in the idempotency record. The invitation route uses it for the one-time
+`acceptance_link`, so a replay answers the invitation without the link and no table holds the
+secret. `ORGANIZATION_INVITATION_LIFETIME_MS` (OD-W3-08) is optional with no default: unset, an
+invitation cannot be created.
+
 ## Errors this deployable owns
 
 `src/http/errors.ts`, FIX-API-001's unless named otherwise, within the taxonomy's permitted statuses (405, 413 and 415

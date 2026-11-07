@@ -12,9 +12,7 @@ export const INVITATION_SECRET_BYTES = 32;
 
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-export function generateInvitationSecret(
-  bytes: (size: number) => Buffer = randomBytes,
-): string {
+export function generateInvitationSecret(bytes: (size: number) => Buffer = randomBytes): string {
   return bytes(INVITATION_SECRET_BYTES).toString('base64url');
 }
 

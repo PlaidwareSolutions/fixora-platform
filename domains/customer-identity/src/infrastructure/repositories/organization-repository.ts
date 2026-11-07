@@ -307,9 +307,8 @@ export const organizationRepository = Object.freeze({
     const operation = 'loadInvitationForUpdate';
     assertTransaction(tx, operation);
     assertUuid(invitationId, operation, 'invitationId');
-    const row = (
-      await tx.query<InvitationRow>(SELECT_INVITATION_FOR_UPDATE_SQL, [invitationId])
-    ).rows[0];
+    const row = (await tx.query<InvitationRow>(SELECT_INVITATION_FOR_UPDATE_SQL, [invitationId]))
+      .rows[0];
     return row === undefined ? undefined : toInvitation(row);
   },
 

@@ -74,7 +74,11 @@ export function transitionOrganizationInvitation(
   const current = isOrganizationInvitationStatus(invitation.status)
     ? invitation.status
     : stateInvalid();
-  const rule = ruleFor(ORGANIZATION_INVITATION_TRANSITIONS, operation, 'transitionOrganizationInvitation');
+  const rule = ruleFor(
+    ORGANIZATION_INVITATION_TRANSITIONS,
+    operation,
+    'transitionOrganizationInvitation',
+  );
   const now = assertNow(input.now, operation);
   const outcome = applyRule('organization_invitation', operation, rule, current);
   const accepting = operation === 'AcceptOrganizationInvitation';
@@ -101,12 +105,14 @@ export function transitionOrganizationInvitation(
       if (typeof input.acceptedByUserId !== 'string') {
         throw new TypeError(`${operation}: acceptedByUserId is required`);
       }
-      if (now.getTime() >= invitation.expiresAt.getTime()) return ORGANIZATION_INVITATION_NOT_VALID();
+      if (now.getTime() >= invitation.expiresAt.getTime())
+        return ORGANIZATION_INVITATION_NOT_VALID();
       next = { ...base, acceptedAt: now, acceptedByUserId: input.acceptedByUserId };
       break;
     }
     case 'ExpireOrganizationInvitation':
-      if (now.getTime() < invitation.expiresAt.getTime()) return refusal(IDENTITY_INVITATION_NOT_EXPIRED);
+      if (now.getTime() < invitation.expiresAt.getTime())
+        return refusal(IDENTITY_INVITATION_NOT_EXPIRED);
       next = base;
       break;
     case 'RevokeOrganizationInvitation':

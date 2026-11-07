@@ -32,6 +32,7 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
+import { composeOrganizationConfirmation } from './composition/organization.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
@@ -172,7 +173,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
     // no test-only system-actor override (D10)
     // FIX-ID-004 D7: the identity commands append through the same one outbox (FIX-HOME-004 H-2)
-    const customerIdentity = composeCustomerIdentity({ database, logger, telemetry, outbox });
+    const customerIdentity = composeCustomerIdentity({
+      database,
+      logger,
+      telemetry,
+      outbox,
+      // FIX-ID-007 (OD-W3-08): no default; unset, creating an invitation fails closed
+      ...(settings.organizationInvitationLifetimeMs === undefined
+        ? {}
+        : { organizationInvitationLifetimeMs: settings.organizationInvitationLifetimeMs }),
+    });
     // FIX-HOME-006 D7, D8 (ADR-0011 P1, S2): the decision pool, on which the cross-domain reads a
     // request makes while it holds a request connection run; its acquire wait is bounded
     decisionDatabase = openDatabase({
@@ -240,6 +250,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         },
         {
           customerIdentity: customerIdentity.application,
+          // FIX-ID-007 (ADR-0012 R9 amendment): the organization is confirmed through the Supply
+          // facade on the decision pool, before any request transaction opens (ADR-0011 P1)
+          organization: {
+            application: customerIdentity.application,
+            organizations: composeOrganizationConfirmation({ decisionDatabase }),
+          },
           homeIntelligence: {
             application: homeIntelligence,
             propertyAccess: customerIdentity.propertyAccess,

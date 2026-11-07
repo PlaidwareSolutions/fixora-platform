@@ -252,7 +252,11 @@ export async function runRemoveOrganizationMember(
   // re-read under the row lock: of two removals of one member exactly one finds it active
   const probe = await organizationRepository.loadMembershipForUpdate(tx, membershipId);
   if (probe?.endedAt !== null) return refusal(IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND);
-  const roles = await organizationRepository.listOrganizationRoles(tx, organizationId, probe.userId);
+  const roles = await organizationRepository.listOrganizationRoles(
+    tx,
+    organizationId,
+    probe.userId,
+  );
   // the single administrator is never removed or demoted (OD-0012-2, fail closed)
   if (roles.some((role) => role.roleKey === ORGANIZATION_ADMIN_ROLE_KEY)) {
     return refusal(IDENTITY_ORGANIZATION_ADMIN_REQUIRED);

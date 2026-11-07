@@ -35,12 +35,20 @@ export function stubApiDomains(): ApiDomains {
     },
     sink: createMemorySink(),
   });
+  const customerIdentity = createCustomerIdentityApplication({
+    database: NO_DATABASE,
+    outbox: NO_OUTBOX,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+  });
   return Object.freeze({
-    customerIdentity: createCustomerIdentityApplication({
-      database: NO_DATABASE,
-      outbox: NO_OUTBOX,
-      logger,
-      telemetry: NOOP_TELEMETRY,
+    customerIdentity,
+    // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
+    organization: Object.freeze({
+      application: customerIdentity,
+      organizations: Object.freeze({
+        confirm: () => Promise.reject(new Error('the route-table stub reads no organization')),
+      }),
     }),
     homeIntelligence: Object.freeze({
       application: createHomeIntelligenceApplication({

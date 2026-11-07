@@ -24,6 +24,11 @@ export interface CustomerIdentityCompositionDependencies {
   readonly telemetry: Telemetry;
   /** FIX-ID-004 D7: the process's one outbox (FIX-HOME-004 H-2), built by the bootstrap. */
   readonly outbox: Outbox;
+  /**
+   * FIX-ID-007 (OD-W3-08): the organization invitation lifetime from configuration, absent while
+   * the founder has not set it. There is no default: absent, creating an invitation fails closed.
+   */
+  readonly organizationInvitationLifetimeMs?: number;
 }
 
 export interface CustomerIdentityComposition {
@@ -67,6 +72,9 @@ export function customerIdentityApplicationOptions(
     logger: deps.logger,
     telemetry: deps.telemetry,
     outbox: deps.outbox,
+    ...(deps.organizationInvitationLifetimeMs === undefined
+      ? {}
+      : { organizationInvitationLifetimeMs: deps.organizationInvitationLifetimeMs }),
   });
 }
 

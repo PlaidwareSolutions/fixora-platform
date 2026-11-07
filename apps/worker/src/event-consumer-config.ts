@@ -121,6 +121,96 @@ export function accountDeletionSettingsFrom(config: AccountDeletionConfig): {
   });
 }
 
+/**
+ * The `organization_invitations` configuration category (FIX-ID-007, OD-W3-08): how long an
+ * organization invitation stays valid, and how the expiry job runs. All three are optional with no
+ * default and no value in code: the founder has not decided the lifetime. They are set together or
+ * not at all; with none set the worker composes no expiry job (the job exists only once the setting
+ * does). The lifetime is the same variable `fixora-api` reads to create invitations.
+ */
+export const organizationInvitationsSection = defineSection('organization_invitations', {
+  ORGANIZATION_INVITATION_LIFETIME_MS: field
+    .integer({
+      min: 1,
+      description:
+        'How long an organization invitation stays valid, in milliseconds (OD-W3-08); no default; set with the two expiry settings or not at all',
+      owner: 'FIX-ID-007',
+    })
+    .optional(),
+  ORGANIZATION_INVITATION_EXPIRY_INTERVAL_MS: field
+    .integer({
+      min: 60_000,
+      max: 604_800_000,
+      description:
+        'Time from the end of one invitation expiry run to the start of the next, in milliseconds; at most a week; required with the lifetime',
+      owner: 'FIX-ID-007',
+    })
+    .optional(),
+  ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS: field
+    .integer({
+      min: 1_000,
+      max: 86_400_000,
+      description:
+        'Longest one invitation expiry run continues before it stops between invitations, in milliseconds; shorter than the interval; required with the lifetime',
+      owner: 'FIX-ID-007',
+    })
+    .optional(),
+});
+
+export type OrganizationInvitationsConfig = SectionValues<
+  typeof organizationInvitationsSection.fields
+>;
+
+/** The lifetime and the expiry job's cadence, or `undefined` while the lifetime is unset. */
+export function organizationInvitationSettingsFrom(config: OrganizationInvitationsConfig):
+  | {
+      readonly lifetimeMs: number;
+      readonly expiry: { readonly intervalMs: number; readonly runBoundMs: number };
+    }
+  | undefined {
+  const lifetime = config.ORGANIZATION_INVITATION_LIFETIME_MS;
+  const interval = config.ORGANIZATION_INVITATION_EXPIRY_INTERVAL_MS;
+  const bound = config.ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS;
+  if (lifetime === undefined && interval === undefined && bound === undefined) return undefined;
+  const missing = [
+    ['ORGANIZATION_INVITATION_LIFETIME_MS', lifetime],
+    ['ORGANIZATION_INVITATION_EXPIRY_INTERVAL_MS', interval],
+    ['ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS', bound],
+  ] as const;
+  const absent = missing.filter(([, value]) => value === undefined);
+  if (
+    absent.length > 0 ||
+    interval === undefined ||
+    bound === undefined ||
+    lifetime === undefined
+  ) {
+    throw new ConfigError(
+      absent.map(([key]) => ({
+        code: 'CONFIG_INVALID' as const,
+        section: organizationInvitationsSection.name,
+        key,
+        message: 'is set together with the other invitation settings or not at all',
+        owner: 'FIX-ID-007',
+      })),
+    );
+  }
+  if (bound >= interval) {
+    throw new ConfigError([
+      {
+        code: 'CONFIG_INVALID',
+        section: organizationInvitationsSection.name,
+        key: 'ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS',
+        message: 'must be shorter than ORGANIZATION_INVITATION_EXPIRY_INTERVAL_MS',
+        owner: 'FIX-ID-007',
+      },
+    ]);
+  }
+  return Object.freeze({
+    lifetimeMs: lifetime,
+    expiry: Object.freeze({ intervalMs: interval, runBoundMs: bound }),
+  });
+}
+
 /** The FD-14 statement 8 window a consumer marker is kept: the horizon must stay below it (D13). */
 export const MARKER_WINDOW_MS = 30 * 86_400_000;
 

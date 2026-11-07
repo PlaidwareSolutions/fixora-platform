@@ -131,11 +131,19 @@ export interface CommandRuntime {
 
 export function createCommandRuntime(options: CommandRuntimeOptions): CommandRuntime {
   if (!isRecord(options)) throw new TypeError('createCommandRuntime: options must be an object');
-  const { store, logger, telemetry, systemActors, outbox, clock, organizationInvitationLifetimeMs } =
-    options;
+  const {
+    store,
+    logger,
+    telemetry,
+    systemActors,
+    outbox,
+    clock,
+    organizationInvitationLifetimeMs,
+  } = options;
   if (
     organizationInvitationLifetimeMs !== undefined &&
-    (!Number.isSafeInteger(organizationInvitationLifetimeMs) || organizationInvitationLifetimeMs < 1)
+    (!Number.isSafeInteger(organizationInvitationLifetimeMs) ||
+      organizationInvitationLifetimeMs < 1)
   ) {
     throw new TypeError(
       'createCommandRuntime: organizationInvitationLifetimeMs must be a positive integer when given',

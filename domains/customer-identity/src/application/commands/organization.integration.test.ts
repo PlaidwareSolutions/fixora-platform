@@ -37,6 +37,7 @@ import {
 } from '../../infrastructure/repositories/identity.test-support.js';
 import { NOOP_TELEMETRY, createLogger, runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
+import { createCustomerIdentityFacade } from '../../contracts/public.js';
 import { systemActorId } from '@fixora/platform-events';
 import { EVENT_CONTRACTS } from './application-integration.test-support.js';
 
@@ -61,6 +62,10 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
   const h = (): Harness => {
     if (harness === undefined) throw new Error('harness not initialised');
     return harness;
+  };
+  const unset = (): Harness => {
+    if (bare === undefined) throw new Error('harness not initialised');
+    return bare;
   };
   const db = (): Database => {
     if (database === undefined) throw new Error('database not initialised');
@@ -147,10 +152,12 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
 
   test('AC-06: with the lifetime unset, creating an invitation fails closed with a stable code and writes nothing', async () => {
     const inviter = (await userAt(h(), 'ACTIVE')).userId;
-    const before = await countOf('SELECT count(*)::text AS n FROM identity.organization_invitations');
+    const before = await countOf(
+      'SELECT count(*)::text AS n FROM identity.organization_invitations',
+    );
     const audits = (await readAuditEvents(db(), { actorId: inviter })).length;
-    const ran = await (bare as Harness).run((tx) =>
-      (bare as Harness).app.commands.inviteToOrganization(tx, {
+    const ran = await unset().run((tx) =>
+      unset().app.commands.inviteToOrganization(tx, {
         actor: as(inviter),
         organizationId: org(),
         body: { role_keys: ['technician'] },
@@ -211,12 +218,14 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     expect(JSON.stringify(dto)).not.toContain(secret);
     // only the identity schema and the platform audit and outbox rows are written (ADR-0011 T1)
     assertSingleDomainWrites(recording?.writes ?? [], { domain: 'identity' });
-    expect(ran.tables).toEqual([
-      'identity.organization_invitations',
-      'identity.users',
-      'platform.audit_events',
-      'platform.outbox_events',
-    ].filter((table) => ran.tables.includes(table)));
+    expect(ran.tables).toEqual(
+      [
+        'identity.organization_invitations',
+        'identity.users',
+        'platform.audit_events',
+        'platform.outbox_events',
+      ].filter((table) => ran.tables.includes(table)),
+    );
     const [row] = await one<{ secret_hash: string; status: string; sent_at: Date | null }>(
       'SELECT secret_hash, status, sent_at FROM identity.organization_invitations WHERE id = $1',
       [id],
@@ -273,7 +282,9 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         'SELECT m.user_id, m.organization_id, m.ended_at, r.key AS role_key FROM identity.organization_memberships m JOIN identity.role_assignments a ON a.user_id = m.user_id AND a.scope_id = m.organization_id AND a.revoked_at IS NULL JOIN identity.roles r ON r.id = a.role_id WHERE m.id = $1',
         [accepted.organization_membership_id],
       ),
-    ).toEqual([{ user_id: member, organization_id: organizationId, ended_at: null, role_key: 'technician' }]);
+    ).toEqual([
+      { user_id: member, organization_id: organizationId, ended_at: null, role_key: 'technician' },
+    ]);
     const actions = (await readAuditEvents(db(), { actorId: member })).map((row) => row.action);
     expect(actions).toEqual(
       expect.arrayContaining([
@@ -282,9 +293,9 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         'identity.role_assignment.assign',
       ]),
     );
-    const types = (
-      await readOutboxEvents(db(), { aggregateId: id })
-    ).map((event) => event.event_type);
+    const types = (await readOutboxEvents(db(), { aggregateId: id })).map(
+      (event) => event.event_type,
+    );
     expect(types).toContain('fixora.customer_identity.organization_invitation_accepted');
     const membershipEvents = await readOutboxEvents(db(), {
       aggregateId: accepted.organization_membership_id,
@@ -329,7 +340,10 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         revoked: revoked.secret,
         expired: expiring.secret,
       };
-      const refusals = new Map<string, { code?: string; message: string; details: unknown }>();
+      const refusals = new Map<
+        string,
+        { code: string | undefined; message: string; details: unknown }
+      >();
       for (const [label, token] of Object.entries(cases)) {
         const ran = await accept(outsider, token);
         expect(ran.ok, label).toBe(false);
@@ -349,7 +363,12 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
           message: 'This invitation can no longer be accepted.',
         }),
       ]);
-      expect(await countOf('SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1', [outsider])).toBe(0);
+      expect(
+        await countOf(
+          'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
+          [outsider],
+        ),
+      ).toBe(0);
     } finally {
       now = later;
     }
@@ -382,7 +401,9 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     );
     expect(revoke.ok).toBe(true);
     expect(late.ok).toBe(false);
-    expect(!late.ok && (late.error as { code?: string }).code).toBe('IDENTITY_INVITATION_NOT_VALID');
+    expect(!late.ok && (late.error as { code?: string }).code).toBe(
+      'IDENTITY_INVITATION_NOT_VALID',
+    );
     // acceptance commits first: the revocation then finds an accepted invitation and is refused
     const b = await invite(inviter, organizationId, ['technician']);
     const memberB = (await userAt(h(), 'ACTIVE')).userId;
@@ -409,8 +430,18 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     expect(!lateRevoke.ok && (lateRevoke.error as { code?: string }).code).toBe(
       'IDENTITY_TRANSITION_NOT_ALLOWED',
     );
-    expect(await countOf('SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL', [memberB])).toBe(1);
-    expect(await countOf('SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1', [memberA])).toBe(0);
+    expect(
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL',
+        [memberB],
+      ),
+    ).toBe(1);
+    expect(
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
+        [memberA],
+      ),
+    ).toBe(0);
   });
 
   test('revoking: another organization, an unknown id and a second revocation answer their own codes', async () => {
@@ -443,14 +474,14 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     expect([...accepted.role_keys].sort()).toEqual(['contractor_admin', 'technician']);
     expect(
       await countOf(
-        "SELECT count(*)::text AS n FROM identity.organization_memberships WHERE organization_id = $1 AND ended_at IS NULL",
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE organization_id = $1 AND ended_at IS NULL',
         [organizationId],
       ),
     ).toBe(1);
     expect(
-      (
-        await h().app.queries.getOrganizationMemberships(owner)
-      ).memberships.map((m) => [...m.role_keys].sort()),
+      (await h().app.queries.getOrganizationMemberships(owner)).memberships.map((m) =>
+        [...m.role_keys].sort(),
+      ),
     ).toEqual([['contractor_admin', 'technician']]);
     // removal of the sole administrator is refused (self or other), nothing changes
     const removed = await h().run((tx) =>
@@ -512,7 +543,12 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     const late = await accept(p2, second.secret);
     expect(codeOf(late)).toBe('IDENTITY_ORGANIZATION_ADMIN_EXISTS');
     expect(late.tables.filter((t) => t.startsWith('platform.'))).toEqual([]);
-    expect(await countOf("SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1", [p2])).toBe(0);
+    expect(
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
+        [p2],
+      ),
+    ).toBe(0);
     // direct SQL: the trigger is the backstop
     const technicianId = (await userAt(h(), 'ACTIVE')).userId;
     const { accepted } = await (async () => {
@@ -549,9 +585,15 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         }),
       );
     // another organization's administrator, naming this organization's membership, finds nothing
-    expect(codeOf(await remove(other.administrator, other.organizationId, accepted.organization_membership_id))).toBe(
-      'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND',
-    );
+    expect(
+      codeOf(
+        await remove(
+          other.administrator,
+          other.organizationId,
+          accepted.organization_membership_id,
+        ),
+      ),
+    ).toBe('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND');
     const ran = await remove(administrator, organizationId, accepted.organization_membership_id);
     expect(valueOf(ran).data).toEqual({
       organization_membership_id: accepted.organization_membership_id,
@@ -567,27 +609,37 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       ),
     ).toBe(0);
     expect(
-      await countOf('SELECT count(*)::text AS n FROM identity.organization_memberships WHERE id = $1 AND ended_at IS NOT NULL', [accepted.organization_membership_id]),
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE id = $1 AND ended_at IS NOT NULL',
+        [accepted.organization_membership_id],
+      ),
     ).toBe(1);
-    const types = (await readOutboxEvents(db(), { aggregateId: accepted.organization_membership_id })).map((e) => e.event_type);
+    const types = (
+      await readOutboxEvents(db(), { aggregateId: accepted.organization_membership_id })
+    ).map((e) => e.event_type);
     expect(types).toEqual([
       'fixora.customer_identity.organization_membership_started',
       'fixora.customer_identity.organization_membership_ended',
     ]);
-    const audits = (await readAuditEvents(db(), { actorId: administrator })).filter((row) => row.reason === 'Left the company').map((row) => row.action);
+    const audits = (await readAuditEvents(db(), { actorId: administrator }))
+      .filter((row) => row.reason === 'Left the company')
+      .map((row) => row.action);
     expect([...audits].sort()).toEqual([
       'identity.organization_membership.end',
       'identity.role_assignment.revoke',
     ]);
     // a second removal: the same outcome as an unknown member
-    expect(codeOf(await remove(administrator, organizationId, accepted.organization_membership_id))).toBe(
-      'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND',
-    );
+    expect(
+      codeOf(await remove(administrator, organizationId, accepted.organization_membership_id)),
+    ).toBe('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND');
     // the removed person can be invited again (a new membership row)
     const again = await invite(administrator, organizationId, ['technician']);
     valueOf(await accept(technician, again.secret));
     expect(
-      await countOf('SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1', [technician]),
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
+        [technician],
+      ),
     ).toBe(2);
   });
 
@@ -602,10 +654,14 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
           membershipId: accepted.organization_membership_id,
         }),
       );
-    const [first, second] = await contend(db(), removal, removal, (sql) => sql.includes('FOR UPDATE'));
+    const [first, second] = await contend(db(), removal, removal, (sql) =>
+      sql.includes('FOR UPDATE'),
+    );
     expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1);
     const failed = first.ok ? second : first;
-    expect(!failed.ok && (failed.error as { code?: string }).code).toBe('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND');
+    expect(!failed.ok && (failed.error as { code?: string }).code).toBe(
+      'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND',
+    );
   });
 
   test('R8: AssignRole with an organization scope needs an active membership there, and the member list shows the result', async () => {
@@ -646,19 +702,22 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       [administrator, ['contractor_admin', 'technician']],
     ]);
     expect(await h().app.queries.listOrganizationMembers(org())).toEqual({
-      organization_id: expect.any(String),
+      organization_id: expect.any(String) as string,
       members: [],
     });
   });
 
-  test('AC-09: CloseAccount ends the closing user\'s organization roles and memberships and revokes their pending invitations, with events', async () => {
+  test("AC-09: CloseAccount ends the closing user's organization roles and memberships and revokes their pending invitations, with events", async () => {
     const { organizationId, administrator } = await organizationWithAdmin();
     const pending = await invite(administrator, organizationId, ['technician']);
     const member = await userAt(h(), 'ACTIVE');
     const joined = await invite(administrator, organizationId, ['technician']);
     const membership = valueOf(await accept(member.userId, joined.secret)).data;
     // the administrator closes their own account: the last-administrator rule yields to closure
-    const [adminRow] = await one<{ version: number }>('SELECT version FROM identity.users WHERE id = $1', [administrator]);
+    const [adminRow] = await one<{ version: number }>(
+      'SELECT version FROM identity.users WHERE id = $1',
+      [administrator],
+    );
     const closed = valueOf(
       await h().run((tx) =>
         h().app.commands.closeOwnAccount(tx, {
@@ -677,18 +736,30 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       ),
     ).toBe(0);
     expect(
-      await countOf('SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL', [administrator]),
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL',
+        [administrator],
+      ),
     ).toBe(0);
     // the pending invitation stopped working with the account that issued it
-    const [state] = await one<{ status: string }>('SELECT status FROM identity.organization_invitations WHERE id = $1', [pending.id]);
+    const [state] = await one<{ status: string }>(
+      'SELECT status FROM identity.organization_invitations WHERE id = $1',
+      [pending.id],
+    );
     expect(state?.status).toBe('REVOKED');
-    expect(codeOf(await accept(member.userId, pending.secret))).toBe('IDENTITY_INVITATION_NOT_VALID');
-    const events = (await readOutboxEvents(db(), { aggregateId: closed.user_id })).map((e) => e.event_type);
+    expect(codeOf(await accept(member.userId, pending.secret))).toBe(
+      'IDENTITY_INVITATION_NOT_VALID',
+    );
+    const events = (await readOutboxEvents(db(), { aggregateId: closed.user_id })).map(
+      (e) => e.event_type,
+    );
     expect(events).toContain('fixora.customer_identity.user_closed');
     const ended = await readOutboxEvents(db(), {
       aggregateId: closed.ended_organization_memberships[0]?.organization_membership_id ?? '',
     });
-    expect(ended.map((e) => [e.event_type, (e.payload_json as { end_cause?: string }).end_cause])).toEqual([
+    expect(
+      ended.map((e) => [e.event_type, (e.payload_json as { end_cause?: string }).end_cause]),
+    ).toEqual([
       ['fixora.customer_identity.organization_membership_started', undefined],
       ['fixora.customer_identity.organization_membership_ended', 'account_closed'],
     ]);
@@ -697,7 +768,48 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     const operator = (await userAt(h(), 'ACTIVE')).userId;
     const replacement = (await userAt(h(), 'ACTIVE')).userId;
     const next = await invite(operator, organizationId, ['contractor_admin']);
-    expect(valueOf(await accept(replacement, next.secret)).data.role_keys).toEqual(['contractor_admin']);
+    expect(valueOf(await accept(replacement, next.secret)).data.role_keys).toEqual([
+      'contractor_admin',
+    ]);
+  });
+
+  test("AC-09: the deletion workflow's erase of a closed user keeps their memberships and invitations as history, with no personal data in them", async () => {
+    const { organizationId, administrator } = await organizationWithAdmin();
+    const { technician, accepted } = await technicianIn(organizationId, administrator);
+    const [row] = await one<{ version: number }>(
+      'SELECT version FROM identity.users WHERE id = $1',
+      [technician],
+    );
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.closeOwnAccount(tx, {
+          actor: as(technician),
+          body: { expected_version: row?.version },
+        }),
+      ),
+    );
+    // the user's personal data is erased (FD-14 statement 2); the anonymous id and the history stay
+    const erased = await db().transaction((tx) => IDENTITY_STORE.erasePersonalData(tx, technician));
+    expect(erased).toBe('erased');
+    expect(
+      await one(
+        'SELECT organization_id, ended_at IS NOT NULL AS ended FROM identity.organization_memberships WHERE id = $1',
+        [accepted.organization_membership_id],
+      ),
+    ).toEqual([{ organization_id: organizationId, ended: true }]);
+    expect(
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_invitations WHERE accepted_by_user_id = $1 AND status = $2',
+        [technician, 'ACCEPTED'],
+      ),
+    ).toBe(1);
+    // neither table has a column that holds a person's name, address or contact
+    const columns = (
+      await one<{ column_name: string }>(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'identity' AND table_name IN ('organization_memberships', 'organization_invitations')",
+      )
+    ).map((c) => c.column_name);
+    expect(columns.filter((c) => /name|email|phone|address|contact/.test(c))).toEqual([]);
   });
 
   test('a person already a member is refused at acceptance with a stable code and nothing is written', async () => {
@@ -742,7 +854,9 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         }),
       );
     expect(codeOf(await attempt({ role_keys: ['no_such_role'] }))).toBe('IDENTITY_ROLE_NOT_FOUND');
-    expect(codeOf(await attempt({ role_keys: ['homeowner'] }))).toBe('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
+    expect(codeOf(await attempt({ role_keys: ['homeowner'] }))).toBe(
+      'IDENTITY_ROLE_SCOPE_NOT_ALLOWED',
+    );
     expect(codeOf(await attempt({ role_keys: ['platform_admin'] }))).toBe(
       'IDENTITY_ROLE_SCOPE_NOT_ALLOWED',
     );
@@ -768,13 +882,20 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         }),
       );
     // a membership is never deleted, and an ended membership never reopens
-    expect(constraintOf(await run('DELETE FROM identity.organization_memberships WHERE id = $1', [tech.organization_membership_id]))).toBe(
-      'organization_memberships_lifecycle_check',
-    );
+    expect(
+      constraintOf(
+        await run('DELETE FROM identity.organization_memberships WHERE id = $1', [
+          tech.organization_membership_id,
+        ]),
+      ),
+    ).toBe('organization_memberships_lifecycle_check');
     // ending a membership that still has an organization role is refused
     expect(
       constraintOf(
-        await run('UPDATE identity.organization_memberships SET ended_at = now() + interval \'1 second\' WHERE id = $1', [tech.organization_membership_id]),
+        await run(
+          "UPDATE identity.organization_memberships SET ended_at = now() + interval '1 second' WHERE id = $1",
+          [tech.organization_membership_id],
+        ),
       ),
     ).toBe('organization_memberships_assignment_check');
     // a role with no membership is refused
@@ -801,24 +922,48 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       constraintOf(
         await run(
           "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'contractor_admin'",
-          [(await one<{ user_id: string }>('SELECT user_id FROM identity.organization_memberships WHERE id = $1', [tech.organization_membership_id]))[0]?.user_id ?? '', organizationId],
+          [
+            (
+              await one<{ user_id: string }>(
+                'SELECT user_id FROM identity.organization_memberships WHERE id = $1',
+                [tech.organization_membership_id],
+              )
+            )[0]?.user_id ?? '',
+            organizationId,
+          ],
         ),
       ),
     ).toBe('organization_admin_unique_check');
     // the invitation: identity fields fixed, no illegal transition, never deleted, a hash only
     const invitation = await invite(administrator, organizationId, ['technician']);
-    expect(constraintOf(await run("UPDATE identity.organization_invitations SET role_keys = ARRAY['contractor_admin'] WHERE id = $1", [invitation.id]))).toBe(
-      'organization_invitations_status_transition_check',
-    );
-    expect(constraintOf(await run("UPDATE identity.organization_invitations SET expires_at = expires_at + interval '1 day' WHERE id = $1", [invitation.id]))).toBe(
-      'organization_invitations_status_transition_check',
-    );
-    expect(constraintOf(await run("UPDATE identity.organization_invitations SET status = 'CREATED' WHERE id = $1", [invitation.id]))).toBe(
-      'organization_invitations_status_transition_check',
-    );
-    expect(constraintOf(await run('DELETE FROM identity.organization_invitations WHERE id = $1', [invitation.id]))).toBe(
-      'organization_invitations_status_transition_check',
-    );
+    expect(
+      constraintOf(
+        await run(
+          "UPDATE identity.organization_invitations SET role_keys = ARRAY['contractor_admin'] WHERE id = $1",
+          [invitation.id],
+        ),
+      ),
+    ).toBe('organization_invitations_status_transition_check');
+    expect(
+      constraintOf(
+        await run(
+          "UPDATE identity.organization_invitations SET expires_at = expires_at + interval '1 day' WHERE id = $1",
+          [invitation.id],
+        ),
+      ),
+    ).toBe('organization_invitations_status_transition_check');
+    expect(
+      constraintOf(
+        await run("UPDATE identity.organization_invitations SET status = 'CREATED' WHERE id = $1", [
+          invitation.id,
+        ]),
+      ),
+    ).toBe('organization_invitations_status_transition_check');
+    expect(
+      constraintOf(
+        await run('DELETE FROM identity.organization_invitations WHERE id = $1', [invitation.id]),
+      ),
+    ).toBe('organization_invitations_status_transition_check');
     expect(
       constraintOf(
         await run(
@@ -862,7 +1007,12 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     );
     expect(result.outcome).toBe('succeeded');
     const status = async (id: string) =>
-      (await one<{ status: string }>('SELECT status FROM identity.organization_invitations WHERE id = $1', [id]))[0]?.status;
+      (
+        await one<{ status: string }>(
+          'SELECT status FROM identity.organization_invitations WHERE id = $1',
+          [id],
+        )
+      )[0]?.status;
     expect(await status(due.id)).toBe('EXPIRED');
     expect(await status(notDue.id)).toBe('SENT');
     const actorId = systemActorId(ORGANIZATION_INVITATION_EXPIRY_ACTOR_KEY, TEST_REGISTRY);
@@ -876,7 +1026,24 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     now = T0;
   });
 
-  test('GetOrganizationMemberships lists only the user\'s own active memberships with opaque role keys', async () => {
+  test('the facade offers GetOrganizationMemberships to other domains as organization ids only, with no role key (ADR-0012 R10)', async () => {
+    const { organizationId, administrator } = await organizationWithAdmin();
+    const second = await organizationWithAdmin();
+    const facade = createCustomerIdentityFacade({ database: db() });
+    const view = await facade.getOrganizationMemberships(administrator);
+    expect(view).toEqual({ userId: administrator, organizationIds: [organizationId] });
+    expect(JSON.stringify(view)).not.toMatch(/contractor_admin|technician/);
+    expect((await facade.getOrganizationMemberships(second.administrator)).organizationIds).toEqual(
+      [second.organizationId],
+    );
+    // a user with no membership acts for nobody: the empty list
+    const nobody = (await userAt(h(), 'ACTIVE')).userId;
+    expect((await facade.getOrganizationMemberships(nobody)).organizationIds).toEqual([]);
+    // a malformed id is the caller's error, never an empty answer
+    await expect(facade.getOrganizationMemberships('not-a-uuid')).rejects.toThrow(TypeError);
+  });
+
+  test("GetOrganizationMemberships lists only the user's own active memberships with opaque role keys", async () => {
     const { organizationId, administrator } = await organizationWithAdmin();
     const second = await organizationWithAdmin();
     const { technician } = await technicianIn(organizationId, administrator);
@@ -885,7 +1052,9 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       expect.objectContaining({ organization_id: organizationId, role_keys: ['technician'] }),
     ]);
     expect(mine.memberships.map((m) => m.organization_id)).not.toContain(second.organizationId);
-    expect(await h().app.queries.getOrganizationMemberships((await userAt(h(), 'ACTIVE')).userId)).toMatchObject({
+    expect(
+      await h().app.queries.getOrganizationMemberships((await userAt(h(), 'ACTIVE')).userId),
+    ).toMatchObject({
       memberships: [],
     });
   });

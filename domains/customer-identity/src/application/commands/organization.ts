@@ -58,7 +58,7 @@ export const ORGANIZATION_INVITATION_REVOKE = declareIdentityPermission({
 export const ORGANIZATION_MEMBER_REMOVE = declareIdentityPermission({
   key: 'organization-member.remove',
   resourceType: 'organization',
-  description: 'End a member\'s membership in an organization (RemoveOrganizationMember).',
+  description: "End a member's membership in an organization (RemoveOrganizationMember).",
 });
 
 export const ORGANIZATION_INVITATION_ACCEPT = declareIdentityPermission({
@@ -104,7 +104,7 @@ function readRoleKeys(value: unknown): readonly string[] {
   if (!keys.every(isSnakeKey) || new Set(keys).size !== keys.length) {
     throw requestInvalid(['role_keys']);
   }
-  return Object.freeze([...(keys as string[])]);
+  return Object.freeze([...keys]);
 }
 
 export function inviteToOrganization(
@@ -410,7 +410,8 @@ export function removeOrganizationMember(
         : {}),
     },
     async () => {
-      if (!isRecord(input)) throw new TypeError('RemoveOrganizationMember: input must be an object');
+      if (!isRecord(input))
+        throw new TypeError('RemoveOrganizationMember: input must be an object');
       const actor = assertUserActor(input.actor, 'RemoveOrganizationMember');
       const organizationId = readPathId(input.organizationId, 'organization_id');
       const membershipId = readPathId(input.membershipId, 'organization_membership_id');

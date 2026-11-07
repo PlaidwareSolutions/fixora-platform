@@ -20,7 +20,7 @@ import { assertUserId, readQueryPathId } from './query-support.js';
 
 export const ORGANIZATION_MEMBERSHIP_LIST = declareIdentityPermission({
   key: 'organization-membership.list',
-  description: 'List the acting user\'s own organization memberships (GetOrganizationMemberships).',
+  description: "List the acting user's own organization memberships (GetOrganizationMemberships).",
 });
 
 export const ORGANIZATION_MEMBER_LIST = declareIdentityPermission({

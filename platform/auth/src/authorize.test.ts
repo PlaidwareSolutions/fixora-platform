@@ -464,7 +464,11 @@ describe('authorize: what the authoriser sees and what it never gets', () => {
     for (const bad of ['', '   ', 'a'.repeat(257), 'x\u0000y', 7, null]) {
       await expect(
         authorize(
-          { principal: alice, permission: UPDATE, organizationId: bad } as unknown as AuthorizeInput,
+          {
+            principal: alice,
+            permission: UPDATE,
+            organizationId: bad,
+          } as unknown as AuthorizeInput,
           { authorizer: recording },
         ),
       ).rejects.toBeInstanceOf(TypeError);

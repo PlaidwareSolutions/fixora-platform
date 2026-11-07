@@ -226,11 +226,22 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
     assert.deepEqual(amendedNames(spec, 7), ['UndoThing', 'RedoThing']);
     assert.deepEqual(amendedNames(spec, 8), []);
     const identitySpec = readFileSync(join(repoRoot, identity.spec), 'utf8');
-    assert.deepEqual(amendedNames(identitySpec, 7), ['ReinstateUser']);
+    assert.deepEqual(amendedNames(identitySpec, 7), [
+      'ReinstateUser',
+      'InviteToOrganization',
+      'AcceptOrganizationInvitation',
+      'RevokeOrganizationInvitation',
+      'RemoveOrganizationMember',
+    ]);
+    assert.deepEqual(amendedNames(identitySpec, 8), ['ListOrganizationMembers']);
     assert.deepEqual(amendedNames(identitySpec, 9), [
       'USER_REINSTATED',
       'HOUSEHOLD_OWNER_PROMOTED',
       'USER_DELETION_DUE',
+      'ORGANIZATION_MEMBERSHIP_STARTED',
+      'ORGANIZATION_MEMBERSHIP_ENDED',
+      'ORGANIZATION_INVITATION_CREATED',
+      'ORGANIZATION_INVITATION_ACCEPTED',
     ]);
   });
 

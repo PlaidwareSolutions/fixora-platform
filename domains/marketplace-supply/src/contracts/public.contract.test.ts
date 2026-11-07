@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import * as publicContract from './public.js';
 
 describe('FIX-SUP-001 public contract surface', () => {
-  test('the runtime exports are the closed vocabularies only', () => {
+  test('the runtime exports are the closed vocabularies and the one facade factory (FIX-ID-007)', () => {
     expect(Object.keys(publicContract).sort()).toEqual([
       'CREDENTIAL_KINDS',
       'CREDENTIAL_STATUSES',
@@ -14,6 +14,7 @@ describe('FIX-SUP-001 public contract surface', () => {
       'EVIDENCE_PROCESSING_STATUSES',
       'EVIDENCE_RETENTION_POLICIES',
       'TECHNICIAN_STATUSES',
+      'createMarketplaceSupplyFacade',
     ]);
   });
 

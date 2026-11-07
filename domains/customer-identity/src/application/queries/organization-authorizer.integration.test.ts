@@ -166,10 +166,22 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
     const a = await company();
     const b = await company();
     for (const key of ORG_KEYS) {
-      expect(await decide(a.administrator.identity, key, { organizationId: a.organizationId }), key).toBe('allow');
-      expect(await decide(a.administrator.identity, key, { organizationId: b.organizationId }), key).toBe('deny');
-      expect(await decide(b.administrator.identity, key, { organizationId: a.organizationId }), key).toBe('deny');
-      expect(await decide(a.technician.identity, key, { organizationId: a.organizationId }), key).toBe('deny');
+      expect(
+        await decide(a.administrator.identity, key, { organizationId: a.organizationId }),
+        key,
+      ).toBe('allow');
+      expect(
+        await decide(a.administrator.identity, key, { organizationId: b.organizationId }),
+        key,
+      ).toBe('deny');
+      expect(
+        await decide(b.administrator.identity, key, { organizationId: a.organizationId }),
+        key,
+      ).toBe('deny');
+      expect(
+        await decide(a.technician.identity, key, { organizationId: a.organizationId }),
+        key,
+      ).toBe('deny');
       // the organization named by a matching resource gives the same answer
       expect(
         await decide(a.administrator.identity, key, {
@@ -185,8 +197,12 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
     const b = await company();
     const key = 'organization-member.list';
     expect(await decide(a.administrator.identity, key)).toBe('deny');
-    expect(await decide(a.administrator.identity, key, { organizationId: 'not-a-uuid' })).toBe('deny');
-    expect(await decide(a.administrator.identity, key, { organizationId: randomUUID() })).toBe('deny');
+    expect(await decide(a.administrator.identity, key, { organizationId: 'not-a-uuid' })).toBe(
+      'deny',
+    );
+    expect(await decide(a.administrator.identity, key, { organizationId: randomUUID() })).toBe(
+      'deny',
+    );
     expect(
       await decide(a.administrator.identity, key, {
         organizationId: a.organizationId,
@@ -218,7 +234,9 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
       "INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id FROM identity.roles r CROSS JOIN identity.permissions p WHERE r.key = 'technician' AND p.key = $1",
       [key],
     );
-    expect(await decide(a.technician.identity, key, { organizationId: a.organizationId })).toBe('allow');
+    expect(await decide(a.technician.identity, key, { organizationId: a.organizationId })).toBe(
+      'allow',
+    );
     valueOf(
       await h().run((tx) =>
         h().app.commands.removeOrganizationMember(tx, {
@@ -228,7 +246,9 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
         }),
       ),
     );
-    expect(await decide(a.technician.identity, key, { organizationId: a.organizationId })).toBe('deny');
+    expect(await decide(a.technician.identity, key, { organizationId: a.organizationId })).toBe(
+      'deny',
+    );
     await sql(
       "DELETE FROM identity.role_permissions WHERE role_id = (SELECT id FROM identity.roles WHERE key = 'technician') AND permission_id = (SELECT id FROM identity.permissions WHERE key = $1)",
       [key],
@@ -273,12 +293,18 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
       [staff.userId],
     );
     for (const key of ORG_KEYS) {
-      expect(await decide(staff.identity, key, { organizationId: a.organizationId }), key).toBe('allow');
+      expect(await decide(staff.identity, key, { organizationId: a.organizationId }), key).toBe(
+        'allow',
+      );
       expect(await decide(staff.identity, key), key).toBe('deny');
     }
     // an ordinary person with no membership
     const stranger = await userAt(h(), 'ACTIVE');
-    expect(await decide(stranger.identity, 'organization-member.list', { organizationId: a.organizationId })).toBe('deny');
+    expect(
+      await decide(stranger.identity, 'organization-member.list', {
+        organizationId: a.organizationId,
+      }),
+    ).toBe('deny');
   });
 
   test('R9: an organization assignment grants nothing for a key without the organization resource type, and a market assignment holds nothing', async () => {
@@ -289,7 +315,7 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
     );
     // the administrator also holds the homeowner role, so use a user that holds only the partner role
     const [{ id: onlyAdmin } = { id: '' }] = await sql<{ id: string }>(
-      "SELECT m.user_id AS id FROM identity.organization_memberships m WHERE m.organization_id = $1 AND m.user_id = $2",
+      'SELECT m.user_id AS id FROM identity.organization_memberships m WHERE m.organization_id = $1 AND m.user_id = $2',
       [a.organizationId, a.administrator.userId],
     );
     await sql(
@@ -298,14 +324,18 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
     );
     expect(await decide(a.administrator.identity, 'permission.list')).toBe('deny');
     expect(
-      await decide(a.administrator.identity, 'permission.list', { organizationId: a.organizationId }),
+      await decide(a.administrator.identity, 'permission.list', {
+        organizationId: a.organizationId,
+      }),
     ).toBe('deny');
     await sql(
       "DELETE FROM identity.role_permissions WHERE role_id = (SELECT id FROM identity.roles WHERE key = 'contractor_admin') AND permission_id = (SELECT id FROM identity.permissions WHERE key = 'permission.list')",
     );
     // a market-scope assignment of a role that holds an organization key still grants nothing
     const stranger = await userAt(h(), 'ACTIVE');
-    await sql("INSERT INTO identity.roles (key, kind, scope_type) VALUES ('fixture_market_role', 'staff', 'market')");
+    await sql(
+      "INSERT INTO identity.roles (key, kind, scope_type) VALUES ('fixture_market_role', 'staff', 'market')",
+    );
     await sql(
       "INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id FROM identity.roles r CROSS JOIN identity.permissions p WHERE r.key = 'fixture_market_role' AND p.key = 'organization-member.list'",
     );
@@ -314,11 +344,13 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
       [stranger.userId, a.organizationId],
     );
     expect(
-      await decide(stranger.identity, 'organization-member.list', { organizationId: a.organizationId }),
+      await decide(stranger.identity, 'organization-member.list', {
+        organizationId: a.organizationId,
+      }),
     ).toBe('deny');
   });
 
-  test('AC-11: the pipeline primitive passes the route\'s organization to the Authorizer and a deny is the usual 403', async () => {
+  test("AC-11: the pipeline primitive passes the route's organization to the Authorizer and a deny is the usual 403", async () => {
     const a = await company();
     const b = await company();
     const permission = perm('organization-member.list');

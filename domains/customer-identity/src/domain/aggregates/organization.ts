@@ -30,7 +30,8 @@ export function isOrganizationInvitationStatus(
   value: unknown,
 ): value is OrganizationInvitationStatus {
   return (
-    typeof value === 'string' && (ORGANIZATION_INVITATION_STATUSES as readonly string[]).includes(value)
+    typeof value === 'string' &&
+    (ORGANIZATION_INVITATION_STATUSES as readonly string[]).includes(value)
   );
 }
 

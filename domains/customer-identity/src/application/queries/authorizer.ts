@@ -143,7 +143,10 @@ async function organizationDecision(
   organizationId: string | undefined,
 ): Promise<AuthorizationDecision> {
   if (organizationId === undefined || !isUuid(organizationId)) return DENY;
-  if (resource !== undefined && (resource.type !== 'organization' || resource.id !== organizationId)) {
+  if (
+    resource !== undefined &&
+    (resource.type !== 'organization' || resource.id !== organizationId)
+  ) {
     return DENY;
   }
   if (

@@ -335,6 +335,9 @@ importers:
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
+      '@fixora/domain-marketplace-supply':
+        specifier: workspace:*
+        version: link:../../domains/marketplace-supply
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk
