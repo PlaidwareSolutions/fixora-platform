@@ -7,6 +7,7 @@ import {
   AUTH_PROVIDER_UNAVAILABLE,
   AUTH_RECENT_SIGN_IN_REQUIRED,
   AUTH_REQUIRED,
+  AUTH_SESSION_TOO_OLD,
 } from '@fixora/platform-auth';
 import {
   DATABASE_COMMIT_UNKNOWN,
@@ -46,7 +47,8 @@ import type { RouteDefinition } from './router.js';
  *   `API_ACTOR_NOT_REGISTERED` unless `access.allowUnregistered`;
  * - `access` (ADR-0011 S5) or a stream: the authorisation codes; `access.recentAuthentication`
  *   (ADR-0014 decision 2) adds `AUTH_RECENT_SIGN_IN_REQUIRED`, `access.requiredFactors` (decision 3)
- *   adds `AUTH_MULTI_FACTOR_REQUIRED`;
+ *   adds `AUTH_MULTI_FACTOR_REQUIRED`, `access.sessionAge` (its amendment of 2026-11-07)
+ *   `AUTH_SESSION_TOO_OLD`;
  * - a JSON body: its media type, size and syntax codes;
  * - `idempotency: 'required'` (FIX-API-003): the key codes and the request transaction's codes;
  * - `concurrency: 'expected-version'` (FIX-API-004): the version field's codes (the conflict itself
@@ -76,6 +78,7 @@ export function pipelineErrors(route: RouteDefinition): readonly ErrorDefinition
   }
   if (route.access?.recentAuthentication === true) errors.push(AUTH_RECENT_SIGN_IN_REQUIRED);
   if (route.access?.requiredFactors !== undefined) errors.push(AUTH_MULTI_FACTOR_REQUIRED);
+  if (route.access?.sessionAge !== undefined) errors.push(AUTH_SESSION_TOO_OLD);
   if (route.body === 'json') {
     errors.push(API_UNSUPPORTED_MEDIA_TYPE, API_BODY_TOO_LARGE, API_BODY_INVALID_JSON);
   }

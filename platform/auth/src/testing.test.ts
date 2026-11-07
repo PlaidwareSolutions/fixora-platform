@@ -27,6 +27,33 @@ const options: FakeAuthenticationProviderOptions = {
 const bearer = (token: string) => new BearerCredential(token);
 
 describe('createFakeAuthenticationProvider', () => {
+  test('carries the session start of a fixture (ADR-0014 amendment of 2026-11-07)', async () => {
+    const authentication = {
+      authenticatedAt: '2026-11-07T12:00:00.000Z',
+      factors: ['email_code', 'totp'] as const,
+      emailVerified: true,
+      sessionStartedAt: '2026-11-07T04:00:00.000Z',
+    };
+    const provider = createFakeAuthenticationProvider({
+      credentials: { [TOKEN]: { subject: 'alice', authentication } },
+    });
+    expect(await provider.verify(bearer(TOKEN))).toEqual({
+      kind: 'authenticated',
+      subject: 'alice',
+      authentication,
+    });
+    expect(() =>
+      createFakeAuthenticationProvider({
+        credentials: {
+          [TOKEN]: {
+            subject: 'alice',
+            authentication: { ...authentication, sessionStartedAt: 'x' },
+          },
+        },
+      }),
+    ).toThrow(TypeError);
+  });
+
   test('resolves the configured verdicts deterministically and counts calls', async () => {
     const provider = createFakeAuthenticationProvider(options);
     expect(provider.name).toBe('fake');

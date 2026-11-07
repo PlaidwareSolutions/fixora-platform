@@ -67,13 +67,14 @@ describe('source scans', () => {
     ).toEqual([]);
   });
 
-  it('calls exactly the nine operations of the shell and the review screens, only from lib/ (AC-11)', () => {
+  it('calls exactly the nine operations of the shell and the review screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
+        'lib/load-access.ts:listHumanReviewQueue',
         'lib/review/review-api.ts:closeWithSafetyGuidance',
         'lib/review/review-api.ts:completeHumanReview',
         'lib/review/review-api.ts:concludeHeldCaseWithResult',

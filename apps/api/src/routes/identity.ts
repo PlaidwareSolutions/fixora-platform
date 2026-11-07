@@ -49,6 +49,7 @@ import {
   type RouteInput,
   defineRoute,
 } from '../http/router.js';
+import { staffAccess } from '../http/staff-access.js';
 
 /**
  * The Customer & Identity routes (FIX-ID-002 decisions D1 to D4, D9, D11 and D13; the plan's
@@ -536,7 +537,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       operationId: 'grantPropertyAccess',
       body: 'json',
       idempotency: 'required',
-      access: access(PROPERTY_ACCESS_GRANT, grantedProperty),
+      access: staffAccess(access(PROPERTY_ACCESS_GRANT, grantedProperty)),
       errors: [...COMMAND_ERRORS, HOUSEHOLD_NOT_FOUND, TRANSITION_NOT_ALLOWED],
       handle: async (request) =>
         answer(
@@ -548,11 +549,13 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
     }),
     ...(
       [
-        ['suspend', 'suspendUser', USER_SUSPEND, commands.suspendUser],
-        ['reinstate', 'reinstateUser', USER_REINSTATE, commands.reinstateUser],
-        ['close', 'closeUserAccount', USER_CLOSE, commands.closeUserAccount],
+        // the founder's power actions need a recent sign-in (OD-HO-001-04 item 6: reinstating
+        // users, account closure); suspension is not on that list (FIX-SEC-004 D6, hand-off H-S2)
+        ['suspend', 'suspendUser', USER_SUSPEND, commands.suspendUser, false],
+        ['reinstate', 'reinstateUser', USER_REINSTATE, commands.reinstateUser, true],
+        ['close', 'closeUserAccount', USER_CLOSE, commands.closeUserAccount, true],
       ] as const
-    ).map(([verb, operationId, permission, command]) =>
+    ).map(([verb, operationId, permission, command, powerAction]) =>
       route({
         method: 'POST',
         path: `/manage/users/:userId/${verb}`,
@@ -560,7 +563,9 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
         body: 'json',
         idempotency: 'required',
         concurrency: 'expected-version',
-        access: access(permission, pathResource('user', 'userId', 'user_id')),
+        access: staffAccess(access(permission, pathResource('user', 'userId', 'user_id')), {
+          powerAction,
+        }),
         errors: [...ACCOUNT_ERRORS, REASON_REQUIRED],
         handle: async (request: ApiRequest) =>
           answer(
@@ -578,10 +583,13 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       operationId: 'assignRole',
       body: 'json',
       idempotency: 'required',
-      access: access(ROLE_ASSIGN, (request) => {
-        pathId(request, 'userId', 'user_id');
-        return roleScopeResource(request);
-      }),
+      access: staffAccess(
+        access(ROLE_ASSIGN, (request) => {
+          pathId(request, 'userId', 'user_id');
+          return roleScopeResource(request);
+        }),
+        { powerAction: true }, // OD-HO-001-04 item 6: assigning roles
+      ),
       errors: [
         ...COMMAND_ERRORS,
         REASON_REQUIRED,
@@ -604,10 +612,12 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       operationId: 'revokeRole',
       body: 'json',
       idempotency: 'required',
-      access: access(ROLE_REVOKE, (request) => {
-        pathId(request, 'assignmentId', 'role_assignment_id');
-        return undefined;
-      }),
+      access: staffAccess(
+        access(ROLE_REVOKE, (request) => {
+          pathId(request, 'assignmentId', 'role_assignment_id');
+          return undefined;
+        }),
+      ),
       errors: [...COMMAND_ERRORS, REASON_REQUIRED, TRANSITION_NOT_ALLOWED],
       handle: async (request) =>
         answer(

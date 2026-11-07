@@ -1,9 +1,13 @@
 /**
- * One-off notices that outlive a screen (FIX-OPSW-001): today only "the provider session may
- * still be live", raised when sign-out could not reach the provider. In memory only (no storage),
+ * One-off notices that outlive a screen (FIX-OPSW-001): "the provider session may still be live",
+ * raised when sign-out could not reach the provider, and (FIX-SEC-004) "your 8-hour staff session
+ * ended", raised when the server refused the session for its age. In memory only (no storage),
  * so it survives the client-side navigation to the entry screen and nothing else; never personal data.
  */
-export type NoticeName = 'provider_session_may_be_live';
+export type NoticeName =
+  | 'provider_session_may_be_live'
+  /** FIX-SEC-004: the server refused the session as past the staff limit; the app signed out. */
+  | 'staff_session_limit';
 
 export interface NoticeStore {
   raise(name: NoticeName): void;

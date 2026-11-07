@@ -1,6 +1,10 @@
 import { AppError } from '@fixora/platform-errors';
 
-import { AUTH_MULTI_FACTOR_REQUIRED, AUTH_RECENT_SIGN_IN_REQUIRED } from './errors.js';
+import {
+  AUTH_MULTI_FACTOR_REQUIRED,
+  AUTH_RECENT_SIGN_IN_REQUIRED,
+  AUTH_SESSION_TOO_OLD,
+} from './errors.js';
 import type { AuthenticatedPrincipal } from './principal.js';
 
 /**
@@ -9,6 +13,17 @@ import type { AuthenticatedPrincipal } from './principal.js';
  * the one place it is declared.
  */
 export const RECENT_AUTHENTICATION_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * ADR-0014 amendment of 2026-11-07 (FIX-SEC-004): the longest a staff session may have lasted since
+ * the provider started it. 8 hours is the founder's decision (OD-HO-001-04 item 7, "staff up to 8
+ * hours"); this is the one place it is declared.
+ */
+export const STAFF_SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
+
+/** The session-age rules a route may declare (`access.sessionAge`); one value today. */
+export const SESSION_AGE_RULES = Object.freeze({ staff: STAFF_SESSION_MAX_AGE_MS } as const);
+export type SessionAgeRule = keyof typeof SESSION_AGE_RULES;
 
 /**
  * How far in the future a provider's authentication time may be and still count as now: the clock
@@ -49,4 +64,27 @@ export function requireMultiFactor(principal: AuthenticatedPrincipal): void {
   if (new Set(factors).size < 2) {
     throw new AppError(AUTH_MULTI_FACTOR_REQUIRED);
   }
+}
+
+export interface SessionAgeOptions {
+  /** The current time; the pipeline passes its clock. */
+  readonly now: Date;
+  /** Defaults to `STAFF_SESSION_MAX_AGE_MS`. */
+  readonly maxAgeMs?: number;
+}
+
+/**
+ * ADR-0014 amendment of 2026-11-07: throws `AUTH_SESSION_TOO_OLD` unless the provider reported a
+ * session start no longer ago than the limit. Fail closed: no `sessionStartedAt`, a start in the
+ * future beyond `CLOCK_SKEW_TOLERANCE_MS`, or an unreadable time is too old. A session exactly at the
+ * limit passes. A later factor (`authenticatedAt`) never moves the start.
+ */
+export function requireSessionWithin(
+  principal: AuthenticatedPrincipal,
+  options: SessionAgeOptions,
+): void {
+  const at = principal.authentication?.sessionStartedAt;
+  const age = at === undefined ? Number.NaN : options.now.getTime() - Date.parse(at);
+  const limit = options.maxAgeMs ?? STAFF_SESSION_MAX_AGE_MS;
+  if (!(age >= -CLOCK_SKEW_TOLERANCE_MS && age <= limit)) throw new AppError(AUTH_SESSION_TOO_OLD);
 }

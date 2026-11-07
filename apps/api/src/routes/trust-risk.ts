@@ -54,6 +54,7 @@ import {
   type RouteInput,
   defineRoute,
 } from '../http/router.js';
+import { staffAccess } from '../http/staff-access.js';
 
 /**
  * The Trust & Risk authoring routes under `/api/v1/manage/` (FIX-RISK-005 decisions D2 to D9; the
@@ -263,17 +264,23 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     readonly permission: PermissionDefinition;
     readonly resource?: ResourceFn;
     readonly versioned?: boolean;
+    /** FIX-SEC-004 D6: a staff power action of OD-HO-001-04 item 6 (needs a recent sign-in). */
+    readonly powerAction?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: RouteHandler;
   }): RouteDefinition {
     const mutation = input.method === 'POST';
     const resource = input.resource;
-    const access: RouteAccess = Object.freeze({
-      permission: input.permission,
-      ...(resource === undefined
-        ? {}
-        : { resource: counted(input.operationId, (request: ApiRequest) => resource(request)) }),
-    });
+    // every route here is under /manage: a staff route (FIX-SEC-004 Part 1)
+    const access: RouteAccess = staffAccess(
+      {
+        permission: input.permission,
+        ...(resource === undefined
+          ? {}
+          : { resource: counted(input.operationId, (request: ApiRequest) => resource(request)) }),
+      },
+      { powerAction: input.powerAction === true },
+    );
     const definition: RouteInput = {
       method: input.method,
       path: `${API_PREFIX}/manage${input.path}`,
@@ -404,6 +411,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       method: 'POST',
       path: '/policy-versions/:versionId/approve',
       operationId: 'approvePolicyVersion',
+      powerAction: true, // OD-HO-001-04 item 6: approving policies
       permission: POLICY_VERSION_APPROVE,
       resource: onVersion,
       versioned: true,
@@ -442,6 +450,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       method: 'POST',
       path: '/policy-versions/:versionId/activate',
       operationId: 'activatePolicyVersion',
+      powerAction: true, // OD-HO-001-04 item 6: activating policies
       permission: POLICY_VERSION_ACTIVATE,
       resource: onVersion,
       versioned: true,
@@ -514,6 +523,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       method: 'POST',
       path: '/retention-holds',
       operationId: 'placeRetentionHold',
+      powerAction: true, // OD-HO-001-04 item 6: placing legal holds
       permission: RETENTION_HOLD_PLACE,
       errors: [
         RISK_REQUEST_INVALID,
@@ -538,6 +548,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       method: 'POST',
       path: '/retention-holds/:holdId/release',
       operationId: 'releaseRetentionHold',
+      powerAction: true, // OD-HO-001-04 item 6: releasing legal holds
       permission: RETENTION_HOLD_RELEASE,
       resource: visibleHold,
       versioned: true,

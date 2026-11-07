@@ -611,9 +611,11 @@ test('the missing second factor from the queue read is its own screen, with no s
   ).toBeVisible();
   await expect(page.getByLabel('Work email')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /sign in again/i })).toHaveCount(0);
+  // the admission check's queue read learned it (FIX-SEC-004 D7): no shell, no second read
   expect(
     stubs.apiRequests.filter((r) => r === 'GET /api/v1/manage/diagnostic-reviews'),
   ).toHaveLength(1);
+  await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
   await axe(page);
 });
 
@@ -624,6 +626,7 @@ test('an unexpected failure of the queue read is a refusal with a reference, and
   const rs = new ReviewStub();
   rs.failNext = {
     match: /diagnostic-reviews$/,
+    after: 1, // the admission check's read passes; the queue screen's own read fails
     answer: {
       status: 500,
       body: {
@@ -727,21 +730,23 @@ test('AC-01: the queue is read again on focus, on reconnect and on the button, a
   const rs = new ReviewStub();
   rs.reviews = [review(1)];
   await enter(page, rs);
+  // FIX-SEC-004 D7: on entry, focus and reconnect the gate's admission check reads the queue as
+  // well as the screen; the Refresh button is the screen's alone. The held list is the screen's only.
   await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(1);
-  await expect.poll(() => queueReads(rs)).toBe(1);
+  await expect.poll(() => queueReads(rs)).toBe(2);
   expect(heldReads(rs)).toBe(1);
   rs.reviews.push(review(2, { status: 'REQUESTED', reviewer: null }));
   await focus(page);
   await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(2);
-  expect(queueReads(rs)).toBe(2);
+  await expect.poll(() => queueReads(rs)).toBe(4);
   rs.reviews.push(review(3));
   await reconnect(page);
   await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(3);
-  expect(queueReads(rs)).toBe(3);
+  await expect.poll(() => queueReads(rs)).toBe(6);
   rs.reviews.push(review(4));
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(4);
-  expect(queueReads(rs)).toBe(4);
+  await expect.poll(() => queueReads(rs)).toBe(7);
   expect(heldReads(rs)).toBe(4);
 });
 
@@ -800,11 +805,16 @@ test('the whole API down at the first read: a refusal, then the queue on refresh
   rs.reviews = [review(1)];
   rs.down = unavailable;
   await enter(page, rs);
-  await expect(refusal(page)).toContainText('Fixora is temporarily unavailable');
+  // FIX-SEC-004 D7: the admission check's staff read fails first, so the gate (not the queue screen)
+  // says so and offers a retry; access is never granted without that read
+  await expect(page.locator('[data-state="unavailable"]')).toContainText(
+    'Fixora is temporarily unavailable',
+  );
   await expect(page.locator('[data-section="queue"]')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
   await axe(page);
   rs.down = undefined;
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('[data-section="queue"] tbody tr')).toHaveCount(1);
 });
 
@@ -814,7 +824,7 @@ test('the workbench refreshes after a failed first read, and does not wait for t
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();
   rs.reviews = [review(1)];
-  rs.failNext = { match: /diagnostic-reviews$/, answer: unavailable };
+  rs.failNext = { match: /diagnostic-reviews$/, answer: unavailable, after: 1 };
   await enter(page, rs, open(1));
   await expect(refusal(page)).toBeVisible();
   await expect(panel(page, 'complete')).toHaveCount(0);

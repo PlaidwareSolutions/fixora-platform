@@ -36,6 +36,7 @@ import {
 import { type ApiContract, loadApiContract } from '@fixora/platform-api-contract';
 import { assertResponseMatchesSchema } from '@fixora/platform-api-contract/testing';
 import type {
+  AuthenticationFacts,
   AuthorizationDecision,
   AuthorizationRequest,
   Authorizer,
@@ -370,6 +371,16 @@ export interface StartIdentityApiOptions {
   readonly environment?: AppEnvironment;
   /** FIX-RISK-005: the declared policies of the Trust & Risk application; none by default. */
   readonly declared?: DeclaredPolicies;
+  /**
+   * FIX-SEC-004: other sign-ins of every pool principal, by name: the same subject with these facts
+   * (none for `undefined`), reached with `sessionAs(principal, name)`.
+   */
+  readonly sessions?: Readonly<Record<string, AuthenticationFacts | undefined>>;
+}
+
+/** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
+export function sessionAs(principal: Principal, name: string): Principal {
+  return { token: `${principal.token}~${name}`, subject: principal.subject };
 }
 
 /** Starts the API over the test database; `assertDedicated`, tear-down and set-up first. */
@@ -417,10 +428,31 @@ export async function startIdentityApi(
     subject: `subject-${String(index)}-${run}`,
   }));
   const expiredToken = `expired-${run}`;
+  // FIX-SEC-004: the pool signs in with two factor kinds in a session begun now, so a suite that
+  // calls a staff route passes the staff rules; the email is not reported verified, as before (the
+  // pipeline's verification step is unchanged). The homeowner regression with one factor and a
+  // 29-day session is its own suite (`staff-routes.test.ts`), so this cannot hide it.
+  const signedIn = new Date().toISOString();
+  const authentication = {
+    authenticatedAt: signedIn,
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: signedIn,
+  } as const;
   const provider = createFakeAuthenticationProvider({
     name: PROVIDER,
     credentials: {
-      ...Object.fromEntries(pool.map((entry) => [entry.token, { subject: entry.subject }])),
+      ...Object.fromEntries(
+        pool.map((entry) => [entry.token, { subject: entry.subject, authentication }]),
+      ),
+      ...Object.fromEntries(
+        Object.entries(options.sessions ?? {}).flatMap(([name, facts]) =>
+          pool.map((entry) => [
+            sessionAs(entry, name).token,
+            { subject: entry.subject, ...(facts === undefined ? {} : { authentication: facts }) },
+          ]),
+        ),
+      ),
       [expiredToken]: { subject: `expired-${run}`, expired: true },
     },
   });

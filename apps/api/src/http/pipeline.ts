@@ -7,8 +7,10 @@ import {
   type Authorizer,
   type Principal,
   authorize,
+  SESSION_AGE_RULES,
   requireMultiFactor,
   requireRecentAuthentication,
+  requireSessionWithin,
 } from '@fixora/platform-auth';
 import { type Database, readExpectedVersion } from '@fixora/platform-database';
 import { AppError, toAppError } from '@fixora/platform-errors';
@@ -531,11 +533,19 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             throw new AppError(RATE_LIMITED);
           }
         }
-        // ADR-0014 decisions 2 and 3: a route that declares recency or factor strength refuses a
-        // session that does not show it, before the actor is read and before authorisation; the
-        // client's claim is never consulted, only what the provider reported
+        // ADR-0014 decisions 2 and 3 and its amendment of 2026-11-07: a route that declares a session
+        // age, factor strength or recency refuses a session that does not show it, before the actor
+        // is read and before authorisation; the client's claim is never consulted, only what the
+        // provider reported. Age first: a second factor added to a session that is too old does not
+        // cure it, so the person is sent to sign in again before being asked for a factor (FIX-SEC-004 D5)
         const access = matched.access;
         if (access !== undefined && verified.kind === 'authenticated') {
+          if (access.sessionAge !== undefined) {
+            requireSessionWithin(verified, {
+              now: wallClock(),
+              maxAgeMs: SESSION_AGE_RULES[access.sessionAge],
+            });
+          }
           if (access.requiredFactors !== undefined) requireMultiFactor(verified);
           if (access.recentAuthentication) {
             requireRecentAuthentication(verified, { now: wallClock() });

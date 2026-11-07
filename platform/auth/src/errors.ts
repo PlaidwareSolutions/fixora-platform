@@ -91,6 +91,20 @@ export const AUTH_MULTI_FACTOR_REQUIRED = defineError({
   owner: ADR_OWNER,
 });
 
+/**
+ * ADR-0014 amendment of 2026-11-07 (FIX-SEC-004): the route limits how long ago the session began
+ * (the staff 8 hours) and this session is older, or the provider did not say when it began. Not
+ * retryable without a fresh sign-in: a new factor on the same session does not cure it.
+ */
+export const AUTH_SESSION_TOO_OLD = defineError({
+  code: 'AUTH_SESSION_TOO_OLD',
+  category: 'AUTH',
+  status: 401,
+  retryable: false,
+  message: 'The session is older than this action allows; sign in again.',
+  owner: 'FIX-SEC-004',
+});
+
 /** Every error definition this package owns, for a bootstrap's catalog composition. */
 export const AUTH_ERRORS = Object.freeze([
   AUTH_REQUIRED,
@@ -99,4 +113,5 @@ export const AUTH_ERRORS = Object.freeze([
   AUTH_PROVIDER_UNAVAILABLE,
   AUTH_RECENT_SIGN_IN_REQUIRED,
   AUTH_MULTI_FACTOR_REQUIRED,
+  AUTH_SESSION_TOO_OLD,
 ] as const);

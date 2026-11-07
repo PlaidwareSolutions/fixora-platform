@@ -21,6 +21,7 @@ import { guardDrafts } from './person-guard';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
+import { guardSessionLimit } from './session-limit';
 import { createSignInProvider } from './sign-in-provider';
 
 /**
@@ -61,15 +62,21 @@ export function build(settings: ClientSettings): AppServices {
     },
   });
   const session = createSessionController({ provider });
+  const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
+  // FIX-SEC-004 D16: a refusal for the staff session's age signs the person out (session-limit.ts)
   const api =
     settings.configured && settings.apiBaseUrl !== undefined
-      ? createApiClient({
-          baseUrl: settings.apiBaseUrl,
-          client: settings.client,
-          credential: () => session.credential(),
-        })
+      ? guardSessionLimit(
+          createApiClient({
+            baseUrl: settings.apiBaseUrl,
+            client: settings.client,
+            credential: () => session.credential(),
+          }),
+          session,
+          notices,
+          reporter,
+        )
       : undefined;
-  const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
   const drafts = createDraftStore(() => session.getState().epoch ?? 0);
   // an unknown person after an ended session drops what was typed (fails closed)
   guardDrafts(session, provider, drafts);

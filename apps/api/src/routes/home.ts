@@ -42,6 +42,7 @@ import {
   type RouteInput,
   defineRoute,
 } from '../http/router.js';
+import { staffAccess } from '../http/staff-access.js';
 
 /**
  * The Home Intelligence routes (FIX-HOME-002 decisions D2, D4, D5 and D11; the plan's section 1.2.1
@@ -439,7 +440,7 @@ function geographyRoutes(application: HomeIntelligenceApplication): RouteDefinit
       body: 'json',
       idempotency: 'required',
       concurrency: 'expected-version',
-      access: access(GEOGRAPHY_MANAGE),
+      access: staffAccess(access(GEOGRAPHY_MANAGE)),
       errors: input.errors,
       handle: input.handle,
     });
@@ -505,7 +506,7 @@ function geographyRoutes(application: HomeIntelligenceApplication): RouteDefinit
       method: 'GET',
       path: '/manage/markets',
       operationId: 'listMarkets',
-      access: access(GEOGRAPHY_READ),
+      access: staffAccess(access(GEOGRAPHY_READ)),
       handle: async () => ok(await queries.listMarkets()),
     }),
     manage({
@@ -568,7 +569,7 @@ function geographyRoutes(application: HomeIntelligenceApplication): RouteDefinit
       method: 'GET',
       path: '/manage/waitlist-demand',
       operationId: 'getWaitlistDemand',
-      access: access(WAITLIST_READ_DEMAND),
+      access: staffAccess(access(WAITLIST_READ_DEMAND)),
       handle: async () => ok(await queries.getWaitlistDemand()),
     }),
   ];

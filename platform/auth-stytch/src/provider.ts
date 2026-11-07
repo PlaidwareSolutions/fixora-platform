@@ -132,7 +132,7 @@ function factorOf(type: unknown, deliveryMethod: unknown): AuthFactor {
  * Reads the session and user of a `200` answer into the port's authentication facts, or `undefined`
  * when the time cannot be established (the principal is then "not recent": fail closed). The time is
  * the latest `last_authenticated_at` of the factors; "email verified" is any user email the vendor
- * marks verified.
+ * marks verified; `sessionStartedAt` is the session's `started_at` when it parses.
  */
 function factsOf(session: Record<string, unknown>, user: unknown): AuthenticationFacts | undefined {
   const raw: unknown = session.authentication_factors;
@@ -153,10 +153,15 @@ function factsOf(session: Record<string, unknown>, user: unknown): Authenticatio
   const emailVerified =
     Array.isArray(emails) &&
     (emails as unknown[]).some((email) => isRecord(email) && email.verified === true);
+  // ADR-0014 amendment of 2026-11-07: the session's own start, which a later factor does not move;
+  // absent or unreadable leaves it off the facts, which a staff route refuses (fail closed)
+  const started =
+    typeof session.started_at === 'string' ? Date.parse(session.started_at) : Number.NaN;
   return Object.freeze({
     authenticatedAt: new Date(latest).toISOString(),
     factors: Object.freeze([...new Set(factors)]),
     emailVerified,
+    ...(Number.isNaN(started) ? {} : { sessionStartedAt: new Date(started).toISOString() }),
   });
 }
 

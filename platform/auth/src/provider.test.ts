@@ -127,10 +127,31 @@ describe('AuthenticationFacts (ADR-0014 decision 1)', () => {
     ['a non-boolean verified flag', { ...facts, emailVerified: 'yes' }],
     ['no factor list', { authenticatedAt: facts.authenticatedAt, emailVerified: true }],
     ['a null value', null],
+    ['a session start that is not UTC ISO', { ...facts, sessionStartedAt: '2026-11-03' }],
+    ['a session start that is not text', { ...facts, sessionStartedAt: 1_762_000_000 }],
+    ['a session start that is null', { ...facts, sessionStartedAt: null }],
   ])('%s is not a verdict (fail closed)', (_name, authentication) => {
     expect(
       readVerdict({ kind: 'authenticated', subject: 'user-1', authentication }),
     ).toBeUndefined();
+  });
+
+  test('the facts may carry the session start (ADR-0014 amendment of 2026-11-07), read verbatim', () => {
+    const read = readVerdict({
+      kind: 'authenticated',
+      subject: 'user-1',
+      authentication: { ...facts, sessionStartedAt: '2026-11-03T08:00:00.000Z' },
+    });
+    expect(read).toEqual({
+      kind: 'authenticated',
+      subject: 'user-1',
+      authentication: {
+        authenticatedAt: '2026-11-03T10:00:00.000Z',
+        factors: ['email_code', 'passkey'],
+        emailVerified: true,
+        sessionStartedAt: '2026-11-03T08:00:00.000Z',
+      },
+    });
   });
 
   test('invalid and expired verdicts carry no facts', () => {

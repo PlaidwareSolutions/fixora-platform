@@ -30,6 +30,7 @@ describe('the entry points', () => {
       'AUTH_PROVIDER_UNAVAILABLE',
       'AUTH_RECENT_SIGN_IN_REQUIRED',
       'AUTH_REQUIRED',
+      'AUTH_SESSION_TOO_OLD',
       'BearerCredential',
       'CLOCK_SKEW_TOLERANCE_MS',
       'DENY_ALL_AUTHORIZER',
@@ -40,6 +41,8 @@ describe('the entry points', () => {
       'MAX_RESOURCE_TYPE_LENGTH',
       'MAX_SUBJECT_LENGTH',
       'RECENT_AUTHENTICATION_WINDOW_MS',
+      'SESSION_AGE_RULES',
+      'STAFF_SESSION_MAX_AGE_MS',
       'authenticate',
       'authenticatedPrincipal',
       'authorize',
@@ -56,6 +59,7 @@ describe('the entry points', () => {
       'requireAuthenticated',
       'requireMultiFactor',
       'requireRecentAuthentication',
+      'requireSessionWithin',
     ]);
   });
 

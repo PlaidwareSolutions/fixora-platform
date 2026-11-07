@@ -130,8 +130,12 @@ export class ReviewStub {
   returnLimit = 2;
   /** Every request but `/me` answers this until cleared (the server is down). */
   down: ApiAnswer | undefined;
-  /** The next request whose path matches answers this once. */
-  failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
+  /**
+   * The next request whose path matches answers this once (`times` for more); `after` lets that many
+   * matching requests through first (FIX-SEC-004 D7: the admission check reads the queue before the
+   * queue screen does, so a test of the screen's own first read sets `after: 1`).
+   */
+  failNext: { match: RegExp; answer: ApiAnswer; times?: number; after?: number } | undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
 
   /** Another administrator takes the review before this reviewer's request arrives. */
@@ -161,7 +165,9 @@ export class ReviewStub {
     if (!/^Bearer [A-Za-z0-9._-]+$/.test(request.headers.authorization ?? '')) {
       this.violations.push(`${method} ${path}: no bearer credential`);
     }
-    if (this.failNext?.match.test(path) === true) {
+    if (this.failNext?.match.test(path) === true && (this.failNext.after ?? 0) > 0) {
+      this.failNext = { ...this.failNext, after: (this.failNext.after ?? 0) - 1 };
+    } else if (this.failNext?.match.test(path) === true) {
       const { answer, times = 1 } = this.failNext;
       this.failNext = times > 1 ? { ...this.failNext, times: times - 1 } : undefined;
       return answer;

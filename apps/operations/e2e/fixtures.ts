@@ -219,6 +219,11 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
       });
       return;
     }
+    if (request.method() === 'GET' && path === '/api/v1/manage/diagnostic-reviews') {
+      // FIX-SEC-004 D7: the admission check reads the queue after /me; an empty queue by default
+      await json(route, 200, { data: { reviews: [] }, meta: {} }, cors);
+      return;
+    }
     await json(route, 404, { error: { code: 'NOT_FOUND', message: 'x', retryable: false } }, cors);
   });
 

@@ -102,10 +102,13 @@ function databaseUrl(): string {
  * code, the address verified for every profile but `homeowner-unverified`.
  */
 function factsFor(profile: E2eProfile): AuthenticationFacts {
+  const now = new Date().toISOString();
   return {
-    authenticatedAt: new Date().toISOString(),
-    factors: ['email_code'],
+    authenticatedAt: now,
+    // FIX-SEC-004: a staff profile has enrolled and passed its second factor; a homeowner has one
+    factors: profile === 'platform-admin' ? ['email_code', 'totp'] : ['email_code'],
     emailVerified: profile !== 'homeowner-unverified',
+    sessionStartedAt: now,
   };
 }
 

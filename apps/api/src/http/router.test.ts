@@ -219,8 +219,31 @@ describe('defineRoute', () => {
       allowUnregistered: false,
       recentAuthentication: false,
       requiredFactors: undefined,
+      sessionAge: undefined,
     });
     expect(Object.isFrozen(declared.access)).toBe(true);
+    // FIX-SEC-004: the session-age rule is a closed value
+    expect(
+      defineRoute({ ...authenticated, access: { permission: thingUpdate, sessionAge: 'staff' } })
+        .access?.sessionAge,
+    ).toBe('staff');
+    for (const bad of ['technician', 'STAFF', true, 8]) {
+      expect(() =>
+        defineRoute({
+          ...authenticated,
+          access: { permission: thingUpdate, sessionAge: bad as never },
+        }),
+      ).toThrow(TypeError);
+    }
+    // a forged definition with an unknown age rule is refused by the router
+    expect(() =>
+      createRouter([
+        {
+          ...declared,
+          access: { ...(declared.access as object), sessionAge: 'forever' } as never,
+        },
+      ]),
+    ).toThrow(TypeError);
     expect(
       defineRoute({
         ...authenticated,
@@ -241,6 +264,7 @@ describe('defineRoute', () => {
             allowUnregistered: false,
             recentAuthentication: false,
             requiredFactors: undefined,
+            sessionAge: undefined,
           },
         },
       ]),

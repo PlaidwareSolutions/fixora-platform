@@ -41,10 +41,13 @@ export type {
 export {
   CLOCK_SKEW_TOLERANCE_MS,
   RECENT_AUTHENTICATION_WINDOW_MS,
+  SESSION_AGE_RULES,
+  STAFF_SESSION_MAX_AGE_MS,
   requireMultiFactor,
   requireRecentAuthentication,
+  requireSessionWithin,
 } from './recent.js';
-export type { RecentAuthenticationOptions } from './recent.js';
+export type { RecentAuthenticationOptions, SessionAgeOptions, SessionAgeRule } from './recent.js';
 export {
   AUTH_CREDENTIAL_EXPIRED,
   AUTH_CREDENTIAL_INVALID,
@@ -53,6 +56,7 @@ export {
   AUTH_PROVIDER_UNAVAILABLE,
   AUTH_RECENT_SIGN_IN_REQUIRED,
   AUTH_REQUIRED,
+  AUTH_SESSION_TOO_OLD,
 } from './errors.js';
 export { authenticate, requireAuthenticated } from './authenticate.js';
 export type { AuthenticateDependencies, AuthenticateInput } from './authenticate.js';
