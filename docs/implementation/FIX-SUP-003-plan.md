@@ -224,3 +224,9 @@ Break-by-hand, after the fix was committed (`32bd52d`), local PostgreSQL 16 on a
 | Colleague check removed from `verifyCredential` | the same two tests (2 failed, 64 passed) |
 
 Hand-off, not changed: the Diagnosis release-gate scan is not narrowed; its Turbo inputs are broad because the scan reads the whole repository.
+
+## 12. Completion
+
+Built in the Wave 3 early start, taken over by the Wave 2 lead on 2026-11-06. Independent HIGH review, then a second review of the fixes at `7d556f2` (no blocker, no major; M1, M3, M4 and M5 belong here, all fixed), read by the lead at the fixed head. Security review of `af4963a..7d556f2`: no findings; its obligations are in the FIX-SUP-002 requirement. The planning sequence stays DRAFT: merging this does not approve Wave 3.
+
+**After merge:** no migration of its own, no route, no new Railway variable. Open founder questions OD-SUP-003-01 to -03 stand: a credential cannot yet be recorded as revoked, and a suspension can end only in termination. No real technician before those are answered.

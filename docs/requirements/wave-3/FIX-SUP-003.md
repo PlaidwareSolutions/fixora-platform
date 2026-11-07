@@ -1,6 +1,6 @@
 # FIX-SUP-003 - Marketplace Supply: state-machine and invariant enforcement
 
-**Status:** DRAFT  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 02 (proposed; see `docs/execution/wave-3/execution-sequence.md`)  
 **Priority:** P0  
@@ -135,14 +135,14 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] Every legal transition is implemented once and tested.
-- [ ] Every illegal (state, operation) pair is refused with a stable code and no write.
-- [ ] A step gate that is missing, not satisfied or undetermined never moves a technician forward.
-- [ ] A person acting for the technician's own contractor, or the technician, cannot approve the technician or decide its credentials; an unknown actor scope is refused too.
-- [ ] A credential past its expiry time, whatever its stored status, does not count towards eligibility.
-- [ ] No active requirement set, an unknown block state or an inactive technician yields "not eligible" with reason codes.
-- [ ] Two concurrent exclusive transitions apply once (integration test).
-- [ ] The transition tables in the plan match the code (a test reads both).
+- [x] Every legal transition is implemented once and tested.
+- [x] Every illegal (state, operation) pair is refused with a stable code and no write.
+- [x] A step gate that is missing, not satisfied or undetermined never moves a technician forward.
+- [x] A person acting for the technician's own contractor, or the technician, cannot approve the technician or decide its credentials; an unknown actor scope is refused too.
+- [x] A credential past its expiry time, whatever its stored status, does not count towards eligibility.
+- [x] No active requirement set, an unknown block state or an inactive technician yields "not eligible" with reason codes.
+- [x] Two concurrent exclusive transitions apply once (integration test).
+- [x] The transition tables in the plan match the code (a test reads both).
 
 ## Unit Tests
 
