@@ -21,6 +21,8 @@ const fail = (status: number, type?: string) =>
 
 interface Script {
   enrolled?: boolean;
+  /** An enrolment that was started but never confirmed (`verified: false`). */
+  pending?: boolean;
   createFails?: Error;
   createAnswer?: Record<string, unknown>;
   sendFails?: Error;
@@ -91,7 +93,12 @@ function fakeSdk(script: Script = {}) {
         calls.push('user.get');
         if (script.userFails === true) return Promise.reject(new Error('network'));
         return Promise.resolve({
-          totps: script.enrolled === true ? [{ totp_id: 'totp-1', verified: true }] : [],
+          totps:
+            script.enrolled === true
+              ? [{ totp_id: 'totp-1', verified: true }]
+              : script.pending === true
+                ? [{ totp_id: 'totp-0', verified: false }]
+                : [],
         });
       },
     },
@@ -121,6 +128,10 @@ describe('the second factor (TOTP) of the provider adapter', () => {
     const enrolled = staffProvider(fakeSdk({ enrolled: true }));
     expect(await enrolled.secondFactor?.status()).toBe('enrolled');
     expect(await staffProvider(fakeSdk()).secondFactor?.status()).toBe('not_enrolled');
+    // a started but unconfirmed enrolment is not an authenticator
+    expect(await staffProvider(fakeSdk({ pending: true })).secondFactor?.status()).toBe(
+      'not_enrolled',
+    );
     expect(await staffProvider(fakeSdk({ userFails: true })).secondFactor?.status()).toBe(
       'unknown',
     );
