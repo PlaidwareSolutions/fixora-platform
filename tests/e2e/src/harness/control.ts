@@ -11,7 +11,8 @@ export type E2eProfile =
   | 'homeowner-unverified'
   | 'no-permissions'
   | 'registration-denied'
-  | 'platform-admin';
+  | 'platform-admin'
+  | 'homeowner-two-factor';
 
 export interface TestPrincipal {
   /** The fixture bearer token, `fixture-<uuid>`. */

@@ -106,7 +106,10 @@ function factsFor(profile: E2eProfile): AuthenticationFacts {
   return {
     authenticatedAt: now,
     // FIX-SEC-004: a staff profile has enrolled and passed its second factor; a homeowner has one
-    factors: profile === 'platform-admin' ? ['email_code', 'totp'] : ['email_code'],
+    factors:
+      profile === 'platform-admin' || profile === 'homeowner-two-factor'
+        ? ['email_code', 'totp']
+        : ['email_code'],
     emailVerified: profile !== 'homeowner-unverified',
     sessionStartedAt: now,
   };

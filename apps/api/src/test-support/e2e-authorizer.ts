@@ -25,6 +25,9 @@ export const E2E_PROFILES = Object.freeze([
   // FIX-HO-002 D11: a staff principal; the control server gives its registered user the platform_admin
   // role (`POST /principals/:token/platform-admin`) and the real authoriser decides every request
   'platform-admin',
+  // FIX-SEC-004: a homeowner who signed in with two factors, so a staff route's factor and age rules
+  // pass and the real authoriser's own refusal is reached (the authoriser decides as for `homeowner`)
+  'homeowner-two-factor',
 ] as const);
 export type E2eProfile = (typeof E2E_PROFILES)[number];
 
