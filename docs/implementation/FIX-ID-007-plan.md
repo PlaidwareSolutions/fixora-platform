@@ -115,7 +115,31 @@ Open, as the requirement says. The setting exists in the API and the worker with
 
 ## 6. Break-by-hand record
 
-Filled in after the build: see section 9.
+Method: the fix is committed first; each rule is broken once by editing the named file, the named suite is run on local PostgreSQL 16, the test(s) that fail are recorded, and the file is restored with `git checkout` (the tree is checked clean before and after each). The driver is a throwaway script outside the repository. Commit `ea67bf8`, 2026-11-07. HTTP tests read the `apps/api` source and the built `dist` of the domain; no break here touched a file the API reads from `dist`.
+
+| ID | Rule broken | File | Test that failed |
+| --- | --- | --- | --- |
+| B1 | A membership in any organization is enough for an organization key | `authorization-repository.ts` | `organization-authorizer`: administrator allowed in own company and refused in another; AC-02 |
+| B2 | A request with no confirmed organization is no longer denied | `authorizer.ts` | `organization-authorizer`: AC-02, AC-11, platform staff denied without an organization |
+| B3 | An `organization` assignment grants a key without the organization resource type (R9) | `authorization-repository.ts` | `organization-authorizer`: R9 test |
+| B4 | The secret is written to an audit record | `organization.ts` | `organization`: AC-05, AC-13 (secret not in audit, events, log) |
+| B5 | The one-time link is put in the stored response | `routes/organization.ts` | API: AC-05, AC-13 (replay carries no link; idempotency record holds no secret) |
+| B6 | An expired link answers a different code | `organization-invitation.ts` | `organization`: AC-07 one indistinguishable refusal |
+| B7 | An expired link is accepted | `organization-invitation.ts` | `organization`: AC-07 |
+| B8 | A used link may be accepted again | `organization-invitation.ts` | `organization`: AC-07. **First run: not caught.** The test advanced the clock past every link's expiry before trying them, so a used link was refused for being expired. Fixed in `ea67bf8` (used and revoked links are tried inside their lifetime, the expired one after); caught on the second run |
+| B9 | A default lifetime exists in code | `organization.ts` | `organization`: AC-06 unset fails closed |
+| B10 | The last administrator may be revoked (database backstop) | migration `0030` | `organization`: AC-04 (RevokeRole of the administrator) and the direct-SQL backstops |
+| B11 | An organization role needs no membership (database backstop) | migration `0030` | `organization`: direct-SQL backstops |
+| B12 | `AssignRole` no longer checks the membership in the runner | `access-transitions.ts` | **Not caught, by design:** the database trigger refuses the same assignment and `write` translates it to the same `IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED`. B11 is the break that proves the backstop; this one is defence in depth |
+| B13 | `CloseAccount` leaves the organization roles and memberships | `account-transitions.ts` | `organization`: AC-09 (two tests) |
+| B14 | A member of any organization can be removed by another organization's administrator | `organization-transitions.ts` | `organization`: AC-08 |
+| B15 | Removal ends the membership without ending the roles | `organization-transitions.ts` | `organization`: AC-08 (two tests; the database refuses the membership end) |
+| B16 | An acceptance racing a revocation does not lock the invitation | `organization-repository.ts` | `organization`: the race test (and the expiry test) |
+| B17 | The route's organization is not confirmed through Supply | `routes/organization.ts` | API: AC-02 (unknown organization; a failed Supply read) |
+| B18 | A pending, suspended or closed account may accept | `organization-transitions.ts` | `organization`: account status |
+| B19 | The pipeline does not hand the organization to the authoriser | `pipeline.ts` | API: AC-05, AC-06 and the journey |
+
+18 of 19 caught on the final tests; B12 is intentionally not (defence in depth). Not broken by hand: the Supply facade (`contractorExists`) is exercised by its own integration test and by B17; the worker settings by `event-consumer-config.test.ts`.
 
 ## 7. Hand-offs
 
