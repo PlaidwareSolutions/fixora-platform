@@ -1,0 +1,102 @@
+# FIX-HO-021 - Implementation Record
+
+**Requirement:** `docs/requirements/wave-2/FIX-HO-021.md` (password sign-up, email verification, password reset and passkey registration; Wave 2, sequence 12 of 20, P0; owner `client/homeowner`; dependencies FIX-HO-001, FIX-ID-005, FIX-SEC-002 DONE on `main`). Prompt: `docs/prompts/wave-2/FIX-HO-021_CLAUDE_PROMPT.md`. Review tier **HIGH** (authentication, credentials, an external provider).
+**Branch and PR:** `req/FIX-HO-021-password-passkeys`, worktree `/Users/nawaz/projects/fixora-ho021`, draft pull request #240.
+**Founder decision, 2026-11-07 (relayed by the engineering lead):** this requirement delivers **password and passkeys only**. Google and Apple come later and **must not be offered**. The owner turns on Stytch `Manage user data` at the lead's cue; **no live provider proof runs in this lane** and the lane takes no Stytch, Railway, Staging or Cloudflare action. AC-11 is therefore recorded as **not done**.
+
+The founder text read in full before this plan: OD-HO-001-04 items 2 (methods: "email one-time code, passkeys, Sign in with Google and Sign in with Apple, plus email and password"), 6 (recent sign-in, 15 minutes), 8 ("an account becomes `ACTIVE` once its email address is verified. The email code or link proves it") and 9 (the `homeowner` role at registration, by a registered system actor). Item 2 lists Google and Apple as decided methods; the 2026-11-07 decision sequences them after this requirement. Nothing in item 2 says how a password is *created* or that the sign-up message must be a link: item 8 allows "code or link", which is why decision D1 below (a code) is inside the founder text.
+
+## 1. Phase 1 plan
+
+### 1.1 Understanding
+
+The server half already exists. ADR-0014 decision 4 is implemented: when the provider's verdict says the email is verified, the API pipeline runs `VerifyUser` as the registered system actor `identity.email-verification` for a `PENDING_VERIFICATION` account (the homeowner role is granted at registration, FIX-ID-005). What is missing is the **browser half**: nothing creates a password, sends the verification, resets a password, or registers a passkey, and `/account/pending` is a static page with no action. This requirement builds those screens and the adapter methods behind them, and the one small server addition the 15-minute rule needs (D7).
+
+### 1.2 Mismatches: what cannot work as written
+
+Each is checked against code. M1 to M4 change the design; M5 to M9 are limits recorded with their mitigation.
+
+- **M1. The adapter's password sign-up is wrong for this requirement.** `signIn({ method: 'password', create: true })` calls the SDK's `passwords.create`, which creates the user **and starts a session** with the email unverified (FIX-HO-001 plan 2.10; the requirement's problem 1). Used as it is: (a) the person is signed in and unverified, so any screen that reacts to "signed in" leaves the "check your email" state, against Primary Flow 1; (b) a duplicate address answers with an error while a new one answers with a session, so sign-up **enumerates accounts**, against the Alternative Flows and the lead's rule; (c) no message is sent at all, because creating a password sends nothing. The `create` flag has no screen using it (grep: only the adapter, its test and the session test). **Resolution:** remove `create` and replace it with a sign-up step that creates, swallows a duplicate, sends a verification code to the address either way, and clears the local session (D2).
+- **M2. "A link or code sent by the identity provider" does not happen by itself.** Nothing the SDK does after `passwords.create` sends it. Fixora must ask for it (D1). The method (`otps.email.loginOrCreate`) is the one the email-code sign-in already uses, so no new provider feature is assumed.
+- **M3. "The 15-minute recent sign-in rule is applied by the server for passkey registration and removal" cannot be true as the architecture stands.** Registration and removal are calls from the browser to the provider (`webauthn.register`, `user.deleteWebauthnRegistration`); no Fixora route is on that path, so the server cannot refuse them. The API's recency check (`recentAuthentication`, ADR-0014 decision 2) applies only to a Fixora route. Making the server the enforcer would mean the server calling the provider's passkey-registration API with the project secret on the person's behalf: a material architecture change (Constitution section 31, an ADR) that this lane may not decide. **Resolution (D7):** a Fixora route `GET /api/v1/me/recent-sign-in` declared `recentAuthentication: true` that the screen must pass before it calls the provider; the screen shows the step-up when the server refuses. **Residual gap, stated plainly:** a person (or a script holding the session) can call the provider's SDK directly and skip the gate; the server cannot see it. It is a UX-level step-up with a server verdict, not an enforcement point. Owner/lead decision recorded as hand-off H1.
+- **M4. "Registering or removing a passkey is audited server-side if it passes through Fixora".** It does not pass through Fixora (M3), so the requirement's own fallback applies: the provider holds that record. The gate route is audited by the pipeline's normal request log, not as a business audit entry.
+- **M5. Rate limits (AC-03, Failure Flows "FIX-SEC-002 applies to sign-up, reset and resend").** FIX-SEC-002's baseline limits Fixora API routes. Sign-up, reset and resend are browser-to-provider calls, so Fixora's limiter never sees them. The provider's own limits answer (HTTP 429, mapped to `rate_limited`, the "wait state"). AC-03's "a resend is rate limited" is therefore proven on the **provider's answer** (test provider returns 429 after N requests) plus the UI wait state, and the live limit is unverified. Fixora adds no limit number of its own (that would be an invented value).
+- **M6. Idempotency keys (Idempotency section).** None of sign-up, resend or reset is a Fixora mutation, so none carries a key. Not applicable; recorded.
+- **M7. "Tokens removed from the address bar; referrer not sent; nothing in logs".** The reset link is built by the provider (`?token=...&stytch_token_type=...`) and its first request reaches the homeowner host with the token in the URL, so the host's HTTP request log may hold it; the page cannot prevent that. Mitigations adopted: single-use short-lived provider tokens, `Referrer-Policy: no-referrer` and `no-store` on the route, the token read once and replaced out of the address bar before anything else runs, held in memory only, never in the reporter, storage or an error. Whether Railway's edge log records query strings is unverified here: hand-off H2 (owner/lead to check). Verification uses a **code, not a link** (D1), so it has no token URL at all.
+- **M8. "A person who signed up with an email code and later adds a password while signed in" (Alternative Flows).** No acceptance criterion covers it; the provider's `passwords.resetBySession` demands an email-factor within the provider's own short window, which does not match the founder's 15 minutes. Not built. The interim path works with what is built: "Forgot password" on an email-code account sets a first password. Follow-up F1.
+- **M9. "A completed reset ends other sessions as the provider and ADR-0014 allow; the plan states which."** ADR-0014 says nothing about reset. Fixora keeps no session of its own (the credential is the provider's JWT, ADR-0013), so the only place other sessions can end is the provider. The adapter relies on the provider ending them (documented behaviour of its email reset: unverified here, AC-11) and the reset page says nothing more than "you are signed in on this device". Fixora cannot and does not end sessions itself.
+- **M10. `/account/pending` cannot resend or sign out today.** It is a static, unguarded page. AC-03 needs a session for the resend. It becomes a guarded screen (D6).
+- **M11. A wrong password and an unknown address.** The adapter maps every 4xx (other than weak password, rate limit, deployment errors) to `invalid`, so both answer the same. The same-answer property is a test, not an assumption; the provider's wording is assumed identical for both (live check, AC-11).
+- **M12. Weak password versus duplicate address ordering is unknown.** If the provider checks duplicates *before* strength, a known address with a weak password would answer "sign-up continued" while a new one answers "weak password": an enumeration leak the client cannot remove. Unverified until live (AC-11); recorded as a risk with a test of the client's side (a known address with a strong password answers the same as a new one).
+- **M13. The offered-methods guard.** `restrict()` filters by the offered list but nothing ties an offered method to a working screen. A test is added (D9).
+
+### 1.3 Decisions
+
+All adopted under the owner's rules of 2026-10-31 and 2026-11-03 (sequencing, evidence, product mechanics: adopt the recommendation and report). None selects a vendor, sets a founder/legal/commercial value, changes a deployable or spend, or meets an ADR trigger (the new route is an additive read-style route over an existing permission; D7).
+
+1. **D1. Verification is an emailed code, not a link.** Recommended: code. Alternatives: link (needs a token URL page and its leak surface); both. Adopting it permits: no verification token in any URL; reuse of the existing code screen; founder item 8 ("code or link").
+2. **D2. Sign-up = create the password, request the code for the address whether or not it was new, clear the local session.** A duplicate-address error is swallowed; any other failure surfaces by its closed reason. The person always lands on "Check your email" and enters the code; the code signs in (and verifies a new address). A known address receives a sign-in code instead. Permits: identical answers for known and unknown. Costs: a known holder gets a code mail they did not ask for (provider-limited).
+3. **D3. Port change (additive; `create` removed).** `SignInRequest` password gains `step`: `sign_in` (default, unchanged), `sign_up`, `reset_start`, `reset_complete`. `SignInOutcome` gains `reset_sent`. `SignInFailure` may carry a `detail` (the provider's plain-words reason for a weak password only, dropped if it contains the password). The `create` flag is removed (no screen used it). The port is vendor-free.
+4. **D4. Password reset by the provider's email link.** `/reset-password` reads the token once, replaces the URL, keeps the token in memory, sets the new password, signs the person in. Expired or used tokens end in a stable "request a new link" state.
+5. **D5. Reset and sign-up answer the same for any address.** Reset start swallows every provider answer except rate limit and outage.
+6. **D6. `/account/pending` becomes a guarded screen**: it reads `GET /me`, moves on when the account is `ACTIVE`, offers "email me a code" (to the address the provider session holds, shown to the person), a code field, resend, and sign out. If the address is unknown to the adapter it offers sign-out only (never a free-text address while signed in: a different address would start a different person's session).
+7. **D7. Passkey management at `/account/passkeys`** (proposed route addition, Amendment 1) with list, add, remove, and the gate route `GET /api/v1/me/recent-sign-in` (operationId `confirmRecentSignIn`, permission `account.read`, `recentAuthentication: true`, no data change, no migration). The refusal reaches the person through the existing session-expired in-place sign-in path with a message naming the reason.
+8. **D8. Passkey support is detected in the browser** (`PublicKeyCredential`); without it no passkey control is shown and nothing else changes.
+9. **D9. `HOMEOWNER_OFFERED` = `email_code`, `password`, `passkey`; `oauthProviders` stays empty.** A test fails when a method is offered that has no screen (a table in the app maps each method to the component that renders it). Google and Apple are reachable on the test provider through configuration only.
+10. **D10. The test provider for the browser** is a stand-in for the vendor's SDK injected in the browser through a development-only global, run by the real adapter code, over an identity simulator in the Playwright process; tokens are minted by the E2E control server. A second `next start` of the same build uses the identity-provider mode on its own port; the existing fixture specs are untouched. The global is read only when `PUBLIC_APP_ENV` is `development` (as for the fixture adapter), with a test that it is not read otherwise.
+11. **D11. Funnel events by name:** `sign_up_started`, `verification_sent`, `email_verification_completed` (fired when the server's account state is `ACTIVE` after pending; the client never decides), `reset_requested`, `reset_completed`, `passkey_registered`, `passkey_removed`. No address, token or credential.
+12. **D12. No Fixora password rule** (OD-HO-021-03): no `minlength`, pattern or strength meter on the field; the provider's reason is shown.
+13. **D13. No cooldown number.** The resend button is disabled while a request is in flight; the provider's 429 shows the wait state.
+14. **D14. Cache and referrer.** `Cache-Control: no-store` already covers every page; `/reset-password` gains `Referrer-Policy: no-referrer`.
+
+### 1.4 Critique of this plan
+
+- The largest risk is **unverified provider behaviour**: the headless SDK method names for passkey list/remove (`user.getSync`, `user.deleteWebauthnRegistration`), the `duplicate_email` error type, that `otps.email.loginOrCreate` verifies an address created by `passwords.create`, that password sign-in works for an unverified address, that reset ends other sessions. Every one sits behind the adapter and is covered by the SDK stand-in only. A wrong name fails closed (the adapter returns `unavailable`), but the first live run could find that sign-up does not verify. The code path is small and isolated so a correction is an adapter edit.
+- D2 sends a sign-in code to a known holder who only wanted to sign up; a harassment vector bounded by the provider's limits. The alternative (tell the visitor the address exists) violates the lead's same-answer rule.
+- D7's gate is advisory (M3). If the founder wants enforcement, an ADR is needed. Naming it "recent sign-in check" rather than "enforcement" keeps the claim honest.
+- Sign-up leaves a created password if the code mail then fails; recovery exists (sign in with the password goes to pending, then resend) but the person sees a retry state rather than "created". Acceptable and tested.
+- The test provider proves the adapter against a stand-in written by us; it cannot prove the vendor. The report says so.
+- The development-only global is a test seam in the production bundle path, guarded by the app environment. A Development deployment whose `PUBLIC_APP_ENV` is `development` would read it too; an attacker able to set a global on the origin already controls the page. The seam is used only when the configured provider is the identity provider and the global exists.
+- A second web server lengthens the E2E start by a few seconds and adds a port; no extra Actions minutes (same job).
+
+### 1.5 Acceptance criteria mapped to tests
+
+| AC | Proof |
+| --- | --- |
+| AC-01 | adapter unit test (create, code, session cleared, same outcome for duplicate); e2e `ho-021` sign-up reaches "Check your email", status not signed in, account pending |
+| AC-02 | e2e: code accepted, home reached, `GET /me` shows `ACTIVE`, audit rows name actor `identity.email-verification` and the homeowner role (rows by correlation) |
+| AC-03 | e2e: unverified password sign-in lands on `/account/pending`, resend works, sign-out works; resend after the provider's limit shows the wait state |
+| AC-04 | adapter unit test and e2e: verified password signs in; wrong password and unknown address show the same state with the same text |
+| AC-05 | e2e: reset end to end; known and unknown address show the same message; an expired token and a used token fail with the stable state |
+| AC-06 | e2e with a virtual authenticator: stale session shows the step-up first, then register, sign in with the passkey, remove; API test for the gate route |
+| AC-07 | unit test: offered methods and the screens table; e2e: email code flow unchanged (the FIX-HO-001 journeys still pass) |
+| AC-08 | capture test: every console message, request URL, header, storage entry and reported event of the flows, searched for the password, codes and tokens; unit tests of the adapter errors |
+| AC-09 | unit/e2e: with Google configured on the test provider the callback completes; with the shipped offered list no OAuth control exists |
+| AC-10 | axe on each new state in e2e |
+| AC-11 | **not done** (no live provider proof in this lane) |
+
+### 1.6 Files expected to change
+
+`packages/auth-client` (port, stytch adapter, tests, README); `apps/homeowner` (routes, sign-in methods, new pages/components, sign-in provider, security headers, reporting); `apps/api` (route `confirmRecentSignIn`, E2E control additions); `contracts/api/openapi.yaml` and the generated files; `packages/api-client` generated files; `tests/e2e` (harness additions, spec); this plan and the app README. No migration. No event. No new permission. Shared files: `apps/homeowner/src/lib/routes.ts` (a shared kernel file of FIX-HO-002; new constants appended only), `sign-in-provider.ts` and `sign-in-methods.tsx` (owned by this lane while it runs).
+
+### 1.7 Proposed specification amendments (not applied; operating rules forbid editing specifications in a requirement branch)
+
+# Amendment 2026-11-07: Homeowner App Specification section 5, account routes
+
+Add `/sign-up` (create an account with a password), `/forgot-password`, `/reset-password` (token page, `Referrer-Policy: no-referrer`) and `/account/passkeys` (list, add and remove passkeys; recent sign-in required) to the homeowner route table; `/account/pending` becomes an authenticated screen with resend and sign-out.
+
+# Amendment 2026-11-07: Customer & Identity specification, passkey recent sign-in
+
+State that passkey registration and removal happen at the identity provider and that the API offers a recent-sign-in check (`GET /api/v1/me/recent-sign-in`) the client must pass first; the check is advisory until the founder decides on server-mediated registration (hand-off H1).
+
+## 2. Hand-offs, owner actions, follow-ups
+
+- **H1 (lead/founder):** enforcement of the 15-minute rule for passkeys needs server-mediated registration (an ADR) or accepting the advisory gate.
+- **H2 (owner/lead):** confirm whether the hosting edge logs query strings on `/reset-password`; if it does, ask for a redaction rule.
+- **O1 (owner):** turn on Stytch `Manage user data` for Development and Staging; add the app origins as allowed passkey domains and reset/redirect URLs in the Stytch SDK settings (the plan names them in the report); then the live proof AC-11 runs.
+- **F1:** "add a password while signed in" (M8) as a small follow-up requirement if wanted.
+- The Google and Apple screens remain out (founder decision of 2026-11-07, OD-HO-021-01).
+
+## 3. Implementation record
+
+(Appended as the work proceeds.)
