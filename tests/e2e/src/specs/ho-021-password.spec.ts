@@ -84,7 +84,7 @@ test('AC-01: a known address and a new address are answered the same way', async
   page,
   idp,
 }) => {
-  await idp.seed('known@example.test', { password: PASSWORD, verified: true });
+  idp.seed('known@example.test', { password: PASSWORD, verified: true });
   const seen: string[] = [];
   for (const email of ['known@example.test', 'brand-new@example.test']) {
     await openSignUp(page);
@@ -139,7 +139,7 @@ test('AC-03, AC-04: an unverified password sign-in lands on pending; resend and 
   idp,
   checkAccessibility,
 }) => {
-  await idp.seed(EMAIL, { password: PASSWORD, verified: false });
+  idp.seed(EMAIL, { password: PASSWORD, verified: false });
   // AC-04: wrong password and unknown address look identical
   await passwordSignIn(page, EMAIL, 'wrong password entirely');
   const wrong = await page.getByRole('alert').innerText();
@@ -179,7 +179,7 @@ test('AC-02, AC-03: confirming the code on the pending screen moves the account 
   page,
   idp,
 }) => {
-  await idp.seed(EMAIL, { password: PASSWORD, verified: false });
+  idp.seed(EMAIL, { password: PASSWORD, verified: false });
   await passwordSignIn(page, EMAIL, PASSWORD);
   await page.getByRole('button', { name: 'Accept and continue' }).click();
   await expect(page).toHaveURL(/\/account\/pending$/);
@@ -191,7 +191,7 @@ test('AC-02, AC-03: confirming the code on the pending screen moves the account 
 });
 
 test('AC-04: a verified password account signs in and is taken on', async ({ page, idp }) => {
-  await idp.seed(EMAIL, { password: PASSWORD, verified: true });
+  idp.seed(EMAIL, { password: PASSWORD, verified: true });
   await passwordSignIn(page, EMAIL, PASSWORD);
   await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
 });
@@ -202,7 +202,7 @@ test('AC-05, AC-08, AC-10: reset works end to end, answers alike for any address
   leaks,
   checkAccessibility,
 }) => {
-  await idp.seed(EMAIL, { password: PASSWORD, verified: true });
+  idp.seed(EMAIL, { password: PASSWORD, verified: true });
   await page.goto('/');
   await page.getByRole('link', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Forgot your password?' }).click();

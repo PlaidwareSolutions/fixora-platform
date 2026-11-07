@@ -125,7 +125,7 @@ describe('the SDK stand-in of the browser tests (FIX-HO-021 D10)', () => {
     try {
       await run();
     } finally {
-      delete (globalThis as Record<string, unknown>)[TEST_SDK_GLOBAL];
+      Reflect.deleteProperty(globalThis, TEST_SDK_GLOBAL);
     }
   };
   const settingsIn = (appEnv: 'development' | 'staging' | 'production') =>

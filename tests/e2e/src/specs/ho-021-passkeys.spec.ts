@@ -17,7 +17,7 @@ test('AC-06, AC-10: a stale sign-in shows the step-up first, then a passkey is a
   checkAccessibility,
 }) => {
   await authenticator();
-  await idp.seed(EMAIL, { password: PASSWORD, verified: true });
+  idp.seed(EMAIL, { password: PASSWORD, verified: true });
   await page.goto('/');
   await page.getByRole('link', { name: 'Sign in' }).click();
   await page.getByLabel('Email').nth(1).fill(EMAIL);
@@ -68,7 +68,7 @@ test('AC-06, AC-10: a stale sign-in shows the step-up first, then a passkey is a
 
 test('AC-06: removing a passkey with a recent sign-in', async ({ page, idp, authenticator }) => {
   await authenticator();
-  await idp.seed(EMAIL, { password: PASSWORD, verified: true });
+  idp.seed(EMAIL, { password: PASSWORD, verified: true });
   await page.goto('/sign-in');
   await page.getByLabel('Email').nth(1).fill(EMAIL);
   await page.getByLabel('Password').fill(PASSWORD);
@@ -94,7 +94,7 @@ test('D8: a browser without passkey support shows no passkey control and nothing
   await page.addInitScript(() => {
     Object.defineProperty(window, 'PublicKeyCredential', { value: undefined });
   });
-  await idp.seed(EMAIL, { password: PASSWORD, verified: true });
+  idp.seed(EMAIL, { password: PASSWORD, verified: true });
   await page.goto('/sign-in');
   await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Sign in with password' })).toBeVisible();

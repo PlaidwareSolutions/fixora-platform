@@ -41,9 +41,7 @@ describe('passkeysSupported (D8)', () => {
   it('is true only where the browser has the credential API', () => {
     expect(passkeysSupported(undefined)).toBe(false);
     expect(passkeysSupported({})).toBe(false);
-    expect(passkeysSupported({ PublicKeyCredential: function PublicKeyCredential() {} })).toBe(
-      true,
-    );
+    expect(passkeysSupported({ PublicKeyCredential: Object })).toBe(true);
   });
 });
 

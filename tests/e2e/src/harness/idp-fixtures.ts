@@ -1,4 +1,4 @@
-import { type CDPSession, type Page } from '@playwright/test';
+import type { CDPSession, Page } from '@playwright/test';
 
 import { IdentitySimulator, installIdentityProvider } from './idp.js';
 import { expect, test as base } from './fixtures.js';
@@ -39,12 +39,11 @@ export class LeakRecorder {
     page.on('pageerror', (error) => this.console.push(error.message));
   }
   async storage(page: Page): Promise<string> {
-    return page.evaluate(
-      () =>
-        JSON.stringify({ ...localStorage }) +
-        JSON.stringify({ ...sessionStorage }) +
-        document.cookie,
-    );
+    return page.evaluate(() => {
+      const dump = (store: Storage) =>
+        JSON.stringify(Object.fromEntries(Object.keys(store).map((k) => [k, store.getItem(k)])));
+      return dump(localStorage) + dump(sessionStorage) + document.cookie;
+    });
   }
   /** Everything recorded so far, joined, for a "this secret appears nowhere" assertion. */
   all(): string {

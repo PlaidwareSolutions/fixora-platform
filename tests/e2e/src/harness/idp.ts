@@ -82,7 +82,7 @@ export class IdentitySimulator {
     return new URL(link).searchParams.get('token') ?? '';
   }
   /** Seeds an account the way a past sign-up would have left it. */
-  async seed(email: string, options: { password?: string; verified: boolean }): Promise<void> {
+  seed(email: string, options: { password?: string; verified: boolean }): void {
     const user: SimUser = {
       email,
       verified: options.verified,
@@ -271,7 +271,12 @@ export async function installIdentityProvider(page: Page, sim: IdentitySimulator
   await page.exposeFunction('__idp', (op: string, args: unknown) => sim.handle(op, args));
   await page.addInitScript(() => {
     const KEY = 'e2e-idp-session';
-    type Sess = { session_token: string; session_jwt: string; started_at: string; user_id: string };
+    interface Sess {
+      session_token: string;
+      session_jwt: string;
+      started_at: string;
+      user_id: string;
+    }
     const w = window as unknown as {
       __idp: (op: string, args?: unknown) => Promise<unknown>;
       __FIXORA_TEST_SDK__?: () => unknown;
