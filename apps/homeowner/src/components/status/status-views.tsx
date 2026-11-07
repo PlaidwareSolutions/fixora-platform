@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { intakeUrl } from '../../lib/diagnose/flow';
 import { ROUTES } from '../../lib/routes';
 import { viewOf } from '../../lib/status/steps';
+import { ResultLink } from '../result/result-link';
 
 /**
  * The views of the progress screen (FIX-HO-006 D6, D10). **Every title and sentence about a step,
@@ -37,6 +38,7 @@ function Links({ caseId, step }: { readonly caseId: string; readonly step: strin
           Add more evidence
         </a>
       ) : null}
+      {action === 'result' ? <ResultLink caseId={caseId} /> : null}
       {action === 'questions' ? (
         <a href={intakeUrl(caseId)} data-testid="status-action">
           Continue your case

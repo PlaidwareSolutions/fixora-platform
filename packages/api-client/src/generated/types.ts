@@ -1009,8 +1009,21 @@ export type PreliminaryResultResponse = {
     readonly recommendation_code: string;
     readonly source_type: string;
     readonly confidence: number | null;
+    readonly text: string;
   }>;
   readonly scope: Readonly<Record<string, unknown>> | null;
+  readonly presentation: {
+    readonly wording_set_id: string;
+    readonly wording_version: number;
+    readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+    readonly preliminary_label: string;
+    readonly confidence_notice: string;
+    readonly limitations_notice: string;
+    readonly safety_instruction: string;
+    readonly next_step_notice: string;
+    readonly booking_notice: string;
+    readonly reviewed_notice: string | null;
+  };
 };
 
 /** A case after a transition made by a reviewer or the AI worker: its status, version and the review it concerns. */

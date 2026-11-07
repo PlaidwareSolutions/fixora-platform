@@ -35,3 +35,12 @@ export {
   registerFor,
 } from './home-fixtures.js';
 export type { ApiAnswer } from './home-fixtures.js';
+export {
+  GUIDANCE,
+  allowedInReview,
+  finishReview,
+  readyCase,
+  sentCase,
+  startReview,
+} from './review-flow.js';
+export type { ReviewData } from './review-flow.js';

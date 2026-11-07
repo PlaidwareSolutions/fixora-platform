@@ -181,3 +181,9 @@ Break-by-hand for M2, after the fix was committed, on local PostgreSQL 16 on a f
 | Rule broken | Test that failed |
 | --- | --- |
 | The `expires_at` clause removed from `credentials_guard` | `credential-repository`: the code, the submitted time and the dates of a credential are fixed once it exists (1 failed, 45 passed); the file was restored with `git checkout` and the suite passed again, 46 of 46 |
+
+## 11. Completion
+
+Built in the Wave 3 early start, taken over by the Wave 2 lead on 2026-11-06. Independent HIGH review, then a second review of the fixes at `e45a9f7` (no blocker, no major; M2 and M6 belong here, both fixed), read by the lead at the fixed head. Security review of `af4963a..7d556f2`: no findings; its obligations are in the FIX-SUP-002 requirement. The planning sequence stays DRAFT: merging this does not approve Wave 3.
+
+**After merge:** migration `0029` applies on Development and Staging before the workers start, so the smoke ledger moves to 0029. No route, no new Railway variable. `service_profiles.approved_at` has no writer until FIX-SUP-002, and `supply.aggregate_operations` is not registered for its 30-day expiry until FIX-SUP-004.

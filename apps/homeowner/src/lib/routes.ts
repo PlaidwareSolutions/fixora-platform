@@ -41,4 +41,6 @@ export const ROUTES = Object.freeze({
   diagnoseCapture: (caseId: string) => `/diagnose/capture?case=${encodeURIComponent(caseId)}`,
   /** FIX-HO-006 owns this route; FIX-HO-005 links to it after an accepted submit. */
   diagnoseStatus: (caseId: string) => `/diagnose/status?case=${encodeURIComponent(caseId)}`,
+  /** FIX-HO-007: the preliminary result of one case, reached from the `READY` step of the status page. */
+  diagnoseResult: (caseId: string) => `/diagnose/result?case=${encodeURIComponent(caseId)}`,
 });

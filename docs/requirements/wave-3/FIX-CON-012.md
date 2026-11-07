@@ -1,0 +1,84 @@
+# FIX-CON-012 - Responsive/accessibility baseline
+
+**Status:** DRAFT  
+**Wave:** 3 - Supply / Technician Onboarding  
+**Sequence:** 20 (proposed)  
+**Priority:** P1  
+**Owner:** platform  
+**Participating domains:** Marketplace Supply and Customer & Identity through the API  
+**Client applications:** Contractor  
+**Dependencies:** All FIX-CON screens built  
+**Required reading:** Contractor App Specification; Client Experience Standard; FIX-HO-001 record (shell, generated client, session, E2E harness); ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
+
+> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
+
+## Business Objective
+
+Bring the contractor app to the Client Experience Standard baseline.
+
+## User / Actor
+
+Contractor administrators.
+
+## Primary Flow
+
+1. Check each screen at the standard widths.
+2. Run the accessibility checks.
+
+## Business Rules / Invariants
+
+- Last in the contractor lane.
+
+## Policy Decisions
+
+None in the client.
+
+## Authorization
+
+Server-side; the client hides, the server refuses.
+
+## API Contracts
+
+Generated client only.
+
+## Events Published
+
+None.
+
+## Events Consumed
+
+None.
+
+## Background Jobs
+
+None.
+
+## Data Changes
+
+Set by the plan.
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003 records.
+
+## Acceptance Criteria
+
+- [ ] Every screen passes the baseline checks.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- Anything reading later domains.
+
+## Open Decisions
+
+None known.
+
+Register: `docs/execution/wave-3/founder-decisions-needed.md`, and `docs/execution/wave-2/founder-decisions-needed.md` section 4. No value here is invented.
+
+## Definition of Done
+
+As the Wave 2 requirement files, with independent review at tier STANDARD (presentation; raise to HIGH if it handles uploads or sign-in). DONE only by the reconciliation after merge.
