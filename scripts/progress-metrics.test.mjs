@@ -20,8 +20,10 @@ import {
   dependencyMet,
   implementationCommits,
   mergedWithoutClosure,
+  notImplementationCommits,
   parseAdrStatus,
   parseCatalog,
+  parseNotImplementation,
   parseReportClaims,
   parseRequirementStatus,
   parseRollbacks,
@@ -323,6 +325,41 @@ describe('merged-commit detection uses git ancestry', () => {
     assert.deepEqual(parseRollbacks('none'), []);
     assert.deepEqual(parseRollbacks(undefined), []);
     assert.throws(() => parseRollbacks('abc'), /invalid rollbacks entry/);
+  });
+});
+
+describe('a commit declared as not implementation', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'fixora-pm-notimpl-'));
+  after(() => rmSync(tmp, { recursive: true, force: true }));
+  const commit = (file, message) => {
+    mkdirSync(dirname(join(tmp, file)), { recursive: true });
+    writeFileSync(join(tmp, file), message);
+    gitIn(tmp, 'add', '-A');
+    gitIn(tmp, 'commit', '-q', '-m', message);
+    return gitIn(tmp, 'rev-parse', 'HEAD').trim();
+  };
+
+  test('excludes a documents-only commit, and refuses to hide code or a commit off main', () => {
+    gitIn(tmp, 'init', '-q', '-b', 'main');
+    const note = commit('docs/requirements/FIX-A-001.md', 'FIX-A-001 requirement: a note');
+    const code = commit('src/a.ts', 'FIX-A-002 implement');
+    gitIn(tmp, 'checkout', '-q', '-b', 'side');
+    const side = commit('docs/side.md', 'FIX-A-003 note');
+    gitIn(tmp, 'checkout', '-q', 'main');
+
+    const result = notImplementationCommits(tmp, 'main', [note, code, side]);
+    assert.deepEqual([...result.excluded], [note]);
+    assert.deepEqual(
+      result.invalid.map((item) => item.sha),
+      [code, side],
+    );
+    assert.deepEqual(implementationCommits(tmp, 'main', 'FIX-A-001', result.excluded), []);
+    assert.equal(implementationCommits(tmp, 'main', 'FIX-A-002', result.excluded).length, 1);
+
+    assert.deepEqual(parseNotImplementation('none'), []);
+    assert.deepEqual(parseNotImplementation(undefined), []);
+    assert.deepEqual(parseNotImplementation(`${note}, ${code}`), [note, code]);
+    assert.throws(() => parseNotImplementation('abc1234'), /invalid not_implementation entry/);
   });
 });
 
