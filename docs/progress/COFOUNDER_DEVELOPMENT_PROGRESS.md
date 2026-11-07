@@ -8,7 +8,7 @@
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
 | As of `main` commit | `b66e2e46791fd7a2b91b91b11949b3a5d184be17` |
 | Prepared on | branch `docs/reconcile-opsw005-sup`, at `main` `b66e2e4`, the merge of pull request #232. This copy is the post-merge reconciliation required by Operating Manual section 24 for the merges since the last report: #237 (the last reconciliation), #233 FIX-OPSW-005 (`a4c5857`), #231 FIX-SUP-001 (`6d79524`) and #232 FIX-SUP-003 (`b66e2e4`). |
-| Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0 and Wave 1 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
+| Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
 This report is a **derived management view**. It never decides architecture, requirements, sequencing, domain ownership, commercial policy, legal matters or security policy. Where it disagrees with an authoritative document, the authoritative document wins and this report is corrected.
 
@@ -230,7 +230,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 19 | FIX-OPSW-005 | AI review queue/workbench (moved from Wave 8) | DONE | merged via pull request #233 on 2026-11-07 (UTC) at 20:19 UTC (merge commit `a4c5857`, completion record `828bbb0`); no migration, no new Railway variables; Diagnosis amendment A-40, operations amendments A-41 to A-44; independent HIGH review and `/security-review` method (no findings), HIGH re-review of the fixes, the last round read by the lead only; battery 16 of 16 at `5a8cff9`; AC-04 and AC-18 unticked; rule R-1 holds it back from going live; OD-OPSW-005-03 (a) and H-13f block invited users |
 | 20 | FIX-VS-002 | Video-first Diagnose end-to-end | NOT STARTED | the exit proof of the wave; its real-provider part needs OD-W2-01 and OD-W2-09, and it needs the beta checklist |
 
-**Exit gate mapping.** The Wave 2 exit gate of the execution sequence lists fifteen criteria, each checked on `main` by a test, a command or a recorded run. The table below groups eleven of them into ten rows by the Wave 2 requirements that deliver them, so that every requirement of the ledger appears exactly once. A row counts as met when its requirements are merged; proof in a real environment is separate. FIX-HO-005 sits under the end-to-end row because its record states that its Staging storage proof is not finished.
+**Exit gate mapping.** The Wave 2 exit gate of the execution sequence lists fifteen criteria, each checked on `main` by a test, a command or a recorded run. The table below groups ten of them into nine rows by the Wave 2 requirements that deliver them, so that every requirement of the ledger appears exactly once. A row counts as met when its requirements are merged; proof in a real environment is separate. FIX-HO-005 and FIX-DIAG-006 sit under the end-to-end row because private storage is not yet proved in a real environment: FIX-HO-005's record states that its Staging storage proof is not finished.
 
 | Exit criterion | Requirements |
 |---|---|
@@ -238,16 +238,16 @@ The ledger below is the complete record for the current wave: every requirement 
 | Cross-domain calls follow ADR-0011 and the Diagnosis port graph is acyclic; consents are checked before each upload and fail closed, and withdrawal blocks further upload | FIX-DIAG-002 |
 | AI analysis, human review and technician finding are separate records; every AI result records provider, model, prompt, rule and property-context versions; a provider timeout or malformed output never produces a result (tests) | FIX-DIAG-007 |
 | A safety escalation stops the flow, creates a risk finding and cannot be cleared by a model result; with no active policy a case goes to review | FIX-DIAG-005, FIX-RISK-006 |
-| Raw media is private; links are short-lived; no media, transcript, link or key in any log, event or analytics record (log-capture test) | FIX-DIAG-006 |
-| The raw-media retention class deletes one year after close unless held, and not while the hold query fails (integration test); nothing is deleted in a real environment until OD-0011-2 is decided | FIX-DIAG-008 |
+| The raw-media retention class deletes one year after close unless held, and not while the hold query fails (integration test); nothing is deleted in a real environment until OD-0011-2 is decided. Diagnosis photos are kept with the home record and deleted with personal media on account deletion | FIX-DIAG-008 |
 | A homeowner can see and withdraw each consent, close the account, request deletion and request an export that includes diagnosis media; waitlist entries go on withdrawal and deletion | FIX-ID-006, FIX-HOME-007 |
 | A homeowner can create an account with a password, verify the email, reset the password and register a passkey, with no account stuck at `/account/pending`; live proof is recorded or stated as not done | FIX-HO-021 |
 | A job lost from Redis after publication is redispatched from the outbox and applied once per consumer (tests) | FIX-EVT-003B |
-| FIX-VS-002 passes in CI and on Staging with one correlation id through the chain, across the homeowner journey and the reviewer surface; the smoke check passes at the last Wave 2 merge | FIX-VS-002, FIX-DIAG-004, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-OPSW-001, FIX-OPSW-005 |
+| FIX-VS-002 passes in CI and on Staging with one correlation id through the chain; the smoke check passes at the last Wave 2 merge | FIX-VS-002, FIX-DIAG-004, FIX-DIAG-006, FIX-HO-004, FIX-HO-005, FIX-HO-006, FIX-HO-007, FIX-OPSW-001, FIX-OPSW-005 |
 
-**Checked at the wave's final reconciliation.** The ten rows above cover eleven of the sequence's fifteen exit criteria. These four check the whole wave or a real environment rather than one requirement, so no row counts them and none is claimed as met:
+**Checked at the wave's final reconciliation.** The nine rows above cover ten of the sequence's fifteen exit criteria. These five check the whole wave or a real environment rather than one requirement, so no row counts them and none is claimed as met:
 
 - All 20 requirements DONE on `main`; `node scripts/progress-metrics.mjs` shows Wave 2 at 20 / 20.
+- Raw media is private; links are short-lived; no media, transcript, link or key in any log, event or analytics record (log-capture test).
 - The Staging signed-upload check is part of `scripts/railway/smoke.mjs` and passes on Development and Staging (OD-DEP-007-04 closed).
 - The beta entry checklist exists with every open item tied to its register ID.
 - Every open decision met is recorded with its register ID.
@@ -799,6 +799,7 @@ The row that groups FIX-ID-005, FIX-HOME-005 and FIX-RISK-005 is now fully DONE 
 - This report never changes an authoritative document to make itself agree. Discrepancies are surfaced in section 8 and Appendix H.
 - A private, read-only website is rendered from this report by `scripts/progress-site` (Operating Manual section 24, "Published view"). It is derived presentation only: the Markdown on `main` remains the single source of truth, and publishing changes no status or count.
 - **Layout.** Sections 1 to 4 say what is true now and what needs the founders; sections 5 to 10 hold the plan, the current wave ledger, decisions, risks, metrics and the recent change log; the appendices hold reference material that changes rarely.
+- **When the current wave changes.** Section 6 holds the ledger and exit gate of the wave under way, because the published status view follows it. Once the next wave is the one under way, the reconciliation makes section 6 that wave's ledger and moves the finished wave's record unchanged to Appendix E.
 - **What a reconciliation updates.** The claims block and report identity; section 1 (snapshot); section 3 (dashboard counts); section 4 (move the merged requirement into the recent merges, keep the five newest, refresh the next three); section 6 (status and dated merge evidence in the ledger); section 9 (metrics); section 10 (add the entry, move the oldest to the archive); and a new Appendix E entry for the merged requirement. Sections 2, 5, 7 and 8 change only when their subject changes. The hosting spend (the `hosting-spend` block under the claims block and the "Hosting spend" row of section 1) is refreshed at every delivery with `node scripts/railway/spend.mjs --write docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`; it reads the usage of the projects that share the $50 budget (Fixora Development and Fixora Staging, summed and split by project), never another project's or the workspace total. The $50 a month is a monitored budget, not a hard stop: when the command exits with 1, the spend is projected to go over the budget or already has, and the founder is told.
 
 ## Appendix H. Known Documentation Gaps (recorded, not repaired here)
