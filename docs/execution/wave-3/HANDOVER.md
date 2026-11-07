@@ -35,7 +35,7 @@ With no active policy, requirement set, Identity membership or block query, nobo
 
 ## Decisions needed
 
-See `founder-decisions-needed.md` section 2. The ones that shape later work: OD-W3-07 with the R9 amendment and OD-SUP-001-02 (they gate FIX-SUP-002); OD-SUP-003-01 and 02 (before any real technician); W3-C1 to W3-C5.
+See `founder-decisions-needed.md` section 2. The ones that shape later work: OD-W3-07 with the R9 amendment and OD-SUP-001-02 (they gate FIX-SUP-002); OD-SUP-003-01 and 02 (before any real technician); W3-C1 to W3-C5. *Update 2026-11-07:* the sequence and outline are approved; OD-SUP-001-02 and OD-W3-07 are decided (rounds 6 and 7); W3-C1 is applied as `FIX-ID-007`; W3-C2 to W3-C5 stay proposals; OD-SUP-003-01 to 03 were adopted by the lead, not decided by the founder.
 
 ## Accept or drop at merge
 

@@ -1,8 +1,8 @@
 # FIX-RISK-010 - Trust & Risk: eligibility blocks
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 06 (proposed)  
+**Sequence:** 06 (approved 2026-11-07)  
 **Priority:** P0  
 **Owner:** trust-risk  
 **Participating domains:** Trust & Risk; Marketplace Supply consumes its events  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-RISK-002, FIX-RISK-004, FIX-SUP-004  
 **Required reading:** Trust & Risk Domain Specification; Constitution section 12; ADR-0010, ADR-0011; `docs/execution/wave-3/outline.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
+> Early draft from the Wave 3 outline, READY for planning: its place in the sequence was approved by the owner on 2026-11-07. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
 
 ## Business Objective
 

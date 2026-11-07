@@ -200,6 +200,8 @@ All failure flows above, each as its own test.
 
 ## Open Decisions
 
+*Update, 2026-11-07 (founder round 6): OD-OPSW-001-03, -04 and -05 are decided (multi-factor in a fixed order; a server-side 8-hour session-age check; a backend-for-frontend for the staff consoles) and are carried out by `FIX-SEC-004`. OD-OPSW-001-01, -02 and -06 and OD-SEC-002-06 and -07 stay open. Rule R-1 stands until FIX-SEC-004 is done.*
+
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | OD-OPSW-001-01 | Public origin of `operations-web` per environment (and the Cloudflare host binding) | Founder (owner action) | Running the shell on Development or Staging |
