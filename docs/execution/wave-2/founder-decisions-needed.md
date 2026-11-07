@@ -185,7 +185,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-OPSW-001-01 to OD-OPSW-001-06 Operations shell: hosting, access and staff sign-in (founder; owner actions)
 
-Raised by FIX-OPSW-001 (`docs/requirements/wave-2/FIX-OPSW-001.md`, plan sections 1 and 2). Engineering recommends; the founder decides in a question round. The shell shows no data, so it may deploy before these are decided; the binding rule R-1 is that FIX-OPSW-005 must not go live, and no staff may use real data, before the review routes declare staff multi-factor (plan H-5a) and OD-OPSW-001-05 is decided.
+Raised by FIX-OPSW-001 (`docs/requirements/wave-2/FIX-OPSW-001.md`, plan sections 1 and 2). Engineering recommends; the founder decides in a question round. The shell as built by FIX-OPSW-001 alone showed no data; with the FIX-OPSW-005 review screens it carries data screens, so H-3 (the provider configuration) must not happen before H-5a, and it is not safe to deploy configured before these are decided; the binding rule R-1 is that FIX-OPSW-005 must not go live, and no staff may use real data, before the review routes declare staff multi-factor (plan H-5a) and OD-OPSW-001-05 is decided.
 
 - **OD-OPSW-001-01 Public origin of `operations-web`.**
   - **Question.** Which hostname does `operations-web` get on Development and on Staging?
@@ -236,13 +236,12 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Blocks.** Nothing; typed entry works.
   - **Who.** Engineering lead (a Diagnosis change, FIX-OPSW-005 hand-off H-13a).
   - **Recommendation.** Yes, read-only, when counsel's lists exist.
-- **OD-OPSW-005-03 A review whose named reviewer is gone, and the named-reviewer check on completion.**
-  - **Question.** (a) What happens to a review whose named reviewer is gone, since no operation reassigns a review? (b) Should `completeHumanReview` check the named reviewer? It does not today: another administrator can complete or send back a review through the API (the security review's finding).
-  - **Settled, not asked.** A case held for a person with nothing usable may be ended by the safety close: founder round 5 decision 4 ("the reviewer asks for more or closes"), A-20, A-27 and runbook step 5. The screen offers it.
-  - **Why it matters.** Without an answer (a) strands the review until an engineer drives the routes; (b) leaves role separation of the ordinary completion to the screens, which are not a guarantee.
-  - **Blocks.** A clean ending for a stranded review.
-  - **Who.** Founder (a), then Diagnosis (FIX-OPSW-005 hand-offs H-13b, H-13e).
-  - **Recommendation.** (a) A hand-over by a second administrator with a reason, audited; not built. (b) Check it, as the other two commands do.
+- **OD-OPSW-005-03 What a close with no safety concern tells the household and records (reopened, narrow), and a review whose named reviewer is gone.**
+  - **Settled, not asked.** A case held for a person with nothing usable may be ended by the safety close: founder round 5 decision 4 ("the reviewer asks for more or closes"), A-20, A-27 and runbook step 5. The screen offers it. A-20 names only a no-policy review; extending it to a policy's `review` (`SAFETY_POLICY_REVIEW_REQUIRED`) is an inference from round 5 decision 2.
+  - **Question (a), founder and counsel.** For such a close the household today sees the safety-stop notice (the notice of a deny) and the review records the outcome safety escalation, the closure basis safety check not allowed and a safety-closed event, though no deny or escalation was stored. What should the household read, and what should be recorded, for a close with no safety concern? (Needs its own step or wording; none is invented here.)
+  - **Question (b), founder.** What happens to a review whose named reviewer is gone, since no operation reassigns a review? And should `completeHumanReview` check the named reviewer? It does not today: another administrator can complete or send back a review through the API.
+  - **Blocks.** (a) invited users (hand-off H-13f); (b) a clean ending for a stranded review (H-13b, H-13e).
+  - **Recommendation.** (a) Decide with counsel before invited users; until then the screen says what really happens. (b) A hand-over by a second administrator with a reason, audited, and the named-reviewer check as the other two commands have it; neither built.
 
 ### OD-W2-12 AI monthly spend ceiling (founder; spend)
 

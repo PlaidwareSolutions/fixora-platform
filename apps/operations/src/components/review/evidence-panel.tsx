@@ -81,8 +81,9 @@ export function EvidenceList({
       </p>
       {assets.length > 0 && !assets.every(inline) ? (
         <p className="notice">
-          Media cannot be shown here: the storage origin is not set for this deployment (hand-off
-          H-11). The types are listed below.
+          {origin === undefined
+            ? 'Media cannot be shown here: the storage origin is not set for this deployment (hand-off H-11). The types are listed below.'
+            : 'Some links do not point at the configured evidence origin, so they were not shown. The types are listed below.'}
         </p>
       ) : null}
       <ul>

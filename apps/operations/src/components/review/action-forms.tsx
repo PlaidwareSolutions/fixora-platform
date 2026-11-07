@@ -75,6 +75,20 @@ export function StartAction(props: ActionProps) {
   );
 }
 
+/**
+ * What a safety close does, said before it is confirmed. For a refused or escalated case it is the
+ * ending the founder decided. For a case held for a person the close is available, but with no safety
+ * concern recorded it still gives the household the safety-stop notice and records a safety escalation
+ * outcome (FIX-HO-006 status view; closure basis "safety check not allowed"; event
+ * DIAGNOSTIC_CASE_SAFETY_CLOSED). What the household should read for it is an open question
+ * (OD-OPSW-005-03, hand-off H-13f); no wording is invented here.
+ */
+export function closeStatement(heldForPerson: boolean): string {
+  return heldForPerson
+    ? 'This case is held for a person; it was not refused and no safety escalation is recorded for it. Closing it with safety guidance stops the case: the household will see the safety-stop notice (the one shown when the safety check did not allow a case to continue), the review is recorded with the outcome safety escalation and the closure basis safety check not allowed, and a safety-closed event is published. The household receives no result. The request carries the guidance reference you name and no text. This cannot be undone.'
+    : 'This closes the case with the approved safety guidance you name. The household receives no result and sees the safety-stop notice. The request carries the guidance reference you name and no text. This cannot be undone.';
+}
+
 export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?: boolean }) {
   const { entry, deps } = props;
   const action = useAction();
@@ -86,7 +100,7 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
     <ActionPanel
       id="safety-close"
       title="Close with safety guidance"
-      statement={`This closes the case with the approved safety guidance you name. The household receives no result. Only the reference is recorded: no text is sent.${props.heldForPerson === true ? ' This case is held for a person, not refused; the close records safety guidance for it.' : ''} This cannot be undone.`}
+      statement={closeStatement(props.heldForPerson === true)}
       valid={CODE_PATTERN.test(guidanceId) && version !== undefined}
       action={action}
       onConfirm={() => {

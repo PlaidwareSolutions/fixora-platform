@@ -668,18 +668,58 @@ describe('FIX-OPSW-005: the reviewer chain of the Operations screens over HTTP',
     // while the two commands that name the reviewer do refuse (pinned in the held-case test above)
   });
 
-  test('finding M-8: the server accepts a safety close for a case held for a person, which the screen does not offer', async () => {
-    const c = await heldAndStarted(UNRESOLVED_POLICY(), { media: false });
-    const closed = await close(c.reviewId, who('reviewer'), {
-      expected_version: c.entry.case_version,
-      guidance_id: 'TEST_GUIDANCE',
-      guidance_version: 1,
+  test('KNOWN GAP (plan M-8, H-13f, OD-OPSW-005-03): the safety close of a case held for a person is available, and today it gives the household the safety-stop notice and records a safety escalation', async () => {
+    const reviewer = who('reviewer');
+    const heldCase = await heldAndStarted(UNRESOLVED_POLICY(), { media: false });
+    const guidance = { guidance_id: 'TEST_GUIDANCE', guidance_version: 1 };
+    const closed = await close(heldCase.reviewId, reviewer, {
+      expected_version: heldCase.entry.case_version,
+      ...guidance,
     });
-    // `safetyCheckRefused` is true for any check that did not allow a result, so this is the only
-    // ending of a held case with nothing usable and no return left. Whether a reviewer may use it
-    // for a case with no safety concern is a founder question (plan M-8, OD-OPSW-005-03); the
-    // screen offers nothing it has not been told it may.
+    // available: A-20, A-27, runbook step 5; `safetyCheckRefused` is true for any check that did not
+    // allow a result, a `review` outcome included
     expect([closed.status, closed.data.status]).toEqual([200, 'CLOSED']);
+    const statusOf = (caseId: string) =>
+      a().call({
+        operationId: 'getAnalysisStatus',
+        method: 'GET',
+        path: `/api/v1/diagnostics/${caseId}/analysis-status`,
+        principal: who('owner'),
+      });
+    const noticeOfHeld = await statusOf(heldCase.caseId);
+    // what the household reads: the stop, with the notice of a deny, although no deny is stored
+    expect(noticeOfHeld.data).toMatchObject({ step: 'STOPPED', status: 'CLOSED' });
+    const stored = await a().admin.rows<{ outcome: string }>(
+      'SELECT outcome FROM diagnosis.safety_checks WHERE diagnostic_case_id = $1 ORDER BY evaluated_at DESC LIMIT 1',
+      [heldCase.caseId],
+    );
+    expect(stored[0]?.outcome).toBe('review');
+    // what is recorded: the review ends with the outcome SAFETY_ESCALATION, and the event is published
+    const reviews = await a().admin.rows<{ outcome: string }>(
+      'SELECT outcome FROM diagnosis.human_reviews WHERE id = $1',
+      [heldCase.reviewId],
+    );
+    expect(reviews[0]?.outcome).toBe('SAFETY_ESCALATION');
+    const events = await a().admin.rows<{ event_type: string }>(
+      'SELECT event_type FROM platform.outbox_events WHERE aggregate_id = $1',
+      [heldCase.caseId],
+    );
+    expect(events.map((e) => e.event_type)).toContain(
+      'fixora.diagnosis_ai.diagnostic_case_safety_closed',
+    );
+    // the same notice a truly refused case gets: the household cannot tell the two apart
+    const refusedCase = await heldAndStarted(DENY_CHECK);
+    expect(
+      (
+        await close(refusedCase.reviewId, reviewer, {
+          expected_version: refusedCase.entry.case_version,
+          ...guidance,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await statusOf(refusedCase.caseId)).data.safety_notice).toBe(
+      noticeOfHeld.data.safety_notice,
+    );
   });
 
   test('a stale case version is a conflict that carries the current version, and writes nothing', async () => {

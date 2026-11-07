@@ -926,9 +926,7 @@ test('a refusal of routing survives the row leaving the held list', async ({ pag
   await axe(page);
 });
 
-test('access refused for the person drops what was typed; a transient failure does not (use-access)', async ({
-  page,
-}) => {
+test('access refused for the person drops what was typed (use-access)', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();
   rs.reviews = [review(1)];

@@ -151,7 +151,7 @@ None. Re-read on focus, on reconnect and on request.
 
 ## Ops Fallback
 
-The runbook (`docs/runbooks/diagnosis-review.md`) stays the fallback: an engineer driving the routes. A review whose named reviewer is gone cannot be moved by this application. A held case with nothing usable ends by asking for more evidence (while the limit allows) or by the safety close, which the screen offers (A-27: "asks for more evidence or closes the case"); the screens say what they offer and nothing more.
+The runbook (`docs/runbooks/diagnosis-review.md`) stays the fallback: an engineer driving the routes. A review whose named reviewer is gone cannot be moved by this application. A held case with nothing usable ends by asking for more evidence (while the limit allows) or by the safety close, which the screen offers (A-27: "asks for more evidence or closes the case"), with a statement of what the household will read and what is recorded (the deny notice and a safety escalation outcome; not settled, OD-OPSW-005-03).
 
 ## Feature Flags
 
@@ -217,7 +217,7 @@ Every row of the failure table.
 | OD-OPSW-001-04 | The staff 8-hour session rule | Founder | Staff use |
 | OD-OPSW-005-01 | The storage origin the evidence links point at, per environment (`PUBLIC_EVIDENCE_ORIGIN`), set by the owner when the bucket host is known | Owner (deployment) | Seeing media in the application |
 | OD-OPSW-005-02 | A server read of the approved guidance references and recommendation codes, so the reviewer picks rather than types | Engineering lead (Diagnosis) | Nothing; typed entry works, with refusals |
-| OD-OPSW-005-03 | What happens to a review whose named reviewer is gone (no operation reassigns a review), and whether `completeHumanReview` should check the named reviewer (it does not today; plan M-10, H-13e). (Whether a case held for a person with nothing usable may be safety-closed is decided: it may, A-20, A-27, runbook step 5; the screen offers it.) | Founder; Diagnosis specification | A clean ending for a stranded review |
+| OD-OPSW-005-03 | (a) What the household reads, and what is recorded, for a safety close of a case with no safety concern. Availability is settled (A-20, A-27, runbook step 5, founder round 5 decision 4) and the screen offers it with nothing usable; this half is **not** settled: today the household sees the safety-stop notice and a safety escalation outcome and event are recorded (hand-off H-13f). A-20 names only a no-policy review, so extending it to `SAFETY_POLICY_REVIEW_REQUIRED` is an inference from round 5 decision 2. (b) What happens to a review whose named reviewer is gone, and whether `completeHumanReview` should check the named reviewer (plan M-10, H-13e) | Founder and counsel (a); founder and Diagnosis specification (b) | (a) Invited users; (b) a clean ending for a stranded review |
 | OD-W2-04, OD-W2-07 | Hazards, thresholds, guidance wording, counsel approval | Founder, counsel | Invited users |
 | OD-W2-05 | Turnaround target and staffing beyond the named engineer | Founder | Beta |
 

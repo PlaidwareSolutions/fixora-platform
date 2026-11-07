@@ -40,12 +40,12 @@ describe('drafts across an ended session', () => {
     expect(drafts.get('review-a:note')).toBe('typed by the first person');
   });
 
-  it('a different person never sees it (the epoch moves)', async () => {
+  it('a different person never sees it: the store reads another epoch as empty (the guard is not needed for this)', async () => {
     const { session, drafts } = await setup(['user-a', 'user-b']);
     session.markExpired();
     await session.signIn(request);
     expect(drafts.get('review-a:note')).toBeUndefined();
-    // and it is gone for good: not back for the first person either
+    // the session moved to a new epoch, which is what hides the first person's text
     expect(session.getState().epoch).toBe(1);
   });
 
@@ -62,16 +62,6 @@ describe('drafts across an ended session', () => {
     const { session, drafts } = await setup([undefined, 'user-a']);
     session.markExpired();
     await session.signIn(request);
-    expect(drafts.get('review-a:note')).toBeUndefined();
-  });
-
-  it('an explicit sign-out leaves nothing for the next person on the tab', async () => {
-    const { session, drafts } = await setup(['user-a', 'user-a']);
-    // the composition root clears on sign-out; here the controller's cleanup hook does the same
-    session.onSignOut(() => {
-      drafts.clear();
-    });
-    await session.signOut();
     expect(drafts.get('review-a:note')).toBeUndefined();
   });
 });

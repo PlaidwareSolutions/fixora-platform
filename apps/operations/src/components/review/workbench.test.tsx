@@ -6,6 +6,7 @@ import { CASE_ID, ME, OTHER, REVIEW_ID, entry } from '../../lib/review/fixtures'
 import type { ReviewDeps } from '../../lib/review/review-api';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { ShellContext } from '../../lib/shell-context';
+import { closeStatement } from './action-forms';
 import { EvidenceList } from './evidence-panel';
 import { ReviewNotice } from './review-notice';
 import { WorkbenchBody } from './review-workbench';
@@ -203,6 +204,57 @@ describe('the result form (AC-09; B20)', () => {
   });
 });
 
+describe('the copy promises only what is offered (MAJOR 2; break D1)', () => {
+  const intro = (markup: string): string =>
+    /data-testid="held-intro">([^<]*)</.exec(markup)?.[1]?.replace(/&#x27;/g, "'") ?? '';
+
+  it('with a result allowed: write it or ask for more evidence, and no promise of a plain send-back', () => {
+    const text = intro(body({ hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'] }));
+    expect(text).toContain('held for a person');
+    expect(text).toContain('You may write the result');
+    expect(text).not.toContain('send it back');
+  });
+
+  it('with nothing usable: no promise of a result; more evidence or close', () => {
+    const text = intro(body({ hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'], usable_media_count: 0 }));
+    expect(text).toContain('held for a person');
+    expect(text).not.toContain('write the result or');
+    expect(text).not.toContain('You may write the result');
+    expect(text).toContain('or close the case');
+  });
+
+  it('with an upload arriving: no promise of a result, no promise that sending back will work, no close', () => {
+    const markup = body({
+      hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'],
+      usable_media_count: 3,
+      uploads_in_progress_count: 1,
+    });
+    const text = intro(markup);
+    expect(text).not.toContain('You may write the result');
+    expect(text).not.toContain('close');
+    expect(markup).not.toContain('send the case back for more evidence');
+    expect(markup).toContain('the server refuses that once its limit is reached');
+  });
+
+  it('the close of a held case says what the household reads and what is recorded', () => {
+    const markup = body(
+      { hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'], usable_media_count: 0 },
+      {
+        drafts: {
+          [`review-${REVIEW_ID}:guidance-id`]: 'G',
+          [`review-${REVIEW_ID}:guidance-version`]: '1',
+        },
+      },
+    );
+    expect(markup).toContain('id="guidance-id"');
+    expect(closeStatement(true)).toContain('safety-stop notice');
+    expect(closeStatement(true)).toContain('outcome safety escalation');
+    expect(closeStatement(true)).toContain('not refused');
+    expect(closeStatement(true)).not.toContain('no text is sent');
+    expect(closeStatement(false)).not.toContain('no text is sent');
+  });
+});
+
 describe('actions are switched off while the server cannot be reached (AC-12; B24)', () => {
   // a valid form, so the button would be enabled if the server could be reached
   const ready = {
@@ -312,7 +364,9 @@ describe('EvidenceList (AC-04; B16)', () => {
       <EvidenceList assets={elsewhere} origin="https://storage.example.test" />,
     );
     expect(markup).not.toMatch(/<img|evil\.example/);
-    expect(markup).toContain('Media cannot be shown here');
+    // the origin is set, so the copy does not say it is unset (minor 7)
+    expect(markup).toContain('do not point at the configured evidence origin');
+    expect(markup).not.toContain('storage origin is not set');
     expect(
       render(
         services,

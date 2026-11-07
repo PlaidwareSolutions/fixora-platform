@@ -50,7 +50,8 @@ function tabStorage(): Storage | undefined {
   }
 }
 
-function build(settings: ClientSettings): AppServices {
+/** The composition root, exported so a test can prove its wiring (sign-out and person guard). */
+export function build(settings: ClientSettings): AppServices {
   const notices = createNoticeStore();
   // the tab's storage is handed to the provider only for the development fixture, which keeps its
   // test token there; Fixora code itself never reads or writes it

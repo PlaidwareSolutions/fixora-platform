@@ -46,7 +46,7 @@ function originOf(value: string | undefined, development: boolean): string | und
     throw new Error('PUBLIC_EVIDENCE_ORIGIN must be https (http only on loopback in development)');
   }
   // a plain host name or address: no wildcard, no unusual characters, no path to strip
-  if (!/^[a-z0-9.-]+$/.test(url.hostname) || url.pathname !== '/') {
+  if ((!loopback && !/^[a-z0-9.-]+$/.test(url.hostname)) || url.pathname !== '/') {
     throw new Error('PUBLIC_EVIDENCE_ORIGIN must be an origin: a host name and no path');
   }
   if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { reviewOffer } from '../../lib/review/offer';
+import { type ReviewOffer, reviewOffer } from '../../lib/review/offer';
 import type { Refusal } from '../../lib/review/refusals';
 import type { ReviewDeps } from '../../lib/review/review-api';
 import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
@@ -46,7 +46,7 @@ const WHY_READ_ONLY = {
 
 const WHY_RESULT_NOT_OFFERED = {
   upload_in_progress:
-    'A written result is not offered: an upload is still arriving. Wait for it, or send the case back for more evidence.',
+    'A written result is not offered: an upload is still arriving. You may wait for it, or ask for more evidence (the server refuses that once its limit is reached).',
   no_usable_media:
     'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (the server refuses it once its limit is reached) or close the case with safety guidance.',
 } as const;
@@ -138,6 +138,15 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   );
 }
 
+/** The line above the actions of a case held for a person, derived from what is actually offered. */
+export function heldIntro(offer: Extract<ReviewOffer, { kind: 'held_for_person' }>): string {
+  if (offer.result.offered)
+    return 'This case is held for a person. You may write the result, or ask for more evidence.';
+  return offer.safetyClose === true
+    ? 'This case is held for a person and cannot be given a written result yet. You may ask for more evidence, or close the case.'
+    : 'This case is held for a person and cannot be given a written result while an upload is arriving. You may wait, or ask for more evidence.';
+}
+
 export function WorkbenchBody({
   entry,
   userId,
@@ -212,7 +221,7 @@ export function WorkbenchBody({
         ) : null}
         {offer.kind === 'held_for_person' ? (
           <>
-            <p>This case is held for a person. You may write the result or send it back.</p>
+            <p data-testid="held-intro">{heldIntro(offer)}</p>
             {offer.result.offered ? (
               <ConcludeAction {...props} />
             ) : (

@@ -143,13 +143,20 @@ describe('PUBLIC_EVIDENCE_ORIGIN (FIX-OPSW-005 D10)', () => {
         value,
       ).toThrow(/PUBLIC_EVIDENCE_ORIGIN/);
     }
-    expect(
-      clientSettingsFrom({
-        ...configured,
-        PUBLIC_APP_ENV: 'development',
-        PUBLIC_AUTH_PROVIDER: 'fixture',
-        PUBLIC_EVIDENCE_ORIGIN: 'http://127.0.0.1:9000',
-      }).evidenceOrigin,
-    ).toBe('http://127.0.0.1:9000');
+    for (const loopback of [
+      'http://127.0.0.1:9000',
+      'http://[::1]:9000',
+      'http://localhost:9000',
+    ]) {
+      expect(
+        clientSettingsFrom({
+          ...configured,
+          PUBLIC_APP_ENV: 'development',
+          PUBLIC_AUTH_PROVIDER: 'fixture',
+          PUBLIC_EVIDENCE_ORIGIN: loopback,
+        }).evidenceOrigin,
+        loopback,
+      ).toBe(loopback);
+    }
   });
 });

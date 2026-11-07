@@ -4,9 +4,8 @@ import type { HumanReviewQueueEntry } from '@fixora/api-client';
  * What a reviewer is offered for one review (FIX-OPSW-005 D3, D4). A pure function of the queue
  * entry the server returned and the signed-in user's id; it holds no rule of its own beyond reading
  * the server's closed fields, and it offers nothing it does not recognise (deny by default). The
- * server still decides every command: an action hidden here is refused there (the API integration
- * test sends the hidden actions), and an action offered here may still be refused (the screens handle
- * the refusal).
+ * server still decides every command, and an action offered here may still be refused (a send-back at
+ * the governed limit, for one); the screens handle the refusal.
  *
  * The founder decisions it follows (2026-11-03 to 2026-11-06):
  * - a real `deny`, an absent check and a recorded escalation end only in a safety close; no result,
@@ -20,8 +19,8 @@ import type { HumanReviewQueueEntry } from '@fixora/api-client';
  *   named reviewer by the server today (plan M-10, H-13e), so another reviewer is shown read only here
  *   as presentation, not as a guarantee: the server is the authority for what is refused.
  *
- * An action hidden here is not offered; the API integration test sends several of them and records what
- * the server does with each.
+ * An action not offered here is simply absent; the API integration test sends several of them and
+ * records what the server does with each, whatever that is.
  */
 
 export type ResultNotOffered = 'upload_in_progress' | 'no_usable_media';
@@ -75,6 +74,10 @@ export function reviewOffer(entry: HumanReviewQueueEntry, userId: string | undef
         sendBack: true,
       };
     }
+    // The safety close of a case held for a person is available (A-20, A-27, runbook step 5), but what
+    // the household then reads and what is recorded for a close with no safety concern is NOT settled:
+    // today the household sees the safety-stop notice and the review records a safety escalation
+    // (plan M-8, OD-OPSW-005-03, H-13f). The screen says so before it asks for confirmation.
     if (entry.usable_media_count < 1) {
       return {
         kind: 'held_for_person',
