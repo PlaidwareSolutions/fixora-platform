@@ -1428,6 +1428,7 @@ td a,
   grid-column: 1 / -1;
 }
 
+/* Two cells from tablet width up, desktop included (owner request of 2026-11-07). */
 @media (min-width: 640px) {
   .status-tiles .tile-hero {
     grid-column: span 2;
@@ -1435,16 +1436,9 @@ td a,
 }
 
 /*
- * Desktop: the combined progress tile takes one column, so the two combined tiles, Blocked when
- * shown, the hosting spend and the three-cell "Now" slot share a row.
+ * The "Now" slot: the full row on phones, three cells from tablet width, and two on desktop, so the
+ * two-cell Progress tile, the other tiles and this slot share one row.
  */
-@media (min-width: 1024px) {
-  .status-tiles .tile-hero {
-    grid-column: auto;
-  }
-}
-
-/* The "Now" slot: the full row on phones, three cells from tablet width. */
 .status-tiles > .live {
   grid-column: 1 / -1;
 }
@@ -1456,6 +1450,12 @@ td a,
 @media (min-width: 640px) {
   .status-tiles > .live {
     grid-column: span 3;
+  }
+}
+
+@media (min-width: 1024px) {
+  .status-tiles > .live {
+    grid-column: span 2;
   }
 }
 

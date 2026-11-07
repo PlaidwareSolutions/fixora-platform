@@ -365,6 +365,13 @@ describe('the page carries the report content and navigation', () => {
       combined.map((match) => match[1]),
       ['Progress', 'Next up and founder decisions'],
     );
+    // Owner request of 2026-11-07: the Progress tile keeps its two cells on desktop as well.
+    const css = readFileSync(join(here, 'site.css'), 'utf8');
+    assert.match(
+      css,
+      /@media \(min-width: 640px\) \{\n\s*\.status-tiles \.tile-hero \{\n\s*grid-column: span 2;/,
+    );
+    assert.equal(css.match(/\.status-tiles \.tile-hero \{/g).length, 2, 'no later rule narrows it');
     const parts = tiles.match(/<div class="tile-part"/g).length;
     const plain = tiles.match(/<div class="tile">/g).length;
     assert.equal(parts + plain, labels.length, 'one label per section or tile');
