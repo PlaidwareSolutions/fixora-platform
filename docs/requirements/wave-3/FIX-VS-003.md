@@ -1,16 +1,16 @@
 # FIX-VS-003 - Technician onboarding end-to-end
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 21 (proposed)  
+**Sequence:** 21 (approved 2026-11-07)  
 **Priority:** P0  
 **Owner:** marketplace-supply  
 **Participating domains:** Marketplace Supply, Customer & Identity, Trust & Risk  
 **Client applications:** Technician, Contractor, Operations  
-**Dependencies:** All FIX-SUP rows, FIX-RISK-010, 012, 013, FIX-CON-001 to 007, FIX-TECH-001, the proposed Identity row  
+**Dependencies:** All FIX-SUP rows, FIX-RISK-010, 012, 013, FIX-CON-001 to 007, FIX-TECH-001, FIX-ID-007  
 **Required reading:** Marketplace Supply Domain Specification; ADR-0011, ADR-0012; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`; revised roadmap section 11; FIX-VS-001 record
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
+> Early draft from the Wave 3 outline, READY for planning: its place in the sequence was approved by the owner on 2026-11-07. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
 
 ## Business Objective
 

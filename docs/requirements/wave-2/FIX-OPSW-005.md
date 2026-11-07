@@ -15,6 +15,8 @@
 
 **Binding rule R-1 (FIX-OPSW-001 plan).** This application must not go live, and no staff member may use real data in it, before (1) the review routes declare `requiredFactors: 'multi'` (hand-off H-5a) and (2) the founder has chosen the staff session transport under ADR-0013 (OD-OPSW-001-05). This requirement builds the screens and **does not** declare `requiredFactors` on any route: declaring it before the TOTP enrolment and challenge screens exist (H-5c) would lock every reviewer out. It is reported as a hand-off, not built around. The application says so on the review pages.
 
+**Update, 2026-11-07 (founder rounds 6 and 7).** The founder ordered the work that lifts R-1 and it is now the requirement `FIX-SEC-004` (staff sign-in hardening): server enforcement of staff multi-factor and the 8-hour session age on every staff route, then the TOTP setting, then the enrolment and challenge screens, then the staff session transport as a backend-for-frontend (ADR-0013 and ADR-0014 amendments of the same date). The order is fixed. R-1 stands until all four parts are done; this requirement's text above is otherwise unchanged.
+
 ## Business Objective
 
 Give the person who reviews a Diagnosis case a real tool in place of an engineer's audited script (OD-W2-05): find the cases waiting, read the evidence a case stands on, and end the case in the one way the server allows, without being offered an action the server will refuse. It is a client of the Diagnosis domain; every rule below is the server's, and the screens only avoid offering what the server's own answer already says it will refuse.

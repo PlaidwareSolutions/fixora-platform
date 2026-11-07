@@ -1,16 +1,16 @@
 # FIX-SUP-002 - Marketplace Supply: command/query application layer
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 04 (proposed)  
+**Sequence:** 04 (approved 2026-11-07)  
 **Priority:** P0  
 **Owner:** marketplace-supply  
 **Participating domains:** Marketplace Supply; Customer & Identity (organization membership) and Trust & Risk (`EvaluatePolicy`, hold query) through ports; Home Intelligence geography by route  
 **Client applications:** none directly  
-**Dependencies:** FIX-SUP-001, FIX-SUP-003, the proposed Identity row, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-HOME-006, FIX-API-003, FIX-API-004, ADR-0011, ADR-0012 with its R9 amendment  
+**Dependencies:** FIX-SUP-001, FIX-SUP-003, FIX-ID-007, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-HOME-006, FIX-API-003, FIX-API-004, ADR-0011, ADR-0012 with its R9 amendment (2026-11-07)  
 **Required reading:** Marketplace Supply Domain Specification; ADR-0011, ADR-0012; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
+> Early draft from the Wave 3 outline, READY for planning: its place in the sequence was approved by the owner on 2026-11-07. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal).
 
 ## Business Objective
 
@@ -51,7 +51,7 @@ Contractor administrators, technicians and Operations staff, through the API.
 
 ## Authorization
 
-Permissions seeded with the Identity row; organization scope needs the R9 amendment.
+Permissions seeded with FIX-ID-007; organization scope uses the R9 amendment of 2026-11-07 (the organization is `supply.contractors.id`).
 
 ## API Contracts
 

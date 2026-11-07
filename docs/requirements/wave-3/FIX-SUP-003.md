@@ -2,7 +2,7 @@
 
 **Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** 02 (proposed; see `docs/execution/wave-3/execution-sequence.md`)  
+**Sequence:** 02 (approved 2026-11-07; see `docs/execution/wave-3/execution-sequence.md`)  
 **Priority:** P0  
 **Owner:** marketplace-supply  
 **Participating domains:** Marketplace Supply  
