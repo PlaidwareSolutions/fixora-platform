@@ -222,6 +222,54 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "ORGANIZATION_MEMBERSHIP_STARTED",
+      "event_type": "fixora.customer_identity.organization_membership_started",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/organization_membership_started.v1.schema.json",
+      "examples": "customer-identity/organization_membership_started.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "ORGANIZATION_MEMBERSHIP_ENDED",
+      "event_type": "fixora.customer_identity.organization_membership_ended",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/organization_membership_ended.v1.schema.json",
+      "examples": "customer-identity/organization_membership_ended.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "ORGANIZATION_INVITATION_CREATED",
+      "event_type": "fixora.customer_identity.organization_invitation_created",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/organization_invitation_created.v1.schema.json",
+      "examples": "customer-identity/organization_invitation_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "ORGANIZATION_INVITATION_ACCEPTED",
+      "event_type": "fixora.customer_identity.organization_invitation_accepted",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/organization_invitation_accepted.v1.schema.json",
+      "examples": "customer-identity/organization_invitation_accepted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "PROPERTY_CREATED",
       "event_type": "fixora.home_intelligence.property_created",
       "owner": "home-intelligence",

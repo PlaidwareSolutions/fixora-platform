@@ -4,7 +4,7 @@ import { isRecord } from '@fixora/shared-types';
 import type { HouseholdRole } from '../../domain/aggregates/household.js';
 import type { User } from '../../domain/aggregates/user-account.js';
 import type { IdentityActor } from '../../domain/state-machines/account.js';
-import type { ClosurePlan } from '../../domain/state-machines/close-account.js';
+import type { ClosureResult } from '../../infrastructure/repositories/account-transitions.js';
 import type { TransitionResult } from '../../domain/state-machines/transition.js';
 import type { AccountTransitionInput } from '../../infrastructure/repositories/account-transitions.js';
 import {
@@ -249,14 +249,27 @@ export interface ClosedAccountDto extends UserAccountDto {
     readonly household_member_id: string;
     readonly user_id: string;
   }[];
+  /** FIX-ID-007 AC-09: the organization memberships the closure ended. */
+  readonly ended_organization_memberships: readonly {
+    readonly organization_id: string;
+    readonly organization_membership_id: string;
+  }[];
 }
 
-function closedAccountDto(plan: ClosurePlan): ClosedAccountDto {
+function closedAccountDto(plan: ClosureResult): ClosedAccountDto {
   return Object.freeze({
     ...userAccountDto(plan.user),
     ended_memberships: Object.freeze(
       plan.endedMemberships.map((ended) =>
         Object.freeze({ household_id: ended.householdId, household_member_id: ended.memberId }),
+      ),
+    ),
+    ended_organization_memberships: Object.freeze(
+      plan.organizations.endedMemberships.map((ended) =>
+        Object.freeze({
+          organization_id: ended.organizationId,
+          organization_membership_id: ended.id,
+        }),
       ),
     ),
     promotions: Object.freeze(
@@ -282,7 +295,12 @@ async function close(
   expectedVersion: number,
   reason: string | undefined,
 ): Promise<CommandResult<ClosedAccountDto>> {
-  const result = await runtime.store.runCloseAccount(tx, { actor, userId, expectedVersion });
+  const result = await runtime.store.runCloseAccount(tx, {
+    actor,
+    userId,
+    expectedVersion,
+    now: runtime.clock(),
+  });
   if (result.outcome === 'refused') throw result.error;
   const dto = closedAccountDto(result.state);
   await audit(runtime, tx, {
@@ -295,8 +313,36 @@ async function close(
       ...result.audit.after,
       ended_memberships: dto.ended_memberships,
       promotions: dto.promotions,
+      ended_organization_memberships: dto.ended_organization_memberships,
+      revoked_organization_roles: result.state.organizations.revokedRoles.length,
+      revoked_organization_invitations: result.state.organizations.revokedInvitationIds.length,
     },
   });
+  const organizationEvents = [
+    ...result.state.organizations.revokedRoles.map((role) => ({
+      eventType: 'ROLE_REVOKED',
+      aggregateType: 'role_assignment',
+      aggregateId: role.assignmentId,
+      facts: {
+        role_assignment_id: role.assignmentId,
+        user_id: userId,
+        role_key: role.roleKey,
+        scope_type: 'organization',
+        scope_id: role.organizationId,
+      },
+    })),
+    ...result.state.organizations.endedMemberships.map((ended) => ({
+      eventType: 'ORGANIZATION_MEMBERSHIP_ENDED',
+      aggregateType: 'organization_membership',
+      aggregateId: ended.id,
+      facts: {
+        organization_membership_id: ended.id,
+        organization_id: ended.organizationId,
+        user_id: userId,
+        end_cause: 'account_closed',
+      },
+    })),
+  ];
   const eventActor = { type: 'user' as const, id: actor.userId };
   return appendCommandEvents(
     runtime,
@@ -307,18 +353,22 @@ async function close(
       aggregateId: userId,
       data: dto,
       // D1 (ADR-0012 R20): each promotion is the household's own state change, for the member's notice
-      additionalEvents: dto.promotions.map((promotion) => ({
-        eventType: 'HOUSEHOLD_OWNER_PROMOTED',
-        aggregateType: 'household',
-        aggregateId: promotion.household_id,
-        facts: {
-          household_id: promotion.household_id,
-          household_member_id: promotion.household_member_id,
-          user_id: promotion.user_id,
-          household_role: PROMOTED_HOUSEHOLD_ROLE,
-          closed_user_id: userId,
-        },
-      })),
+      additionalEvents: [
+        ...dto.promotions.map((promotion) => ({
+          eventType: 'HOUSEHOLD_OWNER_PROMOTED',
+          aggregateType: 'household',
+          aggregateId: promotion.household_id,
+          facts: {
+            household_id: promotion.household_id,
+            household_member_id: promotion.household_member_id,
+            user_id: promotion.user_id,
+            household_role: PROMOTED_HOUSEHOLD_ROLE,
+            closed_user_id: userId,
+          },
+        })),
+        // FIX-ID-007 AC-09: the roles end before the memberships, as the rows did
+        ...organizationEvents,
+      ],
       event: {
         eventType: 'USER_CLOSED',
         aggregateType: 'user',

@@ -438,6 +438,40 @@ describe('authorize: what the authoriser sees and what it never gets', () => {
     expect(seen).toHaveLength(1);
   });
 
+  test('FIX-ID-007 AC-02: the organization the route resolved reaches decide as a frozen field; a malformed one is refused before decide', async () => {
+    const seen: AuthorizationRequest[] = [];
+    const recording: Authorizer = {
+      name: 'recording',
+      decide: (request) => {
+        seen.push(request);
+        return Promise.resolve({ kind: 'allow' });
+      },
+    };
+    const ORGANIZATION = '3f2b8f0e-6c1a-4d3e-9a47-0000000000a1';
+    const action = await authorize(
+      { principal: alice, permission: UPDATE, organizationId: ORGANIZATION },
+      { authorizer: recording },
+    );
+    expect(seen[0]).toEqual({ principal: alice, permission: UPDATE, organizationId: ORGANIZATION });
+    expect(action.organizationId).toBe(ORGANIZATION);
+    expect(Object.isFrozen(seen[0])).toBe(true);
+    const withoutOne = await authorize(
+      { principal: alice, permission: UPDATE },
+      { authorizer: recording },
+    );
+    expect('organizationId' in withoutOne).toBe(false);
+    expect('organizationId' in (seen[1] ?? {})).toBe(false);
+    for (const bad of ['', '   ', 'a'.repeat(257), 'x\u0000y', 7, null]) {
+      await expect(
+        authorize(
+          { principal: alice, permission: UPDATE, organizationId: bad } as unknown as AuthorizeInput,
+          { authorizer: recording },
+        ),
+      ).rejects.toBeInstanceOf(TypeError);
+    }
+    expect(seen).toHaveLength(2);
+  });
+
   test('FIX-ID-005 AC-06: role or claim fields on the input or the principal never reach decide', async () => {
     const seen: AuthorizationRequest[] = [];
     const recording: Authorizer = {

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:organization_invitation_accepted:v1",
+  "title": "fixora.customer_identity.organization_invitation_accepted payload, version 1",
+  "description": "An organization invitation was accepted: the membership started and the roles were assigned in the same transaction (FIX-ID-007). Registered by FIX-ID-007. Identifiers and role keys only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "invitation_id",
+    "organization_id",
+    "accepted_by_user_id",
+    "organization_membership_id",
+    "role_keys"
+  ],
+  "properties": {
+    "invitation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accepted_by_user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "organization_membership_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role_keys": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+        "maxLength": 64
+      }
+    }
+  }
+}

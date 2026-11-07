@@ -56,7 +56,14 @@ if (repositoryRoot === undefined) throw new Error('the repository root was not f
 /** The loaded event contracts, once per suite (FIX-ID-004 D6). */
 export const EVENT_CONTRACTS = loadEventContracts({ repositoryRoot });
 
-export function createHarness(recording: WriteRecorder): Harness {
+export interface HarnessOptions {
+  /** FIX-ID-007: the test-only organization invitation lifetime (OD-W3-08 has no value in code). */
+  readonly organizationInvitationLifetimeMs?: number;
+  /** A controllable clock for expiry. */
+  readonly clock?: () => Date;
+}
+
+export function createHarness(recording: WriteRecorder, options: HarnessOptions = {}): Harness {
   const sink = createMemorySink();
   const app = createCustomerIdentityApplication({
     database: recording,
@@ -65,6 +72,10 @@ export function createHarness(recording: WriteRecorder): Harness {
     // the real outbox over the repository's contracts, with the suites' registry (D6)
     outbox: createOutbox({ contracts: EVENT_CONTRACTS, registry: TEST_SYSTEM_ACTORS.registry }),
     systemActors: TEST_SYSTEM_ACTORS,
+    ...(options.organizationInvitationLifetimeMs === undefined
+      ? {}
+      : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
   return {
     app,

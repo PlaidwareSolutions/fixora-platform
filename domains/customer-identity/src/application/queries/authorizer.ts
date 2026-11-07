@@ -52,6 +52,12 @@ import { ACCOUNT_REGISTER } from '../commands/register-user.js';
  *    grant to a user directly grants nothing in Wave 1 (reading R-D); a `user`-typed key is reached
  *    only through (b).
  *
+ * **Organization** (FIX-ID-007): a key of resource type `organization` is decided from the
+ * request's `organizationId`, which the route resolved from the owning domain's facade: absent or
+ * malformed denies; platform staff holding the key are allowed (R17 (b)); otherwise the user needs
+ * an active `OrganizationMembership` there and an active assignment of a role linked to the key
+ * (R8). A `market` assignment still grants nothing (R9).
+ *
  * Any failure (a database error, a malformed row) is thrown as `AUTH_AUTHORIZER_UNAVAILABLE`, so
  * `authorize` answers 503 with that code and nothing is written (ADR-0011 S6). Nothing is logged
  * per decision and no subject enters a label; the outcome counter and duration histogram go
@@ -120,11 +126,49 @@ function isOwnOrNoResource(resource: AuthorizationResource | undefined, userId?:
   return resource.type === 'user' && resource.id === userId;
 }
 
+/**
+ * An `organization`-typed key (FIX-ID-007; ADR-0012 R8 and the R9 amendment of 2026-11-07,
+ * mechanism (a)): decided from `request.organizationId`, which the route resolved from the Supply
+ * facade. Absent, malformed, or contradicted by a resource naming another organization: deny (a
+ * failed or empty resolution denies). Platform staff holding the key through a `platform` assignment
+ * are allowed on any organization (R17 (b)); everyone else needs an active membership there and an
+ * active assignment of a role linked to the key (R8). Nothing here reads the `supply` schema, and
+ * the id is a claim of the route that grants nothing by itself.
+ */
+async function organizationDecision(
+  tx: Transaction,
+  userId: string,
+  permission: Permission,
+  resource: AuthorizationResource | undefined,
+  organizationId: string | undefined,
+): Promise<AuthorizationDecision> {
+  if (organizationId === undefined || !isUuid(organizationId)) return DENY;
+  if (resource !== undefined && (resource.type !== 'organization' || resource.id !== organizationId)) {
+    return DENY;
+  }
+  if (
+    await authorizationRepository.platformRoleHoldsPermission(tx, {
+      userId,
+      permissionId: permission.id,
+      staffOnly: true,
+    })
+  ) {
+    return ALLOW;
+  }
+  const held = await authorizationRepository.organizationRoleHoldsPermission(tx, {
+    organizationId,
+    userId,
+    permissionId: permission.id,
+  });
+  return held ? ALLOW : DENY;
+}
+
 async function resourceDecision(
   tx: Transaction,
   userId: string,
   permission: Permission,
   resource: AuthorizationResource | undefined,
+  organizationId: string | undefined,
 ): Promise<AuthorizationDecision> {
   if (permission.resourceType === null) {
     if (!isOwnOrNoResource(resource, userId)) return DENY; // another user's account, or R9
@@ -134,6 +178,9 @@ async function resourceDecision(
       staffOnly: false,
     });
     return held ? ALLOW : DENY;
+  }
+  if (permission.resourceType === 'organization') {
+    return organizationDecision(tx, userId, permission, resource, organizationId);
   }
   if (resource?.type !== permission.resourceType) return DENY; // R17: a missing or mismatched resource
   if (!isUuid(resource.id)) return DENY; // no identity row has such an id: nothing to relate to
@@ -181,7 +228,7 @@ export async function decideInTransaction(
   if (permission === undefined) return DENY;
   if (resolved.status === 'CLOSED') return DENY;
   if (resolved.status === 'SUSPENDED' && !permission.recoveryAllowed) return DENY;
-  return resourceDecision(tx, resolved.id, permission, request.resource);
+  return resourceDecision(tx, resolved.id, permission, request.resource, request.organizationId);
 }
 
 export interface IdentityAuthorizerOptions {

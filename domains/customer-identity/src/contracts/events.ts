@@ -21,6 +21,10 @@ export type {
   HouseholdMemberInvitedPayloadV1,
   HouseholdMemberJoinedPayloadV1,
   HouseholdOwnerPromotedPayloadV1,
+  OrganizationInvitationAcceptedPayloadV1,
+  OrganizationInvitationCreatedPayloadV1,
+  OrganizationMembershipEndedPayloadV1,
+  OrganizationMembershipStartedPayloadV1,
   PropertyAccessPayloadV1,
   RoleAssignmentPayloadV1,
   TermsAcceptedPayloadV1,
@@ -67,7 +71,16 @@ export const ROLE_REVOKED = identity('ROLE_REVOKED');
 /** `AccountDeletionWorkflow` (ADR-0011 "Account deletion"; D2, D10): nothing publishes it while OD-0011-2 is open. */
 export const USER_DELETION_DUE = identity('USER_DELETION_DUE');
 
-/** The eighteen registered events, in registry order. */
+/** `AcceptOrganizationInvitation` (FIX-ID-007; amendment of 2026-11-07). */
+export const ORGANIZATION_MEMBERSHIP_STARTED = identity('ORGANIZATION_MEMBERSHIP_STARTED');
+/** `RemoveOrganizationMember` and `CloseAccount` (FIX-ID-007; amendment of 2026-11-07). */
+export const ORGANIZATION_MEMBERSHIP_ENDED = identity('ORGANIZATION_MEMBERSHIP_ENDED');
+/** `InviteToOrganization` (FIX-ID-007; amendment of 2026-11-07). Never carries the link. */
+export const ORGANIZATION_INVITATION_CREATED = identity('ORGANIZATION_INVITATION_CREATED');
+/** `AcceptOrganizationInvitation` (FIX-ID-007; amendment of 2026-11-07). */
+export const ORGANIZATION_INVITATION_ACCEPTED = identity('ORGANIZATION_INVITATION_ACCEPTED');
+
+/** The twenty-two registered events, in registry order. */
 export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] = Object.freeze([
   USER_REGISTERED,
   USER_VERIFIED,
@@ -87,6 +100,10 @@ export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] 
   ROLE_ASSIGNED,
   ROLE_REVOKED,
   USER_DELETION_DUE,
+  ORGANIZATION_MEMBERSHIP_STARTED,
+  ORGANIZATION_MEMBERSHIP_ENDED,
+  ORGANIZATION_INVITATION_CREATED,
+  ORGANIZATION_INVITATION_ACCEPTED,
 ]);
 
 /** The `producer` and registry owner of every Customer & Identity event. */

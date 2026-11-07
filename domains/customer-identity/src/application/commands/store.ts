@@ -17,8 +17,16 @@ import {
   runSetCommunicationPreference,
   runWithdrawConsent,
 } from '../../infrastructure/repositories/consent-transitions.js';
+import {
+  runAcceptOrganizationInvitation,
+  runCreateOrganizationInvitation,
+  runExpireOrganizationInvitation,
+  runRemoveOrganizationMember,
+  runRevokeOrganizationInvitation,
+} from '../../infrastructure/repositories/organization-transitions.js';
 import { householdRepository } from '../../infrastructure/repositories/household-repository.js';
 import { runCreateHousehold } from '../../infrastructure/repositories/household-transitions.js';
+import { organizationRepository } from '../../infrastructure/repositories/organization-repository.js';
 import { propertyAccessRepository } from '../../infrastructure/repositories/property-access-repository.js';
 import { roleCatalogRepository } from '../../infrastructure/repositories/role-catalog-repository.js';
 import {
@@ -47,6 +55,12 @@ export interface IdentityStore {
   readonly runSetCommunicationPreference: typeof runSetCommunicationPreference;
   readonly runAssignRole: typeof runAssignRole;
   readonly runRevokeRole: typeof runRevokeRole;
+  readonly runCreateOrganizationInvitation: typeof runCreateOrganizationInvitation;
+  readonly runAcceptOrganizationInvitation: typeof runAcceptOrganizationInvitation;
+  readonly runRevokeOrganizationInvitation: typeof runRevokeOrganizationInvitation;
+  readonly runRemoveOrganizationMember: typeof runRemoveOrganizationMember;
+  readonly runExpireOrganizationInvitation: typeof runExpireOrganizationInvitation;
+  readonly listExpirableOrganizationInvitations: typeof organizationRepository.listExpirableInvitations;
   readonly runGrantPropertyAccess: typeof runGrantPropertyAccess;
   readonly runRevokePropertyAccess: typeof runRevokePropertyAccess;
   readonly lockRegistration: typeof applicationRepository.lockRegistration;
@@ -78,6 +92,14 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
   runSetCommunicationPreference,
   runAssignRole,
   runRevokeRole,
+  runCreateOrganizationInvitation,
+  runAcceptOrganizationInvitation,
+  runRevokeOrganizationInvitation,
+  runRemoveOrganizationMember,
+  runExpireOrganizationInvitation,
+  listExpirableOrganizationInvitations: (
+    ...args: Parameters<typeof organizationRepository.listExpirableInvitations>
+  ) => organizationRepository.listExpirableInvitations(...args),
   runGrantPropertyAccess,
   runRevokePropertyAccess,
   lockRegistration: (...args: Parameters<typeof applicationRepository.lockRegistration>) =>
