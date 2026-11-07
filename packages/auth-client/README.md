@@ -38,3 +38,17 @@ Each adapter is on its own entry, so a client bundles only the one it composes:
 ## Password creation and passkey registration (FIX-HO-001, additive)
 
 `SignInRequest` `{ method: 'password', create: true }` creates the password and starts the session at sign-up (the provider's strength rule answers `weak_password`); `SignInProvider.registerPasskey?()` and `SessionController.registerPasskey()` add a passkey for a signed-in person (`not_supported` otherwise). The Stytch adapter implements both through the SDK's documented `passwords.create` and `webauthn.register`; unverified against a live project.
+
+## Second factor and login-only email send (FIX-SEC-004 Part 3, additive)
+
+`SignInProvider.secondFactor?` (`SecondFactorPort`: `status()`, `startEnrolment()`, `confirmEnrolment(code)`,
+`challenge(code)`) is the authenticator-app factor (TOTP) of a signed-in person; the session controller exposes
+`offersSecondFactor`, `secondFactorStatus()`, `startSecondFactorEnrolment()`, `confirmSecondFactorEnrolment(code)`
+and `challengeSecondFactor(code)`, which refuse with `not_supported` unless the person is signed in and the
+provider offers it. A code is six digits (anything else is `invalid` without a provider call); `startEnrolment`
+answers the provider's secret, QR image (a `data:image/png;base64,` URL) and recovery codes, to be shown once and
+held in memory only, or `not_supported` when the provider project does not offer the factor. Only the Stytch
+adapter implements it (`totps.create`, `totps.authenticate`, `user.get`); it never starts a session. Its option
+`createUsers: false` makes the email-code send login-only (`otps.email.send`): an unknown address answers
+`code_sent` as a known one does and its code fails `invalid`. The homeowner default (`true`) is unchanged. All of
+it is unverified against a live project until the owner's TOTP setting exists (FIX-SEC-004 AC-14).

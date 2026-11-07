@@ -81,3 +81,11 @@ AC-04 stays unticked: evidence expiry and a playing video or audio element were 
 **DONE here means merged code, not live.** Rule R-1 stands: this application must not go live, and no staff may use real data in it, before H-5a and the session transport decision (OD-OPSW-001-03, OD-OPSW-001-05). OD-OPSW-005-03 (a) and H-13f block invited users.
 
 **After merge:** no migration, no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done.
+
+## Update 2026-11-07: FIX-SEC-004 Parts 1 and 3 (on its branch, not merged)
+
+M-5 and H-5a: every review route (and every other `/manage` route) declares staff multi-factor and the
+8-hour session age (FIX-SEC-004 Part 1). M-6 and H-10: the gate learns the answer from the queue read at
+admission, before any data screen (FIX-SEC-004 D7). H-5c: the enrolment and challenge screens are built
+(Part 3). H-5b (the TOTP setting) is not done. Rule R-1 stands until all four FIX-SEC-004 parts, the
+Part 2 setting and the live proof (AC-14) are done. Record: `docs/implementation/FIX-SEC-004-plan.md`.

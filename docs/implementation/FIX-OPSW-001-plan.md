@@ -232,3 +232,21 @@ Independent HIGH review at `5cf0baa` (1 blocker, 6 major, 11 minor) and re-revie
 AC-13 stays unticked: accessibility is checked on the markup and by accessible names, and the axe and cross-browser runs are waived under section 4.6, accepted by the lead under the owner's auto-adopt rule, and required before the first data screen. The `useAccess` reporter event names are unproved by any test.
 
 **After merge:** no migration, no new Railway variable. Smoke on Development and Staging once main CI has finished and the deploy is done.
+
+## Update 2026-11-07: FIX-SEC-004 Parts 1 and 3 (on its branch, not merged)
+
+Recorded by FIX-SEC-004 (`docs/implementation/FIX-SEC-004-plan.md`); the hand-offs move as follows once
+its pull request merges. Rule R-1 stands until all four FIX-SEC-004 parts, the Part 2 setting and its
+live proof are done.
+
+- **H-5a:** built. Every `/api/v1/manage` route declares `requiredFactors: 'multi'` and the 8-hour
+  `sessionAge: 'staff'`; the founder's power actions also `recentAuthentication`; a guard test fails
+  on a later staff route that omits them.
+- **H-5b:** not done (owner, at the lead's cue; steps in the FIX-SEC-004 plan section 5).
+- **H-5c:** built (port `secondFactor`, the Stytch adapter's TOTP calls, the enrolment and challenge
+  screens).
+- **H-7 / OD-OPSW-001-04:** built as option (a): the server refuses a staff session older than 8 hours
+  (`AUTH_SESSION_TOO_OLD`).
+- **H-10:** the admission check reads the review queue after `GET /me` (FIX-SEC-004 D7).
+- **M-1:** the staff form uses the login-only email send (FIX-SEC-004 D14).
+- **H-3** stays barred by R-1.

@@ -44,6 +44,8 @@ the environment and the live proof of AC-14 is recorded.
 | M10 | Out of scope: "A removed staff member's cut-off within minutes ... unless the plan finds the session-age check provides it" | The `Authorizer` reads role assignments on every request (FIX-ID-005) | The age check does **not** provide it. Removal of authority is immediate on the next request because authorisation is per request; the provider session itself is not ended by Fixora. Stated, not built. |
 | M11 | AC-03 "The limit is the single declared constant ... next to `RECENT_AUTHENTICATION_WINDOW_MS`" | `platform/auth/src/recent.ts` | `STAFF_SESSION_MAX_AGE_MS` added there. |
 | M12 | Data changes: "None expected" | No permission, role or table is needed | No migration (number 0032 not used). |
+| M13 | Preconditions: "Part 3 needs Part 2 done in at least Development" | The lead's brief puts Part 3 in this pull request; Part 2 is not done anywhere | Part 3 is built and proved on the test provider only. Without the setting the enrolment fails closed (`not_supported`, the support path; browser test). **Whether this pull request may merge before Part 2 is done in Development is the lead's call**; nothing here assumes it. |
+| M14 | (found in the build) A re-sign-in over an ended session | The vendor SDK sends the login-only code to `otps/email/send/secondary` while it still holds a local session, and to `send/primary` otherwise | Both are stubbed alike; how the vendor treats a different address on `secondary` is unverified (AC-14). The age refusal avoids it by signing out first (D16). |
 
 ## 2. Decisions
 
@@ -179,15 +181,15 @@ a `/manage` route is missing a rule, and it holds the set of power actions equal
 | AC-01 | `apps/api/src/staff-routes.test.ts`: every composed `/manage` route declares both rules, the seven power actions recency, no non-`/manage` route declares either; `staff-routes.integration.test.ts`: every staff-only permission of the migrated seeds is mounted only under `/manage` |
 | AC-02, AC-03 | `platform/auth/src/recent.test.ts` (helper at, below, above the limit, absent, future); `apps/api/src/http/step-up.test.ts` (pipeline order and codes); `staff-routes.test.ts` runs every staff route through the real pipeline with one factor, two factors, an old session, no start time and a fresh factor on an old session |
 | AC-04 | `platform/auth-stytch/src/provider.test.ts` (`started_at` mapped, absent, malformed); `ARCH_VENDOR_SDK_SINGLE_MODULE` |
-| AC-05 | `apps/operations/src/lib/load-access.test.ts`, `gate.test.ts`; browser test `second-factor.spec.ts` |
+| AC-05 | `apps/operations/src/lib/load-access.test.ts` (the staff read at admission; MFA and age answers), `access-gate.test.tsx`; browser `e2e/specs/second-factor.spec.ts` "AC-05" (only `/me` and the queue read are called; no navigation, no queue) and `review.spec.ts` (the queue's own MFA answer) |
 | AC-06 | `staff-routes.test.ts`: every non-staff route answered past the rules for a one-factor principal whose session began 29 days ago; the existing homeowner integration suites unchanged |
 | AC-07 | `api.contract.test.ts` (codes per operation), `pnpm contracts:validate`, generated files regenerated |
-| AC-08 | `packages/auth-client/src/adapters/stytch.test.ts` (enrol, confirm, challenge, wrong and expired code, not enabled), `session.test.ts` |
-| AC-09 | browser test: enrol then the review queue; challenge then the queue; no factor: the second-factor screen and no queue |
-| AC-10 | adapter test (login-only send, unknown address answers like a known one); browser test (provider stub sees `otps/email/send/primary`, never `login_or_create`) |
+| AC-08 | `packages/auth-client/src/adapters/stytch-second-factor.test.ts` (status, enrol with secret, QR and recovery codes, confirm, challenge, wrong, expired and rate-limited codes, malformed codes never sent, not enabled, no session, past the cap), `session-second-factor.test.ts`; browser "AC-08, AC-09", "TOTP not enabled", "a conflict", "offline" |
+| AC-09 | browser: enrol then the review queue; the code by keyboard then the queue; without the factor the second-factor screen and no queue. The API stub refuses `/manage` unless the bearer is a JWT the provider stub issued after a TOTP code |
+| AC-10 | `stytch-second-factor.test.ts` (login-only send; an unknown address answers `code_sent` and its code `invalid`; the homeowner default unchanged); `apps/operations/src/lib/sign-in-provider.test.ts`; browser "AC-10" (the provider stub sees `otps/email/send/primary`, never `login_or_create`; the API is never called) |
 | AC-14 | **Not done.** No live project variables or Part 2 setting; recorded as not verified |
-| AC-15 | browser capture test: console, request URLs, storage and reporter events searched for the secret, the codes, the recovery codes and the tokens |
-| AC-16 | axe on every new state in the browser test; keyboard path; labels and error association |
+| AC-15 | browser "AC-15": every request URL, `localStorage`, `sessionStorage`, `document.cookie` and the console (which is the reporter's development sink) searched for the secret, both recovery codes, the right and the wrong code; `session-limit.test.ts` (the age report carries a name and the correlation id only). The API logs refusals by code only (existing request log) |
+| AC-16 | axe (WCAG 2.2 AA tags) on each state: second-factor required, enrol, wrong code, challenge, not enabled, conflict, offline, session limit, login-only sign-in; the code field is labelled, its error is tied with `aria-describedby` and `aria-invalid`, the code is submitted by Enter; states are text, not colour |
 | AC-17 | runbook `docs/runbooks/staff-second-factor.md`; FIX-OPSW-001 and FIX-OPSW-005 notes; backlog, manifest and sequence |
 | AC-11 to AC-13 | Part 4 (section 6): AC-13's written check is section 6.1; AC-11 and AC-12 are not built |
 
@@ -287,7 +289,32 @@ the provider can re-verify. None is needed for the shape below.
    origin; the cookie is host-only, so it is unaffected by an edge identity layer, and the `Origin`
    check uses the one configured application origin.
 
-## 7. Findings and hand-offs
+## 7. Evidence for the Part 1 and Part 3 hand-over
+
+**Break-by-hand** (each rule broken after its commit, the named tests run, the file restored with
+`git checkout`; the operations build was rebuilt before each browser run and after the restore):
+
+| Break | Caught by |
+| --- | --- |
+| B1 the pipeline skips the age check | `staff-routes.test.ts`, `step-up.test.ts`: 42 failed |
+| B2 `getAITrace` loses its staff declaration | the guard and the contract test: 3 failed |
+| B3 factors checked before age | `step-up.test.ts`, `staff-routes.test.ts`: 38 failed |
+| B4 the limit made exclusive (`<`) | `recent.test.ts`: 1 failed (at the limit) |
+| B5 the Stytch adapter drops `started_at` | adapter test: 1 failed |
+| B6 the adapter maps the latest factor time as the start | adapter test: 1 failed |
+| B7 the operations admission skips the staff read | `load-access.test.ts`, `source-scan.test.ts`: 6 failed |
+| B8 `releaseRetentionHold` loses recent sign-in | the guard and the contract test: 2 failed |
+| B9 a staff-only permission mounted outside `/manage` | `staff-routes.integration.test.ts` (seeds): 1 failed |
+| P2 a code not validated before the provider call | adapter test: 1 failed |
+| P3 an unconfirmed enrolment counted as enrolled | adapter test: 1 failed |
+| P4 a refused enrolment start read as `invalid` | adapter test: 1 failed |
+| P6 the controller lets a signed-out person call the factor | session test: 1 failed |
+| E1 the staff composition creates provider users again (browser) | "AC-10": failed |
+| E2 the screen reports the secret (browser) | "AC-15": failed (`... found in logs`) |
+
+**Live:** not verified (AC-14). No Stytch, Railway or Cloudflare action was taken.
+
+## 8. Findings and hand-offs
 
 | ID | Finding or hand-off | Owner |
 | --- | --- | --- |
@@ -297,7 +324,7 @@ the provider can re-verify. None is needed for the shape below.
 | H-S4 | AC-14 live proof once the Part 2 setting and the owner's variables exist | Lead, owner |
 | H-S5 | Part 4 owner actions: the sealed provider secret on `operations-web` (section 6.1 item 1) | Owner |
 
-## 8. Critique of this plan
+## 9. Critique of this plan
 
 - **The admission check now makes two reads.** A staff member's every re-ask reads the queue. The
   queue is small in Wave 2; if it grows, a dedicated probe (with its own permission seed) is the
@@ -310,6 +337,11 @@ the provider can re-verify. None is needed for the shape below.
 - **The vendor behaviour is unverified.** The TOTP calls, the login-only send's answer for an
   unknown address and the error type for a project without TOTP are from the SDK typings and
   sources, not a live project. A wrong guess fails closed (the person cannot pass), never open.
+- **Part 3 lands before Part 2.** The requirement orders Part 3 after Part 2 in at least Development
+  (M13). The code fails closed without the setting, but the lead decides whether it may merge first.
+- **The age refusal on a data screen signs out at once.** A reviewer mid-form loses what was typed. That
+  is the requirement's "nothing is kept from the old session"; the browser adapter's own 8-hour cap
+  usually ends the session first, so the server refusal is the backstop.
 - **Test principals now carry facts.** The shared integration principal pool gains two factors and a
   session start, so suites that call `/manage` still pass; the homeowner regression is a separate,
   explicit test with one factor and an old session, so the pool change cannot hide a homeowner
