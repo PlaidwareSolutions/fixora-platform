@@ -22,6 +22,13 @@ export const operationsPublicSection = definePublicSection('operations', {
       owner: 'FIX-OPSW-001',
     })
     .optional(),
+  PUBLIC_EVIDENCE_ORIGIN: field
+    .string({
+      description:
+        'The origin of the signed evidence links (the storage host), for img-src and media-src; absent means evidence media is not shown in the browser (FIX-OPSW-005 H-11)',
+      owner: 'FIX-OPSW-005',
+    })
+    .optional(),
   PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: field
     .string({
       description:

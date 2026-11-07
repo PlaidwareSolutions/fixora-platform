@@ -67,11 +67,51 @@ describe('source scans', () => {
     ).toEqual([]);
   });
 
-  it('calls exactly one operation, getCurrentUserContext', () => {
-    const calls = SOURCES.flatMap(({ text }) =>
-      [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => m[1]),
+  it('calls exactly the nine operations of the shell and the review screens, only from lib/ (AC-11)', () => {
+    const calls = SOURCES.flatMap(({ path, text }) =>
+      [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
+    ).sort();
+    expect(calls).toEqual(
+      [
+        'lib/load-access.ts:getCurrentUserContext',
+        'lib/review/review-api.ts:closeWithSafetyGuidance',
+        'lib/review/review-api.ts:completeHumanReview',
+        'lib/review/review-api.ts:concludeHeldCaseWithResult',
+        'lib/review/review-api.ts:getDiagnosticEvidence',
+        'lib/review/review-api.ts:listHeldCases',
+        'lib/review/review-api.ts:listHumanReviewQueue',
+        'lib/review/review-api.ts:routeHeldCaseToReview',
+        'lib/review/review-api.ts:startHumanReview',
+      ].sort(),
     );
-    expect(calls).toEqual(['getCurrentUserContext']);
+  });
+
+  it('keeps an evidence link out of every file but the evidence panel (AC-04, AC-15)', () => {
+    expect(hits(/read_url/)).toEqual(['components/review/evidence-panel.tsx']);
+    // and the panel keeps it in component state: no storage, no address, no log, no report
+    const panel = SOURCES.find(({ path }) => path === 'components/review/evidence-panel.tsx');
+    expect(panel?.text).toBeDefined();
+    expect(/reporter|report\(|history\.|location\.|navigator\./.test(panel?.text ?? '')).toBe(
+      false,
+    );
+  });
+
+  it('reports no id, code, note, link or guidance reference (AC-15)', () => {
+    const reporting = SOURCES.filter(({ text }) => text.includes('reporter.report('));
+    expect(reporting.length).toBeGreaterThan(0);
+    for (const { path, text } of reporting) {
+      for (const call of text.matchAll(/reporter\.report\(\{[\s\S]*?\}\);/g)) {
+        expect(call[0], path).not.toMatch(
+          /review_id|reviewId|caseId|case_id|entry\.|notes|guidance|code[^r]|read_url|assets/,
+        );
+      }
+    }
+  });
+
+  it('never renders raw HTML or a server message (AC-14)', () => {
+    expect(hits(/dangerouslySetInnerHTML|innerHTML/)).toEqual([]);
+    // the failure message is presentation text of the server: the screens read the code only
+    expect(hits(/failure\.message|\.message\b/)).toEqual([]);
   });
 
   it('puts no credential, token or session value in a URL, a log or a template string', () => {

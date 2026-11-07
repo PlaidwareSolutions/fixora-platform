@@ -1,0 +1,334 @@
+'use client';
+
+import type { HumanReviewQueueEntry } from '@fixora/api-client';
+
+import { useServices } from '../../lib/app-context';
+import { CODE_PATTERN, MAX_NOTE_LENGTH, guidanceVersionOf } from '../../lib/review/bodies';
+import type { Refusal } from '../../lib/review/refusals';
+import {
+  type ReviewDeps,
+  closeReview,
+  completeReview,
+  concludeReview,
+  startReview,
+} from '../../lib/review/review-api';
+import { useAction } from '../../lib/review/use-action';
+import { useDraft } from '../../lib/review/use-draft';
+import { ActionPanel } from './action-panel';
+
+/**
+ * The forms of the reviewer commands (FIX-OPSW-005 D3 to D6, D11, D12). Each form is rendered only
+ * for the offer the server's own fields allow. The text is held in the in-memory draft store, so it
+ * survives a removed shell; the fields hold the shape the contract requires and nothing else, and no
+ * text is filtered here (the server refuses a figure or a do-it-yourself outcome).
+ */
+
+export interface ActionProps {
+  readonly entry: HumanReviewQueueEntry;
+  readonly deps: ReviewDeps;
+  /** The action ended the review: the message to show in its place. */
+  readonly onDone: (message: string) => void;
+  /** Read the lists again (the server's answer says the case is not as the screen showed). */
+  readonly onRefetch: () => void;
+  /** A refusal that replaces the screen (the second factor). */
+  readonly onBlock: (refusal: Refusal) => void;
+  /** The server's last refusal, shown by the workbench; `undefined` clears it. */
+  readonly onNotice: (refusal: Refusal | undefined) => void;
+}
+
+function useHandlers(props: ActionProps) {
+  return {
+    onRefusal: (refusal: Refusal) => {
+      props.onNotice(refusal);
+      if (refusal.effect === 'second_factor') props.onBlock(refusal);
+      else if (refusal.effect === 'refetch') props.onRefetch();
+    },
+  };
+}
+
+const scope = (entry: HumanReviewQueueEntry): string => `review-${entry.review_id}`;
+
+const applied = (replayed: boolean): string =>
+  replayed ? ' This request had already been applied; nothing was applied twice.' : '';
+
+export function StartAction(props: ActionProps) {
+  const { entry, deps } = props;
+  const action = useAction();
+  const handlers = useHandlers(props);
+  return (
+    <ActionPanel
+      id="start"
+      title="Start review"
+      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it, and no operation reassigns a review."
+      valid
+      action={action}
+      onConfirm={() => {
+        props.onNotice(undefined);
+        void action.run('start', () => startReview(deps, entry.review_id, entry.case_version), {
+          onOk: () => {
+            props.onRefetch();
+          },
+          ...handlers,
+        });
+      }}
+    />
+  );
+}
+
+/**
+ * What a safety close does, said before it is confirmed. For a refused or escalated case it is the
+ * ending the founder decided. For a case held for a person the close is available, but with no safety
+ * concern recorded it still gives the household the safety-stop notice and records a safety escalation
+ * outcome (FIX-HO-006 status view; closure basis "safety check not allowed"; event
+ * DIAGNOSTIC_CASE_SAFETY_CLOSED). What the household should read for it is an open question
+ * (OD-OPSW-005-03, hand-off H-13f); no wording is invented here.
+ */
+export function closeStatement(heldForPerson: boolean): string {
+  return heldForPerson
+    ? 'This case is held for a person; it was not refused and no safety escalation is recorded for it. Closing it with safety guidance stops the case: the household will see the safety-stop notice (the one shown when the safety check did not allow a case to continue), the review is recorded with the outcome safety escalation and the closure basis safety check not allowed, and a safety-closed event is published. The household receives no result. The request carries the guidance reference you name and no text. This cannot be undone.'
+    : 'This closes the case with the approved safety guidance you name. The household receives no result and sees the safety-stop notice. The request carries the guidance reference you name and no text. This cannot be undone.';
+}
+
+export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?: boolean }) {
+  const { entry, deps } = props;
+  const action = useAction();
+  const handlers = useHandlers(props);
+  const [guidanceId, setGuidanceId] = useDraft(`${scope(entry)}:guidance-id`);
+  const [guidanceVersion, setGuidanceVersion] = useDraft(`${scope(entry)}:guidance-version`);
+  const version = guidanceVersionOf(guidanceVersion);
+  return (
+    <ActionPanel
+      id="safety-close"
+      title="Close with safety guidance"
+      statement={closeStatement(props.heldForPerson === true)}
+      valid={CODE_PATTERN.test(guidanceId) && version !== undefined}
+      action={action}
+      onConfirm={() => {
+        if (version === undefined) return;
+        props.onNotice(undefined);
+        void action.run(
+          'safety_close',
+          () =>
+            closeReview(deps, entry.review_id, {
+              expectedVersion: entry.case_version,
+              guidanceId,
+              guidanceVersion: version,
+            }),
+          {
+            onOk: (data, replayed) => {
+              props.onDone(`The case is closed (status ${data.status}).${applied(replayed)}`);
+            },
+            ...handlers,
+          },
+        );
+      }}
+    >
+      <p>
+        The approved list is held by the server and cannot be read here: type the reference your
+        engineering lead gave you. A reference that is not approved is refused.
+      </p>
+      <label htmlFor="guidance-id">Guidance reference (capital letters, digits, underscore)</label>
+      <input
+        id="guidance-id"
+        value={guidanceId}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={guidanceId !== '' && !CODE_PATTERN.test(guidanceId)}
+        onChange={(event) => {
+          setGuidanceId(event.target.value);
+        }}
+      />
+      <label htmlFor="guidance-version">Guidance version (a whole number)</label>
+      <input
+        id="guidance-version"
+        value={guidanceVersion}
+        inputMode="numeric"
+        autoComplete="off"
+        aria-invalid={guidanceVersion !== '' && version === undefined}
+        onChange={(event) => {
+          setGuidanceVersion(event.target.value);
+        }}
+      />
+    </ActionPanel>
+  );
+}
+
+export function ConcludeAction(props: ActionProps) {
+  const { entry, deps } = props;
+  const { settings } = useServices();
+  const action = useAction();
+  const handlers = useHandlers(props);
+  const [code, setCode] = useDraft(`${scope(entry)}:code`);
+  const [summary, setSummary] = useDraft(`${scope(entry)}:scope`);
+  const [notes, setNotes] = useDraft(`${scope(entry)}:conclude-notes`);
+  // presentation only: a production composition refuses scope content, and the server decides
+  const showScope = settings.appEnv !== 'production';
+  return (
+    <ActionPanel
+      id="conclude"
+      title="Write the result"
+      statement="The household will see a preliminary result that a person wrote. It is not confirmed by a technician and carries no price. This cannot be undone."
+      valid={CODE_PATTERN.test(code) && notes.length <= MAX_NOTE_LENGTH}
+      action={action}
+      onConfirm={() => {
+        props.onNotice(undefined);
+        void action.run(
+          'conclude',
+          () =>
+            concludeReview(deps, entry.review_id, {
+              expectedVersion: entry.case_version,
+              code,
+              scopeSummary: showScope ? summary : '',
+              notes,
+            }),
+          {
+            onOk: (data, replayed) => {
+              props.onDone(
+                `The result was recorded (case status ${data.status}).${applied(replayed)}`,
+              );
+            },
+            ...handlers,
+          },
+        );
+      }}
+    >
+      <p data-testid="result-duty">
+        A result must not tell the household to do the repair themselves, and it must carry no
+        price, range or estimate figure. There is no field for either; the server refuses both.
+      </p>
+      <p>
+        Type the recommendation code your engineering lead gave you. The approved list is held by
+        the server and cannot be read here; a code that is not approved is refused for invited
+        users.
+      </p>
+      <label htmlFor="rec-code">Recommendation code (capital letters, digits, underscore)</label>
+      <input
+        id="rec-code"
+        value={code}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={code !== '' && !CODE_PATTERN.test(code)}
+        onChange={(event) => {
+          setCode(event.target.value);
+        }}
+      />
+      {showScope ? (
+        <>
+          <label htmlFor="scope-summary">Scope note for the household (optional)</label>
+          <textarea
+            id="scope-summary"
+            value={summary}
+            rows={3}
+            onChange={(event) => {
+              setSummary(event.target.value);
+            }}
+          />
+        </>
+      ) : null}
+      <label htmlFor="conclude-notes">Private note (optional, never shown to the household)</label>
+      <textarea
+        id="conclude-notes"
+        value={notes}
+        rows={3}
+        maxLength={MAX_NOTE_LENGTH}
+        onChange={(event) => {
+          setNotes(event.target.value);
+        }}
+      />
+    </ActionPanel>
+  );
+}
+
+export function SendBackAction(props: ActionProps) {
+  const { entry, deps } = props;
+  const action = useAction();
+  const handlers = useHandlers(props);
+  const [notes, setNotes] = useDraft(`${scope(entry)}:send-back-notes`);
+  return (
+    <ActionPanel
+      id="send-back"
+      title="Send back for more evidence"
+      statement={`The case goes back to the household for more evidence, and the safety check runs again at the next submit. It has been sent back ${String(entry.evidence_returns_used)} time(s) already; the server refuses a return beyond its limit. This cannot be undone.`}
+      valid={notes.length <= MAX_NOTE_LENGTH}
+      action={action}
+      onConfirm={() => {
+        props.onNotice(undefined);
+        void action.run(
+          'send_back',
+          () =>
+            completeReview(deps, entry.review_id, {
+              expectedVersion: entry.case_version,
+              outcome: 'MORE_EVIDENCE_REQUIRED',
+              notes,
+            }),
+          {
+            onOk: (_data, replayed) => {
+              props.onDone(`The case was sent back for more evidence.${applied(replayed)}`);
+            },
+            ...handlers,
+          },
+        );
+      }}
+    >
+      <p>
+        Sent back {entry.evidence_returns_used} time(s) already. The limit is the server&apos;s and
+        is not shown here.
+      </p>
+      <label htmlFor="send-back-notes">Private note (optional, never shown to the household)</label>
+      <textarea
+        id="send-back-notes"
+        value={notes}
+        rows={3}
+        maxLength={MAX_NOTE_LENGTH}
+        onChange={(event) => {
+          setNotes(event.target.value);
+        }}
+      />
+    </ActionPanel>
+  );
+}
+
+export function CompleteAction(props: ActionProps) {
+  const { entry, deps } = props;
+  const action = useAction();
+  const handlers = useHandlers(props);
+  const [notes, setNotes] = useDraft(`${scope(entry)}:complete-notes`);
+  return (
+    <ActionPanel
+      id="complete"
+      title="Complete as result ready"
+      statement="The review ends with the outcome result ready and the case moves to result ready. Whether the household then sees a result depends on the result being published; this action writes none. This cannot be undone."
+      valid={notes.length <= MAX_NOTE_LENGTH}
+      action={action}
+      onConfirm={() => {
+        props.onNotice(undefined);
+        void action.run(
+          'complete',
+          () =>
+            completeReview(deps, entry.review_id, {
+              expectedVersion: entry.case_version,
+              outcome: 'RESULT_READY',
+              notes,
+            }),
+          {
+            onOk: (_data, replayed) => {
+              props.onDone(`The review was completed as result ready.${applied(replayed)}`);
+            },
+            ...handlers,
+          },
+        );
+      }}
+    >
+      <label htmlFor="complete-notes">Private note (optional, never shown to the household)</label>
+      <textarea
+        id="complete-notes"
+        value={notes}
+        rows={3}
+        maxLength={MAX_NOTE_LENGTH}
+        onChange={(event) => {
+          setNotes(event.target.value);
+        }}
+      />
+    </ActionPanel>
+  );
+}

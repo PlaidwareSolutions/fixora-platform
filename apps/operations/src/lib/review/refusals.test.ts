@@ -1,0 +1,120 @@
+import type { ApiFailure } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import { REFUSAL_COPY, type RefusalId, refusalOf } from './refusals';
+
+/**
+ * The refusal mapping (FIX-OPSW-005 D13; AC-09, AC-13): the stable code is read, never the message;
+ * every code the review routes can answer has its own text; the multi-factor code is its own state;
+ * an unmapped code is a refusal with a reference, never a success.
+ */
+const REF = 'correlation-1';
+const api = (
+  status: number,
+  code: string,
+  details: Record<string, unknown> = {},
+  message = 'SERVER PROSE',
+): ApiFailure => ({
+  kind: 'api',
+  status,
+  code,
+  message,
+  retryable: false,
+  details,
+  correlationId: REF,
+});
+
+const CASES: readonly (readonly [string, number, RefusalId, string])[] = [
+  ['AUTH_MULTI_FACTOR_REQUIRED', 401, 'second_factor', 'second_factor'],
+  ['AUTH_RECENT_SIGN_IN_REQUIRED', 401, 'session_ended', 'keep'],
+  ['VERSION_CONFLICT', 409, 'conflict', 'refetch'],
+  ['IDEMPOTENCY_KEY_REUSED', 409, 'key_reused', 'keep'],
+  ['DIAGNOSIS_CASE_HELD', 422, 'case_held', 'refetch'],
+  ['DIAGNOSIS_SAFETY_ESCALATION_ACTIVE', 422, 'escalation_active', 'refetch'],
+  ['DIAGNOSIS_NOT_HELD_FOR_PERSON', 422, 'not_held_for_person', 'refetch'],
+  ['DIAGNOSIS_NOT_SAFETY_CASE', 422, 'not_safety_case', 'refetch'],
+  ['DIAGNOSIS_ACTOR_NOT_PERMITTED', 403, 'not_named_reviewer', 'refetch'],
+  ['DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED', 422, 'guidance_not_approved', 'keep'],
+  ['DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED', 422, 'code_not_approved', 'keep'],
+  ['DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED', 422, 'scope_not_approved', 'keep'],
+  ['DIAGNOSIS_ESTIMATE_FIGURE_REFUSED', 422, 'figure_refused', 'keep'],
+  ['DIAGNOSIS_DIY_OUTCOME_REFUSED', 422, 'diy_refused', 'keep'],
+  ['DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT', 422, 'evidence_insufficient', 'refetch'],
+  ['DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE', 422, 'return_unroutable', 'refetch'],
+  ['DIAGNOSIS_REVIEW_COMPLETED', 409, 'review_completed', 'refetch'],
+  ['DIAGNOSIS_INVALID_STATE_TRANSITION', 409, 'state_changed', 'refetch'],
+  ['DIAGNOSIS_STORAGE_UNAVAILABLE', 503, 'storage_unavailable', 'retry'],
+  ['DIAGNOSIS_CASE_NOT_UNDER_REVIEW', 409, 'not_under_review', 'refetch'],
+  ['DIAGNOSIS_REVIEW_NOT_FOUND', 404, 'not_found', 'refetch'],
+  ['DIAGNOSIS_CASE_NOT_FOUND', 404, 'not_found', 'refetch'],
+  ['DIAGNOSIS_CASE_NOT_HELD', 422, 'not_held', 'refetch'],
+  ['DIAGNOSIS_REQUEST_INVALID', 400, 'invalid', 'keep'],
+];
+
+describe('refusalOf', () => {
+  it.each(CASES)('%s is %s with the effect %s', (code, status, id, effect) => {
+    expect(refusalOf(api(status, code))).toEqual({ id, effect, reference: REF });
+  });
+
+  it('names which half of the evidence floor failed (A-27), and falls back to the general one', () => {
+    const base = 'DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT';
+    expect(refusalOf(api(422, base, { reason: 'NO_USABLE_MEDIA' })).id).toBe(
+      'evidence_no_usable_media',
+    );
+    expect(refusalOf(api(422, base, { reason: 'UPLOAD_IN_PROGRESS' })).id).toBe(
+      'evidence_upload_in_progress',
+    );
+    expect(refusalOf(api(422, base, { reason: 'SOMETHING_NEW' })).id).toBe('evidence_insufficient');
+  });
+
+  it('maps the generic failures by client state', () => {
+    expect(refusalOf({ kind: 'network', correlationId: REF }).id).toBe('offline');
+    expect(refusalOf({ kind: 'timeout', correlationId: REF }).id).toBe('timeout');
+    expect(refusalOf(api(503, 'AUTH_AUTHORIZER_UNAVAILABLE')).id).toBe('unavailable');
+    expect(refusalOf(api(429, 'RATE_LIMITED')).id).toBe('rate_limited');
+    expect(refusalOf(api(403, 'AUTH_FORBIDDEN')).id).toBe('forbidden');
+    expect(refusalOf(api(401, 'AUTH_CREDENTIAL_EXPIRED')).id).toBe('session_ended');
+  });
+
+  it('an unmapped code is a refusal with the reference, never a success', () => {
+    expect(refusalOf(api(500, 'SOMETHING_NEW'))).toEqual({
+      id: 'refused',
+      effect: 'keep',
+      reference: REF,
+    });
+    expect(refusalOf({ kind: 'malformed', status: 200, correlationId: REF }).id).toBe('refused');
+  });
+
+  it('never reads the message: the same code with other prose maps the same', () => {
+    expect(refusalOf(api(422, 'DIAGNOSIS_CASE_HELD', {}, 'different words')).id).toBe('case_held');
+  });
+
+  it('the multi-factor code is its own state, not a session that ended (B14)', () => {
+    expect(refusalOf(api(401, 'AUTH_MULTI_FACTOR_REQUIRED')).id).not.toBe('session_ended');
+  });
+});
+
+describe('REFUSAL_COPY', () => {
+  it('has a title and a body for every refusal, and the figure and do-it-yourself texts say what to do', () => {
+    for (const [id, copy] of Object.entries(REFUSAL_COPY)) {
+      expect(copy.title.length, id).toBeGreaterThan(5);
+      expect(copy.body.length, id).toBeGreaterThan(5);
+    }
+    expect(REFUSAL_COPY.figure_refused.title).toMatch(/price, range or estimate/);
+    expect(REFUSAL_COPY.diy_refused.body).toMatch(/do the repair themselves/);
+    expect(REFUSAL_COPY.case_held.body).toMatch(/only in a safety close/);
+    expect(REFUSAL_COPY.escalation_active.body).toMatch(/only in a safety close/);
+  });
+
+  it('every text that keeps the typed words says so', () => {
+    for (const id of [
+      'figure_refused',
+      'diy_refused',
+      'code_not_approved',
+      'guidance_not_approved',
+      'invalid',
+    ] as const) {
+      expect(REFUSAL_COPY[id].body, id).toMatch(/kept/);
+    }
+  });
+});

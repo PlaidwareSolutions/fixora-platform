@@ -131,3 +131,32 @@ describe('gate (AC-01 to AC-06, AC-09)', () => {
     },
   );
 });
+
+describe('gate keeps the shell for a degraded grant (FIX-OPSW-005 AC-12, D8)', () => {
+  it('returns the shell, with the user id and the degraded mark, for a signed-in degraded grant', () => {
+    const access: AccessState = {
+      phase: 'granted',
+      permissions: ['diagnostic.review.read'],
+      userId: 'u-1',
+      degraded: 'unavailable',
+    };
+    expect(run('signed_in', access)).toEqual({
+      kind: 'shell',
+      permissions: ['diagnostic.review.read'],
+      userId: 'u-1',
+      degraded: 'unavailable',
+    });
+  });
+
+  it('an ended session still removes the shell, degraded or not', () => {
+    const access: AccessState = {
+      phase: 'granted',
+      permissions: ['diagnostic.review.read'],
+      degraded: 'offline',
+    };
+    expect(run('session_expired', access)).toMatchObject({
+      kind: 'screen',
+      state: 'session_expired',
+    });
+  });
+});

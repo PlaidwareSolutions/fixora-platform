@@ -2,9 +2,16 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import type { AccessState } from './access';
+import { type AccessState, nextAccess } from './access';
 import { useServices, useSessionState } from './app-context';
 import { loadAccess } from './load-access';
+
+/** The refusals that end a person's use of the application: what they typed is dropped with them. */
+const PERSON_REFUSALS: ReadonlySet<string> = new Set([
+  'forbidden',
+  'not_registered',
+  'account_restricted',
+]);
 
 const REFUSALS: ReadonlySet<string> = new Set([
   'forbidden',
@@ -18,10 +25,12 @@ const REFUSALS: ReadonlySet<string> = new Set([
  * The server's access answer for the signed-in person (FIX-OPSW-001 D7). Asked when the session
  * becomes signed in, when the tab becomes visible again, when the browser comes back online, for a
  * different person (new epoch) and on a manual retry. While a re-ask is in flight the last answer
- * stays; any later answer replaces it, so a denial removes the shell at once. Nothing is stored.
+ * stays; any later answer replaces it, so a denial removes the shell at once, except that a failure of
+ * the server or network (`unavailable`, `timeout`, `offline`) keeps the last grant and marks it degraded
+ * (FIX-OPSW-005 D8). A refusal of the person drops the drafts. Nothing is stored.
  */
 export function useAccess(): { readonly access: AccessState; readonly retry: () => void } {
-  const { api, session, reporter } = useServices();
+  const { api, session, reporter, drafts } = useServices();
   const state = useSessionState();
   const signedIn = state.status === 'signed_in';
   const epoch = state.epoch ?? 0;
@@ -47,7 +56,12 @@ export function useAccess(): { readonly access: AccessState; readonly retry: () 
     let live = true;
     void loadAccess(api, session).then((access) => {
       if (!live) return;
-      setStored({ epoch, access });
+      // the last grant stays when the server or network could not answer (FIX-OPSW-005 D8)
+      setStored((previous) => ({
+        epoch,
+        access: nextAccess(previous?.epoch === epoch ? previous.access : undefined, access),
+      }));
+      if (access.phase === 'denied' && PERSON_REFUSALS.has(access.state)) drafts.clear();
       if (access.phase === 'denied') {
         // a refusal of the person and a failure of the server or network are different events
         const refused = REFUSALS.has(access.state);
@@ -63,7 +77,7 @@ export function useAccess(): { readonly access: AccessState; readonly retry: () 
     return () => {
       live = false;
     };
-  }, [signedIn, epoch, attempt, api, session, reporter]);
+  }, [signedIn, epoch, attempt, api, session, reporter, drafts]);
 
   useEffect(() => {
     if (!signedIn) return;
