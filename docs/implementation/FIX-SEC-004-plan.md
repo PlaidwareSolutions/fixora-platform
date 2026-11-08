@@ -321,6 +321,12 @@ the provider can re-verify. None is needed for the shape below.
 | E1 the staff composition creates provider users again (browser) | "AC-10": failed |
 | E2 the screen reports the secret (browser) | "AC-15": failed (`... found in logs`) |
 
+| F1 (fix round) `'multi'` without the authenticator condition | `recent.test.ts` 2 failed; every staff route 35 failed |
+| F2 (fix round) `other` counted again | `recent.test.ts` 3 failed; every staff route 35 failed |
+| F3 (fix round) the withheld keys allowed through R17 (b) again | `authorizer.integration.test.ts` 1 failed |
+| F4 (fix round) re-enrolment allowed for an enrolled person | adapter test 2 failed |
+| F5 (fix round) a loose `started_at` parse | adapter test 1 failed |
+
 **Fix round after the HIGH review (2026-11-07):** M-A, M-B, M-C (interim, decision layer), m-1 to m-4
 fixed on top of `46a88ee`; see sections 2 (D9a, D13a), 4 and 8.
 
