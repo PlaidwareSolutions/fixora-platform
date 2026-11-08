@@ -480,9 +480,13 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     }
     expect(await homeSnapshot()).toEqual(before);
 
-    // ADR-0012 R15: no payer permission exists, and no household role holds a key of that kind
+    // ADR-0012 R15 says no HOUSEHOLD role implies payment authority; the household join below
+    // checks exactly that, blanket. This first sweep is a wider tripwire of this suite's own:
+    // technician.payment-readiness.confirm (FIX-SUP-002, founder round 8 W3-C5) is the one
+    // allowed match - a platform-typed staff key that records the manual PAYMENT_PENDING
+    // confirmation and moves no money. Any other payment-shaped key still trips it.
     const payerKeys = await a().admin.rows<{ key: string }>(
-      "SELECT key FROM identity.permissions WHERE key ~* '(payer|payment|billing|invoice|charge)'",
+      "SELECT key FROM identity.permissions WHERE key ~* '(payer|payment|billing|invoice|charge)' AND key <> 'technician.payment-readiness.confirm'",
     );
     expect(payerKeys).toEqual([]);
     const payerLinks = await a().admin.rows<{ household_role: string; key: string }>(
