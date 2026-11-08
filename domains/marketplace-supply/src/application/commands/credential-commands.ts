@@ -117,7 +117,7 @@ async function createCredential(
         throw new AppError(SUPPLY_CREDENTIAL_NOT_FOUND);
       }
     }
-    const next = build(body, { contractorId, technicianId });
+    const next: NewCredential = { ...build(body, { contractorId, technicianId }), id };
     const existing = await runtime.credentials.loadCredential(tx, id);
     if (existing !== undefined) {
       if (
