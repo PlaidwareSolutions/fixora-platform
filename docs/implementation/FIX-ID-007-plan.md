@@ -166,4 +166,8 @@ Method: the fix is committed first; each rule is broken once by editing the name
 
 ## 9. Results
 
-Filled in by the report to the lead (head SHA, CI on that head, battery run).
+- **Build and review:** HIGH review APPROVE WITH MINORS (no blockers, no majors, seven minors, all fixed in `f744758`); `/security-review` CLEAN; lead read of the fix diff passed.
+- **Break-by-hand:** 18 of 19 caught, B12 by design (section 6).
+- **Battery on `f744758`** (`lane-battery.sh i7 13`): every step exit 0, including PostgreSQL 16 and 18 and e2e. CI run 42438348869 on `f744758`: the first attempt failed on one unrelated browser test (`ho-007-result.spec.ts:203`, an offline-page timeout in a file this branch does not touch); the re-run of the failed job passed, conclusion success.
+- **Resync:** main at `68ff3b6` (FIX-HO-021 merged, smoke 50/50) merged into the branch; conflicts only in the route-count assertions, the specification amendments (both kept) and the generated client types (regenerated, not hand-merged). Migration `0030` and system-actor registry version 10 are unchanged and free on main. The post-resync battery and CI are recorded in the pull request.
+- **Status:** requirement DONE on the branch; the progress report is the lead's reconciliation after merge.

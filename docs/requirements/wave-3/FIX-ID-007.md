@@ -1,6 +1,6 @@
 # FIX-ID-007 - Customer & Identity: organization membership, partner roles and invitations (W3-C1)
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding (the Identity organization work of gap G-1; the catalog row W3-C1 was added by the founder's decision of 2026-11-07, round 7 item 1)  
 **Sequence:** 03 (approved with the Wave 3 sequence on 2026-11-07; see `docs/execution/wave-3/execution-sequence.md`)  
 **Priority:** P0  
@@ -11,7 +11,7 @@
 **Review tier:** HIGH (authorization, personal data, a port change to the `Authorizer`). `/security-review` is required before the pull request is marked ready.  
 **Required reading:** ADR-0012 (R8, R9 with its amendment of 2026-11-07, R10 to R12, R16, R17, R20 and the mapping table), ADR-0011 (port graph, S2 and S4, account closure and deletion), ADR-0014; Customer & Identity Domain Specification (`docs/04-domains/01-customer-identity.md`, the entity list, the command and query contracts, `OrganizationMembership`, `GetOrganizationMemberships`); Marketplace Supply Domain Specification (`docs/04-domains/04-marketplace-supply.md`, `InviteTechnician`) and `docs/requirements/wave-3/FIX-SUP-001.md`; `docs/requirements/wave-1/FIX-ID-002.md`, `FIX-ID-003.md`, `FIX-ID-005.md` (invitations that fail closed, OD-ID-002-01, OD-ID-003-01, OD-ID-003-02, OD-ID-005-01); `platform/auth` and the `Authorizer` port of FIX-PLAT-005; Architecture Constitution (sections 3, 6, 11, 16, 20, 31, 33); `docs/execution/wave-3/outline.md` (G-1, G-2, section 8) and `docs/execution/wave-3/founder-decisions-needed.md`; `docs/execution/wave-2/founder-decisions-needed.md` (OD-W3-07, OD-W3-08, OD-W3-14, section 1 for rounds 6 and 7)
 
-**Plan (2026-11-07):** `docs/implementation/FIX-ID-007-plan.md` records the check against the code (mechanism (a) confirmed; twelve mismatches, among them that no `organization_memberships` table existed), the decisions, the two questions raised to the lead (more than one `contractor_admin`; household invitations) and the hand-offs. Migration `0030`. The status of this file stays READY; DONE only by the reconciliation after merge.
+**Plan (2026-11-07):** `docs/implementation/FIX-ID-007-plan.md` records the check against the code (mechanism (a) confirmed; twelve mismatches, among them that no `organization_memberships` table existed), the decisions, the two questions raised to the lead (more than one `contractor_admin`; household invitations) and the hand-offs. Migration `0030`. This file reads DONE on the branch; the progress report marks it DONE only by the reconciliation after merge.
 
 **Early start (analysis, not an approval):** it needs FIX-SUP-001 (DONE) for the organization table and nothing else unmerged. It changes `domains/customer-identity`, `platform/auth` (the `AuthorizationRequest`), the permission and role seed, `apps/api/src/bootstrap.ts` and `contracts/api/openapi.yaml`; it must not run beside another requirement that owns those files unless a file-ownership agreement is recorded. FIX-SUP-002 waits for it. The owner approved the Wave 3 sequence on 2026-11-07; no plan exists yet.
 
@@ -216,12 +216,33 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
-- [ ] Migrations tested (or none, stated)
-- [ ] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable
-- [ ] Tests pass: unit, integration, contract and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Failure and Ops behaviour implemented as stated
-- [ ] Docs updated: package READMEs, the ADR-0012 verification notes, the permission seed, the Wave 3 sequence
-- [ ] Independent review recorded at tier HIGH (operating model section 3) and `/security-review` run
-- [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
+- [x] Migrations tested (or none, stated)
+- [x] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable
+- [x] Tests pass: unit, integration, contract and failure tests listed above
+- [x] Observability added; no sensitive content in logs, events or analytics
+- [x] Failure and Ops behaviour implemented as stated
+- [x] Docs updated: package READMEs, the ADR-0012 verification notes, the permission seed, the Wave 3 sequence
+- [x] Independent review recorded at tier HIGH (operating model section 3) and `/security-review` run
+- [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge (the lead's reconciliation, not edited on this branch)
+
+## Completion record (2026-11-08)
+
+Acceptance criteria, each held by tests named in `docs/implementation/FIX-ID-007-plan.md` section 3:
+
+- [x] AC-01 organization-scoped assignment only for an active member; `platform` as before; `market` still denied
+- [x] AC-02 the extended `AuthorizationRequest` carries the Supply-confirmed organization; failed or empty resolution denies
+- [x] AC-03 matrix extended: A refused on B, technician refused administrator actions, removed member refused next request, suspended or closed denied
+- [x] AC-04 sole proprietor holds both roles; the last administrator cannot be removed or demoted
+- [x] AC-05 one-time link returned once, stored only as a hash, replay returns no second link
+- [x] AC-06 lifetime unset: creation fails closed, nothing written, no default in code, no expiry job
+- [x] AC-07 acceptance in one transaction, audited, with events; every bad link one refusal
+- [x] AC-08 administrator removes members of their own organization only; roles end in the same transaction
+- [x] AC-09 `CloseAccount` ends organization roles, memberships and pending invitations; deletion keeps the history
+- [x] AC-10 `GetOrganizationMemberships` and `ListOrganizationMembers` purpose-built DTOs authorised by scope
+- [x] AC-11 port check recorded in the plan; port graph acyclic
+- [x] AC-12 OpenAPI, error catalog, event registry and generated client current; contract gate and architecture suite pass
+- [x] AC-13 no link, secret or token in any log, event, metric, row or error (capture tests)
+- [x] AC-14 multi-administrator and household-invitation questions recorded and raised
+
+Open and not decided here: OD-W3-08 (the lifetime value) and whether an organization may have more than one `contractor_admin`.
