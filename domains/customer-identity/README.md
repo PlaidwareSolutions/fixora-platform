@@ -220,7 +220,9 @@ keys); the permission row (none: deny); account status (`CLOSED`: own context on
 own context and the R18 recovery keys only); then the resource: a key with no resource type is
 allowed on no resource or the user's own id when an active `platform`-scope assignment links it;
 a resource-bound key needs a resource of its type and is allowed through a `platform`-scope `staff`
-role (R17 (b)) or, for `household` and `property`, through the user's active membership and the
+role (R17 (b), except the seven property write keys `STAFF_WITHHELD_PERMISSION_KEYS` withholds: an
+interim narrowing, FIX-SEC-004 HIGH review M-C and the ADR-0012 note of 2026-11-07, until
+grant-aware authorisation) or, for `household` and `property`, through the user's active membership and the
 household role's links in `identity.household_role_permissions` (R17 (a); a property through an
 active household grant). A `market` or `organization` assignment, a grant to a user directly and a
 `customer` role's link to a resource-bound key grant nothing. A failure is thrown as
@@ -239,7 +241,9 @@ query `isSoleActivePlatformHolder(userId, permissionKey)` answers whether the us
 **Entry points.** `.` (`src/contracts/public.ts`) is the cross-domain facade:
 `createCustomerIdentityFacade({ database })` with `resolveActor(provider, subject)`,
 `getPropertyAccess(userId)`, `getEffectiveConsent(userId)` and `isSoleActivePlatformHolder(userId,
-permissionKey)` (FIX-ID-005), each on its own transaction; it
+permissionKey)` (FIX-ID-005), each on its own transaction, and the constant
+`STAFF_WITHHELD_PERMISSION_KEYS` (FIX-SEC-004: the keys R17 (b) withholds, read by the API's
+staff-route guard); it
 imports no `Transaction` and names no role key (`ARCH_FACADE_TRANSACTION`, `ARCH_FACADE_ROLE_KEY`).
 `./application` (`src/contracts/application.ts`) is the composition-root entry, importable only
 from `apps/*/src` (`ARCH_DOMAIN_APPLICATION_IMPORT`):

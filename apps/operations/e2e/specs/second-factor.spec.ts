@@ -274,3 +274,30 @@ test('m-4: a data screen that loses the second factor hands over to the gate flo
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(queueRows(page)).toHaveCount(1);
 });
+
+test('m-4: a draft typed on the workbench survives losing the second factor and re-entering through the gate', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const { stubs } = await enter(page, (s) => {
+    s.totpEnrolled = true;
+  });
+  await codeField(page).fill(TOTP_CODE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await queueRows(page).first().getByRole('link').first().click();
+  const note = page.locator('[data-action="complete"]').getByLabel(/Private note/);
+  await note.fill('kept through the second factor');
+  // the server stops accepting this session's factor; the workbench's next read is refused
+  stubs.secondFactorJwts.splice(0);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(heading(page, 'A second sign-in step is required')).toBeVisible();
+  await expect(note).toHaveCount(0);
+  // the data screen's "Enter the code" hands over to the gate; the gate may already have re-asked
+  // on its own (the m-4 button itself is covered by the queue test above)
+  const handOver = page.getByRole('button', { name: 'Enter the code' });
+  if ((await handOver.count()) > 0) await handOver.click();
+  await expect(heading(page, 'Enter the code from your authenticator app')).toBeVisible();
+  await codeField(page).fill(TOTP_CODE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(note).toHaveValue('kept through the second factor');
+});

@@ -101,9 +101,8 @@ the ADR-0014 amendment of 2026-11-07 as written.
   distinct known factor kinds, at least one an authenticator kind (`totp` or `passkey`); `other`
   never counts. Tightening `'multi'` itself is safe: no route outside `/manage` declares it (guard
   test). Email code with password, email code with OAuth, a passkey alone and any `other` are refused.
-- **D9. Passkeys** count as one factor (ADR-0014 open decision, engineering default, unchanged). The
-  staff route accepts any two distinct factor kinds of the closed set, as `requireMultiFactor` already
-  does.
+- **D9. Passkeys** count as one factor (ADR-0014 open decision, engineering default, unchanged). What
+  the staff route accepts is D9a: two distinct known kinds, at least one an authenticator kind.
 - **D10. Stream routes.** No stream is under `/manage`. The guard refuses a stream route under
   `/manage` outright, because a stream authorises through `stream.permission` and cannot declare the
   rules yet; the requirement that adds a staff stream extends the stream declaration first.
@@ -118,6 +117,9 @@ the ADR-0014 amendment of 2026-11-07 as written.
   use: whoever holds a fresh session of that account may enrol. A person who already has a verified
   authenticator cannot start another enrolment from a session (the adapter refuses and the screen asks
   for the existing code); re-enrolment is only through the support path of the runbook.
+- **D13b. Recovery codes and the staff rule.** A future recovery-code factor (the provider's
+  `totps.recover`) would map to `other` and so be refused by the staff factor rule. Whichever
+  requirement adds recovery codes must decide how they count (ADR-0014 note of 2026-11-07).
 - **D13. Recovery.** The provider's recovery codes are shown once at enrolment with the instruction to
   keep them. There is no self-service recovery screen (the requirement's default); a lost authenticator
   is the support path of the runbook `docs/runbooks/staff-second-factor.md`.
@@ -335,7 +337,7 @@ fixed on top of `46a88ee`; see sections 2 (D9a, D13a), 4 and 8.
 
 | ID | Finding or hand-off | Owner |
 | --- | --- | --- |
-| F-1 / H-S1 (HIGH review M-C) | **True scope:** a `platform_admin` with **one factor and a session up to 30 days old** had **platform-wide read and write of every property and grant across all households**: through the homeowner routes it could create properties in any household, update addresses and systems, activate and archive, write and identify equipment, dispute and supersede facts, and revoke any household's property-access grant, besides reading every property, twin, equipment record and provenance history. **Interim hardening (lead ruling 2026-11-07, adopted):** the Customer & Identity Authorizer no longer lets any `platform`-scope staff role reach the seven property write keys through R17 (b) (`property.create`, `property.update`, `property.activate`, `property.archive`, `equipment.write`, `fact.dispute`, `property-access.revoke`); reads and `property-access.grant` (a `/manage` route under the staff rules) are untouched; R17 (a) still applies to a staff member's own household. Done at the decision layer, not by a migration: removing seed rows needs a `DELETE`, which the FIX-DATA-002 scanner refuses, and 0032 would leave a version gap (lead decision; 0032 unused). A guard test asserts no `/manage` route declares a withheld key. ADR-0012 note of 2026-11-07. **Still open:** the platform-wide **reads** with one factor and a 30-day session. **H-S1** restores staff write capability, and closes the reads, through grant-aware authorisation (the decision says which grant allowed it, and the pipeline applies the staff rules when it was a staff grant) | Lead (an ADR note and a requirement) |
+| F-1 / H-S1 (HIGH review M-C) | **True scope:** a `platform_admin` with **one factor and a session up to 30 days old** had **platform-wide read and write of every property and grant across all households**: through the homeowner routes it could create properties in any household, update addresses and systems, activate and archive, write and identify equipment, dispute and supersede facts, and revoke any household's property-access grant, besides reading every property, twin, equipment record and provenance history. **Interim hardening (lead ruling 2026-11-07, adopted):** the Customer & Identity Authorizer no longer lets any `platform`-scope staff role reach the seven property write keys through R17 (b) (`property.create`, `property.update`, `property.activate`, `property.archive`, `equipment.write`, `fact.dispute`, `property-access.revoke`); reads and `property-access.grant` (a `/manage` route under the staff rules) are untouched; R17 (a) still applies to a staff member's own household. Done at the decision layer, not by a migration: removing seed rows needs a `DELETE`, which the FIX-DATA-002 scanner refuses, and 0032 would leave a version gap (lead decision; 0032 unused). A guard test asserts no `/manage` route declares a withheld key. ADR-0012 note of 2026-11-07. **Operational gap until H-S1:** staff can create grants through `/manage` (`grantPropertyAccess`) but cannot revoke any (there is no `/manage` revoke route), so a mistaken grant is undone by the household owner or by an engineering fix. **`GET /me/permissions`** still lists the seven withheld keys for `platform_admin`: that list is non-authoritative client state, no staff screen reads it today, and H-S1 decides what it lists. **Still open:** the platform-wide **reads** with one factor and a 30-day session. **H-S1** restores staff write capability, and closes the reads, through grant-aware authorisation (the decision says which grant allowed it, and the pipeline applies the staff rules when it was a staff grant) | Lead (an ADR note and a requirement) |
 | H-S2 | Whether `revokeRole`, `suspendUser`, `retirePolicyVersion` also need recent sign-in (not on the founder's list) | Founder, at the next round |
 | H-S3 | Part 2 setting per environment (section 5) | Owner at the lead's cue |
 | H-S4 | AC-14 live proof once the Part 2 setting and the owner's variables exist | Lead, owner |

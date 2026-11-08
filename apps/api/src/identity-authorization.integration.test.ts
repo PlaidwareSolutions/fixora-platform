@@ -600,8 +600,8 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
   });
 
   // FIX-SEC-004 HIGH review M-C (interim): a platform_admin no longer revokes a household's grant
-  // through R17 (b); the admin's refusal still counts once as a decision, its probes apart
-  test('FIX-SEC-004 M-C: an admin revocation is refused, counted once as a decision, the probes apart', async () => {
+  // through R17 (b). The 404 comes from the visibility probes, so no decision is counted at all
+  test('FIX-SEC-004 M-C: an admin revocation is refused by the visibility probes, with no decision counted', async () => {
     const owner = await activeUser(a());
     const householdId = await householdOf(owner);
     const grantId = await grantToHousehold(householdId);

@@ -109,11 +109,8 @@ function readRefusal(text: string | undefined): Record<string, unknown> | undefi
  * ADR-0014 decision 1: the vendor's session factor types to the port's closed set. From the vendor's
  * public API reference (session `authentication_factors[].type`, `delivery_method`); unverified
  * against a live project until OD-HO-001-03. `otp` and `email_otp` by email are an email code; an
- * `otp` by another channel and every type not listed are `other`.
- */
-/*
- * An unknown type maps to `other`, which never counts toward the staff factor rule
- * (`COUNTED_FACTORS` of `@fixora/platform-auth`; FIX-SEC-004 HIGH review M-A).
+ * `otp` by another channel and every type not listed are `other`, which never counts toward the
+ * staff factor rule (`COUNTED_FACTORS` of `@fixora/platform-auth`; FIX-SEC-004 HIGH review M-A).
  */
 function factorOf(type: unknown, deliveryMethod: unknown): AuthFactor {
   switch (type) {
