@@ -6,6 +6,14 @@ export const ROUTES = Object.freeze({
   entry: '/',
   signIn: '/sign-in',
   authCallback: '/auth/callback',
+  /** FIX-HO-021: create an account with a password. */
+  signUp: '/sign-up',
+  /** FIX-HO-021: ask for a password reset message. */
+  forgotPassword: '/forgot-password',
+  /** FIX-HO-021: the page the reset message links to; carries a token in its address (read once, removed at once). */
+  resetPassword: '/reset-password',
+  /** FIX-HO-021: list, add and remove passkeys. */
+  accountPasskeys: '/account/passkeys',
   onboardingTerms: '/onboarding/terms',
   onboardingHousehold: '/onboarding/household',
   home: '/home',

@@ -12,6 +12,7 @@ import {
   createStytchSignInProvider,
 } from '@fixora/auth-client/stytch';
 
+import { ROUTES } from './routes';
 import type { AuthProviderSetting, ClientSettings } from './settings';
 
 /**
@@ -23,20 +24,31 @@ import type { AuthProviderSetting, ClientSettings } from './settings';
 export const HOMEOWNER_SESSION_MINUTES = 30 * 24 * 60;
 
 /**
- * The sign-in methods this app offers (FIX-HO-001 review 3). The adapter can do more than the
- * screens may offer: a password or a passkey can be used only once a screen creates one (password
- * sign-up with email verification, password reset and passkey registration have no owning
- * requirement yet), and Google and Apple need provider credentials nobody has set up. Email code is
- * the one method that works live today. Adding a method back is this one edit; the adapter keeps
- * every method.
+ * The sign-in methods this app offers (FIX-HO-001 review 3, FIX-HO-021). The email code, the
+ * password (sign-up with email verification, sign-in and reset) and the passkey (sign-in, and
+ * registration on `/account/passkeys`) each have a screen that works end to end; `OFFERED_SCREENS`
+ * names it and a test fails when a method is offered without one. Google and Apple stay out (founder
+ * decision of 2026-11-07, OD-HO-021-01: their credentials and, for Apple, a paid membership do not
+ * exist); the adapter keeps both, so offering them later is this one edit and a provider setting.
  */
 export interface OfferedMethods {
   readonly methods: readonly SignInMethodName[];
   readonly oauthProviders: readonly OAuthProviderName[];
 }
 
+/** The screen that makes each method usable end to end; a method with no row here may not be offered. */
+export const OFFERED_SCREENS: Readonly<Record<SignInMethodName, readonly string[]>> = Object.freeze(
+  {
+    email_code: ['/sign-in'],
+    password: ['/sign-in', '/sign-up', '/forgot-password', '/reset-password', '/account/pending'],
+    passkey: ['/sign-in', '/account/passkeys'],
+    oauth: [],
+    fixture: ['/sign-in'],
+  },
+);
+
 export const HOMEOWNER_OFFERED: OfferedMethods = Object.freeze({
-  methods: Object.freeze(['email_code'] as const),
+  methods: Object.freeze(['email_code', 'password', 'passkey'] as const),
   oauthProviders: Object.freeze([] as readonly OAuthProviderName[]),
 });
 
@@ -74,6 +86,26 @@ const UNAVAILABLE: SignInProvider = Object.freeze({
   signOut: () => Promise.resolve(),
 });
 
+/**
+ * The SDK stand-in of the browser end-to-end tests (FIX-HO-021 D10): read from one global, and only
+ * when `PUBLIC_APP_ENV` is `development` (as for the fixture adapter). A deployed Development
+ * environment sets that value too, so this is not a deployment barrier: the seam does nothing unless
+ * something has already run script on the page's origin to define the global (plan decision D10).
+ * Absent the global, the real SDK loads.
+ */
+export const TEST_SDK_GLOBAL = '__FIXORA_TEST_SDK__';
+
+function loadOf(
+  settings: ClientSettings,
+  extras: SignInProviderExtras,
+): StytchSignInOptions['load'] | undefined {
+  if (extras.load !== undefined) return extras.load;
+  if (settings.appEnv !== 'development') return undefined;
+  const injected = (globalThis as Record<string, unknown>)[TEST_SDK_GLOBAL];
+  if (typeof injected !== 'function') return undefined;
+  return () => Promise.resolve({ createStytchHeadlessClient: injected as () => unknown });
+}
+
 export function createSignInProvider(
   settings: ClientSettings,
   storage: Storage | undefined,
@@ -85,19 +117,23 @@ export function createSignInProvider(
     case 'fixture':
       if (settings.appEnv !== 'development') return UNAVAILABLE; // never outside development (AC-13)
       return createFixtureSignInProvider(storage);
-    case 'stytch':
+    case 'stytch': {
       if (settings.providerPublicToken === undefined) return UNAVAILABLE;
+      const load = loadOf(settings, extras);
       return restrict(
         createStytchSignInProvider({
           publicToken: settings.providerPublicToken,
           sessionMinutes: HOMEOWNER_SESSION_MINUTES,
           // read when a passkey is used: this runs during the server render, where there is no window
           passkeyDomain: () => window.location.hostname,
+          // where the reset message links to; read when a reset is asked for (no window at render)
+          resetPasswordUrl: () => `${window.location.origin}${ROUTES.resetPassword}`,
           ...(extras.onRevokeFailed === undefined ? {} : { onRevokeFailed: extras.onRevokeFailed }),
-          ...(extras.load === undefined ? {} : { load: extras.load }),
+          ...(load === undefined ? {} : { load }),
         }),
         extras.offered ?? HOMEOWNER_OFFERED,
       );
+    }
   }
 }
 

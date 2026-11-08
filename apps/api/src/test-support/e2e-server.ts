@@ -7,7 +7,7 @@
  * `dist/e2e/` and the harness starts it by path, so nothing depends on the application.
  *
  * Environment: `DATABASE_URL` (required; a dedicated test database, torn down at start),
- * `E2E_API_PORT` (4310), `E2E_CONTROL_PORT` (4311), `E2E_WEB_ORIGIN` (the homeowner origin CORS
+ * `E2E_API_PORT` (4310), `E2E_CONTROL_PORT` (4311), `E2E_WEB_ORIGIN` (the homeowner origin(s), comma separated, CORS
  * allows, `http://127.0.0.1:3101`). Authorisation is the real Customer & Identity `Authorizer`
  * (the re-proof after FIX-ID-005) and account verification is the real ADR-0014 step: a `homeowner`
  * principal is minted with the provider fact "email verified", so the API itself verifies its
@@ -102,20 +102,59 @@ function databaseUrl(): string {
  * What the fixture provider reports about a fresh sign-in (ADR-0014 decision 1): just now, by email
  * code, the address verified for every profile but `homeowner-unverified`.
  */
-function factsFor(profile: E2eProfile): AuthenticationFacts {
+function factsFor(profile: E2eProfile, overrides: FactOverrides = {}): AuthenticationFacts {
+  const minutesAgo = overrides.authenticatedMinutesAgo ?? 0;
   return {
-    authenticatedAt: new Date().toISOString(),
-    factors: ['email_code'],
-    emailVerified: profile !== 'homeowner-unverified',
+    authenticatedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    factors: overrides.factors ?? ['email_code'],
+    emailVerified: overrides.emailVerified ?? profile !== 'homeowner-unverified',
+  };
+}
+
+/**
+ * FIX-HO-021: what a test may say about a sign-in beyond its profile: the factor used, whether the
+ * provider verified the address (the identity-provider simulator verifies it when a code is
+ * confirmed), and how long ago the person signed in (for the 15-minute rule).
+ */
+interface FactOverrides {
+  readonly factors?: AuthenticationFacts['factors'];
+  readonly emailVerified?: boolean;
+  readonly authenticatedMinutesAgo?: number;
+}
+
+const FACTOR_NAMES = new Set(['email_code', 'password', 'passkey', 'oauth', 'totp', 'other']);
+
+function overridesOf(body: unknown): FactOverrides {
+  if (typeof body !== 'object' || body === null) return {};
+  const raw = body as Record<string, unknown>;
+  const factors = Array.isArray(raw.factors)
+    ? raw.factors.filter((f): f is string => typeof f === 'string' && FACTOR_NAMES.has(f))
+    : undefined;
+  return {
+    ...(factors === undefined || factors.length === 0
+      ? {}
+      : { factors: factors as AuthenticationFacts['factors'] }),
+    ...(typeof raw.email_verified === 'boolean' ? { emailVerified: raw.email_verified } : {}),
+    ...(typeof raw.authenticated_minutes_ago === 'number'
+      ? { authenticatedMinutesAgo: raw.authenticated_minutes_ago }
+      : {}),
   };
 }
 
 /** The fake provider, rebuilt as principals are minted; one switch for the provider-unavailable path. */
 interface MintingProvider extends AuthenticationProvider {
-  mint(profile: E2eProfile): { readonly token: string; readonly subject: string };
+  mint(
+    profile: E2eProfile,
+    overrides?: FactOverrides,
+  ): { readonly token: string; readonly subject: string };
   expire(token: string): boolean;
   /** A new token for the same subject and profile: the same person signing in again. */
-  renew(token: string): { readonly token: string; readonly subject: string } | undefined;
+  renew(
+    token: string,
+    overrides?: FactOverrides,
+  ): { readonly token: string; readonly subject: string } | undefined;
+  /** FIX-HO-021: the same token, but its sign-in is now `minutes` old (the 15-minute rule). */
+  age(token: string, minutes: number): boolean;
   unavailable(on: boolean): void;
   profileOf(subject: string): E2eProfile | undefined;
   subjectOf(token: string): string | undefined;
@@ -133,11 +172,11 @@ function createMintingProvider(): MintingProvider {
   return {
     name: 'fake',
     verify: (credential: AuthCredential) => current.verify(credential),
-    mint(profile: E2eProfile) {
+    mint(profile: E2eProfile, overrides?: FactOverrides) {
       const id = randomUUID();
       const token = `fixture-${id}`;
       const subject = `e2e-${profile}-${id}`;
-      credentials.set(token, { subject, authentication: factsFor(profile) });
+      credentials.set(token, { subject, authentication: factsFor(profile, overrides) });
       profiles.set(subject, profile);
       rebuild();
       return { token, subject };
@@ -149,13 +188,26 @@ function createMintingProvider(): MintingProvider {
       rebuild();
       return true;
     },
-    renew(token: string) {
+    age(token: string, minutes: number) {
+      const record = credentials.get(token);
+      if (record?.authentication === undefined) return false;
+      credentials.set(token, {
+        ...record,
+        authentication: {
+          ...record.authentication,
+          authenticatedAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+        },
+      });
+      rebuild();
+      return true;
+    },
+    renew(token: string, overrides?: FactOverrides) {
       const record = credentials.get(token);
       if (record === undefined) return undefined;
       const next = `fixture-${randomUUID()}`;
       credentials.set(next, {
         subject: record.subject,
-        authentication: factsFor(profiles.get(record.subject) ?? 'homeowner'),
+        authentication: factsFor(profiles.get(record.subject) ?? 'homeowner', overrides),
       });
       rebuild();
       return { token: next, subject: record.subject };
@@ -274,7 +326,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // reach, and E2E media limits (test data; the real limits are OD-W2-02 and are not set)
   const storagePort = port('E2E_STORAGE_PORT', 4312);
   const storage = createE2eStorage({
-    webOrigin: process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101',
+    webOrigin: (process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101').split(',')[0] ?? '',
     origin: () => `http://127.0.0.1:${String(storagePort)}`,
   });
   await storage.listen(storagePort);
@@ -466,7 +518,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             send(response, 400, { error: 'unknown profile' });
             return;
           }
-          send(response, 201, provider.mint(profile));
+          send(response, 201, provider.mint(profile, overridesOf(body)));
           return;
         }
         const expire = /^\/principals\/([A-Za-z0-9-]+)\/expire$/.exec(url.pathname);
@@ -474,9 +526,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, provider.expire(expire[1] ?? '') ? 204 : 404, {});
           return;
         }
+        const age = /^\/principals\/([A-Za-z0-9-]+)\/age$/.exec(url.pathname);
+        if (request.method === 'POST' && age !== null) {
+          const minutes = ((await readJson(request)) as { minutes?: unknown }).minutes;
+          const done = typeof minutes === 'number' && provider.age(age[1] ?? '', minutes);
+          send(response, done ? 204 : 404, {});
+          return;
+        }
         const renew = /^\/principals\/([A-Za-z0-9-]+)\/renew$/.exec(url.pathname);
         if (request.method === 'POST' && renew !== null) {
-          const renewed = provider.renew(renew[1] ?? '');
+          const renewed = provider.renew(renew[1] ?? '', overridesOf(await readJson(request)));
           send(response, renewed === undefined ? 404 : 201, renewed ?? {});
           return;
         }

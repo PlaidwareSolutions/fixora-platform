@@ -401,3 +401,7 @@ The domain foundation is complete when:
 - **Section 16, Background jobs.** `ExpireOrganizationInvitations` moves `SENT` invitations past their expiry to `EXPIRED`; it is composed only once the lifetime setting exists.
 - **Section 6, Invariants.** An `organization` role grants only while the user has an active membership there (ADR-0012 R8), a membership ends only after its organization roles, and, until the founder decides otherwise, an organization has at most one active `contractor_admin`, who is never revoked while their account is open. The names of the four events and the shape of the invitation are engineering choices of the FIX-ID-007 plan, open to correction by the lead.
 - **Requirements.** FIX-ID-007 implements all of the above; FIX-SUP-002 reads membership through the facade `GetOrganizationMemberships`; FIX-SUP-004 decides whether the closure of a contractor ends memberships by an event.
+
+# Amendment 2026-11-07: passkey recent sign-in and verification order (FIX-HO-021)
+
+Passkey registration and removal happen at the identity provider, so the API offers a recent-sign-in check (`GET /api/v1/me/recent-sign-in`) the client must pass first; the check is advisory until the founder decides on server-mediated registration, and it refuses any account that is not `ACTIVE`. Password and passkey credentials are created only after the account's address is proven (sign-up is email first).
