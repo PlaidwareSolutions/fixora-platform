@@ -250,6 +250,27 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       )
     ).data;
     expect(credential.status).toBe('VERIFYING');
+    // invariant 4 on a credential: the contractor's own scope, and an unknown scope, refuse and write nothing
+    const verifyAs = (version: number) =>
+      r().run((tx) =>
+        r().app.commands.verifyCredential(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          credentialId,
+          body: { expected_version: version },
+        }),
+      );
+    const beforeVerify = await r().app.queries.getCredentialStatus(credentialId);
+    r().control.scope = [contractorId];
+    expect((await appRejection(verifyAs(credential.version))).code).toBe(
+      'SUPPLY_SELF_APPROVAL_REFUSED',
+    );
+    r().control.scope = 'reject';
+    expect((await appRejection(verifyAs(credential.version))).code).toBe(
+      'SUPPLY_DECIDER_SCOPE_UNKNOWN',
+    );
+    r().control.scope = [];
+    expect(await r().app.queries.getCredentialStatus(credentialId)).toEqual(beforeVerify);
     credential = (
       await r().run((tx) =>
         r().app.commands.verifyCredential(tx, {
@@ -723,6 +744,49 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
         ).rows,
     );
     expect(rows).toHaveLength(1); // only the fake's read, recorded once; the refusing port added none
+  });
+
+  test('insurance is held by the contractor only, and a credential kind is a licence or another (D15)', async () => {
+    const { contractorId, technician } = await walk('invited');
+    const insuranceBody = {
+      credential_code: 'FIXTURE_INSURANCE',
+      carrier_name: 'Fixture Mutual',
+      policy_number: 'needle-policy-1',
+      effective_at: '2026-01-01T00:00:00Z',
+      expires_at: FUTURE,
+    };
+    const technicianHeld = await appRejection(
+      r().run((tx) =>
+        r().app.commands.recordInsurance(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          holder: { technicianId: technician.id },
+          body: insuranceBody,
+        }),
+      ),
+    );
+    expect(technicianHeld.code).toBe('SUPPLY_CREDENTIAL_HOLDER_INVALID');
+    const asLicenceKind = await appRejection(
+      r().run((tx) =>
+        r().app.commands.submitCredential(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          holder: { technicianId: technician.id },
+          body: { credential_code: 'FIXTURE_INSURANCE', kind: 'INSURANCE' },
+        }),
+      ),
+    );
+    expect(asLicenceKind.code).toBe('SUPPLY_REQUEST_INVALID');
+    const held = await r().run((tx) =>
+      r().app.commands.recordInsurance(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { contractorId },
+        body: insuranceBody,
+      }),
+    );
+    expect([held.data.kind, held.data.technician_id]).toEqual(['INSURANCE', null]);
+    expect(JSON.stringify([held.data, r().sink.records])).not.toContain('needle-policy-1');
   });
 });
 
