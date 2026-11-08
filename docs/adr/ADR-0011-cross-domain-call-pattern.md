@@ -111,6 +111,16 @@ Adopt option B. "Domain code" means `domains/*/src`. The "composition root" is t
 
 A new edge that would close a cycle uses route composition instead (S4).
 
+### Wave 3 port graph (FIX-SUP-002; recorded by engineering, no decision changes)
+
+*Amendment, 2026-11-08.* Marketplace Supply declares ports under `src/application/ports/` (S2), implemented in `apps/api/src/composition/supply.ts` over the providers' facades on the decision pool (P1). Each failure fails closed (S6). The graph stays acyclic: Customer & Identity and Trust & Risk import nothing from Supply (S4), and the one read Customer & Identity needs of Supply, whether a contractor exists, is made by the route (ADR-0012 R9 amendment, mechanism (a)).
+
+| Caller | Provider | Operations |
+| --- | --- | --- |
+| Marketplace Supply | Customer & Identity | `GetOrganizationMemberships` (a decider's scope; a failed read is an unknown scope, which refuses) |
+| Marketplace Supply | Trust & Risk | `EvaluatePolicy` for the onboarding step gates (a throw, an undeclared policy or a `review` is undetermined and goes to a person); the eligibility block state, unknown until FIX-RISK-010; the hold query is reserved for the evidence deletion path, which does not exist yet |
+| Marketplace Supply | Home Intelligence | none by port: a zone write's service regions are confirmed by the route (S4, FIX-HOME-006); the eligibility service-area input reads `getGeographyPath` and treats a failed read as unknown |
+
 ### Wave 1 interactions
 
 | Interaction | Requirements | How it is done |

@@ -106,3 +106,33 @@ Asked by the lead in one batch, answered by the founder the same day (the recomm
 - **W3-C2 to W3-C5 approved and applied** (outline section 8): the Wave 3 catalog rows carry their real dependencies; FIX-TECH-002 to 004 moved to Wave 4, FIX-CON-009 to Wave 5 and FIX-CON-010 to Wave 6, all still DRAFT (Wave 3 = 21, Wave 4 = 14, Wave 5 = 23, Wave 6 = 12); the interim credential-review path, once OD-W3-11 defines it, is recorded as the “Operations fallback” exit evidence rather than pulling FIX-OPSW-007 forward; and until Commerce ships, `PAYMENT_PENDING` is satisfied by a manual confirmation recorded by a person with authority (actor, reason, time), which FIX-SUP-002’s activation gate reads.
 - **Pilot communities and ZIP codes (FD-01 F-1 and F-4):** asked twice; the answer did not carry the values, so they stay **owed by the founder**. The region stays waitlist-only until they arrive.
 - Cross-wave items answered the same round (recorded in the Wave 2 register and ADR-0014): the staff factor rule ratified; `revokeRole`, `suspendUser` and `retirePolicyVersion` join the 15-minute recent sign-in list; the advisory passkey gate stands until a pre-beta ADR; Cloudflare Access is the edge direction for staff hosts (ADR owed); media limits (OD-W2-02) and the $50 monthly AI ceiling (OD-W2-12) decided; the AI vendor evidence table is committed at `docs/01-business/founder-decisions/ai-vendor-evidence-2026-11.md` with the bake-off shortlist rule (no outright public-page failure; the founder confirms the final list before any account is created).
+
+## 6. FIX-SUP-002 findings (2026-11-08)
+
+The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`). Nothing below is a founder answer; each placeholder fails closed.
+
+### New: OD-SUP-002-01 Credential document types and size (founder)
+
+- **Question.** Which file types and what maximum size may a contractor upload as credential evidence?
+- **Why.** `RequestCredentialEvidenceUpload` needs the limits before it issues a signed link. The media limits of OD-W2-02 are for homeowner photos and clips and do not cover a PDF of a licence.
+- **Blocks.** Issuing any evidence upload link. While the limits are unset the command answers `SUPPLY_EVIDENCE_LIMITS_NOT_SET` (and `SUPPLY_STORAGE_UNAVAILABLE` where no object store is composed). Without a confirmed upload a credential cannot be verified (G-5).
+- **Recommendation.** Decide with OD-W3-11 (the credential review path), which also settles whether a reviewer reads the document.
+
+### Placeholders this requirement leaves, by register ID
+
+| ID | Placeholder | Behaviour |
+| --- | --- | --- |
+| OD-W3-02 | The required-credential list: the requirement-set port answers `null` until FIX-RISK-013 defines how one is published | Nobody is eligible and nobody activates |
+| OD-W3-04 | No background-check provider: the production port refuses | `SUPPLY_BACKGROUND_CHECK_UNAVAILABLE` |
+| OD-W3-05 | The real payment rule (Commerce): the recorded manual confirmation stands in (round 8) | The step is satisfied only by a staff record |
+| OD-W3-10 | Training and sandbox content: both steps take a policy gate; no policy is declared | Refused and routed to a person |
+| OD-W3-11 | The interim credential review path: evidence is not readable by a reviewer (no read link is issued) | Deferred; the "Operations fallback" evidence waits on it |
+| OD-SUP-002-01 | Credential document limits (above) | `SUPPLY_EVIDENCE_LIMITS_NOT_SET` |
+| FIX-RISK-010 | The eligibility block feed | Block state is `UNKNOWN`, a problem |
+
+### Engineering follow-ups owed (not founder items)
+
+- The database still allows one active `contractor_admin` per organization (migration `0030`, `organization_admin_unique_check`); founder round 8 allows several. An Identity migration lifting that guard is owed (FIX-ID follow-up). Supply assumes no single administrator.
+- `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days) is still unset in the environment templates and the deployed environments.
+- FIX-CON-004 should tie the technician slot to the Identity invitation (hand-off H-10 of the FIX-SUP-002 plan): today any technician-role member of the same contractor can claim any open `INVITED` slot of it.
+
