@@ -372,3 +372,30 @@ fixed on top of `46a88ee`; see sections 2 (D9a, D13a), 4 and 8.
   session start, so suites that call `/manage` still pass; the homeowner regression is a separate,
   explicit test with one factor and an old session, so the pool change cannot hide a homeowner
   regression.
+
+## 10. Review record
+
+| Step | Result |
+| --- | --- |
+| HIGH review and `/security-review` of `46a88ee` (lead) | Security review clean (no finding at 8 or above). HIGH review **CHANGES REQUIRED**: 3 major (M-A, M-B, M-C), 4 minor (m-1 to m-4) |
+| Fix round, `46a88ee..41bdbd6` | All fixed: M-A, M-B (amendment A-1, ADR-0014 note), M-C interim in the Authorizer (lead decision (b), ADR-0012 note), m-1 to m-4; amendment A-2. Battery 16/16 at `41bdbd6` (second run; the first lost one unrelated unit timeout in `platform/idempotency`), CI run 42443460222 green at `41bdbd6` |
+| Re-review of `46a88ee..41bdbd6` | **FIXES ACCEPTED WITH NOTES**: no blocker or major; nine notes |
+| Final notes round, `921d694` | All nine applied (the grants-without-revoke line, D13b, the draft-survival browser test among them) |
+| Lead hold | Push held until FIX-HO-021 (#240) and FIX-ID-007 (#243) merged, then one resync and one battery |
+
+## 11. Completion
+
+- **Delivered:** Parts 1 and 3 (sections 2 to 4), the Part 2 owner steps (section 5), the Part 4
+  assessment (section 6).
+- **Evidence before the resync:** battery 16/16 and CI green at `46a88ee` (run 42427133981) and at
+  `41bdbd6` (run 42443460222).
+- **Resync:** `origin/main` at `88443f3` (FIX-HO-021 and FIX-ID-007) merged; both sides kept in
+  `packages/auth-client`; `resourceDecision` keeps FIX-ID-007's organization deny and the M-C
+  condition; the staff-route guard admits FIX-HO-021's `confirmRecentSignIn` as the one homeowner
+  route declaring recency; contracts regenerated with no change. The battery and CI run on the
+  resynced head are reported in the pull request and the hand-over.
+- **Not done:** Part 2 in any environment (the owner's cue for Development is given at merge);
+  AC-14 live proof; Part 4 (its own pull request). **Rule R-1 stands.**
+- **Open hand-offs:** H-S1 (grant-aware authorisation; the platform-wide staff reads, the staff
+  revoke gap and the `GET /me/permissions` listing), H-S2 (founder: more power actions), H-S3, H-S4,
+  H-S5.
