@@ -133,6 +133,19 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 ### Engineering follow-ups owed (not founder items)
 
 - The database still allows one active `contractor_admin` per organization (migration `0030`, `organization_admin_unique_check`); founder round 8 allows several. An Identity migration lifting that guard is owed (FIX-ID follow-up). Supply assumes no single administrator.
-- `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days) is still unset in the environment templates and the deployed environments.
+- `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days) was set in the environment templates (#249), the Railway manifests (#254) and the deployed environments (applied and verified with `apply.mjs`, 2026-11-08).
 - FIX-CON-004 should tie the technician slot to the Identity invitation (hand-off H-10 of the FIX-SUP-002 plan): today any technician-role member of the same contractor can claim any open `INVITED` slot of it.
 
+## 7. Founder round 9 (2026-11-08, evening)
+
+Asked by the lead in two batches; the founder took the recommended option in each. Items marked "lead-adopted" follow the owner's standing auto-adopt rule and the founder may overrule them.
+
+- **AI bake-off (OD-W2-01, cross-wave):** all six entrants confirmed (Google Gemini on Vertex AI, OpenAI direct, Microsoft Azure OpenAI, Amazon Bedrock, Anthropic direct, Mistral; the Gemini API direct stays excluded). A media trial runs on synthetic, non-customer cases shaped as the merged DIAG-007 port sends them (key frames, transcript, intake answers), scored on an objective rubric with every raw answer published and no ranking by engineering (the preparer is an Anthropic model and Anthropic is a candidate); Azure and Bedrock are judged on paper against the direct APIs' trial results. Written vendor confirmations go to the finalists after the trial; signed terms stay the beta gate (OD-W2-09). The founder creates the trial accounts and keys at the lead's cue; spend sits inside the $50 monthly AI ceiling (OD-W2-12).
+- **OD-W3-10 (training and sandbox):** manual attestation by a named staff member, audited, satisfies `TRAINING_PENDING` and `SANDBOX_TEST` for the pilot; the founder owes a one-page training outline before the first real technician activates; real modules arrive with Engagement.
+- **OD-W3-11 (credential review before the workbench):** an audited script run by a named person, the same discipline as the Diagnosis script-then-app decision (OD-W2-05); the state licence lookup is recorded as evidence; this is the "Operations fallback" exit evidence per correction W3-C4.
+- **OD-SUP-002-01 (credential evidence limits):** PDF, JPEG, PNG and HEIC; at most 20 MB per document; at most 5 open upload slots per credential (already enforced). Held in server configuration.
+- **OD-SUP-004-01 (credential expiry warning window; raised by FIX-SUP-004):** **30 days**. The worker setting `SUPPLY_EXPIRY_WARNING_WINDOW_DAYS=30` is applied per environment by engineering; no value lives in code.
+- **OD-W3-13 (suspension quality thresholds):** deferred to the pre-pilot founder round (lead-adopted; zero effect until the paid pilot — suspension stays manual).
+- **OD-W3-12 (rows that cannot finish in Wave 3):** closed by correction W3-C3, applied in round 8; recorded here for the register.
+- **OD-W3-04 (background checks):** the evidence table is committed at `docs/01-business/founder-decisions/background-check-vendor-evidence-2026-11.md` (six providers, public pages only, no recommendation); the founder picks from it; no account is created before that pick.
+- **OD-W3-01, -02, -03 and -09 (classification, licences, insurance, document retention):** routed to counsel and the broker through the licensing annex at `docs/01-business/founder-decisions/counsel-annex-licensing-2026-11.md`, which the founder sends with the privacy brief. Interim stays fail-closed: nothing activates and nothing is deleted.
