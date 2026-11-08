@@ -195,7 +195,7 @@ None. A route either declares the rule or it does not; the setting of Part 2 is 
 ## Acceptance Criteria
 
 - AC-01 Every staff route declares `requiredFactors: 'multi'` and the session-age rule, and `recentAuthentication: true` on the power actions; the plan's route list is complete, and a test fails if a later staff route omits them.
-- AC-02 A principal with one factor is refused on a staff route with `AUTH_MULTI_FACTOR_REQUIRED`; a principal with two distinct factor kinds is accepted.
+- AC-02 A principal with one factor is refused on a staff route with `AUTH_MULTI_FACTOR_REQUIRED`; a principal with two distinct known factor kinds, at least one of them an authenticator kind (`totp` or passkey), is accepted. An email code with a password, an email code with OAuth, a passkey alone and any session whose second kind is unknown (`other`) are refused. *(Amended 2026-11-07, see "Amendments" below.)*
 - AC-03 A principal whose `sessionStartedAt` is older than the limit, or absent, is refused with the new stable code; a younger one is accepted; a re-authentication does not extend it. The limit is the single declared constant citing OD-HO-001-04 item 7.
 - AC-04 The Stytch adapter maps the provider's session start to `sessionStartedAt` and no vendor field name appears outside the adapter (the architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE` still passes); the fake provider drives every case.
 - AC-05 The gate learns the second-factor answer as the plan decided (H-10) and shows the second-factor state, never a data screen, without the factor.
@@ -256,6 +256,12 @@ Provider down; TOTP not enabled; wrong, expired and reused code; session at the 
 | Part 4 check | Whether the backend-for-frontend inside `apps/operations` needs no new deployable (proposed, not a ruling) | Lead, with the plan's Constitution check; owner if a deployable is needed | Part 4 only |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, the build stops only the part that depends on it.
+
+## Amendments
+
+**2026-11-07, A-1: the staff factor rule (AC-02).** Was: "a principal with two distinct factor kinds is accepted". Now: two distinct known factor kinds, at least one an authenticator kind (`totp` or passkey); `other` never counts. Raised by the HIGH review of PR #242, findings M-A (an unknown vendor factor counted as a second kind, so an email code plus `other` passed) and M-B (an email code plus a password, or plus OAuth, is two things a person knows or receives by email, not a second device). Lead ruling 2026-11-07, under delegated spec-amendment authority; founder ratification queued for the next round. Recorded on ADR-0014 decision 3 as a note of the same date.
+
+**2026-11-07, A-2: Parts 1 and 3 in one pull request.** Was: "each part is its own pull request, merged in this order", and Part 3 "needs Part 2 done in at least Development". Now: Parts 1 and 3 may share one pull request when Part 1's commits come before Part 3's. The purpose of the fixed order (the control first; the setting and the screens only let a person satisfy it) is kept by the fail-closed window and rule R-1: without the Part 2 setting the screens cannot enrol anyone, and staff cannot pass a staff route. Part 2 remains a precondition for enrolment working and for the live proof of AC-14, and the owner's cue for Part 2 (Development) is given when that pull request merges. Part 4 stays its own pull request, last. Lead decision 2026-11-07, recorded under delegated spec-amendment authority (resolves plan mismatches M1 and M13).
 
 ## Definition of Done
 
