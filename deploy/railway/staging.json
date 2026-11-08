@@ -326,7 +326,8 @@
         "API_HEALTH_CHECK_TIMEOUT_MS": "2000",
         "API_CORS_ALLOWED_ORIGINS": "https://fixora-staging-homeowner.nawazcoded.me,https://fixora-staging-technician.nawazcoded.me,https://fixora-staging-contractor.nawazcoded.me",
         "AUTH_PROVIDER": "stytch",
-        "PORT": "8080"
+        "PORT": "8080",
+        "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000"
       },
       "sealedVariables": ["STYTCH_PROJECT_ID", "STYTCH_SECRET", "STYTCH_ENV"],
       "customDomains": [
@@ -402,7 +403,10 @@
         "ACCOUNT_DELETION_RUN_BOUND_MS": "60000",
         "PORT": "8080",
         "WORKER_HEALTH_PORT": "8080",
-        "WORKER_HEALTH_CHECK_TIMEOUT_MS": "2000"
+        "WORKER_HEALTH_CHECK_TIMEOUT_MS": "2000",
+        "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
+        "ORGANIZATION_INVITATION_EXPIRY_INTERVAL_MS": "3600000",
+        "ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS": "300000"
       }
     },
     {
