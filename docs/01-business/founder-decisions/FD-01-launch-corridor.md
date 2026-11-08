@@ -7,7 +7,7 @@
 | Decided | 2026-11-01 |
 | Decided by | Founder (Nawaz) |
 | How | Structured interview: each question gave the background, the options and their trade-offs; the founder chose one option per question |
-| Status | DECIDED; the two pilot communities are still to be named (follow-up F-1) |
+| Status | DECIDED, including the pilot communities and their ZIP codes (F-1 and F-4 closed 2026-11-08) |
 
 ## Background
 
@@ -21,6 +21,24 @@ The business plan already set the direction: "Launch corridor -> Greater Houston
 4. **Shortlist criteria.** Candidate communities are ranked by: an HOA or community partner willing to promote Fixora; licensed, insured supply available within a short drive; similar housing stock (few builders and eras); and the founders' or advisers' personal network in the community.
 5. **Naming deadline.** The two communities are named before Wave 3 supply onboarding begins. Waves 1 and 2 are built and tested against a placeholder market in the corridor.
 6. **Service-zone shape.** A service zone is defined as a list of ZIP codes for now; drawn map boundaries may be added later.
+### Naming and amendment, 2026-11-08 (founder)
+
+On 2026-11-08 the founder named the pilot, amending item 2's shape from two communities to **one
+cluster of six communities** in the Richmond pocket of the corridor: Aliana, Old Orchard, Windsor Estates and Shiloh Lake Estates (ZIP 77407), with Harvest Green and Pecan Grove (ZIP 77406). The
+one-of-each-kind intent holds: Aliana and Old Orchard are newer master-planned communities with
+HOAs in the first equipment-failure window (built about 2006 to 2020 and 2007 to 2011), Windsor
+Estates is a mixed-vintage master-planned neighbourhood, Harvest Green (2016 onward, still
+building) adds a young community that grows into demand, Shiloh Lake Estates is a small custom
+enclave of the late 1990s, and Pecan Grove (1974 to the 1990s) is the established, repair-rich
+anchor. Spacing holds: the cluster spans about fifteen minutes end to end, one technician pool.
+
+**F-4, the service zone:** the ZIP list **77406 and 77407**. Stated plainly: a ZIP zone also
+contains subdivisions that are not on the community list (for example Grand Mission and Lakemont
+in 77407); the community list governs invitations and promotion, the ZIP list governs who is
+inside the open zone. The naming deadline (item 5, before Wave 3 supply onboarding) is met. The
+placeholder market seeded in Wave 1 stays until the geography work replaces it with the real
+market, region and community records; nothing is seeded by this record.
+
 7. **Out-of-area homeowners.** A homeowner outside the open zones can create an account and join a waitlist for their area; the waitlist is demand evidence for expansion decisions. Keeping their details follows the consent rules of FD-14.
 
 ## Options considered
@@ -48,10 +66,10 @@ The business plan already set the direction: "Launch corridor -> Greater Houston
 
 | ID | Follow-up | Owner | Needed by |
 |---|---|---|---|
-| F-1 | Shortlist and name the two pilot communities against criteria 4 | Founder | Before Wave 3 supply onboarding |
+| F-1 | ~~Shortlist and name the two pilot communities against criteria 4~~ Done 2026-11-08: the six-community cluster above | Founder | Closed |
 | F-2 | Geography and the market model have no requirement ID of their own (no FIX-GEO rows); place them, the waitlist and the seeded market in the Wave 1 requirements | Engineering, Wave 1 planning | When Wave 1 requirements are written |
 | F-3 | Sales tax and other tax obligations for home services in the corridor (`master-business-plan.md:186`) | Founder with a tax adviser | Before the paid pilot (with FD-11, FD-12) |
-| F-4 | The ZIP codes of each zone once the communities are named | Founder and operations | With F-1 |
+| F-4 | ~~The ZIP codes of each zone once the communities are named~~ Done 2026-11-08: 77406 and 77407 | Founder and operations | Closed |
 
 ## Counsel status
 
