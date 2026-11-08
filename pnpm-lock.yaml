@@ -620,6 +620,9 @@ importers:
       '@fixora/domain-diagnosis-ai':
         specifier: workspace:*
         version: link:../../domains/diagnosis-ai
+      '@fixora/domain-marketplace-supply':
+        specifier: workspace:*
+        version: link:../../domains/marketplace-supply
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk
@@ -960,6 +963,9 @@ importers:
 
   domains/marketplace-supply:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -972,9 +978,24 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
+      '@fixora/platform-scheduler':
+        specifier: workspace:*
+        version: link:../../platform/scheduler
       '@fixora/platform-storage':
         specifier: workspace:*
         version: link:../../platform/storage

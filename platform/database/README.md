@@ -371,6 +371,16 @@ version is taken. A duplicate that still reaches `main` fails CI there
 (`deploy/railway/development.json`, `checkSuites`), so that commit has been applied nowhere, and a
 fix pull request renumbers the later-merged file. No GitHub setting is needed for this.
 
+### Supply events and eligibility (FIX-SUP-004, migration `0033`)
+
+`0033_supply-events-eligibility.sql` (owner `marketplace-supply`, expand only) adds
+`supply.eligibility_recalculation_requests` (one row per consumed event, unique on the event id, so a
+redelivery adds nothing) and `supply.eligibility_decisions` (an append-only record of an eligibility
+evaluation that differs from the previous one: closed reason codes, policy name and version, time).
+Neither table is the source of truth for eligibility, which is computed on every read. No column
+holds a licence number, a policy number, a name or free text. `supply.aggregate_operations` (0029)
+is registered with the retention job as class `supply-aggregate-operation` (30 days).
+
 ### Supply command layer (FIX-SUP-002, migrations `0031` and `0032`)
 
 `0031_supply-manual-confirmations.sql` (owner `marketplace-supply`, expand only) adds

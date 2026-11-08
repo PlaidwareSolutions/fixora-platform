@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_supply:technician_created:v1",
+  "title": "fixora.marketplace_supply.technician_created payload, version 1",
+  "description": "A person claimed an invited technician slot and started a profile (CreateTechnicianProfile). Registered by FIX-SUP-004 (plan decisions D-1 to D-5). Identifiers, closed statuses, versions, counts, opaque codes and instants only: never a licence number, policy number, carrier or legal name, object key, signed link or free text (Marketplace Supply specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["technician_id", "contractor_id", "user_id", "status", "technician_version"],
+  "properties": {
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "contractor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["PROFILE_STARTED"]
+    },
+    "technician_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

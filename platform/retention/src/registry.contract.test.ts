@@ -61,6 +61,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'supply-aggregate-operation',
+        'active',
+        '@fixora/domain-marketplace-supply',
+        'supply.aggregate_operations',
+        'INTERNAL',
+      ],
+      [
         'webhook-receipt-marker',
         'deferred',
         '@fixora/platform-idempotency',
@@ -78,6 +85,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['delivered-outbox-event', { days: 30 }, 'FD-14 statement 8', 'DELIVERED_OUTBOX_RETENTION'],
       ['resolved-job-failure', { years: 1 }, 'FD-14 statement 8', 'RESOLVED_JOB_FAILURE_RETENTION'],
       ['consumer-dedupe-marker', { days: 30 }, 'FD-14 statement 8', 'CONSUMER_MARKER_RETENTION'],
+      [
+        'supply-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'SUPPLY_AGGREGATE_OPERATION_RETENTION',
+      ],
     ]);
     for (const entry of active) {
       expect(statement8, entry.id).toContain(entry.sourceText);

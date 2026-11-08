@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_supply:technician_suspended:v1",
+  "title": "fixora.marketplace_supply.technician_suspended payload, version 1",
+  "description": "A technician was suspended with a closed reason code (SuspendTechnician). Registered by FIX-SUP-004 (plan decisions D-1 to D-5). Identifiers, closed statuses, versions, counts, opaque codes and instants only: never a licence number, policy number, carrier or legal name, object key, signed link or free text (Marketplace Supply specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "technician_id",
+    "contractor_id",
+    "previous_status",
+    "status",
+    "reason_code",
+    "technician_version"
+  ],
+  "properties": {
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "contractor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previous_status": {
+      "type": "string",
+      "enum": ["APPROVED", "ACTIVE"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["SUSPENDED"]
+    },
+    "reason_code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "technician_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

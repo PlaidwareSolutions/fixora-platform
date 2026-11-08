@@ -121,3 +121,22 @@ export type {
   PreliminaryScopeCreatedPayloadV1,
   SafetyEscalatedPayloadV1,
 } from './diagnosis-ai.js';
+
+// FIX-SUP-004 D-3: the fourteen registered Marketplace Supply payloads
+export type {
+  ContractorCreatedPayloadV1,
+  CredentialExpiredPayloadV1,
+  CredentialExpiringPayloadV1,
+  CredentialRejectedPayloadV1,
+  CredentialSubmittedPayloadV1,
+  CredentialVerifiedPayloadV1,
+  InsuranceRecordedPayloadV1,
+  ServiceZoneChangedPayloadV1,
+  SupplyCredentialKindV1,
+  TechnicianActivatedPayloadV1,
+  TechnicianApprovedPayloadV1,
+  TechnicianAvailabilityChangedPayloadV1,
+  TechnicianCreatedPayloadV1,
+  TechnicianInvitedPayloadV1,
+  TechnicianSuspendedPayloadV1,
+} from './marketplace-supply.js';

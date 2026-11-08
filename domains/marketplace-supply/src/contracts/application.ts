@@ -8,14 +8,20 @@
  * domain's application entry at most (`ARCH_ROUTE_SINGLE_APPLICATION`). Commands take `(tx, input)`;
  * queries read on their own transaction. Authorisation happens before, at the route's `access`
  * declaration (ADR-0011 S5), with the organization resolved from the resource (FIX-ID-007 H-3).
- * Nothing here exports a repository. No event is published: FIX-SUP-004 owns them.
+ * Nothing here exports a repository. Since FIX-SUP-004 the commands append the Supply events through
+ * the required `outbox` in the transaction of their state change, and `createSupplyWorker` is the
+ * worker side: the scans, the recalculation job and the consumers.
  */
 import { recordAuditEvent } from '@fixora/platform-audit';
 import type { AuditEventInput } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
+import type { EventConsumer } from '@fixora/platform-idempotency';
+import type { ScheduledJob } from '@fixora/platform-scheduler';
+import { defineCounter } from '@fixora/platform-observability';
 
 import {
   approveTechnician,
@@ -61,7 +67,19 @@ import type {
   ServiceAreaPort,
 } from '../application/ports/eligibility.js';
 import type { StepGatePort } from '../application/ports/step-gate.js';
+import { createRecalculationTriggerConsumers } from '../application/commands/recalculation-triggers.js';
+import {
+  type EligibilityRecalculationSettings,
+  createEligibilityRecalculationJob,
+} from '../application/commands/eligibility-recalculation.js';
+import {
+  type ExpirationScanSettings,
+  createCredentialExpirationScan,
+  createInsuranceExpirationScan,
+} from '../application/commands/expiration-scan.js';
+import type { SupplyJobRuntime } from '../application/commands/job-runtime.js';
 import { createSupplyQueries } from '../application/queries/supply-queries.js';
+import { jobRepository } from '../infrastructure/repositories/job-repository.js';
 import { contractorRepository } from '../infrastructure/repositories/contractor-repository.js';
 import { applicationRepository } from '../infrastructure/repositories/application-repository.js';
 import { credentialRepository } from '../infrastructure/repositories/credential-repository.js';
@@ -124,6 +142,30 @@ export type {
   TechnicianRef,
 } from '../application/ports/eligibility.js';
 export {
+  NO_REQUIREMENTS,
+  UNKNOWN_BLOCK_STATE,
+  UNKNOWN_SERVICE_AREA,
+} from '../application/ports/eligibility.js';
+export {
+  SUPPLY_AGGREGATE_OPERATION_CLASS_ID,
+  SUPPLY_AGGREGATE_OPERATION_RETENTION,
+  createSupplyAggregateOperationRetention,
+} from '../application/commands/retention.js';
+export type { ExpirationScanSettings } from '../application/commands/expiration-scan.js';
+export type { EligibilityRecalculationSettings } from '../application/commands/eligibility-recalculation.js';
+export {
+  CREDENTIAL_EXPIRATION_SCAN_ACTOR_KEY,
+  CREDENTIAL_EXPIRATION_SCAN_JOB_NAME,
+  INSURANCE_EXPIRATION_SCAN_ACTOR_KEY,
+  INSURANCE_EXPIRATION_SCAN_JOB_NAME,
+} from '../application/commands/expiration-scan.js';
+export { ELIGIBILITY_RECALCULATION_JOB_NAME } from '../application/commands/eligibility-recalculation.js';
+export {
+  ELIGIBILITY_BLOCK_CLEARED_CONSUMER,
+  ELIGIBILITY_BLOCK_CREATED_CONSUMER,
+  POLICY_VERSION_ACTIVATED_CONSUMER,
+} from '../application/commands/recalculation-triggers.js';
+export {
   createFakeBackgroundCheckPort,
   refusingBackgroundCheckPort,
 } from '../application/ports/background-check.js';
@@ -152,6 +194,12 @@ export interface SupplyApplicationOptions {
   readonly blocks: EligibilityBlockPort;
   readonly serviceArea: ServiceAreaPort;
   readonly backgroundCheck: BackgroundCheckPort;
+  /**
+   * The transactional outbox the commands append their canonical events through
+   * (`createOutbox({ contracts: loadEventContracts(...) })`). Required: an optional outbox would let
+   * a composition drop events silently (FIX-SUP-004 D-13; FIX-DIAG-004 D-8).
+   */
+  readonly outbox: Outbox;
   /** Composed only where a deployment wires the storage section; absent, evidence is refused. */
   readonly objectStore?: ObjectStore;
   /** OD-SUP-002-01: absent or `null` until the founder decides; every upload request is refused. */
@@ -190,6 +238,7 @@ export function createSupplyApplication(options: SupplyApplicationOptions) {
   assertPort(options.blocks, 'blockStateOf', 'blocks');
   assertPort(options.serviceArea, 'coverageOf', 'serviceArea');
   assertPort(options.backgroundCheck, 'readOutcome', 'backgroundCheck');
+  assertPort(options.outbox, 'append', 'outbox');
   const clock = options.clock ?? (() => new Date());
   const transitions = createSupplyTransitionService({
     technicians: technicianRepository,
@@ -213,6 +262,7 @@ export function createSupplyApplication(options: SupplyApplicationOptions) {
     blocks: options.blocks,
     serviceArea: options.serviceArea,
     backgroundCheck: options.backgroundCheck,
+    outbox: options.outbox,
     store: options.objectStore,
     evidenceLimits: options.evidenceLimits ?? null,
     logger: logger.child({ domain: DOMAIN }),
@@ -254,3 +304,110 @@ export function createSupplyApplication(options: SupplyApplicationOptions) {
 
 export type SupplyApplication = ReturnType<typeof createSupplyApplication>;
 export type SupplyCommands = SupplyApplication['commands'];
+
+// the worker side (FIX-SUP-004) -----------------------------------------------------------------------
+
+export const SUPPLY_JOB_COUNTERS = Object.freeze({
+  moves: defineCounter({
+    name: 'supply.expiration.moves',
+    unit: '1',
+    description: 'Credentials the expiration scans moved to EXPIRING or EXPIRED (FIX-SUP-004).',
+    labels: ['job', 'to'],
+  }),
+  newlyIneligible: defineCounter({
+    name: 'supply.eligibility.newly_ineligible',
+    unit: '1',
+    description: 'ACTIVE technicians the recalculation found newly ineligible (FIX-SUP-004).',
+    labels: [],
+  }),
+});
+
+export interface SupplyWorkerOptions {
+  /** The worker's request pool: each job and consumer transaction runs on it. */
+  readonly database: Database;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  /** The worker's one outbox: the scans append `CREDENTIAL_EXPIRING` and `CREDENTIAL_EXPIRED` through it. */
+  readonly outbox: Outbox;
+  /** The fail-closed placeholders until the owners define them; see `NO_REQUIREMENTS` and its siblings. */
+  readonly requirements: EligibilityRequirementsPort;
+  readonly blocks: EligibilityBlockPort;
+  readonly serviceArea: ServiceAreaPort;
+  readonly expiration: ExpirationScanSettings;
+  readonly recalculation: EligibilityRecalculationSettings;
+  /** Test-only. */
+  readonly clock?: () => Date;
+  /** Test-only. */
+  readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+}
+
+/** What `fixora-worker` runs for Marketplace Supply (FIX-SUP-004 D-7 to D-9). */
+export interface SupplyWorker {
+  /** `supply.policy-version-activated`, `supply.eligibility-block-created` and `supply.eligibility-block-cleared`. */
+  readonly consumers: readonly EventConsumer[];
+  readonly credentialExpirationScan: ScheduledJob;
+  readonly insuranceExpirationScan: ScheduledJob;
+  readonly eligibilityRecalculationJob: ScheduledJob;
+}
+
+/**
+ * The Supply side of `fixora-worker`: its event consumers and its three scheduled jobs over one job
+ * runtime. Imported only by the worker's bootstrap (`ARCH_DOMAIN_APPLICATION_IMPORT`). A missing or
+ * wrong dependency is a `TypeError` at construction, so the worker fails at start-up rather than at
+ * the first event or run.
+ */
+export function createSupplyWorker(options: SupplyWorkerOptions): SupplyWorker {
+  const owner = 'createSupplyWorker';
+  if (!isRecord(options)) throw new TypeError(`${owner}: options must be an object`);
+  const { database } = options;
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError(`${owner}: database must be a Database`);
+  }
+  assertPort(options.outbox, 'append', 'outbox');
+  assertPort(options.requirements, 'requirementsFor', 'requirements');
+  assertPort(options.blocks, 'blockStateOf', 'blocks');
+  assertPort(options.serviceArea, 'coverageOf', 'serviceArea');
+  const clock = options.clock ?? (() => new Date());
+  const runtime: SupplyJobRuntime = Object.freeze({
+    transitions: createSupplyTransitionService({
+      technicians: technicianRepository,
+      credentials: credentialRepository,
+      operations: operationRepository,
+      telemetry: options.telemetry,
+      clock,
+    }),
+    credentials: credentialRepository,
+    technicians: technicianRepository,
+    zones: serviceZoneRepository,
+    jobs: jobRepository,
+    requirements: options.requirements,
+    blocks: options.blocks,
+    serviceArea: options.serviceArea,
+    outbox: options.outbox,
+    audit: options.audit ?? recordAuditEvent,
+    logger: options.logger.child({ domain: DOMAIN }),
+    counters: Object.freeze({
+      moves: options.telemetry.counter(SUPPLY_JOB_COUNTERS.moves),
+      newlyIneligible: options.telemetry.counter(SUPPLY_JOB_COUNTERS.newlyIneligible),
+    }),
+    clock,
+  });
+  return Object.freeze({
+    consumers: createRecalculationTriggerConsumers(jobRepository),
+    credentialExpirationScan: createCredentialExpirationScan({
+      runtime,
+      database,
+      settings: options.expiration,
+    }),
+    insuranceExpirationScan: createInsuranceExpirationScan({
+      runtime,
+      database,
+      settings: options.expiration,
+    }),
+    eligibilityRecalculationJob: createEligibilityRecalculationJob({
+      runtime,
+      database,
+      settings: options.recalculation,
+    }),
+  });
+}

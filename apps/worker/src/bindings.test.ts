@@ -1,3 +1,4 @@
+import * as supply from '@fixora/domain-marketplace-supply/application';
 import * as idempotency from '@fixora/platform-idempotency';
 import * as outbox from '@fixora/platform-outbox';
 import { createRecordingTransaction } from '@fixora/platform-outbox/testing';
@@ -21,6 +22,7 @@ import {
 
 /** The owner packages whose exports the registry names, by the registry's `owner`. */
 const OWNER_EXPORTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  '@fixora/domain-marketplace-supply': supply,
   '@fixora/platform-idempotency': idempotency,
   '@fixora/platform-outbox': outbox,
 };
@@ -37,6 +39,7 @@ describe('fixora-worker retention bindings (FIX-DATA-007 AC-01, D2, D4)', () => 
       'delivered-outbox-event',
       'resolved-job-failure',
       'consumer-dedupe-marker',
+      'supply-aggregate-operation',
     ]);
     expect(Object.keys(RETENTION_BINDINGS).sort()).toEqual(active.map((entry) => entry.id).sort());
     for (const entry of active) {

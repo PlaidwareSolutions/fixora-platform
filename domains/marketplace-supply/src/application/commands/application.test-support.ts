@@ -17,7 +17,7 @@ import {
   createFakeBackgroundCheckPort,
   createSupplyApplication,
 } from '../../contracts/application.js';
-import { newId } from '../../infrastructure/repositories/supply.test-support.js';
+import { newId, testOutbox } from '../../infrastructure/repositories/supply.test-support.js';
 
 /**
  * Shared support of the FIX-SUP-002 application suites (test-only: excluded from the build). A
@@ -91,6 +91,7 @@ export function buildRig(
     logger,
     telemetry: NOOP_TELEMETRY,
     clock: () => NOW,
+    outbox: testOutbox(),
     audit: async (tx, input) => {
       staged.push({
         action: input.action,

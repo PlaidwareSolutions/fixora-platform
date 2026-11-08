@@ -44,6 +44,9 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   // 0030_identity-organization-membership.sql (FIX-ID-007); both reference identity.users only
   'identity.organization_invitations',
   'identity.organization_memberships',
+  // 0033_supply-events-eligibility.sql (FIX-SUP-004); eligibility_decisions references supply.technicians
+  'supply.eligibility_decisions',
+  'supply.eligibility_recalculation_requests',
   // 0031_supply-manual-confirmations.sql (FIX-SUP-002); references supply.technicians
   'supply.manual_confirmations',
   // 0029_supply-foundation.sql (FIX-SUP-001), referencing tables before the tables they reference

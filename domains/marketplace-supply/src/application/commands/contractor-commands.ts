@@ -10,6 +10,11 @@ import {
 } from '../../domain/errors/supply-errors.js';
 import { isText, isZip } from '../../domain/value-objects/checks.js';
 import {
+  contractorCreatedEvent,
+  serviceZoneChangedEvent,
+  technicianInvitedEvent,
+} from './supply-events.js';
+import {
   type ServiceZonesResponse,
   type TechnicianView,
   toServiceZonesResponse,
@@ -23,8 +28,10 @@ import {
   assertUserActor,
   auditActor,
   claimOperation,
+  eventContext,
   expectedVersionOf,
   observed,
+  publishEvents,
   readBody,
   readId,
   requestInvalid,
@@ -68,6 +75,9 @@ export async function createContractor(
       resource: { type: 'contractor', id },
       after: { version: created.version },
     });
+    await publishEvents(runtime, tx, [
+      contractorCreatedEvent(eventContext(actor, created.createdAt), created),
+    ]);
     return { outcome: 'created', aggregateId: id, data: toContractorDto(created) };
   });
 }
@@ -110,6 +120,9 @@ export async function inviteTechnician(
       resource: { type: 'technician', id },
       after: { status: created.status, version: created.version },
     });
+    await publishEvents(runtime, tx, [
+      technicianInvitedEvent(eventContext(actor, created.createdAt), created),
+    ]);
     return { outcome: 'created', aggregateId: id, data: toTechnicianView(created, false) };
   });
 }
@@ -241,6 +254,14 @@ export async function setServiceZones(
       },
       after: { zone_count: zones.length },
     });
+    await publishEvents(runtime, tx, [
+      serviceZoneChangedEvent(eventContext(actor, runtime.clock()), {
+        contractorId,
+        technicianId,
+        zoneCount: zones.length,
+        contractorVersion: written.contractorVersion,
+      }),
+    ]);
     return {
       outcome: 'changed',
       aggregateId: contractorId,

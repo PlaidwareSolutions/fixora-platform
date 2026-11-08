@@ -8,7 +8,9 @@ import {
   databaseSection,
 } from '@fixora/platform-database';
 import { type AppError, isAppError } from '@fixora/platform-errors';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
+import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 
 import type { Contractor, Technician } from '../../domain/aggregates/model.js';
 import { contractorRepository } from './contractor-repository.js';
@@ -29,6 +31,13 @@ export function testDatabaseUrl(): string {
   const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
   if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}; ${UNSET}`);
   return outcome.value;
+}
+
+/** The real outbox over the repository's event contracts, as the bootstraps compose it (FIX-SUP-004 D-13). */
+export function testOutbox(): Outbox {
+  const root = findRepositoryRoot(process.cwd());
+  if (root === undefined) throw new Error('the repository root was not found');
+  return createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
 }
 
 export function connectTestDatabase(sink: LogSink = createMemorySink()): Database {

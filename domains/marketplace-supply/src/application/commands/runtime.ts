@@ -3,6 +3,7 @@ import { type PermissionDefinition, definePermission } from '@fixora/platform-au
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
+import type { Outbox, OutboxEventInput } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
 
@@ -31,6 +32,7 @@ import type {
   ServiceAreaPort,
 } from '../ports/eligibility.js';
 import { type GatedStep, STEP_POLICY_NAMES, type StepGatePort } from '../ports/step-gate.js';
+import type { EventContext } from './supply-events.js';
 import type { TransitionService, TechnicianCommand } from './transition-service.js';
 import type { TechnicianOperation } from '../../domain/state-machines/transitions.js';
 import type { TechnicianOutcome } from './transition-service.js';
@@ -80,6 +82,8 @@ export interface SupplyRuntime {
   readonly backgroundCheck: BackgroundCheckPort;
   readonly store: ObjectStore | undefined;
   readonly evidenceLimits: EvidenceLimits | null;
+  /** The process outbox: required, so a composition cannot drop events (FIX-SUP-004 D-13). */
+  readonly outbox: Outbox;
   readonly logger: Logger;
   readonly counters: { readonly commands: Counter };
   readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
@@ -126,6 +130,25 @@ export function assertUserActor(value: unknown, operation: string): UserActor {
 
 export function auditActor(actor: UserActor): { type: 'user'; id: string } {
   return { type: 'user', id: actor.userId };
+}
+
+/** The envelope context of a user command's event (decision D-4): the caller, at the saved instant. */
+export function eventContext(actor: UserActor, occurredAt: Date): EventContext {
+  return { actor: { type: 'user', id: actor.userId }, occurredAt };
+}
+
+/**
+ * Appends the events of a state change in the caller's transaction (FIX-SUP-004 D-1, D-13), after
+ * the state change and its audit row. Nothing catches around it: a refused append (the outbox
+ * validates the envelope against the registered contract first) throws, the request transaction
+ * rolls back and the state change goes with it.
+ */
+export async function publishEvents(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  events: readonly OutboxEventInput[],
+): Promise<void> {
+  for (const event of events) await runtime.outbox.append(tx, event);
 }
 
 /** Counts and logs the outcome of a command, whatever it was; telemetry never fails the work. */

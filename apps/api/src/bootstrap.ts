@@ -256,6 +256,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       deciderScope: createDeciderScopeAdapter(identityFacade),
       stepGate: createStepGateAdapter(trustRiskFacade),
       serviceArea: createServiceAreaAdapter(homeGeography),
+      outbox,
     });
     const router = createRouter(
       apiRoutes(

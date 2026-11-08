@@ -127,6 +127,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     operation: 'CONSUMER_MARKER_RETENTION',
   }),
   Object.freeze({
+    id: 'supply-aggregate-operation',
+    owner: '@fixora/domain-marketplace-supply',
+    table: 'supply.aggregate_operations',
+    classification: 'INTERNAL',
+    description:
+      'Stored idempotency keys of the Marketplace Supply commands (supply.aggregate_operations: aggregate, operation id, command name); expire 30 days after recorded_at. Registered by FIX-SUP-004 (D-12) as FIX-SUP-001 D-17 reads FD-14 statement 8: a domain operation key is a stored idempotency key.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText: 'stored HTTP idempotency keys 30 days',
+    operation: 'SUPPLY_AGGREGATE_OPERATION_RETENTION',
+  }),
+  Object.freeze({
     id: 'webhook-receipt-marker',
     owner: '@fixora/platform-idempotency',
     table: 'platform.idempotency_records',

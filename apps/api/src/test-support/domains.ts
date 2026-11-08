@@ -42,6 +42,7 @@ export function stubSupplyRoutes(): ApiDomains['supply'] {
     application: createSupplyApplication({
       database: NO_DATABASE,
       logger,
+      outbox: NO_OUTBOX,
       telemetry: NOOP_TELEMETRY,
       deciderScope: { contractorIdsOf: refuse('scope') },
       stepGate: { evaluate: refuse('policy') },

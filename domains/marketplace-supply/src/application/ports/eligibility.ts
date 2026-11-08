@@ -34,3 +34,21 @@ export interface EligibilityBlockPort {
 export interface ServiceAreaPort {
   coverageOf(regionIds: readonly string[]): Promise<'COVERED' | 'NOT_COVERED' | 'UNKNOWN'>;
 }
+
+/**
+ * The fail-closed placeholders both deployables compose until the owners define the real reads
+ * (OD-W3-02 and FIX-RISK-013 for the requirement set, FIX-RISK-010 for the block feed, FIX-HOME-006
+ * for ZIP-only coverage). Each answers "unknown" in the shape the pure check already treats as a
+ * problem, so nobody is eligible and nobody activates (the sequence's stated behaviour).
+ */
+export const NO_REQUIREMENTS: EligibilityRequirementsPort = Object.freeze({
+  requirementsFor: () => Promise.resolve(null),
+});
+
+export const UNKNOWN_BLOCK_STATE: EligibilityBlockPort = Object.freeze({
+  blockStateOf: () => Promise.resolve('UNKNOWN' as const),
+});
+
+export const UNKNOWN_SERVICE_AREA: ServiceAreaPort = Object.freeze({
+  coverageOf: () => Promise.resolve('UNKNOWN' as const),
+});

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_supply:technician_availability_changed:v1",
+  "title": "fixora.marketplace_supply.technician_availability_changed payload, version 1",
+  "description": "A technician's availability windows were replaced (SetAvailability). Supply intent only: Fulfillment owns assignment (invariant 5). The windows are read through the query. Registered by FIX-SUP-004 (plan decisions D-1 to D-5). Identifiers, closed statuses, versions, counts, opaque codes and instants only: never a licence number, policy number, carrier or legal name, object key, signed link or free text (Marketplace Supply specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["technician_id", "contractor_id", "window_count", "technician_version"],
+  "properties": {
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "contractor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "window_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "technician_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

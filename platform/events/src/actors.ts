@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 10,
+  version: 11,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -162,6 +162,24 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 10,
       description:
         'The scheduled ExpireOrganizationInvitations job of fixora-worker (FIX-ID-007, ADR-0012 R4): moves SENT organization invitations past their expiry to EXPIRED; it exists only once the invitation lifetime setting does (OD-W3-08).',
+    }),
+    Object.freeze({
+      key: 'supply.credential-expiration-scan',
+      actor_id: 'bb920083-3971-4c53-a211-613f47f5d035',
+      kind: 'job',
+      owner: 'FIX-SUP-004',
+      since: 11,
+      description:
+        'The scheduled CredentialExpirationScan of fixora-worker (FIX-SUP-004 D-7, ADR-0012 R4): moves verified licence and other credentials to EXPIRING and, past their expiry, to EXPIRED through the Supply transition service; the actor of the audit rows and CREDENTIAL_EXPIRING and CREDENTIAL_EXPIRED events of those moves.',
+    }),
+    Object.freeze({
+      key: 'supply.insurance-expiration-scan',
+      actor_id: 'e539e621-364d-48b1-9d11-94789c6b25cd',
+      kind: 'job',
+      owner: 'FIX-SUP-004',
+      since: 11,
+      description:
+        'The scheduled InsuranceExpirationScan of fixora-worker (FIX-SUP-004 D-7, ADR-0012 R4): the same moves for insurance credentials held by contractors; the actor of the audit rows and CREDENTIAL_EXPIRING and CREDENTIAL_EXPIRED events of those moves.',
     }),
   ]),
 });

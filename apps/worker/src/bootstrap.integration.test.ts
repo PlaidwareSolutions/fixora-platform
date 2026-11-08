@@ -250,6 +250,25 @@ describe('fixora-worker bootstrap against real services', () => {
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
     ).toMatchObject({ declared_policies: 1 }); // FIX-DIAG-002 D-8: the submit-time safety check
     expect(messages).toContain('fixora-worker scheduler running');
+    // FIX-SUP-004: the Supply consumers and the three Supply jobs are composed
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker consumer runner running'),
+    ).toMatchObject({
+      consumers: expect.arrayContaining([
+        'supply.policy-version-activated',
+        'supply.eligibility-block-created',
+        'supply.eligibility-block-cleared',
+      ]) as string[],
+    });
+    expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
+      {
+        jobs: expect.arrayContaining([
+          'supply-credential-expiration-scan',
+          'supply-insurance-expiration-scan',
+          'supply-eligibility-recalculation',
+        ]) as string[],
+      },
+    );
     // D11: start-up lists the active and the deferred classes, ids only
     expect(sink.records.find((r) => r.message === 'retention expiry job ready')).toMatchObject({
       active_classes: [
@@ -257,6 +276,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'delivered-outbox-event',
         'resolved-job-failure',
         'consumer-dedupe-marker', // FIX-ID-004 D13
+        'supply-aggregate-operation', // FIX-SUP-004 D-12
       ],
       deferred_classes: ['webhook-receipt-marker'],
     });
@@ -292,13 +312,14 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 4,
+      batches: 5,
       deleted: 0,
       classes: [
         'http-idempotency-key',
         'delivered-outbox-event',
         'resolved-job-failure',
         'consumer-dedupe-marker',
+        'supply-aggregate-operation',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -365,6 +386,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'delivered-outbox-event',
           'resolved-job-failure',
           'consumer-dedupe-marker',
+          'supply-aggregate-operation',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',
