@@ -179,6 +179,10 @@ Use IDs/object references.
 | `ROLE_ASSIGNED` | `customer-identity` | v1 | Business fact |
 | `ROLE_REVOKED` | `customer-identity` | v1 | Business fact |
 | `USER_DELETION_DUE` | `customer-identity` | v1 | Business fact |
+| `ORGANIZATION_MEMBERSHIP_STARTED` | `customer-identity` | v1 | Business fact |
+| `ORGANIZATION_MEMBERSHIP_ENDED` | `customer-identity` | v1 | Business fact |
+| `ORGANIZATION_INVITATION_CREATED` | `customer-identity` | v1 | Business fact |
+| `ORGANIZATION_INVITATION_ACCEPTED` | `customer-identity` | v1 | Business fact |
 | `PROPERTY_CREATED` | `home-intelligence` | v1 | Business fact |
 | `PROPERTY_UPDATED` | `home-intelligence` | v1 | Business fact |
 | `PROPERTY_SYSTEM_ADDED` | `home-intelligence` | v1 | Business fact |

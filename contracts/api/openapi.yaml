@@ -1234,6 +1234,466 @@ paths:
         - IDENTITY_INVITATIONS_UNAVAILABLE
         - IDENTITY_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/organizations/{organizationId}/invitations:
+    post:
+      operationId: inviteToOrganization
+      summary: Invite a person to an organization
+      description: 'InviteToOrganization: creates an invitation to join the organization in one or two partner roles and returns its one-time link once, in acceptance_link of the first answer, for the inviter to copy and send themselves (OD-W3-14). The link is never stored: a replay with the same key omits acceptance_link. Refused with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE before anything is written while the invitation lifetime (OD-W3-08) is not set. The organization is confirmed through the Supply facade; an unknown organization and one the caller does not belong to both answer 403. Permission organization-invitation.create.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          description: The organization id, a contractor company (supply.contractors.id).
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteToOrganizationRequest'
+      responses:
+        '201':
+          description: Invited.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OrganizationInvitationResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_ORGANIZATION_ADMIN_EXISTS
+        - IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_ROLE_NOT_FOUND
+        - IDENTITY_ROLE_SCOPE_NOT_ALLOWED
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
+  /api/v1/organizations/{organizationId}/invitations/{invitationId}/revoke:
+    post:
+      operationId: revokeOrganizationInvitation
+      summary: Revoke an organization invitation
+      description: 'RevokeOrganizationInvitation: ends a pending invitation so its link stops working; an invitation of another organization answers 404 IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND. Permission organization-invitation.revoke.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          description: The organization id, a contractor company (supply.contractors.id).
+          schema:
+            type: string
+            format: uuid
+        - name: invitationId
+          in: path
+          required: true
+          description: The organization invitation id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OrganizationInvitationResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_TRANSITION_NOT_ALLOWED
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
+  /api/v1/organizations/{organizationId}/members:
+    get:
+      operationId: listOrganizationMembers
+      summary: An organization's members
+      description: 'ListOrganizationMembers: the active memberships of the organization with their roles as opaque keys (ADR-0012 R10), from current data with no cache. Permission organization-member.list.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          description: The organization id, a contractor company (supply.contractors.id).
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The members.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OrganizationMembersResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/organizations/{organizationId}/members/{membershipId}/remove:
+    post:
+      operationId: removeOrganizationMember
+      summary: Remove an organization member
+      description: "RemoveOrganizationMember: ends the member's membership and revokes their roles in the organization in one transaction; the access ends on the member's next request. The last administrator is never removed (IDENTITY_ORGANIZATION_ADMIN_REQUIRED). A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. Permission organization-member.remove."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          description: The organization id, a contractor company (supply.contractors.id).
+          schema:
+            type: string
+            format: uuid
+        - name: membershipId
+          in: path
+          required: true
+          description: The organization membership id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveOrganizationMemberRequest'
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RemovedOrganizationMemberResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_ORGANIZATION_ADMIN_REQUIRED
+        - IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND
+        - IDENTITY_REASON_REQUIRED
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_TRANSITION_NOT_ALLOWED
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
+  /api/v1/organization-invitations/accept:
+    post:
+      operationId: acceptOrganizationInvitation
+      summary: Accept an organization invitation
+      description: 'AcceptOrganizationInvitation: a signed-in, verified person accepts with the one-time secret from the link, sent in the body as token. The membership starts and the roles are assigned in one transaction. A malformed, unknown, used, expired or revoked secret, and one whose organization Supply does not know, give the one refusal 422 IDENTITY_INVITATION_NOT_VALID. Permission organization-invitation.accept.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptOrganizationInvitationRequest'
+      responses:
+        '200':
+          description: Accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AcceptedOrganizationInvitationResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_INVITATION_NOT_VALID
+        - IDENTITY_ORGANIZATION_ADMIN_EXISTS
+        - IDENTITY_ORGANIZATION_ALREADY_MEMBER
+        - IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_ROLE_NOT_FOUND
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
+  /api/v1/me/organization-memberships:
+    get:
+      operationId: getOrganizationMemberships
+      summary: Own organization memberships
+      description: "GetOrganizationMemberships: the acting user's active memberships with their role keys in each organization (opaque, ADR-0012 R10), from current data with no cache; for navigation only, never authority. Permission organization-membership.list."
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The memberships.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OrganizationMembershipsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/property-access-grants/{grantId}/revoke:
     post:
       operationId: revokePropertyAccess
@@ -6554,7 +7014,7 @@ components:
           type: boolean
           const: true
     ClosedAccountResponse:
-      description: A closed account and what the closure did to its households (ADR-0012 R20).
+      description: A closed account and what the closure did to its households (ADR-0012 R20) and to its organization memberships (FIX-ID-007, the roles and memberships end in the same transaction).
       type: object
       required:
         - user_id
@@ -6562,6 +7022,7 @@ components:
         - version
         - ended_memberships
         - promotions
+        - ended_organization_memberships
       additionalProperties: false
       properties:
         user_id:
@@ -6609,6 +7070,21 @@ components:
                 type: string
                 format: uuid
               user_id:
+                type: string
+                format: uuid
+        ended_organization_memberships:
+          type: array
+          items:
+            type: object
+            required:
+              - organization_id
+              - organization_membership_id
+            additionalProperties: false
+            properties:
+              organization_id:
+                type: string
+                format: uuid
+              organization_membership_id:
                 type: string
                 format: uuid
     CurrentUserContextResponse:
@@ -6903,6 +7379,188 @@ components:
         active_member_count:
           type: integer
           minimum: 0
+    InviteToOrganizationRequest:
+      description: An organization invitation request.
+      type: object
+      required:
+        - role_keys
+      additionalProperties: false
+      properties:
+        role_keys:
+          type: array
+          minItems: 1
+          description: One or more distinct partner organization role keys of the catalog (opaque, ADR-0012 R10).
+          items:
+            type: string
+    OrganizationInvitationResponse:
+      description: An organization invitation. acceptance_link is the one-time link, present only in the first answer to the creating request (never stored; absent in a replay and in every other answer).
+      type: object
+      required:
+        - organization_invitation_id
+        - organization_id
+        - role_keys
+        - status
+        - expires_at
+      additionalProperties: false
+      properties:
+        organization_invitation_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        role_keys:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        acceptance_link:
+          type: string
+          description: A path for the client app to place on its own origin; the secret is in the fragment (#token=...).
+    OrganizationMembersResponse:
+      description: An organization's active members.
+      type: object
+      required:
+        - organization_id
+        - members
+      additionalProperties: false
+      properties:
+        organization_id:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            type: object
+            required:
+              - organization_membership_id
+              - user_id
+              - started_at
+              - role_keys
+            additionalProperties: false
+            properties:
+              organization_membership_id:
+                type: string
+                format: uuid
+              user_id:
+                type: string
+                format: uuid
+              started_at:
+                type: string
+                format: date-time
+              role_keys:
+                type: array
+                items:
+                  type: string
+    RemoveOrganizationMemberRequest:
+      description: An optional reason for the audit record.
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          description: 'Why, for the audit record: not blank, at most 500 characters.'
+    RemovedOrganizationMemberResponse:
+      description: A removed organization member.
+      type: object
+      required:
+        - organization_membership_id
+        - organization_id
+        - state
+        - revoked_role_keys
+      additionalProperties: false
+      properties:
+        organization_membership_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+            - ended
+        revoked_role_keys:
+          type: array
+          items:
+            type: string
+    AcceptOrganizationInvitationRequest:
+      description: The one-time secret of an organization invitation link.
+      type: object
+      required:
+        - token
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          description: The secret from the fragment of the link (43 characters).
+    AcceptedOrganizationInvitationResponse:
+      description: An accepted organization invitation.
+      type: object
+      required:
+        - organization_invitation_id
+        - organization_id
+        - organization_membership_id
+        - role_keys
+        - status
+      additionalProperties: false
+      properties:
+        organization_invitation_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        organization_membership_id:
+          type: string
+          format: uuid
+        role_keys:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum:
+            - ACCEPTED
+    OrganizationMembershipsResponse:
+      description: The acting user's active organization memberships.
+      type: object
+      required:
+        - user_id
+        - memberships
+      additionalProperties: false
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        memberships:
+          type: array
+          items:
+            type: object
+            required:
+              - organization_membership_id
+              - organization_id
+              - started_at
+              - role_keys
+            additionalProperties: false
+            properties:
+              organization_membership_id:
+                type: string
+                format: uuid
+              organization_id:
+                type: string
+                format: uuid
+              started_at:
+                type: string
+                format: date-time
+              role_keys:
+                type: array
+                items:
+                  type: string
     HouseholdMembersResponse:
       description: A household's active members, in promotion order.
       type: object
@@ -7056,7 +7714,7 @@ components:
           properties:
             type:
               type: string
-              description: platform, market or organization (refused in Wave 1).
+              description: platform, market or organization (an organization scope needs an active membership there, ADR-0012 R8).
             id:
               type: string
               format: uuid

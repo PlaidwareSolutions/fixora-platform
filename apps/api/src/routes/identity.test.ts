@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import type { ApiRequest, RouteDefinition } from '../http/router.js';
 import { stubApiDomains } from '../test-support/domains.js';
 import { identityRoutes } from './identity.js';
+import { organizationRoutes } from './organization.js';
 
 /**
  * FIX-ID-002 AC-01 (decision D1; the plan's section 1.2.1): the composed identity routes are exactly
@@ -12,6 +13,8 @@ import { identityRoutes } from './identity.js';
  * on the four account routes only; every route declares `access` and its domain codes.
  */
 const ROUTES = identityRoutes(stubApiDomains().customerIdentity);
+// FIX-ID-007: the organization routes declare the other six Customer & Identity permissions
+const ORGANIZATION_ROUTES = organizationRoutes(stubApiDomains().organization);
 
 type Row = readonly [
   method: string,
@@ -269,13 +272,16 @@ describe('the Customer & Identity route table (AC-01)', () => {
 
   test('each route names a permission the domain declares, with the same definition; every declaration has exactly one route', () => {
     const declared = new Map(IDENTITY_PERMISSIONS.map((entry) => [entry.permission.key, entry]));
-    for (const route of ROUTES) {
+    for (const route of [...ROUTES, ...ORGANIZATION_ROUTES]) {
       const entry = declared.get(route.access?.permission.key ?? '');
       expect(entry, route.operationId).toBeDefined();
       expect(route.access?.permission).toBe(entry?.permission);
     }
-    expect(new Set(ROUTES.map((route) => route.access?.permission.key)).size).toBe(23);
-    expect(declared.size).toBe(23);
+    expect(
+      new Set([...ROUTES, ...ORGANIZATION_ROUTES].map((route) => route.access?.permission.key))
+        .size,
+    ).toBe(29);
+    expect(declared.size).toBe(29);
   });
 
   test('self-service routes pass the acting user; an unregistered principal has none', async () => {

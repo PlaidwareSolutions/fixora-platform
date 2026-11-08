@@ -6,13 +6,15 @@ import { assertAssignableScope } from './role-catalog-invariants.js';
 describe('FIX-ID-003 assignable scope guard', () => {
   const ID = '00000000-0000-4000-8000-000000000001';
 
-  test('platform without id and market with a uuid pass', () => {
+  test('platform without id and market or organization with a uuid pass (FIX-ID-007: R8 is held by the runner and the database)', () => {
     expect(assertAssignableScope({ type: 'platform' })).toBeUndefined();
     expect(assertAssignableScope({ type: 'market', id: ID })).toBeUndefined();
+    expect(assertAssignableScope({ type: 'organization', id: ID })).toBeUndefined();
   });
 
   test.each([
-    ['organization with an id', { type: 'organization', id: ID }],
+    ['organization without an id', { type: 'organization' }],
+    ['organization with a non-uuid id', { type: 'organization', id: 'acme' }],
     ['market without an id', { type: 'market' }],
     ['market with a non-uuid id', { type: 'market', id: 'houston' }],
     ['platform with an id', { type: 'platform', id: ID }],

@@ -255,6 +255,86 @@ export const IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND = defineError({
   owner: APPLICATION_OWNER,
 });
 
+const ORGANIZATION_OWNER = 'FIX-ID-007';
+
+/*
+ * The organization membership and invitation refusals (FIX-ID-007). Messages are fixed text; no
+ * definition is raised with details that name an organization, a user, an invitation or a secret.
+ */
+
+/**
+ * Organization invitations fail closed while their lifetime (OD-W3-08) is not set: there is no
+ * default in code. Raised before any read or write, with no details.
+ */
+export const IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE = defineError({
+  code: 'IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE',
+  category: 'CONFLICT',
+  status: 422,
+  retryable: false,
+  message: 'Organization invitations are not available yet.',
+  owner: ORGANIZATION_OWNER,
+});
+
+/** The accepting account already has an active membership in the organization. */
+export const IDENTITY_ORGANIZATION_ALREADY_MEMBER = defineError({
+  code: 'IDENTITY_ORGANIZATION_ALREADY_MEMBER',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This account is already a member of the organization.',
+  owner: ORGANIZATION_OWNER,
+});
+
+/** A role of an organization is granted to a user with no active membership there (ADR-0012 R8). */
+export const IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED = defineError({
+  code: 'IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The user is not an active member of the organization.',
+  owner: ORGANIZATION_OWNER,
+});
+
+/** The organization already has an active contractor administrator (the several-administrators question is open). */
+export const IDENTITY_ORGANIZATION_ADMIN_EXISTS = defineError({
+  code: 'IDENTITY_ORGANIZATION_ADMIN_EXISTS',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The organization already has an administrator.',
+  owner: ORGANIZATION_OWNER,
+});
+
+/** The last contractor administrator of an organization is never removed or demoted. */
+export const IDENTITY_ORGANIZATION_ADMIN_REQUIRED = defineError({
+  code: 'IDENTITY_ORGANIZATION_ADMIN_REQUIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The last administrator of an organization cannot be removed.',
+  owner: ORGANIZATION_OWNER,
+});
+
+/** No active membership with this id in this organization (an ended membership answers the same). */
+export const IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND = defineError({
+  code: 'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The organization member was not found.',
+  owner: ORGANIZATION_OWNER,
+});
+
+/** No invitation with this id in this organization. */
+export const IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND = defineError({
+  code: 'IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The organization invitation was not found.',
+  owner: ORGANIZATION_OWNER,
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -278,4 +358,11 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_INVITATIONS_UNAVAILABLE,
   IDENTITY_ROLE_NOT_FOUND,
   IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND,
+  IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE,
+  IDENTITY_ORGANIZATION_ALREADY_MEMBER,
+  IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED,
+  IDENTITY_ORGANIZATION_ADMIN_EXISTS,
+  IDENTITY_ORGANIZATION_ADMIN_REQUIRED,
+  IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND,
+  IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND,
 ] as const);

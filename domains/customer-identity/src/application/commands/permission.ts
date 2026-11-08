@@ -14,7 +14,7 @@ import { type PermissionDefinition, definePermission } from '@fixora/platform-au
 export const PERMISSION_OWNER = 'customer-identity';
 
 /** The resource types of R17 the Wave 1 declarations use. */
-export type IdentityResourceType = 'household' | 'property' | 'user';
+export type IdentityResourceType = 'household' | 'organization' | 'property' | 'user';
 
 export interface IdentityPermission {
   /** The `definePermission` result a route's `access` declaration names. */

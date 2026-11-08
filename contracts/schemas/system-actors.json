@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "entries": [
     {
       "key": "anonymous",
@@ -88,6 +88,14 @@
       "owner": "FIX-RISK-006",
       "since": 9,
       "description": "The SAFETY_ESCALATED consumer of fixora-worker (FIX-RISK-006 D-7, D-8; Trust & Risk specification section 10, ADR-0012 R4): records one risk finding per escalation through RecordRiskFinding, the only system actor that operation accepts."
+    },
+    {
+      "key": "customer-identity.organization-invitation-expiry",
+      "actor_id": "b6a41e0d-7c52-4d93-8e1f-2a5c9d7b3f64",
+      "kind": "job",
+      "owner": "FIX-ID-007",
+      "since": 10,
+      "description": "The scheduled ExpireOrganizationInvitations job of fixora-worker (FIX-ID-007, ADR-0012 R4): moves SENT organization invitations past their expiry to EXPIRED; it exists only once the invitation lifetime setting does (OD-W3-08)."
     }
   ]
 }

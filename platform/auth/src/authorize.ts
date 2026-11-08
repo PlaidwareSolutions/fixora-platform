@@ -9,6 +9,7 @@ import {
   type Authorizer,
   isAuthorizationPurpose,
   readDecision,
+  readOrganizationId,
   readResource,
 } from './authorizer.js';
 import { AUTH_REQUIRED } from './errors.js';
@@ -28,6 +29,12 @@ export interface AuthorizeInput {
   readonly permission: PermissionDefinition;
   /** What the action targets, when it targets something specific. */
   readonly resource?: AuthorizationResource;
+  /**
+   * The organization the route resolved from the owning domain's facade (ADR-0012 R9 amendment of
+   * 2026-11-07); omit it when the route has none or the owner did not confirm it. Never taken from
+   * a client value that was not confirmed.
+   */
+  readonly organizationId?: string;
   /** `visibility` for a 404-rule probe (FIX-ID-005 review R2); omitted for the route's own decision. */
   readonly purpose?: AuthorizationPurpose;
 }
@@ -47,6 +54,7 @@ export interface AuthorizedAction {
   readonly principal: AuthenticatedPrincipal;
   readonly permission: PermissionDefinition;
   readonly resource?: AuthorizationResource;
+  readonly organizationId?: string;
 }
 
 /** A JavaScript identifier-like class name, or the plain type; never a message or a value. */
@@ -132,6 +140,17 @@ export async function authorize(
     }
   }
 
+  const rawOrganization: unknown = input.organizationId;
+  let organizationId: string | undefined;
+  if (rawOrganization !== undefined) {
+    organizationId = readOrganizationId(rawOrganization);
+    if (organizationId === undefined) {
+      throw new TypeError(
+        'authorize: input.organizationId must be a non-blank string within the bounds, or omitted',
+      );
+    }
+  }
+
   const purpose: unknown = input.purpose;
   if (purpose !== undefined && !isAuthorizationPurpose(purpose)) {
     throw new TypeError('authorize: input.purpose must be omitted or "visibility"');
@@ -143,6 +162,7 @@ export async function authorize(
     principal: authenticated,
     permission,
     ...(resource === undefined ? {} : { resource }),
+    ...(organizationId === undefined ? {} : { organizationId }),
     ...(purpose === undefined ? {} : { purpose }),
   });
 
@@ -170,5 +190,6 @@ export async function authorize(
     principal: authenticated,
     permission,
     ...(resource === undefined ? {} : { resource }),
+    ...(organizationId === undefined ? {} : { organizationId }),
   });
 }

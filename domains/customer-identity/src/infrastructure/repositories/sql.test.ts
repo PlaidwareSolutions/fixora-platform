@@ -22,10 +22,13 @@ const MIGRATIONS = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
 
-/** The constraint names the identity-invariants migration raises or adds, read from the file. */
-function backstopNames(): Set<string> {
-  const file = readdirSync(MIGRATIONS).find((name) => name.endsWith('_identity-invariants.sql'));
-  if (file === undefined) throw new Error('the identity-invariants migration was not found');
+/**
+ * The constraint names a migration raises or adds, read from the file. 0030 (FIX-ID-007) drops
+ * `role_assignments_scope_type_organization_check` of 0012, so that name leaves the set.
+ */
+function backstopNames(suffix = '_identity-invariants.sql'): Set<string> {
+  const file = readdirSync(MIGRATIONS).find((name) => name.endsWith(suffix));
+  if (file === undefined) throw new Error(`the ${suffix} migration was not found`);
   const sql = readFileSync(`${MIGRATIONS}${file}`, 'utf8');
   const names = new Set<string>();
   for (const match of sql.matchAll(/CONSTRAINT = '([a-z_]+)'/g)) names.add(match[1] ?? '');
@@ -40,11 +43,38 @@ const violation = (constraint: string | undefined): AppError =>
   });
 
 describe('FIX-ID-003 D10 constraint translation', () => {
-  test('the map holds every backstop constraint of the migration, plus role_assignments_scope_id_check, and nothing else', () => {
+  test('the map holds every backstop constraint of migrations 0012 and 0030, plus role_assignments_scope_id_check, and nothing else', () => {
     const names = backstopNames();
     expect(names.size).toBe(10);
+    // 0030 replaces the 0012 blanket refusal of an organization scope with the rule of R8
+    names.delete('role_assignments_scope_type_organization_check');
+    const organization = backstopNames('_identity-organization-membership.sql');
+    // the CHECKs of 0030 that are named constraints but never raised by a trigger carry no domain code
+    for (const unmapped of [
+      'organization_memberships_version_check',
+      'organization_memberships_ended_at_check',
+      'organization_invitations_role_keys_check',
+      'organization_invitations_secret_hash_check',
+      'organization_invitations_version_check',
+    ]) {
+      organization.delete(unmapped);
+    }
+    expect([...organization].sort()).toEqual([
+      'organization_admin_last_check',
+      'organization_admin_unique_check',
+      'organization_invitations_status_transition_check',
+      'organization_invitations_timestamps_check',
+      'organization_memberships_assignment_check',
+      'organization_memberships_lifecycle_check',
+      'role_assignments_organization_membership_check',
+    ]);
     expect([...IDENTITY_CONSTRAINT_ERRORS.keys()].sort()).toEqual(
-      [...names, 'role_assignments_scope_id_check'].sort(),
+      [
+        ...names,
+        ...organization,
+        'role_assignments_scope_id_check',
+        'organization_memberships_organization_id_user_id_key',
+      ].sort(),
     );
   });
 

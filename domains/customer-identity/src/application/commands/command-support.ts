@@ -109,6 +109,13 @@ export interface CommandRuntimeOptions {
   /** The `occurred_at` clock of the events (D6); the system clock by default. */
   readonly clock?: () => Date;
   readonly systemActors?: SystemActorsOverride;
+  /**
+   * FIX-ID-007 AC-06: the organization invitation lifetime (OD-W3-08), a governed setting with no
+   * default in code. Absent, creating an invitation fails closed with
+   * `IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE` and writes nothing. Production reads it from
+   * configuration; the suites pass a test-only value.
+   */
+  readonly organizationInvitationLifetimeMs?: number;
 }
 
 export interface CommandRuntime {
@@ -118,11 +125,30 @@ export interface CommandRuntime {
   readonly outbox: Outbox;
   readonly clock: () => Date;
   readonly systemActors: SystemActorsOverride | undefined;
+  /** Milliseconds, or `undefined` while OD-W3-08 is open. */
+  readonly organizationInvitationLifetimeMs: number | undefined;
 }
 
 export function createCommandRuntime(options: CommandRuntimeOptions): CommandRuntime {
   if (!isRecord(options)) throw new TypeError('createCommandRuntime: options must be an object');
-  const { store, logger, telemetry, systemActors, outbox, clock } = options;
+  const {
+    store,
+    logger,
+    telemetry,
+    systemActors,
+    outbox,
+    clock,
+    organizationInvitationLifetimeMs,
+  } = options;
+  if (
+    organizationInvitationLifetimeMs !== undefined &&
+    (!Number.isSafeInteger(organizationInvitationLifetimeMs) ||
+      organizationInvitationLifetimeMs < 1)
+  ) {
+    throw new TypeError(
+      'createCommandRuntime: organizationInvitationLifetimeMs must be a positive integer when given',
+    );
+  }
   if (!isRecord(store)) throw new TypeError('createCommandRuntime: store must be an IdentityStore');
   if (!isRecord(logger) || typeof logger.child !== 'function') {
     throw new TypeError('createCommandRuntime: logger must be a Logger');
@@ -152,6 +178,7 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
     outbox,
     clock: clock ?? (() => new Date()),
     systemActors,
+    organizationInvitationLifetimeMs,
   });
 }
 

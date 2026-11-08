@@ -81,6 +81,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { composeOrganizationConfirmation } from '../composition/organization.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import type { ActorResolver } from '../http/actor.js';
@@ -338,6 +339,14 @@ export interface IdentityApi {
     /** Reads the real Customer & Identity facade query on the decision pool (production's). */
     real(): void;
   };
+  /**
+   * FIX-ID-007: the organization confirmation the organization routes call; the real Supply facade
+   * on the decision pool unless a test makes it fail. It counts reads.
+   */
+  readonly organizations: {
+    readonly reads: readonly string[];
+    fail(error: Error | undefined): void;
+  };
   readonly authorizer: SwitchableAuthorizer;
   readonly provider: FakeAuthenticationProvider;
   readonly resolver: ActorResolver & { fail(error: Error | undefined): void };
@@ -370,6 +379,13 @@ export interface StartIdentityApiOptions {
   readonly environment?: AppEnvironment;
   /** FIX-RISK-005: the declared policies of the Trust & Risk application; none by default. */
   readonly declared?: DeclaredPolicies;
+  /**
+   * FIX-ID-007: the organization invitation lifetime in milliseconds (OD-W3-08). None by default,
+   * as in a real environment: creating an invitation then fails closed.
+   */
+  readonly organizationInvitationLifetimeMs?: number;
+  /** FIX-ID-007: a controllable clock for the identity application (invitation expiry). */
+  readonly clock?: () => Date;
 }
 
 /** Starts the API over the test database; `assertDedicated`, tear-down and set-up first. */
@@ -465,7 +481,26 @@ export async function startIdentityApi(
     telemetry: NOOP_TELEMETRY,
     outbox: testActorOutbox,
     systemActors: TEST_SYSTEM_ACTORS,
+    ...(options.organizationInvitationLifetimeMs === undefined
+      ? {}
+      : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
+  // FIX-ID-007: the Supply confirmation on the decision pool, counted and switchable to a failure
+  const confirmation = composeOrganizationConfirmation({ decisionDatabase: decision });
+  const organizationReads: string[] = [];
+  let organizationFailure: Error | undefined;
+  const organizations = {
+    reads: organizationReads,
+    fail(error: Error | undefined) {
+      organizationFailure = error;
+    },
+    confirm(candidate: string): Promise<string | undefined> {
+      organizationReads.push(candidate);
+      if (organizationFailure !== undefined) return Promise.reject(organizationFailure);
+      return confirmation.confirm(candidate);
+    },
+  };
   // FIX-HOME-006 D8: the real consent adapter over the facade on the decision pool, counted and
   // switchable to a failure
   const identityFacade = createCustomerIdentityFacade({ database: decision });
@@ -605,6 +640,7 @@ export async function startIdentityApi(
       apiRoutes(IDENTITY, HEALTH, {
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
+        organization: { application, organizations },
         homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
         trustRisk: {
           application: risk,
@@ -679,6 +715,7 @@ export async function startIdentityApi(
     declared,
     geography,
     soleHolder,
+    organizations,
     authorizer,
     provider,
     resolver,

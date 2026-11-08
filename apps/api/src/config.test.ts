@@ -31,6 +31,7 @@ describe('the api configuration section', () => {
       'API_SSE_MAX_LIFETIME_MS',
       'API_SSE_MAX_STREAMS',
       'API_CORS_ALLOWED_ORIGINS',
+      'ORGANIZATION_INVITATION_LIFETIME_MS',
       'API_LOG_LEVEL',
     ]);
     for (const key of [
@@ -71,10 +72,19 @@ describe('the api configuration section', () => {
       if (
         !key.startsWith('API_SSE_') &&
         key !== 'API_HEALTH_CHECK_TIMEOUT_MS' &&
-        key !== 'API_CORS_ALLOWED_ORIGINS'
+        key !== 'API_CORS_ALLOWED_ORIGINS' &&
+        key !== 'ORGANIZATION_INVITATION_LIFETIME_MS'
       )
         expect(field.spec.owner).toBe('FIX-API-001');
     }
+    // FIX-ID-007 (OD-W3-08): optional, no default in code, owned by the requirement
+    const lifetime = apiSection.fields.ORGANIZATION_INVITATION_LIFETIME_MS.spec;
+    expect([lifetime.kind, lifetime.presence, lifetime.defaultValue, lifetime.owner]).toEqual([
+      'integer',
+      'optional',
+      undefined,
+      'FIX-ID-007',
+    ]);
   });
 
   test('loads beside the runtime section and maps to the frozen server settings, the log level defaulting to info', () => {
@@ -88,6 +98,7 @@ describe('the api configuration section', () => {
       healthCheckTimeoutMs: 50,
       stream: undefined,
       cors: NO_CORS_ORIGINS,
+      organizationInvitationLifetimeMs: undefined,
     });
     expect(Object.isFrozen(settings)).toBe(true);
     const explicit = loadServerConfig({

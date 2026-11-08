@@ -57,7 +57,7 @@ export type RecentSignInResponse = {
   readonly confirmed: true;
 };
 
-/** A closed account and what the closure did to its households (ADR-0012 R20). */
+/** A closed account and what the closure did to its households (ADR-0012 R20) and to its organization memberships (FIX-ID-007, the roles and memberships end in the same transaction). */
 export type ClosedAccountResponse = {
   readonly user_id: string;
   readonly account_status: "PENDING_VERIFICATION" | "ACTIVE" | "SUSPENDED" | "CLOSED";
@@ -70,6 +70,10 @@ export type ClosedAccountResponse = {
     readonly household_id: string;
     readonly household_member_id: string;
     readonly user_id: string;
+  }>;
+  readonly ended_organization_memberships: ReadonlyArray<{
+    readonly organization_id: string;
+    readonly organization_membership_id: string;
   }>;
 };
 
@@ -183,6 +187,70 @@ export type HouseholdResponse = {
   readonly version: number;
   readonly created_at: string;
   readonly active_member_count: number;
+};
+
+/** An organization invitation request. */
+export type InviteToOrganizationRequest = {
+  readonly role_keys: readonly string[];
+};
+
+/** An organization invitation. acceptance_link is the one-time link, present only in the first answer to the creating request (never stored; absent in a replay and in every other answer). */
+export type OrganizationInvitationResponse = {
+  readonly organization_invitation_id: string;
+  readonly organization_id: string;
+  readonly role_keys: readonly string[];
+  readonly status: string;
+  readonly expires_at: string;
+  readonly acceptance_link?: string;
+};
+
+/** An organization's active members. */
+export type OrganizationMembersResponse = {
+  readonly organization_id: string;
+  readonly members: ReadonlyArray<{
+    readonly organization_membership_id: string;
+    readonly user_id: string;
+    readonly started_at: string;
+    readonly role_keys: readonly string[];
+  }>;
+};
+
+/** An optional reason for the audit record. */
+export type RemoveOrganizationMemberRequest = {
+  readonly reason?: string;
+};
+
+/** A removed organization member. */
+export type RemovedOrganizationMemberResponse = {
+  readonly organization_membership_id: string;
+  readonly organization_id: string;
+  readonly state: "ended";
+  readonly revoked_role_keys: readonly string[];
+};
+
+/** The one-time secret of an organization invitation link. */
+export type AcceptOrganizationInvitationRequest = {
+  readonly token: string;
+};
+
+/** An accepted organization invitation. */
+export type AcceptedOrganizationInvitationResponse = {
+  readonly organization_invitation_id: string;
+  readonly organization_id: string;
+  readonly organization_membership_id: string;
+  readonly role_keys: readonly string[];
+  readonly status: "ACCEPTED";
+};
+
+/** The acting user's active organization memberships. */
+export type OrganizationMembershipsResponse = {
+  readonly user_id: string;
+  readonly memberships: ReadonlyArray<{
+    readonly organization_membership_id: string;
+    readonly organization_id: string;
+    readonly started_at: string;
+    readonly role_keys: readonly string[];
+  }>;
 };
 
 /** A household's active members, in promotion order. */
@@ -1479,6 +1547,12 @@ export interface OperationTypes {
     readonly body: ConsentRequest;
     readonly data: ConsentStateResponse;
   };
+  readonly getOrganizationMemberships: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OrganizationMembershipsResponse;
+  };
   readonly getPermissions: {
     readonly params: undefined;
     readonly query: undefined;
@@ -1502,6 +1576,36 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AcceptTermsRequest;
     readonly data: TermsAcceptanceResponse;
+  };
+  readonly acceptOrganizationInvitation: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: AcceptOrganizationInvitationRequest;
+    readonly data: AcceptedOrganizationInvitationResponse;
+  };
+  readonly inviteToOrganization: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: InviteToOrganizationRequest;
+    readonly data: OrganizationInvitationResponse;
+  };
+  readonly revokeOrganizationInvitation: {
+    readonly params: { readonly organizationId: string; readonly invitationId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OrganizationInvitationResponse;
+  };
+  readonly listOrganizationMembers: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OrganizationMembersResponse;
+  };
+  readonly removeOrganizationMember: {
+    readonly params: { readonly organizationId: string; readonly membershipId: string; };
+    readonly query: undefined;
+    readonly body: RemoveOrganizationMemberRequest;
+    readonly data: RemovedOrganizationMemberResponse;
   };
   readonly listProperties: {
     readonly params: undefined;

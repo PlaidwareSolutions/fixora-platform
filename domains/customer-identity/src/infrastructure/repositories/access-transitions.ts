@@ -11,7 +11,9 @@ import {
   startLifecycle,
 } from '../../domain/state-machines/lifecycle.js';
 import type { TransitionResult } from '../../domain/state-machines/transition.js';
-import { changed } from '../../domain/state-machines/transition.js';
+import { changed, refusal } from '../../domain/state-machines/transition.js';
+import { IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED } from '../../domain/errors/identity-errors.js';
+import { organizationRepository } from './organization-repository.js';
 import { propertyAccessRepository } from './property-access-repository.js';
 import { roleCatalogRepository } from './role-catalog-repository.js';
 import { assertUuid } from './sql.js';
@@ -83,6 +85,13 @@ export async function runAssignRole(
   const refused =
     actorRefusal(locked, actor, operation, undefined) ?? subjectRefusal(locked, userId, operation);
   if (refused !== undefined) return refused;
+  // ADR-0012 R8: an organization role grants only while the user has an active membership there
+  if (
+    input.scope.type === 'organization' &&
+    (await organizationRepository.findActiveMembership(tx, input.scope.id, userId)) === undefined
+  ) {
+    return refusal(IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED);
+  }
   const outcome = await roleCatalogRepository.assignRole(tx, {
     userId,
     roleId: input.roleId,

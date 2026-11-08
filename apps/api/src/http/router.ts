@@ -85,6 +85,16 @@ export interface RouteAccess {
   ) => AuthorizationResource | undefined | Promise<AuthorizationResource | undefined>;
   readonly allowUnregistered?: boolean;
   /**
+   * The organization the action happens in, resolved from the owning domain's facade (ADR-0012 R9
+   * amendment of 2026-11-07, mechanism (a); FIX-ID-007). The pipeline calls it after `resource`,
+   * before any transaction, under the request deadline, and passes what it returns to `authorize`
+   * as `organizationId`. Return `undefined` when the owner does not confirm the organization
+   * (unknown, closed): the authoriser then holds nothing and denies. A thrown error fails the
+   * request with what it threw (an outage's retryable code), so nothing is granted and nothing is
+   * written. Never return a client value that the owning domain did not confirm.
+   */
+  readonly organization?: (request: ApiRequest) => string | undefined | Promise<string | undefined>;
+  /**
    * ADR-0014 decision 2: the route needs a sign-in within `RECENT_AUTHENTICATION_WINDOW_MS`
    * (15 minutes, OD-HO-001-04 item 6); a stale session or one the provider did not time is refused
    * `AUTH_RECENT_SIGN_IN_REQUIRED` before anything is read. The founder's list of such actions
@@ -105,6 +115,9 @@ export interface RouteAccessDefinition {
       ) => AuthorizationResource | undefined | Promise<AuthorizationResource | undefined>)
     | undefined;
   readonly allowUnregistered: boolean;
+  /** FIX-ID-007: the organization resolver, if the route declares one. */
+  readonly organization:
+    ((request: ApiRequest) => string | undefined | Promise<string | undefined>) | undefined;
   /** ADR-0014 decision 2, resolved to a boolean. */
   readonly recentAuthentication: boolean;
   /** ADR-0014 decision 3. */
@@ -219,7 +232,18 @@ export interface ApiRequest {
 
 /** What a handler returns: a resource with a success status, or nothing (204). */
 export type ApiResponse =
-  { readonly status?: 200 | 201 | 202; readonly data: JsonValue } | { readonly status: 204 };
+  | {
+      readonly status?: 200 | 201 | 202;
+      readonly data: JsonValue;
+      /**
+       * Fields merged into `data` for the first answer only and never stored (FIX-ID-007 AC-05,
+       * AC-13): an idempotent route stores `data` in its idempotency record and replays it, so a
+       * one-time secret that must reach the caller once travels here. A replay answers `data`
+       * alone. Allowed on an idempotent route only; the value must be a JSON object.
+       */
+      readonly once?: Readonly<Record<string, JsonValue>>;
+    }
+  | { readonly status: 204 };
 
 export type RouteHandler = (request: ApiRequest) => Promise<ApiResponse>;
 
@@ -483,6 +507,9 @@ function defineAccess(
   if (access.allowUnregistered !== undefined && typeof access.allowUnregistered !== 'boolean') {
     throw new TypeError('defineRoute: access.allowUnregistered must be a boolean when given');
   }
+  if (access.organization !== undefined && typeof access.organization !== 'function') {
+    throw new TypeError('defineRoute: access.organization must be a function when given');
+  }
   if (
     access.recentAuthentication !== undefined &&
     typeof access.recentAuthentication !== 'boolean'
@@ -496,6 +523,7 @@ function defineAccess(
     permission: access.permission,
     resource: access.resource as RouteAccessDefinition['resource'],
     allowUnregistered: access.allowUnregistered === true,
+    organization: access.organization as RouteAccessDefinition['organization'],
     recentAuthentication: access.recentAuthentication === true,
     requiredFactors: access.requiredFactors,
   });
@@ -794,6 +822,8 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         isPermissionDefinition(value.access.permission) &&
         (value.access.resource === undefined || typeof value.access.resource === 'function') &&
         typeof value.access.allowUnregistered === 'boolean' &&
+        (value.access.organization === undefined ||
+          typeof value.access.organization === 'function') &&
         typeof value.access.recentAuthentication === 'boolean' &&
         (value.access.requiredFactors === undefined ||
           value.access.requiredFactors === 'multi'))) &&

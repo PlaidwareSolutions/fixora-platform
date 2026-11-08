@@ -106,7 +106,8 @@ The subject rule `subjectAccountAllows` refuses only granting operations (`Assig
 revocations, the end of a membership, a consent withdrawal and disabling a channel pass against any
 subject, because they only narrow access. `assertOwnerRemains` and `assertNotActiveMember`
 (R20, AC-08), `assertMarketingAllowed` (invariant 4) and `assertAssignableScope` (R8: no
-`organization` scope, a `market` scope needs a uuid, `platform` takes none) complete the set.
+`organization` and `market` scopes need a uuid, `platform` takes none; since FIX-ID-007 whether an
+organization scope has an active membership is the runner's and the database's) complete the set.
 Refusals are `IDENTITY_ACCOUNT_RESTRICTED`, `IDENTITY_HOUSEHOLD_OWNER_REQUIRED`,
 `IDENTITY_ALREADY_MEMBER`, `IDENTITY_MARKETING_CONSENT_REQUIRED` and
 `IDENTITY_ROLE_SCOPE_NOT_ALLOWED`.
@@ -147,7 +148,8 @@ grants and assignments (no reopening, no `DELETE`, no `TRUNCATE`), `household_me
 owner`, never for a `CLOSED` account), `household_members_owner_check` (under the household-row
 lock), the marketing consent guard and the withdrawal trigger (both under the user-row lock; the
 trigger never refuses a withdrawal), an update ban on
-`auth_identity_references` (invariant 1) and `role_assignments_scope_type_organization_check`.
+`auth_identity_references` (invariant 1) and, until migration `0030` replaced it with the rule of R8,
+`role_assignments_scope_type_organization_check`.
 `sql.ts` maps each constraint name, and `role_assignments_scope_id_check`, to its domain code;
 every other violation stays `IDENTITY_WRITE_REJECTED`. Not built: the requirement's "one pending or
 sent invitation per invitee and household" index, because `household_invitations` has no invitee
@@ -222,7 +224,8 @@ allowed on no resource or the user's own id when an active `platform`-scope assi
 a resource-bound key needs a resource of its type and is allowed through a `platform`-scope `staff`
 role (R17 (b)) or, for `household` and `property`, through the user's active membership and the
 household role's links in `identity.household_role_permissions` (R17 (a); a property through an
-active household grant). A `market` or `organization` assignment, a grant to a user directly and a
+active household grant). A `market` assignment, an `organization` assignment for a key that is not of resource type
+`organization` (see "Organizations" below), a grant to a user directly and a
 `customer` role's link to a resource-bound key grant nothing. A failure is thrown as
 `AUTH_AUTHORIZER_UNAVAILABLE` (503). It records `identity.authorization.decisions` (`permission`,
 `result`) and `identity.authorization.duration_ms`; a request marked `purpose: 'visibility'` (the
@@ -305,6 +308,39 @@ are proven through HTTP by the `apps/api` suites `identity-registration`, `ident
 `identity-access` and `identity-failures` (`createApiServer`, the fake provider, a fake authoriser
 and the AC-09 reading authoriser; every response checked against its OpenAPI schema), which assert
 T1 on what each request committed, idempotency rows included.
+
+## Organizations: membership, partner roles and invitations (FIX-ID-007)
+
+The organization of ADR-0012 R8 is a contractor company of Marketplace Supply: its id is
+`supply.contractors.id`, held here as an opaque uuid with no foreign key and no read of `supply`
+(R9 amendment of 2026-11-07, mechanism (a)). Migration `0030` adds `organization_memberships`,
+`organization_invitations`, the partner roles `technician` and `contractor_admin` (kind `partner`,
+scope `organization`), six permissions and the triggers that hold the rules at the database.
+`docs/implementation/FIX-ID-007-plan.md` is the record.
+
+- **Authorizer.** A permission of resource type `organization` is decided from the request's
+  `organizationId`, which the route confirmed through the Supply facade: none, malformed or
+  contradicted by a resource denies; platform staff holding the key are allowed (R17 (b)); anyone
+  else needs an active membership in exactly that organization and an active role assignment there
+  that holds the key. A removed member is refused on the next request; nothing is cached.
+- **Commands.** `InviteToOrganization`, `AcceptOrganizationInvitation`,
+  `RevokeOrganizationInvitation`, `RemoveOrganizationMember`; `AssignRole` and `RevokeRole` accept an
+  `organization` scope for these roles; `CloseAccount` ends the user's organization roles,
+  memberships and pending invitations in its transaction. Queries: `GetOrganizationMemberships`
+  (own), `ListOrganizationMembers`.
+- **Invitations (OD-W3-14 option A).** The inviter receives a one-time link in the first answer
+  only. Only the SHA-256 of its 256-bit secret is stored; the secret is in no row, event, audit
+  record, log line or error, and an idempotent replay carries none. A wrong, malformed, used,
+  expired or revoked secret is one refusal, `IDENTITY_INVITATION_NOT_VALID`.
+- **Lifetime (OD-W3-08, undecided).** `organizationInvitationLifetimeMs` has no default: unset,
+  creating an invitation fails closed with `IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE` before
+  anything is read or written, and the worker composes no `ExpireOrganizationInvitations` job.
+- **Administrators (open decision).** Until the founder decides whether an organization may have
+  several `contractor_admin` users, the database allows at most one and never revokes it while its
+  holder's account is open (`organization_admin_unique_check`, `organization_admin_last_check`);
+  deciding otherwise drops the first rule only.
+- **Facade.** `getOrganizationMemberships(userId)` returns organization ids only (no role key) for
+  the port FIX-SUP-002 declares.
 
 ## Boundary
 

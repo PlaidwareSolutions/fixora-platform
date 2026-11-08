@@ -110,6 +110,40 @@ export interface RoleAssignmentPayloadV1 {
   readonly scope_id: string | null;
 }
 
+/** `ORGANIZATION_MEMBERSHIP_STARTED` (FIX-ID-007). */
+export interface OrganizationMembershipStartedPayloadV1 {
+  readonly organization_membership_id: string;
+  readonly organization_id: string;
+  readonly user_id: string;
+  readonly invitation_id: string;
+}
+
+/** `ORGANIZATION_MEMBERSHIP_ENDED` (FIX-ID-007). */
+export interface OrganizationMembershipEndedPayloadV1 {
+  readonly organization_membership_id: string;
+  readonly organization_id: string;
+  readonly user_id: string;
+  readonly end_cause: 'removed' | 'account_closed';
+}
+
+/** `ORGANIZATION_INVITATION_CREATED` (FIX-ID-007): never the link, the secret or its hash. */
+export interface OrganizationInvitationCreatedPayloadV1 {
+  readonly invitation_id: string;
+  readonly organization_id: string;
+  readonly invited_by_user_id: string;
+  readonly role_keys: readonly string[];
+  readonly expires_at: string;
+}
+
+/** `ORGANIZATION_INVITATION_ACCEPTED` (FIX-ID-007). */
+export interface OrganizationInvitationAcceptedPayloadV1 {
+  readonly invitation_id: string;
+  readonly organization_id: string;
+  readonly accepted_by_user_id: string;
+  readonly organization_membership_id: string;
+  readonly role_keys: readonly string[];
+}
+
 export interface UserDeletionDuePayloadV1 {
   readonly user_id: string;
   readonly effective_at: string;

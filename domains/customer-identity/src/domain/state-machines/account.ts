@@ -113,6 +113,10 @@ export const ACTOR_OPERATIONS = Object.freeze([
   'UpdateCommunicationPreference',
   'AssignRole',
   'RevokeRole',
+  'InviteToOrganization',
+  'AcceptOrganizationInvitation',
+  'RevokeOrganizationInvitation',
+  'RemoveOrganizationMember',
 ] as const);
 
 export type ActorOperation = (typeof ACTOR_OPERATIONS)[number];

@@ -205,6 +205,7 @@ describe('defineRoute', () => {
       { permission: { key: 'test.thing.update', owner: 'x', description: 'forged' } },
       { permission: thingUpdate, resource: 'thing' },
       { permission: thingUpdate, allowUnregistered: 'yes' },
+      { permission: thingUpdate, organization: 'org' },
     ]) {
       expect(() => defineRoute({ ...authenticated, access: bad as never })).toThrow(TypeError);
     }
@@ -217,10 +218,17 @@ describe('defineRoute', () => {
       permission: thingUpdate,
       resource,
       allowUnregistered: false,
+      organization: undefined,
       recentAuthentication: false,
       requiredFactors: undefined,
     });
     expect(Object.isFrozen(declared.access)).toBe(true);
+    // FIX-ID-007: an organization resolver is a function, passed through unchanged
+    const organization = () => 'org-id';
+    expect(
+      defineRoute({ ...authenticated, access: { permission: thingUpdate, organization } }).access
+        ?.organization,
+    ).toBe(organization);
     expect(
       defineRoute({
         ...authenticated,
@@ -239,6 +247,7 @@ describe('defineRoute', () => {
             permission: thingUpdate,
             resource: undefined,
             allowUnregistered: false,
+            organization: undefined,
             recentAuthentication: false,
             requiredFactors: undefined,
           },

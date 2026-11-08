@@ -36,6 +36,7 @@ export type TransitionResult<S> = Changed<S> | Refused;
 export type MachineName =
   | 'account'
   | 'household_invitation'
+  | 'organization_invitation'
   | 'consent'
   | 'property_access_grant'
   | 'role_assignment'

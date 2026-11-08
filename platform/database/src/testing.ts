@@ -41,6 +41,9 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0030_identity-organization-membership.sql (FIX-ID-007); both reference identity.users only
+  'identity.organization_invitations',
+  'identity.organization_memberships',
   // 0029_supply-foundation.sql (FIX-SUP-001), referencing tables before the tables they reference
   'supply.aggregate_operations',
   'supply.evidence_objects',
@@ -138,6 +141,11 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'identity.organization_memberships_end_guard()',
+  'identity.role_assignments_admin_last_guard()',
+  'identity.role_assignments_organization_guard()',
+  'identity.organization_invitations_reject_delete()',
+  'identity.organization_invitations_status_guard()',
   'supply.evidence_objects_guard()',
   'supply.credentials_guard()',
   'supply.reject_update()',

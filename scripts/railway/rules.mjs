@@ -202,6 +202,7 @@ export const SECTION_SOURCES = Object.freeze({
   stytchSection: 'platform/auth-stytch/src/config.ts',
   eventConsumerSection: 'apps/worker/src/event-consumer-config.ts',
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
+  organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
 });
 
 /**
