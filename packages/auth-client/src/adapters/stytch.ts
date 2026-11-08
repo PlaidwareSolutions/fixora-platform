@@ -1,6 +1,7 @@
 import type {
   ContentSecurityOrigins,
   OAuthProviderName,
+  PasskeyListOutcome,
   RegisterPasskeyOutcome,
   RestoreOutcome,
   SignInFailureReason,
@@ -15,7 +16,8 @@ import type {
  * (architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE`); the SDK is loaded on first use, so a client
  * that composes another adapter never downloads it.
  *
- * Methods: email one-time code, password (sign-in, and sign-up through `create`), Google and Apple
+ * Methods: email one-time code, password (sign-in; sign-up email first: a code, then the password inside the provider's fresh
+ * email-factor window; reset by email), Google and Apple
  * (OAuth redirect to `/auth/callback`), passkey (sign-in, and `registerPasskey` for a signed-in
  * person). Password creation and passkey registration call the SDK's documented `passwords.create`
  * and `webauthn.register`; whether the dashboard needs more than the toggles the owner set
@@ -47,6 +49,11 @@ interface VendorClient {
         email: string,
         options: { expiration_minutes: number },
       ): Promise<{ readonly method_id: string }>;
+      /** Sends a code that, confirmed while a session exists, verifies that session's address. */
+      send(
+        email: string,
+        options: { expiration_minutes: number },
+      ): Promise<{ readonly method_id: string }>;
     };
     authenticate(
       code: string,
@@ -55,17 +62,42 @@ interface VendorClient {
     ): Promise<unknown>;
   };
   readonly passwords: {
-    /** Sign-up: creates the user and starts a session (documented headless `passwords.create`). */
-    create(options: {
-      email: string;
+    /**
+     * Sets the password of the signed-in user (documented headless `passwords.resetBySession`); the
+     * provider requires a recent email factor on the session. Used for sign-up (after the code) so
+     * no account holds a password before its address is proven.
+     */
+    resetBySession(options: {
       password: string;
       session_duration_minutes: number;
     }): Promise<unknown>;
+    /** The provider's own strength check (`passwords.strengthCheck`); Fixora has no password rule. */
+    strengthCheck(options: { email: string; password: string }): Promise<{
+      readonly valid_password?: boolean;
+      readonly feedback?: { readonly warning?: string; readonly suggestions?: readonly string[] };
+    }>;
     authenticate(options: {
       email: string;
       password: string;
       session_duration_minutes: number;
     }): Promise<unknown>;
+    /** Sends the reset message (documented headless `passwords.resetByEmailStart`). */
+    resetByEmailStart(options: {
+      email: string;
+      reset_password_redirect_url: string;
+    }): Promise<unknown>;
+    /** Sets the new password with the message's token and starts a session (`passwords.resetByEmail`). */
+    resetByEmail(options: {
+      token: string;
+      password: string;
+      session_duration_minutes: number;
+    }): Promise<unknown>;
+  };
+  readonly user: {
+    /** The person as the provider last reported it (needs the project's user-data setting). */
+    getSync(): VendorUser | null;
+    get(): Promise<VendorUser>;
+    deleteWebauthnRegistration(id: string): Promise<unknown>;
   };
   readonly oauth: Readonly<
     Record<
@@ -83,6 +115,15 @@ interface VendorClient {
     register(options: { domain: string; is_passkey: boolean }): Promise<unknown>;
     authenticate(options: { domain: string; session_duration_minutes: number }): Promise<unknown>;
   };
+}
+
+interface VendorUser {
+  readonly emails?: readonly { readonly email?: string; readonly verified?: boolean }[];
+  readonly webauthn_registrations?: readonly {
+    readonly webauthn_registration_id: string;
+    readonly name?: string;
+    readonly verified?: boolean;
+  }[];
 }
 
 interface VendorModule {
@@ -113,6 +154,11 @@ export interface StytchSignInOptions {
    * is used, so a server render (no `window`) can compose the provider.
    */
   readonly passkeyDomain: string | (() => string);
+  /**
+   * The absolute URL of the app's reset page, which the reset message links to. A function is read
+   * only when a reset is asked for (a server render has no `window`).
+   */
+  readonly resetPasswordUrl?: string | (() => string);
   /** Told when sign-out could not revoke the session at the provider (the local session is cleared anyway). */
   readonly onRevokeFailed?: () => void;
   /** Test seam: the clock. */
@@ -125,6 +171,12 @@ const PUBLIC_TOKEN = /^public-token-(test|live)-[A-Za-z0-9-]{8,128}$/;
 const EMAIL_CODE_MINUTES = 10;
 
 const DEPLOYMENT_ERROR = /domain|origin|redirect|public_token|project|sdk|cors/i;
+
+function statusOf(error: unknown): unknown {
+  return typeof error === 'object' && error !== null
+    ? (error as { status_code?: unknown }).status_code
+    : undefined;
+}
 
 function reasonOf(error: unknown): SignInFailureReason {
   const status =
@@ -148,7 +200,24 @@ function reasonOf(error: unknown): SignInFailureReason {
   return 'unavailable';
 }
 
-const failed = (error: unknown): SignInOutcome => ({ kind: 'failed', reason: reasonOf(error) });
+/**
+ * A failure as the screens see it. For a weak password the provider's own words travel as `detail`
+ * (Fixora has no password rule, OD-HO-021-03), unless they would repeat the password.
+ */
+function failed(error: unknown, secret?: string): SignInOutcome {
+  const reason = reasonOf(error);
+  if (reason !== 'weak_password') return { kind: 'failed', reason };
+  const message =
+    typeof error === 'object' && error !== null
+      ? (error as { error_message?: unknown }).error_message
+      : undefined;
+  const safe =
+    typeof message === 'string' &&
+    message.length > 0 &&
+    message.length <= 300 &&
+    (secret === undefined || secret === '' || !message.includes(secret));
+  return safe ? { kind: 'failed', reason, detail: message } : { kind: 'failed', reason };
+}
 
 export function createStytchSignInProvider(options: StytchSignInOptions): SignInProvider {
   if (!PUBLIC_TOKEN.test(options.publicToken)) {
@@ -160,6 +229,8 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     options.load ?? (() => import('@stytch/vanilla-js/headless'));
   let client: Promise<VendorClient> | undefined;
   let methodId: string | undefined;
+  /** The address in play on this page, in memory only; the provider's own session is the fallback. */
+  let knownEmail: string | undefined;
   let loaded: VendorClient | undefined;
   const vendor = (): Promise<VendorClient> => {
     client ??= load().then((module) => {
@@ -175,6 +246,10 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
   const now = options.now ?? Date.now;
   const passkeyDomain = (): string =>
     typeof options.passkeyDomain === 'function' ? options.passkeyDomain() : options.passkeyDomain;
+  const resetUrl = (): string | undefined =>
+    typeof options.resetPasswordUrl === 'function'
+      ? options.resetPasswordUrl()
+      : options.resetPasswordUrl;
   const maxAgeMs = options.sessionMinutes * 60_000;
   /** The absolute cap, counted from the session's start: an older session is ended here. */
   const beyondCap = (sdk: VendorClient): boolean => {
@@ -190,16 +265,30 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
   }
 
   async function signIn(request: SignInRequest): Promise<SignInOutcome> {
+    // the address in play belongs to the request that named it: any other request starts clean, so
+    // a stale address of an earlier attempt is never offered a code later
+    if (
+      !(request.method === 'email_code' && request.step === 'confirm') &&
+      !(request.method === 'password' && request.step === 'set_password')
+    ) {
+      knownEmail = undefined;
+      methodId = undefined; // a code issued for an earlier request is not confirmable by a later one
+    }
     try {
       const sdk = await vendor();
       switch (request.method) {
         case 'email_code':
           if (request.step === 'send') {
-            methodId = (
-              await sdk.otps.email.loginOrCreate(request.email, {
-                expiration_minutes: EMAIL_CODE_MINUTES,
-              })
-            ).method_id;
+            knownEmail = request.email;
+            const sent =
+              request.attach === true
+                ? await sdk.otps.email.send(request.email, {
+                    expiration_minutes: EMAIL_CODE_MINUTES,
+                  })
+                : await sdk.otps.email.loginOrCreate(request.email, {
+                    expiration_minutes: EMAIL_CODE_MINUTES,
+                  });
+            methodId = sent.method_id;
             return { kind: 'code_sent' };
           }
           if (methodId === undefined) return { kind: 'failed', reason: 'expired' };
@@ -207,22 +296,98 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
           methodId = undefined;
           return { kind: 'signed_in' };
         case 'password':
-          // sign-up creates the password (and the session) in one call; the 30-day duration is
-          // asked for here, at creation, as for every other method
-          if (request.create === true) {
-            await sdk.passwords.create({
-              email: request.email,
-              password: request.password,
-              ...minutes,
-            });
-          } else {
-            await sdk.passwords.authenticate({
-              email: request.email,
-              password: request.password,
-              ...minutes,
-            });
+          switch (request.step) {
+            case 'sign_up': {
+              // email first: only a code is sent, and the same call serves a known and a new
+              // address; no password exists until the code has been confirmed (see set_password)
+              knownEmail = request.email;
+              methodId = (
+                await sdk.otps.email.loginOrCreate(request.email, {
+                  expiration_minutes: EMAIL_CODE_MINUTES,
+                })
+              ).method_id;
+              return { kind: 'code_sent' };
+            }
+            case 'set_password': {
+              if (sdk.session.getTokens() === null || beyondCap(sdk)) {
+                return { kind: 'failed', reason: 'expired' };
+              }
+              const email = accountAddress();
+              // the provider's own strength check first, for every address (OD-HO-021-03)
+              if (email !== undefined) {
+                const check = await sdk.passwords.strengthCheck({
+                  email,
+                  password: request.password,
+                });
+                if (check.valid_password === false) {
+                  const detail = [check.feedback?.warning, ...(check.feedback?.suggestions ?? [])]
+                    .filter((part): part is string => typeof part === 'string' && part !== '')
+                    .join(' ');
+                  const safe =
+                    detail !== '' && detail.length <= 300 && !detail.includes(request.password);
+                  return safe
+                    ? { kind: 'failed', reason: 'weak_password', detail }
+                    : { kind: 'failed', reason: 'weak_password' };
+                }
+              }
+              try {
+                await sdk.passwords.resetBySession({ password: request.password, ...minutes });
+              } catch (error) {
+                const outcome = failed(error, request.password);
+                // the provider no longer accepts the email factor as fresh: start the sign-up again
+                if (outcome.kind === 'failed' && outcome.reason === 'invalid') {
+                  // 401: the session or its email factor is no longer fresh; anything else the
+                  // person cannot fix by retyping fails closed
+                  return {
+                    kind: 'failed',
+                    reason: statusOf(error) === 401 ? 'expired' : 'unavailable',
+                  };
+                }
+                return outcome;
+              }
+              return { kind: 'signed_in' };
+            }
+            case 'reset_start': {
+              const redirect = resetUrl();
+              if (redirect === undefined) return { kind: 'failed', reason: 'not_supported' };
+              try {
+                await sdk.passwords.resetByEmailStart({
+                  email: request.email,
+                  reset_password_redirect_url: redirect,
+                });
+              } catch (error) {
+                // an unknown address must answer like a known one: only a limit or an outage shows
+                const reason = reasonOf(error);
+                if (reason === 'rate_limited' || reason === 'unavailable') {
+                  return { kind: 'failed', reason };
+                }
+              }
+              return { kind: 'reset_sent' };
+            }
+            case 'reset_complete':
+              try {
+                await sdk.passwords.resetByEmail({
+                  token: request.token,
+                  password: request.password,
+                  ...minutes,
+                });
+              } catch (error) {
+                const outcome = failed(error, request.password);
+                // a token the provider no longer knows is spent or expired: one stable state
+                return outcome.kind === 'failed' && outcome.reason === 'invalid'
+                  ? { kind: 'failed', reason: 'expired' }
+                  : outcome;
+              }
+              return { kind: 'signed_in' };
+            default:
+              knownEmail = request.email;
+              await sdk.passwords.authenticate({
+                email: request.email,
+                password: request.password,
+                ...minutes,
+              });
+              return { kind: 'signed_in' };
           }
-          return { kind: 'signed_in' };
         case 'oauth': {
           if (request.step === 'start') {
             await sdk.oauth[request.provider].start({
@@ -243,8 +408,25 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
           return { kind: 'failed', reason: 'not_supported' };
       }
     } catch (error) {
-      return failed(error);
+      return failed(
+        error,
+        request.method === 'password' && 'password' in request ? request.password : undefined,
+      );
     }
+  }
+
+  /** The provider session's own address first (it is the one a code verifies); the page's as a fallback. */
+  function accountAddress(): string | undefined {
+    if (loaded !== undefined) {
+      try {
+        const emails = loaded.user.getSync()?.emails ?? [];
+        const pick = emails.find((entry) => entry.verified !== true) ?? emails[0];
+        if (typeof pick?.email === 'string' && pick.email !== '') return pick.email;
+      } catch {
+        // the user data is not available (the project setting is off): fall back
+      }
+    }
+    return knownEmail;
   }
 
   return Object.freeze({
@@ -280,6 +462,40 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
         return { kind: 'failed', reason: reasonOf(error) };
       }
     },
+    async listPasskeys(): Promise<PasskeyListOutcome> {
+      try {
+        const sdk = await vendor();
+        if (sdk.session.getTokens() === null || beyondCap(sdk)) {
+          return { kind: 'failed', reason: 'invalid' };
+        }
+        const user = await sdk.user.get();
+        const passkeys = (user.webauthn_registrations ?? [])
+          .filter((entry) => entry.verified !== false)
+          .map((entry, index) => ({
+            id: entry.webauthn_registration_id,
+            label:
+              typeof entry.name === 'string' && entry.name !== ''
+                ? entry.name
+                : `Passkey ${String(index + 1)}`,
+          }));
+        return { kind: 'listed', passkeys };
+      } catch (error) {
+        return { kind: 'failed', reason: reasonOf(error) };
+      }
+    },
+    async removePasskey(id: string): Promise<RegisterPasskeyOutcome> {
+      try {
+        const sdk = await vendor();
+        if (sdk.session.getTokens() === null || beyondCap(sdk)) {
+          return { kind: 'failed', reason: 'invalid' };
+        }
+        await sdk.user.deleteWebauthnRegistration(id);
+        return { kind: 'registered' };
+      } catch (error) {
+        return { kind: 'failed', reason: reasonOf(error) };
+      }
+    },
+    accountEmail: accountAddress,
     subject(): string | undefined {
       // the SDK's local session is read synchronously once the SDK has loaded; before that, unknown
       if (loaded === undefined) return undefined;
@@ -297,6 +513,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     },
     async signOut() {
       methodId = undefined;
+      knownEmail = undefined;
       try {
         await end(await vendor());
       } catch {

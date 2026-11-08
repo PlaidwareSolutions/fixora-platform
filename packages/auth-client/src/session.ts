@@ -1,5 +1,6 @@
 import type { DestinationStore } from './destination.js';
 import type {
+  PasskeyListOutcome,
   RegisterPasskeyOutcome,
   SignInOutcome,
   SignInProvider,
@@ -44,6 +45,12 @@ export interface SessionController {
   signIn(request: SignInRequest): Promise<SignInOutcome>;
   /** Adds a passkey for the signed-in person; `not_supported` unless signed in and the provider can. */
   registerPasskey(): Promise<RegisterPasskeyOutcome>;
+  /** The signed-in person's passkeys; `not_supported` unless signed in and the provider can. */
+  listPasskeys(): Promise<PasskeyListOutcome>;
+  /** Removes one passkey of the signed-in person. */
+  removePasskey(id: string): Promise<RegisterPasskeyOutcome>;
+  /** The signed-in person's email address when the provider knows it (never logged or stored). */
+  accountEmail(): string | undefined;
   /** For the API client's credential hook; `undefined` unless signed in. */
   credential(): Promise<string | undefined>;
   /** Called by the app when the API answers `session_expired`; the screen keeps its input. */
@@ -192,6 +199,34 @@ export function createSessionController(options: SessionControllerOptions): Sess
         return await provider.registerPasskey();
       } catch {
         return { kind: 'failed', reason: 'unavailable' } as const;
+      }
+    },
+    async listPasskeys() {
+      if (state.status !== 'signed_in' || provider.listPasskeys === undefined) {
+        return { kind: 'failed', reason: 'not_supported' } as const;
+      }
+      try {
+        return await provider.listPasskeys();
+      } catch {
+        return { kind: 'failed', reason: 'unavailable' } as const;
+      }
+    },
+    async removePasskey(id: string) {
+      if (state.status !== 'signed_in' || provider.removePasskey === undefined) {
+        return { kind: 'failed', reason: 'not_supported' } as const;
+      }
+      try {
+        return await provider.removePasskey(id);
+      } catch {
+        return { kind: 'failed', reason: 'unavailable' } as const;
+      }
+    },
+    accountEmail() {
+      if (state.status !== 'signed_in') return undefined;
+      try {
+        return provider.accountEmail?.();
+      } catch {
+        return undefined;
       }
     },
     async credential() {

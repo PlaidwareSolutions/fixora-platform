@@ -15,9 +15,17 @@ export const E2E_PORTS = Object.freeze({
   control: port('E2E_CONTROL_PORT', 4311),
   web: port('E2E_WEB_PORT', 3101),
   storage: port('E2E_STORAGE_PORT', 4312),
+  /** FIX-HO-021: the second homeowner server, composed with the identity provider adapter over the SDK stand-in. */
+  webIdp: port('E2E_WEB_IDP_PORT', 3102),
 });
 
 export const API_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.api)}`;
 export const CONTROL_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.control)}`;
 export const WEB_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.web)}`;
 export const STORAGE_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.storage)}`;
+/**
+ * The second homeowner server is reached as `localhost`: a passkey's relying party id must be a
+ * domain name, and a browser refuses an IP address for it.
+ */
+export const IDP_WEB_ORIGIN = `http://localhost:${String(E2E_PORTS.webIdp)}`;
+export const IDP_WEB_READY_URL = `http://127.0.0.1:${String(E2E_PORTS.webIdp)}/health`;

@@ -407,3 +407,7 @@ Claude must not invent founder/legal/commercial thresholds.
 # 25. Definition of Done
 
 A feature is done when implementation, tests, contracts, telemetry, accessibility, error states, and documentation agree with this specification and the parent architecture documents.
+
+# Amendment 2026-11-07: section 5, account routes (FIX-HO-021)
+
+Add `/sign-up` (email first: address, code, password), `/forgot-password`, `/reset-password` (token page, `Referrer-Policy: no-referrer`, token removed from the address at once) and `/account/passkeys` (list, add, remove; `ACTIVE` accounts only; recent sign-in required) to the homeowner route table. `/account/pending` becomes an authenticated screen with resend, code entry and sign-out. The passkeys screen is linked from the home screen, not from the header, so a pending account is not offered it.

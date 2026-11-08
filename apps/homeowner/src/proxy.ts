@@ -12,6 +12,8 @@ import { providerOrigins } from './lib/sign-in-provider';
  */
 /** The one path that may use the camera and microphone. */
 const ROUTES_CAPTURE = '/diagnose/capture';
+/** The one path whose address carries a token (FIX-HO-021 password reset): it sends no referrer. */
+const ROUTES_TOKEN = '/reset-password';
 
 export function proxy(request: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
@@ -21,6 +23,7 @@ export function proxy(request: NextRequest): NextResponse {
     apiOrigin: settings.apiBaseUrl,
     storageOrigin: settings.storageOrigin,
     allowCapture: request.nextUrl.pathname === ROUTES_CAPTURE,
+    carriesToken: request.nextUrl.pathname === ROUTES_TOKEN,
     provider: providerOrigins(settings.authProvider),
     developmentRuntime: process.env.NODE_ENV === 'development',
   });

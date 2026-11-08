@@ -383,3 +383,7 @@ The domain foundation is complete when:
 - **Section 10, Consumed events.** `USER_DELETION_DUE` is consumed by this domain (consumer `customer-identity.account-deleted`), which erases the user's personal data unless a retention hold applies (ADR-0011).
 - **Section 16, Background jobs.** `AccountDeletionWorkflow` publishes `USER_DELETION_DUE`; its delay and selection predicate stay governed placeholders (OD-0011-2).
 - **Requirements.** FIX-ID-004 registers the events and implements the publisher and the consumer.
+
+# Amendment 2026-11-07: passkey recent sign-in and verification order (FIX-HO-021)
+
+Passkey registration and removal happen at the identity provider, so the API offers a recent-sign-in check (`GET /api/v1/me/recent-sign-in`) the client must pass first; the check is advisory until the founder decides on server-mediated registration, and it refuses any account that is not `ACTIVE`. Password and passkey credentials are created only after the account's address is proven (sign-up is email first).

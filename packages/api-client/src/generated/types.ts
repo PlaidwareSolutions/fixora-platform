@@ -52,6 +52,11 @@ export type UserAccountResponse = {
   readonly version: number;
 };
 
+/** The sign-in is recent enough for a credential change (FIX-HO-021). */
+export type RecentSignInResponse = {
+  readonly confirmed: true;
+};
+
 /** A closed account and what the closure did to its households (ADR-0012 R20). */
 export type ClosedAccountResponse = {
   readonly user_id: string;
@@ -1485,6 +1490,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PropertyAccessResponse;
+  };
+  readonly confirmRecentSignIn: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: RecentSignInResponse;
   };
   readonly acceptTerms: {
     readonly params: undefined;

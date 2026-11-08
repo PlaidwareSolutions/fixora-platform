@@ -16,6 +16,11 @@ export interface SecurityHeaderOptions {
     readonly frame: readonly string[];
     readonly script: readonly string[];
   };
+  /**
+   * True only for a page whose address carries a token (the password reset page, FIX-HO-021): no
+   * `Referer` leaves it at all, not even its origin.
+   */
+  readonly carriesToken?: boolean;
   /** Next's development runtime needs `'unsafe-eval'`; never in a built app. */
   readonly developmentRuntime: boolean;
 }
@@ -58,7 +63,8 @@ export function securityHeaders(options: SecurityHeaderOptions): Readonly<Record
   return Object.freeze({
     'content-security-policy': contentSecurityPolicy(options),
     'x-content-type-options': 'nosniff',
-    'referrer-policy': 'strict-origin-when-cross-origin',
+    'referrer-policy':
+      options.carriesToken === true ? 'no-referrer' : 'strict-origin-when-cross-origin',
     'permissions-policy':
       options.allowCapture === true
         ? 'camera=(self), microphone=(self), geolocation=()'

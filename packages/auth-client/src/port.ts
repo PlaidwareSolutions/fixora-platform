@@ -23,18 +23,52 @@ export type OAuthProviderName = (typeof OAUTH_PROVIDERS)[number];
 
 /** One sign-in step, as the screen asks for it. */
 export type SignInRequest =
-  | { readonly method: 'email_code'; readonly step: 'send'; readonly email: string }
+  | {
+      readonly method: 'email_code';
+      readonly step: 'send';
+      readonly email: string;
+      /**
+       * Verify the address of the session the person already has (the pending-account screen),
+       * instead of signing in by email. Additive (FIX-HO-021); absent keeps the sign-in behaviour.
+       */
+      readonly attach?: boolean;
+    }
   | { readonly method: 'email_code'; readonly step: 'confirm'; readonly code: string }
   | {
       readonly method: 'password';
+      /** Absent or `sign_in`: sign an existing account in with its password. */
+      readonly step?: 'sign_in';
       readonly email: string;
       readonly password: string;
-      /**
-       * Sign-up: create the account's password and start the session (additive after the freeze;
-       * absent or false signs an existing account in). The provider's own strength rule answers
-       * `weak_password`; Fixora encodes no password policy.
-       */
-      readonly create?: boolean;
+    }
+  /**
+   * Sign-up, step one (FIX-HO-021, email first): sends a verification code to the address and
+   * answers `code_sent`. No account holds a password or a passkey before its address is proven:
+   * the code is confirmed with the `email_code` `confirm` step (which signs the person in with a
+   * verified address), and only then `set_password` chooses the password. A known address is sent
+   * a sign-in code instead; the screen is the same either way. The sameness is Fixora's, on screen:
+   * what the provider's network answers reveal for known and unknown addresses, to a script holding
+   * the public token, is the provider's (AC-11 checks it; plan hand-off H3).
+   */
+  | { readonly method: 'password'; readonly step: 'sign_up'; readonly email: string }
+  /**
+   * Sign-up, step two, and "add a password" while signed in: sets the password of the person who
+   * just proved their address, inside the provider's fresh email-factor window. The provider's own
+   * strength check runs first, for every address, so a weak password always answers
+   * `weak_password`. An expired window is `expired` (start again). Fixora has no password rule.
+   */
+  | { readonly method: 'password'; readonly step: 'set_password'; readonly password: string }
+  /** Asks for a reset message; answers `reset_sent` for any address (no account enumeration). */
+  | { readonly method: 'password'; readonly step: 'reset_start'; readonly email: string }
+  /**
+   * Sets a new password with the token of the reset message and signs the person in. The token is
+   * the caller's to keep in memory only; it is never shown, logged or stored.
+   */
+  | {
+      readonly method: 'password';
+      readonly step: 'reset_complete';
+      readonly token: string;
+      readonly password: string;
     }
   | {
       readonly method: 'oauth';
@@ -64,15 +98,35 @@ export type SignInFailureReason =
 
 export type SignInOutcome =
   | { readonly kind: 'signed_in' }
+  /** A reset message was requested; the same answer for any address. */
+  | { readonly kind: 'reset_sent' }
   /** The email code was sent; the screen asks for it next. */
   | { readonly kind: 'code_sent' }
   /** The browser is leaving for the provider (OAuth start); nothing else to do. */
   | { readonly kind: 'redirecting' }
-  | { readonly kind: 'failed'; readonly reason: SignInFailureReason };
+  | {
+      readonly kind: 'failed';
+      readonly reason: SignInFailureReason;
+      /**
+       * Only for `weak_password`: the provider's own reason in plain words (Fixora sets no password
+       * rule, OD-HO-021-03). Never contains the password; dropped if it would.
+       */
+      readonly detail?: string;
+    };
 
 /** The result of adding a passkey to the signed-in person's account. */
 export type RegisterPasskeyOutcome =
   | { readonly kind: 'registered' }
+  | { readonly kind: 'failed'; readonly reason: SignInFailureReason };
+
+/** One passkey of the signed-in person: an opaque id and a label. No credential material. */
+export interface PasskeyEntry {
+  readonly id: string;
+  readonly label: string;
+}
+
+export type PasskeyListOutcome =
+  | { readonly kind: 'listed'; readonly passkeys: readonly PasskeyEntry[] }
   | { readonly kind: 'failed'; readonly reason: SignInFailureReason };
 
 export type RestoreOutcome = 'signed_in' | 'signed_out' | 'unavailable';
@@ -98,6 +152,16 @@ export interface SignInProvider {
    * provider cannot). Needs a live session and a user gesture; sign-in with a passkey is `signIn`.
    */
   registerPasskey?(): Promise<RegisterPasskeyOutcome>;
+  /** The signed-in person's passkeys (additive, FIX-HO-021); absent when the provider cannot. */
+  listPasskeys?(): Promise<PasskeyListOutcome>;
+  /** Removes one passkey of the signed-in person (additive, FIX-HO-021). */
+  removePasskey?(id: string): Promise<RegisterPasskeyOutcome>;
+  /**
+   * The email address of the signed-in person, to show on the verification screen and to address
+   * the resend (additive, FIX-HO-021). Held in memory or read from the provider's own session;
+   * `undefined` when unknown. Never logged, stored or sent anywhere by Fixora.
+   */
+  accountEmail?(): string | undefined;
   /**
    * A stable, non-secret id of the signed-in person at the provider (additive after the freeze;
    * absent when the provider cannot tell). The session controller compares it before and after an
