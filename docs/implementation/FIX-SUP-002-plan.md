@@ -93,7 +93,7 @@ Organization-typed, `technician` only: `technician.self.profile.create`, `techni
 | Every command and query exists or is deferred with its reason | section 2; `contracts/application.contract.test.ts` holds the operation list against `manifest.yaml` |
 | Each handler follows the section 7 order | `application/commands/application.integration.test.ts`: a stale version and a refused state ask no port; a refused step writes nothing |
 | A failed port read refuses and writes nothing | the same file: scope, gate, requirements, block, service area, store (signing and inspecting) each failing; row, version, operation id, audit rows and evidence rows unchanged; `apps/api/src/supply-routes.integration.test.ts` for the region lookup |
-| A retried command returns the prior result | the same file: invite, profile, step, skills, availability, zones, approve, verify, activate, background check, evidence confirm each run twice with one operation id, the DTO has no `user_id` and a replay adds no audit row; `application/commands/runtime.test.ts` for the helpers |
+| A retried command returns the prior result | the same file: invite, profile, step, skills, availability, zones, approve, verify, activate, background check, evidence confirm each run twice with one operation id (evidence confirm is idempotent by state, `verified_at`, as it keeps no operation record), the DTO has no `user_id` and a replay adds no audit row; `application/commands/runtime.test.ts` for the helpers |
 | Organization from the resource | `apps/api/src/supply-routes.integration.test.ts`: administrator of A on B's technician and credential refused on every contractor-facing route, unknown ids 403, and an attack row that names A in the body and query against B's resource (the decision is made on B) |
 | Invariant 4 positive check | the same file: a contractor administrator cannot call any `/manage` decision; a staff member who is also a member of the contractor is refused by G-3 (approve, verify, payment confirmation, activation) |
 | `approved_at` writer | `application/commands/application.integration.test.ts`: `approved_at` and `approved_by_user_id` equal the time and the checked decider |
@@ -135,7 +135,7 @@ Branch head at the time: after `FIX-SUP-002: helper unit tests, credential decid
 | The audit row of a transition is not written | `application`: the whole onboarding path |
 | The manual confirmation is not recorded | `application`: the whole onboarding path; the manual payment confirmation is recorded |
 | Technician-held insurance allowed | `application`: insurance is held by the contractor only |
-| A refused state still asks the policy | `application`: a stale version / wrong state asks no port |
+| A refused state still asks the policy or Identity (the independence check of payment and activation sits after the state check) | `application`: a stale version / wrong state asks no port |
 | A staff decision route outside `/manage` | `staff-routes.integration`: a permission only staff roles hold is mounted only under /manage |
 | A technician route takes its organization from a caller-chosen value | `supply-routes.integration`: the same calls on another company answer 403 alike (H-3) |
 | A credential route resolves the wrong organization | the same, and the evidence journey |
@@ -167,7 +167,7 @@ Deltas from the plan above:
 | H-9 | Composing an object store and the evidence limits in the bootstrap when storage is wired | the deployment that wires storage |
 | H-10 | Tie the technician slot to the Identity invitation (today any technician-role member of the same contractor can claim an open `INVITED` slot) | FIX-CON-004 |
 | H-11 | FIX-CON-007 replaces D7 (service area = a zone naming a known region) with ZIP-list coverage; FD-01 named the pilot zone on 2026-11-08 (ZIP list 77406, 77407). D7 stays as the interim | FIX-CON-007 |
-| H-12 | A reject-evidence path (a mismatching or abandoned `PENDING_UPLOAD` slot has none) and an orphan-object rule: the signed link carries `if-none-match`, so an object uploaded to a slot that is never confirmed stays in storage with no row confirming it. Needs a sweep or retention rule | FIX-SUP-004 (jobs), FIX-DATA-007 (retention) |
+| H-12 | A reject-evidence path (a mismatching or abandoned `PENDING_UPLOAD` slot has none) and an orphan-object rule: the signed link carries `if-none-match`, so an object uploaded to a slot that is never confirmed stays in storage with no row confirming it. Needs a sweep or retention rule. The reject path must also **release** upload slots: five dead `PENDING_UPLOAD` slots block a credential for good (`SUPPLY_EVIDENCE_SLOTS_FULL`); until then the recovery is to submit a new credential | FIX-SUP-004 (jobs), FIX-DATA-007 (retention) |
 | H-13 | Whether the signed upload URL should be carried in a `once` field of the answer (never stored) instead of the stored answer: an HTTP replay returns the stored URL, which may have expired | The evidence rework (with H-12) |
 
 ## 9. Fix round after the independent review

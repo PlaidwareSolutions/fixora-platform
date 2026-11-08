@@ -687,7 +687,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       permission: TECHNICIAN_PAYMENT_READINESS_CONFIRM,
       staff: true,
       versioned: true,
-      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...TRANSITION, ...WRITE],
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...DECIDER, ...TRANSITION, ...WRITE],
       handle: async (request) =>
         respond(
           await commands.confirmPaymentReadiness(
@@ -732,6 +732,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       errors: [
         REQUEST_INVALID,
         NOT_FOUND.technician,
+        ...DECIDER,
         error('SUPPLY_NOT_ELIGIBLE'),
         error('SUPPLY_SERVICE_PROFILE_NOT_APPROVED'),
         ...TRANSITION,

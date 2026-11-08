@@ -832,11 +832,12 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       contentType: 'application/pdf',
       sizeBytes: 10,
     });
+    const confirmOperation = newOperation();
     const confirm = () =>
       r().run((tx) =>
         r().app.commands.confirmCredentialEvidenceUpload(tx, {
           actor: user(admin),
-          operationId: newOperation(),
+          operationId: confirmOperation,
           credentialId,
           evidenceId,
           body: undefined,
@@ -1011,6 +1012,45 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       'SUPPLY_SELF_APPROVAL_REFUSED',
     );
     expect(r().control.calls.requirements).toBe(requirementReads);
+
+    // a refused state asks Identity nothing (N-2): payment on an onboarding step that is not
+    // PAYMENT_PENDING, activation of a technician already ended
+    const early = await walk('submit');
+    const ended = await walk('approve');
+    const scopeReads = r().control.calls.scope;
+    const requirementReadsNow = r().control.calls.requirements;
+    const wrongPayment = await appRejection(
+      r().run((tx) =>
+        r().app.commands.confirmPaymentReadiness(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          technicianId: early.technician.id,
+          body: { expected_version: early.technician.version, reason_code: 'FIXTURE_MANUAL' },
+        }),
+      ),
+    );
+    expect(wrongPayment.code).toBe('SUPPLY_INVALID_STATE_TRANSITION');
+    const ending = await r().run((tx) =>
+      r().app.commands.deactivateTechnician(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        technicianId: ended.technician.id,
+        body: { expected_version: ended.technician.version, reason_code: 'FIXTURE_ENDED' },
+      }),
+    );
+    const wrongActivate = await appRejection(
+      r().run((tx) =>
+        r().app.commands.activateTechnician(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          technicianId: ended.technician.id,
+          body: { expected_version: ending.data.version },
+        }),
+      ),
+    );
+    expect(wrongActivate.code).toBe('SUPPLY_INVALID_STATE_TRANSITION');
+    expect(r().control.calls.scope).toBe(scopeReads);
+    expect(r().control.calls.requirements).toBe(requirementReadsNow);
   });
 
   test('concurrent payment confirmations: one wins, the other refuses, one record stays for the winner (m-6)', async () => {

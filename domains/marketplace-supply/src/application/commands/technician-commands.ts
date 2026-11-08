@@ -308,10 +308,10 @@ export function confirmPaymentReadiness(
     ({ body, actor }) => {
       const reasonCode = readReasonCode(body);
       return {
-        prepare: (aggregate) =>
-          requireIndependentCaller(runtime, tx, actor, aggregate, 'confirmPaymentReadiness'),
         command: async (aggregate) => {
           if (aggregate === undefined) return { operation: 'confirmPaymentReadiness', gate: null };
+          // after the state check, so a refused state asks Identity nothing (N-2)
+          await requireIndependentCaller(runtime, tx, actor, aggregate, 'confirmPaymentReadiness');
           await runtime.app.recordManualConfirmation(tx, {
             technicianId: input.technicianId,
             step: 'PAYMENT_READINESS',
@@ -437,8 +437,7 @@ export function activateTechnician(
       allowed: VERSION_ONLY,
     },
     ({ actor }) => ({
-      prepare: async (aggregate) => {
-        await requireIndependentCaller(runtime, tx, actor, aggregate, 'activateTechnician');
+      prepare: (aggregate) => {
         if (
           aggregate.serviceProfile?.approvedAt === undefined ||
           aggregate.serviceProfile.approvedAt === null
@@ -446,14 +445,22 @@ export function activateTechnician(
           throw new AppError(SUPPLY_SERVICE_PROFILE_NOT_APPROVED);
         }
       },
-      command: async (aggregate) => ({
-        operation: 'activateTechnician',
-        actorUserId: actor.userId,
-        eligibility:
-          aggregate === undefined
-            ? { requirements: null, blockState: 'UNKNOWN', serviceArea: 'UNKNOWN' }
-            : await readOutsideInputs(runtime, tx, aggregate),
-      }),
+      command: async (aggregate) => {
+        if (aggregate === undefined) {
+          return {
+            operation: 'activateTechnician',
+            actorUserId: actor.userId,
+            eligibility: { requirements: null, blockState: 'UNKNOWN', serviceArea: 'UNKNOWN' },
+          };
+        }
+        // after the state check, so a refused state asks Identity nothing (N-2)
+        await requireIndependentCaller(runtime, tx, actor, aggregate, 'activateTechnician');
+        return {
+          operation: 'activateTechnician',
+          actorUserId: actor.userId,
+          eligibility: await readOutsideInputs(runtime, tx, aggregate),
+        };
+      },
     }),
   );
 }
