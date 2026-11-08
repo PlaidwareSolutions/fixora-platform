@@ -47,6 +47,14 @@ operations:
     - ActivateTechnician
     - SuspendTechnician
     - DeactivateTechnician
+    - SubmitTechnicianProfile
+    - ConfirmOnboardingStep
+    - ConfirmPaymentReadiness
+    - ApproveTechnician
+    - RejectTechnician
+    - StartCredentialVerification
+    - RequestCredentialEvidenceUpload
+    - ConfirmCredentialEvidenceUpload
   # Section 8
   queries:
     - GetTechnician
@@ -57,6 +65,7 @@ operations:
     - GetAvailability
     - GetCredentialStatus
     - GetServiceZones
+    - GetMyTechnician
   # Section 16
   jobs:
     - CredentialExpirationScan

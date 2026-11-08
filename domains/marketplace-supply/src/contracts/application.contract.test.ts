@@ -16,9 +16,11 @@ import * as application from './application.js';
 const COMMANDS: Readonly<Record<string, readonly string[]>> = {
   CreateContractor: ['createContractor'],
   InviteTechnician: ['inviteTechnician'],
-  CreateTechnicianProfile: ['createTechnicianProfile', 'submitTechnicianProfile'],
+  CreateTechnicianProfile: ['createTechnicianProfile'],
+  SubmitTechnicianProfile: ['submitTechnicianProfile'],
   SubmitCredential: ['submitCredential'],
-  VerifyCredential: ['startCredentialVerification', 'verifyCredential'],
+  VerifyCredential: ['verifyCredential'],
+  StartCredentialVerification: ['startCredentialVerification'],
   RejectCredential: ['rejectCredential'],
   RecordInsurance: ['recordInsurance'],
   RecordBackgroundCheck: ['recordBackgroundCheck'],
@@ -28,6 +30,12 @@ const COMMANDS: Readonly<Record<string, readonly string[]>> = {
   ActivateTechnician: ['activateTechnician'],
   SuspendTechnician: ['suspendTechnician'],
   DeactivateTechnician: ['deactivateTechnician'],
+  ConfirmOnboardingStep: ['confirmOnboardingStep'],
+  ConfirmPaymentReadiness: ['confirmPaymentReadiness'],
+  ApproveTechnician: ['approveTechnician'],
+  RejectTechnician: ['rejectTechnician'],
+  RequestCredentialEvidenceUpload: ['requestCredentialEvidenceUpload'],
+  ConfirmCredentialEvidenceUpload: ['confirmCredentialEvidenceUpload'],
 };
 
 const QUERIES: Readonly<Record<string, string>> = {
@@ -38,6 +46,7 @@ const QUERIES: Readonly<Record<string, string>> = {
   GetAvailability: 'getAvailability',
   GetCredentialStatus: 'getCredentialStatus',
   GetServiceZones: 'getServiceZones',
+  GetMyTechnician: 'getMyTechnician',
 };
 
 /** Deferred, each with its reason (plan section 2). */
