@@ -155,11 +155,14 @@ export function createEligibilityRecalculationJob(deps: {
         ),
       );
     }
-    logger.info('eligibility recalculation run', {
+    // a persistent failure leaves the requests pending and is logged on every run: the escalation to
+    // an OpsCase waits for Operations (hand-off H-4); until then the warn line and the count are it
+    logger[failed > 0 ? 'warn' : 'info']('eligibility recalculation run', {
       requests: requests.length,
       evaluated,
       recorded,
       failed,
+      requests_left_pending: failed > 0 ? requests.length : 0,
     });
     return {
       outcome: failed > 0 ? 'partial' : 'succeeded',

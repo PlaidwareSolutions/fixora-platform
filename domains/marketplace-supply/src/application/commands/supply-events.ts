@@ -32,7 +32,7 @@ import type { TechnicianTransitionRecord } from '../../domain/state-machines/tec
  * built from the aggregates as the repositories saved them. Pure: no clock, no I/O. The outbox mints
  * `event_id` and `recorded_at`, takes the correlation from the unit of work and validates the whole
  * envelope against the registered schema before any statement (FIX-EVT-002). Payloads carry
- * identifiers, closed statuses, versions, counts, opaque codes and instants: never a licence number,
+ * identifiers, closed statuses, versions, counts, caller-supplied pattern-checked codes and instants: never a licence number,
  * a policy number, a carrier or legal name, an object key, a link or free text. A builder refuses a
  * record that is not in the state its event announces (a `TypeError`, so the command fails closed).
  */

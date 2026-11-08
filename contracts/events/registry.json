@@ -634,7 +634,7 @@
       "status": "registered",
       "payload_schema": "marketplace-supply/credential_submitted.v1.schema.json",
       "examples": "marketplace-supply/credential_submitted.v1.examples.json",
-      "pii_classification": "INTERNAL",
+      "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
     {
@@ -646,7 +646,7 @@
       "status": "registered",
       "payload_schema": "marketplace-supply/credential_verified.v1.schema.json",
       "examples": "marketplace-supply/credential_verified.v1.examples.json",
-      "pii_classification": "INTERNAL",
+      "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
     {
@@ -658,7 +658,7 @@
       "status": "registered",
       "payload_schema": "marketplace-supply/credential_rejected.v1.schema.json",
       "examples": "marketplace-supply/credential_rejected.v1.examples.json",
-      "pii_classification": "INTERNAL",
+      "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
     {
@@ -670,7 +670,7 @@
       "status": "registered",
       "payload_schema": "marketplace-supply/credential_expiring.v1.schema.json",
       "examples": "marketplace-supply/credential_expiring.v1.examples.json",
-      "pii_classification": "INTERNAL",
+      "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
     {
@@ -682,7 +682,7 @@
       "status": "registered",
       "payload_schema": "marketplace-supply/credential_expired.v1.schema.json",
       "examples": "marketplace-supply/credential_expired.v1.examples.json",
-      "pii_classification": "INTERNAL",
+      "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
     {
@@ -694,7 +694,7 @@
       "status": "registered",
       "payload_schema": "marketplace-supply/insurance_recorded.v1.schema.json",
       "examples": "marketplace-supply/insurance_recorded.v1.examples.json",
-      "pii_classification": "INTERNAL",
+      "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
     {
@@ -730,7 +730,7 @@
       "status": "registered",
       "payload_schema": "marketplace-supply/technician_suspended.v1.schema.json",
       "examples": "marketplace-supply/technician_suspended.v1.examples.json",
-      "pii_classification": "INTERNAL",
+      "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },
     {

@@ -531,4 +531,59 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
     ).toEqual([]);
     expect(await typesOf(technician.id)).toEqual(['technician_invited']);
   });
+
+  test('M-1: a credential code equal to the licence or policy number of the same body is refused, and nothing is written', async () => {
+    const contractorId = await createContractorId();
+    const technician = await invite(contractorId);
+    const submit = (code: string, number: string) =>
+      r().run((tx) =>
+        r().app.commands.submitCredential(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          holder: { technicianId: technician.id },
+          body: {
+            credential_code: code,
+            kind: 'LICENSE',
+            expires_at: FUTURE,
+            license: {
+              license_number: number,
+              issuing_authority: 'Fixture Board',
+              jurisdiction: 'US-TX',
+            },
+          },
+        }),
+      );
+    // case, spaces, dashes and underscores do not hide it
+    for (const [code, number] of [
+      ['TX1234567', 'tx-1234567'],
+      ['TX_1234567', 'TX 1234567'],
+    ] as const) {
+      const error = await appRejection(submit(code, number));
+      expect(error.code).toBe('SUPPLY_CREDENTIAL_CODE_IS_NUMBER');
+      expect(JSON.stringify(error)).not.toContain(number);
+    }
+    const insurance = await appRejection(
+      r().run((tx) =>
+        r().app.commands.recordInsurance(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          holder: { contractorId },
+          body: {
+            credential_code: 'POL123456',
+            expires_at: FUTURE,
+            carrier_name: SENTINEL_CARRIER,
+            policy_number: 'pol-123456',
+            effective_at: '2026-11-01T00:00:00Z',
+          },
+        }),
+      ),
+    );
+    expect(insurance.code).toBe('SUPPLY_CREDENTIAL_CODE_IS_NUMBER');
+    const written = await db().transaction((tx) =>
+      tx.query('SELECT 1 FROM supply.credentials WHERE contractor_id = $1', [contractorId]),
+    );
+    expect(written.rows).toEqual([]);
+    // a distinct code passes
+    expect((await submit('FIXTURE_LICENSE', 'needle-license-number-M1')).outcome).toBe('created');
+  });
 });

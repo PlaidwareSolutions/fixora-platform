@@ -5,6 +5,7 @@ import type { Technician } from '../aggregates/model.js';
 import {
   CONTRACTOR,
   REVIEWER,
+  TECHNICIAN_ID,
   USER,
   eligibleInput,
   reviewer,
@@ -135,7 +136,7 @@ describe('the technician operations', () => {
       confirmDocuments(technician('DOCUMENTS_PENDING'), satisfiedFor('confirmDocuments'))
         .transition,
     ).toMatchObject({
-      policyName: 'fixture_policy',
+      policyName: 'supply.fixture-policy',
       policyVersion: 2,
     });
   });
@@ -202,6 +203,29 @@ describe('the technician operations', () => {
     );
   });
 
+  test('m-3: a requirement policy name outside the platform grammar refuses at prepare time, before any event', () => {
+    for (const policyName of ['Fixture_Policy', 'fixture', 'supply.fixture_policy']) {
+      expect(() =>
+        activateTechnician(technician('APPROVED'), {
+          actorUserId: REVIEWER,
+          eligibility: eligibleInput({
+            requirements: {
+              policyName,
+              policyVersion: 2,
+              requiredCredentialCodes: ['FIXTURE_CODE'],
+              requiredSkillIds: [TECHNICIAN_ID],
+            },
+          }),
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          code: 'SUPPLY_NOT_ELIGIBLE',
+          details: { reason_codes: ['NO_ACTIVE_REQUIREMENTS'] },
+        }),
+      );
+    }
+  });
+
   test('an activation records the requirement set it passed', () => {
     expect(
       activateTechnician(technician('APPROVED'), {
@@ -211,7 +235,7 @@ describe('the technician operations', () => {
     ).toMatchObject({
       decidedByUserId: null,
       actorUserId: REVIEWER,
-      policyName: 'fixture_policy',
+      policyName: 'supply.fixture-policy',
       policyVersion: 2,
     });
   });

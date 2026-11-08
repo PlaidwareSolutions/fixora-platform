@@ -355,6 +355,19 @@ export const SUPPLY_CREDENTIAL_HOLDER_INVALID = defineError({
   owner: APPLICATION_OWNER,
 });
 
+/**
+ * FIX-SUP-004 M-1: the credential code is a caller-supplied, pattern-checked string that leaves Supply
+ * in events, so it must not be the licence or policy number typed into the code field.
+ */
+export const SUPPLY_CREDENTIAL_CODE_IS_NUMBER = defineError({
+  code: 'SUPPLY_CREDENTIAL_CODE_IS_NUMBER',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The credential code must be a code, not the licence or policy number.',
+  owner: APPLICATION_OWNER,
+});
+
 /** OD-W3-04: no background-check provider is chosen, so no outcome can be read. */
 export const SUPPLY_BACKGROUND_CHECK_UNAVAILABLE = defineError({
   code: 'SUPPLY_BACKGROUND_CHECK_UNAVAILABLE',
@@ -379,5 +392,6 @@ export const SUPPLY_APPLICATION_ERRORS = Object.freeze([
   SUPPLY_EVIDENCE_SLOTS_FULL,
   SUPPLY_EVIDENCE_MISMATCH,
   SUPPLY_CREDENTIAL_HOLDER_INVALID,
+  SUPPLY_CREDENTIAL_CODE_IS_NUMBER,
   SUPPLY_BACKGROUND_CHECK_UNAVAILABLE,
 ]);

@@ -215,4 +215,43 @@ describe('FIX-SUP-004: EligibilityRecalculation', () => {
     expect((await r.run(r.worker.eligibilityRecalculationJob)).outcome).toBe('succeeded');
     expect(await pending()).toBe(0);
   });
+
+  test('m-2: one evaluation that throws keeps every request pending, the others are still evaluated, and a healthy run finishes', async () => {
+    const r = rig();
+    const broken = await activeTechnician();
+    const fine = await activeTechnician();
+    // a database fault for one technician only: its decision insert is refused
+    await db().transaction(async (tx) => {
+      await tx.query(
+        `CREATE FUNCTION supply.test_refuse_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.technician_id = '${broken.id}' THEN RAISE EXCEPTION 'refused for the test'; END IF;
+           RETURN NEW;
+         END $$`,
+      );
+      await tx.query(
+        `CREATE TRIGGER test_refuse_decision BEFORE INSERT ON supply.eligibility_decisions
+         FOR EACH ROW EXECUTE FUNCTION supply.test_refuse_decision()`,
+      );
+    });
+    try {
+      await request('POLICY_VERSION_ACTIVATED');
+      const before = await pending();
+      const result = await r.run(r.worker.eligibilityRecalculationJob);
+      expect(result.outcome).toBe('partial');
+      expect(result.summary).toMatchObject({ failed: 1 });
+      expect(await pending()).toBe(before); // none marked DONE
+      expect(await decisions(broken.id)).toEqual([]);
+      expect(await decisions(fine.id)).toHaveLength(1);
+    } finally {
+      await db().transaction(async (tx) => {
+        await tx.query('DROP TRIGGER test_refuse_decision ON supply.eligibility_decisions');
+        await tx.query('DROP FUNCTION supply.test_refuse_decision()');
+      });
+    }
+    const healthy = await r.run(r.worker.eligibilityRecalculationJob);
+    expect(healthy.outcome).toBe('succeeded');
+    expect(await pending()).toBe(0);
+    expect(await decisions(broken.id)).toHaveLength(1);
+  });
 });

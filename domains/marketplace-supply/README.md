@@ -67,10 +67,15 @@ PostgreSQL holds metadata only, and a key is never authorization.
 ## Events, consumers and jobs (FIX-SUP-004)
 
 The fourteen events of specification section 9 are registered (`contracts/events/marketplace-supply/`,
-`INTERNAL`, `delivered-outbox-event`) and appended through the required outbox in the transaction of
+`delivered-outbox-event`; `CONFIDENTIAL` for the five credential events, `INSURANCE_RECORDED` and
+`TECHNICIAN_SUSPENDED`, `INTERNAL` for the rest) and appended through the required outbox in the transaction of
 their state change, after the audit row: a replay, a refusal and an unchanged outcome append nothing,
 and a failing append rolls the change back. Payloads carry identifiers, closed statuses, versions,
-counts, opaque codes and instants: never a licence number, policy number, carrier or legal name.
+counts, caller-supplied pattern-checked codes and instants: never a licence number, policy number,
+carrier or legal name. The `credential_code` and `reason_code` are strings checked only for a code
+pattern, not closed vocabularies (OD-W3-02 owns the credential-code question), so those events are
+CONFIDENTIAL and `SubmitCredential` and `RecordInsurance` refuse a code equal to the licence or
+policy number of the same body (`SUPPLY_CREDENTIAL_CODE_IS_NUMBER`).
 Rejecting and deactivating a technician publish nothing (section 9 names no event: hand-off H-2).
 Events of one transaction share a version and are not ordered among themselves; a `VERIFIED`
 credential past its expiry publishes `CREDENTIAL_EXPIRING` and `CREDENTIAL_EXPIRED` in one
@@ -84,7 +89,7 @@ payload), the two expiration scans (`supply-credential-expiration-scan`,
 actor) and `supply-eligibility-recalculation` (a change-only decision record). `CLAIM_OPENED` is not
 consumed (no producer before Wave 6). `TechnicianActivationReviewProjection` and
 `BackgroundCheckStatusSync` are not built (no reader; OD-W3-04). The warning window before expiry is
-the founder's open value (OD-SUP-004-01): unset, nothing is marked early. `supply.aggregate_operations`
+OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code): while unset, nothing is marked early. `supply.eligibility_decisions` and `supply.eligibility_recalculation_requests` are kept until OD-W3-09 is decided. `supply.aggregate_operations`
 is retention class `supply-aggregate-operation` (30 days, FD-14 statement 8).
 
 ## What is deliberately absent

@@ -226,7 +226,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   const organizationInvitations = organizationInvitationSettingsFrom(
     config.organization_invitations,
   );
-  // FIX-SUP-004 D-6: the warning window is the founder's (OD-SUP-004-01); unset marks nothing early
+  // FIX-SUP-004 D-6: the warning window is OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code); unset marks nothing early
   const supplyWarningWindowMs = supplyWarningWindowMsFrom(config.supply_expiry);
   const contracts = loadEventContracts({
     repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),

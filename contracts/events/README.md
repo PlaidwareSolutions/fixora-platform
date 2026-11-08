@@ -82,8 +82,10 @@ instants only, `additionalProperties: false`: `CONTRACTOR_CREATED`, `TECHNICIAN_
 `CREDENTIAL_EXPIRING`, `CREDENTIAL_EXPIRED`, `INSURANCE_RECORDED`, `TECHNICIAN_APPROVED`,
 `TECHNICIAN_ACTIVATED`, `TECHNICIAN_SUSPENDED`, `TECHNICIAN_AVAILABILITY_CHANGED` and
 `SERVICE_ZONE_CHANGED`. Payload types are in `@fixora/event-types` (`marketplace-supply.ts`) and
-re-exported by the domain's `./events` entry. All fourteen are `INTERNAL` with `retention_class`
-`delivered-outbox-event`. No payload carries a licence number, a policy number, a carrier or legal
+re-exported by the domain's `./events` entry. All fourteen have `retention_class`
+`delivered-outbox-event`; the five credential events, `INSURANCE_RECORDED` and `TECHNICIAN_SUSPENDED`
+are `CONFIDENTIAL` (they hold a caller-typed `credential_code` or `reason_code`, pattern-checked only),
+the other seven `INTERNAL`. No payload carries a licence number, a policy number, a carrier or legal
 name, an object key or a link. The two expiry events come from the scans (system actors
 `supply.credential-expiration-scan` and `supply.insurance-expiration-scan`, system-actor registry
 version 11); the others from the commands of FIX-SUP-002. Events of one transaction share a version

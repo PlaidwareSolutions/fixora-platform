@@ -10,6 +10,7 @@ import type {
   NewCredential,
 } from '../../domain/aggregates/model.js';
 import {
+  SUPPLY_CREDENTIAL_CODE_IS_NUMBER,
   SUPPLY_CREDENTIAL_HOLDER_INVALID,
   SUPPLY_CREDENTIAL_NOT_FOUND,
   SUPPLY_EVIDENCE_LIMITS_NOT_SET,
@@ -174,6 +175,19 @@ async function createCredential(
   });
 }
 
+/** Case-insensitive, ignoring spaces, dashes and underscores: `TX-1234` and `tx 1234` are one number. */
+const squash = (value: string): string => value.toLowerCase().replace(/[\s_-]+/g, '');
+
+/**
+ * M-1: the code travels in events, the number must not. A code equal to the licence or policy number
+ * of the same body is refused with a stable code (the numbers themselves are never echoed).
+ */
+export function assertCodeIsNotNumber(code: string, number: unknown): void {
+  if (typeof number === 'string' && squash(number) !== '' && squash(number) === squash(code)) {
+    throw new AppError(SUPPLY_CREDENTIAL_CODE_IS_NUMBER);
+  }
+}
+
 function readCommon(body: Readonly<Record<string, unknown>>) {
   if (!isCode(body.credential_code)) throw requestInvalid(['credential_code']);
   const issuedAt = optionalInstant(body.issued_at, 'issued_at');
@@ -240,6 +254,7 @@ export function submitCredential(
       if (!isText(detail.issuing_authority, 200) || !isJurisdiction(detail.jurisdiction)) {
         throw requestInvalid(['license']);
       }
+      assertCodeIsNotNumber(common.credentialCode, number);
       const tradeId = detail.trade_id ?? null;
       if (tradeId !== null && (typeof tradeId !== 'string' || !isUuidText(tradeId))) {
         throw requestInvalid(['license']);
@@ -289,6 +304,7 @@ export function recordInsurance(
       ) {
         throw requestInvalid(['policy_number']);
       }
+      assertCodeIsNotNumber(common.credentialCode, policyNumber);
       if (!isText(body.carrier_name, 200)) throw requestInvalid(['carrier_name']);
       return {
         contractorId: holder.contractorId,

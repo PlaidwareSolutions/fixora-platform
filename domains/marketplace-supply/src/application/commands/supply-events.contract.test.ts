@@ -56,6 +56,15 @@ const entries = registry.events.filter((entry) => entry.owner === 'marketplace-s
 const readJson = (file: string): unknown =>
   JSON.parse(readFileSync(join(contractsDir, file), 'utf8'));
 
+const CONFIDENTIAL = new Set([
+  'CREDENTIAL_SUBMITTED',
+  'CREDENTIAL_VERIFIED',
+  'CREDENTIAL_REJECTED',
+  'CREDENTIAL_EXPIRING',
+  'CREDENTIAL_EXPIRED',
+  'INSURANCE_RECORDED',
+  'TECHNICIAN_SUSPENDED',
+]);
 const id = (): string => randomUUID();
 const NOW = new Date('2026-11-08T16:00:00.000Z');
 const LATER = new Date('2027-11-08T16:00:00.000Z');
@@ -188,7 +197,11 @@ describe('FIX-SUP-004: the registered Marketplace Supply event contracts', () =>
     expect(SUPPLY_EVENTS).toHaveLength(14);
     for (const entry of entries) {
       expect(entry.status).toBe('registered');
-      expect(entry.pii_classification).toBe('INTERNAL');
+      // M-1: a credential code and a reason code are caller-typed, pattern-checked strings that could
+      // carry personal data, so the events that hold one are CONFIDENTIAL; the rest are INTERNAL
+      expect(entry.pii_classification).toBe(
+        CONFIDENTIAL.has(entry.constant) ? 'CONFIDENTIAL' : 'INTERNAL',
+      );
       expect(entry.retention_class).toBe('delivered-outbox-event');
       expect(entry.payload_schema).toMatch(/^marketplace-supply\/[a-z_]+\.v1\.schema\.json$/);
     }

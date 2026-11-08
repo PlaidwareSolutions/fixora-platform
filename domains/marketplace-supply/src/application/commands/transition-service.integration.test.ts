@@ -36,7 +36,7 @@ const deactivate = {
 
 const eligibility = {
   requirements: {
-    policyName: 'fixture_policy',
+    policyName: 'supply.fixture-policy',
     policyVersion: 2,
     requiredCredentialCodes: ['FIXTURE_CODE'],
     requiredSkillIds: [],

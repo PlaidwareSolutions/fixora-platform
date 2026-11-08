@@ -20,7 +20,7 @@ import { type SupplyJobRuntime, derivedOperationId } from './job-runtime.js';
  *   `EXPIRED`; a `VERIFIED` one goes through `EXPIRING` in the same transaction (two transitions, two
  *   audit rows, two events). Expiry never waits for a warning window, and eligibility does not wait
  *   for this job either (invariant 3 reads the expiry time).
- * - **Then the warning.** With a warning window set (a governed placeholder, OD-SUP-004-01), a
+ * - **Then the warning.** With a warning window set (OD-SUP-004-01, decided 2026-11-08: 30 days; set per environment, never in code), a
  *   `VERIFIED` credential expiring within it moves to `EXPIRING`. With no window set, nothing is
  *   marked early: the scan never invents a value.
  *
@@ -44,8 +44,9 @@ export interface ExpirationScanSettings {
   readonly intervalMs: number;
   readonly runBoundMs: number;
   /**
-   * How long before `expires_at` a verified credential moves to `EXPIRING`; `null` while the founder
-   * has not decided it (OD-SUP-004-01): no credential is marked early.
+   * How long before `expires_at` a verified credential moves to `EXPIRING`; `null` while the variable
+   * is unset (OD-SUP-004-01 is decided, 30 days, 2026-11-08; the value is set per environment, never
+   * in code): no credential is marked early.
    */
   readonly warningWindowMs: number | null;
 }

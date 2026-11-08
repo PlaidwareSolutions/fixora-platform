@@ -3,7 +3,7 @@
  * machine-readable contracts are `contracts/events/marketplace-supply/*.v1.schema.json`;
  * `@fixora/platform-events` validates a value against them, and these types never make a value
  * trustworthy by themselves. Payloads are facts, not rows (Canonical Event Catalog sections 10 and
- * 14): identifiers, closed statuses, versions, counts, opaque codes and instants. Never a licence
+ * 14): identifiers, closed statuses, versions, counts, caller-supplied pattern-checked codes and instants. Never a licence
  * number, a policy number, a carrier or legal name, an object key, a signed link or free text
  * (specification section 18).
  */
@@ -39,7 +39,11 @@ interface CredentialEventPayloadV1<Status extends string> {
   /** `null` when the contractor itself holds the credential. */
   readonly technician_id: string | null;
   readonly kind: SupplyCredentialKindV1;
-  /** The opaque, founder-owned credential code (OD-W3-02), never a licence or policy number. */
+  /**
+   * A caller-supplied credential code, checked only for its pattern (the vocabulary is OD-W3-02's
+   * open question); Supply refuses one equal to the licence or policy number of the same request.
+   * It could still carry personal data, so the events that hold it are CONFIDENTIAL.
+   */
   readonly credential_code: string;
   readonly status: Status;
   readonly credential_version: number;

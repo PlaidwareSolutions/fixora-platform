@@ -88,7 +88,7 @@ export const TECHNICIAN_ID = ID;
 export const satisfiedFor = (step: string, technicianId: string = ID): StepGate => ({
   step,
   technicianId,
-  policyName: 'fixture_policy',
+  policyName: 'supply.fixture-policy',
   policyVersion: 2,
   decision: 'SATISFIED',
   reasonCodes: [],
@@ -100,7 +100,7 @@ export const eligibleInput = (fields: Partial<EligibilityInput> = {}): Eligibili
   credentials: [{ credentialCode: 'FIXTURE_CODE', status: 'VERIFIED', expiresAt: LATER }],
   skillIds: [ID],
   requirements: {
-    policyName: 'fixture_policy',
+    policyName: 'supply.fixture-policy',
     policyVersion: 2,
     requiredCredentialCodes: ['FIXTURE_CODE'],
     requiredSkillIds: [ID],

@@ -5,8 +5,8 @@ const OWNER = 'FIX-SUP-004';
 /**
  * The `supply_expiry` configuration category (FIX-SUP-004 D-6): the one governed setting of the Supply
  * expiration scans, how long before `expires_at` a verified credential moves to `EXPIRING`. It is
- * optional with **no default and no value in code**: the founder has not decided the window
- * (OD-SUP-004-01), and unset means the scans mark nothing early (a credential past its expiry still
+ * optional with **no default and no value in code**: the founder decided the window on 2026-11-08 (OD-SUP-004-01:
+ * 30 days) and the value is set per environment after merge, never in code; unset means the scans mark nothing early (a credential past its expiry still
  * moves through `EXPIRING` to `EXPIRED`). The scans' cadence is an engineering constant below, not a
  * variable, so this requirement changes no deployment.
  */
