@@ -1,0 +1,38 @@
+{
+  "_comment": "USD per 1M tokens, copied from docs/01-business/founder-decisions/ai-vendor-evidence-2026-11.md section 3.1 (prices as read 2026-11-07). Re-check against vendor pages before relying on the cost line. 'multiplier' is applied to all token prices.",
+  "openai": {
+    "model": "gpt-5",
+    "inputPerM": 1.25,
+    "outputPerM": 10.0,
+    "multiplier": 1.0,
+    "source": "Evidence table 3.1: OpenAI gpt-5 $1.25 / $10.00 (no image split shown). US regional processing may add 10% (section 2.3); not applied."
+  },
+  "anthropic": {
+    "model": "claude-sonnet-5-5",
+    "inputPerM": 2.0,
+    "outputPerM": 10.0,
+    "multiplier": 1.1,
+    "source": "Evidence table 3.1: Claude Sonnet 5.5 $2 / $10; US-only inference (inference_geo us) is 1.1x all token prices."
+  },
+  "vertex": {
+    "model": "gemini-3-flash-preview",
+    "inputPerM": 0.5,
+    "outputPerM": 3.0,
+    "multiplier": 1.0,
+    "source": "Evidence table 3.1: Gemini 3 Flash Preview on the Gemini API ($0.50 text/image input, $3.00 output). Vertex prices were NOT confirmed (section 2.2); these are a stand-in."
+  },
+  "mistral": {
+    "model": "mistral-large-latest",
+    "inputPerM": 0.5,
+    "outputPerM": 1.5,
+    "multiplier": 1.0,
+    "source": "Evidence table 3.1: Mistral Large $0.5 / $1.5."
+  },
+  "fake": {
+    "model": "fake-canned-v1",
+    "inputPerM": 1.0,
+    "outputPerM": 1.0,
+    "multiplier": 1.0,
+    "source": "Dry-run placeholder, not a real price."
+  }
+}

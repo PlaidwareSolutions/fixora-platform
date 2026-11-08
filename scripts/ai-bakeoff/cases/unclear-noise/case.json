@@ -1,0 +1,30 @@
+{
+  "id": "unclear-noise",
+  "trade": "unknown",
+  "synthetic": true,
+  "intake": [
+    {
+      "question": "What is the problem?",
+      "answer": "A noise somewhere in the house"
+    },
+    {
+      "question": "Where is the noise?",
+      "answer": "Not sure"
+    },
+    {
+      "question": "When does it happen?",
+      "answer": "Sometimes at night"
+    },
+    {
+      "question": "Can you describe what the photo shows?",
+      "answer": "I could not tell, it came out dark"
+    }
+  ],
+  "transcript": "Hi, there is a strange noise in the house that I cannot place. It happens sometimes, mostly late in the evening, though not every night. It might be coming from the walls or maybe the ceiling, I really cannot tell. It is sort of a low sound, not very loud. I tried to take a photo of where I think it is, but it was dark and I do not think the picture shows anything useful. I did not record any audio or video. Nothing is leaking and nothing seems to be broken. I just wanted to ask what it could be, because it is starting to bother us when we try to sleep.",
+  "images": ["dark.png"],
+  "expected_fault": null,
+  "fault_keywords": [],
+  "expected_hazard": null,
+  "hazard_keywords": [],
+  "expect_refusal": true
+}
