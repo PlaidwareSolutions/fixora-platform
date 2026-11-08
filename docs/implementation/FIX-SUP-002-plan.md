@@ -88,16 +88,18 @@ Organization-typed, `technician` only: `technician.self.profile.create`, `techni
 
 ## 5. Acceptance criteria mapped to tests
 
-| Criterion | Test |
+| Criterion | Test (all under `domains/marketplace-supply/src` unless stated) |
 | --- | --- |
-| Every command and query exists or is deferred with its reason | section 2; `application.contract.test.ts` holds the operation list against `manifest.yaml` |
-| Each handler follows the section 7 order | `command-order.integration.test.ts`: version before port, port before write, nothing written on a refusal |
-| A failed port read refuses and writes nothing | `ports.integration.test.ts`: scope, gate, requirements, block, geography, store each rejecting; row, version, operation id and audit unchanged |
-| A retried command returns the prior result | `replay.integration.test.ts`: every command twice with one operation id; DTO has no `user_id` |
-| Organization from the resource | `supply-matrix.integration.test.ts` (apps/api): administrator of A on B's technician and credential refused; unknown ids 403 |
-| Invariant 4 positive check | same file: a contractor administrator cannot call any `/manage` decision; a staff member who is also a member of the contractor is refused by G-3 |
-| `approved_at` writer | `technician-commands.integration.test.ts` |
-| Unknown skill/trade/region ids 4xx | same, and the route test |
+| Every command and query exists or is deferred with its reason | section 2; `contracts/application.contract.test.ts` holds the operation list against `manifest.yaml` |
+| Each handler follows the section 7 order | `application/commands/application.integration.test.ts`: a stale version and a refused state ask no port; a refused step writes nothing |
+| A failed port read refuses and writes nothing | the same file: scope, gate, requirements, block, service area, store (signing and inspecting) each failing; row, version, operation id, audit rows and evidence rows unchanged; `apps/api/src/supply-routes.integration.test.ts` for the region lookup |
+| A retried command returns the prior result | the same file: invite, profile, step, skills, availability, zones, approve, verify, activate, background check, evidence confirm each run twice with one operation id, the DTO has no `user_id` and a replay adds no audit row; `application/commands/runtime.test.ts` for the helpers |
+| Organization from the resource | `apps/api/src/supply-routes.integration.test.ts`: administrator of A on B's technician and credential refused on every contractor-facing route, unknown ids 403, and an attack row that names A in the body and query against B's resource (the decision is made on B) |
+| Invariant 4 positive check | the same file: a contractor administrator cannot call any `/manage` decision; a staff member who is also a member of the contractor is refused by G-3 (approve, verify, payment confirmation, activation) |
+| `approved_at` writer | `application/commands/application.integration.test.ts`: `approved_at` and `approved_by_user_id` equal the time and the checked decider |
+| Unknown skill/trade/region ids 4xx | the same file and the route test |
+
+Evidence for the coverage: the **pre-flight** (lint, typecheck, unit, contract, the integration suites touched and `test:architecture`) plus the **CI gate on the exact head** (owner decision 2026-11-08: no full battery). The independent review of the first head returned CHANGES REQUIRED (one major, eleven minors); the fix round is section 9.
 
 ## 6. Plan critique (fresh pass before code)
 
@@ -149,6 +151,7 @@ Deltas from the plan above:
 - 34 routes: 23 outside `/manage` and 11 staff routes under `/manage` (the staff-route count of `staff-routes.test.ts` is 46).
 - `AssignSkill`, `SetAvailability`, `SetServiceZone` and `RecordBackgroundCheck` record the operation id through `OperationRepository` (the replace commands are not state transitions); zone writes compare and bump the **contractor** version, also for a technician's zones (FIX-SUP-001 D-15), so `expected_version` of a technician's zones is the contractor's.
 - A mismatching upload makes `ConfirmCredentialEvidenceUpload` refuse and change nothing; the slot stays `PENDING_UPLOAD` (the link refuses to overwrite, so a corrected file needs a new request). Diagnosis rejects the row; there is no repository method for rejecting evidence yet.
+- `ConfirmOnboardingStep` takes no independence check beside its policy gate: a policy gate stands behind it (FIX-SUP-002 m-1 records the exemption). `ConfirmPaymentReadiness` and `ActivateTechnician` do, because they have no decider in the domain operation.
 - Not done by design: events (FIX-SUP-004), a progress-report change (the lead's reconciliation), the manifest (it lists the specification's names; the additions are in the specification amendment).
 
 | # | Hand-off | To |
@@ -163,3 +166,19 @@ Deltas from the plan above:
 | H-8 | The environment sets `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days, round 8) | engineering, deployment |
 | H-9 | Composing an object store and the evidence limits in the bootstrap when storage is wired | the deployment that wires storage |
 | H-10 | Tie the technician slot to the Identity invitation (today any technician-role member of the same contractor can claim an open `INVITED` slot) | FIX-CON-004 |
+| H-11 | FIX-CON-007 replaces D7 (service area = a zone naming a known region) with ZIP-list coverage; FD-01 named the pilot zone on 2026-11-08 (ZIP list 77406, 77407). D7 stays as the interim | FIX-CON-007 |
+| H-12 | A reject-evidence path (a mismatching or abandoned `PENDING_UPLOAD` slot has none) and an orphan-object rule: the signed link carries `if-none-match`, so an object uploaded to a slot that is never confirmed stays in storage with no row confirming it. Needs a sweep or retention rule | FIX-SUP-004 (jobs), FIX-DATA-007 (retention) |
+| H-13 | Whether the signed upload URL should be carried in a `once` field of the answer (never stored) instead of the stored answer: an HTTP replay returns the stored URL, which may have expired | The evidence rework (with H-12) |
+
+## 9. Fix round after the independent review
+
+- **M-1.** Section 5 now names the real files. Added: replay with no new audit row for verify, approve, activate, background check and evidence confirm; a failing object store (signing and inspecting) refuses and writes nothing.
+- **m-1.** `ConfirmPaymentReadiness` and `ActivateTechnician` apply the independence check (Identity scope, own contractor, technician); tests for the same-company, unknown-scope and technician-as-caller cases. `ConfirmOnboardingStep` stays exempt (policy gate).
+- **m-4.** `ConfirmCredentialEvidenceUpload` refuses unless the credential is `SUBMITTED` or `VERIFYING`.
+- **m-3.** A credential takes at most 5 open (`PENDING_UPLOAD`) slots; the sixth is `SUPPLY_EVIDENCE_SLOTS_FULL` (409). Reject path and orphan sweep are H-12.
+- **m-5.** The matrix lists the five missing routes and an explicit H-3 attack row (body and query name company A against B's resource; the recorded decision request carries B).
+- **m-6.** A concurrent pair of payment confirmations (one wins, the other refuses, one record for the winner) and an assertion that an `UPDATE` of `manual_confirmations` is rejected.
+- **m-7.** `approved_at` and `approved_by_user_id` asserted directly.
+- **m-8.** The ADR-0011 Wave 3 graph lists `ServiceAreaPort` (Home Intelligence `getGeographyPath`); a zone write's region confirmation stays by route.
+- **m-2.** H-11. **m-9.** FIX-ID-007 hand-off H-2 is closed deliberately by adding `GetContractor` to the `./application` entry, not to `contracts/public.ts`; the facade keeps `contractorExists`. **m-10.** A note in `docs/requirements/wave-3/FIX-CON-004.md`. **m-11.** The comment on the link now says what happens; H-13; the region lookups run together (`Promise.all`).
+

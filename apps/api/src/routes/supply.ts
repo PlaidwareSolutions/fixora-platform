@@ -116,6 +116,7 @@ const EVIDENCE = [
   error('SUPPLY_EVIDENCE_NOT_FOUND'),
   error('SUPPLY_EVIDENCE_NOT_PENDING'),
   error('SUPPLY_EVIDENCE_NOT_UPLOADED'),
+  error('SUPPLY_EVIDENCE_SLOTS_FULL'),
   error('SUPPLY_EVIDENCE_MISMATCH'),
 ] as const;
 
@@ -231,9 +232,10 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
           : undefined;
       if (typeof id === 'string' && UUID.test(id)) wanted.add(id);
     }
-    const confirmed: string[] = [];
-    for (const id of wanted) if (await options.regionExists(id)) confirmed.push(id);
-    return confirmed;
+    // an in-process facade: the lookups run together, not 200 awaits in a row
+    const ids = [...wanted];
+    const found = await Promise.all(ids.map((id) => options.regionExists(id)));
+    return ids.filter((_, index) => found[index]);
   }
 
   return [
@@ -427,7 +429,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ...WRITE,
       ],
       handle: async (request) =>
-        respond(await commands.assignTechnicianSkills(transactionOf(request), technicianCommand(request))),
+        respond(
+          await commands.assignTechnicianSkills(transactionOf(request), technicianCommand(request)),
+        ),
     }),
     route({
       method: 'GET',
@@ -455,7 +459,10 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       ],
       handle: async (request) =>
         respond(
-          await commands.setTechnicianAvailability(transactionOf(request), technicianCommand(request)),
+          await commands.setTechnicianAvailability(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
         ),
     }),
     route({
@@ -542,7 +549,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       organization: ofTechnician,
       errors: [REQUEST_INVALID, NOT_FOUND.technician],
       handle: async (request) =>
-        ok(await queries.getTechnicianEligibility(pathId(request, 'technicianId', 'technician_id'))),
+        ok(
+          await queries.getTechnicianEligibility(pathId(request, 'technicianId', 'technician_id')),
+        ),
     }),
     route({
       method: 'POST',
@@ -553,7 +562,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       versioned: true,
       errors: [REQUEST_INVALID, NOT_FOUND.technician, ...TRANSITION, ...WRITE],
       handle: async (request) =>
-        respond(await commands.deactivateTechnician(transactionOf(request), technicianCommand(request))),
+        respond(
+          await commands.deactivateTechnician(transactionOf(request), technicianCommand(request)),
+        ),
     }),
 
     // technicians: the technician themself --------------------------------------------------------------
@@ -573,7 +584,10 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       ],
       handle: async (request) =>
         respond(
-          await commands.createTechnicianProfile(transactionOf(request), technicianCommand(request)),
+          await commands.createTechnicianProfile(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
         ),
     }),
     route({
@@ -592,7 +606,10 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       ],
       handle: async (request) =>
         respond(
-          await commands.submitTechnicianProfile(transactionOf(request), technicianCommand(request)),
+          await commands.submitTechnicianProfile(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
         ),
     }),
 
@@ -673,7 +690,10 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       errors: [REQUEST_INVALID, NOT_FOUND.technician, ...TRANSITION, ...WRITE],
       handle: async (request) =>
         respond(
-          await commands.confirmPaymentReadiness(transactionOf(request), technicianCommand(request)),
+          await commands.confirmPaymentReadiness(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
         ),
     }),
     route({
@@ -683,16 +703,11 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       permission: TECHNICIAN_APPROVE,
       staff: true,
       versioned: true,
-      errors: [
-        REQUEST_INVALID,
-        NOT_FOUND.technician,
-        ...GATE,
-        ...DECIDER,
-        ...TRANSITION,
-        ...WRITE,
-      ],
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...GATE, ...DECIDER, ...TRANSITION, ...WRITE],
       handle: async (request) =>
-        respond(await commands.approveTechnician(transactionOf(request), technicianCommand(request))),
+        respond(
+          await commands.approveTechnician(transactionOf(request), technicianCommand(request)),
+        ),
     }),
     route({
       method: 'POST',
@@ -703,7 +718,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       versioned: true,
       errors: [REQUEST_INVALID, NOT_FOUND.technician, ...DECIDER, ...TRANSITION, ...WRITE],
       handle: async (request) =>
-        respond(await commands.rejectTechnician(transactionOf(request), technicianCommand(request))),
+        respond(
+          await commands.rejectTechnician(transactionOf(request), technicianCommand(request)),
+        ),
     }),
     route({
       method: 'POST',
@@ -721,7 +738,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ...WRITE,
       ],
       handle: async (request) =>
-        respond(await commands.activateTechnician(transactionOf(request), technicianCommand(request))),
+        respond(
+          await commands.activateTechnician(transactionOf(request), technicianCommand(request)),
+        ),
     }),
     route({
       method: 'POST',
@@ -732,7 +751,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       versioned: true,
       errors: [REQUEST_INVALID, NOT_FOUND.technician, ...TRANSITION, ...WRITE],
       handle: async (request) =>
-        respond(await commands.suspendTechnician(transactionOf(request), technicianCommand(request))),
+        respond(
+          await commands.suspendTechnician(transactionOf(request), technicianCommand(request)),
+        ),
     }),
     route({
       method: 'POST',
@@ -748,7 +769,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ...WRITE,
       ],
       handle: async (request) =>
-        respond(await commands.recordBackgroundCheck(transactionOf(request), technicianCommand(request))),
+        respond(
+          await commands.recordBackgroundCheck(transactionOf(request), technicianCommand(request)),
+        ),
     }),
     route({
       method: 'POST',
@@ -784,7 +807,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ...WRITE,
       ],
       handle: async (request) =>
-        respond(await commands.verifyCredential(transactionOf(request), credentialCommand(request))),
+        respond(
+          await commands.verifyCredential(transactionOf(request), credentialCommand(request)),
+        ),
     }),
     route({
       method: 'POST',
@@ -802,7 +827,9 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ...WRITE,
       ],
       handle: async (request) =>
-        respond(await commands.rejectCredential(transactionOf(request), credentialCommand(request))),
+        respond(
+          await commands.rejectCredential(transactionOf(request), credentialCommand(request)),
+        ),
     }),
   ];
 }

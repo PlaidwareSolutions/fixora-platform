@@ -119,7 +119,7 @@ A new edge that would close a cycle uses route composition instead (S4).
 | --- | --- | --- |
 | Marketplace Supply | Customer & Identity | `GetOrganizationMemberships` (a decider's scope; a failed read is an unknown scope, which refuses) |
 | Marketplace Supply | Trust & Risk | `EvaluatePolicy` for the onboarding step gates (a throw, an undeclared policy or a `review` is undetermined and goes to a person); the eligibility block state, unknown until FIX-RISK-010; the hold query is reserved for the evidence deletion path, which does not exist yet |
-| Marketplace Supply | Home Intelligence | none by port: a zone write's service regions are confirmed by the route (S4, FIX-HOME-006); the eligibility service-area input reads `getGeographyPath` and treats a failed read as unknown |
+| Marketplace Supply | Home Intelligence | `ServiceAreaPort` over `getGeographyPath` for the eligibility service-area input (a failed read is unknown); a zone write's service regions are not a port: the route confirms them (S4, FIX-HOME-006) |
 
 ### Wave 1 interactions
 

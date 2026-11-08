@@ -15,6 +15,7 @@ import {
   SUPPLY_EVIDENCE_LIMIT_EXCEEDED,
   SUPPLY_EVIDENCE_MISMATCH,
   SUPPLY_EVIDENCE_NOT_FOUND,
+  SUPPLY_EVIDENCE_SLOTS_FULL,
   SUPPLY_EVIDENCE_NOT_PENDING,
   SUPPLY_EVIDENCE_NOT_UPLOADED,
   SUPPLY_IDEMPOTENCY_MISMATCH,
@@ -416,6 +417,9 @@ export const rejectCredential = (runtime: SupplyRuntime, tx: Transaction, input:
 /** The links this domain hands out are short and the store may shorten them further. */
 export const EVIDENCE_UPLOAD_LINK_SECONDS = 900;
 
+/** An implementation safety bound (not policy): open upload slots per credential. */
+export const MAX_OPEN_EVIDENCE_SLOTS = 5;
+
 function withLifetime<T>(sign: (expiresInSeconds: number | undefined) => T, seconds: number): T {
   try {
     return sign(seconds);
@@ -439,7 +443,7 @@ async function loadCredentialOrNotFound(
  * `RequestCredentialEvidenceUpload`: a private object slot and a short signed link. The bucket is the
  * store's (configuration), the key is built here and carries no file name, and the limits are the
  * founder's (OD-SUP-002-01): unset, nothing is issued. The operation id is the evidence row's id, so
- * a retry gets a fresh link for the same slot.
+ * a domain-level retry (same operation id) finds the same slot and signs a new link for it; an HTTP replay returns the stored answer, whose link may by then have expired.
  */
 export async function requestCredentialEvidenceUpload(
   runtime: SupplyRuntime,
@@ -479,6 +483,11 @@ export async function requestCredentialEvidenceUpload(
     const evidenceId = readId(input.operationId, 'operation_id');
     let evidence = aggregate.evidence.find((item) => item.id === evidenceId);
     if (evidence === undefined) {
+      // a bound on open slots: a link that is never used leaves an object slot (m-3)
+      const open = aggregate.evidence.filter(
+        (item) => item.processingStatus === 'PENDING_UPLOAD' && item.deletionStatus === 'ACTIVE',
+      ).length;
+      if (open >= MAX_OPEN_EVIDENCE_SLOTS) throw new AppError(SUPPLY_EVIDENCE_SLOTS_FULL);
       evidence = await runtime.credentials.addEvidence(tx, {
         id: evidenceId,
         credentialId: credential.id,
@@ -577,6 +586,15 @@ export async function confirmCredentialEvidenceUpload(
     });
     if (evidence.verifiedAt !== null) {
       return { outcome: 'unchanged', aggregateId: aggregate.credential.id, data: status(evidence) };
+    }
+    // evidence of a decided credential is not added to (mirrors the request command, m-4)
+    if (
+      aggregate.credential.status !== 'SUBMITTED' &&
+      aggregate.credential.status !== 'VERIFYING'
+    ) {
+      throw new AppError(SUPPLY_INVALID_STATE_TRANSITION, {
+        details: { from: aggregate.credential.status, operation: 'confirmEvidenceUpload' },
+      });
     }
     if (evidence.processingStatus !== 'PENDING_UPLOAD' || evidence.deletionStatus !== 'ACTIVE') {
       throw new AppError(SUPPLY_EVIDENCE_NOT_PENDING);

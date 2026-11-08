@@ -325,6 +325,16 @@ export const SUPPLY_EVIDENCE_NOT_UPLOADED = defineError({
   owner: APPLICATION_OWNER,
 });
 
+/** Too many upload slots of one credential are waiting for their upload (an implementation bound). */
+export const SUPPLY_EVIDENCE_SLOTS_FULL = defineError({
+  code: 'SUPPLY_EVIDENCE_SLOTS_FULL',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This credential already has too many documents waiting to be uploaded.',
+  owner: APPLICATION_OWNER,
+});
+
 /** The stored object differs from what was announced; the row is rejected. */
 export const SUPPLY_EVIDENCE_MISMATCH = defineError({
   code: 'SUPPLY_EVIDENCE_MISMATCH',
@@ -366,6 +376,7 @@ export const SUPPLY_APPLICATION_ERRORS = Object.freeze([
   SUPPLY_EVIDENCE_LIMITS_NOT_SET,
   SUPPLY_EVIDENCE_LIMIT_EXCEEDED,
   SUPPLY_EVIDENCE_NOT_UPLOADED,
+  SUPPLY_EVIDENCE_SLOTS_FULL,
   SUPPLY_EVIDENCE_MISMATCH,
   SUPPLY_CREDENTIAL_HOLDER_INVALID,
   SUPPLY_BACKGROUND_CHECK_UNAVAILABLE,

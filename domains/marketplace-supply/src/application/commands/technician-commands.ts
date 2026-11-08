@@ -8,11 +8,12 @@ import {
   SUPPLY_INVALID_STATE_TRANSITION,
   SUPPLY_PROFILE_NOT_CLAIMABLE,
   SUPPLY_REFERENCE_UNKNOWN,
+  SUPPLY_SELF_APPROVAL_REFUSED,
   SUPPLY_SERVICE_PROFILE_NOT_APPROVED,
   SUPPLY_SKILLS_LOCKED,
   SUPPLY_TECHNICIAN_NOT_FOUND,
 } from '../../domain/errors/supply-errors.js';
-import type { StepGate } from '../../domain/state-machines/guards.js';
+import { type StepGate, requireIndependentDecider } from '../../domain/state-machines/guards.js';
 import type { TechnicianTransitionRecord } from '../../domain/state-machines/technician-operations.js';
 import {
   type TechnicianOperation,
@@ -65,6 +66,35 @@ async function viewOf(
   const aggregate = await runtime.technicians.loadTechnician(tx, technicianId);
   if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
   return toTechnicianViewOf(aggregate);
+}
+
+/**
+ * The independence check of invariant 4 (G-3), applied by the command to the two staff steps that
+ * have no decider in the domain operation: the caller's memberships come from Identity (unknown
+ * scope refuses), and neither a person of the technician's contractor nor a technician of it may
+ * act (FIX-SUP-002 m-1). `confirmOnboardingStep` is exempt: a policy gate stands behind it.
+ */
+async function requireIndependentCaller(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  aggregate: TechnicianAggregate,
+  operation: string,
+): Promise<void> {
+  const decider = await deciderFor(runtime, actor);
+  requireIndependentDecider(
+    decider,
+    {
+      contractorId: aggregate.technician.contractorId,
+      technicianUserId: aggregate.technician.userId,
+    },
+    operation,
+  );
+  if (
+    await runtime.technicians.isTechnicianOf(tx, aggregate.technician.contractorId, actor.userId)
+  ) {
+    throw new AppError(SUPPLY_SELF_APPROVAL_REFUSED);
+  }
 }
 
 /** The table refuses a pair it does not hold, before a policy or a port is asked about it. */
@@ -278,6 +308,8 @@ export function confirmPaymentReadiness(
     ({ body, actor }) => {
       const reasonCode = readReasonCode(body);
       return {
+        prepare: (aggregate) =>
+          requireIndependentCaller(runtime, tx, actor, aggregate, 'confirmPaymentReadiness'),
         command: async (aggregate) => {
           if (aggregate === undefined) return { operation: 'confirmPaymentReadiness', gate: null };
           await runtime.app.recordManualConfirmation(tx, {
@@ -405,7 +437,8 @@ export function activateTechnician(
       allowed: VERSION_ONLY,
     },
     ({ actor }) => ({
-      prepare: (aggregate) => {
+      prepare: async (aggregate) => {
+        await requireIndependentCaller(runtime, tx, actor, aggregate, 'activateTechnician');
         if (
           aggregate.serviceProfile?.approvedAt === undefined ||
           aggregate.serviceProfile.approvedAt === null

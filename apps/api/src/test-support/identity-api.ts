@@ -174,14 +174,18 @@ export interface SwitchableAuthorizer extends Authorizer {
   /** Whether the real authoriser is in use. */
   readonly real: boolean;
   readonly decisions: number;
+  /** Every request the pipeline asked it to decide, in order (FIX-SUP-002: which organization was used). */
+  readonly requests: readonly AuthorizationRequest[];
 }
 
 function createSwitchableAuthorizer(realAuthorizer: Authorizer): SwitchableAuthorizer {
   let current: Authorizer | undefined;
   let failure: Error | undefined;
   let decisions = 0;
+  const requests: AuthorizationRequest[] = [];
   return {
     name: 'switchable-test-authorizer',
+    requests,
     get decisions() {
       return decisions;
     },
@@ -194,6 +198,7 @@ function createSwitchableAuthorizer(realAuthorizer: Authorizer): SwitchableAutho
     },
     decide(request: AuthorizationRequest): Promise<AuthorizationDecision> {
       decisions += 1;
+      requests.push(request);
       if (failure !== undefined) return Promise.reject(failure);
       return current === undefined ? Promise.resolve(DENY) : current.decide(request);
     },

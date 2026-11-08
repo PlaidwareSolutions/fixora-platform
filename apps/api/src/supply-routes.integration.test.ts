@@ -179,6 +179,41 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
         'POST',
         `/credentials/${credB}/evidence-uploads/${unknownId}/confirm`,
       ],
+      [
+        'setContractorServiceZones',
+        'POST',
+        `/contractors/${b1.id}/service-zones`,
+        { expected_version: 1, zones: [] },
+      ],
+      [
+        'setTechnicianServiceZones',
+        'POST',
+        `/technicians/${slotB.id}/service-zones`,
+        { expected_version: 1, zones: [] },
+      ],
+      [
+        'submitContractorCredential',
+        'POST',
+        `/contractors/${b1.id}/credentials`,
+        { credential_code: 'FIXTURE_OTHER', kind: 'OTHER' },
+      ],
+      [
+        'recordInsurance',
+        'POST',
+        `/contractors/${b1.id}/insurance`,
+        {
+          credential_code: 'FIXTURE_INS',
+          carrier_name: 'X',
+          policy_number: 'Y',
+          effective_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+      [
+        'setTechnicianAvailability',
+        'POST',
+        `/technicians/${slotB.id}/availability`,
+        { expected_version: slotB.version, windows: [] },
+      ],
       // unknown ids resolve to no organization and are denied like a foreign one
       ['getTechnician', 'GET', `/technicians/${unknownId}`],
       ['getCredential', 'GET', `/credentials/${unknownId}`],
@@ -195,6 +230,30 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
         'AUTH_FORBIDDEN',
       ]);
     }
+    // H-3 attack: the caller names their own company (A) in the body and the query against B's
+    // resource. The decision is made on B, the resource's own contractor, and is a refusal.
+    const seen = a().authorizer.requests.length;
+    const attackBody = await post(
+      a1.admin,
+      'assignTechnicianSkills',
+      `/technicians/${slotB.id}/skills`,
+      {
+        expected_version: slotB.version,
+        skill_ids: [],
+        contractor_id: a1.id,
+        organization_id: a1.id,
+      },
+    );
+    expect([attackBody.status, attackBody.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    const attackQuery = await get(
+      a1.admin,
+      'getTechnician',
+      `/technicians/${slotB.id}?contractor_id=${a1.id}&organization_id=${a1.id}`,
+    );
+    expect(attackQuery.status).toBe(403);
+    const decided = a().authorizer.requests.slice(seen);
+    expect(decided.map((request) => request.organizationId)).toEqual([b1.id, b1.id]);
+
     // a technician of A is neither an administrator of A nor of B
     expect((await get(a1.tech, 'getTechnician', `/technicians/${slotA.id}`)).status).toBe(403);
     expect((await get(stranger, 'getTechnician', `/technicians/${slotA.id}`)).status).toBe(403);

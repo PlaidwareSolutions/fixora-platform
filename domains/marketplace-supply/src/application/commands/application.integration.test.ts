@@ -788,6 +788,408 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     expect([held.data.kind, held.data.technician_id]).toEqual(['INSURANCE', null]);
     expect(JSON.stringify([held.data, r().sink.records])).not.toContain('needle-policy-1');
   });
+
+  async function withStoreEvidence2(credentialId: string) {
+    return db().transaction(async (tx) => {
+      const { rows } = await tx.query<{ verified_at: Date | null }>(
+        'SELECT verified_at FROM supply.evidence_objects WHERE owner_entity_id = $1',
+        [credentialId],
+      );
+      return rows;
+    });
+  }
+
+  /** A technician-held licence with a confirmed upload, started to VERIFYING. */
+  async function licenceUnderVerification(technician: TechnicianView) {
+    const submitted = await r().run((tx) =>
+      r().app.commands.submitCredential(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { technicianId: technician.id },
+        body: {
+          credential_code: 'FIXTURE_LICENSE',
+          kind: 'LICENSE',
+          expires_at: FUTURE,
+          license: {
+            license_number: 'n-1',
+            issuing_authority: 'Fixture Board',
+            jurisdiction: 'US-TX',
+          },
+        },
+      }),
+    );
+    const credentialId = submitted.data.id;
+    const upload = await r().run((tx) =>
+      r().app.commands.requestCredentialEvidenceUpload(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        credentialId,
+        body: { content_type: 'application/pdf', size_bytes: 10 },
+      }),
+    );
+    const evidenceId = upload.data.evidence_id;
+    r().store.put(`technicians/${technician.id}/credentials/${evidenceId}`, {
+      contentType: 'application/pdf',
+      sizeBytes: 10,
+    });
+    const confirm = () =>
+      r().run((tx) =>
+        r().app.commands.confirmCredentialEvidenceUpload(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          credentialId,
+          evidenceId,
+          body: undefined,
+        }),
+      );
+    const started = await r().run((tx) =>
+      r().app.commands.startCredentialVerification(tx, {
+        actor: user(staff),
+        operationId: newOperation(),
+        credentialId,
+        body: { expected_version: submitted.data.version },
+      }),
+    );
+    return { credentialId, evidenceId, confirm, version: started.data.version };
+  }
+
+  test('replay adds no audit row for verify, approve, activate, background check and evidence confirm (D11, AC retried command)', async () => {
+    // approve and activate on a technician walked to REVIEW
+    const { technician } = await walk('sandbox');
+    const approveInput = {
+      actor: user(staff),
+      operationId: newOperation(),
+      technicianId: technician.id,
+      body: { expected_version: technician.version },
+    };
+    const approved = await r().run((tx) => r().app.commands.approveTechnician(tx, approveInput));
+    const afterApprove = auditRows(technician.id).length;
+    const approvedAgain = await r().run((tx) =>
+      r().app.commands.approveTechnician(tx, approveInput),
+    );
+    expect(approvedAgain.outcome).toBe('unchanged');
+    expect(approvedAgain.data).toEqual(approved.data);
+    expect(auditRows(technician.id)).toHaveLength(afterApprove);
+    // the approval's own values, not only the derived flag (m-7)
+    const profile = await db().transaction(async (tx) => {
+      const { rows } = await tx.query<{
+        approved_at: Date | null;
+        approved_by_user_id: string | null;
+      }>(
+        'SELECT approved_at, approved_by_user_id FROM supply.service_profiles WHERE technician_id = $1',
+        [technician.id],
+      );
+      return rows;
+    });
+    expect(profile).toEqual([
+      { approved_at: new Date('2026-11-08T12:00:00.000Z'), approved_by_user_id: staff },
+    ]);
+
+    const licence = await licenceUnderVerification(technician);
+    const verifyInput = {
+      actor: user(staff),
+      operationId: newOperation(),
+      credentialId: licence.credentialId,
+      body: { expected_version: licence.version },
+    };
+    // before the upload is confirmed the credential cannot be verified (G-5)
+    const unconfirmed = await appRejection(
+      r().run((tx) =>
+        r().app.commands.verifyCredential(tx, { ...verifyInput, operationId: newOperation() }),
+      ),
+    );
+    expect(unconfirmed.code).toBe('SUPPLY_CREDENTIAL_EVIDENCE_MISSING');
+    await licence.confirm();
+    const confirmAudits = auditRows(licence.credentialId).length;
+    const confirmedAgain = await licence.confirm();
+    expect(confirmedAgain.outcome).toBe('unchanged');
+    expect(auditRows(licence.credentialId)).toHaveLength(confirmAudits);
+
+    const verified = await r().run((tx) => r().app.commands.verifyCredential(tx, verifyInput));
+    const afterVerify = auditRows(licence.credentialId).length;
+    const verifiedAgain = await r().run((tx) => r().app.commands.verifyCredential(tx, verifyInput));
+    expect(verifiedAgain.outcome).toBe('unchanged');
+    expect(verifiedAgain.data).toEqual(verified.data);
+    expect(auditRows(licence.credentialId)).toHaveLength(afterVerify);
+
+    await coverContractor(technician.contractor_id);
+    r().control.requirements = { codes: ['FIXTURE_LICENSE'] };
+    const activateInput = {
+      actor: user(staff),
+      operationId: newOperation(),
+      technicianId: technician.id,
+      body: { expected_version: approved.data.version },
+    };
+    const active = await r().run((tx) => r().app.commands.activateTechnician(tx, activateInput));
+    const afterActivate = auditRows(technician.id).length;
+    const activeAgain = await r().run((tx) =>
+      r().app.commands.activateTechnician(tx, activateInput),
+    );
+    expect(activeAgain.outcome).toBe('unchanged');
+    expect(activeAgain.data).toEqual(active.data);
+    expect(auditRows(technician.id)).toHaveLength(afterActivate);
+
+    const checkInput = {
+      actor: user(staff),
+      operationId: newOperation(),
+      technicianId: technician.id,
+      body: { provider_key: 'fixture-provider', provider_reference: 'ref-1' },
+    };
+    const check = await r().run((tx) => r().app.commands.recordBackgroundCheck(tx, checkInput));
+    const afterCheck = auditRows(technician.id).length;
+    const checkAgain = await r().run((tx) =>
+      r().app.commands.recordBackgroundCheck(tx, checkInput),
+    );
+    expect(checkAgain.outcome).toBe('unchanged');
+    expect(checkAgain.data).toEqual(check.data);
+    expect(auditRows(technician.id)).toHaveLength(afterCheck);
+    const checks = await db().transaction(
+      async (tx) =>
+        (
+          await tx.query('SELECT 1 FROM supply.background_checks WHERE technician_id = $1', [
+            technician.id,
+          ])
+        ).rowCount,
+    );
+    expect(checks).toBe(1);
+  });
+
+  test('payment confirmation and activation apply the independence check, and an unknown scope refuses (m-1)', async () => {
+    const paying = await walk('documents'); // PAYMENT_PENDING
+    const pay = (version: number, actorId = staff) =>
+      r().run((tx) =>
+        r().app.commands.confirmPaymentReadiness(tx, {
+          actor: user(actorId),
+          operationId: newOperation(),
+          technicianId: paying.technician.id,
+          body: { expected_version: version, reason_code: 'FIXTURE_MANUAL' },
+        }),
+      );
+    r().control.scope = [paying.contractorId];
+    expect((await appRejection(pay(paying.technician.version))).code).toBe(
+      'SUPPLY_SELF_APPROVAL_REFUSED',
+    );
+    r().control.scope = 'reject';
+    expect((await appRejection(pay(paying.technician.version))).code).toBe(
+      'SUPPLY_DECIDER_SCOPE_UNKNOWN',
+    );
+    r().control.scope = [];
+    // the technician cannot confirm their own payment, whatever their scope says
+    expect((await appRejection(pay(paying.technician.version, paying.userId))).code).toBe(
+      'SUPPLY_SELF_APPROVAL_REFUSED',
+    );
+    expect(
+      await db().transaction(
+        async (tx) =>
+          (
+            await tx.query('SELECT 1 FROM supply.manual_confirmations WHERE technician_id = $1', [
+              paying.technician.id,
+            ])
+          ).rowCount,
+      ),
+    ).toBe(0);
+
+    const approved = await walk('approve');
+    await coverContractor(approved.contractorId);
+    r().control.requirements = { codes: [] as string[] }; // no usable set: the check must refuse before eligibility is asked
+    const activate = (actorId = staff) =>
+      r().run((tx) =>
+        r().app.commands.activateTechnician(tx, {
+          actor: user(actorId),
+          operationId: newOperation(),
+          technicianId: approved.technician.id,
+          body: { expected_version: approved.technician.version },
+        }),
+      );
+    const requirementReads = r().control.calls.requirements;
+    r().control.scope = [approved.contractorId];
+    expect((await appRejection(activate())).code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    r().control.scope = 'reject';
+    expect((await appRejection(activate())).code).toBe('SUPPLY_DECIDER_SCOPE_UNKNOWN');
+    r().control.scope = [];
+    expect((await appRejection(activate(approved.userId))).code).toBe(
+      'SUPPLY_SELF_APPROVAL_REFUSED',
+    );
+    expect(r().control.calls.requirements).toBe(requirementReads);
+  });
+
+  test('concurrent payment confirmations: one wins, the other refuses, one record stays for the winner (m-6)', async () => {
+    const { technician } = await walk('documents');
+    const other = newId();
+    const confirmBy = (actorId: string) =>
+      r().run((tx) =>
+        r().app.commands.confirmPaymentReadiness(tx, {
+          actor: user(actorId),
+          operationId: newOperation(),
+          technicianId: technician.id,
+          body: { expected_version: technician.version, reason_code: 'FIXTURE_MANUAL' },
+        }),
+      );
+    const results = await Promise.allSettled([confirmBy(staff), confirmBy(other)]);
+    expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    const lost = results.find((x): x is PromiseRejectedResult => x.status === 'rejected');
+    expect(['VERSION_CONFLICT', 'SUPPLY_INVALID_STATE_TRANSITION']).toContain(
+      (lost?.reason as { code?: string } | undefined)?.code,
+    );
+    const winner = results[0].status === 'fulfilled' ? staff : other;
+    const rows = await db().transaction(async (tx) => {
+      const { rows } = await tx.query<{ confirmed_by_user_id: string }>(
+        'SELECT confirmed_by_user_id FROM supply.manual_confirmations WHERE technician_id = $1',
+        [technician.id],
+      );
+      return rows;
+    });
+    expect(rows).toEqual([{ confirmed_by_user_id: winner }]);
+    expect(
+      auditRows(technician.id).filter((a) => a.action === 'technician.payment-readiness-confirm'),
+    ).toHaveLength(1);
+    // the record is never updated
+    const update = await db()
+      .transaction((tx) =>
+        tx.query(
+          "UPDATE supply.manual_confirmations SET reason_code = 'CHANGED' WHERE technician_id = $1",
+          [technician.id],
+        ),
+      )
+      .then(
+        () => 'updated',
+        (error: unknown) => (error instanceof Error ? error.name : 'failed'),
+      );
+    expect(update).not.toBe('updated');
+  });
+
+  test('evidence: only a credential still under review takes a confirmation, and open slots are bounded (m-3, m-4)', async () => {
+    const { technician } = await walk('invited');
+    const licence = await licenceUnderVerification(technician);
+    // reject the credential while the first slot is confirmed; a second slot stays pending
+    const second = await r().run((tx) =>
+      r().app.commands.requestCredentialEvidenceUpload(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        credentialId: licence.credentialId,
+        body: { content_type: 'application/pdf', size_bytes: 10 },
+      }),
+    );
+    await r().run((tx) =>
+      r().app.commands.rejectCredential(tx, {
+        actor: user(staff),
+        operationId: newOperation(),
+        credentialId: licence.credentialId,
+        body: { expected_version: licence.version, reason_code: 'FIXTURE_REJECTED' },
+      }),
+    );
+    r().store.put(`technicians/${technician.id}/credentials/${second.data.evidence_id}`, {
+      contentType: 'application/pdf',
+      sizeBytes: 10,
+    });
+    const late = await appRejection(
+      r().run((tx) =>
+        r().app.commands.confirmCredentialEvidenceUpload(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          credentialId: licence.credentialId,
+          evidenceId: second.data.evidence_id,
+          body: undefined,
+        }),
+      ),
+    );
+    expect(late.code).toBe('SUPPLY_INVALID_STATE_TRANSITION');
+
+    // a credential with five open slots takes no sixth
+    const fresh = await walk('invited');
+    const submitted = await r().run((tx) =>
+      r().app.commands.submitCredential(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { technicianId: fresh.technician.id },
+        body: { credential_code: 'FIXTURE_OTHER', kind: 'OTHER' },
+      }),
+    );
+    const request = () =>
+      r().run((tx) =>
+        r().app.commands.requestCredentialEvidenceUpload(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          credentialId: submitted.data.id,
+          body: { content_type: 'application/pdf', size_bytes: 10 },
+        }),
+      );
+    for (let n = 0; n < 5; n += 1) await request();
+    expect((await appRejection(request())).code).toBe('SUPPLY_EVIDENCE_SLOTS_FULL');
+    const slots = await db().transaction(
+      async (tx) =>
+        (
+          await tx.query('SELECT 1 FROM supply.evidence_objects WHERE owner_entity_id = $1', [
+            submitted.data.id,
+          ])
+        ).rowCount,
+    );
+    expect(slots).toBe(5);
+  });
+
+  test('a failing object store refuses and writes nothing (store throws)', async () => {
+    const { technician } = await walk('invited');
+    const submitted = await r().run((tx) =>
+      r().app.commands.submitCredential(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { technicianId: technician.id },
+        body: { credential_code: 'FIXTURE_OTHER', kind: 'OTHER' },
+      }),
+    );
+    const good = createMemoryObjectStore({ now: () => new Date('2026-11-08T12:00:00.000Z') });
+    const broken = {
+      ...good,
+      bucket: good.bucket,
+      signUpload: () => {
+        throw new Error('storage down');
+      },
+      inspect: () => Promise.reject(new Error('storage down')),
+    };
+    const failing = buildRig(db(), broken);
+    const count = async () =>
+      db().transaction(
+        async (tx) =>
+          (
+            await tx.query('SELECT 1 FROM supply.evidence_objects WHERE owner_entity_id = $1', [
+              submitted.data.id,
+            ])
+          ).rowCount,
+      );
+    await expect(
+      failing.run((tx) =>
+        failing.app.commands.requestCredentialEvidenceUpload(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          credentialId: submitted.data.id,
+          body: { content_type: 'application/pdf', size_bytes: 10 },
+        }),
+      ),
+    ).rejects.toThrow('storage down');
+    expect(await count()).toBe(0);
+    // a pending slot made with a working store; confirming through the broken one changes nothing
+    const upload = await r().run((tx) =>
+      r().app.commands.requestCredentialEvidenceUpload(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        credentialId: submitted.data.id,
+        body: { content_type: 'application/pdf', size_bytes: 10 },
+      }),
+    );
+    await expect(
+      failing.run((tx) =>
+        failing.app.commands.confirmCredentialEvidenceUpload(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          credentialId: submitted.data.id,
+          evidenceId: upload.data.evidence_id,
+          body: undefined,
+        }),
+      ),
+    ).rejects.toThrow('storage down');
+    expect(await withStoreEvidence2(submitted.data.id)).toEqual([{ verified_at: null }]);
+    expect(failing.audits).toHaveLength(0);
+  });
 });
 
 async function withStoreEvidence(tx: Transaction, credentialId: string) {
