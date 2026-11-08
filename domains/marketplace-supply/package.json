@@ -2,7 +2,7 @@
   "name": "@fixora/domain-marketplace-supply",
   "version": "0.0.0",
   "private": true,
-  "description": "Marketplace Supply domain module of the fixora-api modular monolith (owning PostgreSQL schema `supply`). A logical module, never a separate deployable. Since FIX-SUP-001 it holds the schema foundation: the aggregates and domain-private repositories over the supply schema, and the type-only public contract.",
+  "description": "Marketplace Supply domain module of the fixora-api modular monolith (owning PostgreSQL schema `supply`). A logical module, never a separate deployable. Since FIX-SUP-001 it holds the schema foundation: the aggregates and domain-private repositories over the supply schema, and the type-only public contract. Since FIX-SUP-002 it also holds the command/query application layer, reached by the API composition root through the `./application` entry.",
   "type": "module",
   "exports": {
     ".": {
@@ -12,6 +12,10 @@
     "./events": {
       "types": "./dist/contracts/events.d.ts",
       "default": "./dist/contracts/events.js"
+    },
+    "./application": {
+      "types": "./dist/contracts/application.d.ts",
+      "default": "./dist/contracts/application.js"
     }
   },
   "files": [
@@ -36,9 +40,12 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-storage": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

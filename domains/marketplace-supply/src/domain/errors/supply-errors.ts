@@ -215,3 +215,158 @@ export const SUPPLY_TRANSITION_ERRORS = Object.freeze([
   SUPPLY_CREDENTIAL_EVIDENCE_MISSING,
   SUPPLY_CREDENTIAL_NOT_EXPIRED,
 ]);
+
+const APPLICATION_OWNER = 'FIX-SUP-002';
+
+/**
+ * The stable refusals of the FIX-SUP-002 command and query layer (decision D-17). Messages are fixed
+ * text; the only `details` are closed values (a field name, a state, a reason code), never an id, a
+ * licence, a policy number, a name or a link. Each refusal writes nothing.
+ */
+
+/** A body, id or field that is malformed. `details.fields` names the fields, sorted. */
+export const SUPPLY_REQUEST_INVALID = defineError({
+  code: 'SUPPLY_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is not valid.',
+  owner: APPLICATION_OWNER,
+  description: 'details.fields lists the offending fields.',
+});
+
+/** A skill, trade or service region the request names does not exist. Checked before any write. */
+export const SUPPLY_REFERENCE_UNKNOWN = defineError({
+  code: 'SUPPLY_REFERENCE_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The request names a skill, trade or region that does not exist.',
+  owner: APPLICATION_OWNER,
+  description: 'details.fields lists the offending fields.',
+});
+
+/** A self route was called by someone other than the technician, or the caller cannot decide this. */
+export const SUPPLY_ACTOR_NOT_PERMITTED = defineError({
+  code: 'SUPPLY_ACTOR_NOT_PERMITTED',
+  category: 'AUTH',
+  status: 403,
+  retryable: false,
+  message: 'This action is not permitted for the caller.',
+  owner: APPLICATION_OWNER,
+});
+
+/** Only an invited technician with no person attached can have its profile started. */
+export const SUPPLY_PROFILE_NOT_CLAIMABLE = defineError({
+  code: 'SUPPLY_PROFILE_NOT_CLAIMABLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This technician invitation cannot be used to start a profile.',
+  owner: APPLICATION_OWNER,
+});
+
+/** Skills cannot change once the technician is in review or later (decision D-14). */
+export const SUPPLY_SKILLS_LOCKED = defineError({
+  code: 'SUPPLY_SKILLS_LOCKED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The skills of a technician cannot change once the profile is in review.',
+  owner: APPLICATION_OWNER,
+});
+
+/** Activation needs an approved service profile (business plan section 8.8). */
+export const SUPPLY_SERVICE_PROFILE_NOT_APPROVED = defineError({
+  code: 'SUPPLY_SERVICE_PROFILE_NOT_APPROVED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The service profile of the technician is not approved.',
+  owner: APPLICATION_OWNER,
+});
+
+/** No object store is composed in this deployment: no evidence can be requested or confirmed. */
+export const SUPPLY_STORAGE_UNAVAILABLE = defineError({
+  code: 'SUPPLY_STORAGE_UNAVAILABLE',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: true,
+  message: 'Document storage is not available.',
+  owner: APPLICATION_OWNER,
+});
+
+/** OD-SUP-002-01: the evidence file types and size limits are not set, so no upload is issued. */
+export const SUPPLY_EVIDENCE_LIMITS_NOT_SET = defineError({
+  code: 'SUPPLY_EVIDENCE_LIMITS_NOT_SET',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The limits for credential documents are not set.',
+  owner: APPLICATION_OWNER,
+});
+
+export const SUPPLY_EVIDENCE_LIMIT_EXCEEDED = defineError({
+  code: 'SUPPLY_EVIDENCE_LIMIT_EXCEEDED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The document is not an allowed type or is too large.',
+  owner: APPLICATION_OWNER,
+});
+
+/** The object is not in storage yet (or the store could not say, which is a provider failure). */
+export const SUPPLY_EVIDENCE_NOT_UPLOADED = defineError({
+  code: 'SUPPLY_EVIDENCE_NOT_UPLOADED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The document has not been uploaded.',
+  owner: APPLICATION_OWNER,
+});
+
+/** The stored object differs from what was announced; the row is rejected. */
+export const SUPPLY_EVIDENCE_MISMATCH = defineError({
+  code: 'SUPPLY_EVIDENCE_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The uploaded document does not match what was announced.',
+  owner: APPLICATION_OWNER,
+});
+
+/** A credential has one holder: a technician of the contractor, or the contractor itself. */
+export const SUPPLY_CREDENTIAL_HOLDER_INVALID = defineError({
+  code: 'SUPPLY_CREDENTIAL_HOLDER_INVALID',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'This kind of credential cannot be held this way.',
+  owner: APPLICATION_OWNER,
+});
+
+/** OD-W3-04: no background-check provider is chosen, so no outcome can be read. */
+export const SUPPLY_BACKGROUND_CHECK_UNAVAILABLE = defineError({
+  code: 'SUPPLY_BACKGROUND_CHECK_UNAVAILABLE',
+  category: 'INTEGRATION',
+  status: 503,
+  retryable: false,
+  message: 'The background check could not be read.',
+  owner: APPLICATION_OWNER,
+});
+
+export const SUPPLY_APPLICATION_ERRORS = Object.freeze([
+  SUPPLY_REQUEST_INVALID,
+  SUPPLY_REFERENCE_UNKNOWN,
+  SUPPLY_ACTOR_NOT_PERMITTED,
+  SUPPLY_PROFILE_NOT_CLAIMABLE,
+  SUPPLY_SKILLS_LOCKED,
+  SUPPLY_SERVICE_PROFILE_NOT_APPROVED,
+  SUPPLY_STORAGE_UNAVAILABLE,
+  SUPPLY_EVIDENCE_LIMITS_NOT_SET,
+  SUPPLY_EVIDENCE_LIMIT_EXCEEDED,
+  SUPPLY_EVIDENCE_NOT_UPLOADED,
+  SUPPLY_EVIDENCE_MISMATCH,
+  SUPPLY_CREDENTIAL_HOLDER_INVALID,
+  SUPPLY_BACKGROUND_CHECK_UNAVAILABLE,
+]);
