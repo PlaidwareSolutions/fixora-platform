@@ -552,7 +552,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
 
   /** Whether the person has a verified authenticator; an unverified (started) one does not count. */
   async function hasAuthenticator(sdk: VendorClient): Promise<boolean> {
-    const totps = (await sdk.user.get())?.totps;
+    const totps = (await sdk.user.get()).totps;
     return (
       Array.isArray(totps) &&
       (totps as unknown[]).some(
