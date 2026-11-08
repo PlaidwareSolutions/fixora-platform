@@ -392,8 +392,15 @@ fixed on top of `46a88ee`; see sections 2 (D9a, D13a), 4 and 8.
 - **Resync:** `origin/main` at `88443f3` (FIX-HO-021 and FIX-ID-007) merged; both sides kept in
   `packages/auth-client`; `resourceDecision` keeps FIX-ID-007's organization deny and the M-C
   condition; the staff-route guard admits FIX-HO-021's `confirmRecentSignIn` as the one homeowner
-  route declaring recency; contracts regenerated with no change. The battery and CI run on the
-  resynced head are reported in the pull request and the hand-over.
+  route declaring recency; contracts regenerated with no change. Merging also needed one fix to the resolution itself, a
+  lint-only optional chain (`60997a4`).
+- **Battery on the resynced head `60997a4`:** the reduced resync battery, owner-approved 2026-11-08
+  (the full set minus recovery, PG18 and e2e). All 13 of its steps passed, lint through PG16
+  integration; recovery and e2e also passed. PG18 failed only because the shared 55477 cluster was
+  damaged (template1 deleted by the macOS tmp cleaner); the cluster has since been repaired, and
+  PG18 is outside the reduced scope. CI run 42457177215 on `60997a4`. A docs-only commit carrying
+  this record follows, with the same reduced battery and its own CI run. The last full 16/16
+  battery was at `41bdbd6`.
 - **Not done:** Part 2 in any environment (the owner's cue for Development is given at merge);
   AC-14 live proof; Part 4 (its own pull request). **Rule R-1 stands.**
 - **Open hand-offs:** H-S1 (grant-aware authorisation; the platform-wide staff reads, the staff
