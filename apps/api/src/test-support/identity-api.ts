@@ -671,7 +671,12 @@ export async function startIdentityApi(
     },
   });
   // FIX-SUP-002: the Supply routes over programmable port fakes and an in-memory object store
-  const supply = supplyRoutesForTests({ database: faults, logger, telemetry: riskTelemetry });
+  const supply = supplyRoutesForTests({
+    database: faults,
+    logger,
+    telemetry: riskTelemetry,
+    identity: identityFacade,
+  });
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {

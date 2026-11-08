@@ -9,15 +9,20 @@ import {
   createFakeBackgroundCheckPort,
   createSupplyApplication,
 } from '@fixora/domain-marketplace-supply/application';
+import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
+import { createDeciderScopeAdapter } from '../composition/supply.js';
 import type { SupplyRoutesOptions } from '../routes/supply.js';
 
 export interface SupplyPortControl {
-  /** The contractors the staff decider acts for, or `'reject'`. */
-  scope: readonly string[] | 'reject';
+  /**
+   * The contractors the decider acts for: `'real'` reads the Customer & Identity facade (the
+   * production adapter) on the decision pool; a list or `'reject'` replaces it.
+   */
+  scope: readonly string[] | 'reject' | 'real';
   gate: 'allow' | 'deny' | 'review' | 'reject';
   requirements: 'none' | { codes: readonly string[] };
   block: 'CLEAR' | 'BLOCKED' | 'UNKNOWN' | 'reject';
@@ -32,13 +37,15 @@ export function supplyRoutesForTests(input: {
   readonly database: Database;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
+  /** The Customer & Identity facade on the decision pool, for the real scope adapter. */
+  readonly identity: Pick<CustomerIdentityFacade, 'getOrganizationMemberships'>;
 }): SupplyRoutesOptions & {
   readonly application: SupplyApplication;
   readonly control: SupplyPortControl;
   readonly store: ReturnType<typeof createMemoryObjectStore>;
 } {
   const control: SupplyPortControl = {
-    scope: [],
+    scope: 'real',
     gate: 'allow',
     requirements: 'none',
     block: 'CLEAR',
@@ -48,6 +55,7 @@ export function supplyRoutesForTests(input: {
     calls: { scope: 0, gate: 0, regions: 0 },
   };
   const store = createMemoryObjectStore();
+  const real = createDeciderScopeAdapter(input.identity);
   const application = createSupplyApplication({
     database: input.database,
     logger: input.logger,
@@ -55,11 +63,11 @@ export function supplyRoutesForTests(input: {
     objectStore: store,
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
     deciderScope: {
-      contractorIdsOf() {
+      contractorIdsOf(userId) {
         control.calls.scope += 1;
-        return control.scope === 'reject'
-          ? Promise.reject(new Error('identity unavailable'))
-          : Promise.resolve(control.scope);
+        if (control.scope === 'reject') return Promise.reject(new Error('identity unavailable'));
+        if (control.scope === 'real') return real.contractorIdsOf(userId);
+        return Promise.resolve(control.scope);
       },
     },
     stepGate: {
