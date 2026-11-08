@@ -182,3 +182,23 @@ Deltas from the plan above:
 - **m-8.** The ADR-0011 Wave 3 graph lists `ServiceAreaPort` (Home Intelligence `getGeographyPath`); a zone write's region confirmation stays by route.
 - **m-2.** H-11. **m-9.** FIX-ID-007 hand-off H-2 is closed deliberately by adding `GetContractor` to the `./application` entry, not to `contracts/public.ts`; the facade keeps `contractorExists`. **m-10.** A note in `docs/requirements/wave-3/FIX-CON-004.md`. **m-11.** The comment on the link now says what happens; H-13; the region lookups run together (`Promise.all`).
 
+
+## 10. Completion Record
+
+- **Status:** requirement DONE on the branch (`req/FIX-SUP-002-supply-application`, final review head `c9669194`); the progress report is the lead's reconciliation after merge. Review tier HIGH.
+- **Acceptance criteria**
+  - [x] Every command of section 7 and query of section 8 exists or is deferred with its reason: section 2; `contracts/application.contract.test.ts`. Deferred: `ListEligibleTechnicians` and the reviewer's read of evidence (H-1).
+  - [x] Each handler follows the section 7 order: `application/commands/application.integration.test.ts` (a stale version and a refused state ask no port, including payment confirmation and activation).
+  - [x] A failed port read refuses and writes nothing: the same file (scope, gate, requirements, block, service area, store) and `apps/api/src/supply-routes.integration.test.ts` (region lookup).
+  - [x] A retried command returns the prior result: the same file, every command twice with one operation id, no `user_id` in a DTO, no new audit row on a replay (evidence confirm is idempotent by state).
+- **Review record**
+  - Independent HIGH review: CHANGES REQUIRED, one major and eleven minors, all fixed over two rounds (section 9 and the second round).
+  - Re-review: CHANGES STILL REQUIRED, blocker N-1 (undeclared decider error codes on two routes) and notes N-2 to N-4, all fixed.
+  - Final pass: FIXES ACCEPTED at `c9669194`.
+  - `/security-review` method: clean, no findings at threshold.
+- **Coverage:** pre-flight + CI gate (owner decision 2026-11-08), no full battery. Pre-flight on the last code head: Marketplace Supply typecheck and lint clean, 134 unit, 8 contract and 86 integration tests; apps/api typecheck and lint clean, 384 unit, 7 contract and the `supply-routes`, `authorization-matrix` and `staff-routes` integration suites (17 tests); `test:architecture` 27; `contracts:generate` and `contracts:validate`. Break-by-hand: 26 of 26 caught (section 7).
+- **Migrations:** `0031_supply-manual-confirmations.sql` (owner marketplace-supply); `0032_identity-supply-permissions.sql` (owner customer-identity).
+- **Permissions (24):** ten staff decisions (`contractor.create`, `technician.step.confirm`, `technician.payment-readiness.confirm`, `technician.approve`, `technician.reject`, `technician.activate`, `technician.suspend`, `credential.verify`, `credential.reject`, `background-check.record`), eleven organization-typed administrator keys, three technician self keys (section 4).
+- **Hand-offs owned elsewhere:** H-10 slot tied to the Identity invitation (FIX-CON-004); H-11 ZIP-list coverage replaces D7 (FIX-CON-007); H-12 reject-evidence path that releases slots, and an orphan-object rule (FIX-SUP-004, FIX-DATA-007); H-13 the signed URL carried in a `once` field (the evidence rework). H-1 to H-9 stand as listed in section 8.
+- **Placeholders (all fail closed):** OD-SUP-002-01 (new: credential document types and size), OD-W3-02 (requirement set), OD-W3-04 (background-check provider), OD-W3-05 (payment rule beyond the manual record), OD-W3-10 (training and sandbox content, step policies), OD-W3-11 (credential review path), FIX-RISK-010 (block feed).
+- **Known follow-ups, not in this requirement:** an Identity migration lifting the one-`contractor_admin`-per-organization guard of `0030` (founder round 8 allows several); `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days) to be set in each environment.

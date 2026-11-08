@@ -1,6 +1,6 @@
 # FIX-SUP-002 - Marketplace Supply: command/query application layer
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 04 (approved 2026-11-07)  
 **Priority:** P0  

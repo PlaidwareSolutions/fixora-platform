@@ -47,7 +47,9 @@ function versionNumber(policyVersion: string): number {
  * identifiers only. Supply declares no policy, so until an owner declares one Trust & Risk refuses
  * the call (`POLICY_NOT_DECLARED`) and the command reads the gate as undetermined.
  */
-export function createStepGateAdapter(facade: Pick<TrustRiskFacade, 'evaluatePolicy'>): StepGatePort {
+export function createStepGateAdapter(
+  facade: Pick<TrustRiskFacade, 'evaluatePolicy'>,
+): StepGatePort {
   return Object.freeze({
     async evaluate(request: Parameters<StepGatePort['evaluate']>[0]) {
       const decision = await facade.evaluatePolicy({
