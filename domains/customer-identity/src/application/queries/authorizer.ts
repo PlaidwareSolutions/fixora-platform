@@ -99,6 +99,26 @@ export const OWN_CONTEXT_PERMISSION_KEYS: ReadonlySet<string> = new Set(
     .map((declared) => declared.permission.key),
 );
 
+/**
+ * Interim hardening (FIX-SEC-004 HIGH review M-C; lead ruling 2026-11-07, interim, founder visibility
+ * next round; ADR-0012 note of 2026-11-07 on R17 (b)): the property write keys a `platform`-scope
+ * `staff` role no longer reaches through R17 (b). Their routes are homeowner routes, which do not
+ * declare the staff factor and session rules, so a staff grant there would act with one factor and a
+ * session of up to 30 days. Reads stay; `property-access.grant` (a `/manage` route under the staff
+ * rules) stays. A staff member who is also a household member keeps what (a) gives them. Reversed by
+ * grant-aware authorisation (FIX-SEC-004 hand-off H-S1). No `/manage` route may declare one of these
+ * keys (`apps/api/src/staff-routes.test.ts`).
+ */
+export const PLATFORM_STAFF_WITHHELD_KEYS: ReadonlySet<string> = new Set([
+  'property.create',
+  'property.update',
+  'property.activate',
+  'property.archive',
+  'equipment.write',
+  'fact.dispute',
+  'property-access.revoke',
+]);
+
 const ALLOW: AuthorizationDecision = Object.freeze({ kind: 'allow' });
 const DENY: AuthorizationDecision = Object.freeze({ kind: 'deny' });
 
@@ -138,13 +158,14 @@ async function resourceDecision(
   if (resource?.type !== permission.resourceType) return DENY; // R17: a missing or mismatched resource
   if (!isUuid(resource.id)) return DENY; // no identity row has such an id: nothing to relate to
   if (
-    await authorizationRepository.platformRoleHoldsPermission(tx, {
+    !PLATFORM_STAFF_WITHHELD_KEYS.has(permission.key) &&
+    (await authorizationRepository.platformRoleHoldsPermission(tx, {
       userId,
       permissionId: permission.id,
       staffOnly: true,
-    })
+    }))
   ) {
-    return ALLOW; // R17 (b): platform scope contains every resource
+    return ALLOW; // R17 (b): platform scope contains every resource, but the withheld keys (M-C)
   }
   if (permission.resourceType === 'household') {
     const held = await authorizationRepository.householdRoleHoldsPermission(tx, {
