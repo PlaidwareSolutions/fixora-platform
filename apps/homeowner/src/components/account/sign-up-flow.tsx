@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type SyntheticEvent, useState } from 'react';
+import { type SyntheticEvent, useEffect, useState } from 'react';
 
-import { useServices } from '../../lib/app-context';
+import { useServices, useSessionStatus } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
 import { FailureNotice, PasswordProblem, useStep } from './auth-parts';
 import { VerificationCode } from './verification-code';
@@ -25,6 +25,15 @@ export function SignUpFlow() {
   const [password, setPassword] = useState('');
   const [stage, setStage] = useState<Stage>('email');
   const ask = useStep();
+  const status = useSessionStatus();
+
+  // A signed-in person has no sign-up to do. Without this, the address typed here would be confirmed
+  // against their live session and the password would be set on THEIR account. Only the first stage
+  // sends them away: the code and password stages are signed in by design.
+  useEffect(() => {
+    if (stage === 'email' && status === 'signed_in')
+      router.replace(destinations.take() ?? ROUTES.home);
+  }, [stage, status, router, destinations]);
   const choose = useStep();
 
   const submitEmail = (event: SyntheticEvent<HTMLFormElement>) => {

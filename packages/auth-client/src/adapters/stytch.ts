@@ -272,6 +272,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
       !(request.method === 'password' && request.step === 'set_password')
     ) {
       knownEmail = undefined;
+      methodId = undefined; // a code issued for an earlier request is not confirmable by a later one
     }
     try {
       const sdk = await vendor();

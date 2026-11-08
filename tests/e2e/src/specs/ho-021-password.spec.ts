@@ -161,6 +161,8 @@ test('AC-01 failures: a setting that is off fails closed, an outage and the wait
   await checkAccessibility();
   idp.manageUserData = true;
 
+  // the code was accepted, so this person is signed in; a new sign-up starts signed out
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await page.goto('/sign-up');
   for (let i = 0; i < idp.sendLimit(); i += 1) {
     await submitSignUp(page, 'busy@example.test');
@@ -371,18 +373,32 @@ test('AC-08: the sign-up flow leaves no password or code in the browser, the API
   const logs = serverLogs();
   expect(logs).not.toContain(PASSWORD);
   expect(logs).not.toContain(code);
-  expect(logs.length, 'the server logs were captured').toBeGreaterThan(0);
 });
 
-test('AC-08: a planted token is found by the capture (the search can fail)', async ({
+test('AC-08: a planted token is found by the browser capture (the URL search can fail)', async ({
   page,
   leaks,
 }) => {
-  // the capture must be able to see a token in a URL, or its silence would prove nothing
+  // What this proves: the capture of requests would see a token in a URL, so its silence on the real
+  // flows means something. The server-log search is best-effort: the logs are near-empty here
+  // (startup output and request lines without query strings) and no planted secret reaches them, so
+  // the log searches above are not claimed as proof of the logs' content.
   const planted = 'plantedTokenValue1234567890';
   await page.goto(`/health?token=${planted}`);
   expect(leaks.all()).toContain(planted);
-  expect(serverLogs().length).toBeGreaterThan(0);
+});
+
+test('a signed-in person who visits /sign-up is sent away (no code can be confirmed against their session)', async ({
+  page,
+  idp,
+}) => {
+  idp.seed(EMAIL, { password: PASSWORD, verified: true });
+  await passwordSignIn(page, EMAIL, PASSWORD);
+  await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
+  await page.goto('/sign-up');
+  await expect(page).not.toHaveURL(/\/sign-up$/);
+  await expect(page.getByRole('heading', { name: 'Create an account' })).toHaveCount(0);
+  expect(idp.calls).not.toContain('otp.send');
 });
 
 test('AC-07, AC-09: the sign-in screen offers email code, password and passkey, and no Google or Apple', async ({

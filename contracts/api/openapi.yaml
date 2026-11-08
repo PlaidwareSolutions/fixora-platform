@@ -232,7 +232,7 @@ paths:
     get:
       operationId: confirmRecentSignIn
       summary: Confirm a recent sign-in
-      description: 'FIX-HO-021 D7: answers 200 when the session signed in within the last 15 minutes (OD-HO-001-04 item 6, ADR-0014 decision 2) and AUTH_RECENT_SIGN_IN_REQUIRED otherwise. Changes and reads nothing. Refused with IDENTITY_ACCOUNT_RESTRICTED unless the account is ACTIVE: a passkey must not be added or removed on an account whose address is not proven. A client passes it before it adds or removes a passkey at the identity provider; the check is the server verdict on the rule, not an enforcement point for the provider call. Permission account.read; open to every account status.'
+      description: 'FIX-HO-021 D7: answers 200 when the session signed in within the last 15 minutes (OD-HO-001-04 item 6, ADR-0014 decision 2) and AUTH_RECENT_SIGN_IN_REQUIRED otherwise. Changes nothing and returns no data beyond the confirmation; it reads only the account status of the caller. Refused with IDENTITY_ACCOUNT_RESTRICTED unless the account is ACTIVE: a passkey must not be added or removed on an account whose address is not proven. A client passes it before it adds or removes a passkey at the identity provider; the check is the server verdict on the rule, not an enforcement point for the provider call. Permission account.read; requires a registered, ACTIVE account.'
       security:
         - bearerAuth: []
       responses:

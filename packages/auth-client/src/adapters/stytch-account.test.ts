@@ -247,6 +247,18 @@ describe('password sign-up, email first (AC-01, no enumeration on screen)', () =
   });
 });
 
+describe('a code belongs to the request that asked for it', () => {
+  it('cannot be confirmed after another request has started', async () => {
+    const { load } = standIn();
+    const provider = make(load);
+    await provider.signIn({ method: 'email_code', step: 'send', email: 'a@example.test' });
+    await provider.signIn({ method: 'password', step: 'reset_start', email: 'b@example.test' });
+    expect(
+      await provider.signIn({ method: 'email_code', step: 'confirm', code: '123456' }),
+    ).toEqual({ kind: 'failed', reason: 'expired' });
+  });
+});
+
 describe('password sign-in (AC-04)', () => {
   it('answers a wrong password and an unknown address with the same outcome', async () => {
     const { load } = standIn({ known: ['a@example.test'] });
