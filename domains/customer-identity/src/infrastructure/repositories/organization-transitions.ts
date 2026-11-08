@@ -36,8 +36,10 @@ import {
  * user rows whose status its guards read, `FOR SHARE`, in id order and before any organization row
  * (the same user-then-membership order `CloseAccount` uses, so the two cannot deadlock), then
  * loads, runs the pure transition and guards, and persists. None writes audit, outbox or
- * idempotency rows (the commands do), and a refusal is returned with nothing written; a fired
- * database backstop is thrown as its domain code and the caller's unit of work rolls back.
+ * idempotency rows (the commands do). A refusal is returned and the command throws it, so the
+ * caller's unit of work rolls back and nothing stays written, even when the refusal came after an
+ * earlier statement of the same runner (acceptance refuses a missing role after the membership
+ * insert); a fired database backstop is thrown as its domain code and rolls back the same way.
  *
  * Role keys appear here as opaque strings. The one key the logic names is the administrator role,
  * because the open several-administrators decision (OD-0012-2) is enforced here and at the

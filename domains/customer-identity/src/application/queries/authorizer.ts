@@ -173,6 +173,10 @@ async function resourceDecision(
   resource: AuthorizationResource | undefined,
   organizationId: string | undefined,
 ): Promise<AuthorizationDecision> {
+  // an organization id beside a key that is not organization-typed is a route that mixes the two
+  // scopes: denied, never silently ignored (FIX-ID-007 review; Supply routes must use
+  // organization-typed keys with no resource or an organization resource)
+  if (organizationId !== undefined && permission.resourceType !== 'organization') return DENY;
   if (permission.resourceType === null) {
     if (!isOwnOrNoResource(resource, userId)) return DENY; // another user's account, or R9
     const held = await authorizationRepository.platformRoleHoldsPermission(tx, {

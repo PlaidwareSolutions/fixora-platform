@@ -367,4 +367,48 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
       code: 'AUTH_FORBIDDEN',
     });
   });
+
+  test('review: an organization id beside a key that is not organization-typed denies, and an organization-scoped role of a non-partner kind grants nothing', async () => {
+    const a = await company();
+    // permission.list has no resource type and is held through homeowner: allowed alone, denied with an organization id
+    expect(await decide(a.administrator.identity, 'permission.list')).toBe('allow');
+    expect(
+      await decide(a.administrator.identity, 'permission.list', {
+        organizationId: a.organizationId,
+      }),
+    ).toBe('deny');
+    // an organization-scoped role of kind staff (a fixture) linked to an organization key: the membership path requires a partner role
+    const user = await userAt(h(), 'ACTIVE');
+    const as = (userId: string) => ({ type: 'user' as const, userId });
+    const invitation = valueOf(
+      await h().run((tx) =>
+        h().app.commands.inviteToOrganization(tx, {
+          actor: as(a.administrator.userId),
+          organizationId: a.organizationId,
+          body: { role_keys: ['technician'] },
+        }),
+      ),
+    ).data;
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.acceptOrganizationInvitation(tx, {
+          actor: as(user.userId),
+          body: { token: invitation.acceptance_secret },
+        }),
+      ),
+    );
+    await sql(
+      "INSERT INTO identity.roles (key, kind, scope_type) VALUES ('fixture_org_staff', 'staff', 'organization')",
+    );
+    await sql(
+      "INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id FROM identity.roles r CROSS JOIN identity.permissions p WHERE r.key = 'fixture_org_staff' AND p.key = 'organization-member.list'",
+    );
+    await sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'fixture_org_staff'",
+      [user.userId, a.organizationId],
+    );
+    expect(
+      await decide(user.identity, 'organization-member.list', { organizationId: a.organizationId }),
+    ).toBe('deny');
+  });
 });

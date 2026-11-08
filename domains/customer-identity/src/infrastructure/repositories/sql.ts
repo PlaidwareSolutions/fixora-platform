@@ -13,6 +13,7 @@ import {
   IDENTITY_HOUSEHOLD_OWNER_REQUIRED,
   IDENTITY_ORGANIZATION_ADMIN_EXISTS,
   IDENTITY_ORGANIZATION_ADMIN_REQUIRED,
+  IDENTITY_ORGANIZATION_ALREADY_MEMBER,
   IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED,
   IDENTITY_MARKETING_CONSENT_REQUIRED,
   IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
@@ -72,6 +73,8 @@ export const IDENTITY_CONSTRAINT_ERRORS: ReadonlyMap<string, ErrorDefinition> = 
   ['role_assignments_organization_membership_check', IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED],
   ['organization_admin_unique_check', IDENTITY_ORGANIZATION_ADMIN_EXISTS],
   ['organization_admin_last_check', IDENTITY_ORGANIZATION_ADMIN_REQUIRED],
+  // the unique index of an active membership: a second acceptance by the same user (a race)
+  ['organization_memberships_organization_id_user_id_key', IDENTITY_ORGANIZATION_ALREADY_MEMBER],
 ]);
 
 /** The constraint PostgreSQL named, from the FIX-DATA-003 error's cause chain. */

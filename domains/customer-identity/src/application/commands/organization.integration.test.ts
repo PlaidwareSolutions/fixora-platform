@@ -1062,4 +1062,34 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       memberships: [],
     });
   });
+
+  test('review: the same person accepting two links of one organization at once is IDENTITY_ORGANIZATION_ALREADY_MEMBER, not a write rejection', async () => {
+    const { organizationId, administrator } = await organizationWithAdmin();
+    const first = await invite(administrator, organizationId, ['technician']);
+    const second = await invite(administrator, organizationId, ['technician']);
+    const person = (await userAt(h(), 'ACTIVE')).userId;
+    const acceptWith = (secret: string) => (tx: Transaction) =>
+      inContext(() =>
+        h().app.commands.acceptOrganizationInvitation(tx, {
+          actor: as(person),
+          body: { token: secret },
+        }),
+      );
+    const [won, lost] = await contend(
+      db(),
+      acceptWith(first.secret),
+      acceptWith(second.secret),
+      (sql) => sql.includes('INSERT INTO identity.organization_memberships'),
+    );
+    expect(won.ok).toBe(true);
+    expect(!lost.ok && (lost.error as { code?: string }).code).toBe(
+      'IDENTITY_ORGANIZATION_ALREADY_MEMBER',
+    );
+    expect(
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL',
+        [person],
+      ),
+    ).toBe(1);
+  });
 });

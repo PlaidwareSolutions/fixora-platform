@@ -69,7 +69,12 @@ describe('FIX-ID-003 D10 constraint translation', () => {
       'role_assignments_organization_membership_check',
     ]);
     expect([...IDENTITY_CONSTRAINT_ERRORS.keys()].sort()).toEqual(
-      [...names, ...organization, 'role_assignments_scope_id_check'].sort(),
+      [
+        ...names,
+        ...organization,
+        'role_assignments_scope_id_check',
+        'organization_memberships_organization_id_user_id_key',
+      ].sort(),
     );
   });
 
