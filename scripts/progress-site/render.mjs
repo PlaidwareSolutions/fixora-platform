@@ -3,9 +3,8 @@
  *
  * Turns the report model into one static, script-free HTML document: a compact masthead; the
  * status view (a one-line summary, the live row with the live-status placeholder the deployed Worker
- * fills in and the two-cell delivery timeline after it, the headline figures with the founder
- * decisions and hosting spend tiles last, one cell per wave, and the
- * hidden "Now" placeholder the Worker fills in); then, beside the section navigation, the live-activity
+ * fills in and the two-cell delivery timeline after it, the headline figures in two combined
+ * tiles and the hidden "Now" placeholder the Worker fills in, then one cell per wave); then, beside the section navigation, the live-activity
  * placeholder, the progress charts, every level-2 section of the report in document order, and
  * the report identity at the bottom. All substantive text comes from the report; the only site-authored text is
  * chrome (labels, the derived-view notice, the footer). Table cells whose column is a status or
@@ -145,13 +144,13 @@ const SPEND_WARNINGS = Object.freeze({
   'over-budget': { text: 'Over budget', badge: 'blocked', bar: 'bar-over' },
 });
 
-/** The hosting spend tile, from the report's hosting-spend block; null when the block is absent. */
-function spendTile(spend) {
+/** The hosting spend part, from the report's hosting-spend block; null when the block is absent. */
+function spendPart(spend) {
   if (!spend) return null;
   const provider = escapeHtml(spend.provider);
   const budget = budgetText(spend.budget);
   if (spend.status === 'not-provisioned') {
-    return tile({
+    return tilePart({
       label: 'Hosting spend',
       value: 'Not yet provisioned',
       hint: `Budget ${budget} a month on ${provider}, monitored`,
@@ -162,7 +161,7 @@ function spendTile(spend) {
     spend.projected === null
       ? 'too early to project'
       : `on course for about ${usd(spend.projected)}`;
-  return tile({
+  return tilePart({
     label: 'Hosting spend',
     value: `${usd(spend.spent)} of ${budget}`,
     // A <progress> element clamps at its max, so the bar fills when spend passes the budget.
@@ -239,9 +238,10 @@ const waveEndCount = ({ waveEnd }) =>
  * The status view at the top of the page: a one-line summary; the live row, holding the live
  * status slot the Worker fills in and, last, the static delivery timeline two cells wide; the
  * headline figures from the claims block and the derived visuals in two combined tiles (progress,
- * exit gate and whole plan; next up and founder decisions), the static hosting spend tile and,
- * last, the "Now" slot the Worker fills in, three cells wide; then one cell per wave. Apart from the timeline and the hosting spend, everything here also appears,
- * in full, further down the page.
+ * exit gate and whole plan; next up, founder decisions and the static hosting spend), Blocked
+ * only when something is blocked and, last, the "Now" slot the Worker fills in, three cells wide;
+ * then one cell per wave. Apart from the timeline and the hosting spend, everything here also
+ * appears, in full, further down the page.
  */
 function renderStatus(model) {
   const { claims, visuals, spend } = model;
@@ -325,7 +325,8 @@ function renderStatus(model) {
       ],
       true,
     ),
-    combinedTile('Next up and founder decisions', [
+    // The hosting spend joins next up and the founder decisions (owner request of 2026-11-08).
+    combinedTile('Next up, founder decisions and hosting spend', [
       tilePart({
         label: 'Next up',
         value: claims.next ? chip(claims.next) : 'None',
@@ -337,6 +338,7 @@ function renderStatus(model) {
           .join('; '),
       }),
       decisionsPart(visuals?.runway ?? null),
+      spendPart(spend),
     ]),
     // The summary line already says when nothing is blocked; a tile appears only when something is.
     claims.blocked.length
@@ -347,8 +349,6 @@ function renderStatus(model) {
           hint: 'Stopped pending a decision or dependency',
         })
       : null,
-    // The hosting spend sits beside the founder decisions (owner request of 2026-11-01).
-    spendTile(spend),
   ].filter(Boolean);
 
   const firstSection = model.sections[0];

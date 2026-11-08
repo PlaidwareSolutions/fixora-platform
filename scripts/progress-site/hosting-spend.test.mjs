@@ -70,9 +70,9 @@ function liveRowOf(status) {
   return { row, slot, tiles };
 }
 
-/** The one tile labelled "Hosting spend" inside a status view, or null. */
+/** The one section labelled "Hosting spend" inside a status view, or null. */
 function spendTileOf(status) {
-  const start = status.indexOf(`<div class="tile">\n${SPEND_LABEL}`);
+  const start = status.indexOf(`<div class="tile-part">\n${SPEND_LABEL}`);
   if (start === -1) return null;
   return status.slice(start, status.indexOf('</div>', start) + '</div>'.length);
 }
@@ -259,7 +259,7 @@ describe('the status view shows the hosting spend', () => {
     assert.ok(!tile.includes('<progress'));
   });
 
-  test('sits last among the static status tiles, after the founder decisions, once', () => {
+  test('is the last section of the next-up tile, after the founder decisions, once', () => {
     const { model } = parseSpend(FIXTURE_SPEND);
     const html = renderSite(model);
     const { row, tiles } = liveRowOf(statusOf(html));
@@ -267,9 +267,18 @@ describe('the status view shows the hosting spend', () => {
     assert.ok(tile);
     assert.equal(html.split(SPEND_LABEL).length, 2, 'once in the page');
     assert.ok(!row.includes(SPEND_LABEL), 'not in the live row');
-    // only the Worker-filled "Now" slot follows it in the row
+    // owner request of 2026-11-08: it closes the next up and founder decisions tile, and only
+    // the Worker-filled "Now" slot follows that tile in the row
+    const owner = tiles.lastIndexOf('<div class="tile tile-combined', tiles.indexOf(tile));
+    assert.ok(
+      tiles
+        .slice(owner)
+        .startsWith(
+          '<div class="tile tile-combined" role="group" aria-label="Next up, founder decisions and hosting spend">',
+        ),
+    );
     const after = tiles.slice(tiles.indexOf(tile) + tile.length);
-    assert.ok(after.startsWith('\n<section class="live" id="live-now"'), 'last static tile');
+    assert.ok(after.startsWith('\n</div>\n<section class="live" id="live-now"'), 'last section');
     assert.ok(after.endsWith('</section>\n</div>\n'));
     const decisions = tiles.lastIndexOf('Founder decisions');
     assert.ok(decisions === -1 || decisions < tiles.indexOf(tile), 'after the founder decisions');

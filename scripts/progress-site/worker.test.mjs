@@ -314,7 +314,7 @@ describe('the delivery timeline in the live row', () => {
   const spendFiles = spendBuilt.files;
   const spendPage = spendFiles['index.html'];
   const TIMELINE_OPEN = '<figure class="tile timeline-figure" id="delivery-timeline"';
-  const SPEND_OPEN = '<div class="tile">\n<p class="tile-label">Hosting spend</p>';
+  const SPEND_OPEN = '<div class="tile-part">\n<p class="tile-label">Hosting spend</p>';
   const ROW_OPEN = '<div class="status-live-row">';
   const timelineTile = spendPage.slice(
     spendPage.indexOf(TIMELINE_OPEN),
@@ -323,11 +323,11 @@ describe('the delivery timeline in the live row', () => {
 
   /**
    * Asserts the timeline sits once, last in the live row, right after the live-status slot, and
-   * the spend tile once in the status tiles row; returns the slot.
+   * the spend section once in the status tiles row; returns the slot.
    */
   function assertTimelineLast(body) {
     assert.equal(body.split(TIMELINE_OPEN).length, 2, 'the timeline appears once');
-    assert.equal(body.split(SPEND_OPEN).length, 2, 'the spend tile appears once');
+    assert.equal(body.split(SPEND_OPEN).length, 2, 'the spend section appears once');
     const status = locateLiveSlot(body, STATUS_LIVE_ID);
     assert.ok(status, 'the live-status slot is present once');
     assert.ok(body.lastIndexOf(ROW_OPEN, status.start) !== -1, 'the slot sits in the live row');
