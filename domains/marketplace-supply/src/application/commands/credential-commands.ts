@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import type { OutboxEventInput } from '@fixora/platform-outbox';
 import { AppError } from '@fixora/platform-errors';
 import { verifyUpload } from '@fixora/platform-storage';
 
@@ -9,6 +10,7 @@ import type {
   NewCredential,
 } from '../../domain/aggregates/model.js';
 import {
+  SUPPLY_CREDENTIAL_CODE_IS_NUMBER,
   SUPPLY_CREDENTIAL_HOLDER_INVALID,
   SUPPLY_CREDENTIAL_NOT_FOUND,
   SUPPLY_EVIDENCE_LIMITS_NOT_SET,
@@ -38,6 +40,13 @@ import {
   isText,
 } from '../../domain/value-objects/checks.js';
 import { evidenceObjectKey } from '../../domain/value-objects/evidence-key.js';
+import {
+  credentialRejectedEvent,
+  credentialSubmittedEvent,
+  credentialVerifiedEvent,
+  insuranceRecordedEvent,
+} from './supply-events.js';
+import type { EventContext } from './supply-events.js';
 import type { EvidenceStatusResponse, EvidenceUploadResponse } from '../queries/dto.js';
 import {
   type CommandResult,
@@ -46,8 +55,10 @@ import {
   assertUserActor,
   auditActor,
   deciderFor,
+  eventContext,
   expectedVersionOf,
   observed,
+  publishEvents,
   readBody,
   readId,
   readReasonCode,
@@ -100,6 +111,7 @@ async function createCredential(
   ) => NewCredential,
   allowed: readonly string[],
   action: string,
+  insurance = false,
 ): Promise<CommandResult<CredentialDto>> {
   const actor = assertUserActor(input.actor, name);
   return observed(runtime, name, undefined, async () => {
@@ -152,8 +164,28 @@ async function createCredential(
         held_by: technicianId === null ? 'contractor' : 'technician',
       },
     });
+    const context = eventContext(actor, created.credential.createdAt);
+    await publishEvents(runtime, tx, [
+      credentialSubmittedEvent(context, created.credential),
+      ...(insurance && created.insurance !== null
+        ? [insuranceRecordedEvent(context, created.credential, created.insurance)]
+        : []),
+    ]);
     return { outcome: 'created', aggregateId: id, data: toCredentialDto(created.credential) };
   });
+}
+
+/** Case-insensitive, ignoring spaces, dashes and underscores: `TX-1234` and `tx 1234` are one number. */
+const squash = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * M-1: the code travels in events, the number must not. A code equal to the licence or policy number
+ * of the same body is refused with a stable code (the numbers themselves are never echoed).
+ */
+export function assertCodeIsNotNumber(code: string, number: unknown): void {
+  if (typeof number === 'string' && squash(number) !== '' && squash(number) === squash(code)) {
+    throw new AppError(SUPPLY_CREDENTIAL_CODE_IS_NUMBER);
+  }
 }
 
 function readCommon(body: Readonly<Record<string, unknown>>) {
@@ -222,6 +254,7 @@ export function submitCredential(
       if (!isText(detail.issuing_authority, 200) || !isJurisdiction(detail.jurisdiction)) {
         throw requestInvalid(['license']);
       }
+      assertCodeIsNotNumber(common.credentialCode, number);
       const tradeId = detail.trade_id ?? null;
       if (tradeId !== null && (typeof tradeId !== 'string' || !isUuidText(tradeId))) {
         throw requestInvalid(['license']);
@@ -271,6 +304,7 @@ export function recordInsurance(
       ) {
         throw requestInvalid(['policy_number']);
       }
+      assertCodeIsNotNumber(common.credentialCode, policyNumber);
       if (!isText(body.carrier_name, 200)) throw requestInvalid(['carrier_name']);
       return {
         contractorId: holder.contractorId,
@@ -289,6 +323,7 @@ export function recordInsurance(
     },
     ['credential_code', 'issued_at', 'expires_at', 'carrier_name', 'policy_number', 'effective_at'],
     'credential.insurance-record',
+    true,
   );
 }
 
@@ -315,6 +350,8 @@ async function runCredentialCommand(
       actor: UserActor,
       replay: boolean,
     ) => Promise<CredentialCommand>;
+    /** The event of the move (decision D-1), built from the saved credential; none for a step with no event. */
+    readonly event?: (context: EventContext, saved: Credential) => OutboxEventInput;
   },
 ): Promise<CommandResult<CredentialDto>> {
   const actor = assertUserActor(input.actor, spec.name);
@@ -358,6 +395,11 @@ async function runCredentialCommand(
           version: done.credential.version,
         },
       });
+      if (spec.event !== undefined) {
+        await publishEvents(runtime, tx, [
+          spec.event(eventContext(actor, done.credential.statusChangedAt), done.credential),
+        ]);
+      }
     }
     return {
       outcome: done.replayed ? 'unchanged' : 'changed',
@@ -387,6 +429,7 @@ export const verifyCredential = (runtime: SupplyRuntime, tx: Transaction, input:
     name: 'VerifyCredential',
     operation: 'verifyCredential',
     action: 'credential.verify',
+    event: credentialVerifiedEvent,
     allowed: ['expected_version'],
     command: async (_body, actor, replay) => ({
       operation: 'verifyCredential',
@@ -402,6 +445,7 @@ export const rejectCredential = (runtime: SupplyRuntime, tx: Transaction, input:
     name: 'RejectCredential',
     operation: 'rejectCredential',
     action: 'credential.reject',
+    event: credentialRejectedEvent,
     allowed: ['expected_version', 'reason_code'],
     command: async (body, actor, replay) => ({
       operation: 'rejectCredential',

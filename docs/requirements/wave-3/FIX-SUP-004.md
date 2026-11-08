@@ -1,6 +1,6 @@
 # FIX-SUP-004 - Marketplace Supply: canonical events and consumers
 
-**Status:** READY  
+**Status:** DONE
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 05 (approved 2026-11-07)  
 **Priority:** P0  

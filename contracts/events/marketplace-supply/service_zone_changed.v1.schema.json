@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_supply:service_zone_changed:v1",
+  "title": "fixora.marketplace_supply.service_zone_changed payload, version 1",
+  "description": "The service zones of a contractor or one of its technicians were replaced (SetServiceZone). contractor_version is the contractor version after the change. Registered by FIX-SUP-004 (plan decisions D-1 to D-5). Identifiers, closed statuses, versions, counts, caller-supplied pattern-checked codes and instants only: never a licence number, policy number, carrier or legal name, object key, signed link or free text (Marketplace Supply specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractor_id", "technician_id", "zone_count", "contractor_version"],
+  "properties": {
+    "contractor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "zone_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "contractor_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

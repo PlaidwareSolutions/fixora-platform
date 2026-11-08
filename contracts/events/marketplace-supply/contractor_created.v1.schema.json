@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_supply:contractor_created:v1",
+  "title": "fixora.marketplace_supply.contractor_created payload, version 1",
+  "description": "A contractor company was created (CreateContractor). Registered by FIX-SUP-004 (plan decisions D-1 to D-5). Identifiers, closed statuses, versions, counts, caller-supplied pattern-checked codes and instants only: never a licence number, policy number, carrier or legal name, object key, signed link or free text (Marketplace Supply specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractor_id", "contractor_version"],
+  "properties": {
+    "contractor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "contractor_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

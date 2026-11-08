@@ -73,6 +73,25 @@ commands of FIX-DIAG-006 (its v1 schema fit the model and is unchanged); the oth
 by the commands of FIX-DIAG-002. Events of one
 transition share a `case_version` and are not ordered among themselves.
 
+## Marketplace Supply events (FIX-SUP-004)
+
+Fourteen v1 events under `marketplace-supply/` (producer `marketplace-supply`; aggregates `Contractor`,
+`Technician` and `Credential`), identifiers, closed statuses, versions, counts, opaque codes and
+instants only, `additionalProperties: false`: `CONTRACTOR_CREATED`, `TECHNICIAN_INVITED`,
+`TECHNICIAN_CREATED`, `CREDENTIAL_SUBMITTED`, `CREDENTIAL_VERIFIED`, `CREDENTIAL_REJECTED`,
+`CREDENTIAL_EXPIRING`, `CREDENTIAL_EXPIRED`, `INSURANCE_RECORDED`, `TECHNICIAN_APPROVED`,
+`TECHNICIAN_ACTIVATED`, `TECHNICIAN_SUSPENDED`, `TECHNICIAN_AVAILABILITY_CHANGED` and
+`SERVICE_ZONE_CHANGED`. Payload types are in `@fixora/event-types` (`marketplace-supply.ts`) and
+re-exported by the domain's `./events` entry. All fourteen have `retention_class`
+`delivered-outbox-event`; the five credential events, `INSURANCE_RECORDED` and `TECHNICIAN_SUSPENDED`
+are `CONFIDENTIAL` (they hold a caller-typed `credential_code` or `reason_code`, pattern-checked only),
+the other seven `INTERNAL`. No payload carries a licence number, a policy number, a carrier or legal
+name, an object key or a link. The two expiry events come from the scans (system actors
+`supply.credential-expiration-scan` and `supply.insurance-expiration-scan`, system-actor registry
+version 11); the others from the commands of FIX-SUP-002. Events of one transaction share a version
+and are not ordered among themselves. `ELIGIBILITY_BLOCK_CREATED` and `_CLEARED` stay `pending`: their
+producer, Trust & Risk (FIX-RISK-010), registers the contracts; Supply's consumers read no payload field.
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the

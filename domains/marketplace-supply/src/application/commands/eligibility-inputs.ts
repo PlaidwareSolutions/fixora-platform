@@ -16,7 +16,7 @@ const BLOCK_STATES: readonly string[] = ['CLEAR', 'BLOCKED', 'UNKNOWN'];
 const AREAS: readonly string[] = ['COVERED', 'NOT_COVERED', 'UNKNOWN'];
 
 export async function readOutsideInputs(
-  runtime: SupplyRuntime,
+  runtime: Pick<SupplyRuntime, 'requirements' | 'blocks' | 'zones' | 'serviceArea'>,
   tx: Transaction,
   aggregate: TechnicianAggregate,
 ): Promise<OutsideInputs> {

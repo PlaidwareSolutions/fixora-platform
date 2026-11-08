@@ -9,6 +9,12 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
+  NO_REQUIREMENTS,
+  UNKNOWN_BLOCK_STATE,
+  UNKNOWN_SERVICE_AREA,
+  createSupplyWorker,
+} from '@fixora/domain-marketplace-supply/application';
+import {
   type FixtureDeletionRule,
   type RetentionHoldPort,
   UNRESOLVED_RETENTION_HOLDS,
@@ -71,6 +77,11 @@ import {
   policyEffectiveDateSettingsFrom,
 } from './policy-effective-date-config.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
+import {
+  SUPPLY_JOB_SETTINGS,
+  supplyExpirySection,
+  supplyWarningWindowMsFrom,
+} from './supply-config.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 import {
@@ -194,6 +205,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       eventConsumerSection,
       accountDeletionSection,
       organizationInvitationsSection,
+      supplyExpirySection,
     ],
   });
   const settings = dispatchSettingsFrom(config.outbox);
@@ -214,6 +226,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   const organizationInvitations = organizationInvitationSettingsFrom(
     config.organization_invitations,
   );
+  // FIX-SUP-004 D-6: the warning window is OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code); unset marks nothing early
+  const supplyWarningWindowMs = supplyWarningWindowMsFrom(config.supply_expiry);
   const contracts = loadEventContracts({
     repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),
   });
@@ -313,7 +327,25 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         });
         // FIX-RISK-006 D-7: the Trust & Risk consumer of SAFETY_ESCALATED
         const trustRisk = createTrustRiskWorker({ logger, telemetry, outbox });
-        const eventConsumers = [...customerIdentity.consumers, ...trustRisk.consumers];
+        // FIX-SUP-004 D-7 to D-9: the Supply consumers, the two expiration scans and the eligibility
+        // recalculation; the three outside ports are the fail-closed placeholders until FIX-RISK-010
+        // and FIX-RISK-013 supply real adapters
+        const supply = createSupplyWorker({
+          database,
+          logger,
+          telemetry,
+          outbox,
+          requirements: NO_REQUIREMENTS,
+          blocks: UNKNOWN_BLOCK_STATE,
+          serviceArea: UNKNOWN_SERVICE_AREA,
+          expiration: { ...SUPPLY_JOB_SETTINGS.expiration, warningWindowMs: supplyWarningWindowMs },
+          recalculation: SUPPLY_JOB_SETTINGS.recalculation,
+        });
+        const eventConsumers = [
+          ...customerIdentity.consumers,
+          ...trustRisk.consumers,
+          ...supply.consumers,
+        ];
         const router = createConsumerRouter({
           database,
           contracts,
@@ -355,6 +387,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             ...(customerIdentity.organizationInvitationExpiryJob === undefined
               ? []
               : [customerIdentity.organizationInvitationExpiryJob]),
+            supply.credentialExpirationScan,
+            supply.insuranceExpirationScan,
+            supply.eligibilityRecalculationJob,
             redispatchJob,
           ],
         });
@@ -412,6 +447,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               ...(customerIdentity.organizationInvitationExpiryJob === undefined
                 ? []
                 : [customerIdentity.organizationInvitationExpiryJob.name]),
+              supply.credentialExpirationScan.name,
+              supply.insuranceExpirationScan.name,
+              supply.eligibilityRecalculationJob.name,
               redispatchJob.name,
             ],
             interval_ms: retentionSettings.intervalMs,

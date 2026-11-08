@@ -681,6 +681,7 @@ export async function startIdentityApi(
     logger,
     telemetry: riskTelemetry,
     identity: identityFacade,
+    outbox,
   });
   const server: ApiServer = createApiServer({
     router: createRouter(

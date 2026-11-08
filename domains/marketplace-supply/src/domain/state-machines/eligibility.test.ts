@@ -33,7 +33,7 @@ describe('eligibility (invariants 1 and 3)', () => {
     expect(evaluateEligibility('ACTIVE', eligibleInput())).toEqual({
       eligible: true,
       reasons: [],
-      policyName: 'fixture_policy',
+      policyName: 'supply.fixture-policy',
       policyVersion: 2,
     });
   });
@@ -56,6 +56,16 @@ describe('eligibility (invariants 1 and 3)', () => {
       'a bad version',
       { policyName: 'x', policyVersion: 0, requiredCredentialCodes: ['A'], requiredSkillIds: [] },
     ],
+    ...[
+      'Fixture_Policy',
+      'fixture',
+      'supply.Fixture',
+      'supply.fixture_policy',
+      `a.${'b'.repeat(128)}`,
+    ].map((name): [string, unknown] => [
+      `a policy name outside the platform grammar (${name.slice(0, 12)})`,
+      { policyName: name, policyVersion: 1, requiredCredentialCodes: ['A'], requiredSkillIds: [] },
+    ]),
     ['a string', 'all'],
     ['missing lists', { policyName: 'x', policyVersion: 1 }],
   ])('%s of requirements is not a requirement set', (_name, requirements) => {

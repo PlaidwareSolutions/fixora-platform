@@ -1,5 +1,5 @@
 import type { Credential } from '../aggregates/model.js';
-import { isCode, isDate, isRecord, isText, isUuid } from '../value-objects/checks.js';
+import { isCode, isDate, isRecord, isUuid } from '../value-objects/checks.js';
 import type { TechnicianStatus } from '../value-objects/vocabulary.js';
 
 /**
@@ -78,10 +78,19 @@ function isEveryElement(
  * is required": it is what a mapping fault looks like, so it counts as no requirements (fail closed;
  * a trade with truly no required credential is a question for OD-W3-02).
  */
+/**
+ * The grammar of `platform/policy` (`POLICY_NAME`, at most 128 characters), which the event contract of
+ * `TECHNICIAN_ACTIVATED` also holds: a name outside it must refuse here, at prepare time, never reach
+ * the outbox and fail the activation as a server error (FIX-SUP-004 m-3).
+ */
+const POLICY_NAME = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
+const isPolicyName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 128 && POLICY_NAME.test(value);
+
 function isUsableRequirementSet(value: unknown): value is EligibilityRequirements {
   return (
     isRecord(value) &&
-    isText(value.policyName, 128) &&
+    isPolicyName(value.policyName) &&
     typeof value.policyVersion === 'number' &&
     Number.isSafeInteger(value.policyVersion) &&
     value.policyVersion >= 1 &&

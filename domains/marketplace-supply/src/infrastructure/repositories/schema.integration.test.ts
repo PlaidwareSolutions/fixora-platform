@@ -78,6 +78,9 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
         'aggregate_operations',
         // FIX-SUP-002 (0031): the recorded manual confirmation that stands in for Commerce
         'manual_confirmations',
+        // FIX-SUP-004 (0033): the consumers' recalculation requests and the decision record
+        'eligibility_recalculation_requests',
+        'eligibility_decisions',
       ].sort(),
     );
   });

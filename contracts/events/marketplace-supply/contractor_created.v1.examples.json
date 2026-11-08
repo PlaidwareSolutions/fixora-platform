@@ -1,0 +1,46 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000520001",
+    "event_type": "fixora.marketplace_supply.contractor_created",
+    "event_version": 1,
+    "aggregate_type": "Contractor",
+    "aggregate_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005101",
+    "occurred_at": "2026-11-08T15:00:00.000Z",
+    "recorded_at": "2026-11-08T15:00:00.120Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000005020",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000005040",
+    "causation_id": null,
+    "payload": {
+      "contractor_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005101",
+      "contractor_version": 2
+    },
+    "metadata": {
+      "producer": "marketplace-supply",
+      "schema": "fixora.marketplace_supply.contractor_created.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000520002",
+    "event_type": "fixora.marketplace_supply.contractor_created",
+    "event_version": 1,
+    "aggregate_type": "Contractor",
+    "aggregate_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005102",
+    "occurred_at": "2026-11-08T15:00:00.000Z",
+    "recorded_at": "2026-11-08T15:00:00.120Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000005020",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000005040",
+    "causation_id": null,
+    "payload": {
+      "contractor_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005102",
+      "contractor_version": 3
+    },
+    "metadata": {
+      "producer": "marketplace-supply",
+      "schema": "fixora.marketplace_supply.contractor_created.v1"
+    }
+  }
+]

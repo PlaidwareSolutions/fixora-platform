@@ -1,7 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { TechnicianAggregate } from '../../domain/aggregates/model.js';
+import type { OutboxEventInput } from '@fixora/platform-outbox';
+
+import type { Technician, TechnicianAggregate } from '../../domain/aggregates/model.js';
 import {
   SUPPLY_ACTOR_NOT_PERMITTED,
   SUPPLY_BACKGROUND_CHECK_UNAVAILABLE,
@@ -23,6 +25,14 @@ import { isDate } from '../../domain/value-objects/checks.js';
 import type { TechnicianStatus } from '../../domain/value-objects/vocabulary.js';
 import { PAYMENT_MANUAL_POLICY_NAME, PAYMENT_MANUAL_POLICY_VERSION } from '../ports/step-gate.js';
 import { type TechnicianView, toTechnicianViewOf } from '../queries/dto.js';
+import {
+  technicianActivatedEvent,
+  technicianApprovedEvent,
+  technicianAvailabilityChangedEvent,
+  technicianCreatedEvent,
+  technicianSuspendedEvent,
+} from './supply-events.js';
+import type { EventContext } from './supply-events.js';
 import { readOutsideInputs } from './eligibility-inputs.js';
 import {
   type CommandResult,
@@ -32,9 +42,11 @@ import {
   auditActor,
   claimOperation,
   deciderFor,
+  eventContext,
   expectedVersionOf,
   obtainGate,
   observed,
+  publishEvents,
   readBody,
   readReasonCode,
   readUuidList,
@@ -126,6 +138,12 @@ async function execute(
     readonly prepare?: (aggregate: TechnicianAggregate) => void | Promise<void>;
     readonly command: Parameters<typeof runTechnician>[2]['command'];
     readonly after?: (transition: TechnicianTransitionRecord) => Promise<void>;
+    /** The event of the move (decision D-1), built from the saved technician; none for a step with no event. */
+    readonly event?: (
+      context: EventContext,
+      saved: Technician,
+      transition: TechnicianTransitionRecord,
+    ) => OutboxEventInput;
   },
 ): Promise<CommandResult<TechnicianView>> {
   const actor = assertUserActor(input.actor, spec.name);
@@ -166,6 +184,15 @@ async function execute(
               }),
         },
       });
+      if (built.event !== undefined) {
+        await publishEvents(runtime, tx, [
+          built.event(
+            eventContext(actor, outcome.technician.statusChangedAt),
+            outcome.technician,
+            outcome.transition,
+          ),
+        ]);
+      }
     }
     return {
       outcome: outcome.replayed ? 'unchanged' : 'changed',
@@ -204,6 +231,7 @@ export function createTechnicianProfile(
       after: async () => {
         await runtime.technicians.ensureServiceProfile(tx, input.technicianId);
       },
+      event: (context, saved) => technicianCreatedEvent(context, saved),
     }),
   );
 }
@@ -384,6 +412,7 @@ export function approveTechnician(
           at: runtime.clock(),
         });
       },
+      event: technicianApprovedEvent,
     }),
   );
 }
@@ -461,6 +490,7 @@ export function activateTechnician(
           eligibility: await readOutsideInputs(runtime, tx, aggregate),
         };
       },
+      event: technicianActivatedEvent,
     }),
   );
 }
@@ -469,6 +499,11 @@ function reasoned(
   name: string,
   operation: 'suspendTechnician' | 'deactivateTechnician',
   action: string,
+  event?: (
+    context: EventContext,
+    saved: Technician,
+    transition: TechnicianTransitionRecord,
+  ) => OutboxEventInput,
 ) {
   return (
     runtime: SupplyRuntime,
@@ -484,6 +519,7 @@ function reasoned(
         const reasonCode = readReasonCode(body);
         return {
           command: () => Promise.resolve({ operation, actorUserId: actor.userId, reasonCode }),
+          ...(event === undefined ? {} : { event }),
         };
       },
     );
@@ -494,6 +530,7 @@ export const suspendTechnician = reasoned(
   'SuspendTechnician',
   'suspendTechnician',
   'technician.suspend',
+  technicianSuspendedEvent,
 );
 /** `DeactivateTechnician`: the contractor administrator or staff, a reason. */
 export const deactivateTechnician = reasoned(
@@ -627,7 +664,7 @@ export function setTechnicianAvailability(
     if (aggregate.technician.version !== expectedVersion) {
       throw staleVersion(aggregate.technician.version);
     }
-    await runtime.technicians.replaceAvailability(
+    const nextVersion = await runtime.technicians.replaceAvailability(
       tx,
       { technicianId: input.technicianId, version: expectedVersion },
       windows,
@@ -638,6 +675,16 @@ export function setTechnicianAvailability(
       resource: { type: 'technician', id: input.technicianId },
       after: { window_count: windows.length },
     });
+    await publishEvents(runtime, tx, [
+      technicianAvailabilityChangedEvent(
+        eventContext(actor, runtime.clock()),
+        aggregate.technician,
+        {
+          windowCount: windows.length,
+          technicianVersion: nextVersion,
+        },
+      ),
+    ]);
     return {
       outcome: 'changed',
       aggregateId: input.technicianId,

@@ -1,3 +1,4 @@
+import { SUPPLY_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-marketplace-supply/application';
 import {
   CONSUMER_MARKER_RETENTION,
   HTTP_IDEMPOTENCY_RETENTION,
@@ -31,6 +32,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'resolved-job-failure': RESOLVED_JOB_FAILURE_RETENTION,
   // FIX-ID-004 D13: the consumer markers, activated with the first consumer runner
   'consumer-dedupe-marker': CONSUMER_MARKER_RETENTION,
+  // FIX-SUP-004 D-12: the Supply operation keys (FD-14 statement 8, 30 days)
+  'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
 });
 
 /**

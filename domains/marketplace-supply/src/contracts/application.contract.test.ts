@@ -84,6 +84,7 @@ function build() {
     blocks: { blockStateOf: refuse },
     serviceArea: { coverageOf: refuse },
     backgroundCheck: application.refusingBackgroundCheckPort,
+    outbox: { append: refuse },
   });
 }
 
@@ -158,5 +159,107 @@ describe('FIX-SUP-002 application contract', () => {
         telemetry: NOOP_TELEMETRY,
       } as never),
     ).toThrow(TypeError);
+  });
+});
+
+describe('FIX-SUP-004 application contract', () => {
+  test('the application requires an outbox: an optional one would let a composition drop events silently', () => {
+    const refuse = () => Promise.reject(new Error('stub'));
+    expect(() =>
+      application.createSupplyApplication({
+        database: stubDatabase,
+        logger: createLogger({
+          identity: {
+            service_name: 'fixora-api',
+            service_version: 't',
+            environment: 'development',
+          },
+          sink: createMemorySink(),
+        }),
+        telemetry: NOOP_TELEMETRY,
+        deciderScope: { contractorIdsOf: refuse },
+        stepGate: { evaluate: refuse },
+        requirements: { requirementsFor: refuse },
+        blocks: { blockStateOf: refuse },
+        serviceArea: { coverageOf: refuse },
+        backgroundCheck: application.refusingBackgroundCheckPort,
+      } as unknown as Parameters<typeof application.createSupplyApplication>[0]),
+    ).toThrow(TypeError);
+  });
+
+  test('the worker side exposes the three consumers, the three jobs and the retention operation', () => {
+    const refuse = () => Promise.reject(new Error('stub'));
+    const worker = application.createSupplyWorker({
+      database: stubDatabase,
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-worker',
+          service_version: 't',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: { append: refuse },
+      requirements: application.NO_REQUIREMENTS,
+      blocks: application.UNKNOWN_BLOCK_STATE,
+      serviceArea: application.UNKNOWN_SERVICE_AREA,
+      expiration: { intervalMs: 3_600_000, runBoundMs: 600_000, warningWindowMs: null },
+      recalculation: { intervalMs: 300_000, runBoundMs: 240_000 },
+    });
+    expect(worker.consumers.map((consumer) => consumer.name)).toEqual([
+      'supply.policy-version-activated',
+      'supply.eligibility-block-created',
+      'supply.eligibility-block-cleared',
+    ]);
+    expect(
+      [
+        worker.credentialExpirationScan,
+        worker.insuranceExpirationScan,
+        worker.eligibilityRecalculationJob,
+      ].map((job) => job.name),
+    ).toEqual([
+      'supply-credential-expiration-scan',
+      'supply-insurance-expiration-scan',
+      'supply-eligibility-recalculation',
+    ]);
+    expect(typeof application.SUPPLY_AGGREGATE_OPERATION_RETENTION.expire).toBe('function');
+  });
+
+  test('the fail-closed placeholders answer unknown, never a pass', async () => {
+    expect(
+      await application.NO_REQUIREMENTS.requirementsFor({ technicianId: 'a', contractorId: 'b' }),
+    ).toBeNull();
+    expect(
+      await application.UNKNOWN_BLOCK_STATE.blockStateOf({ technicianId: 'a', contractorId: 'b' }),
+    ).toBe('UNKNOWN');
+    expect(await application.UNKNOWN_SERVICE_AREA.coverageOf(['r'])).toBe('UNKNOWN');
+  });
+
+  test('a scan refuses a warning window that is not null or a positive whole number', () => {
+    const refuse = () => Promise.reject(new Error('stub'));
+    const make = (warningWindowMs: number | null) =>
+      application.createSupplyWorker({
+        database: stubDatabase,
+        logger: createLogger({
+          identity: {
+            service_name: 'fixora-worker',
+            service_version: 't',
+            environment: 'development',
+          },
+          sink: createMemorySink(),
+        }),
+        telemetry: NOOP_TELEMETRY,
+        outbox: { append: refuse },
+        requirements: application.NO_REQUIREMENTS,
+        blocks: application.UNKNOWN_BLOCK_STATE,
+        serviceArea: application.UNKNOWN_SERVICE_AREA,
+        expiration: { intervalMs: 3_600_000, runBoundMs: 600_000, warningWindowMs },
+        recalculation: { intervalMs: 300_000, runBoundMs: 240_000 },
+      });
+    expect(() => make(0)).toThrow(TypeError);
+    expect(() => make(-1)).toThrow(TypeError);
+    expect(() => make(1.5)).toThrow(TypeError);
+    expect(() => make(86_400_000)).not.toThrow();
   });
 });

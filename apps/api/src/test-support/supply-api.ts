@@ -14,6 +14,7 @@ import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
+import type { Outbox } from '@fixora/platform-outbox';
 import { createDeciderScopeAdapter } from '../composition/supply.js';
 import type { SupplyRoutesOptions } from '../routes/supply.js';
 
@@ -39,6 +40,8 @@ export function supplyRoutesForTests(input: {
   readonly telemetry: Telemetry;
   /** The Customer & Identity facade on the decision pool, for the real scope adapter. */
   readonly identity: Pick<CustomerIdentityFacade, 'getOrganizationMemberships'>;
+  /** The process outbox the Supply commands append their events through (FIX-SUP-004 D-13). */
+  readonly outbox: Outbox;
 }): SupplyRoutesOptions & {
   readonly application: SupplyApplication;
   readonly control: SupplyPortControl;
@@ -60,6 +63,7 @@ export function supplyRoutesForTests(input: {
     database: input.database,
     logger: input.logger,
     telemetry: input.telemetry,
+    outbox: input.outbox,
     objectStore: store,
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
     deciderScope: {

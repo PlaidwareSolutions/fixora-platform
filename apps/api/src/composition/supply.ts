@@ -2,18 +2,19 @@ import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { HomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import {
   type DeciderScopePort,
-  type EligibilityBlockPort,
-  type EligibilityRequirementsPort,
   type ServiceAreaPort,
   type StepGatePort,
   type SupplyApplication,
   type SupplyApplicationOptions,
+  NO_REQUIREMENTS,
+  UNKNOWN_BLOCK_STATE,
   createSupplyApplication,
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
 import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
 
@@ -75,17 +76,11 @@ export function createStepGateAdapter(
 }
 
 /**
- * OD-W3-02, FIX-RISK-013: no requirement set is read until Trust & Risk defines how one is
- * published, so the answer is `null`: nobody is eligible and nobody activates.
+ * The fail-closed placeholders (OD-W3-02 and FIX-RISK-013 for the requirement set, FIX-RISK-010 for
+ * the block feed) now live in the domain, so `fixora-worker` composes the very same ones
+ * (FIX-SUP-004 D-9); re-exported here under their FIX-SUP-002 names.
  */
-export const NO_REQUIREMENTS: EligibilityRequirementsPort = Object.freeze({
-  requirementsFor: () => Promise.resolve(null),
-});
-
-/** FIX-RISK-010: Trust & Risk has no eligibility block feed yet, so the state is unknown (a problem). */
-export const UNKNOWN_BLOCK_STATE: EligibilityBlockPort = Object.freeze({
-  blockStateOf: () => Promise.resolve('UNKNOWN' as const),
-});
+export { NO_REQUIREMENTS, UNKNOWN_BLOCK_STATE };
 
 /**
  * Over `getGeographyPath` (FIX-HOME-006). A region Home Intelligence knows as a service region
@@ -124,6 +119,8 @@ export interface SupplyCompositionDependencies {
   readonly deciderScope: DeciderScopePort;
   readonly stepGate: StepGatePort;
   readonly serviceArea: ServiceAreaPort;
+  /** The process outbox the Supply commands append their canonical events through (FIX-SUP-004 D-13). */
+  readonly outbox: Outbox;
   /** Composed only where a deployment wires the storage section (FIX-DIAG-002 D-17 pattern). */
   readonly objectStore?: ObjectStore;
 }
@@ -145,6 +142,7 @@ export function supplyApplicationOptions(
     requirements: NO_REQUIREMENTS,
     blocks: UNKNOWN_BLOCK_STATE,
     serviceArea: deps.serviceArea,
+    outbox: deps.outbox,
     backgroundCheck: refusingBackgroundCheckPort,
     evidenceLimits: null,
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
