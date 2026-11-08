@@ -1,6 +1,6 @@
 # ADR-0015: Staff web application edge access
 
-**Status:** Proposed (drafted 2026-11-08 by engineering at the founder's direction, founder decision round 8; resolves register items OD-SEC-002-06, OD-SEC-002-07 and OD-OPSW-001-06 when accepted)
+**Status:** Accepted (2026-11-08, by the founder, who merged the proposing pull request #246 the same day; drafted by engineering at the founder's direction, founder decision round 8; resolves register items OD-SEC-002-06, OD-SEC-002-07 and OD-OPSW-001-06)
 
 ## Context
 
