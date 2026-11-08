@@ -1,0 +1,727 @@
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import type { TechnicianAggregate } from '../../domain/aggregates/model.js';
+import {
+  SUPPLY_ACTOR_NOT_PERMITTED,
+  SUPPLY_BACKGROUND_CHECK_UNAVAILABLE,
+  SUPPLY_INVALID_STATE_TRANSITION,
+  SUPPLY_PROFILE_NOT_CLAIMABLE,
+  SUPPLY_REFERENCE_UNKNOWN,
+  SUPPLY_SELF_APPROVAL_REFUSED,
+  SUPPLY_SERVICE_PROFILE_NOT_APPROVED,
+  SUPPLY_SKILLS_LOCKED,
+  SUPPLY_TECHNICIAN_NOT_FOUND,
+} from '../../domain/errors/supply-errors.js';
+import { type StepGate, requireIndependentDecider } from '../../domain/state-machines/guards.js';
+import type { TechnicianTransitionRecord } from '../../domain/state-machines/technician-operations.js';
+import {
+  type TechnicianOperation,
+  technicianTarget,
+} from '../../domain/state-machines/transitions.js';
+import { isDate } from '../../domain/value-objects/checks.js';
+import type { TechnicianStatus } from '../../domain/value-objects/vocabulary.js';
+import { PAYMENT_MANUAL_POLICY_NAME, PAYMENT_MANUAL_POLICY_VERSION } from '../ports/step-gate.js';
+import { type TechnicianView, toTechnicianViewOf } from '../queries/dto.js';
+import { readOutsideInputs } from './eligibility-inputs.js';
+import {
+  type CommandResult,
+  type SupplyRuntime,
+  type UserActor,
+  assertUserActor,
+  auditActor,
+  claimOperation,
+  deciderFor,
+  expectedVersionOf,
+  obtainGate,
+  observed,
+  readBody,
+  readReasonCode,
+  readUuidList,
+  requestInvalid,
+  runTechnician,
+  staleVersion,
+} from './runtime.js';
+
+/**
+ * The technician commands (FIX-SUP-002 decisions D5 to D14). Each follows the order of specification
+ * section 7 through `runTechnician` (or, for the replace commands, the same steps by hand), writes
+ * its audit row from the transition record in the caller's transaction and lets every refusal
+ * propagate so the unit of work rolls back.
+ */
+
+export interface TechnicianInput {
+  readonly actor: UserActor;
+  /** A uuid per handler run; a job retry reuses it. */
+  readonly operationId: string;
+  readonly technicianId: string;
+  readonly body: unknown;
+}
+
+async function viewOf(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  technicianId: string,
+): Promise<TechnicianView> {
+  const aggregate = await runtime.technicians.loadTechnician(tx, technicianId);
+  if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+  return toTechnicianViewOf(aggregate);
+}
+
+/**
+ * The independence check of invariant 4 (G-3), applied by the command to the two staff steps that
+ * have no decider in the domain operation: the caller's memberships come from Identity (unknown
+ * scope refuses), and neither a person of the technician's contractor nor a technician of it may
+ * act (FIX-SUP-002 m-1). `confirmOnboardingStep` is exempt: a policy gate stands behind it.
+ */
+async function requireIndependentCaller(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  aggregate: TechnicianAggregate,
+  operation: string,
+): Promise<void> {
+  const decider = await deciderFor(runtime, actor);
+  requireIndependentDecider(
+    decider,
+    {
+      contractorId: aggregate.technician.contractorId,
+      technicianUserId: aggregate.technician.userId,
+    },
+    operation,
+  );
+  if (
+    await runtime.technicians.isTechnicianOf(tx, aggregate.technician.contractorId, actor.userId)
+  ) {
+    throw new AppError(SUPPLY_SELF_APPROVAL_REFUSED);
+  }
+}
+
+/** The table refuses a pair it does not hold, before a policy or a port is asked about it. */
+function assertMovable(aggregate: TechnicianAggregate, operation: TechnicianOperation): void {
+  if (technicianTarget(aggregate.technician.status, operation) === undefined) {
+    throw new AppError(SUPPLY_INVALID_STATE_TRANSITION, {
+      details: { from: aggregate.technician.status, operation },
+    });
+  }
+}
+
+interface Spec {
+  readonly name: string;
+  readonly operation: TechnicianOperation;
+  readonly action: string;
+  readonly allowed: readonly string[];
+}
+
+/** Runs one transition command to the end: the service, the audit row, the DTO. */
+async function execute(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+  spec: Spec,
+  build: (context: {
+    readonly body: Readonly<Record<string, unknown>>;
+    readonly actor: UserActor;
+  }) => {
+    readonly prepare?: (aggregate: TechnicianAggregate) => void | Promise<void>;
+    readonly command: Parameters<typeof runTechnician>[2]['command'];
+    readonly after?: (transition: TechnicianTransitionRecord) => Promise<void>;
+  },
+): Promise<CommandResult<TechnicianView>> {
+  const actor = assertUserActor(input.actor, spec.name);
+  return observed(runtime, spec.name, input.technicianId, async () => {
+    const body = readBody(input.body, spec.allowed);
+    const expectedVersion = expectedVersionOf(body);
+    const built = build({ body, actor });
+    const { outcome } = await runTechnician(runtime, tx, {
+      technicianId: input.technicianId,
+      operationId: input.operationId,
+      expectedVersion,
+      operation: spec.operation,
+      prepare: async (aggregate) => {
+        await built.prepare?.(aggregate);
+        assertMovable(aggregate, spec.operation);
+      },
+      command: built.command,
+    });
+    if (!outcome.replayed && outcome.transition !== undefined) {
+      await built.after?.(outcome.transition);
+      await runtime.audit(tx, {
+        actor: auditActor(actor),
+        action: spec.action,
+        resource: { type: 'technician', id: input.technicianId },
+        ...(outcome.transition.reasonCode === null
+          ? {}
+          : { reason: outcome.transition.reasonCode }),
+        after: {
+          operation: outcome.transition.operation,
+          from: outcome.transition.from,
+          to: outcome.transition.to,
+          version: outcome.technician.version,
+          ...(outcome.transition.policyName === null
+            ? {}
+            : {
+                policy_name: outcome.transition.policyName,
+                policy_version: outcome.transition.policyVersion,
+              }),
+        },
+      });
+    }
+    return {
+      outcome: outcome.replayed ? 'unchanged' : 'changed',
+      aggregateId: input.technicianId,
+      data: await viewOf(runtime, tx, input.technicianId),
+    };
+  });
+}
+
+const VERSION_ONLY = ['expected_version'] as const;
+const WITH_REASON = ['expected_version', 'reason_code'] as const;
+
+/** `CreateTechnicianProfile`: the signed-in caller claims an invited technician (decision D8). */
+export function createTechnicianProfile(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return execute(
+    runtime,
+    tx,
+    input,
+    {
+      name: 'CreateTechnicianProfile',
+      operation: 'startProfile',
+      action: 'technician.profile-start',
+      allowed: VERSION_ONLY,
+    },
+    ({ actor }) => ({
+      prepare: (aggregate) => {
+        if (aggregate.technician.status !== 'INVITED' || aggregate.technician.userId !== null) {
+          throw new AppError(SUPPLY_PROFILE_NOT_CLAIMABLE);
+        }
+      },
+      command: () => Promise.resolve({ operation: 'startProfile', userId: actor.userId }),
+      after: async () => {
+        await runtime.technicians.ensureServiceProfile(tx, input.technicianId);
+      },
+    }),
+  );
+}
+
+/** `SubmitTechnicianProfile`: only the technician themself. */
+export function submitTechnicianProfile(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return execute(
+    runtime,
+    tx,
+    input,
+    {
+      name: 'SubmitTechnicianProfile',
+      operation: 'submitProfile',
+      action: 'technician.profile-submit',
+      allowed: VERSION_ONLY,
+    },
+    ({ actor }) => ({
+      prepare: (aggregate) => {
+        if (aggregate.technician.userId !== actor.userId) {
+          throw new AppError(SUPPLY_ACTOR_NOT_PERMITTED);
+        }
+      },
+      command: () => Promise.resolve({ operation: 'submitProfile' }),
+    }),
+  );
+}
+
+export const ONBOARDING_STEPS = Object.freeze({
+  identity: { operation: 'confirmIdentity', name: 'ConfirmIdentity' },
+  documents: { operation: 'confirmDocuments', name: 'ConfirmDocuments' },
+  training: { operation: 'completeTraining', name: 'CompleteTraining' },
+  sandbox: { operation: 'passSandboxTest', name: 'PassSandboxTest' },
+} as const);
+export type OnboardingStep = keyof typeof ONBOARDING_STEPS;
+
+export interface StepInput extends TechnicianInput {
+  readonly step: string;
+}
+
+/** `ConfirmOnboardingStep`: a staff person asks the step's policy; the answer is the gate. */
+export function confirmOnboardingStep(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: StepInput,
+): Promise<CommandResult<TechnicianView>> {
+  const step = Object.hasOwn(ONBOARDING_STEPS, input.step)
+    ? ONBOARDING_STEPS[input.step as OnboardingStep]
+    : undefined;
+  if (step === undefined) return Promise.reject(requestInvalid(['step']));
+  return execute(
+    runtime,
+    tx,
+    input,
+    {
+      name: step.name,
+      operation: step.operation,
+      action: 'technician.step-confirm',
+      allowed: VERSION_ONLY,
+    },
+    ({ actor }) => ({
+      command: async (aggregate) => {
+        const gate: StepGate | null =
+          aggregate === undefined
+            ? null
+            : await obtainGate(runtime, {
+                step: step.operation,
+                technicianId: input.technicianId,
+                contractorId: aggregate.technician.contractorId,
+                actor,
+                operationId: input.operationId,
+              });
+        return { operation: step.operation, gate };
+      },
+    }),
+  );
+}
+
+/**
+ * `ConfirmPaymentReadiness`: the recorded manual confirmation of founder round 8 (W3-C5). The
+ * confirmation (who, a closed reason code, when) is written in this transaction and the gate is
+ * built from the stored row; a refusal rolls both back.
+ */
+export function confirmPaymentReadiness(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return execute(
+    runtime,
+    tx,
+    input,
+    {
+      name: 'ConfirmPaymentReadiness',
+      operation: 'confirmPaymentReadiness',
+      action: 'technician.payment-readiness-confirm',
+      allowed: WITH_REASON,
+    },
+    ({ body, actor }) => {
+      const reasonCode = readReasonCode(body);
+      return {
+        command: async (aggregate) => {
+          if (aggregate === undefined) return { operation: 'confirmPaymentReadiness', gate: null };
+          // after the state check, so a refused state asks Identity nothing (N-2)
+          await requireIndependentCaller(runtime, tx, actor, aggregate, 'confirmPaymentReadiness');
+          await runtime.app.recordManualConfirmation(tx, {
+            technicianId: input.technicianId,
+            step: 'PAYMENT_READINESS',
+            confirmedByUserId: actor.userId,
+            reasonCode,
+            confirmedAt: runtime.clock(),
+          });
+          const row = await runtime.app.findManualConfirmation(
+            tx,
+            input.technicianId,
+            'PAYMENT_READINESS',
+          );
+          const gate: StepGate | null =
+            row === undefined
+              ? null
+              : Object.freeze({
+                  step: 'confirmPaymentReadiness',
+                  technicianId: input.technicianId,
+                  policyName: PAYMENT_MANUAL_POLICY_NAME,
+                  policyVersion: PAYMENT_MANUAL_POLICY_VERSION,
+                  decision: 'SATISFIED',
+                  reasonCodes: Object.freeze(['MANUAL_CONFIRMATION']),
+                });
+          return { operation: 'confirmPaymentReadiness', gate };
+        },
+      };
+    },
+  );
+}
+
+/** `ApproveTechnician`: invariant 4 and the approval gate; writes `service_profiles.approved_at` (D12). */
+export function approveTechnician(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return execute(
+    runtime,
+    tx,
+    input,
+    {
+      name: 'ApproveTechnician',
+      operation: 'approveTechnician',
+      action: 'technician.approve',
+      allowed: VERSION_ONLY,
+    },
+    ({ actor }) => ({
+      command: async (aggregate) => {
+        if (aggregate === undefined) {
+          return {
+            operation: 'approveTechnician',
+            decider: { userId: actor.userId, contractorIds: null },
+            gate: null,
+          };
+        }
+        const decider = await deciderFor(runtime, actor);
+        const gate = await obtainGate(runtime, {
+          step: 'approveTechnician',
+          technicianId: input.technicianId,
+          contractorId: aggregate.technician.contractorId,
+          actor,
+          operationId: input.operationId,
+        });
+        return { operation: 'approveTechnician', decider, gate };
+      },
+      after: async () => {
+        await runtime.app.approveServiceProfile(tx, {
+          technicianId: input.technicianId,
+          userId: actor.userId,
+          at: runtime.clock(),
+        });
+      },
+    }),
+  );
+}
+
+/** `RejectTechnician`: invariant 4 and a reason code. */
+export function rejectTechnician(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return execute(
+    runtime,
+    tx,
+    input,
+    {
+      name: 'RejectTechnician',
+      operation: 'rejectTechnician',
+      action: 'technician.reject',
+      allowed: WITH_REASON,
+    },
+    ({ body, actor }) => {
+      const reasonCode = readReasonCode(body);
+      return {
+        command: async (aggregate) => ({
+          operation: 'rejectTechnician',
+          decider:
+            aggregate === undefined
+              ? { userId: actor.userId, contractorIds: null }
+              : await deciderFor(runtime, actor),
+          reasonCode,
+        }),
+      };
+    },
+  );
+}
+
+/** `ActivateTechnician`: an approved profile and the eligibility check (invariants 1 and 3). */
+export function activateTechnician(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return execute(
+    runtime,
+    tx,
+    input,
+    {
+      name: 'ActivateTechnician',
+      operation: 'activateTechnician',
+      action: 'technician.activate',
+      allowed: VERSION_ONLY,
+    },
+    ({ actor }) => ({
+      prepare: (aggregate) => {
+        if (
+          aggregate.serviceProfile?.approvedAt === undefined ||
+          aggregate.serviceProfile.approvedAt === null
+        ) {
+          throw new AppError(SUPPLY_SERVICE_PROFILE_NOT_APPROVED);
+        }
+      },
+      command: async (aggregate) => {
+        if (aggregate === undefined) {
+          return {
+            operation: 'activateTechnician',
+            actorUserId: actor.userId,
+            eligibility: { requirements: null, blockState: 'UNKNOWN', serviceArea: 'UNKNOWN' },
+          };
+        }
+        // after the state check, so a refused state asks Identity nothing (N-2)
+        await requireIndependentCaller(runtime, tx, actor, aggregate, 'activateTechnician');
+        return {
+          operation: 'activateTechnician',
+          actorUserId: actor.userId,
+          eligibility: await readOutsideInputs(runtime, tx, aggregate),
+        };
+      },
+    }),
+  );
+}
+
+function reasoned(
+  name: string,
+  operation: 'suspendTechnician' | 'deactivateTechnician',
+  action: string,
+) {
+  return (
+    runtime: SupplyRuntime,
+    tx: Transaction,
+    input: TechnicianInput,
+  ): Promise<CommandResult<TechnicianView>> =>
+    execute(
+      runtime,
+      tx,
+      input,
+      { name, operation, action, allowed: WITH_REASON },
+      ({ body, actor }) => {
+        const reasonCode = readReasonCode(body);
+        return {
+          command: () => Promise.resolve({ operation, actorUserId: actor.userId, reasonCode }),
+        };
+      },
+    );
+}
+
+/** `SuspendTechnician`: staff, manual, a reason (OD-W3-13: no threshold suspends anyone). */
+export const suspendTechnician = reasoned(
+  'SuspendTechnician',
+  'suspendTechnician',
+  'technician.suspend',
+);
+/** `DeactivateTechnician`: the contractor administrator or staff, a reason. */
+export const deactivateTechnician = reasoned(
+  'DeactivateTechnician',
+  'deactivateTechnician',
+  'technician.deactivate',
+);
+
+// replace commands ----------------------------------------------------------------------------------
+
+const SKILLS_OPEN: readonly TechnicianStatus[] = [
+  'INVITED',
+  'PROFILE_STARTED',
+  'IDENTITY_PENDING',
+  'DOCUMENTS_PENDING',
+  'PAYMENT_PENDING',
+  'TRAINING_PENDING',
+  'SANDBOX_TEST',
+];
+
+/** `AssignSkill`: replaces the set; locked from review on (decision D14); ids checked before the write. */
+export function assignTechnicianSkills(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  const name = 'AssignSkill';
+  const actor = assertUserActor(input.actor, name);
+  return observed(runtime, name, input.technicianId, async () => {
+    const body = readBody(input.body, ['expected_version', 'skill_ids']);
+    const expectedVersion = expectedVersionOf(body);
+    const skillIds = readUuidList(body.skill_ids, 'skill_ids');
+    const fresh = await claimOperation(
+      runtime,
+      tx,
+      { type: 'Technician', id: input.technicianId },
+      input.operationId,
+      name,
+    );
+    const aggregate = await runtime.technicians.loadTechnician(tx, input.technicianId);
+    if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+    if (!fresh) {
+      return {
+        outcome: 'unchanged',
+        aggregateId: input.technicianId,
+        data: toTechnicianViewOf(aggregate),
+      };
+    }
+    if (aggregate.technician.version !== expectedVersion) {
+      throw staleVersion(aggregate.technician.version);
+    }
+    if (!SKILLS_OPEN.includes(aggregate.technician.status))
+      throw new AppError(SUPPLY_SKILLS_LOCKED);
+    const known = await runtime.app.existingSkillIds(tx, skillIds);
+    if (skillIds.some((id) => !known.has(id))) {
+      throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['skill_ids'] } });
+    }
+    await runtime.technicians.replaceSkills(
+      tx,
+      { technicianId: input.technicianId, version: expectedVersion },
+      skillIds,
+    );
+    await runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'technician.skills-set',
+      resource: { type: 'technician', id: input.technicianId },
+      after: { skill_count: skillIds.length, status: aggregate.technician.status },
+    });
+    return {
+      outcome: 'changed',
+      aggregateId: input.technicianId,
+      data: await viewOf(runtime, tx, input.technicianId),
+    };
+  });
+}
+
+/** An ISO-8601 instant from a body field. */
+function readInstant(value: unknown, field: string): Date {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  ) {
+    throw requestInvalid([field]);
+  }
+  const date = new Date(value);
+  if (!isDate(date)) throw requestInvalid([field]);
+  return date;
+}
+
+/** `SetAvailability`: supply intent only (invariant 5); replaces the windows. */
+export function setTechnicianAvailability(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  const name = 'SetAvailability';
+  const actor = assertUserActor(input.actor, name);
+  return observed(runtime, name, input.technicianId, async () => {
+    const body = readBody(input.body, ['expected_version', 'windows']);
+    const expectedVersion = expectedVersionOf(body);
+    if (!Array.isArray(body.windows) || body.windows.length > 200)
+      throw requestInvalid(['windows']);
+    const windows = Array.from(body.windows as readonly unknown[]).map((raw) => {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+        throw requestInvalid(['windows']);
+      const record = raw as Record<string, unknown>;
+      if (Object.keys(record).some((key) => key !== 'starts_at' && key !== 'ends_at')) {
+        throw requestInvalid(['windows']);
+      }
+      const startsAt = readInstant(record.starts_at, 'windows');
+      const endsAt = readInstant(record.ends_at, 'windows');
+      if (endsAt.getTime() <= startsAt.getTime()) throw requestInvalid(['windows']);
+      return Object.freeze({ startsAt, endsAt });
+    });
+    const fresh = await claimOperation(
+      runtime,
+      tx,
+      { type: 'Technician', id: input.technicianId },
+      input.operationId,
+      name,
+    );
+    const aggregate = await runtime.technicians.loadTechnician(tx, input.technicianId);
+    if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+    if (!fresh) {
+      return {
+        outcome: 'unchanged',
+        aggregateId: input.technicianId,
+        data: toTechnicianViewOf(aggregate),
+      };
+    }
+    if (aggregate.technician.version !== expectedVersion) {
+      throw staleVersion(aggregate.technician.version);
+    }
+    await runtime.technicians.replaceAvailability(
+      tx,
+      { technicianId: input.technicianId, version: expectedVersion },
+      windows,
+    );
+    await runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'technician.availability-set',
+      resource: { type: 'technician', id: input.technicianId },
+      after: { window_count: windows.length },
+    });
+    return {
+      outcome: 'changed',
+      aggregateId: input.technicianId,
+      data: await viewOf(runtime, tx, input.technicianId),
+    };
+  });
+}
+
+/**
+ * `RecordBackgroundCheck`: the outcome is read from the provider port, never taken from the caller
+ * (decision D16). A rejected read records nothing and answers `SUPPLY_BACKGROUND_CHECK_UNAVAILABLE`.
+ */
+export async function recordBackgroundCheck(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<{ technician_id: string; outcome_code: string; occurred_at: string }>> {
+  const name = 'RecordBackgroundCheck';
+  const actor = assertUserActor(input.actor, name);
+  return observed(runtime, name, input.technicianId, async () => {
+    const body = readBody(input.body, ['provider_key', 'provider_reference']);
+    const providerKey = body.provider_key;
+    const providerReference = body.provider_reference;
+    if (typeof providerKey !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(providerKey)) {
+      throw requestInvalid(['provider_key']);
+    }
+    if (
+      typeof providerReference !== 'string' ||
+      providerReference.length < 1 ||
+      providerReference.length > 256 ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001f\u007f-\u009f]/.test(providerReference)
+    ) {
+      throw requestInvalid(['provider_reference']);
+    }
+    const fresh = await claimOperation(
+      runtime,
+      tx,
+      { type: 'Technician', id: input.technicianId },
+      input.operationId,
+      name,
+    );
+    const aggregate = await runtime.technicians.loadTechnician(tx, input.technicianId);
+    if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+    if (!fresh) {
+      const latest = aggregate.backgroundChecks.at(-1);
+      if (latest === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+      return {
+        outcome: 'unchanged',
+        aggregateId: input.technicianId,
+        data: {
+          technician_id: input.technicianId,
+          outcome_code: latest.outcomeCode,
+          occurred_at: latest.occurredAt.toISOString(),
+        },
+      };
+    }
+    let reading;
+    try {
+      reading = await runtime.backgroundCheck.readOutcome({ providerKey, providerReference });
+    } catch (error) {
+      throw new AppError(SUPPLY_BACKGROUND_CHECK_UNAVAILABLE, { cause: error });
+    }
+    const recorded = await runtime.technicians.recordBackgroundCheck(tx, {
+      technicianId: input.technicianId,
+      providerKey,
+      providerReference,
+      outcomeCode: reading.outcomeCode,
+      occurredAt: reading.occurredAt,
+    });
+    await runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'background-check.record',
+      resource: { type: 'technician', id: input.technicianId },
+      after: { provider_key: providerKey, outcome_code: recorded.outcomeCode },
+    });
+    return {
+      outcome: 'created',
+      aggregateId: input.technicianId,
+      data: {
+        technician_id: input.technicianId,
+        outcome_code: recorded.outcomeCode,
+        occurred_at: recorded.occurredAt.toISOString(),
+      },
+    };
+  });
+}

@@ -371,6 +371,17 @@ version is taken. A duplicate that still reaches `main` fails CI there
 (`deploy/railway/development.json`, `checkSuites`), so that commit has been applied nowhere, and a
 fix pull request renumbers the later-merged file. No GitHub setting is needed for this.
 
+### Supply command layer (FIX-SUP-002, migrations `0031` and `0032`)
+
+`0031_supply-manual-confirmations.sql` (owner `marketplace-supply`, expand only) adds
+`supply.manual_confirmations`: the recorded manual confirmation (staff user, closed reason code,
+time; one per technician and step, never updated) that satisfies `PAYMENT_PENDING` until Commerce
+(founder round 8, W3-C5). `0032_identity-supply-permissions.sql` (owner `customer-identity`, expand
+only) adds the 24 Marketplace Supply permission rows and their role links: ten staff decisions
+(`platform_admin` only, no resource type), eleven organization-typed administrator keys
+(`contractor_admin` and `platform_admin`, the technician also `contractor.read`) and three
+organization-typed technician self keys.
+
 ### Organization membership (FIX-ID-007, migration `0030`)
 
 `0030_identity-organization-membership.sql` (owner `customer-identity`, expand only) adds

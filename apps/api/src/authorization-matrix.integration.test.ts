@@ -7,6 +7,7 @@ import {
   HOME_GEOGRAPHY_PERMISSIONS,
   HOME_PERMISSIONS,
 } from '@fixora/domain-home-intelligence/application';
+import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -57,6 +58,26 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'organization-invitation.revoke',
     'organization-member.list',
     'organization-member.remove',
+    // FIX-SUP-002 (0032): the eleven administrator keys
+    'contractor.read',
+    'technician.invite',
+    'technician.read',
+    'technician.deactivate',
+    'technician.skills.set',
+    'technician.availability.set',
+    'service-zone.set',
+    'credential.submit',
+    'credential.read',
+    'credential.evidence.upload',
+    'technician.eligibility.read',
+  ],
+  // FIX-SUP-002 (0032): the technician reads its company and itself and starts and submits its own
+  // profile; it holds no decision key
+  technician: [
+    'contractor.read',
+    'technician.self.profile.create',
+    'technician.self.profile.submit',
+    'technician.self.read',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -107,6 +128,28 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'organization-invitation.revoke',
     'organization-member.list',
     'organization-member.remove',
+    // FIX-SUP-002 (0032): the ten staff decisions, and R17 (b) on the eleven administrator keys
+    'contractor.create',
+    'technician.step.confirm',
+    'technician.payment-readiness.confirm',
+    'technician.approve',
+    'technician.reject',
+    'technician.activate',
+    'technician.suspend',
+    'credential.verify',
+    'credential.reject',
+    'background-check.record',
+    'contractor.read',
+    'technician.invite',
+    'technician.read',
+    'technician.deactivate',
+    'technician.skills.set',
+    'technician.availability.set',
+    'service-zone.set',
+    'credential.submit',
+    'credential.read',
+    'credential.evidence.upload',
+    'technician.eligibility.read',
   ],
 });
 
@@ -158,6 +201,7 @@ const DECLARED = new Map<string, string | null>(
     ...HOME_GEOGRAPHY_PERMISSIONS,
     ...TRUST_RISK_PERMISSIONS,
     ...DIAGNOSIS_PERMISSIONS,
+    ...SUPPLY_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

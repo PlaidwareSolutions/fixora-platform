@@ -367,6 +367,24 @@ only and never stored in the idempotency record. The invitation route uses it fo
 secret. `ORGANIZATION_INVITATION_LIFETIME_MS` (OD-W3-08) is optional with no default: unset, an
 invitation cannot be created.
 
+## Marketplace Supply routes (FIX-SUP-002)
+
+`src/routes/supply.ts` mounts 34 routes of Marketplace Supply under `/api/v1`: contractor, technician
+and credential commands and queries (`/contractors/{contractorId}/...`, `/technicians/{technicianId}/...`,
+`/credentials/{credentialId}/...`, `GET /contractors/{contractorId}/technicians/me`) and, under
+`/api/v1/manage`, the eleven staff decisions (create a contractor, confirm an onboarding step, record
+the manual payment confirmation, approve, reject, activate, suspend, record a background check, start
+verification, verify and reject a credential), each with the staff session rules of FIX-SEC-004.
+A contractor-facing route declares an organization-typed permission and **resolves the organization
+from the resource it names** through Supply (the technician's or credential's own contractor, or the
+confirmed contractor of the path), never from a body; an unknown id and a foreign organization both
+answer 403 (FIX-ID-007 hand-off H-3). The actor is always the signed-in caller. A zone write's
+service regions are confirmed through Home Intelligence by the route (`regionExists`). The
+composition (`src/composition/supply.ts`) builds the ports over the Customer & Identity, Trust &
+Risk and Home Intelligence facades on the decision pool; no object store, requirement set, block
+feed, background-check provider or evidence limit is composed yet (OD-SUP-002-01, OD-W3-02,
+FIX-RISK-010, OD-W3-04), so those paths fail closed.
+
 ## Errors this deployable owns
 
 `src/http/errors.ts`, FIX-API-001's unless named otherwise, within the taxonomy's permitted statuses (405, 413 and 415

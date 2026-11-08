@@ -370,3 +370,21 @@ Proposed by the Wave 3 early-start lane; the Wave 2 lead accepts or drops it at 
 
 - **Section 5, State machines.** `REJECTED` is entered from `REVIEW`; `SUSPENDED` from `APPROVED` and `ACTIVE`; `INACTIVE` from every state that is not terminal, so a withdrawn invitation can end. These are operating choices, not a neutral reading. `REJECTED` and `INACTIVE` are terminal and `SUSPENDED` leaves only for `INACTIVE`, so until OD-SUP-003-02 is decided a suspension can end only in termination, and a technician still in onboarding cannot be held, only deactivated. A credential reaches `EXPIRED` only through `EXPIRING`, as drawn; eligibility reads the expiry time and does not wait for the status, and a credential in `EXPIRING` still counts as current until that time.
 - **Section 6, Invariants.** Invariant 4 is extended and enforced on scope, not role. Its text covers administrators and eligibility requirements; the build refuses anyone acting for the technician's contractor, any technician of that contractor, and the technician, for the approval and rejection of a technician and the verification and rejection of a credential; an unknown scope is refused too. Invariant 3 says "revoked", and section 5 has no such state: OD-SUP-003-01.
+
+# Amendment 2026-11-08: FIX-SUP-002
+
+Proposed by the FIX-SUP-002 build; the lead accepts or drops it at merge.
+
+- **Section 7, Commands.** `SubmitTechnicianProfile`: the technician submits the profile for review, where section 5 demands an explicit operation and section 7 names none. The additions below follow the same reading; each takes its actor from the signed-in caller. `CreateTechnicianProfile` is `startProfile`; `VerifyCredential` and `RejectCredential` are the credential decisions; `RecordInsurance` creates a contractor-held `INSURANCE` credential.
+- **Section 7, Commands.** `ConfirmOnboardingStep`: a person confirms an onboarding step (identity, documents, training, sandbox).
+- **Section 7, Commands.** `ConfirmPaymentReadiness`: a person records the payment-readiness confirmation (see the `PAYMENT_PENDING` bullet below).
+- **Section 7, Commands.** `ApproveTechnician`: the independent approval that stamps the service profile.
+- **Section 7, Commands.** `RejectTechnician`: the matching rejection, with a reason.
+- **Section 7, Commands.** `StartCredentialVerification`: moves a submitted credential into verification.
+- **Section 7, Commands.** `RequestCredentialEvidenceUpload`: opens a server-named upload slot for a credential document.
+- **Section 7, Commands.** `ConfirmCredentialEvidenceUpload`: confirms the uploaded object after inspection.
+- **Section 8, Queries.** `GetMyTechnician` is added for the technician's own record. `ListEligibleTechnicians` is deferred: its caller is Fulfillment (Wave 4) and it needs an active policy and the block feed of FIX-RISK-010.
+- **Section 11, Synchronous dependencies.** Identity (`GetOrganizationMemberships`), Trust & Risk (`EvaluatePolicy`, the block state) and Home Intelligence geography (by route) are declared as ports; ADR-0011 records the graph.
+- **Section 5, `PAYMENT_PENDING`.** Until Commerce, a recorded manual confirmation by a person with authority (actor, closed reason code, time; table `supply.manual_confirmations`) satisfies the step (founder round 8, 2026-11-08, W3-C5).
+- **Section 6, Invariant 4.** The positive check in front of the independence check (G-3) is the staff permission of each decision; the decider's scope is the list of the caller's active memberships read from Identity. Skills cannot change once a technician is in review.
+

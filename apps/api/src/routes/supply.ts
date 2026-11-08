@@ -1,0 +1,836 @@
+import type { Transaction } from '@fixora/platform-database';
+import { VERSION_CONFLICT } from '@fixora/platform-database';
+import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
+import type { JsonValue } from '@fixora/shared-types';
+
+import {
+  BACKGROUND_CHECK_RECORD,
+  CONTRACTOR_CREATE,
+  CONTRACTOR_READ,
+  CREDENTIAL_EVIDENCE_UPLOAD,
+  CREDENTIAL_READ,
+  CREDENTIAL_REJECT,
+  CREDENTIAL_SUBMIT,
+  CREDENTIAL_VERIFY,
+  type CommandResult,
+  SERVICE_ZONE_SET,
+  SUPPLY_APPLICATION_ERRORS,
+  SUPPLY_ERRORS,
+  SUPPLY_TRANSITION_ERRORS,
+  type SupplyApplication,
+  type SupplyPermission,
+  TECHNICIAN_ACTIVATE,
+  TECHNICIAN_APPROVE,
+  TECHNICIAN_AVAILABILITY_SET,
+  TECHNICIAN_DEACTIVATE,
+  TECHNICIAN_ELIGIBILITY_READ,
+  TECHNICIAN_INVITE,
+  TECHNICIAN_PAYMENT_READINESS_CONFIRM,
+  TECHNICIAN_READ,
+  TECHNICIAN_REJECT,
+  TECHNICIAN_SELF_PROFILE_CREATE,
+  TECHNICIAN_SELF_PROFILE_SUBMIT,
+  TECHNICIAN_SELF_READ,
+  TECHNICIAN_SKILLS_SET,
+  TECHNICIAN_STEP_CONFIRM,
+  TECHNICIAN_SUSPEND,
+  type UserActor,
+} from '@fixora/domain-marketplace-supply/application';
+
+import {
+  API_PREFIX,
+  type ApiRequest,
+  type ApiResponse,
+  type RouteAccess,
+  type RouteDefinition,
+  type RouteHandler,
+  defineRoute,
+} from '../http/router.js';
+import { staffAccess } from '../http/staff-access.js';
+
+/**
+ * The Marketplace Supply routes (FIX-SUP-002 decisions D1, D3, D8 to D10; API & Contract
+ * Specification sections 13 and 18). Every route declares `access` (ADR-0011 S5), authorised before
+ * any transaction opens.
+ *
+ * Organization scope (ADR-0012 R9 amendment; FIX-ID-007 hand-off H-3): a contractor-facing route
+ * declares an `organization`-typed permission and **resolves the organization from the resource it
+ * names**, through Supply itself: the technician's or the credential's own contractor, or the
+ * contractor of the path once Supply confirms it. No organization is ever taken from a body, and an
+ * unknown id resolves to nothing, which the authoriser denies exactly as it denies a foreign
+ * organization. The staff decisions are platform-typed, held by no partner role, and mounted under
+ * `/api/v1/manage` with the staff session rules (FIX-SEC-004); they pass no organization.
+ *
+ * Every `POST` is idempotent (FIX-API-003); each handler run uses a fresh `operationId`, so a replay
+ * of the HTTP key never reaches the command. The service regions of a zone write are confirmed here
+ * through Home Intelligence (geography by route, ADR-0011 S4). The actor is `request.actor`, never
+ * a body field.
+ */
+
+export interface SupplyRoutesOptions {
+  readonly application: SupplyApplication;
+  /**
+   * Whether a service region exists, asked of Home Intelligence on the decision pool by the
+   * bootstrap (FIX-HOME-006, ADR-0011 S4). A rejection fails the request and writes nothing.
+   */
+  readonly regionExists: (serviceRegionId: string) => Promise<boolean>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const byCode = new Map(
+  [...SUPPLY_ERRORS, ...SUPPLY_TRANSITION_ERRORS, ...SUPPLY_APPLICATION_ERRORS].map(
+    (definition) => [definition.code, definition],
+  ),
+);
+
+function error(code: string): ErrorDefinition {
+  const definition = byCode.get(code);
+  if (definition === undefined) throw new TypeError(`supplyRoutes: no error ${code}`);
+  return definition;
+}
+
+const REQUEST_INVALID = error('SUPPLY_REQUEST_INVALID');
+const NOT_FOUND = {
+  contractor: error('SUPPLY_CONTRACTOR_NOT_FOUND'),
+  technician: error('SUPPLY_TECHNICIAN_NOT_FOUND'),
+  credential: error('SUPPLY_CREDENTIAL_NOT_FOUND'),
+} as const;
+const WRITE = [error('SUPPLY_WRITE_CONFLICT'), error('SUPPLY_WRITE_REJECTED')] as const;
+const GATE = [
+  error('SUPPLY_STEP_GATE_NOT_SATISFIED'),
+  error('SUPPLY_STEP_GATE_UNDETERMINED'),
+] as const;
+const DECIDER = [
+  error('SUPPLY_SELF_APPROVAL_REFUSED'),
+  error('SUPPLY_DECIDER_SCOPE_UNKNOWN'),
+] as const;
+const TRANSITION = [
+  VERSION_CONFLICT,
+  error('SUPPLY_INVALID_STATE_TRANSITION'),
+  error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+] as const;
+const EVIDENCE = [
+  error('SUPPLY_STORAGE_UNAVAILABLE'),
+  error('SUPPLY_EVIDENCE_LIMITS_NOT_SET'),
+  error('SUPPLY_EVIDENCE_LIMIT_EXCEEDED'),
+  error('SUPPLY_EVIDENCE_NOT_FOUND'),
+  error('SUPPLY_EVIDENCE_NOT_PENDING'),
+  error('SUPPLY_EVIDENCE_NOT_UPLOADED'),
+  error('SUPPLY_EVIDENCE_SLOTS_FULL'),
+  error('SUPPLY_EVIDENCE_MISMATCH'),
+] as const;
+
+function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+}
+
+function pathId(request: ApiRequest, param: string, field: string): string {
+  const value = request.params[param];
+  if (value === undefined || !UUID.test(value)) throw requestInvalid([field]);
+  return value;
+}
+
+function actingUser(request: ApiRequest): UserActor {
+  const actor = request.actor;
+  if (actor?.kind !== 'user') {
+    // createRequestListener makes this unreachable on a route without allowUnregistered
+    throw new Error('a supply route was reached without a registered actor');
+  }
+  return Object.freeze({ type: 'user', userId: actor.id });
+}
+
+function transactionOf(request: ApiRequest): Transaction {
+  if (request.transaction === undefined) {
+    throw new Error('a supply command was reached without its request transaction');
+  }
+  return request.transaction;
+}
+
+function respond<D>(result: CommandResult<D>): ApiResponse {
+  return {
+    status: result.outcome === 'created' ? 201 : 200,
+    data: result.data as unknown as JsonValue,
+  };
+}
+
+const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
+
+interface RouteSpec {
+  readonly method: 'GET' | 'POST';
+  readonly path: string;
+  readonly operationId: string;
+  readonly permission: SupplyPermission;
+  /** A contractor-facing route: the organization is resolved from the resource (H-3). */
+  readonly organization?: (request: ApiRequest) => Promise<string | undefined>;
+  /** A staff decision: mounted under `/manage`, with the staff session rules. */
+  readonly staff?: boolean;
+  readonly versioned?: boolean;
+  /** A command with no input beyond its path: no body is read. */
+  readonly bodyless?: boolean;
+  readonly errors: readonly ErrorDefinition[];
+  readonly handle: RouteHandler;
+}
+
+export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
+  const { commands, queries } = options.application;
+
+  const ofContractor = (request: ApiRequest): Promise<string | undefined> =>
+    queries.contractorExists(pathId(request, 'contractorId', 'contractor_id'));
+  const ofTechnician = (request: ApiRequest): Promise<string | undefined> =>
+    queries.contractorOfTechnician(pathId(request, 'technicianId', 'technician_id'));
+  const ofCredential = (request: ApiRequest): Promise<string | undefined> =>
+    queries.contractorOfCredential(pathId(request, 'credentialId', 'credential_id'));
+
+  function route(spec: RouteSpec): RouteDefinition {
+    const declared: RouteAccess = Object.freeze({
+      permission: spec.permission.permission,
+      ...(spec.organization === undefined ? {} : { organization: spec.organization }),
+    });
+    const prefix = spec.staff === true ? '/manage' : '';
+    return defineRoute({
+      method: spec.method,
+      path: `${API_PREFIX}${prefix}${spec.path}`,
+      operationId: spec.operationId,
+      auth: 'authenticated',
+      ...(spec.method === 'POST'
+        ? {
+            ...(spec.bodyless === true ? {} : { body: 'json' as const }),
+            idempotency: 'required' as const,
+          }
+        : {}),
+      ...(spec.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+      access: spec.staff === true ? staffAccess(declared) : declared,
+      errors: spec.errors,
+      handle: spec.handle,
+    });
+  }
+
+  /** The id-and-body shape every technician command takes. */
+  const technicianCommand = (request: ApiRequest) => ({
+    actor: actingUser(request),
+    operationId: crypto.randomUUID(),
+    technicianId: pathId(request, 'technicianId', 'technician_id'),
+    body: request.body,
+  });
+  const credentialCommand = (request: ApiRequest) => ({
+    actor: actingUser(request),
+    operationId: crypto.randomUUID(),
+    credentialId: pathId(request, 'credentialId', 'credential_id'),
+    body: request.body,
+  });
+
+  /** The regions a zone body names that Home Intelligence knows (geography by route). */
+  async function confirmedRegions(body: unknown): Promise<readonly string[]> {
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return [];
+    const zones = (body as Record<string, unknown>).zones;
+    if (!Array.isArray(zones) || zones.length > 200) return [];
+    const wanted = new Set<string>();
+    for (const zone of Array.from(zones as readonly unknown[])) {
+      const id =
+        typeof zone === 'object' && zone !== null && !Array.isArray(zone)
+          ? (zone as Record<string, unknown>).service_region_id
+          : undefined;
+      if (typeof id === 'string' && UUID.test(id)) wanted.add(id);
+    }
+    // an in-process facade: the lookups run together, not 200 awaits in a row
+    const ids = [...wanted];
+    const found = await Promise.all(ids.map((id) => options.regionExists(id)));
+    return ids.filter((_, index) => found[index]);
+  }
+
+  return [
+    // contractors -----------------------------------------------------------------------------------
+    route({
+      method: 'POST',
+      path: '/contractors',
+      operationId: 'createContractor',
+      permission: CONTRACTOR_CREATE,
+      staff: true,
+      errors: [REQUEST_INVALID, error('SUPPLY_IDEMPOTENCY_MISMATCH'), ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.createContractor(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/contractors/:contractorId',
+      operationId: 'getContractor',
+      permission: CONTRACTOR_READ,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID, NOT_FOUND.contractor],
+      handle: async (request) =>
+        ok(await queries.getContractor(pathId(request, 'contractorId', 'contractor_id'))),
+    }),
+    route({
+      method: 'POST',
+      path: '/contractors/:contractorId/technicians',
+      operationId: 'inviteTechnician',
+      permission: TECHNICIAN_INVITE,
+      organization: ofContractor,
+      bodyless: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.contractor,
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.inviteTechnician(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            contractorId: pathId(request, 'contractorId', 'contractor_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/contractors/:contractorId/technicians/me',
+      operationId: 'getMyTechnician',
+      permission: TECHNICIAN_SELF_READ,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(
+          await queries.getMyTechnician(
+            pathId(request, 'contractorId', 'contractor_id'),
+            actingUser(request).userId,
+          ),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/contractors/:contractorId/service-zones',
+      operationId: 'getContractorServiceZones',
+      permission: CONTRACTOR_READ,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID, NOT_FOUND.contractor],
+      handle: async (request) =>
+        ok(
+          await queries.getServiceZones({
+            contractorId: pathId(request, 'contractorId', 'contractor_id'),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/contractors/:contractorId/service-zones',
+      operationId: 'setContractorServiceZones',
+      permission: SERVICE_ZONE_SET,
+      organization: ofContractor,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.contractor,
+        error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        VERSION_CONFLICT,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.setServiceZones(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            scope: { contractorId: pathId(request, 'contractorId', 'contractor_id') },
+            body: request.body,
+            confirmedRegionIds: await confirmedRegions(request.body),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/contractors/:contractorId/credentials',
+      operationId: 'submitContractorCredential',
+      permission: CREDENTIAL_SUBMIT,
+      organization: ofContractor,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.credential,
+        error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.submitCredential(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            holder: { contractorId: pathId(request, 'contractorId', 'contractor_id') },
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/contractors/:contractorId/insurance',
+      operationId: 'recordInsurance',
+      permission: CREDENTIAL_SUBMIT,
+      organization: ofContractor,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.credential,
+        error('SUPPLY_CREDENTIAL_HOLDER_INVALID'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.recordInsurance(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            holder: { contractorId: pathId(request, 'contractorId', 'contractor_id') },
+            body: request.body,
+          }),
+        ),
+    }),
+
+    // technicians: contractor administrators ----------------------------------------------------------
+    route({
+      method: 'GET',
+      path: '/technicians/:technicianId',
+      operationId: 'getTechnician',
+      permission: TECHNICIAN_READ,
+      organization: ofTechnician,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(await queries.getTechnician(pathId(request, 'technicianId', 'technician_id'))),
+    }),
+    route({
+      method: 'GET',
+      path: '/technicians/:technicianId/skills',
+      operationId: 'getTechnicianSkills',
+      permission: TECHNICIAN_READ,
+      organization: ofTechnician,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(await queries.getTechnicianSkills(pathId(request, 'technicianId', 'technician_id'))),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/skills',
+      operationId: 'assignTechnicianSkills',
+      permission: TECHNICIAN_SKILLS_SET,
+      organization: ofTechnician,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_SKILLS_LOCKED'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        VERSION_CONFLICT,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.assignTechnicianSkills(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/technicians/:technicianId/availability',
+      operationId: 'getTechnicianAvailability',
+      permission: TECHNICIAN_READ,
+      organization: ofTechnician,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(await queries.getAvailability(pathId(request, 'technicianId', 'technician_id'))),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/availability',
+      operationId: 'setTechnicianAvailability',
+      permission: TECHNICIAN_AVAILABILITY_SET,
+      organization: ofTechnician,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        VERSION_CONFLICT,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.setTechnicianAvailability(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/technicians/:technicianId/service-zones',
+      operationId: 'getTechnicianServiceZones',
+      permission: TECHNICIAN_READ,
+      organization: ofTechnician,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, NOT_FOUND.contractor],
+      handle: async (request) =>
+        ok(
+          await queries.getServiceZones({
+            technicianId: pathId(request, 'technicianId', 'technician_id'),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/service-zones',
+      operationId: 'setTechnicianServiceZones',
+      permission: SERVICE_ZONE_SET,
+      organization: ofTechnician,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        NOT_FOUND.contractor,
+        error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        VERSION_CONFLICT,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.setServiceZones(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            scope: { technicianId: pathId(request, 'technicianId', 'technician_id') },
+            body: request.body,
+            confirmedRegionIds: await confirmedRegions(request.body),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/technicians/:technicianId/credentials',
+      operationId: 'listTechnicianCredentials',
+      permission: CREDENTIAL_READ,
+      organization: ofTechnician,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(
+          await queries.listTechnicianCredentials(pathId(request, 'technicianId', 'technician_id')),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/credentials',
+      operationId: 'submitTechnicianCredential',
+      permission: CREDENTIAL_SUBMIT,
+      organization: ofTechnician,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.submitCredential(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            holder: { technicianId: pathId(request, 'technicianId', 'technician_id') },
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/technicians/:technicianId/eligibility',
+      operationId: 'getTechnicianEligibility',
+      permission: TECHNICIAN_ELIGIBILITY_READ,
+      organization: ofTechnician,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(
+          await queries.getTechnicianEligibility(pathId(request, 'technicianId', 'technician_id')),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/deactivate',
+      operationId: 'deactivateTechnician',
+      permission: TECHNICIAN_DEACTIVATE,
+      organization: ofTechnician,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...TRANSITION, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.deactivateTechnician(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+
+    // technicians: the technician themself --------------------------------------------------------------
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/profile',
+      operationId: 'createTechnicianProfile',
+      permission: TECHNICIAN_SELF_PROFILE_CREATE,
+      organization: ofTechnician,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_PROFILE_NOT_CLAIMABLE'),
+        ...TRANSITION,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.createTechnicianProfile(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/profile/submit',
+      operationId: 'submitTechnicianProfile',
+      permission: TECHNICIAN_SELF_PROFILE_SUBMIT,
+      organization: ofTechnician,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_ACTOR_NOT_PERMITTED'),
+        ...TRANSITION,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.submitTechnicianProfile(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
+        ),
+    }),
+
+    // credentials: contractor administrators -----------------------------------------------------------
+    route({
+      method: 'GET',
+      path: '/credentials/:credentialId',
+      operationId: 'getCredential',
+      permission: CREDENTIAL_READ,
+      organization: ofCredential,
+      errors: [REQUEST_INVALID, NOT_FOUND.credential],
+      handle: async (request) =>
+        ok(await queries.getCredentialStatus(pathId(request, 'credentialId', 'credential_id'))),
+    }),
+    route({
+      method: 'POST',
+      path: '/credentials/:credentialId/evidence-uploads',
+      operationId: 'requestCredentialEvidenceUpload',
+      permission: CREDENTIAL_EVIDENCE_UPLOAD,
+      organization: ofCredential,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.credential,
+        error('SUPPLY_INVALID_STATE_TRANSITION'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        ...EVIDENCE,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.requestCredentialEvidenceUpload(
+            transactionOf(request),
+            credentialCommand(request),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/credentials/:credentialId/evidence-uploads/:evidenceId/confirm',
+      operationId: 'confirmCredentialEvidenceUpload',
+      permission: CREDENTIAL_EVIDENCE_UPLOAD,
+      organization: ofCredential,
+      bodyless: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.credential, ...EVIDENCE, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.confirmCredentialEvidenceUpload(transactionOf(request), {
+            ...credentialCommand(request),
+            evidenceId: pathId(request, 'evidenceId', 'evidence_id'),
+          }),
+        ),
+    }),
+
+    // staff decisions (under /manage) ---------------------------------------------------------------------
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/steps/:step/confirm',
+      operationId: 'confirmOnboardingStep',
+      permission: TECHNICIAN_STEP_CONFIRM,
+      staff: true,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...GATE, ...TRANSITION, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.confirmOnboardingStep(transactionOf(request), {
+            ...technicianCommand(request),
+            step: request.params.step ?? '',
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/payment-readiness/confirm',
+      operationId: 'confirmPaymentReadiness',
+      permission: TECHNICIAN_PAYMENT_READINESS_CONFIRM,
+      staff: true,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...DECIDER, ...TRANSITION, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.confirmPaymentReadiness(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/approve',
+      operationId: 'approveTechnician',
+      permission: TECHNICIAN_APPROVE,
+      staff: true,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...GATE, ...DECIDER, ...TRANSITION, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.approveTechnician(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/reject',
+      operationId: 'rejectTechnician',
+      permission: TECHNICIAN_REJECT,
+      staff: true,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...DECIDER, ...TRANSITION, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.rejectTechnician(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/activate',
+      operationId: 'activateTechnician',
+      permission: TECHNICIAN_ACTIVATE,
+      staff: true,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        ...DECIDER,
+        error('SUPPLY_NOT_ELIGIBLE'),
+        error('SUPPLY_SERVICE_PROFILE_NOT_APPROVED'),
+        ...TRANSITION,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.activateTechnician(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/suspend',
+      operationId: 'suspendTechnician',
+      permission: TECHNICIAN_SUSPEND,
+      staff: true,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...TRANSITION, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.suspendTechnician(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technicians/:technicianId/background-checks',
+      operationId: 'recordBackgroundCheck',
+      permission: BACKGROUND_CHECK_RECORD,
+      staff: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_BACKGROUND_CHECK_UNAVAILABLE'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.recordBackgroundCheck(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/credentials/:credentialId/start-verification',
+      operationId: 'startCredentialVerification',
+      permission: CREDENTIAL_VERIFY,
+      staff: true,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.credential, ...TRANSITION, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.startCredentialVerification(
+            transactionOf(request),
+            credentialCommand(request),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/credentials/:credentialId/verify',
+      operationId: 'verifyCredential',
+      permission: CREDENTIAL_VERIFY,
+      staff: true,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.credential,
+        NOT_FOUND.technician,
+        ...DECIDER,
+        error('SUPPLY_CREDENTIAL_EXPIRY_INVALID'),
+        error('SUPPLY_CREDENTIAL_EVIDENCE_MISSING'),
+        ...TRANSITION,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.verifyCredential(transactionOf(request), credentialCommand(request)),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/credentials/:credentialId/reject',
+      operationId: 'rejectCredential',
+      permission: CREDENTIAL_REJECT,
+      staff: true,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.credential,
+        NOT_FOUND.technician,
+        ...DECIDER,
+        ...TRANSITION,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.rejectCredential(transactionOf(request), credentialCommand(request)),
+        ),
+    }),
+  ];
+}

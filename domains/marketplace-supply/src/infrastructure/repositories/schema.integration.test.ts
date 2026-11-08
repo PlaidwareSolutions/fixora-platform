@@ -64,7 +64,7 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
     await closeTestDatabase(handle);
   });
 
-  test('every entity of specification section 3 has its table, and the three supporting tables exist', async () => {
+  test('every entity of specification section 3 has its table, and the four supporting tables exist', async () => {
     const tables = (
       await rows<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'supply'`,
@@ -76,6 +76,8 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
         'technician_skills',
         'evidence_objects',
         'aggregate_operations',
+        // FIX-SUP-002 (0031): the recorded manual confirmation that stands in for Commerce
+        'manual_confirmations',
       ].sort(),
     );
   });

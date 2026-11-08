@@ -8,8 +8,30 @@ Marketplace Supply domain module. Owning PostgreSQL schema: `supply`. Specificat
 ## Status
 
 FIX-SUP-001 adds the schema foundation (migration `0029`): every entity of specification section 3,
-the aggregates, the domain-private repositories and the type-only public contract. Commands,
-queries, routes and events arrive with FIX-SUP-002 and FIX-SUP-004. FIX-SUP-003 adds the state rules.
+the aggregates, the domain-private repositories and the type-only public contract. FIX-SUP-003 adds
+the state rules. FIX-SUP-002 adds the command and query layer (below), the routes in `apps/api`
+(`routes/supply.ts`) and migrations `0031` (the recorded manual confirmation) and `0032` (the
+Marketplace Supply permission rows, owner Customer & Identity). Events arrive with FIX-SUP-004.
+
+## Commands, queries and ports (FIX-SUP-002)
+
+The composition-root entry `@fixora/domain-marketplace-supply/application` exports
+`createSupplyApplication`: `commands` run in the request transaction and take `(tx, input)`,
+`queries` read on their own transaction, and `permissions` are the 24 declared keys. Each command
+follows the order of specification section 7 (`commands/runtime.ts`: version and idempotency, then
+policy and ports, then invariants, then the transition service, then the audit row); a refusal
+propagates so the request transaction rolls back. The actor is always the signed-in caller. The
+organization of a contractor-facing route is resolved from the resource (the technician's or the
+credential's own contractor), never from a body.
+
+| Port (ADR-0011 S2)            | Provider                                         | Production answer today                                            |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------ |
+| `DeciderScopePort`            | Customer & Identity `GetOrganizationMemberships` | the caller's active memberships; a failed read is an unknown scope |
+| `StepGatePort`                | Trust & Risk `EvaluatePolicy`                    | refused (no policy is declared): undetermined, to a person         |
+| `EligibilityRequirementsPort` | FIX-RISK-013                                     | `null` (OD-W3-02): nobody is eligible                              |
+| `EligibilityBlockPort`        | FIX-RISK-010                                     | `UNKNOWN`                                                          |
+| `ServiceAreaPort`             | Home Intelligence `getGeographyPath`             | covered when a zone names a known service region                   |
+| `BackgroundCheckPort`         | none (OD-W3-04)                                  | refuses                                                            |
 
 ## State machines
 
@@ -55,9 +77,10 @@ an opaque token.
 - Since FIX-ID-007 the facade also exports `createMarketplaceSupplyFacade({ database })` with one
   query, `contractorExists(id)`, on its own transaction: the confirmation `apps/api` makes before
   Customer & Identity's authoriser decides inside a contractor company (the organization of ADR-0012
-  R9). FIX-SUP-002 replaces it with `GetContractor`.
+  R9). It stays; `GetContractor` is an application query beside it (FIX-SUP-002).
 - The public surface is the exports map only: `@fixora/domain-marketplace-supply` resolves to
-  `src/contracts/public.ts` and `@fixora/domain-marketplace-supply/events` to `src/contracts/events.ts`. The
+  `src/contracts/public.ts` and `@fixora/domain-marketplace-supply/events` to `src/contracts/events.ts`; the composition-root entry
+  `@fixora/domain-marketplace-supply/application` (`src/contracts/application.ts`) is for `apps/api` only. The
   `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported
   by another package.
 - No dependency on another domain package is declared. Cross-domain interaction goes through public

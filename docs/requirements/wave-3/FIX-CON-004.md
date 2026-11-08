@@ -84,3 +84,8 @@ Register: `docs/execution/wave-3/founder-decisions-needed.md`, and `docs/executi
 ## Definition of Done
 
 As the Wave 2 requirement files, with independent review at tier STANDARD (presentation; raise to HIGH if it handles uploads or sign-in). DONE only by the reconciliation after merge.
+
+## Hand-off from FIX-SUP-002 (H-10)
+
+A technician slot (`InviteTechnician`) is claimed by the signed-in technician-role member of the contractor; today any such member can claim any open `INVITED` slot of the same contractor. Tie the slot to the Identity organization invitation here (residual risk D8 of `docs/implementation/FIX-SUP-002-plan.md`).
+

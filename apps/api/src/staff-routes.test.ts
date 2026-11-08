@@ -51,8 +51,8 @@ const POWER_ACTIONS = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 35 routes under /manage, every one authenticated', () => {
-    expect(staff).toHaveLength(35);
+  test('the staff routes are the 46 routes under /manage, every one authenticated', () => {
+    expect(staff).toHaveLength(46);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

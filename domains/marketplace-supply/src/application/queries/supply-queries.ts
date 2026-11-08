@@ -1,0 +1,173 @@
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import {
+  type ContractorDto,
+  type CredentialDto,
+  toContractorDto,
+  toCredentialDto,
+} from '../../domain/aggregates/dto.js';
+import {
+  SUPPLY_CONTRACTOR_NOT_FOUND,
+  SUPPLY_CREDENTIAL_NOT_FOUND,
+  SUPPLY_TECHNICIAN_NOT_FOUND,
+} from '../../domain/errors/supply-errors.js';
+import { evaluateEligibility } from '../../domain/state-machines/eligibility.js';
+import { isUuid } from '../../domain/value-objects/checks.js';
+import { readOutsideInputs } from '../commands/eligibility-inputs.js';
+import type { SupplyRuntime } from '../commands/runtime.js';
+import {
+  type AvailabilityResponse,
+  type CredentialsResponse,
+  type EligibilityResponse,
+  type ServiceZonesResponse,
+  type SkillsResponse,
+  type TechnicianView,
+  toAvailabilityResponse,
+  toCredentialsResponse,
+  toEligibilityResponse,
+  toServiceZonesResponse,
+  toSkillsResponse,
+  toTechnicianViewOf,
+} from './dto.js';
+
+/**
+ * The queries of specification section 8 (FIX-SUP-002 decisions D1, D3). Each reads on a
+ * transaction of its own and returns a purpose-built DTO. Authorisation happened at the route
+ * (ADR-0011 S5); the resolvers at the end are what a route calls to learn the organization a
+ * resource belongs to (FIX-ID-007 hand-off H-3): they answer `undefined` for an unknown or malformed
+ * id, which the route turns into the same denial as a foreign organization.
+ */
+export interface SupplyQueries {
+  getContractor(contractorId: string): Promise<ContractorDto>;
+  getTechnician(technicianId: string): Promise<TechnicianView>;
+  /** The technician of a contractor who is this user (`GET .../technicians/me`). */
+  getMyTechnician(contractorId: string, userId: string): Promise<TechnicianView>;
+  getTechnicianSkills(technicianId: string): Promise<SkillsResponse>;
+  getAvailability(technicianId: string): Promise<AvailabilityResponse>;
+  getServiceZones(scope: {
+    readonly contractorId?: string;
+    readonly technicianId?: string;
+  }): Promise<ServiceZonesResponse>;
+  getCredentialStatus(credentialId: string): Promise<CredentialDto>;
+  listTechnicianCredentials(technicianId: string): Promise<CredentialsResponse>;
+  getTechnicianEligibility(technicianId: string): Promise<EligibilityResponse>;
+  contractorOfTechnician(technicianId: string): Promise<string | undefined>;
+  contractorOfCredential(credentialId: string): Promise<string | undefined>;
+  contractorExists(contractorId: string): Promise<string | undefined>;
+}
+
+export function createSupplyQueries(
+  runtime: SupplyRuntime,
+  database: Pick<Database, 'transaction'>,
+): SupplyQueries {
+  const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => database.transaction(work);
+
+  async function technicianOrThrow(tx: Transaction, id: string) {
+    const aggregate = isUuid(id) ? await runtime.technicians.loadTechnician(tx, id) : undefined;
+    if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+    return aggregate;
+  }
+
+  return Object.freeze<SupplyQueries>({
+    getContractor: (contractorId) =>
+      read(async (tx) => {
+        const found = isUuid(contractorId)
+          ? await runtime.contractors.loadContractor(tx, contractorId)
+          : undefined;
+        if (found === undefined) throw new AppError(SUPPLY_CONTRACTOR_NOT_FOUND);
+        return toContractorDto(found);
+      }),
+
+    getTechnician: (technicianId) =>
+      read(async (tx) => toTechnicianViewOf(await technicianOrThrow(tx, technicianId))),
+
+    getMyTechnician: (contractorId, userId) =>
+      read(async (tx) => {
+        const id = await runtime.app.findTechnicianIdByUser(tx, contractorId, userId);
+        if (id === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+        return toTechnicianViewOf(await technicianOrThrow(tx, id));
+      }),
+
+    getTechnicianSkills: (technicianId) =>
+      read(async (tx) => toSkillsResponse(await technicianOrThrow(tx, technicianId))),
+
+    getAvailability: (technicianId) =>
+      read(async (tx) => toAvailabilityResponse(await technicianOrThrow(tx, technicianId))),
+
+    getServiceZones: (scope) =>
+      read(async (tx) => {
+        let contractorId = scope.contractorId;
+        let technicianId: string | null = null;
+        if (scope.technicianId !== undefined) {
+          const technician = await technicianOrThrow(tx, scope.technicianId);
+          contractorId = technician.technician.contractorId;
+          technicianId = technician.technician.id;
+        }
+        const contractor =
+          contractorId !== undefined && isUuid(contractorId)
+            ? await runtime.contractors.loadContractor(tx, contractorId)
+            : undefined;
+        if (contractor === undefined) throw new AppError(SUPPLY_CONTRACTOR_NOT_FOUND);
+        return toServiceZonesResponse(
+          contractor.id,
+          technicianId,
+          contractor.version,
+          await runtime.zones.listZones(tx, { contractorId: contractor.id, technicianId }),
+        );
+      }),
+
+    getCredentialStatus: (credentialId) =>
+      read(async (tx) => {
+        const found = isUuid(credentialId)
+          ? await runtime.credentials.loadCredential(tx, credentialId)
+          : undefined;
+        if (found === undefined) throw new AppError(SUPPLY_CREDENTIAL_NOT_FOUND);
+        return toCredentialDto(found.credential);
+      }),
+
+    listTechnicianCredentials: (technicianId) =>
+      read(async (tx) => {
+        const technician = await technicianOrThrow(tx, technicianId);
+        return toCredentialsResponse(
+          technician.technician.id,
+          await runtime.credentials.listCredentialsForTechnician(tx, technician.technician.id),
+        );
+      }),
+
+    getTechnicianEligibility: (technicianId) =>
+      read(async (tx) => {
+        const aggregate = await technicianOrThrow(tx, technicianId);
+        const { technician } = aggregate;
+        const own = await runtime.credentials.listCredentialsForTechnician(tx, technician.id);
+        const held = await runtime.credentials.listCredentialsForContractor(
+          tx,
+          technician.contractorId,
+        );
+        const outside = await readOutsideInputs(runtime, tx, aggregate);
+        return toEligibilityResponse(
+          technician.id,
+          evaluateEligibility(technician.status, {
+            ...outside,
+            credentials: [...own, ...held],
+            skillIds: aggregate.skillIds,
+            now: runtime.clock(),
+          }),
+        );
+      }),
+
+    contractorOfTechnician: (technicianId) =>
+      read((tx) => runtime.app.contractorIdOfTechnician(tx, technicianId)),
+
+    contractorOfCredential: (credentialId) =>
+      read((tx) => runtime.app.contractorIdOfCredential(tx, credentialId)),
+
+    contractorExists: (contractorId) =>
+      read(async (tx) =>
+        isUuid(contractorId) &&
+        (await runtime.contractors.loadContractor(tx, contractorId)) !== undefined
+          ? contractorId
+          : undefined,
+      ),
+  });
+}

@@ -8,6 +8,10 @@
 import { createCustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
 import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
+import {
+  createSupplyApplication,
+  refusingBackgroundCheckPort,
+} from '@fixora/domain-marketplace-supply/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -26,6 +30,30 @@ const NO_OUTBOX = Object.freeze({
   append: () => Promise.reject(new Error('the route-table stub appends no event')),
 }) as unknown as Outbox;
 
+/** The Marketplace Supply routes over refusing ports and a refusing database (FIX-SUP-002). */
+export function stubSupplyRoutes(): ApiDomains['supply'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  const refuse = (what: string) => () =>
+    Promise.reject(new Error(`the route-table stub reads no ${what}`));
+  return Object.freeze({
+    application: createSupplyApplication({
+      database: NO_DATABASE,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      deciderScope: { contractorIdsOf: refuse('scope') },
+      stepGate: { evaluate: refuse('policy') },
+      requirements: { requirementsFor: refuse('requirements') },
+      blocks: { blockStateOf: refuse('block state') },
+      serviceArea: { coverageOf: refuse('service area') },
+      backgroundCheck: refusingBackgroundCheckPort,
+    }),
+    regionExists: refuse('region'),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -42,6 +70,7 @@ export function stubApiDomains(): ApiDomains {
     telemetry: NOOP_TELEMETRY,
   });
   return Object.freeze({
+    supply: stubSupplyRoutes(),
     customerIdentity,
     // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
     organization: Object.freeze({
