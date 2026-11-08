@@ -99,6 +99,8 @@ State that passkey registration and removal happen at the identity provider and 
 
 ## 3. Implementation record
 
+(Completion evidence and the review record are in sections 3.7 and 3.8.)
+
 ### 3.1 What was built
 
 - `packages/auth-client`: port additions (`step` on the password request, `reset_sent`, `detail` on a failure, `attach` on the email-code send, `listPasskeys`, `removePasskey`, `accountEmail`, `PasskeyEntry`); the `create` flag removed (M1). Stytch adapter: sign-up, reset start and complete, attach-send, passkey list and removal, address in memory. All additive except the removed `create`, which no screen used. **Coordination note (2026-11-07):** FIX-SEC-004 (#242) extends the same port and adapter with TOTP and factor calls; these additions touch different request variants and optional members, so a merge should be mechanical; the one shared line is the `SignInRequest` union.
@@ -177,3 +179,16 @@ Live provider proof (AC-11); any Stytch, Railway, Staging or Cloudflare action. 
 8. Are passkeys registered before verification removed or flagged once the address verifies?
 
 **Break-by-hand for the final round:** clearing the pending code removed (`a code belongs to the request that asked for it` failed: got `signed_in`, expected `expired`); the email-stage redirect moved to the wrong stage (the browser spec `a signed-in person who visits /sign-up is sent away` failed on the URL assertion; the first attempt at this break did not apply and was redone).
+
+### 3.7 Completion evidence (branch head `3d8d336455c13cd0d44e50f49000a5785c01d65a`, 2026-11-07)
+
+- **Battery** (`lane-battery.sh`, run 3, no edits after): lint, format:check, typecheck, test:architecture, test, build, bundles:check, contracts:validate, test:contract, events:validate, db:validate, test:integration (concurrency 1), test:integration:recovery, planning-docs check, pg18 integration and test:e2e all exit 0. CI on that exact head (run 42446400751) completed with success; Engineering Control Pilot Checks (run 42446400765) also succeeded.
+- **Two unrelated flakes, recorded as such.** Run 1 failed only pg18, in `platform/retention` (`expiry-job` AC-11, two instances both "ran"); run 2 failed only e2e, in `ho-007-result` (a click on an element that kept detaching, 60 s timeout). This lane changed neither package; each passed three of three times alone, and run 3 was fully green. Earlier in the review rounds one integration run also timed out in the diagnosis-ai and ai-worker suites under heavy load from other lanes' batteries, and passed alone in seven seconds and on the re-run.
+- **`/security-review`** (run by the lead): no high-confidence issues; its two notes (treat any 400 or 409 from create as a duplicate; the verdict counts any verified address on the provider user) were folded into the fix round (section 3.5).
+- **Acceptance criteria:** AC-01 to AC-10 proven (tests in section 1.5 and the break table); AC-11 not done (live proof; see below).
+- **Not run:** live Stytch (AC-11); any Stytch, Railway, Staging or Cloudflare action. The owner's Stytch settings cue fires at merge.
+- **Live checklist (AC-11), eight items:** (1) does verifying an address clear a password or passkey created before it; (2) the real `duplicate_email` type name; (3) password sign-in for an unverified address and `resetBySession` right after a code; (4) the provider's raw answers for known versus unknown addresses (if they differ: H3); (5) the strength check answers the same for known and unknown addresses; (6) the passkey list and removal method names, `webauthn.register` for the app origin, and a reset ending other sessions; (7) does a code verification plus `resetBySession` end the provider's other sessions; (8) are passkeys registered before verification removed or flagged once the address verifies.
+
+### 3.8 Review record
+
+HIGH review (lead, with `/security-review`) found one blocker (B1, pre-registration account hijack through a passkey on an unverified account), three major and seven minor findings. Fix round (section 3.5): passkeys only on `ACTIVE` accounts in screen and server, sign-up redesigned email first, enumeration honesty, strength check first, capture gaps closed. Re-review: FIXES ACCEPTED WITH NOTES (no new blocker or major). Final round (section 3.6): signed-in visit to sign-up, OpenAPI text, narrowed log claim, code state, plan wording, two AC-11 additions. Lead read of the final diff (`a4aaa0a..3d8d336`): passed.

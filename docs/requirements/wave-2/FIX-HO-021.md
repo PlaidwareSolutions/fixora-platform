@@ -1,6 +1,6 @@
 # FIX-HO-021 - Password sign-up, email verification, password reset and passkey registration
 
-**Status:** READY  
+**Status:** DONE (on the branch, by the engineering lead's instruction of 2026-11-07; merge and the live proof follow)  
 **Wave:** 2 - Diagnosis (a sign-in requirement carried into the Diagnosis wave; delivered before the first invited users)  
 **Sequence:** 12 of 20 (merges before the first invited users; independent of the Diagnosis rows)  
 **Priority:** P0  
@@ -201,15 +201,20 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
-- [ ] Migrations tested (or none, stated)
-- [ ] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable
-- [ ] Tests pass: unit, integration, contract, E2E and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Failure and Ops behaviour implemented as stated
-- [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
-- [ ] Independent review recorded at tier HIGH (authentication); `/security-review` run (operating model section 3)
-- [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
+- [x] Migrations tested (or none, stated): none
+- [x] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable (one operation added, no event)
+- [x] Tests pass: unit, integration, contract, E2E and failure tests listed above
+- [x] Observability added; no sensitive content in logs, events or analytics
+- [x] Failure and Ops behaviour implemented as stated
+- [x] Docs updated: package and app READMEs, `docs/runbooks/` where named (no runbook named)
+- [x] Independent review recorded at tier HIGH (authentication); `/security-review` run (operating model section 3): plan section 3.7
+- [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge (left to the lead's reconciliation)
+
+## Acceptance criteria status (2026-11-07, branch head `3d8d336`)
+
+- [x] AC-01, AC-02, AC-03, AC-04, AC-05, AC-06, AC-07, AC-08, AC-09, AC-10: proven by the tests listed in `docs/implementation/FIX-HO-021-plan.md` (sign-up is email first after the review round; passkeys need an `ACTIVE` account).
+- [ ] **AC-11: NOT DONE.** Live proof against the real Stytch project was not run and is recorded as not verified. The owner's Stytch settings cue (`Manage user data`, the passkey domain and the reset redirect URL; OD-HO-021-02) fires at merge, after which the live checklist of plan section 2 (eight items) runs.
 
 # Amendment 2026-11-07: Policy Decisions, the 15-minute rule for passkeys
 
