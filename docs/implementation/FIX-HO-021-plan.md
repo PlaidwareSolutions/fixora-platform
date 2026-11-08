@@ -175,3 +175,5 @@ Live provider proof (AC-11); any Stytch, Railway, Staging or Cloudflare action. 
 **AC-11 live checklist (further additions):**
 7. Does a code verification plus `passwords.resetBySession` end the provider's OTHER sessions (an attacker's session that existed before the real owner verified)?
 8. Are passkeys registered before verification removed or flagged once the address verifies?
+
+**Break-by-hand for the final round:** clearing the pending code removed (`a code belongs to the request that asked for it` failed: got `signed_in`, expected `expired`); the email-stage redirect moved to the wrong stage (the browser spec `a signed-in person who visits /sign-up is sent away` failed on the URL assertion; the first attempt at this break did not apply and was redone).
