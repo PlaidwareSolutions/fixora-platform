@@ -3,15 +3,15 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import { type TechnicianView, refusingBackgroundCheckPort } from '../contracts/application.js';
+import { type TechnicianView, refusingBackgroundCheckPort } from '../../contracts/application.js';
 import {
   type TestHandle,
   appRejection,
   closeTestDatabase,
   newId,
   openTestDatabase,
-} from '../infrastructure/repositories/supply.test-support.js';
-import { FUTURE, type Rig, auditRows, buildRig, newOperation } from './application.test-support.js';
+} from '../../infrastructure/repositories/supply.test-support.js';
+import { FUTURE, type Rig, buildRig, newOperation } from './application.test-support.js';
 
 /**
  * FIX-SUP-002 on PostgreSQL: the command layer end to end with programmable ports. Every refusal is
@@ -169,6 +169,11 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     return { contractorId, technician, userId };
   }
 
+  /** The committed audit rows of a resource (a refused command's transaction rolled its rows back). */
+  function auditRows(resourceId: string) {
+    return r().audits.filter((row) => row.resourceId === resourceId);
+  }
+
   async function snapshot(technicianId: string) {
     const aggregate = await db().transaction(async (tx) => {
       const { rows } = await tx.query<{ status: string; version: number }>(
@@ -181,7 +186,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       );
       return { row: rows[0], ops: Number(ops.rows[0]?.n) };
     });
-    return { ...aggregate, audit: (await auditRows(db(), technicianId)).length };
+    return { ...aggregate, audit: auditRows(technicianId).length };
   }
 
   test('the whole onboarding path, through to ACTIVE, with every audit row (AC: every command exists)', async () => {
@@ -277,7 +282,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     expect(active.data.status).toBe('ACTIVE');
     expect((await r().app.queries.getTechnicianEligibility(technician.id)).eligible).toBe(true);
 
-    const actions = (await auditRows(db(), technician.id)).map((row) => row.action);
+    const actions = auditRows(technician.id).map((row) => row.action);
     expect(actions).toEqual([
       'technician.invite',
       'technician.profile-start',
@@ -292,16 +297,14 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     ]);
     // restricted data never reaches an audit row or a log line
     const everything = JSON.stringify([
-      ...(await auditRows(db(), technician.id)),
-      ...(await auditRows(db(), credentialId)),
+      ...auditRows(technician.id),
+      ...auditRows(credentialId),
       r().sink.records,
     ]);
     expect(everything).not.toContain('needle-license-778');
     // a person's id is the audit actor, but no log line carries it
     expect(JSON.stringify(r().sink.records)).not.toContain(userId);
-    expect((await auditRows(db(), credentialId)).map((row) => row.action)[0]).toBe(
-      'credential.submit',
-    );
+    expect(auditRows(credentialId).map((row) => row.action)[0]).toBe('credential.submit');
     expect(contractorId).toBeDefined();
     r().control.requirements = 'none';
   });
@@ -341,14 +344,14 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     const skillsOp = newOperation();
     const trade = await r().run(async (tx) =>
       (
-        await import('../infrastructure/repositories/reference-repository.js')
+        await import('../../infrastructure/repositories/reference-repository.js')
       ).referenceRepository.createTrade(tx, {
         tradeCode: `T${newId().slice(0, 8).toUpperCase().replace(/-/g, 'X')}`,
       }),
     );
     const skill = await r().run(async (tx) =>
       (
-        await import('../infrastructure/repositories/reference-repository.js')
+        await import('../../infrastructure/repositories/reference-repository.js')
       ).referenceRepository.createSkill(tx, { tradeId: trade.id, skillCode: 'FIXTURE_SKILL' }),
     );
     const skillsInput = {

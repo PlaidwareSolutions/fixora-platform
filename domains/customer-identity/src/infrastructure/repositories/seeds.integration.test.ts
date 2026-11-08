@@ -87,19 +87,23 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     // Diagnosis keys and links platform_admin to the three reviewer keys; FIX-RISK-006's
     // identity-risk-finding-permissions adds the two risk finding keys, platform_admin only;
     // FIX-ID-007's identity-organization-membership adds six keys: four organization keys linked to
-    // contractor_admin and platform_admin, and two own-context keys linked to homeowner
+    // contractor_admin and platform_admin, and two own-context keys linked to homeowner;
+    // FIX-SUP-002's identity-supply-permissions adds 24 Marketplace Supply keys: ten staff decisions
+    // (platform_admin only), eleven administrator keys (contractor_admin and platform_admin; the
+    // technician also holds contractor.read) and three technician self keys
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(63);
+    expect(keys).toHaveLength(87);
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
     );
     expect(linked).toEqual([
-      { role: 'contractor_admin', links: 4 },
+      { role: 'contractor_admin', links: 15 },
       { role: 'homeowner', links: 18 },
-      { role: 'platform_admin', links: 41 },
+      { role: 'platform_admin', links: 62 },
+      { role: 'technician', links: 4 },
     ]);
   });
 

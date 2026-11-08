@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import {
   type LogSink,
@@ -15,8 +16,8 @@ import {
   type SupplyApplicationOptions,
   createFakeBackgroundCheckPort,
   createSupplyApplication,
-} from '../contracts/application.js';
-import { newId } from '../infrastructure/repositories/supply.test-support.js';
+} from '../../contracts/application.js';
+import { newId } from '../../infrastructure/repositories/supply.test-support.js';
 
 /**
  * Shared support of the FIX-SUP-002 application suites (test-only: excluded from the build). A
@@ -43,7 +44,18 @@ export interface PortControl {
   calls: { scope: number; gate: number; requirements: number; block: number; area: number };
 }
 
+/** An audit row as the commands wrote it, kept only if its transaction committed. */
+export interface CommittedAudit {
+  readonly action: string;
+  readonly actorId: string;
+  readonly resourceId: string | undefined;
+  readonly reason: string | undefined;
+  readonly after: unknown;
+}
+
 export interface Rig {
+  /** The audit rows of every committed `run`, in order (a refused run adds none). */
+  readonly audits: CommittedAudit[];
   readonly app: SupplyApplication;
   readonly control: PortControl;
   readonly store: TestStore;
@@ -59,6 +71,8 @@ export function buildRig(
   } = {},
   sink: LogSink & ReturnType<typeof createMemorySink> = createMemorySink(),
 ): Rig {
+  const audits: CommittedAudit[] = [];
+  let staged: CommittedAudit[] = [];
   const control: PortControl = {
     scope: [],
     gate: 'allow',
@@ -77,6 +91,16 @@ export function buildRig(
     logger,
     telemetry: NOOP_TELEMETRY,
     clock: () => NOW,
+    audit: async (tx, input) => {
+      staged.push({
+        action: input.action,
+        actorId: input.actor.id,
+        resourceId: input.resource?.id,
+        reason: input.reason,
+        after: input.after,
+      });
+      return recordAuditEvent(tx, input);
+    },
     objectStore: store,
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
     deciderScope: {
@@ -137,37 +161,22 @@ export function buildRig(
     ...overrides,
   } as SupplyApplicationOptions);
   return {
+    audits,
     app,
     control,
     store,
     sink,
-    run: (work) =>
-      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
-        database.transaction(work),
-      ),
+    run: async (work) => {
+      staged = [];
+      const result = await runWithContext(
+        { correlation_id: randomUUID(), request_id: randomUUID() },
+        () => database.transaction(work),
+      );
+      audits.push(...staged);
+      return result;
+    },
   };
 }
 
 export const newOperation = (): string => randomUUID();
 export { newId };
-
-export async function auditRows(
-  database: Database,
-  resourceId: string,
-): Promise<
-  readonly { action: string; actor_id: string; after_summary: unknown; reason: string | null }[]
-> {
-  return database.transaction(async (tx) => {
-    const { rows } = await tx.query<{
-      action: string;
-      actor_id: string;
-      after_summary: unknown;
-      reason: string | null;
-    }>(
-      `SELECT action, actor_id, after_summary, reason FROM platform.audit_events
-        WHERE resource_id = $1 ORDER BY occurred_at, audit_id`,
-      [resourceId],
-    );
-    return rows;
-  });
-}
