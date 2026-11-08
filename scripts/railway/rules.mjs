@@ -201,6 +201,7 @@ export const SECTION_SOURCES = Object.freeze({
   policyEffectiveDateSection: 'apps/worker/src/policy-effective-date-config.ts',
   stytchSection: 'platform/auth-stytch/src/config.ts',
   eventConsumerSection: 'apps/worker/src/event-consumer-config.ts',
+  supplyExpirySection: 'apps/worker/src/supply-config.ts',
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
   organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
 });
