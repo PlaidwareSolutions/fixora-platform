@@ -30,7 +30,11 @@ const ROUTES = apiRoutes(
 const STAFF_PREFIX = '/api/v1/manage/';
 const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
 
-/** OD-HO-001-04 item 6, as plan D6 maps it to operations. Changing this list is the founder's. */
+/**
+ * OD-HO-001-04 item 6, as plan D6 maps it to operations; founder round 8 (2026-11-08) added
+ * retirePolicyVersion, revokeRole and suspendUser (FIX-SEC-004 hand-off H-S2). Changing this
+ * list is the founder's.
+ */
 const POWER_ACTIONS = [
   'activatePolicyVersion',
   'approvePolicyVersion',
@@ -39,6 +43,9 @@ const POWER_ACTIONS = [
   'placeRetentionHold',
   'reinstateUser',
   'releaseRetentionHold',
+  'retirePolicyVersion',
+  'revokeRole',
+  'suspendUser',
 ];
 
 describe('the staff-route declaration (AC-01)', () => {

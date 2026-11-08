@@ -41,6 +41,19 @@ async function openStatusFromStartScreen(page: Page): Promise<void> {
   await page.getByTestId('resume-link').first().click();
   await expect(page).toHaveURL(/\/diagnose\/status\?case=/);
 }
+
+// The status screen polls and re-renders, and a render can detach the result link between
+// Playwright's actionability check and the click, so one retry is allowed before failing.
+async function openResultFromStatus(page: Page): Promise<void> {
+  const link = page.getByTestId('status-result-link');
+  await expect(link).toBeVisible();
+  try {
+    await link.click({ timeout: 10_000 });
+  } catch {
+    await link.click();
+  }
+  await expect(page).toHaveURL(/\/diagnose\/result\?case=/);
+}
 const step = (page: Page, key: string) =>
   expect(page.getByTestId('status-live')).toHaveAttribute('data-step', key);
 
@@ -57,7 +70,7 @@ test('AC-01, AC-03, AC-07: a ready result, reached by clicking from the progress
   await step(page, 'READY');
   await checkAccessibility();
   // the click, not a goto
-  await page.getByTestId('status-result-link').click();
+  await openResultFromStatus(page);
   await expect(page).toHaveURL(new RegExp(`/diagnose/result\\?case=${caseId}$`));
 
   const safety = page.getByTestId('result-safety');
@@ -238,7 +251,7 @@ test('AC-05, AC-06: another household reads nothing; offline keeps the last resu
     ['fixora.fixture-session', owner.token] as const,
   );
   await openStatusFromStartScreen(page);
-  await page.getByTestId('status-result-link').click();
+  await openResultFromStatus(page);
   await expect(page.getByTestId('result-page')).toBeVisible();
   await expect(page.getByTestId('status-stale')).toHaveCount(0);
   await context.setOffline(true);
@@ -267,7 +280,7 @@ test('M3: a stop recorded while a result is on screen replaces it at the next re
   await readyCase(principal, reviewer);
   await page.clock.install();
   await openStatusFromStartScreen(page);
-  await page.getByTestId('status-result-link').click();
+  await openResultFromStatus(page);
   await expect(page.getByTestId('result-page')).toBeVisible();
 
   // the server records a stop: the status read now answers it (the stored fact is served by the
@@ -317,7 +330,7 @@ test('observability: events carry a closed state and nothing else; no result con
   page.on('request', (request) => urls.push(request.url()));
 
   await openStatusFromStartScreen(page);
-  await page.getByTestId('status-result-link').click();
+  await openResultFromStatus(page);
   await expect(page.getByTestId('result-page')).toBeVisible();
   // "this does not look right" is the placeholder support page
   await page.getByTestId('result-support').click();

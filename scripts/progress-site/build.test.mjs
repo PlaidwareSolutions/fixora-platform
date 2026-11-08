@@ -340,7 +340,7 @@ describe('the page carries the report content and navigation', () => {
     assert.ok(!glance.includes('timeline'), 'gone from the progress charts');
   });
 
-  test('the status tiles row: two combined tiles, the hosting spend and the Now slot', () => {
+  test('the status tiles row: two combined tiles and the Now slot', () => {
     const tilesStart = html.indexOf('<div class="status-tiles">');
     const tilesEnd = html.indexOf('</div>\n<ol class="wave-strip"', tilesStart);
     assert.ok(tilesStart > 0 && tilesEnd > tilesStart);
@@ -363,7 +363,7 @@ describe('the page carries the report content and navigation', () => {
     ];
     assert.deepEqual(
       combined.map((match) => match[1]),
-      ['Progress', 'Next up and founder decisions'],
+      ['Progress', 'Next up, founder decisions and hosting spend'],
     );
     // Owner request of 2026-11-07: the Progress tile keeps its two cells on desktop as well.
     const css = readFileSync(join(here, 'site.css'), 'utf8');
@@ -373,7 +373,7 @@ describe('the page carries the report content and navigation', () => {
     );
     assert.equal(css.match(/\.status-tiles \.tile-hero \{/g).length, 2, 'no later rule narrows it');
     const parts = tiles.match(/<div class="tile-part"/g).length;
-    const plain = tiles.match(/<div class="tile">/g).length;
+    const plain = (tiles.match(/<div class="tile">/g) ?? []).length;
     assert.equal(parts + plain, labels.length, 'one label per section or tile');
     const now = locateLiveSlot(tiles, NOW_LIVE_ID);
     assert.ok(now, 'the Now slot is in the row');

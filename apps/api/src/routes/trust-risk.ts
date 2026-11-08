@@ -479,6 +479,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       method: 'POST',
       path: '/policy-versions/:versionId/retire',
       operationId: 'retirePolicyVersion',
+      powerAction: true, // founder round 8 (2026-11-08): retiring policy versions (H-S2)
       permission: POLICY_VERSION_RETIRE,
       resource: onVersion,
       versioned: true,

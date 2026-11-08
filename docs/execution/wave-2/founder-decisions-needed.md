@@ -11,7 +11,7 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 
 | Subject | Decision | Source |
 | --- | --- | --- |
-| Launch corridor | West / Southwest Greater Houston (Katy, Fulshear, Richmond, Sugar Land); two pilot communities, one newer master-planned with an HOA and one established; same corridor; named before Wave 3 supply onboarding; a service zone is a ZIP list | FD-01 statements 1 to 6 |
+| Launch corridor | West / Southwest Greater Houston (Katy, Fulshear, Richmond, Sugar Land); two pilot communities, one newer master-planned with an HOA and one established; same corridor; named before Wave 3 supply onboarding; a service zone is a ZIP list; the communities and ZIPs were named on 2026-11-08: the six-community Richmond cluster, ZIPs 77406 and 77407 (FD-01 record) | FD-01 statements 1 to 6 and the 2026-11-08 naming |
 | Out-of-area homeowners | Account plus waitlist; keeping details follows FD-14 | FD-01 statement 7; ADR-0011 OD-0011-3 |
 | Consents | Four separate, individually withdrawable consents (media capture, audio narration, AI training and evaluation, marketing) plus a fifth for the waitlist; without media capture a homeowner can still book without video intake; without AI training consent the data serves only that customer | FD-14 statement 1 and the amendment of 2026-11-02 |
 | Account deletion | Personal data and personal media deleted; the property keeps anonymised service history; legally required records kept with personal data removed where possible | FD-14 statement 2 |
@@ -287,7 +287,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
 
 ## 4. Wave 3 decisions
 
-The ZIP codes and the two pilot communities (FD-01 F-1, F-4) are already due before Wave 3 supply onboarding. None of the decisions below blocks Wave 2. **Round 6 (2026-11-07) approved the Wave 3 sequence and outline as they stand; the entries below note what rounds 6 and 7 settled. OD-W3-01 to -06, -09, -10, -11, -12 and -13 stay open.**
+The ZIP codes and the pilot communities (FD-01 F-1, F-4) were named on 2026-11-08: the six-community Richmond cluster, ZIPs 77406 and 77407 (FD-01 record). None of the decisions below blocks Wave 2. **Round 6 (2026-11-07) approved the Wave 3 sequence and outline as they stand; the entries below note what rounds 6 and 7 settled. OD-W3-01 to -06, -09, -10, -11, -12 and -13 stay open.**
 
 ### OD-W3-01 Contractor legal classification (FD-05, counsel)
 
