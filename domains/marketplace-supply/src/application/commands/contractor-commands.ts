@@ -1,12 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import {
-  type ContractorDto,
-  type TechnicianDto,
-  toContractorDto,
-  toTechnicianDto,
-} from '../../domain/aggregates/dto.js';
+import { type ContractorDto, toContractorDto } from '../../domain/aggregates/dto.js';
 import {
   SUPPLY_CONTRACTOR_NOT_FOUND,
   SUPPLY_IDEMPOTENCY_MISMATCH,
@@ -14,7 +9,13 @@ import {
   SUPPLY_TECHNICIAN_NOT_FOUND,
 } from '../../domain/errors/supply-errors.js';
 import { isText, isZip } from '../../domain/value-objects/checks.js';
-import { type ServiceZonesResponse, toServiceZonesResponse } from '../queries/dto.js';
+import {
+  type ServiceZonesResponse,
+  type TechnicianView,
+  toServiceZonesResponse,
+  toTechnicianView,
+  toTechnicianViewOf,
+} from '../queries/dto.js';
 import {
   type CommandResult,
   type SupplyRuntime,
@@ -86,7 +87,7 @@ export async function inviteTechnician(
   runtime: SupplyRuntime,
   tx: Transaction,
   input: InviteTechnicianInput,
-): Promise<CommandResult<TechnicianDto>> {
+): Promise<CommandResult<TechnicianView>> {
   const name = 'InviteTechnician';
   const actor = assertUserActor(input.actor, name);
   return observed(runtime, name, input.contractorId, async () => {
@@ -100,7 +101,7 @@ export async function inviteTechnician(
       if (existing.technician.contractorId !== contractorId) {
         throw new AppError(SUPPLY_IDEMPOTENCY_MISMATCH);
       }
-      return { outcome: 'unchanged', aggregateId: id, data: toTechnicianDto(existing.technician) };
+      return { outcome: 'unchanged', aggregateId: id, data: toTechnicianViewOf(existing) };
     }
     const created = await runtime.technicians.createTechnician(tx, { id, contractorId });
     await runtime.audit(tx, {
@@ -109,7 +110,7 @@ export async function inviteTechnician(
       resource: { type: 'technician', id },
       after: { status: created.status, version: created.version },
     });
-    return { outcome: 'created', aggregateId: id, data: toTechnicianDto(created) };
+    return { outcome: 'created', aggregateId: id, data: toTechnicianView(created, false) };
   });
 }
 

@@ -1179,6 +1179,183 @@ export type AITraceResponse = {
   }>;
 };
 
+/** A contractor company to create (FIX-SUP-002). */
+export type CreateContractorRequest = {
+  readonly legal_name: string;
+};
+
+/** A command at the version of the record the caller read (FIX-API-004). */
+export type ExpectedVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** A command at the version the caller read, with a closed reason code (upper-case letters, digits and underscores). */
+export type ReasonedVersionRequest = {
+  readonly expected_version: number;
+  readonly reason_code: string;
+};
+
+/** The complete skill set of a technician, at the version the caller read. */
+export type AssignSkillsRequest = {
+  readonly expected_version: number;
+  readonly skill_ids: readonly string[];
+};
+
+/** The complete list of availability windows of a technician, at the version the caller read. */
+export type SetAvailabilityRequest = {
+  readonly expected_version: number;
+  readonly windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+};
+
+/** The complete zone set of a contractor or one technician, at the contractor version the caller read. Each zone names a service region, a postal code, or both, and optionally a trade. */
+export type SetServiceZonesRequest = {
+  readonly expected_version: number;
+  readonly zones: ReadonlyArray<{
+    readonly trade_id?: string | null;
+    readonly service_region_id?: string | null;
+    readonly postal_code?: string | null;
+  }>;
+};
+
+/** A licence or another credential to submit. A licence carries its detail; the holder is the path, never a field. */
+export type SubmitCredentialRequest = {
+  readonly credential_code: string;
+  readonly kind: "LICENSE" | "OTHER";
+  readonly issued_at?: string | null;
+  readonly expires_at?: string | null;
+  readonly license?: {
+    readonly license_number: string;
+    readonly issuing_authority: string;
+    readonly jurisdiction: string;
+    readonly trade_id?: string | null;
+  };
+};
+
+/** An insurance policy of the contractor to record. */
+export type RecordInsuranceRequest = {
+  readonly credential_code: string;
+  readonly carrier_name: string;
+  readonly policy_number: string;
+  readonly effective_at: string;
+  readonly issued_at?: string | null;
+  readonly expires_at?: string | null;
+};
+
+/** The announced type and exact size of a credential document, and optionally its checksum. */
+export type CredentialEvidenceUploadRequest = {
+  readonly content_type: string;
+  readonly size_bytes: number;
+  readonly checksum?: string;
+};
+
+/** The provider and the provider's reference of a background check; the outcome is read from the provider. */
+export type RecordBackgroundCheckRequest = {
+  readonly provider_key: string;
+  readonly provider_reference: string;
+};
+
+/** A contractor company. */
+export type ContractorResponse = {
+  readonly id: string;
+  readonly legal_name: string;
+  readonly version: number;
+};
+
+/** A technician. The person's user id is never part of it. */
+export type TechnicianResponse = {
+  readonly id: string;
+  readonly contractor_id: string;
+  readonly status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
+  readonly status_changed_at: string;
+  readonly version: number;
+  readonly service_profile_approved: boolean;
+};
+
+/** The skill ids of a technician. */
+export type TechnicianSkillsResponse = {
+  readonly technician_id: string;
+  readonly version: number;
+  readonly skill_ids: readonly string[];
+};
+
+/** The availability windows of a technician (supply intent only). */
+export type TechnicianAvailabilityResponse = {
+  readonly technician_id: string;
+  readonly version: number;
+  readonly windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+};
+
+/** The service zones of a contractor or one technician; version is the contractor version. */
+export type SupplyServiceZonesResponse = {
+  readonly contractor_id: string;
+  readonly technician_id: string | null;
+  readonly version: number;
+  readonly zones: ReadonlyArray<{
+    readonly trade_id: string | null;
+    readonly service_region_id: string | null;
+    readonly postal_code: string | null;
+  }>;
+};
+
+/** The status of a credential. It holds no licence or policy number, no decider and no document key (restricted data, specification section 18). */
+export type SupplyCredentialResponse = {
+  readonly id: string;
+  readonly contractor_id: string;
+  readonly technician_id: string | null;
+  readonly kind: "LICENSE" | "INSURANCE" | "OTHER";
+  readonly credential_code: string;
+  readonly status: "SUBMITTED" | "VERIFYING" | "VERIFIED" | "REJECTED" | "EXPIRING" | "EXPIRED";
+  readonly expires_at: string | null;
+  readonly decision_reason_code: string | null;
+  readonly version: number;
+};
+
+/** The credentials held by a technician. */
+export type TechnicianCredentialsResponse = {
+  readonly technician_id: string;
+  readonly credentials: readonly SupplyCredentialResponse[];
+};
+
+/** The eligibility of a technician now. reason_codes are closed values; policy_name and policy_version name the requirement set used, when there is one. */
+export type TechnicianEligibilityResponse = {
+  readonly technician_id: string;
+  readonly eligible: boolean;
+  readonly reason_codes: readonly string[];
+  readonly policy_name: string | null;
+  readonly policy_version: number | null;
+};
+
+/** A short-lived signed link to upload one private credential document. It is returned in this answer only. */
+export type CredentialEvidenceUploadResponse = {
+  readonly evidence_id: string;
+  readonly credential_id: string;
+  readonly upload_url: string;
+  readonly method: "PUT";
+  readonly expires_at: string;
+  readonly required_headers: Readonly<Record<string, unknown>>;
+};
+
+/** The state of one credential document; verified is true only after the stored object was inspected. */
+export type CredentialEvidenceResponse = {
+  readonly evidence_id: string;
+  readonly credential_id: string;
+  readonly processing_status: string;
+  readonly verified: boolean;
+};
+
+/** A recorded background-check outcome (a closed code of the provider; no report body). */
+export type BackgroundCheckResponse = {
+  readonly technician_id: string;
+  readonly outcome_code: string;
+  readonly occurred_at: string;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -1186,6 +1363,66 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ApiIdentityResponse;
+  };
+  readonly getContractor: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorResponse;
+  };
+  readonly submitContractorCredential: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: SubmitCredentialRequest;
+    readonly data: SupplyCredentialResponse;
+  };
+  readonly recordInsurance: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: RecordInsuranceRequest;
+    readonly data: SupplyCredentialResponse;
+  };
+  readonly getContractorServiceZones: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SupplyServiceZonesResponse;
+  };
+  readonly setContractorServiceZones: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: SetServiceZonesRequest;
+    readonly data: SupplyServiceZonesResponse;
+  };
+  readonly inviteTechnician: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianResponse;
+  };
+  readonly getMyTechnician: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianResponse;
+  };
+  readonly getCredential: {
+    readonly params: { readonly credentialId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SupplyCredentialResponse;
+  };
+  readonly requestCredentialEvidenceUpload: {
+    readonly params: { readonly credentialId: string; };
+    readonly query: undefined;
+    readonly body: CredentialEvidenceUploadRequest;
+    readonly data: CredentialEvidenceUploadResponse;
+  };
+  readonly confirmCredentialEvidenceUpload: {
+    readonly params: { readonly credentialId: string; readonly evidenceId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CredentialEvidenceResponse;
   };
   readonly listDiagnosticCases: {
     readonly params: undefined;
@@ -1300,6 +1537,30 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RenameGeographyRequest;
     readonly data: CommunityResponse;
+  };
+  readonly createContractor: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateContractorRequest;
+    readonly data: ContractorResponse;
+  };
+  readonly rejectCredential: {
+    readonly params: { readonly credentialId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedVersionRequest;
+    readonly data: SupplyCredentialResponse;
+  };
+  readonly startCredentialVerification: {
+    readonly params: { readonly credentialId: string; };
+    readonly query: undefined;
+    readonly body: ExpectedVersionRequest;
+    readonly data: SupplyCredentialResponse;
+  };
+  readonly verifyCredential: {
+    readonly params: { readonly credentialId: string; };
+    readonly query: undefined;
+    readonly body: ExpectedVersionRequest;
+    readonly data: SupplyCredentialResponse;
   };
   readonly listHumanReviewQueue: {
     readonly params: undefined;
@@ -1474,6 +1735,48 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
+  };
+  readonly activateTechnician: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ExpectedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly approveTechnician: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ExpectedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly recordBackgroundCheck: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: RecordBackgroundCheckRequest;
+    readonly data: BackgroundCheckResponse;
+  };
+  readonly confirmPaymentReadiness: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly rejectTechnician: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly confirmOnboardingStep: {
+    readonly params: { readonly technicianId: string; readonly step: string; };
+    readonly query: undefined;
+    readonly body: ExpectedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly suspendTechnician: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedVersionRequest;
+    readonly data: TechnicianResponse;
   };
   readonly closeUserAccount: {
     readonly params: { readonly userId: string; };
@@ -1714,6 +2017,84 @@ export interface OperationTypes {
     readonly query: { readonly postal_code: string; };
     readonly body: undefined;
     readonly data: ServiceabilityResponse;
+  };
+  readonly getTechnician: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianResponse;
+  };
+  readonly getTechnicianAvailability: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianAvailabilityResponse;
+  };
+  readonly setTechnicianAvailability: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: SetAvailabilityRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly listTechnicianCredentials: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianCredentialsResponse;
+  };
+  readonly submitTechnicianCredential: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: SubmitCredentialRequest;
+    readonly data: SupplyCredentialResponse;
+  };
+  readonly deactivateTechnician: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly getTechnicianEligibility: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianEligibilityResponse;
+  };
+  readonly createTechnicianProfile: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ExpectedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly submitTechnicianProfile: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ExpectedVersionRequest;
+    readonly data: TechnicianResponse;
+  };
+  readonly getTechnicianServiceZones: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SupplyServiceZonesResponse;
+  };
+  readonly setTechnicianServiceZones: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: SetServiceZonesRequest;
+    readonly data: SupplyServiceZonesResponse;
+  };
+  readonly getTechnicianSkills: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianSkillsResponse;
+  };
+  readonly assignTechnicianSkills: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: AssignSkillsRequest;
+    readonly data: TechnicianResponse;
   };
   readonly listMyWaitlistEntries: {
     readonly params: undefined;

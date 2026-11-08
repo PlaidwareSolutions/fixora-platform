@@ -90,6 +90,7 @@ import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
 import { apiRoutes } from '../routes/index.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
+import { supplyRoutesForTests } from './supply-api.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -315,6 +316,8 @@ export interface IdentityApi {
   };
   /** FIX-DIAG-002: the Diagnosis & AI routes' application, port fakes and object store. */
   readonly diagnosis: ReturnType<typeof diagnosisRoutesForTests>;
+  /** FIX-SUP-002: the Marketplace Supply routes' application, port controls and object store. */
+  readonly supply: ReturnType<typeof supplyRoutesForTests>;
   /** FIX-RISK-005: the Trust & Risk application the authoring routes run. */
   readonly risk: TrustRiskApplication;
   /** FIX-RISK-005: the declared policies the Trust & Risk application was given. */
@@ -667,9 +670,12 @@ export async function startIdentityApi(
       };
     },
   });
+  // FIX-SUP-002: the Supply routes over programmable port fakes and an in-memory object store
+  const supply = supplyRoutesForTests({ database: faults, logger, telemetry: riskTelemetry });
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
+        supply,
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
         organization: { application, organizations },
@@ -745,6 +751,7 @@ export async function startIdentityApi(
     risk,
     diagnosis,
     declared,
+    supply,
     geography,
     soleHolder,
     organizations,

@@ -40,6 +40,13 @@ import {
   createSafetyPolicyAdapter,
 } from './composition/diagnosis.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
+import {
+  composeSupply,
+  createDeciderScopeAdapter,
+  createRegionExists,
+  createServiceAreaAdapter,
+  createStepGateAdapter,
+} from './composition/supply.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
 import { apiSection, apiSettingsFrom } from './config.js';
@@ -237,6 +244,19 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       environment: config.runtime.APP_ENV,
       outbox,
     });
+    // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
+    // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object
+    // store is composed until a deployment wires the storage section, and the requirement set, block
+    // feed, background-check provider and evidence limits are the fail-closed placeholders of
+    // OD-W3-02, FIX-RISK-010, OD-W3-04 and OD-SUP-002-01.
+    const supply = composeSupply({
+      database,
+      logger,
+      telemetry,
+      deciderScope: createDeciderScopeAdapter(identityFacade),
+      stepGate: createStepGateAdapter(trustRiskFacade),
+      serviceArea: createServiceAreaAdapter(homeGeography),
+    });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -249,6 +269,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           draining: () => draining,
         },
         {
+          supply: { application: supply, regionExists: createRegionExists(homeGeography) },
           customerIdentity: customerIdentity.application,
           // FIX-ID-007 (ADR-0012 R9 amendment): the organization is confirmed through the Supply
           // facade on the decision pool, before any request transaction opens (ADR-0011 P1)
