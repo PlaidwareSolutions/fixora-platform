@@ -18,7 +18,7 @@ Every route under `/api/v1/manage` refuses, before anything is read:
 | Situation | Stable code | What the person sees |
 | --- | --- | --- |
 | The session began more than 8 hours ago, or the provider did not say when (OD-HO-001-04 item 7) | `AUTH_SESSION_TOO_OLD` | Signed out, with "Your staff session reached its 8-hour limit"; a new sign-in starts a new session |
-| The session shows fewer than two distinct factor kinds (a passkey counts as one) | `AUTH_MULTI_FACTOR_REQUIRED` | "A second sign-in step is required": set up an authenticator app, or enter its code |
+| The session does not show two distinct known factor kinds with at least one authenticator (an authenticator-app code or a passkey); an email code with a password or with OAuth is not enough, and a passkey alone counts as one | `AUTH_MULTI_FACTOR_REQUIRED` | "A second sign-in step is required": set up an authenticator app, or enter its code |
 | A staff power action (assigning roles, reinstating or closing a user, approving or activating a policy, placing or releasing a legal hold) without a sign-in in the last 15 minutes (item 6) | `AUTH_RECENT_SIGN_IN_REQUIRED` | Sign in again |
 
 The values (8 hours, 15 minutes) are the founder's and live in `platform/auth/src/recent.ts`. Each
@@ -37,6 +37,9 @@ token is logged.
    once. Enter the six-digit code the app shows and choose "Confirm and continue". An unconfirmed
    setup lapses after 10 minutes; start again.
 4. **Every later session:** enter the six-digit code from the app.
+   The first enrolment is trust on first use: whoever holds a fresh session of the account can enrol.
+   Once an authenticator is set up, the console never starts another enrolment; replacing it goes
+   through the support path (section 3).
 5. The console asks the server again; the review screens open only when the server accepts the
    session.
 

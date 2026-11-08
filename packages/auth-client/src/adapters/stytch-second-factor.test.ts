@@ -151,7 +151,16 @@ describe('the second factor (TOTP) of the provider adapter', () => {
     });
     expect(await factor?.confirmEnrolment('123456')).toEqual({ kind: 'verified' });
     // the enrolment expires after the implementation bound; the session length is the staff 8 hours
-    expect(fake.calls).toEqual(['totp.create:10', 'totp.authenticate:480']);
+    expect(fake.calls).toEqual(['user.get', 'totp.create:10', 'totp.authenticate:480']);
+  });
+
+  it('refuses to start an enrolment for a person who already has an authenticator (trust on first use, m-1)', async () => {
+    const fake = fakeSdk({ enrolled: true });
+    expect(await staffProvider(fake).secondFactor?.startEnrolment()).toEqual({
+      kind: 'failed',
+      reason: 'not_supported',
+    });
+    expect(fake.calls).toEqual(['user.get']); // never totps.create
   });
 
   it('a bare base64 QR is made a data URL, anything else is dropped, and a missing secret fails', async () => {

@@ -377,21 +377,26 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     }
   }
 
+  /** Whether the person has a verified authenticator; an unverified (started) one does not count. */
+  async function hasAuthenticator(sdk: VendorClient): Promise<boolean> {
+    const totps = (await sdk.user.get())?.totps;
+    return (
+      Array.isArray(totps) &&
+      (totps as unknown[]).some(
+        (entry) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          (entry as { verified?: unknown }).verified === true,
+      )
+    );
+  }
+
   const secondFactor: SecondFactorPort = Object.freeze({
     async status(): Promise<SecondFactorStatus> {
       try {
         const sdk = await vendor();
         if (!live(sdk)) return 'unknown';
-        const totps = (await sdk.user.get())?.totps;
-        if (!Array.isArray(totps)) return 'not_enrolled';
-        return (totps as unknown[]).some(
-          (entry) =>
-            typeof entry === 'object' &&
-            entry !== null &&
-            (entry as { verified?: unknown }).verified === true,
-        )
-          ? 'enrolled'
-          : 'not_enrolled';
+        return (await hasAuthenticator(sdk)) ? 'enrolled' : 'not_enrolled';
       } catch {
         return 'unknown';
       }
@@ -400,6 +405,9 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
       try {
         const sdk = await vendor();
         if (!live(sdk)) return { kind: 'failed', reason: 'expired' };
+        // trust on first use only: a person who has an authenticator re-enrols through support,
+        // never from a session (HIGH review m-1); the screen then asks for the existing code
+        if (await hasAuthenticator(sdk)) return { kind: 'failed', reason: 'not_supported' };
         return enrolmentOf(await sdk.totps.create({ expiration_minutes: TOTP_ENROLMENT_MINUTES }));
       } catch (error) {
         return { kind: 'failed', reason: enrolmentReason(error) };

@@ -67,7 +67,17 @@ export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
   const secondFactor =
     blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return <StateView state="second_factor_required" reference={secondFactor.reference} />;
+    return (
+      <>
+        <StateView state="second_factor_required" reference={secondFactor.reference} />
+        {shell.retryAccess === undefined ? null : (
+          // HIGH review m-4: the gate's own second-factor flow, not a reload; drafts sit above the gate
+          <button type="button" onClick={shell.retryAccess}>
+            Enter the code
+          </button>
+        )}
+      </>
+    );
   }
 
   const entry =

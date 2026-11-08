@@ -32,9 +32,9 @@ the environment and the live proof of AC-14 is recorded.
 
 | # | Requirement says | Code says | Resolution |
 | --- | --- | --- | --- |
-| M1 | "Each part is its own pull request" (Fixed order section) | The lead's brief for this lane: Parts 1 and 3 in this pull request, then a hand-over before Part 4 | The lead's brief governs the packaging; the **order** is kept: Part 1 is committed first, Part 3 on top; Part 2 is not code. Reported to the lead. |
+| M1 | "Each part is its own pull request" (Fixed order section) | The lead's brief: Parts 1 and 3 in this pull request | **Resolved 2026-11-07** by requirement amendment A-2 (lead decision): Parts 1 and 3 may share one pull request when Part 1's commits come first, as here. |
 | M2 | Part 1 step 3: "the other `/manage` routes (for example in `apps/api/src/routes/home.ts`)" | There are **35 `/manage` routes** in four modules (identity 6, home 8, trust-risk 12, diagnosis 9) and no staff-only permission outside `/manage` | Every one declares both rules (section 3). |
-| M3 | "a route that a staff-kind permission protects" | Eleven permissions are held by `platform_admin` **and** by a household role or `homeowner` (`property.read`, `property.update`, `property.create`, `property.activate`, `property.archive`, `equipment.write`, `fact.dispute`, `property-access.revoke`, `property.list`, `serviceability.check`, `waitlist.*`). Their routes are homeowner routes (for example `GET /properties/:id`, `POST /property-access-grants/:id/revoke`) | They **cannot** declare the staff rules without locking every homeowner out (AC-06). **Finding F-1** (section 7): a `platform_admin` reaching one of these routes is authorised by the staff role with one factor and any session age. Not fixed here; hand-off H-S1. |
+| M3 | "a route that a staff-kind permission protects" | Eleven permissions are held by `platform_admin` **and** by a household role or `homeowner`. Their routes are homeowner routes | They cannot declare the staff rules without locking every homeowner out (AC-06). **Finding F-1 / HIGH review M-C** (section 8): the true scope and the interim hardening are recorded there. |
 | M4 | "`GET /me` declares no `requiredFactors`, and must not" | True | Kept. H-10 is answered by the admission check calling the queue read after `/me` (D7). |
 | M5 | Part 1 step 6: "Until Part 3 it says that a second factor is required and cannot yet be set up" | Parts 1 and 3 ship together here | The "cannot yet be set up" copy stays for a provider that has no TOTP calls (the development fixture, an unconfigured deployment); with the Stytch adapter the screen offers enrolment or the challenge. |
 | M6 | Failure flow "TOTP is not enabled in the project: enrolment fails closed with a stable error" | The vendor's error type for a project without TOTP is not documented in the SDK typings | Any 4xx answer to the enrolment start (it carries no user input) maps to `not_supported`; the screen says setting up is not available and names the support path. Live behaviour is unverified (AC-14). |
@@ -43,8 +43,8 @@ the environment and the live proof of AC-14 is recorded.
 | M9 | "a re-authentication does not extend it" (AC-03) | The vendor's `totps.authenticate` and `otps.authenticate` take `session_duration_minutes` and may move the session's expiry | The server counts from `started_at`, which the vendor does not move on a re-authentication; the fake provider's `sessionStartedAt` is independent of `authenticatedAt`, and a test proves a fresh factor on an old session is still refused. |
 | M10 | Out of scope: "A removed staff member's cut-off within minutes ... unless the plan finds the session-age check provides it" | The `Authorizer` reads role assignments on every request (FIX-ID-005) | The age check does **not** provide it. Removal of authority is immediate on the next request because authorisation is per request; the provider session itself is not ended by Fixora. Stated, not built. |
 | M11 | AC-03 "The limit is the single declared constant ... next to `RECENT_AUTHENTICATION_WINDOW_MS`" | `platform/auth/src/recent.ts` | `STAFF_SESSION_MAX_AGE_MS` added there. |
-| M12 | Data changes: "None expected" | No permission, role or table is needed | No migration (number 0032 not used). |
-| M13 | Preconditions: "Part 3 needs Part 2 done in at least Development" | The lead's brief puts Part 3 in this pull request; Part 2 is not done anywhere | Part 3 is built and proved on the test provider only. Without the setting the enrolment fails closed (`not_supported`, the support path; browser test). **Whether this pull request may merge before Part 2 is done in Development is the lead's call**; nothing here assumes it. |
+| M12 | Data changes: "None expected" | No permission, role or table is needed | No migration (number 0032 not used; the M-C hardening is in the Authorizer, section 8). |
+| M13 | Preconditions: "Part 3 needs Part 2 done in at least Development" | Part 2 is not done anywhere | **Resolved 2026-11-07** by amendment A-2: Part 2 stays a precondition for enrolment working and for AC-14, and the owner's cue for Part 2 (Development) is given when this pull request merges. Without the setting the enrolment fails closed (`not_supported`, the support path; browser test). |
 | M14 | (found in the build) A re-sign-in over an ended session | The vendor SDK sends the login-only code to `otps/email/send/secondary` while it still holds a local session, and to `send/primary` otherwise | Both are stubbed alike; how the vendor treats a different address on `secondary` is unverified (AC-14). The age refusal avoids it by signing out first (D16). |
 
 ## 2. Decisions
@@ -96,6 +96,11 @@ the ADR-0014 amendment of 2026-11-07 as written.
   three old keys or the four with it. The Stytch server adapter maps `session.started_at`; when it is
   absent or does not parse, the facts carry no `sessionStartedAt` (refused on staff routes, nothing
   else changes).
+- **D9a. The staff factor rule (HIGH review M-A and M-B; lead ruling 2026-11-07, founder ratification
+  queued; requirement amendment A-1; ADR-0014 decision 3 note).** `'multi'` is satisfied by two
+  distinct known factor kinds, at least one an authenticator kind (`totp` or `passkey`); `other`
+  never counts. Tightening `'multi'` itself is safe: no route outside `/manage` declares it (guard
+  test). Email code with password, email code with OAuth, a passkey alone and any `other` are refused.
 - **D9. Passkeys** count as one factor (ADR-0014 open decision, engineering default, unchanged). The
   staff route accepts any two distinct factor kinds of the closed set, as `requireMultiFactor` already
   does.
@@ -109,6 +114,10 @@ the ADR-0014 amendment of 2026-11-07 as written.
   status). No vendor name passes the adapter. Additive so FIX-HO-021's port changes merge cleanly.
 - **D12. Enrolment expiry.** `totps.create` needs `expiration_minutes`; 10 minutes, the same
   implementation bound the adapter uses for an email code. An implementation bound, not a policy.
+- **D13a. Trust on first use (HIGH review m-1).** The first enrolment of a person is trusted on first
+  use: whoever holds a fresh session of that account may enrol. A person who already has a verified
+  authenticator cannot start another enrolment from a session (the adapter refuses and the screen asks
+  for the existing code); re-enrolment is only through the support path of the runbook.
 - **D13. Recovery.** The provider's recovery codes are shown once at enrolment with the instruction to
   keep them. There is no self-service recovery screen (the requirement's default); a lost authenticator
   is the support path of the runbook `docs/runbooks/staff-second-factor.md`.
@@ -179,7 +188,7 @@ a `/manage` route is missing a rule, and it holds the set of power actions equal
 | AC | Evidence |
 | --- | --- |
 | AC-01 | `apps/api/src/staff-routes.test.ts`: every composed `/manage` route declares both rules, the seven power actions recency, no non-`/manage` route declares either; `staff-routes.integration.test.ts`: every staff-only permission of the migrated seeds is mounted only under `/manage` |
-| AC-02, AC-03 | `platform/auth/src/recent.test.ts` (helper at, below, above the limit, absent, future); `apps/api/src/http/step-up.test.ts` (pipeline order and codes); `staff-routes.test.ts` runs every staff route through the real pipeline with one factor, two factors, an old session, no start time and a fresh factor on an old session |
+| AC-02, AC-03 | `platform/auth/src/recent.test.ts` (helper at, below, above the limit, absent, future); `apps/api/src/http/step-up.test.ts` (pipeline order and codes); `staff-routes.test.ts` runs every staff route through the real pipeline with one factor, a passkey alone, email code with password, with OAuth, with `other` (all refused), email code with TOTP and passkey with email code (both pass), an old session, no start time and a fresh factor on an old session |
 | AC-04 | `platform/auth-stytch/src/provider.test.ts` (`started_at` mapped, absent, malformed); `ARCH_VENDOR_SDK_SINGLE_MODULE` |
 | AC-05 | `apps/operations/src/lib/load-access.test.ts` (the staff read at admission; MFA and age answers), `access-gate.test.tsx`; browser `e2e/specs/second-factor.spec.ts` "AC-05" (only `/me` and the queue read are called; no navigation, no queue) and `review.spec.ts` (the queue's own MFA answer) |
 | AC-06 | `staff-routes.test.ts`: every non-staff route answered past the rules for a one-factor principal whose session began 29 days ago; the existing homeowner integration suites unchanged |
@@ -187,7 +196,7 @@ a `/manage` route is missing a rule, and it holds the set of power actions equal
 | AC-08 | `packages/auth-client/src/adapters/stytch-second-factor.test.ts` (status, enrol with secret, QR and recovery codes, confirm, challenge, wrong, expired and rate-limited codes, malformed codes never sent, not enabled, no session, past the cap), `session-second-factor.test.ts`; browser "AC-08, AC-09", "TOTP not enabled", "a conflict", "offline" |
 | AC-09 | browser: enrol then the review queue; the code by keyboard then the queue; without the factor the second-factor screen and no queue. The API stub refuses `/manage` unless the bearer is a JWT the provider stub issued after a TOTP code |
 | AC-10 | `stytch-second-factor.test.ts` (login-only send; an unknown address answers `code_sent` and its code `invalid`; the homeowner default unchanged); `apps/operations/src/lib/sign-in-provider.test.ts`; browser "AC-10" (the provider stub sees `otps/email/send/primary`, never `login_or_create`; the API is never called) |
-| AC-14 | **Not done.** No live project variables or Part 2 setting; recorded as not verified |
+| AC-14 | **Not done.** No live project variables or Part 2 setting; recorded as not verified. Live checklist when it runs: sign-in with the login-only send (known and unknown address), enrolment, challenge, a wrong code, a refusal for a session older than 8 hours, the factor types and `started_at` the provider really returns, and **what the provider does when a person who already has a verified TOTP calls `totps.create`** (HIGH review m-1) |
 | AC-15 | browser "AC-15": every request URL, `localStorage`, `sessionStorage`, `document.cookie` and the console (which is the reporter's development sink) searched for the secret, both recovery codes, the right and the wrong code; `session-limit.test.ts` (the age report carries a name and the correlation id only). The API logs refusals by code only (existing request log) |
 | AC-16 | axe (WCAG 2.2 AA tags) on each state: second-factor required, enrol, wrong code, challenge, not enabled, conflict, offline, session limit, login-only sign-in; the code field is labelled, its error is tied with `aria-describedby` and `aria-invalid`, the code is submitted by Enter; states are text, not colour |
 | AC-17 | runbook `docs/runbooks/staff-second-factor.md`; FIX-OPSW-001 and FIX-OPSW-005 notes; backlog, manifest and sequence |
@@ -312,13 +321,16 @@ the provider can re-verify. None is needed for the shape below.
 | E1 the staff composition creates provider users again (browser) | "AC-10": failed |
 | E2 the screen reports the secret (browser) | "AC-15": failed (`... found in logs`) |
 
+**Fix round after the HIGH review (2026-11-07):** M-A, M-B, M-C (interim, decision layer), m-1 to m-4
+fixed on top of `46a88ee`; see sections 2 (D9a, D13a), 4 and 8.
+
 **Live:** not verified (AC-14). No Stytch, Railway or Cloudflare action was taken.
 
 ## 8. Findings and hand-offs
 
 | ID | Finding or hand-off | Owner |
 | --- | --- | --- |
-| F-1 / H-S1 | A `platform_admin` is authorised on eleven shared permissions (section 1, M3) through homeowner routes with one factor and any session age. Closing it needs the authorisation decision to say which grant allowed it (a staff role versus a household role), so the pipeline can apply the staff rules only then: a change to the `Authorizer` port (ADR-0012 / ADR-0014 note). Until then R-1 bars real staff use, and no staff screen calls these routes | Lead (an ADR note and a requirement) |
+| F-1 / H-S1 (HIGH review M-C) | **True scope:** a `platform_admin` with **one factor and a session up to 30 days old** had **platform-wide read and write of every property and grant across all households**: through the homeowner routes it could create properties in any household, update addresses and systems, activate and archive, write and identify equipment, dispute and supersede facts, and revoke any household's property-access grant, besides reading every property, twin, equipment record and provenance history. **Interim hardening (lead ruling 2026-11-07, adopted):** the Customer & Identity Authorizer no longer lets any `platform`-scope staff role reach the seven property write keys through R17 (b) (`property.create`, `property.update`, `property.activate`, `property.archive`, `equipment.write`, `fact.dispute`, `property-access.revoke`); reads and `property-access.grant` (a `/manage` route under the staff rules) are untouched; R17 (a) still applies to a staff member's own household. Done at the decision layer, not by a migration: removing seed rows needs a `DELETE`, which the FIX-DATA-002 scanner refuses, and 0032 would leave a version gap (lead decision; 0032 unused). A guard test asserts no `/manage` route declares a withheld key. ADR-0012 note of 2026-11-07. **Still open:** the platform-wide **reads** with one factor and a 30-day session. **H-S1** restores staff write capability, and closes the reads, through grant-aware authorisation (the decision says which grant allowed it, and the pipeline applies the staff rules when it was a staff grant) | Lead (an ADR note and a requirement) |
 | H-S2 | Whether `revokeRole`, `suspendUser`, `retirePolicyVersion` also need recent sign-in (not on the founder's list) | Founder, at the next round |
 | H-S3 | Part 2 setting per environment (section 5) | Owner at the lead's cue |
 | H-S4 | AC-14 live proof once the Part 2 setting and the owner's variables exist | Lead, owner |
@@ -332,13 +344,20 @@ the provider can re-verify. None is needed for the shape below.
 - **The guard's seed half needs a database.** A later requirement that only runs unit tests could
   add a staff-only permission outside `/manage` and learn of it only in the integration battery.
   Acceptable: the battery is required before every push.
-- **F-1 is a real gap that this plan does not close.** It is reported rather than worked round,
+- **The seed-half guard sees only seeded permissions (HIGH review m-3).** It reads which roles hold
+  each key from the migrated `identity` rows. A route whose permission has no seed row yet (declared in
+  code, granted to nobody) is invisible to it, so a staff-only key mounted outside `/manage` before
+  its grant migration lands would pass until the grant exists. The prefix half of the guard does not
+  help there either. Acceptable for now: an unseeded key is denied to everyone by the Authorizer.
+- **F-1 is only partly closed.** The interim hardening removes the staff writes; the platform-wide
+  reads with one factor stay until H-S1.
+- **F-1 was a real gap that this plan first did not close.** It is reported rather than worked round,
   because the fix changes the authorisation port and belongs to the lead.
 - **The vendor behaviour is unverified.** The TOTP calls, the login-only send's answer for an
   unknown address and the error type for a project without TOTP are from the SDK typings and
   sources, not a live project. A wrong guess fails closed (the person cannot pass), never open.
-- **Part 3 lands before Part 2.** The requirement orders Part 3 after Part 2 in at least Development
-  (M13). The code fails closed without the setting, but the lead decides whether it may merge first.
+- **Part 3 lands before Part 2.** Allowed by amendment A-2; the code fails closed without the setting
+  and the owner's cue fires at merge.
 - **The age refusal on a data screen signs out at once.** A reviewer mid-form loses what was typed. That
   is the requirement's "nothing is kept from the old session"; the browser adapter's own 8-hour cap
   usually ends the session first, so the server refusal is the backstop.

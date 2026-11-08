@@ -252,3 +252,25 @@ test('AC-15: no secret, recovery code or one-time code in a URL, storage, a cook
   // the reporter's development sink is the console: the second-factor events carry names only
   expect(logs.some((line) => line.includes('second_factor_enrolled'))).toBe(true);
 });
+
+test('m-4: a data screen that loses the second factor hands over to the gate flow, not a reload', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const { stubs } = await enter(page, (s) => {
+    s.totpEnrolled = true;
+  });
+  await codeField(page).fill(TOTP_CODE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(queueRows(page)).toHaveCount(1);
+  // the server no longer accepts this session's factor: the next read is refused
+  stubs.secondFactorJwts.splice(0);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(heading(page, 'A second sign-in step is required')).toBeVisible();
+  await axe(page);
+  await page.getByRole('button', { name: 'Enter the code' }).click();
+  await expect(heading(page, 'Enter the code from your authenticator app')).toBeVisible();
+  await codeField(page).fill(TOTP_CODE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(queueRows(page)).toHaveCount(1);
+});

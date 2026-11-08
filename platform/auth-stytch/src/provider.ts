@@ -61,6 +61,9 @@ export const EXPIRED_ERROR_TYPES: ReadonlySet<string> = new Set([
 
 const CONFIGURATION_ERROR_TYPES = new Set(['unauthorized_credentials']);
 
+/** The session start the adapter accepts: ISO 8601 UTC with `Z`, as `@fixora/platform-auth` reads facts. */
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+
 /** The longest subject a verdict may carry (`@fixora/platform-auth`'s identity bound). */
 const MAX_SUBJECT_LENGTH = 256;
 const CONTROL_CHARACTER = /\p{Cc}/u;
@@ -107,6 +110,10 @@ function readRefusal(text: string | undefined): Record<string, unknown> | undefi
  * public API reference (session `authentication_factors[].type`, `delivery_method`); unverified
  * against a live project until OD-HO-001-03. `otp` and `email_otp` by email are an email code; an
  * `otp` by another channel and every type not listed are `other`.
+ */
+/*
+ * An unknown type maps to `other`, which never counts toward the staff factor rule
+ * (`COUNTED_FACTORS` of `@fixora/platform-auth`; FIX-SEC-004 HIGH review M-A).
  */
 function factorOf(type: unknown, deliveryMethod: unknown): AuthFactor {
   switch (type) {
@@ -155,8 +162,11 @@ function factsOf(session: Record<string, unknown>, user: unknown): Authenticatio
     (emails as unknown[]).some((email) => isRecord(email) && email.verified === true);
   // ADR-0014 amendment of 2026-11-07: the session's own start, which a later factor does not move;
   // absent or unreadable leaves it off the facts, which a staff route refuses (fail closed)
+  // strict ISO 8601 UTC, as `readAuthenticationFacts` reads it: anything else is unreadable (HIGH review m-2)
   const started =
-    typeof session.started_at === 'string' ? Date.parse(session.started_at) : Number.NaN;
+    typeof session.started_at === 'string' && ISO_UTC.test(session.started_at)
+      ? Date.parse(session.started_at)
+      : Number.NaN;
   return Object.freeze({
     authenticatedAt: new Date(latest).toISOString(),
     factors: Object.freeze([...new Set(factors)]),

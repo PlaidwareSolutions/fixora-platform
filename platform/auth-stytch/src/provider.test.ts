@@ -448,7 +448,16 @@ describe('authentication facts (ADR-0014 decision 1; vendor field names unverifi
     const factors = [
       { type: 'otp', delivery_method: 'email', last_authenticated_at: '2026-11-07T04:00:00Z' },
     ];
-    for (const started_at of [undefined, 'not a time', 1_762_000_000, null]) {
+    for (const started_at of [
+      undefined,
+      'not a time',
+      1_762_000_000,
+      null,
+      // parseable by Date but not strict ISO 8601 UTC (HIGH review m-2)
+      '2026-11-07',
+      '2026-11-07T04:00:00+02:00',
+      'Sat, 07 Nov 2026 04:00:00 GMT',
+    ]) {
       const verdict = await verifyWith(
         json({ session: { user_id: USER_ID, started_at, authentication_factors: factors } }),
       );
