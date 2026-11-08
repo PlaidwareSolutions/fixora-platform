@@ -45,11 +45,13 @@ const input = {
 };
 
 describe('http-idempotency-key deferred by a registry change (FIX-DATA-007 Ops Fallback)', () => {
+  // 20 s: both tests import the package entry under the full battery's CPU contention,
+  // which can exceed the 5 s default on a loaded machine.
   test('the package entry point still loads and keeps its exports', async () => {
     const entry = await import('./index.js');
     expect(typeof entry.runIdempotent).toBe('function');
     expect(typeof entry.HTTP_IDEMPOTENCY_RETENTION.expire).toBe('function');
-  });
+  }, 20_000);
 
   test('request-time expiry stops: a record flagged expired is still replayed, and a claim stamps no expires_at', async () => {
     const { runIdempotent } = await import('./http.js');
@@ -93,5 +95,5 @@ describe('http-idempotency-key deferred by a registry change (FIX-DATA-007 Ops F
     for (const call of calls.filter((c) => c.sql.startsWith('SELECT request_hash'))) {
       expect(call.params.slice(2)).toEqual([null, null]);
     }
-  });
+  }, 20_000);
 });

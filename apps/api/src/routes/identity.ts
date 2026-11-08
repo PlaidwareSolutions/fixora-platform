@@ -572,8 +572,8 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
     ...(
       [
         // the founder's power actions need a recent sign-in (OD-HO-001-04 item 6: reinstating
-        // users, account closure); suspension is not on that list (FIX-SEC-004 D6, hand-off H-S2)
-        ['suspend', 'suspendUser', USER_SUSPEND, commands.suspendUser, false],
+        // users, account closure; round 8 of 2026-11-08 added suspension and role revocation, H-S2)
+        ['suspend', 'suspendUser', USER_SUSPEND, commands.suspendUser, true],
         ['reinstate', 'reinstateUser', USER_REINSTATE, commands.reinstateUser, true],
         ['close', 'closeUserAccount', USER_CLOSE, commands.closeUserAccount, true],
       ] as const
@@ -639,6 +639,8 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
           pathId(request, 'assignmentId', 'role_assignment_id');
           return undefined;
         }),
+        // founder round 8 (2026-11-08): revoking a role is a power action (H-S2)
+        { powerAction: true },
       ),
       errors: [...COMMAND_ERRORS, REASON_REQUIRED, TRANSITION_NOT_ALLOWED],
       handle: async (request) =>
