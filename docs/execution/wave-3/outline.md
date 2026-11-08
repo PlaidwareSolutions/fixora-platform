@@ -1,7 +1,7 @@
 # FIXORA
 # Wave 3 Outline: Supply / Technician Onboarding
 
-**Status:** Approved by the owner on 2026-11-07 (founder round 6, item 4), as it stands on `main`, as the outline for planning; it is not a plan. **W3-C2 to W3-C5 (section 8) stay proposals.** W3-C1 is applied as the catalog row `FIX-ID-007` (round 7, item 1). Requirement drafts exist in `docs/requirements/wave-3/`; no prompts or manifest exist yet for Wave 3.
+**Status:** Approved by the owner on 2026-11-07 (founder round 6, item 4), as it stands on `main`, as the outline for planning; it is not a plan. **W3-C2 to W3-C5 were approved and applied on 2026-11-08 (founder round 8).** W3-C1 is applied as the catalog row `FIX-ID-007` (round 7, item 1). Requirement drafts exist in `docs/requirements/wave-3/`; no prompts or manifest exist yet for Wave 3.
 **Source of the wave:** Master Requirements Catalog section 2 ("3 | Supply / Technician Onboarding"); revised roadmap section 11 (Phase E, "Vertical Slice 2: Technician Supply & Qualification"; exit gate: "Operations fallback"); Marketplace & Supply Domain Specification (`docs/04-domains/04-marketplace-supply.md`); Contractor and Technician App Specifications.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Open decisions are named in `docs/execution/wave-2/founder-decisions-needed.md` as `OD-W3-nn`.
 
@@ -97,7 +97,7 @@ OD-W3-01 classification (FD-05, counsel); 02 credential rules (FD-06); 03 insura
 - **Options.** (A) The inviter copies a one-time link and sends it themselves: no vendor, works at pilot scale. (B) The identity provider sends it: ties invitations to the vendor. (C) Pull the Engagement email slice forward: a new provider and a catalog change.
 - **Recommendation.** A for the pilot; it needs no vendor or spend. Founder and owner decide.
 
-## 8. Catalog corrections (W3-C1 applied 2026-11-07; W3-C2 to W3-C5 remain proposals)
+## 8. Catalog corrections (W3-C1 applied 2026-11-07; W3-C2 to W3-C5 applied 2026-11-08, round 8)
 
 | # | Proposal | Reason |
 |---|---|---|

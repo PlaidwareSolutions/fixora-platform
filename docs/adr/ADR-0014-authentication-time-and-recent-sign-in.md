@@ -72,3 +72,7 @@ Lead ruling of 2026-11-07, recorded under delegated authority for ADR notes; fou
 - Unit tests in `platform/auth` for the verdict shape, the helper and fail-closed defaults.
 - API pipeline tests: a route declaring `recentAuthentication` refuses a principal older than the window and a principal without the fact, and accepts a fresh one.
 - Integration test: a `PENDING_VERIFICATION` user with an `emailVerified` principal becomes `ACTIVE` exactly once, audited as the `identity.email-verification` system actor.
+
+## Note, 2026-11-08 (decision 3 ratified; three more step-up actions)
+
+Founder decision round 8, 2026-11-08, recorded by engineering under the founder’s delegation of ADR notes that write down a decision already given. (1) The tightening of decision 3 in the note of 2026-11-07 is **ratified as merged**: two distinct known factor kinds, at least one an authenticator kind (`totp` or `passkey`); `other` never counts. (2) `revokeRole`, `suspendUser` and `retirePolicyVersion` join the 15-minute recent sign-in list of decision 2 (hand-off H-S2 of FIX-SEC-004); the route declarations and tests are engineering work owed, named here so the step-up list stays in one place. The open decision on whether a passkey counts as two factors is unchanged.

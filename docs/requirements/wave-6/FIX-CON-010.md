@@ -1,8 +1,8 @@
 # FIX-CON-010 - Earnings/payout reporting
 
 **Status:** DRAFT  
-**Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** proposed move out of Wave 3, see OD-W3-12  
+**Wave:** 6 - Commerce  
+**Sequence:** moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08); sequenced when its wave is planned  
 **Priority:** P1  
 **Owner:** platform  
 **Participating domains:** Later domains through the API  

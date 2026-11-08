@@ -1,8 +1,8 @@
 # FIX-TECH-003 - Job-offer accept/decline
 
 **Status:** DRAFT  
-**Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** proposed move out of Wave 3, see OD-W3-12  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08); sequenced when its wave is planned  
 **Priority:** P0  
 **Owner:** platform  
 **Participating domains:** Marketplace Fulfillment through the API  

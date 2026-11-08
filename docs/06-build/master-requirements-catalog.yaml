@@ -618,7 +618,7 @@ requirements:
   wave: 3
   owner: marketplace-supply
   clients: '-'
-  deps: '-'
+  deps: FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-SEC-003,FIX-ID-001,ADR-0012
   priority: P0
   status: PLANNED
 - id: FIX-SUP-002
@@ -627,7 +627,7 @@ requirements:
   wave: 3
   owner: marketplace-supply
   clients: '-'
-  deps: FIX-SUP-001
+  deps: FIX-SUP-001,FIX-SUP-003,FIX-ID-002,FIX-ID-005,FIX-RISK-002,FIX-HOME-006,FIX-API-003,FIX-API-004,ADR-0011,ADR-0012
   priority: P0
   status: PLANNED
 - id: FIX-SUP-003
@@ -645,7 +645,7 @@ requirements:
   wave: 3
   owner: marketplace-supply
   clients: '-'
-  deps: FIX-SUP-002,FIX-EVT-002
+  deps: FIX-SUP-002,FIX-ID-004,FIX-RISK-004,FIX-DATA-007,FIX-EVT-001,FIX-EVT-002,FIX-EVT-004
   priority: P0
   status: PLANNED
 - id: FIX-SUP-005
@@ -654,7 +654,7 @@ requirements:
   wave: 3
   owner: marketplace-supply
   clients: '-'
-  deps: FIX-SUP-002
+  deps: FIX-SUP-002,FIX-SUP-004,FIX-ID-005,FIX-RISK-010,FIX-RISK-013
   priority: P0
   status: PLANNED
 - id: FIX-FUL-001
@@ -879,7 +879,7 @@ requirements:
   wave: 3
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-SUP-004
+  deps: FIX-RISK-002,FIX-RISK-004,FIX-SUP-004
   priority: P0
   status: PLANNED
 - id: FIX-RISK-011
@@ -897,7 +897,7 @@ requirements:
   wave: 3
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-RISK-010
+  deps: FIX-RISK-010,FIX-RISK-013,ADR-0014
   priority: P1
   status: PLANNED
 - id: FIX-RISK-013
@@ -906,7 +906,7 @@ requirements:
   wave: 3
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-SUP-004
+  deps: FIX-RISK-002,FIX-RISK-010,FIX-SUP-004
   priority: P0
   status: PLANNED
 - id: FIX-ENG-001
@@ -1159,7 +1159,7 @@ requirements:
   wave: 3
   owner: marketplace-supply
   clients: Technician/Contractor/Ops
-  deps: FIX-SUP-001
+  deps: FIX-SUP-001,FIX-SUP-002,FIX-SUP-003,FIX-SUP-004,FIX-SUP-005,FIX-RISK-010,FIX-RISK-012,FIX-RISK-013,FIX-CON-001,FIX-CON-002,FIX-CON-003,FIX-CON-004,FIX-CON-005,FIX-CON-006,FIX-CON-007,FIX-TECH-001,FIX-ID-007
   priority: P0
   status: PLANNED
 - id: FIX-VS-004
@@ -1438,34 +1438,34 @@ requirements:
   wave: 3
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: FIX-HO-001,FIX-SUP-002,FIX-ID-005,FIX-ID-007,ADR-0013,ADR-0014
   priority: P0
   status: PLANNED
 - id: FIX-TECH-002
   title: Job-offer inbox
   category: Client
-  wave: 3
+  wave: 4
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: FIX-FUL-001 to FIX-FUL-005 (Wave 4),FIX-SUP-005
   priority: P0
   status: PLANNED
 - id: FIX-TECH-003
   title: Job-offer accept/decline
   category: Client
-  wave: 3
+  wave: 4
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: FIX-FUL-002,FIX-FUL-004 (Wave 4)
   priority: P0
   status: PLANNED
 - id: FIX-TECH-004
   title: Schedule and appointment detail
   category: Client
-  wave: 3
+  wave: 4
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: FIX-FUL (Wave 4)
   priority: P0
   status: PLANNED
 - id: FIX-TECH-005
@@ -1744,7 +1744,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-HO-001,FIX-SUP-002,FIX-ID-005,FIX-ID-007,ADR-0013
   priority: P0
   status: PLANNED
 - id: FIX-CON-002
@@ -1753,7 +1753,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-001,FIX-SUP-002
   priority: P0
   status: PLANNED
 - id: FIX-CON-003
@@ -1762,7 +1762,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-001,FIX-SUP-002
   priority: P0
   status: PLANNED
 - id: FIX-CON-004
@@ -1771,7 +1771,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-003,FIX-SUP-002,FIX-ID-007
   priority: P0
   status: PLANNED
 - id: FIX-CON-005
@@ -1780,7 +1780,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-001,FIX-SUP-002,FIX-DATA-004,FIX-RISK-013
   priority: P0
   status: PLANNED
 - id: FIX-CON-006
@@ -1789,7 +1789,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-001,FIX-SUP-002,FIX-DATA-004,FIX-RISK-013
   priority: P1
   status: PLANNED
 - id: FIX-CON-007
@@ -1798,7 +1798,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-001,FIX-SUP-002,FIX-HOME-006
   priority: P1
   status: PLANNED
 - id: FIX-CON-008
@@ -1807,25 +1807,25 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-001,FIX-SUP-002
   priority: P1
   status: PLANNED
 - id: FIX-CON-009
   title: Job/performance reporting
   category: Client
-  wave: 3
+  wave: 5
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-FUL (Wave 4),FIX-SVC (Wave 5)
   priority: P1
   status: PLANNED
 - id: FIX-CON-010
   title: Earnings/payout reporting
   category: Client
-  wave: 3
+  wave: 6
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-COM-001 to FIX-COM-005 (Wave 6)
   priority: P1
   status: PLANNED
 - id: FIX-CON-011
@@ -1834,7 +1834,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: FIX-CON-001,FIX-ID-005,FIX-ID-007
   priority: P1
   status: PLANNED
 - id: FIX-CON-012
@@ -1843,7 +1843,7 @@ requirements:
   wave: 3
   owner: platform
   clients: Contractor
-  deps: '-'
+  deps: all FIX-CON screens
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-001

@@ -1,9 +1,9 @@
 # FIXORA
 # Wave 3 Execution Sequence
 
-**Requirements:** the 26 catalog rows of Wave 3: the original 25 plus `FIX-ID-007`, the Identity organization row (W3-C1, added 2026-11-07).
+**Requirements:** the 21 catalog rows of Wave 3: the original 25 plus `FIX-ID-007` (W3-C1, added 2026-11-07), minus the five rows correction W3-C3 moved to Waves 4 to 6 on 2026-11-08 (FIX-TECH-002 to 004, FIX-CON-009, FIX-CON-010).
 **Wave:** 3 - Supply / Technician Onboarding
-**Status:** Approved by the owner on 2026-11-07 (founder round 6, item 4), as it stands on `main`. **W3-C2 to W3-C5 stay proposals** (outline section 8). W3-C1 is applied as the catalog row `FIX-ID-007` (round 7, item 1). Earlier, the owner approved the early start of FIX-SUP-001 and FIX-SUP-003 (session of 2026-11-06); both are DONE, and FIX-ID-007 merged on 2026-11-08 (pull request #243, merge `88443f3`). Approval of the sequence moved the 18 drafts among the 21 sequenced rows from DRAFT to READY for planning (FIX-SUP-001 and FIX-SUP-003 stay DONE); it does not approve any draft's body, and each still needs its plan. The five rows proposed to leave Wave 3 (FIX-TECH-002 to 004, FIX-CON-009, FIX-CON-010; W3-C3) stay DRAFT.
+**Status:** Approved by the owner on 2026-11-07 (founder round 6, item 4), as it stands on `main`. **W3-C2 to W3-C5 applied 2026-11-08, round 8** (outline section 8). W3-C1 is applied as the catalog row `FIX-ID-007` (round 7, item 1). Earlier, the owner approved the early start of FIX-SUP-001 and FIX-SUP-003 (session of 2026-11-06); both are DONE, and FIX-ID-007 merged on 2026-11-08 (pull request #243, merge `88443f3`). Approval of the sequence moved the 18 drafts among the 21 sequenced rows from DRAFT to READY for planning (FIX-SUP-001 and FIX-SUP-003 stay DONE); it does not approve any draft's body, and each still needs its plan. The five rows W3-C3 moved out of Wave 3 (FIX-TECH-002 to 004 to Wave 4, FIX-CON-009 to Wave 5, FIX-CON-010 to Wave 6; applied 2026-11-08) stay DRAFT in their new waves.
 **Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph and `docs/execution/wave-3/outline.md`, not the catalog's dependency column (W3-C2).
 
 ## Purpose
@@ -12,7 +12,7 @@ A licensed, insured technician, invited by a contractor company, is onboarded, v
 
 ## Count reconciliation
 
-The catalog has 227 rows, 26 of them in Wave 3: FIX-SUP-001 to 005 (5), FIX-ID-007 (1), FIX-RISK-010, 012, 013 (3), FIX-VS-003 (1), FIX-TECH-001 to 004 (4), FIX-CON-001 to 012 (12). W3-C1 is applied. If W3-C3 (a proposal) is accepted, five rows leave and Wave 3 has 21.
+The catalog has 227 rows, 21 of them in Wave 3: FIX-SUP-001 to 005 (5), FIX-ID-007 (1), FIX-RISK-010, 012, 013 (3), FIX-VS-003 (1), FIX-TECH-001 (1), FIX-CON-001 to 008, 011 and 012 (10). W3-C1 and W3-C3 are applied (2026-11-08): FIX-TECH-002 to 004 are Wave 4, FIX-CON-009 Wave 5, FIX-CON-010 Wave 6.
 
 ## Entry gates
 
@@ -54,7 +54,7 @@ Proposed to leave Wave 3 (W3-C3, OD-W3-12): `FIX-TECH-002`, `003`, `004` to Wave
 - **Supply pattern.** FIX-SUP-001, 003, 002, 004, 005, the order Waves 1 and 2 used. FIX-SUP-001 goes first and alone: it sets the `supply` layout.
 - **FIX-SUP-002 waits for FIX-ID-007.** Decider scope (invariant 4) and organization authorization both need it. FIX-SUP-003 takes the scope as an input, so it did not have to wait.
 - **FIX-SUP-005 after the Trust & Risk rows,** because its matrix needs blocks and compliance decisions. FIX-SUP-004 comes first because FIX-RISK-010 consumes `CREDENTIAL_EXPIRED`.
-- **Credential review tool.** The workbench is FIX-OPSW-007 (Wave 8), and the wave's exit is "Operations fallback". OD-W3-11 decides the interim path.
+- **Credential review tool.** The workbench is FIX-OPSW-007 (Wave 8), and the wave's exit is "Operations fallback". OD-W3-11 decides the interim path. W3-C4 (applied 2026-11-08): the interim path, once defined, is recorded as the "Operations fallback" exit evidence; FIX-OPSW-007 is not pulled forward. W3-C5 (applied 2026-11-08): until Commerce, `PAYMENT_PENDING` is satisfied by a manual confirmation recorded by a person with authority (actor, reason, time).
 - **One `apps/contractor` owner at a time,** as `apps/homeowner` was in Wave 2.
 - **No policy is active.** With no requirement set nobody is eligible and nobody activates. This is the built behaviour, not a defect.
 

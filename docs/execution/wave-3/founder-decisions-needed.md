@@ -91,8 +91,18 @@ Founder answers (all the recommended options):
 - OD-SUP-001-02 option A: the organization scope id is `supply.contractors.id`, with the ADR-0012 R9 amendment of 2026-11-07.
 - OD-W3-07 takes its proposed default: a sole proprietor is a one-person organization.
 - Round 7 item 1: one new Wave 3 catalog row, `FIX-ID-007` (W3-C1), sequence 03. The catalog is 227 rows, Wave 3 = 26.
-- OD-W3-14 option A: the inviter copies a one-time link. The lifetime of OD-W3-08 stays a placeholder setting, undecided.
+- OD-W3-14 option A: the inviter copies a one-time link. The lifetime of OD-W3-08 stays a placeholder setting, undecided (decided 2026-11-08, round 8: 7 days; section 5).
 
 Adopted by the lead, not founder answers (see the entries above): OD-SUP-003-01 option A, OD-SUP-003-02, OD-SUP-003-03 and the additions beside OD-W3-02 and OD-W3-11 (keep the refusals), and acceptance of the FIX-SUP-001 and FIX-SUP-003 specification amendments.
 
-Still open: OD-W3-01 to -06, -08, -09, -10, -11, -12 and -13, every money, legal or threshold value, and the question whether one organization may have more than one `contractor_admin` user (raised by `docs/requirements/wave-3/FIX-ID-007.md`).
+Still open: OD-W3-01 to -06, -09, -10, -11, -12 and -13, and every money, legal or threshold value. Decided 2026-11-08 (round 8, section 5): OD-W3-08 is 7 days, and one organization may have more than one `contractor_admin` user.
+
+## 5. Founder round 8 (2026-11-08)
+
+Asked by the lead in one batch, answered by the founder the same day (the recommended options throughout; the catalog question took all four items):
+
+- **OD-W3-08:** an invitation link lives **7 days**; single use and revocation are unchanged. Setting the value in the environment templates and the deployed environments is engineering work owed.
+- **`contractor_admin` multiplicity (raised by FIX-ID-007):** one organization may have **more than one** `contractor_admin` user; no schema change is needed.
+- **W3-C2 to W3-C5 approved and applied** (outline section 8): the Wave 3 catalog rows carry their real dependencies; FIX-TECH-002 to 004 moved to Wave 4, FIX-CON-009 to Wave 5 and FIX-CON-010 to Wave 6, all still DRAFT (Wave 3 = 21, Wave 4 = 14, Wave 5 = 23, Wave 6 = 12); the interim credential-review path, once OD-W3-11 defines it, is recorded as the “Operations fallback” exit evidence rather than pulling FIX-OPSW-007 forward; and until Commerce ships, `PAYMENT_PENDING` is satisfied by a manual confirmation recorded by a person with authority (actor, reason, time), which FIX-SUP-002’s activation gate reads.
+- **Pilot communities and ZIP codes (FD-01 F-1 and F-4):** asked twice; the answer did not carry the values, so they stay **owed by the founder**. The region stays waitlist-only until they arrive.
+- Cross-wave items answered the same round (recorded in the Wave 2 register and ADR-0014): the staff factor rule ratified; `revokeRole`, `suspendUser` and `retirePolicyVersion` join the 15-minute recent sign-in list; the advisory passkey gate stands until a pre-beta ADR; Cloudflare Access is the edge direction for staff hosts (ADR owed); media limits (OD-W2-02) and the $50 monthly AI ceiling (OD-W2-12) decided; the AI vendor evidence table is committed at `docs/01-business/founder-decisions/ai-vendor-evidence-2026-11.md` with the bake-off shortlist rule (no outright public-page failure; the founder confirms the final list before any account is created).

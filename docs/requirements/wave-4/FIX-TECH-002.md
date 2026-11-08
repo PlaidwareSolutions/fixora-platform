@@ -1,20 +1,20 @@
-# FIX-TECH-004 - Schedule and appointment detail
+# FIX-TECH-002 - Job-offer inbox
 
 **Status:** DRAFT  
-**Wave:** 3 - Supply / Technician Onboarding  
-**Sequence:** proposed move out of Wave 3, see OD-W3-12  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08); sequenced when its wave is planned  
 **Priority:** P0  
 **Owner:** platform  
 **Participating domains:** Marketplace Fulfillment through the API  
 **Client applications:** Technician  
-**Dependencies:** FIX-FUL (Wave 4)  
+**Dependencies:** FIX-FUL-001 to 005 (Wave 4), FIX-SUP-005  
 **Required reading:** Technician App Specification; Client Experience Standard; FIX-HO-001 record; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
 
 > Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal). Its move out of Wave 3 is a proposal (W3-C3, OD-W3-12); the sequence approval of 2026-11-07 does not cover it.
 
 ## Business Objective
 
-As the catalog title. **Cannot be finished in Wave 3.** Appointments are Fulfillment's. Availability entry could join it (G-3).
+As the catalog title. **Cannot be finished in Wave 3.** Offers do not exist before Fulfillment.
 
 ## User / Actor
 
@@ -26,7 +26,7 @@ Technicians.
 
 ## Business Rules / Invariants
 
-- Appointments are Fulfillment's. Availability entry could join it (G-3).
+- Offers do not exist before Fulfillment.
 
 ## Policy Decisions
 

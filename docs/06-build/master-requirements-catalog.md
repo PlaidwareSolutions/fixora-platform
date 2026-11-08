@@ -98,11 +98,11 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-DIAG-006` | Diagnosis & AI: media processing jobs | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002,FIX-DIAG-004,FIX-ID-004,FIX-EVT-004,FIX-DATA-004,FIX-DEP-005,FIX-PLAT-008 | P0 |
 | `FIX-DIAG-007` | Diagnosis & AI: AI provider adapters and orchestrator | Domain | 2 | diagnosis-ai | - | FIX-DIAG-006,FIX-DIAG-004,FIX-PLAT-008,FIX-RISK-002 | P0 |
 | `FIX-DIAG-008` | Diagnosis & AI: raw-media retention and deletion | Domain | 2 | diagnosis-ai | - | FIX-DIAG-004,FIX-DIAG-006,FIX-ID-004,FIX-DATA-007,FIX-DATA-004,FIX-RISK-002 | P0 |
-| `FIX-SUP-001` | Marketplace Supply: schema, aggregate and repository foundation | Domain | 3 | marketplace-supply | - | - | P0 |
-| `FIX-SUP-002` | Marketplace Supply: command/query application layer | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
+| `FIX-SUP-001` | Marketplace Supply: schema, aggregate and repository foundation | Domain | 3 | marketplace-supply | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-SEC-003, FIX-ID-001, ADR-0012 | P0 |
+| `FIX-SUP-002` | Marketplace Supply: command/query application layer | Domain | 3 | marketplace-supply | - | FIX-SUP-001, FIX-SUP-003, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-HOME-006, FIX-API-003, FIX-API-004, ADR-0011, ADR-0012 | P0 |
 | `FIX-SUP-003` | Marketplace Supply: state-machine and invariant enforcement | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
-| `FIX-SUP-004` | Marketplace Supply: canonical events and consumers | Domain | 3 | marketplace-supply | - | FIX-SUP-002,FIX-EVT-002 | P0 |
-| `FIX-SUP-005` | Marketplace Supply: authorization, policy, audit and failure tests | Domain | 3 | marketplace-supply | - | FIX-SUP-002 | P0 |
+| `FIX-SUP-004` | Marketplace Supply: canonical events and consumers | Domain | 3 | marketplace-supply | - | FIX-SUP-002, FIX-ID-004, FIX-RISK-004, FIX-DATA-007, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004 | P0 |
+| `FIX-SUP-005` | Marketplace Supply: authorization, policy, audit and failure tests | Domain | 3 | marketplace-supply | - | FIX-SUP-002, FIX-SUP-004, FIX-ID-005, FIX-RISK-010, FIX-RISK-013 | P0 |
 | `FIX-FUL-001` | Marketplace Fulfillment: schema, aggregate and repository foundation | Domain | 4 | marketplace-fulfillment | - | - | P0 |
 | `FIX-FUL-002` | Marketplace Fulfillment: command/query application layer | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001 | P0 |
 | `FIX-FUL-003` | Marketplace Fulfillment: state-machine and invariant enforcement | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001 | P0 |
@@ -127,10 +127,10 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-RISK-007` | Trust & Risk: incidents | Domain | 5 | trust-risk | - | FIX-RISK-002,FIX-SVC-004 | P1 |
 | `FIX-RISK-008` | Trust & Risk: complaints | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-SVC-004 | P1 |
 | `FIX-RISK-009` | Trust & Risk: claims | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-SVC-004,FIX-COM-004 | P0 |
-| `FIX-RISK-010` | Trust & Risk: eligibility blocks | Domain | 3 | trust-risk | - | FIX-RISK-002,FIX-SUP-004 | P0 |
+| `FIX-RISK-010` | Trust & Risk: eligibility blocks | Domain | 3 | trust-risk | - | FIX-RISK-002, FIX-RISK-004, FIX-SUP-004 | P0 |
 | `FIX-RISK-011` | Trust & Risk: fraud signals | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-COM-004 | P1 |
-| `FIX-RISK-012` | Trust & Risk: manual overrides | Domain | 3 | trust-risk | - | FIX-RISK-002,FIX-RISK-010 | P1 |
-| `FIX-RISK-013` | Trust & Risk: compliance decisions | Domain | 3 | trust-risk | - | FIX-RISK-002,FIX-SUP-004 | P0 |
+| `FIX-RISK-012` | Trust & Risk: manual overrides | Domain | 3 | trust-risk | - | FIX-RISK-010, FIX-RISK-013, ADR-0014 | P1 |
+| `FIX-RISK-013` | Trust & Risk: compliance decisions | Domain | 3 | trust-risk | - | FIX-RISK-002, FIX-RISK-010, FIX-SUP-004 | P0 |
 | `FIX-ENG-001` | Engagement: schema, aggregate and repository foundation | Domain | 7 | engagement | - | - | P0 |
 | `FIX-ENG-002` | Engagement: command/query application layer | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
 | `FIX-ENG-003` | Engagement: state-machine and invariant enforcement | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
@@ -158,7 +158,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ECO-005` | Ecosystem Platform: authorization, policy, audit and failure tests | Domain | 10 | ecosystem | - | FIX-ECO-002 | P0 |
 | `FIX-VS-001` | Account + Property end-to-end | Vertical Slice | 1 | customer-identity/home-intelligence | Homeowner | FIX-ID-001,FIX-HOME-001 | P0 |
 | `FIX-VS-002` | Video-first Diagnose end-to-end | Vertical Slice | 2 | diagnosis-ai | Homeowner/Ops | FIX-DIAG-001,FIX-DIAG-002,FIX-DIAG-003,FIX-DIAG-004,FIX-DIAG-005,FIX-DIAG-006,FIX-DIAG-007,FIX-DIAG-008,FIX-RISK-006,FIX-HO-004,FIX-HO-005,FIX-HO-006,FIX-HO-007,FIX-ID-006,FIX-HOME-007,FIX-EVT-003B,FIX-VS-001,FIX-DATA-004 | P0 |
-| `FIX-VS-003` | Technician onboarding end-to-end | Vertical Slice | 3 | marketplace-supply | Technician/Contractor/Ops | FIX-SUP-001 | P0 |
+| `FIX-VS-003` | Technician onboarding end-to-end | Vertical Slice | 3 | marketplace-supply | Technician/Contractor/Ops | FIX-SUP-001, FIX-SUP-002, FIX-SUP-003, FIX-SUP-004, FIX-SUP-005, FIX-RISK-010, FIX-RISK-012, FIX-RISK-013, FIX-CON-001, FIX-CON-002, FIX-CON-003, FIX-CON-004, FIX-CON-005, FIX-CON-006, FIX-CON-007, FIX-TECH-001, FIX-ID-007 | P0 |
 | `FIX-VS-004` | Book + Match + Dispatch end-to-end | Vertical Slice | 4 | marketplace-fulfillment | Homeowner/Technician/Ops | FIX-FUL-001,FIX-SUP-005 | P0 |
 | `FIX-VS-005` | Service execution end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-SVC-001,FIX-VS-004 | P0 |
 | `FIX-VS-006` | Scope change approval end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-VS-005 | P0 |
@@ -189,10 +189,10 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-HO-019` | Offline/read-only resilience | Client | 7 | platform | Homeowner | - | P1 |
 | `FIX-HO-020` | Accessibility and analytics baseline | Client | 7 | platform | Homeowner | - | P1 |
 | `FIX-HO-021` | Password sign-up, email verification, password reset and passkey registration | Client | 2 | platform | Homeowner | FIX-HO-001,FIX-ID-005,FIX-SEC-002 | P0 |
-| `FIX-TECH-001` | Authentication and technician context | Client | 3 | platform | Technician | - | P0 |
-| `FIX-TECH-002` | Job-offer inbox | Client | 3 | platform | Technician | - | P0 |
-| `FIX-TECH-003` | Job-offer accept/decline | Client | 3 | platform | Technician | - | P0 |
-| `FIX-TECH-004` | Schedule and appointment detail | Client | 3 | platform | Technician | - | P0 |
+| `FIX-TECH-001` | Authentication and technician context | Client | 3 | platform | Technician | FIX-HO-001, FIX-SUP-002, FIX-ID-005, FIX-ID-007, ADR-0013, ADR-0014 | P0 |
+| `FIX-TECH-002` | Job-offer inbox | Client | 4 | platform | Technician | FIX-FUL-001 to FIX-FUL-005 (Wave 4), FIX-SUP-005 | P0 |
+| `FIX-TECH-003` | Job-offer accept/decline | Client | 4 | platform | Technician | FIX-FUL-002, FIX-FUL-004 (Wave 4) | P0 |
+| `FIX-TECH-004` | Schedule and appointment detail | Client | 4 | platform | Technician | FIX-FUL (Wave 4) | P0 |
 | `FIX-TECH-005` | En-route/arrival workflow | Client | 4 | platform | Technician | - | P0 |
 | `FIX-TECH-006` | Technician diagnostic brief | Client | 4 | platform | Technician | - | P1 |
 | `FIX-TECH-007` | Record findings | Client | 5 | platform | Technician | - | P1 |
@@ -223,18 +223,18 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-OPSW-013` | SLA-at-risk visibility | Client | 8 | platform | Operations | - | P1 |
 | `FIX-OPSW-014` | Realtime queue refresh | Client | 8 | platform | Operations | - | P1 |
 | `FIX-OPSW-015` | Accessibility/security baseline | Client | 8 | platform | Operations | - | P1 |
-| `FIX-CON-001` | Contractor authentication/org context | Client | 3 | platform | Contractor | - | P0 |
-| `FIX-CON-002` | Company profile/onboarding | Client | 3 | platform | Contractor | - | P0 |
-| `FIX-CON-003` | Technician roster | Client | 3 | platform | Contractor | - | P0 |
-| `FIX-CON-004` | Invite/remove technician | Client | 3 | platform | Contractor | - | P0 |
-| `FIX-CON-005` | Credential/license management | Client | 3 | platform | Contractor | - | P0 |
-| `FIX-CON-006` | Insurance management | Client | 3 | platform | Contractor | - | P1 |
-| `FIX-CON-007` | Territories/service zones | Client | 3 | platform | Contractor | - | P1 |
-| `FIX-CON-008` | Availability overview | Client | 3 | platform | Contractor | - | P1 |
-| `FIX-CON-009` | Job/performance reporting | Client | 3 | platform | Contractor | - | P1 |
-| `FIX-CON-010` | Earnings/payout reporting | Client | 3 | platform | Contractor | - | P1 |
-| `FIX-CON-011` | Contractor user/role management | Client | 3 | platform | Contractor | - | P1 |
-| `FIX-CON-012` | Responsive/accessibility baseline | Client | 3 | platform | Contractor | - | P1 |
+| `FIX-CON-001` | Contractor authentication/org context | Client | 3 | platform | Contractor | FIX-HO-001, FIX-SUP-002, FIX-ID-005, FIX-ID-007, ADR-0013 | P0 |
+| `FIX-CON-002` | Company profile/onboarding | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002 | P0 |
+| `FIX-CON-003` | Technician roster | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002 | P0 |
+| `FIX-CON-004` | Invite/remove technician | Client | 3 | platform | Contractor | FIX-CON-003, FIX-SUP-002, FIX-ID-007 | P0 |
+| `FIX-CON-005` | Credential/license management | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002, FIX-DATA-004, FIX-RISK-013 | P0 |
+| `FIX-CON-006` | Insurance management | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002, FIX-DATA-004, FIX-RISK-013 | P1 |
+| `FIX-CON-007` | Territories/service zones | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002, FIX-HOME-006 | P1 |
+| `FIX-CON-008` | Availability overview | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002 | P1 |
+| `FIX-CON-009` | Job/performance reporting | Client | 5 | platform | Contractor | FIX-FUL (Wave 4), FIX-SVC (Wave 5) | P1 |
+| `FIX-CON-010` | Earnings/payout reporting | Client | 6 | platform | Contractor | FIX-COM-001 to FIX-COM-005 (Wave 6) | P1 |
+| `FIX-CON-011` | Contractor user/role management | Client | 3 | platform | Contractor | FIX-CON-001, FIX-ID-005, FIX-ID-007 | P1 |
+| `FIX-CON-012` | Responsive/accessibility baseline | Client | 3 | platform | Contractor | all FIX-CON screens | P1 |
 | `FIX-MGMT-001` | Privileged authentication/session shell | Client | 8 | platform | Management | - | P0 |
 | `FIX-MGMT-002` | Market/service-region management | Client | 8 | platform | Management | - | P0 |
 | `FIX-MGMT-003` | Trade/service category configuration | Client | 8 | platform | Management | - | P0 |
