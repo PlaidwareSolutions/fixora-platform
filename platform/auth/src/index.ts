@@ -39,7 +39,9 @@ export type {
   AuthenticationVerdict,
 } from './provider.js';
 export {
+  AUTHENTICATOR_FACTORS,
   CLOCK_SKEW_TOLERANCE_MS,
+  COUNTED_FACTORS,
   RECENT_AUTHENTICATION_WINDOW_MS,
   SESSION_AGE_RULES,
   STAFF_SESSION_MAX_AGE_MS,

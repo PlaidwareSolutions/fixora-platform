@@ -19,6 +19,7 @@ describe('the entry points', () => {
   test('the root entry exposes exactly the public contract', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'ANONYMOUS',
+      'AUTHENTICATOR_FACTORS',
       'AUTHORIZATION_ERRORS',
       'AUTH_AUTHORIZER_UNAVAILABLE',
       'AUTH_CREDENTIAL_EXPIRED',
@@ -33,6 +34,7 @@ describe('the entry points', () => {
       'AUTH_SESSION_TOO_OLD',
       'BearerCredential',
       'CLOCK_SKEW_TOLERANCE_MS',
+      'COUNTED_FACTORS',
       'DENY_ALL_AUTHORIZER',
       'MAX_AUTHORIZATION_HEADER_LENGTH',
       'MAX_PERMISSION_KEY_LENGTH',

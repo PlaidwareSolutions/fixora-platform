@@ -6,6 +6,8 @@ import { AUTH_ERRORS } from './errors.js';
 import { authenticatedPrincipal } from './principal.js';
 import {
   CLOCK_SKEW_TOLERANCE_MS,
+  AUTHENTICATOR_FACTORS,
+  COUNTED_FACTORS,
   RECENT_AUTHENTICATION_WINDOW_MS,
   SESSION_AGE_RULES,
   STAFF_SESSION_MAX_AGE_MS,
@@ -106,6 +108,36 @@ describe('requireMultiFactor (ADR-0014 decision 3)', () => {
         requireMultiFactor(authenticatedPrincipal(identity));
       }),
     ).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+  });
+
+  // FIX-SEC-004 HIGH review M-A and M-B (lead ruling 2026-11-07, founder ratification queued)
+  test.each([
+    [['email_code', 'totp'], undefined],
+    [['passkey', 'email_code'], undefined],
+    [['password', 'totp'], undefined],
+    [['email_code', 'password'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['email_code', 'oauth'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['email_code', 'other'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['totp', 'other'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['passkey'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['totp'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['other'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+  ] as const)('factors %j: %s', (factors, expected) => {
+    const principal = authenticatedPrincipal(identity, {
+      authenticatedAt: at(0),
+      factors,
+      emailVerified: true,
+    });
+    expect(
+      codeOf(() => {
+        requireMultiFactor(principal);
+      }),
+    ).toBe(expected);
+  });
+
+  test('the authenticator kinds are TOTP and passkey; other never counts', () => {
+    expect(AUTHENTICATOR_FACTORS).toEqual(['totp', 'passkey']);
+    expect(COUNTED_FACTORS).not.toContain('other');
   });
 
   test('both codes are in the package catalog', () => {

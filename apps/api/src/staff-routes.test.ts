@@ -1,3 +1,4 @@
+import { STAFF_WITHHELD_PERMISSION_KEYS } from '@fixora/domain-customer-identity';
 import type { Database } from '@fixora/platform-database';
 import { DENY_ALL_AUTHORIZER, RECENT_AUTHENTICATION_WINDOW_MS } from '@fixora/platform-auth';
 import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing';
@@ -76,6 +77,16 @@ describe('the staff-route declaration (AC-01)', () => {
     }
   });
 
+  test('no staff route declares a key the Authorizer withholds from platform staff (HIGH review M-C)', () => {
+    expect(STAFF_WITHHELD_PERMISSION_KEYS.size).toBe(7);
+    for (const route of staff) {
+      const key = route.access?.permission.key ?? '';
+      expect(STAFF_WITHHELD_PERMISSION_KEYS.has(key), `${route.operationId} declares ${key}`).toBe(
+        false,
+      );
+    }
+  });
+
   test('no stream route sits under /manage: a stream cannot declare the staff rules yet (D10)', () => {
     for (const route of staff) expect(route.stream, route.operationId).toBeUndefined();
   });
@@ -86,7 +97,7 @@ const NOW = new Date('2026-11-07T18:00:00.000Z');
 const ago = (minutes: number): string => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 const facts = (
   startedMinutesAgo: number | undefined,
-  factors: readonly ('email_code' | 'password' | 'passkey' | 'totp')[],
+  factors: readonly ('email_code' | 'password' | 'passkey' | 'totp' | 'oauth' | 'other')[],
   authenticatedMinutesAgo = 1,
 ) => ({
   authenticatedAt: ago(authenticatedMinutesAgo),
@@ -99,6 +110,23 @@ const PRINCIPALS = {
   staff: { subject: 'staff-ok', authentication: facts(60, ['email_code', 'totp']) },
   'one-factor': { subject: 'staff-one', authentication: facts(60, ['email_code']) },
   passkey: { subject: 'staff-passkey', authentication: facts(60, ['passkey']) },
+  // HIGH review M-A and M-B (lead ruling 2026-11-07): two kinds, at least one an authenticator
+  'email-password': {
+    subject: 'staff-email-password',
+    authentication: facts(60, ['email_code', 'password']),
+  },
+  'email-oauth': {
+    subject: 'staff-email-oauth',
+    authentication: facts(60, ['email_code', 'oauth']),
+  },
+  'email-other': {
+    subject: 'staff-email-other',
+    authentication: facts(60, ['email_code', 'other']),
+  },
+  'passkey-email': {
+    subject: 'staff-passkey-email',
+    authentication: facts(60, ['passkey', 'email_code']),
+  },
   'too-old': { subject: 'staff-old', authentication: facts(8 * 60 + 1, ['email_code', 'totp']) },
   'old-fresh-factor': {
     subject: 'staff-old-fresh',
@@ -191,14 +219,23 @@ describe('every staff route through the real pipeline (AC-02, AC-03)', () => {
       expect(await answer(route, 'one-factor')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
       // a passkey counts as one factor (ADR-0014 open decision, engineering default; D9)
       expect(await answer(route, 'passkey')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+      // no authenticator kind, or an unknown vendor factor: refused (HIGH review M-A, M-B)
+      expect(await answer(route, 'email-password')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+      expect(await answer(route, 'email-oauth')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+      expect(await answer(route, 'email-other')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
       expect(await answer(route, 'too-old')).toBe('AUTH_SESSION_TOO_OLD');
       expect(await answer(route, 'old-fresh-factor')).toBe('AUTH_SESSION_TOO_OLD');
       expect(await answer(route, 'no-start')).toBe('AUTH_SESSION_TOO_OLD');
       expect(await answer(route, 'no-facts')).toBe('AUTH_SESSION_TOO_OLD');
       expect(await answer(route, 'homeowner')).toBe('AUTH_SESSION_TOO_OLD');
       // past the staff rules: the deny-all authoriser (or the body and key checks before it) answers
-      const passed = await answer(route, 'staff');
-      expect(STAFF_REFUSALS.has(passed), `${route.operationId} answered ${passed}`).toBe(false);
+      for (const who of ['staff', 'passkey-email'] as const) {
+        const passed = await answer(route, who);
+        expect(
+          STAFF_REFUSALS.has(passed),
+          `${route.operationId} answered ${passed} to ${who}`,
+        ).toBe(false);
+      }
     },
   );
 });
@@ -207,7 +244,13 @@ describe('every other authenticated route is unchanged (AC-06)', () => {
   test.each(otherRoutes.map((route) => [route.operationId, route] as const))(
     '%s lets a one-factor 29-day homeowner session past the staff rules',
     async (_operationId, route) => {
-      for (const who of ['homeowner', 'one-factor', 'no-start', 'no-facts'] as const) {
+      for (const who of [
+        'homeowner',
+        'one-factor',
+        'email-other',
+        'no-start',
+        'no-facts',
+      ] as const) {
         const code = await answer(route, who);
         expect(STAFF_REFUSALS.has(code), `${route.operationId} answered ${code} to ${who}`).toBe(
           false,

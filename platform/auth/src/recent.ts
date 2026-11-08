@@ -6,6 +6,7 @@ import {
   AUTH_SESSION_TOO_OLD,
 } from './errors.js';
 import type { AuthenticatedPrincipal } from './principal.js';
+import type { AuthFactor } from './provider.js';
 
 /**
  * ADR-0014 decision 2: the window within which a person must have authenticated before a
@@ -56,12 +57,37 @@ export function requireRecentAuthentication(
 }
 
 /**
- * ADR-0014 decision 3: `'multi'` is satisfied when the session shows two distinct factor kinds.
- * A passkey counts as one factor (engineering's default, an open founder decision in the ADR).
+ * The factor kinds that count toward `'multi'`. `other` (a vendor factor the adapter could not name)
+ * never counts: an unknown factor is not evidence of a second factor (FIX-SEC-004 HIGH review M-A).
+ */
+export const COUNTED_FACTORS: readonly AuthFactor[] = Object.freeze([
+  'email_code',
+  'password',
+  'passkey',
+  'oauth',
+  'totp',
+]);
+
+/**
+ * The authenticator kinds: a factor bound to a device the person holds (an authenticator-app code,
+ * or a passkey). `'multi'` needs at least one (FIX-SEC-004 HIGH review M-B, lead ruling 2026-11-07,
+ * founder ratification queued; ADR-0014 decision 3 note of 2026-11-07).
+ */
+export const AUTHENTICATOR_FACTORS: readonly AuthFactor[] = Object.freeze(['totp', 'passkey']);
+
+/**
+ * ADR-0014 decision 3, as tightened on 2026-11-07: `'multi'` is satisfied when the session shows two
+ * distinct counted factor kinds, at least one of them an authenticator kind. So an email code plus a
+ * TOTP code, or a passkey plus an email code, pass; an email code plus a password, an email code
+ * plus OAuth, a passkey alone and anything involving only `other` are refused. A passkey still counts
+ * as one factor (engineering's default, an open founder decision in the ADR).
  */
 export function requireMultiFactor(principal: AuthenticatedPrincipal): void {
-  const factors = principal.authentication?.factors ?? [];
-  if (new Set(factors).size < 2) {
+  const kinds = new Set(
+    (principal.authentication?.factors ?? []).filter((factor) => COUNTED_FACTORS.includes(factor)),
+  );
+  const authenticator = AUTHENTICATOR_FACTORS.some((factor) => kinds.has(factor));
+  if (kinds.size < 2 || !authenticator) {
     throw new AppError(AUTH_MULTI_FACTOR_REQUIRED);
   }
 }
