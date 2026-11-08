@@ -11,6 +11,10 @@ import { isRecord } from '@fixora/shared-types';
 
 import {
   IDENTITY_HOUSEHOLD_OWNER_REQUIRED,
+  IDENTITY_ORGANIZATION_ADMIN_EXISTS,
+  IDENTITY_ORGANIZATION_ADMIN_REQUIRED,
+  IDENTITY_ORGANIZATION_ALREADY_MEMBER,
+  IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED,
   IDENTITY_MARKETING_CONSENT_REQUIRED,
   IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
   IDENTITY_TRANSITION_NOT_ALLOWED,
@@ -60,8 +64,17 @@ export const IDENTITY_CONSTRAINT_ERRORS: ReadonlyMap<string, ErrorDefinition> = 
   ['household_members_transition_check', IDENTITY_TRANSITION_NOT_ALLOWED],
   ['household_members_owner_check', IDENTITY_HOUSEHOLD_OWNER_REQUIRED],
   ['communication_preferences_marketing_consent_check', IDENTITY_MARKETING_CONSENT_REQUIRED],
-  ['role_assignments_scope_type_organization_check', IDENTITY_ROLE_SCOPE_NOT_ALLOWED],
   ['role_assignments_scope_id_check', IDENTITY_ROLE_SCOPE_NOT_ALLOWED],
+  // FIX-ID-007 (migration 0030)
+  ['organization_invitations_status_transition_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['organization_invitations_timestamps_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['organization_memberships_lifecycle_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['organization_memberships_assignment_check', IDENTITY_TRANSITION_NOT_ALLOWED],
+  ['role_assignments_organization_membership_check', IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED],
+  ['organization_admin_unique_check', IDENTITY_ORGANIZATION_ADMIN_EXISTS],
+  ['organization_admin_last_check', IDENTITY_ORGANIZATION_ADMIN_REQUIRED],
+  // the unique index of an active membership: a second acceptance by the same user (a race)
+  ['organization_memberships_organization_id_user_id_key', IDENTITY_ORGANIZATION_ALREADY_MEMBER],
 ]);
 
 /** The constraint PostgreSQL named, from the FIX-DATA-003 error's cause chain. */

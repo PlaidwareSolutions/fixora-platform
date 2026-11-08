@@ -268,26 +268,11 @@ describe('the provider browser adapter (structural, unverified against a live pr
         now: () => STARTED + DAY,
       });
 
-    it('creates a password at sign-up with the 30-day duration; sign-in without create still authenticates', async () => {
+    it('signs in with a password and the 30-day duration; a create flag no longer exists', async () => {
       const { calls, load } = creationSdk(false);
       const provider = make(load);
-      expect(
-        await provider.signIn({
-          method: 'password',
-          email: 'a@example.test',
-          password: 'good',
-          create: true,
-        }),
-      ).toEqual({ kind: 'signed_in' });
       await provider.signIn({ method: 'password', email: 'a@example.test', password: 'good' });
-      expect(calls).toEqual(['create:a@example.test:43200', 'authenticate']);
-    });
-
-    it("reports the provider's weak-password refusal as its own reason", async () => {
-      const { load } = creationSdk(false);
-      expect(
-        await make(load).signIn({ method: 'password', email: 'e', password: 'weak', create: true }),
-      ).toEqual({ kind: 'failed', reason: 'weak_password' });
+      expect(calls).toEqual(['authenticate']);
     });
 
     it('registers a passkey only for a live session, never starting one', async () => {

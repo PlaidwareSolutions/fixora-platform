@@ -19,6 +19,9 @@ import { assertTransaction, assertUuid } from './sql.js';
  *   household in which the user has an active membership whose role is linked to the permission
  *   (`property_access_grants_property_id_idx`, then as above; R14, R17 (a)). A grant to a user
  *   directly grants nothing in Wave 1 (FIX-ID-005 reading R-D).
+ * - `organizationRoleHoldsPermission`: the user's active membership in the organization and an
+ *   active `organization`-scope assignment there of a role linked to the permission
+ *   (`organization_memberships_organization_id_user_id_key`, `role_assignments_user_id_idx`).
  * - `countActivePlatformHolders`: how many `ACTIVE` users hold the permission through an active
  *   `platform`-scope assignment, and whether the given user is one of them (ADR-0010 PE-19).
  */
@@ -34,6 +37,9 @@ export const HOUSEHOLD_ROLE_HOLDS_PERMISSION_SQL =
 
 export const HOUSEHOLD_GRANT_HOLDS_PERMISSION_SQL =
   "SELECT EXISTS (SELECT 1 FROM identity.property_access_grants g JOIN identity.household_members m ON m.household_id = g.household_id AND m.user_id = $2 AND m.ended_at IS NULL JOIN identity.household_role_permissions hrp ON hrp.household_role = m.household_role WHERE g.property_id = $1 AND g.grantee_type = 'household' AND g.revoked_at IS NULL AND hrp.permission_id = $3) AS holds";
+
+export const ORGANIZATION_ROLE_HOLDS_PERMISSION_SQL =
+  "SELECT EXISTS (SELECT 1 FROM identity.organization_memberships m JOIN identity.role_assignments ra ON ra.user_id = m.user_id AND ra.scope_type = 'organization' AND ra.scope_id = m.organization_id AND ra.revoked_at IS NULL JOIN identity.roles r ON r.id = ra.role_id AND r.scope_type = 'organization' AND r.kind = 'partner' JOIN identity.role_permissions rp ON rp.role_id = ra.role_id WHERE m.organization_id = $1 AND m.user_id = $2 AND m.ended_at IS NULL AND rp.permission_id = $3) AS holds";
 
 export const COUNT_ACTIVE_PLATFORM_HOLDERS_SQL =
   "SELECT count(DISTINCT ra.user_id)::text AS holders, bool_or(ra.user_id = $1) AS includes_user FROM identity.role_assignments ra JOIN identity.role_permissions rp ON rp.role_id = ra.role_id JOIN identity.permissions p ON p.id = rp.permission_id JOIN identity.users u ON u.id = ra.user_id WHERE p.key = $2 AND ra.revoked_at IS NULL AND ra.scope_type = 'platform' AND u.status = 'ACTIVE' AND u.erased_at IS NULL";
@@ -125,6 +131,29 @@ export const authorizationRepository = Object.freeze({
     assertTransaction(tx, operation);
     return holds(tx, HOUSEHOLD_GRANT_HOLDS_PERMISSION_SQL, [
       assertUuid(input.propertyId, operation, 'propertyId'),
+      assertUuid(input.userId, operation, 'userId'),
+      assertUuid(input.permissionId, operation, 'permissionId'),
+    ]);
+  },
+
+  /**
+   * FIX-ID-007, ADR-0012 R8 and the R9 amendment: an `organization` role grants only while the user
+   * has an active membership in exactly this organization and an active assignment of a role linked
+   * to the permission there. A membership that ended, a role revoked, another organization's role
+   * and a `platform` or `market` assignment all fail the join.
+   */
+  async organizationRoleHoldsPermission(
+    tx: Transaction,
+    input: {
+      readonly organizationId: string;
+      readonly userId: string;
+      readonly permissionId: string;
+    },
+  ): Promise<boolean> {
+    const operation = 'organizationRoleHoldsPermission';
+    assertTransaction(tx, operation);
+    return holds(tx, ORGANIZATION_ROLE_HOLDS_PERMISSION_SQL, [
+      assertUuid(input.organizationId, operation, 'organizationId'),
       assertUuid(input.userId, operation, 'userId'),
       assertUuid(input.permissionId, operation, 'permissionId'),
     ]);

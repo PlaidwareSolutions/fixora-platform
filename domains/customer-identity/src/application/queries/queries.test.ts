@@ -170,16 +170,18 @@ describe('FIX-ID-002 queries (D4, D16)', () => {
     expect(statements).toEqual([]);
   });
 
-  test('the facade: four queries, camelCase views, no transaction parameter (AC-11; FIX-ID-005 D9)', async () => {
+  test('the facade: five queries, camelCase views, no transaction parameter (AC-11; FIX-ID-005 D9)', async () => {
     expect(() => createCustomerIdentityFacade({ database: {} as Database })).toThrow(TypeError);
     const { database } = fakeDatabase(userRows('SUSPENDED'));
     const facade = createCustomerIdentityFacade({ database });
     expect(Object.keys(facade).sort()).toEqual([
       'getEffectiveConsent',
+      'getOrganizationMemberships', // FIX-ID-007: organization ids only, no role key
       'getPropertyAccess',
       'isSoleActivePlatformHolder',
       'resolveActor',
     ]);
+    expect(facade.getOrganizationMemberships.length).toBe(1);
     expect(facade.isSoleActivePlatformHolder.length).toBe(2);
     expect(facade.resolveActor.length).toBe(2);
     expect(facade.getPropertyAccess.length).toBe(1);

@@ -90,6 +90,26 @@ events:
   owner: customer-identity
   version: 1
   classification: business_fact
+- constant: ORGANIZATION_MEMBERSHIP_STARTED
+  event_type: fixora.customer_identity.organization_membership_started
+  owner: customer-identity
+  version: 1
+  classification: business_fact
+- constant: ORGANIZATION_MEMBERSHIP_ENDED
+  event_type: fixora.customer_identity.organization_membership_ended
+  owner: customer-identity
+  version: 1
+  classification: business_fact
+- constant: ORGANIZATION_INVITATION_CREATED
+  event_type: fixora.customer_identity.organization_invitation_created
+  owner: customer-identity
+  version: 1
+  classification: business_fact
+- constant: ORGANIZATION_INVITATION_ACCEPTED
+  event_type: fixora.customer_identity.organization_invitation_accepted
+  owner: customer-identity
+  version: 1
+  classification: business_fact
 - constant: PROPERTY_CREATED
   event_type: fixora.home_intelligence.property_created
   owner: home-intelligence

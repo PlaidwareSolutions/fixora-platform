@@ -74,12 +74,23 @@ describe('FIX-ID-003 Access runners against a real PostgreSQL', () => {
     }
   });
 
-  test('AC-09: organization and market-without-id are refused by the runner before any statement', async () => {
+  test('AC-09: organization and market without an id are refused by the runner before any statement; an organization id with no membership is refused with its own code (FIX-ID-007)', async () => {
     const userId = await newUser();
     const organizationRole = await roleOf('organization');
     const marketRole = await roleOf('market');
+    const noMembership = await inTx((tx) =>
+      runAssignRole(tx, {
+        actor: SYSTEM_ACTOR,
+        userId,
+        roleId: organizationRole.id,
+        scope: { type: 'organization', id: newId() },
+      }),
+    );
+    expect(noMembership.outcome === 'refused' && noMembership.error.code).toBe(
+      'IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED',
+    );
     for (const [roleId, scope] of [
-      [organizationRole.id, { type: 'organization', id: newId() }],
+      [organizationRole.id, { type: 'organization' } as unknown as RoleScope],
       [marketRole.id, { type: 'market' } as unknown as RoleScope],
     ] as const) {
       const statements: string[] = [];
@@ -120,9 +131,9 @@ describe('FIX-ID-003 Access runners against a real PostgreSQL', () => {
       ),
     );
     expect([byRepository.code, byRepository.details, constraintOf(byRepository)]).toEqual([
-      'IDENTITY_ROLE_SCOPE_NOT_ALLOWED',
+      'IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED',
       undefined,
-      'role_assignments_scope_type_organization_check',
+      'role_assignments_organization_membership_check',
     ]);
     const marketRole = await roleOf('market');
     const bySql = await appRejection(

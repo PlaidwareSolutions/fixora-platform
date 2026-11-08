@@ -371,6 +371,17 @@ version is taken. A duplicate that still reaches `main` fails CI there
 (`deploy/railway/development.json`, `checkSuites`), so that commit has been applied nowhere, and a
 fix pull request renumbers the later-merged file. No GitHub setting is needed for this.
 
+### Organization membership (FIX-ID-007, migration `0030`)
+
+`0030_identity-organization-membership.sql` (owner `customer-identity`, expand only) adds
+`identity.organization_memberships` and `identity.organization_invitations` (the acceptance secret is
+stored only as a hash; `expires_at` is `NOT NULL` with no default), seeds the partner roles
+`technician` and `contractor_admin` and six permissions, drops
+`role_assignments_scope_type_organization_check` of `0012` and holds the rule of ADR-0012 R8 with
+triggers: an organization role needs an active membership, a membership ends after its roles, and,
+until the founder decides the several-administrators question, an organization has at most one
+active `contractor_admin`, never revoked while its holder's account is open.
+
 ### The first migration
 
 `0001_approved-schema-baseline.sql` is the source-controlled production baseline: exactly the

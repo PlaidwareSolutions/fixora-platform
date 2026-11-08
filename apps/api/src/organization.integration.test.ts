@@ -1,0 +1,383 @@
+import { randomUUID } from 'node:crypto';
+
+import { AppError } from '@fixora/platform-errors';
+import { DATABASE_UNAVAILABLE } from '@fixora/platform-database';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  type CallResult,
+  type IdentityApi,
+  type Principal,
+  activeUser,
+  startIdentityApi,
+} from './test-support/identity-api.js';
+
+/**
+ * FIX-ID-007 through the real pipeline and the real PostgreSQL (the real Customer & Identity
+ * authoriser over current data, the Supply facade on the decision pool): the API journey of the
+ * requirement (invite, copy the link, accept, act inside the company, be refused in another, be
+ * removed), AC-02 (a failed or empty Supply confirmation denies), AC-05 (the link is returned once
+ * and the idempotency record holds no secret), AC-06 (the lifetime unset fails closed), AC-07 (one
+ * refusal for every bad link) and AC-13 (the secret is in no stored row, log line or later answer).
+ * The lifetime below is a test-only fixture: OD-W3-08 has no value in code.
+ */
+
+const TEST_LIFETIME_MS = 3_600_000;
+const current = new Date('2026-11-10T09:00:00.000Z');
+
+interface Account {
+  readonly principal: Principal;
+  readonly userId: string;
+  readonly version: number;
+}
+
+describe('FIX-ID-007 organization routes through the API (lifetime unset)', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+
+  beforeAll(async () => {
+    api = await startIdentityApi();
+  });
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('AC-06: with no lifetime configured, creating an invitation fails closed with its stable code and stores nothing', async () => {
+    a().authorizer.useReal();
+    const staff = await activeUser(a());
+    await a().database.transaction((tx) =>
+      tx.query(
+        "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'platform_admin'",
+        [staff.userId],
+      ),
+    );
+    const organizationId = randomUUID();
+    await a().database.transaction((tx) =>
+      tx.query("INSERT INTO supply.contractors (id, legal_name) VALUES ($1, 'Fixture LLC')", [
+        organizationId,
+      ]),
+    );
+    const before = await a().admin.rows<{ n: string }>(
+      'SELECT count(*)::text AS n FROM identity.organization_invitations',
+    );
+    const refused = await a().call({
+      operationId: 'inviteToOrganization',
+      method: 'POST',
+      path: `/api/v1/organizations/${organizationId}/invitations`,
+      principal: staff.principal,
+      body: { role_keys: ['contractor_admin'] },
+    });
+    expect([refused.status, refused.code]).toEqual([
+      422,
+      'IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE',
+    ]);
+    expect(
+      await a().admin.rows<{ n: string }>(
+        'SELECT count(*)::text AS n FROM identity.organization_invitations',
+      ),
+    ).toEqual(before);
+  });
+});
+
+describe('FIX-ID-007 organization routes through the API', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+
+  beforeAll(async () => {
+    api = await startIdentityApi({
+      organizationInvitationLifetimeMs: TEST_LIFETIME_MS,
+      clock: () => current,
+    });
+    a().authorizer.useReal();
+  });
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  const sql = <Row extends Record<string, unknown>>(
+    text: string,
+    params: readonly (string | null)[] = [],
+  ) => a().database.transaction(async (tx) => [...(await tx.query<Row>(text, params)).rows]);
+
+  const newOrganization = async (): Promise<string> => {
+    const id = randomUUID();
+    await sql("INSERT INTO supply.contractors (id, legal_name) VALUES ($1, 'Fixture LLC')", [id]);
+    return id;
+  };
+  const platformAdmin = async (): Promise<Account> => {
+    const staff = await activeUser(a());
+    await sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'platform_admin'",
+      [staff.userId],
+    );
+    return staff;
+  };
+  const invite = (
+    who: Account,
+    organizationId: string,
+    roleKeys: string[],
+    key?: string,
+  ): Promise<CallResult> =>
+    a().call({
+      operationId: 'inviteToOrganization',
+      method: 'POST',
+      path: `/api/v1/organizations/${organizationId}/invitations`,
+      principal: who.principal,
+      body: { role_keys: roleKeys },
+      ...(key === undefined ? {} : { key }),
+    });
+  const tokenOf = (created: CallResult): string => {
+    const link = created.data.acceptance_link as string;
+    expect(link.startsWith('/organization-invitations/accept#token=')).toBe(true);
+    return link.slice(link.indexOf('#token=') + '#token='.length);
+  };
+  const accept = (who: Account, token: unknown, key?: string): Promise<CallResult> =>
+    a().call({
+      operationId: 'acceptOrganizationInvitation',
+      method: 'POST',
+      path: '/api/v1/organization-invitations/accept',
+      principal: who.principal,
+      body: { token },
+      ...(key === undefined ? {} : { key }),
+    });
+  const members = (who: Account, organizationId: string): Promise<CallResult> =>
+    a().call({
+      operationId: 'listOrganizationMembers',
+      method: 'GET',
+      path: `/api/v1/organizations/${organizationId}/members`,
+      principal: who.principal,
+    });
+
+  /** An organization with its administrator, joined through the whole link journey. */
+  const company = async () => {
+    const organizationId = await newOrganization();
+    const staff = await platformAdmin();
+    const administrator = await activeUser(a());
+    const created = await invite(staff, organizationId, ['contractor_admin']);
+    expect(created.status).toBe(201);
+    const accepted = await accept(administrator, tokenOf(created));
+    expect(accepted.status).toBe(200);
+    return { organizationId, staff, administrator, accepted };
+  };
+
+  test('the journey: invite, copy the link, accept, act inside the company, be refused in another, be removed', async () => {
+    const mine = await company();
+    const other = await company();
+    // the administrator acts inside the company and is refused in another (AC-03)
+    expect((await members(mine.administrator, mine.organizationId)).status).toBe(200);
+    const refusedElsewhere = await members(mine.administrator, other.organizationId);
+    expect([refusedElsewhere.status, refusedElsewhere.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    // an organization Supply does not know answers exactly like one the caller does not belong to
+    const unknown = await members(mine.administrator, randomUUID());
+    expect([unknown.status, unknown.body.error]).toEqual([
+      refusedElsewhere.status,
+      refusedElsewhere.body.error,
+    ]);
+    // the administrator invites a technician, who joins
+    const technician = await activeUser(a());
+    const created = await invite(mine.administrator, mine.organizationId, ['technician']);
+    expect(created.status).toBe(201);
+    expect(created.data).toMatchObject({
+      organization_id: mine.organizationId,
+      role_keys: ['technician'],
+      status: 'SENT',
+    });
+    const joined = await accept(technician, tokenOf(created));
+    expect(joined.status).toBe(200);
+    expect(joined.data).toMatchObject({ role_keys: ['technician'], status: 'ACCEPTED' });
+    const list = await members(mine.administrator, mine.organizationId);
+    expect(
+      (list.data.members as { user_id: string; role_keys: string[] }[]).map((m) => [
+        m.user_id,
+        m.role_keys,
+      ]),
+    ).toEqual([
+      [mine.administrator.userId, ['contractor_admin']],
+      [technician.userId, ['technician']],
+    ]);
+    // a technician cannot invite or list members
+    expect((await invite(technician, mine.organizationId, ['technician'])).code).toBe(
+      'AUTH_FORBIDDEN',
+    );
+    expect((await members(technician, mine.organizationId)).code).toBe('AUTH_FORBIDDEN');
+    // the person sees their own membership
+    const own = await a().call({
+      operationId: 'getOrganizationMemberships',
+      method: 'GET',
+      path: '/api/v1/me/organization-memberships',
+      principal: technician.principal,
+    });
+    expect(own.data.memberships).toEqual([
+      expect.objectContaining({ organization_id: mine.organizationId, role_keys: ['technician'] }),
+    ]);
+    // the administrator of another company cannot remove this member (404 in their own company)
+    const membershipId = joined.data.organization_membership_id as string;
+    const foreign = await a().call({
+      operationId: 'removeOrganizationMember',
+      method: 'POST',
+      path: `/api/v1/organizations/${other.organizationId}/members/${membershipId}/remove`,
+      principal: other.administrator.principal,
+      body: {},
+    });
+    expect([foreign.status, foreign.code]).toEqual([404, 'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND']);
+    // removed by their own administrator, the technician has nothing on the next request
+    await sql(
+      "INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id FROM identity.roles r CROSS JOIN identity.permissions p WHERE r.key = 'technician' AND p.key = 'organization-member.list' ON CONFLICT DO NOTHING",
+    );
+    expect((await members(technician, mine.organizationId)).status).toBe(200);
+    const removed = await a().call({
+      operationId: 'removeOrganizationMember',
+      method: 'POST',
+      path: `/api/v1/organizations/${mine.organizationId}/members/${membershipId}/remove`,
+      principal: mine.administrator.principal,
+      body: { reason: 'Left the company' },
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.data).toMatchObject({ state: 'ended', revoked_role_keys: ['technician'] });
+    expect((await members(technician, mine.organizationId)).code).toBe('AUTH_FORBIDDEN');
+    await sql(
+      "DELETE FROM identity.role_permissions WHERE role_id = (SELECT id FROM identity.roles WHERE key = 'technician') AND permission_id = (SELECT id FROM identity.permissions WHERE key = 'organization-member.list')",
+    );
+    // the last administrator cannot be removed
+    const adminMembership = mine.accepted.data.organization_membership_id as string;
+    const lastAdmin = await a().call({
+      operationId: 'removeOrganizationMember',
+      method: 'POST',
+      path: `/api/v1/organizations/${mine.organizationId}/members/${adminMembership}/remove`,
+      principal: mine.staff.principal,
+      body: {},
+    });
+    expect([lastAdmin.status, lastAdmin.code]).toEqual([
+      409,
+      'IDENTITY_ORGANIZATION_ADMIN_REQUIRED',
+    ]);
+  });
+
+  test('AC-05, AC-13: the link is returned once; the idempotency record, the audit trail, the events and the log hold no secret', async () => {
+    const organizationId = await newOrganization();
+    const staff = await platformAdmin();
+    a().sink.clear();
+    const key = `key-${randomUUID()}`;
+    const first = await invite(staff, organizationId, ['contractor_admin'], key);
+    expect(first.status).toBe(201);
+    const token = tokenOf(first);
+    // a replay with the same key answers the same invitation and no second link
+    const replay = await invite(staff, organizationId, ['contractor_admin'], key);
+    expect(replay.headers.get('idempotency-replayed')).toBe('true');
+    expect(replay.status).toBe(201);
+    expect('acceptance_link' in replay.data).toBe(false);
+    expect(replay.data.organization_invitation_id).toBe(first.data.organization_invitation_id);
+    expect(
+      await sql(
+        'SELECT count(*)::text AS n FROM identity.organization_invitations WHERE organization_id = $1',
+        [organizationId],
+      ),
+    ).toEqual([{ n: '1' }]);
+    // accept (with a key), replay the acceptance, and also fail a few attempts
+    const person = await activeUser(a());
+    const acceptKey = `key-${randomUUID()}`;
+    expect((await accept(person, token, acceptKey)).status).toBe(200);
+    const acceptReplay = await accept(person, token, acceptKey);
+    expect(acceptReplay.headers.get('idempotency-replayed')).toBe('true');
+    expect((await accept(await activeUser(a()), token)).code).toBe('IDENTITY_INVITATION_NOT_VALID');
+    expect((await accept(await activeUser(a()), 'x'.repeat(43))).code).toBe(
+      'IDENTITY_INVITATION_NOT_VALID',
+    );
+    // the secret is in no stored row (platform tables included) and no log line
+    const stored = (
+      await Promise.all([
+        a().admin.rows('SELECT to_jsonb(r)::text AS t FROM platform.idempotency_records r'),
+        a().admin.rows('SELECT to_jsonb(r)::text AS t FROM platform.audit_events r'),
+        a().admin.rows('SELECT to_jsonb(r)::text AS t FROM platform.outbox_events r'),
+        a().admin.rows('SELECT to_jsonb(r)::text AS t FROM identity.organization_invitations r'),
+        a().admin.rows('SELECT to_jsonb(r)::text AS t FROM identity.organization_memberships r'),
+        a().admin.rows('SELECT to_jsonb(r)::text AS t FROM identity.role_assignments r'),
+      ])
+    )
+      .flat()
+      .map((row) => (row as { t: string }).t)
+      .join('\n');
+    expect(stored).not.toContain(token);
+    const logged = a()
+      .sink.records.map((record) => JSON.stringify(record))
+      .join('\n');
+    expect(logged).not.toContain(token);
+    expect(logged).not.toContain('token=');
+    // later answers (the replay, the refusals) never carry it either
+    expect(JSON.stringify([replay.body, acceptReplay.body])).not.toContain(token);
+  });
+
+  test('AC-07: a wrong, malformed, used or revoked link is one indistinguishable refusal over HTTP', async () => {
+    const organizationId = await newOrganization();
+    const staff = await platformAdmin();
+    const valid = await invite(staff, organizationId, ['contractor_admin']);
+    const used = tokenOf(valid);
+    expect((await accept(await activeUser(a()), used)).status).toBe(200);
+    const toRevoke = await invite(staff, organizationId, ['technician']);
+    const revoke = await a().call({
+      operationId: 'revokeOrganizationInvitation',
+      method: 'POST',
+      path: `/api/v1/organizations/${organizationId}/invitations/${toRevoke.data.organization_invitation_id as string}/revoke`,
+      principal: staff.principal,
+    });
+    expect(revoke.status).toBe(200);
+    expect(revoke.data.status).toBe('REVOKED');
+    const outsider = await activeUser(a());
+    const answers = [];
+    for (const token of [used, tokenOf(toRevoke), 'A'.repeat(43), 'short', 12, null]) {
+      const refused = await accept(outsider, token);
+      answers.push([refused.status, refused.body.error]);
+    }
+    expect(new Set(answers.map((entry) => JSON.stringify(entry))).size).toBe(1);
+    expect(answers[0]?.[0]).toBe(422);
+    // a link whose organization Supply no longer knows is the same refusal
+    const orphanOrg = await newOrganization();
+    const orphan = await invite(staff, orphanOrg, ['technician']);
+    await sql('DELETE FROM supply.contractors WHERE id = $1', [orphanOrg]);
+    const orphaned = await accept(outsider, tokenOf(orphan));
+    expect([orphaned.status, orphaned.body.error]).toEqual(answers[0]);
+  });
+
+  test('AC-02: a failed Supply confirmation fails the request without a grant and writes nothing; an unknown organization denies', async () => {
+    const organizationId = await newOrganization();
+    const staff = await platformAdmin();
+    const before = await sql<{ n: string }>(
+      'SELECT count(*)::text AS n FROM identity.organization_invitations',
+    );
+    a().organizations.fail(new AppError(DATABASE_UNAVAILABLE));
+    try {
+      const down = await invite(staff, organizationId, ['technician']);
+      expect([down.status, down.code]).toEqual([503, 'DATABASE_UNAVAILABLE']);
+    } finally {
+      a().organizations.fail(undefined);
+    }
+    // an unknown organization is denied even to platform staff (nothing was confirmed)
+    const unknown = await invite(staff, randomUUID(), ['technician']);
+    expect([unknown.status, unknown.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(
+      await sql<{ n: string }>('SELECT count(*)::text AS n FROM identity.organization_invitations'),
+    ).toEqual(before);
+  });
+
+  test('a suspended administrator is denied on the next request; request bodies with unknown fields are refused', async () => {
+    const mine = await company();
+    const stricter = await a().call({
+      operationId: 'inviteToOrganization',
+      method: 'POST',
+      path: `/api/v1/organizations/${mine.organizationId}/invitations`,
+      principal: mine.staff.principal,
+      body: { role_keys: ['technician'], email: 'someone@example.com' },
+    });
+    expect([stricter.status, stricter.code]).toEqual([400, 'IDENTITY_REQUEST_INVALID']);
+    await sql("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [
+      mine.administrator.userId,
+    ]);
+    expect((await members(mine.administrator, mine.organizationId)).code).toBe('AUTH_FORBIDDEN');
+  });
+});

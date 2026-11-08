@@ -46,6 +46,17 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'waitlist.join',
     'waitlist.leave',
     'waitlist.read',
+    // FIX-ID-007 (0030): accepting an invitation and one's own memberships
+    'organization-invitation.accept',
+    'organization-membership.list',
+  ],
+  // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
+  // holds none until the requirements that own the technician routes declare them (R16)
+  contractor_admin: [
+    'organization-invitation.create',
+    'organization-invitation.revoke',
+    'organization-member.list',
+    'organization-member.remove',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -91,6 +102,11 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'diagnostic.review.read',
     'diagnostic.review.complete',
     'diagnostic.evidence.read',
+    // FIX-ID-007 (0030): R17 (b) on the four organization keys
+    'organization-invitation.create',
+    'organization-invitation.revoke',
+    'organization-member.list',
+    'organization-member.remove',
   ],
 });
 

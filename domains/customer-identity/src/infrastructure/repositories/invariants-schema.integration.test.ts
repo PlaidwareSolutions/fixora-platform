@@ -586,7 +586,7 @@ describe('FIX-ID-003 D6: the identity backstop against a real PostgreSQL', () =>
     });
   });
 
-  describe('role_assignments_scope_type_organization_check (ADR-0012 R8)', () => {
+  describe('role_assignments_organization_membership_check (ADR-0012 R8; 0030 replaces the 0012 blanket refusal)', () => {
     const roleOf = (kind: string, scopeType: string) =>
       idOf('INSERT INTO identity.roles (key, kind, scope_type) VALUES ($1, $2, $3) RETURNING id', [
         `fixture_${newId().slice(0, 8)}`,
@@ -596,9 +596,9 @@ describe('FIX-ID-003 D6: the identity backstop against a real PostgreSQL', () =>
     const ASSIGN_SQL =
       'INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) VALUES ($1, $2, $3, $4)';
 
-    test('an organization-scoped assignment is refused; a market-scoped one is stored', async () => {
+    test('an organization-scoped assignment with no active membership is refused; a market-scoped one is stored', async () => {
       const organizationRole = await roleOf('partner', 'organization');
-      await refused('role_assignments_scope_type_organization_check', ASSIGN_SQL, [
+      await refused('role_assignments_organization_membership_check', ASSIGN_SQL, [
         await newUser(),
         organizationRole,
         'organization',
@@ -744,10 +744,18 @@ describe('FIX-ID-003 D6: the identity backstop against a real PostgreSQL', () =>
       'household_members_lifecycle_reject_truncate',
       'household_members_owner_check',
       'household_members_transition_guard',
+      'organization_invitations_reject_delete',
+      'organization_invitations_reject_truncate',
+      'organization_invitations_status_guard',
+      'organization_memberships_end_guard',
+      'organization_memberships_lifecycle_guard',
+      'organization_memberships_lifecycle_reject_truncate',
       'property_access_grants_lifecycle_guard',
       'property_access_grants_lifecycle_reject_truncate',
+      'role_assignments_admin_last_guard',
       'role_assignments_lifecycle_guard',
       'role_assignments_lifecycle_reject_truncate',
+      'role_assignments_organization_guard',
       'terms_acceptances_reject_truncate',
       'terms_acceptances_reject_update_delete',
       'users_status_guard',
@@ -757,13 +765,11 @@ describe('FIX-ID-003 D6: the identity backstop against a real PostgreSQL', () =>
       [
         [
           'household_invitations_timestamps_check',
+          // 0030 drops this one: the rule of R8 is the membership trigger instead
           'role_assignments_scope_type_organization_check',
         ],
       ],
     );
-    expect(checks.map((row) => row.name)).toEqual([
-      'household_invitations_timestamps_check',
-      'role_assignments_scope_type_organization_check',
-    ]);
+    expect(checks.map((row) => row.name)).toEqual(['household_invitations_timestamps_check']);
   });
 });

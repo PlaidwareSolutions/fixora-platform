@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:organization_membership_ended:v1",
+  "title": "fixora.customer_identity.organization_membership_ended payload, version 1",
+  "description": "A person's membership in an organization ended: removed by an administrator, or the person's account closed (FIX-ID-007; ADR-0012 R8, FD-14 statement 2). The member's organization roles were revoked in the same transaction and published as ROLE_REVOKED. Registered by FIX-ID-007. Identifiers and a closed reason only (Canonical Event Catalog section 12).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["organization_membership_id", "organization_id", "user_id", "end_cause"],
+  "properties": {
+    "organization_membership_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "end_cause": {
+      "type": "string",
+      "enum": ["removed", "account_closed"]
+    }
+  }
+}

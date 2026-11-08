@@ -54,15 +54,19 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     }
   });
 
-  test('AC-06: the role catalog is exactly homeowner (customer, platform) and platform_admin (staff, platform)', async () => {
+  test('AC-06: the role catalog is homeowner (customer, platform) and platform_admin (staff, platform), and since FIX-ID-007 the two partner organization roles (R8, R12)', async () => {
     expect(await select('SELECT key, kind, scope_type FROM identity.roles ORDER BY key')).toEqual([
+      { key: 'contractor_admin', kind: 'partner', scope_type: 'organization' },
       { key: 'homeowner', kind: 'customer', scope_type: 'platform' },
       { key: 'platform_admin', kind: 'staff', scope_type: 'platform' },
+      { key: 'technician', kind: 'partner', scope_type: 'organization' },
     ]);
     const roles = await read((tx) => roleCatalogRepository.listRoles(tx));
     expect(roles.map((role) => [role.key, role.kind, role.scopeType])).toEqual([
+      ['contractor_admin', 'partner', 'organization'],
       ['homeowner', 'customer', 'platform'],
       ['platform_admin', 'staff', 'platform'],
+      ['technician', 'partner', 'organization'],
     ]);
   });
 
@@ -81,18 +85,21 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     // identity-risk-permissions adds the ten Trust & Risk keys, all linked to platform_admin only
     // (apps/api risk-permissions suite); FIX-DIAG-002's identity-diagnosis-permissions adds seven
     // Diagnosis keys and links platform_admin to the three reviewer keys; FIX-RISK-006's
-    // identity-risk-finding-permissions adds the two risk finding keys, platform_admin only
+    // identity-risk-finding-permissions adds the two risk finding keys, platform_admin only;
+    // FIX-ID-007's identity-organization-membership adds six keys: four organization keys linked to
+    // contractor_admin and platform_admin, and two own-context keys linked to homeowner
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(57);
+    expect(keys).toHaveLength(63);
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
     );
     expect(linked).toEqual([
-      { role: 'homeowner', links: 16 },
-      { role: 'platform_admin', links: 37 },
+      { role: 'contractor_admin', links: 4 },
+      { role: 'homeowner', links: 18 },
+      { role: 'platform_admin', links: 41 },
     ]);
   });
 

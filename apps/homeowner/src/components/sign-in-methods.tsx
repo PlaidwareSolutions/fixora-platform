@@ -1,9 +1,11 @@
 'use client';
 
 import type { SignInOutcome, SignInRequest } from '@fixora/auth-client';
+import Link from 'next/link';
 import { type SyntheticEvent, useState } from 'react';
 
 import { StateView, type ViewState } from './state-view';
+import { usePasskeySupport } from '../lib/account/use-passkey-support';
 import { useServices } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
 import { stateOfSignInFailure } from '../lib/sign-in-reasons';
@@ -23,6 +25,8 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
   const [resent, setResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ViewState | undefined>(undefined);
+  // a passkey control appears only where the browser can use one (FIX-HO-021 D8)
+  const passkeyReady = usePasskeySupport();
 
   async function run(request: SignInRequest): Promise<SignInOutcome> {
     setBusy(true);
@@ -161,7 +165,15 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
           <button type="submit" disabled={busy}>
             Sign in with password
           </button>
+          <p>
+            <Link href={ROUTES.forgotPassword}>Forgot your password?</Link>
+          </p>
         </form>
+      ) : null}
+      {offers.has('password') ? (
+        <p>
+          New to Fixora? <Link href={ROUTES.signUp}>Create an account with a password</Link>
+        </p>
       ) : null}
       {provider.oauthProviders.map((name) => (
         <p key={name}>
@@ -181,7 +193,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
           </button>
         </p>
       ))}
-      {offers.has('passkey') ? (
+      {offers.has('passkey') && passkeyReady ? (
         <p>
           <button
             type="button"

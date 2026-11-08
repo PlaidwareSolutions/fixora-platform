@@ -28,7 +28,7 @@ import {
 } from './identity-errors.js';
 
 describe('FIX-ID-001 identity errors', () => {
-  test('the twenty-one definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002', () => {
+  test('the twenty-eight definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007', () => {
     const catalog = createErrorCatalog(IDENTITY_ERRORS);
     expect(IDENTITY_ERRORS.map((definition) => definition.code)).toEqual([
       'IDENTITY_ALREADY_MAPPED',
@@ -52,11 +52,24 @@ describe('FIX-ID-001 identity errors', () => {
       'IDENTITY_INVITATIONS_UNAVAILABLE',
       'IDENTITY_ROLE_NOT_FOUND',
       'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND',
+      'IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE',
+      'IDENTITY_ORGANIZATION_ALREADY_MEMBER',
+      'IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED',
+      'IDENTITY_ORGANIZATION_ADMIN_EXISTS',
+      'IDENTITY_ORGANIZATION_ADMIN_REQUIRED',
+      'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND',
+      'IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND',
     ]);
     IDENTITY_ERRORS.forEach((definition, index) => {
       expect(catalog.get(definition.code)).toBe(definition);
       expect(definition.owner).toBe(
-        index < 7 ? 'FIX-ID-001' : index < 17 ? 'FIX-ID-003' : 'FIX-ID-002',
+        index < 7
+          ? 'FIX-ID-001'
+          : index < 17
+            ? 'FIX-ID-003'
+            : index < 21
+              ? 'FIX-ID-002'
+              : 'FIX-ID-007',
       );
       expect(definition.retryable).toBe(false);
     });

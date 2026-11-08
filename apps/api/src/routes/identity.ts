@@ -241,11 +241,13 @@ function access(
   declared: IdentityPermission,
   resource?: RouteAccess['resource'],
   allowUnregistered = false,
+  recentAuthentication = false,
 ): RouteAccess {
   return Object.freeze({
     permission: declared.permission,
     ...(resource === undefined ? {} : { resource }),
     ...(allowUnregistered ? { allowUnregistered: true } : {}),
+    ...(recentAuthentication ? { recentAuthentication: true } : {}),
   });
 }
 
@@ -334,6 +336,24 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
           throw new Error('GET /me was reached without a verified identity');
         }
         return ok(await queries.getCurrentUserContext(request.principal.identity));
+      },
+    }),
+    // FIX-HO-021 D7: the recent sign-in check a client passes before it changes a passkey. Passkeys
+    // live at the identity provider, so this is the server's verdict on ADR-0014's 15-minute rule,
+    // not an enforcement point; it changes nothing and reads nothing.
+    route({
+      method: 'GET',
+      path: '/me/recent-sign-in',
+      operationId: 'confirmRecentSignIn',
+      access: access(ACCOUNT_READ, self, false, true),
+      errors: [ACCOUNT_RESTRICTED],
+      // an account whose address is not proven (or is suspended or closed) may not change a passkey:
+      // a passkey added before verification would outlive it and let the one who added it in
+      handle: (request) => {
+        if (request.actor?.kind !== 'user' || request.actor.status !== 'ACTIVE') {
+          throw new AppError(ACCOUNT_RESTRICTED);
+        }
+        return Promise.resolve(ok({ confirmed: true }));
       },
     }),
     route({

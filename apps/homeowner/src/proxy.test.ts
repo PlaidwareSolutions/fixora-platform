@@ -28,3 +28,40 @@ describe('the proxy matcher', () => {
     }
   });
 });
+
+/** FIX-HO-021: the reset page carries a token in its address, so only it sends no referrer at all. */
+describe('the referrer policy of the token page', () => {
+  const env = {
+    APP_ENV: 'development',
+    SERVICE_NAME: 'homeowner-web',
+    SERVICE_VERSION: 't',
+    PUBLIC_APP_ENV: 'development',
+    PUBLIC_API_BASE_URL: 'http://127.0.0.1:4310',
+    PUBLIC_AUTH_PROVIDER: 'none',
+  };
+  const run = async (path: string) => {
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      const { NextRequest } = await import('next/server');
+      const { proxy } = await import('./proxy');
+      return proxy(new NextRequest(`http://localhost:3000${path}`));
+    } finally {
+      process.env = saved;
+    }
+  };
+
+  it('sends no referrer from /reset-password, and never caches it', async () => {
+    const response = await run('/reset-password');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('keeps the usual policy elsewhere', async () => {
+    for (const path of ['/sign-in', '/forgot-password', '/account/pending']) {
+      const response = await run(path);
+      expect(response.headers.get('referrer-policy'), path).toBe('strict-origin-when-cross-origin');
+      expect(response.headers.get('cache-control'), path).toBe('no-store');
+    }
+  });
+});

@@ -19,6 +19,8 @@
  * - `isSoleActivePlatformHolder(userId, permissionKey)` (FIX-ID-005 D9; ADR-0010 PE-19,
  *   OD-0010-1): whether the user is the only `ACTIVE` user holding a platform-scope permission; the
  *   FIX-RISK-005 approval route injects it. It names no role.
+ * - `getOrganizationMemberships(userId)` (FIX-ID-007; specification section 8): the organization ids
+ *   where the user has an active membership, for the port FIX-SUP-002 declares. It names no role.
  *
  * `createCustomerIdentityAuthorizer({ database, telemetry })` (FIX-ID-005 D2) is the domain's
  * implementation of the `@fixora/platform-auth` `Authorizer` port, composed by the `apps/api`
@@ -35,6 +37,7 @@ import {
 } from '../application/queries/authorizer.js';
 import { getEffectiveConsent } from '../application/queries/consents.js';
 import { resolveActor } from '../application/queries/current-user.js';
+import { getOrganizationMemberships } from '../application/queries/organization.js';
 import { getPropertyAccess } from '../application/queries/property-access.js';
 
 /** The internal actor behind a verified identity; `status` is the account status as a string. */
@@ -58,11 +61,23 @@ export interface EffectiveConsentView {
   }[];
 }
 
+export interface OrganizationMembershipsView {
+  readonly userId: string;
+  /**
+   * The ids of the organizations (`supply.contractors.id`) where the user has an active membership,
+   * in membership order. Role keys never cross this facade (ADR-0012 R10); an empty list means the
+   * user acts for nobody (FIX-ID-007; FIX-SUP-002 reads it as a decider's scope).
+   */
+  readonly organizationIds: readonly string[];
+}
+
 export interface CustomerIdentityFacade {
   resolveActor(provider: string, subject: string): Promise<CustomerIdentityActor>;
   getPropertyAccess(userId: string): Promise<PropertyAccessView>;
   getEffectiveConsent(userId: string): Promise<EffectiveConsentView>;
   isSoleActivePlatformHolder(userId: string, permissionKey: string): Promise<boolean>;
+  /** `GetOrganizationMemberships` for another domain (FIX-ID-007): organization ids only, no role key. */
+  getOrganizationMemberships(userId: string): Promise<OrganizationMembershipsView>;
 }
 
 export interface CustomerIdentityFacadeOptions {
@@ -89,6 +104,13 @@ export function createCustomerIdentityFacade(
     },
     isSoleActivePlatformHolder: (userId: string, permissionKey: string) =>
       isSoleActivePlatformHolder(database, userId, permissionKey),
+    async getOrganizationMemberships(userId: string): Promise<OrganizationMembershipsView> {
+      const memberships = await getOrganizationMemberships(database, userId);
+      return Object.freeze({
+        userId: memberships.user_id,
+        organizationIds: Object.freeze(memberships.memberships.map((m) => m.organization_id)),
+      });
+    },
     async getEffectiveConsent(userId: string): Promise<EffectiveConsentView> {
       const effective = await getEffectiveConsent(database, userId);
       return Object.freeze({

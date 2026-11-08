@@ -53,6 +53,27 @@ export function readResource(value: unknown): AuthorizationResource | undefined 
 }
 
 /**
+ * Reads the organization a request is scoped to (ADR-0012 R9 amendment of 2026-11-07, mechanism
+ * (a)): an opaque identifier within the resource-id bounds, or `undefined` when the value is not
+ * one. The primitive never interprets it and infers nothing from it. Never throws.
+ */
+export function readOrganizationId(value: unknown): string | undefined {
+  try {
+    if (
+      typeof value !== 'string' ||
+      value.trim() === '' ||
+      value.length > MAX_RESOURCE_ID_LENGTH ||
+      CONTROL_CHARACTER.test(value)
+    ) {
+      return undefined;
+    }
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Why a caller asks, when it is not the route's own decision (FIX-ID-005 review R2): `visibility`
  * marks a probe of the 404 rule (may the caller see this resource at all?). It is an
  * observability hint only: an implementation decides exactly as it would without it and may only
@@ -69,6 +90,14 @@ export interface AuthorizationRequest {
   readonly principal: AuthenticatedPrincipal;
   readonly permission: PermissionDefinition;
   readonly resource?: AuthorizationResource;
+  /**
+   * The organization the action happens in, resolved by the route from the owning domain's facade
+   * (ADR-0012 R9 amendment of 2026-11-07, mechanism (a)); opaque here. Absent when the route has
+   * none or the owner could not confirm it: an `organization`-scoped grant then holds nothing. It
+   * is a claim of the route, never of the client: a role grants only while the principal has an
+   * active membership in exactly this organization (R8), and the implementation decides that.
+   */
+  readonly organizationId?: string;
   /** Present only for a probe (`visibility`); never changes the decision. */
   readonly purpose?: AuthorizationPurpose;
 }

@@ -12,6 +12,10 @@ import { type ClosurePlan, closeAccount } from '../../domain/state-machines/clos
 import type { TransitionResult } from '../../domain/state-machines/transition.js';
 import { changed } from '../../domain/state-machines/transition.js';
 import { householdRepository } from './household-repository.js';
+import {
+  type ClosedUserOrganizationEffects,
+  endOrganizationEffectsOfClosedUser,
+} from './organization-transitions.js';
 import { assertUuid } from './sql.js';
 import {
   actorRefusal,
@@ -117,10 +121,15 @@ export function runReinstateUser(
  * refused and writes nothing). Then the account status, and per household the version save, the
  * promotion and the end of the user's memberships. Erases nothing and calls no erase.
  */
+export interface ClosureResult extends ClosurePlan {
+  /** FIX-ID-007 AC-09: what the closure did to the user's organizations. */
+  readonly organizations: ClosedUserOrganizationEffects;
+}
+
 export async function runCloseAccount(
   tx: Transaction,
-  input: AccountTransitionInput,
-): Promise<TransitionResult<ClosurePlan>> {
+  input: AccountTransitionInput & { readonly now?: Date },
+): Promise<TransitionResult<ClosureResult>> {
   const operation = 'CloseAccount';
   const { actor, user, locked } = await prepare(tx, input, operation);
   const householdIds = await householdRepository.listActiveHouseholdsOfUser(tx, user.id);
@@ -158,8 +167,19 @@ export async function runCloseAccount(
       await householdRepository.endMembership(tx, ended.memberId);
     }
   }
+  // FIX-ID-007 AC-09: after the account is CLOSED (the administrator backstop yields to a closed
+  // holder), the organization roles end, then the memberships, in the same transaction
+  const organizations = await endOrganizationEffectsOfClosedUser(
+    tx,
+    user.id,
+    input.now ?? new Date(),
+  );
   return changed(
-    Object.freeze({ ...result.state, user: Object.freeze({ ...result.state.user, version }) }),
+    Object.freeze({
+      ...result.state,
+      user: Object.freeze({ ...result.state.user, version }),
+      organizations,
+    }),
     result.audit.before,
     result.audit.after,
   );

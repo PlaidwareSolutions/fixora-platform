@@ -306,6 +306,16 @@ allows exactly a configured (provider, subject, permission key, resource) combin
 without a resource matching only a request without one, and denies everything else; it offers
 `setUnavailable(error)`, `setAvailable()` and `decisionCount`, and is test-only by contract.
 
+### The organization of a request (FIX-ID-007; ADR-0012 R9 amendment of 2026-11-07)
+
+`AuthorizeInput` and `AuthorizationRequest` carry an optional `organizationId`: an opaque string
+within the resource-id bounds (non-blank, no control character), validated like a resource id and
+frozen into the request and the returned `AuthorizedAction`. It is the organization a route
+resolved from the owning domain's facade; this package never interprets it. An implementation
+grants an organization-scoped role only while the principal has an active membership in exactly
+that organization, and a request without one holds nothing. It is a claim of the route, never of
+the client.
+
 ## Bounds
 
 `MAX_PROVIDER_NAME_LENGTH` (64; letters, digits, `.`, `_`, `-`), `MAX_SUBJECT_LENGTH` (256;

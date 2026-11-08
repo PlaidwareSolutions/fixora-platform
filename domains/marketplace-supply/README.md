@@ -52,6 +52,10 @@ an opaque token.
 
 ## Boundary
 
+- Since FIX-ID-007 the facade also exports `createMarketplaceSupplyFacade({ database })` with one
+  query, `contractorExists(id)`, on its own transaction: the confirmation `apps/api` makes before
+  Customer & Identity's authoriser decides inside a contractor company (the organization of ADR-0012
+  R9). FIX-SUP-002 replaces it with `GetContractor`.
 - The public surface is the exports map only: `@fixora/domain-marketplace-supply` resolves to
   `src/contracts/public.ts` and `@fixora/domain-marketplace-supply/events` to `src/contracts/events.ts`. The
   `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported

@@ -31,8 +31,29 @@ async function post(path: string, body?: unknown): Promise<Response> {
   return response;
 }
 
-export async function mintPrincipal(profile: E2eProfile): Promise<TestPrincipal> {
-  const response = await post('/principals', { profile });
+/** What a test may say about one sign-in (FIX-HO-021): the factor, the verified fact and its age. */
+export interface SignInFacts {
+  readonly factors?: readonly ('email_code' | 'password' | 'passkey')[];
+  readonly emailVerified?: boolean;
+  readonly authenticatedMinutesAgo?: number;
+}
+
+const factsBody = (facts: SignInFacts | undefined) =>
+  facts === undefined
+    ? {}
+    : {
+        ...(facts.factors === undefined ? {} : { factors: facts.factors }),
+        ...(facts.emailVerified === undefined ? {} : { email_verified: facts.emailVerified }),
+        ...(facts.authenticatedMinutesAgo === undefined
+          ? {}
+          : { authenticated_minutes_ago: facts.authenticatedMinutesAgo }),
+      };
+
+export async function mintPrincipal(
+  profile: E2eProfile,
+  facts?: SignInFacts,
+): Promise<TestPrincipal> {
+  const response = await post('/principals', { profile, ...factsBody(facts) });
   const body = (await response.json()) as { token: string; subject: string };
   return { token: body.token, subject: body.subject, profile };
 }
@@ -43,10 +64,18 @@ export async function expirePrincipal(principal: TestPrincipal): Promise<void> {
 }
 
 /** A new token for the same person (same subject and profile): signing in again after expiry. */
-export async function renewPrincipal(principal: TestPrincipal): Promise<TestPrincipal> {
-  const response = await post(`/principals/${principal.token}/renew`);
+export async function renewPrincipal(
+  principal: TestPrincipal,
+  facts?: SignInFacts,
+): Promise<TestPrincipal> {
+  const response = await post(`/principals/${principal.token}/renew`, factsBody(facts));
   const body = (await response.json()) as { token: string; subject: string };
   return { token: body.token, subject: body.subject, profile: principal.profile };
+}
+
+/** FIX-HO-021: the principal's sign-in is now `minutes` old (the same token), for the 15-minute rule. */
+export async function agePrincipal(principal: TestPrincipal, minutes: number): Promise<void> {
+  await post(`/principals/${principal.token}/age`, { minutes });
 }
 
 /** Every credential check fails as the provider being unavailable until `restoreProvider`. */

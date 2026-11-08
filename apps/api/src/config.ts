@@ -73,6 +73,14 @@ export const apiSection = defineSection('api', {
       'The browser origins that may call /api/v1 (FIX-SEC-002): the literal none, or a comma-separated list of exact origins (scheme://host[:port]); https only, except a loopback http origin when APP_ENV is development; never * or null. Required with no default',
     owner: 'FIX-SEC-002',
   }),
+  ORGANIZATION_INVITATION_LIFETIME_MS: field
+    .integer({
+      min: 1,
+      description:
+        'How long an organization invitation stays valid, in milliseconds (OD-W3-08, FIX-ID-007). No default and no value in code: while it is unset, creating an invitation fails closed with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE and writes nothing. The founder sets it',
+      owner: 'FIX-ID-007',
+    })
+    .optional(),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',
@@ -95,6 +103,11 @@ export interface ApiSettings {
   readonly stream: StreamSettings | undefined;
   /** The browser origins `/api/v1` answers cross-origin (FIX-SEC-002, decision D8); none for `none`. */
   readonly cors: CorsPolicy;
+  /**
+   * FIX-ID-007 (OD-W3-08): the organization invitation lifetime, or `undefined` while the founder has
+   * not set it; there is no default, and with `undefined` no invitation can be created.
+   */
+  readonly organizationInvitationLifetimeMs: number | undefined;
 }
 
 /**
@@ -145,6 +158,7 @@ export function apiSettingsFrom(config: ApiConfig, environment: AppEnvironment):
     healthCheckTimeoutMs: config.API_HEALTH_CHECK_TIMEOUT_MS,
     stream: streamSettingsFrom(config),
     cors: parseCorsOrigins(config.API_CORS_ALLOWED_ORIGINS, environment),
+    organizationInvitationLifetimeMs: config.ORGANIZATION_INVITATION_LIFETIME_MS,
   };
   return Object.freeze(settings);
 }

@@ -58,8 +58,10 @@ describe('the staff-route declaration (AC-01)', () => {
     }
   });
 
-  test('exactly the founder power actions declare a recent sign-in', () => {
-    const recent = ROUTES.filter((route) => route.access?.recentAuthentication === true)
+  test('exactly the founder power actions declare a recent sign-in among the staff routes', () => {
+    const recent = ROUTES.filter(
+      (route) => isStaff(route.path) && route.access?.recentAuthentication === true,
+    )
       .map((route) => route.operationId)
       .sort();
     expect(recent).toEqual(POWER_ACTIONS);
@@ -73,7 +75,9 @@ describe('the staff-route declaration (AC-01)', () => {
     for (const route of ROUTES.filter((candidate) => !isStaff(candidate.path))) {
       expect(route.access?.requiredFactors, route.operationId).toBeUndefined();
       expect(route.access?.sessionAge, route.operationId).toBeUndefined();
-      expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(false);
+      expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(
+        HOMEOWNER_RECENT_ROUTES.includes(route.operationId),
+      );
     }
   });
 
@@ -91,6 +95,12 @@ describe('the staff-route declaration (AC-01)', () => {
     for (const route of staff) expect(route.stream, route.operationId).toBeUndefined();
   });
 });
+
+/**
+ * The homeowner routes that declare a recent sign-in themselves (OD-HO-001-04 item 6 for the
+ * homeowner): FIX-HO-021 D7's gate route. They declare neither staff rule.
+ */
+const HOMEOWNER_RECENT_ROUTES: readonly string[] = ['confirmRecentSignIn'];
 
 /** The pipeline's clock, so session ages are exact. */
 const NOW = new Date('2026-11-07T18:00:00.000Z');
@@ -252,9 +262,14 @@ describe('every other authenticated route is unchanged (AC-06)', () => {
         'no-facts',
       ] as const) {
         const code = await answer(route, who);
-        expect(STAFF_REFUSALS.has(code), `${route.operationId} answered ${code} to ${who}`).toBe(
-          false,
-        );
+        // a homeowner route that declares recency answers its own rule; never a staff rule
+        const own =
+          HOMEOWNER_RECENT_ROUTES.includes(route.operationId) &&
+          code === 'AUTH_RECENT_SIGN_IN_REQUIRED';
+        expect(
+          STAFF_REFUSALS.has(code) && !own,
+          `${route.operationId} answered ${code} to ${who}`,
+        ).toBe(false);
       }
     },
   );

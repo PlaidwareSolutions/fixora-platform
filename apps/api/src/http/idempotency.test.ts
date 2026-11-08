@@ -15,7 +15,7 @@ import {
   TEST_ROUTE_AUTHORIZER,
   createStubActorResolver,
 } from '../test-support/access.js';
-import { createRouter, defineRoute } from './router.js';
+import { type ApiResponse, createRouter, defineRoute } from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
 
 /**
@@ -89,7 +89,8 @@ afterEach(async () => {
 });
 
 async function start(
-  handler: (body: unknown) => Promise<{ status: 201; data: JsonValue } | { status: 204 }>,
+  handler: (body: unknown) => Promise<ApiResponse>,
+  idempotency: 'required' | 'none' = 'required',
 ) {
   const sink: MemorySink = createMemorySink();
   const store = fakeDatabase();
@@ -102,9 +103,9 @@ async function start(
       auth: 'authenticated',
       access: TEST_ROUTE_ACCESS,
       body: 'json',
-      idempotency: 'required',
+      idempotency,
       handle: async (request) => {
-        expect(request.transaction).toBeDefined();
+        if (idempotency === 'required') expect(request.transaction).toBeDefined();
         effects.push(request.body);
         return handler(request.body);
       },
@@ -135,6 +136,48 @@ async function start(
 
 const created = (body: unknown) =>
   Promise.resolve({ status: 201 as const, data: { echo: body as JsonValue } });
+
+describe('one-time response fields (FIX-ID-007: `once`, never stored)', () => {
+  test('the first answer carries the field, the stored record and the replay do not', async () => {
+    const h = await start(() =>
+      Promise.resolve({ status: 201 as const, data: { id: 'x' }, once: { link: 'secret-link' } }),
+    );
+    const first = await h.post({ 'idempotency-key': 'key-00000010' }, { a: 1 });
+    expect(((await first.json()) as { data: unknown }).data).toEqual({
+      id: 'x',
+      link: 'secret-link',
+    });
+    const replay = await h.post({ 'idempotency-key': 'key-00000010' }, { a: 1 });
+    expect(replay.headers.get('idempotency-replayed')).toBe('true');
+    expect(((await replay.json()) as { data: unknown }).data).toEqual({ id: 'x' });
+    expect(JSON.stringify([...h.store.rows.values()])).not.toContain('secret-link');
+    expect(JSON.stringify(h.sink.records)).not.toContain('secret-link');
+  });
+
+  test('a route without an idempotency record that returns one is a 500 and the field is not sent', async () => {
+    // a programming-error guard: it runs after the handler, so it cannot be enforced before the
+    // handler's effects; such a route has no stored record to leak the field into either
+    const h = await start(
+      () =>
+        Promise.resolve({ status: 200 as const, data: { id: 'x' }, once: { link: 'secret-link' } }),
+      'none',
+    );
+    const answered = await h.post({}, { a: 1 });
+    expect(answered.status).toBe(500);
+    expect(JSON.stringify(await answered.json())).not.toContain('secret-link');
+  });
+
+  test('a field beside data that is not an object is a 500, and the replay carries no field', async () => {
+    const h = await start(() =>
+      Promise.resolve({ status: 201 as const, data: ['x'], once: { link: 'secret-link' } }),
+    );
+    const first = await h.post({ 'idempotency-key': 'key-00000011' }, { a: 1 });
+    expect(first.status).toBe(500);
+    expect(JSON.stringify(await first.json())).not.toContain('secret-link');
+    const replay = await h.post({ 'idempotency-key': 'key-00000011' }, { a: 1 });
+    expect(JSON.stringify(await replay.json())).not.toContain('secret-link');
+  });
+});
 
 describe('idempotent routes', () => {
   test('a missing or ill-formed key is refused before the handler runs', async () => {

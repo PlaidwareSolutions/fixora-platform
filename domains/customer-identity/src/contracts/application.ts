@@ -99,6 +99,24 @@ import {
   type FixtureDeletionRule,
   createAccountDeletionWorkflowJob,
 } from '../application/commands/account-deletion-workflow.js';
+import {
+  type AcceptOrganizationInvitationInput,
+  type InviteToOrganizationInput,
+  ORGANIZATION_INVITATION_ACCEPT,
+  ORGANIZATION_INVITATION_CREATE,
+  ORGANIZATION_INVITATION_REVOKE,
+  ORGANIZATION_MEMBER_REMOVE,
+  type RemoveOrganizationMemberInput,
+  type RevokeOrganizationInvitationInput,
+  acceptOrganizationInvitation,
+  inviteToOrganization,
+  removeOrganizationMember,
+  revokeOrganizationInvitation,
+} from '../application/commands/organization.js';
+import {
+  type OrganizationInvitationExpirySettings,
+  createOrganizationInvitationExpiryJob,
+} from '../application/commands/organization-invitation-expiry.js';
 import { createPropertyCreatedConsumer } from '../application/commands/property-created-consumer.js';
 import {
   type RetentionHoldPort,
@@ -117,6 +135,13 @@ import {
   listHouseholdMembers,
 } from '../application/queries/households.js';
 import { PERMISSION_LIST, getPermissions } from '../application/queries/permissions.js';
+import {
+  ORGANIZATION_MEMBERSHIP_LIST,
+  ORGANIZATION_MEMBER_LIST,
+  findOrganizationOfInvitationSecret,
+  getOrganizationMemberships,
+  listOrganizationMembers,
+} from '../application/queries/organization.js';
 import {
   PROPERTY_ACCESS_LIST,
   findPropertyAccessGrantHolder,
@@ -176,6 +201,22 @@ export type {
   RevokedPropertyAccessGrantDto,
   SystemGrantPropertyAccessInput,
 } from '../application/commands/property-access.js';
+export type {
+  AcceptOrganizationInvitationInput,
+  AcceptedOrganizationInvitationDto,
+  CreatedOrganizationInvitation,
+  InviteToOrganizationInput,
+  OrganizationInvitationDto,
+  RemoveOrganizationMemberInput,
+  RemovedOrganizationMemberDto,
+  RevokeOrganizationInvitationInput,
+} from '../application/commands/organization.js';
+export type {
+  OrganizationMemberDto,
+  OrganizationMembersDto,
+  OrganizationMembershipDto,
+  OrganizationMembershipsDto,
+} from '../application/queries/organization.js';
 export type { CurrentUserContextDto } from '../application/queries/current-user.js';
 export type { PermissionsDto } from '../application/queries/permissions.js';
 export type {
@@ -204,6 +245,12 @@ export {
   HOUSEHOLD_INVITE,
   HOUSEHOLD_MEMBER_LIST,
   HOUSEHOLD_READ,
+  ORGANIZATION_INVITATION_ACCEPT,
+  ORGANIZATION_INVITATION_CREATE,
+  ORGANIZATION_INVITATION_REVOKE,
+  ORGANIZATION_MEMBERSHIP_LIST,
+  ORGANIZATION_MEMBER_LIST,
+  ORGANIZATION_MEMBER_REMOVE,
   PERMISSION_LIST,
   PROPERTY_ACCESS_GRANT,
   PROPERTY_ACCESS_LIST,
@@ -247,6 +294,12 @@ export const IDENTITY_PERMISSIONS: readonly IdentityPermission[] = Object.freeze
   USER_CLOSE,
   ROLE_ASSIGN,
   ROLE_REVOKE,
+  ORGANIZATION_INVITATION_CREATE,
+  ORGANIZATION_INVITATION_REVOKE,
+  ORGANIZATION_MEMBER_LIST,
+  ORGANIZATION_MEMBER_REMOVE,
+  ORGANIZATION_INVITATION_ACCEPT,
+  ORGANIZATION_MEMBERSHIP_LIST,
 ]);
 
 export interface CustomerIdentityApplicationOptions {
@@ -263,6 +316,13 @@ export interface CustomerIdentityApplicationOptions {
   readonly outbox: Outbox;
   /** The events' `occurred_at` clock; the system clock by default. */
   readonly clock?: () => Date;
+  /**
+   * FIX-ID-007 AC-06: the organization invitation lifetime in milliseconds (OD-W3-08), a governed
+   * setting with no default in code. Production passes the configured value or nothing; with
+   * nothing, `inviteToOrganization` fails closed with a stable code and writes nothing. Suites pass
+   * a test-only value.
+   */
+  readonly organizationInvitationLifetimeMs?: number;
   /**
    * Test-only (D10): a registry and per-operation key lists that replace the production ones for
    * `VerifyUser` and the system `GrantPropertyAccess`. Production compositions never pass it.
@@ -325,6 +385,22 @@ export interface CustomerIdentityCommands {
     RevokePropertyAccessCommandInput,
     Awaited<ReturnType<typeof revokePropertyAccess>>
   >;
+  readonly inviteToOrganization: Command<
+    InviteToOrganizationInput,
+    Awaited<ReturnType<typeof inviteToOrganization>>
+  >;
+  readonly acceptOrganizationInvitation: Command<
+    AcceptOrganizationInvitationInput,
+    Awaited<ReturnType<typeof acceptOrganizationInvitation>>
+  >;
+  readonly revokeOrganizationInvitation: Command<
+    RevokeOrganizationInvitationInput,
+    Awaited<ReturnType<typeof revokeOrganizationInvitation>>
+  >;
+  readonly removeOrganizationMember: Command<
+    RemoveOrganizationMemberInput,
+    Awaited<ReturnType<typeof removeOrganizationMember>>
+  >;
 }
 
 /** The queries, each on its own read transaction. */
@@ -340,6 +416,13 @@ export interface CustomerIdentityQueries {
   readonly getCommunicationPreferences: (
     userId: string,
   ) => ReturnType<typeof getCommunicationPreferences>;
+  /** `GetOrganizationMemberships` (specification section 8): the user's own active memberships. */
+  readonly getOrganizationMemberships: (
+    userId: string,
+  ) => ReturnType<typeof getOrganizationMemberships>;
+  readonly listOrganizationMembers: (
+    organizationId: string,
+  ) => ReturnType<typeof listOrganizationMembers>;
 }
 
 /** The resource lookups a route's `access` declaration resolves before authorising (D3). */
@@ -348,6 +431,14 @@ export interface CustomerIdentityResources {
   readonly propertyAccessGrantHolder: (
     grantId: string,
   ) => ReturnType<typeof findPropertyAccessGrantHolder>;
+  /**
+   * The organization an invitation secret names (any status), for the acceptance route to confirm
+   * through the Supply facade before its transaction opens; `undefined` for a malformed or unknown
+   * secret. Takes the secret only to hash it: nothing returned or logged contains it.
+   */
+  readonly organizationOfInvitation: (
+    secret: unknown,
+  ) => ReturnType<typeof findOrganizationOfInvitationSecret>;
 }
 
 export interface CustomerIdentityApplication {
@@ -372,6 +463,9 @@ export function createCustomerIdentityApplication(
     telemetry: options.telemetry,
     outbox: options.outbox,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.organizationInvitationLifetimeMs === undefined
+      ? {}
+      : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
   });
   const commands: CustomerIdentityCommands = {
@@ -393,6 +487,10 @@ export function createCustomerIdentityApplication(
     grantPropertyAccess: (tx, input) => grantPropertyAccess(runtime, tx, input),
     grantPropertyAccessAsSystem: (tx, input) => grantPropertyAccessAsSystem(runtime, tx, input),
     revokePropertyAccess: (tx, input) => revokePropertyAccess(runtime, tx, input),
+    inviteToOrganization: (tx, input) => inviteToOrganization(runtime, tx, input),
+    acceptOrganizationInvitation: (tx, input) => acceptOrganizationInvitation(runtime, tx, input),
+    revokeOrganizationInvitation: (tx, input) => revokeOrganizationInvitation(runtime, tx, input),
+    removeOrganizationMember: (tx, input) => removeOrganizationMember(runtime, tx, input),
   };
   const queries: CustomerIdentityQueries = {
     getCurrentUserContext: (identity) => getCurrentUserContext(database, identity),
@@ -402,9 +500,12 @@ export function createCustomerIdentityApplication(
     getPropertyAccess: (userId) => getPropertyAccess(database, userId),
     getEffectiveConsent: (userId) => getEffectiveConsent(database, userId),
     getCommunicationPreferences: (userId) => getCommunicationPreferences(database, userId),
+    getOrganizationMemberships: (userId) => getOrganizationMemberships(database, userId),
+    listOrganizationMembers: (organizationId) => listOrganizationMembers(database, organizationId),
   };
   const resources: CustomerIdentityResources = {
     propertyAccessGrantHolder: (grantId) => findPropertyAccessGrantHolder(database, grantId),
+    organizationOfInvitation: (secret) => findOrganizationOfInvitationSecret(database, secret),
   };
   return Object.freeze({
     commands: Object.freeze(commands),
@@ -434,6 +535,11 @@ export type {
   AccountDeletionSettings,
   FixtureDeletionRule,
 } from '../application/commands/account-deletion-workflow.js';
+export {
+  ORGANIZATION_INVITATION_EXPIRY_ACTOR_KEY,
+  ORGANIZATION_INVITATION_EXPIRY_JOB_NAME,
+} from '../application/commands/organization-invitation-expiry.js';
+export type { OrganizationInvitationExpirySettings } from '../application/commands/organization-invitation-expiry.js';
 export { ERASE_USER_SYSTEM_ACTOR_KEYS } from '../application/commands/erase-user.js';
 
 export interface CustomerIdentityWorkerOptions {
@@ -449,6 +555,15 @@ export interface CustomerIdentityWorkerOptions {
    */
   readonly retentionHolds: RetentionHoldPort;
   readonly accountDeletion: AccountDeletionSettings;
+  /**
+   * FIX-ID-007 step 6: the organization invitation lifetime (OD-W3-08) and the expiry job's
+   * cadence. Given together or not at all: with no lifetime setting there is no expiry job and the
+   * worker composes none (AC-06).
+   */
+  readonly organizationInvitations?: {
+    readonly lifetimeMs: number;
+    readonly expiry: OrganizationInvitationExpirySettings;
+  };
   /** Test-only: a fixture rule standing in for OD-0011-2 (D10). Production passes none. */
   readonly fixtureDeletionRule?: FixtureDeletionRule;
   readonly clock?: () => Date;
@@ -462,6 +577,8 @@ export interface CustomerIdentityWorker {
   readonly consumers: readonly EventConsumer[];
   /** `AccountDeletionWorkflow`, for the FIX-DATA-007 scheduler. */
   readonly accountDeletionJob: ScheduledJob;
+  /** `ExpireOrganizationInvitations`; present only when the lifetime setting is (FIX-ID-007 AC-06). */
+  readonly organizationInvitationExpiryJob?: ScheduledJob;
 }
 
 /**
@@ -489,6 +606,9 @@ export function createCustomerIdentityWorker(
     telemetry: options.telemetry,
     outbox: options.outbox,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.organizationInvitations === undefined
+      ? {}
+      : { organizationInvitationLifetimeMs: options.organizationInvitations.lifetimeMs }),
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
   });
   return Object.freeze({
@@ -504,5 +624,14 @@ export function createCustomerIdentityWorker(
         ? {}
         : { fixtureDeletionRule: options.fixtureDeletionRule }),
     }),
+    ...(options.organizationInvitations === undefined
+      ? {}
+      : {
+          organizationInvitationExpiryJob: createOrganizationInvitationExpiryJob({
+            runtime,
+            database,
+            settings: options.organizationInvitations.expiry,
+          }),
+        }),
   });
 }

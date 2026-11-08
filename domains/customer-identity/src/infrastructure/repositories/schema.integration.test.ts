@@ -38,6 +38,8 @@ const WAVE_1_TABLES = [
   'household_role_permissions',
   'household_roles',
   'households',
+  'organization_invitations',
+  'organization_memberships',
   'permissions',
   'property_access_grants',
   'role_assignments',
@@ -141,10 +143,11 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
     });
     expect(column('property_access_grants', 'property_id')).toMatchObject({ data_type: 'uuid' });
     expect(column('household_members', 'household_role')).toMatchObject({ is_nullable: 'NO' });
-    // the optimistic-concurrency version on the two versioned aggregates only (D6)
+    // the optimistic-concurrency version on the versioned aggregates only (D6); FIX-ID-007 adds the
+    // two organization tables, whose rows carry a version (requirement, Concurrency)
     expect(
       rows.filter((row) => row.column_name === 'version').map((row) => row.table_name),
-    ).toEqual(['households', 'users']);
+    ).toEqual(['households', 'organization_invitations', 'organization_memberships', 'users']);
     // no personal field on the profile in Wave 1 (D7); no secret column for invitations yet
     expect(
       rows.filter((row) => row.table_name === 'user_profiles').map((row) => row.column_name),

@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import type { ApiRequest, RouteDefinition } from '../http/router.js';
 import { stubApiDomains } from '../test-support/domains.js';
 import { identityRoutes } from './identity.js';
+import { organizationRoutes } from './organization.js';
 
 /**
  * FIX-ID-002 AC-01 (decision D1; the plan's section 1.2.1): the composed identity routes are exactly
@@ -12,6 +13,8 @@ import { identityRoutes } from './identity.js';
  * on the four account routes only; every route declares `access` and its domain codes.
  */
 const ROUTES = identityRoutes(stubApiDomains().customerIdentity);
+// FIX-ID-007: the organization routes declare the other six Customer & Identity permissions
+const ORGANIZATION_ROUTES = organizationRoutes(stubApiDomains().organization);
 
 type Row = readonly [
   method: string,
@@ -26,6 +29,7 @@ type Row = readonly [
 const TABLE: readonly Row[] = [
   ['POST', '/api/v1/registrations', 'registerUser', 'account.register', true, false, true],
   ['GET', '/api/v1/me', 'getCurrentUserContext', 'account.read', false, false, true],
+  ['GET', '/api/v1/me/recent-sign-in', 'confirmRecentSignIn', 'account.read', false, false, false],
   ['GET', '/api/v1/me/permissions', 'getPermissions', 'permission.list', false, false, false],
   [
     'GET',
@@ -245,7 +249,10 @@ describe('the Customer & Identity route table (AC-01)', () => {
 
   test('every read route whose query maps stored rows declares IDENTITY_STATE_INVALID (review finding: two GETs left it out of their catalog)', () => {
     const reads = ROUTES.filter(
-      (route) => route.method === 'GET' && route.operationId !== 'getPermissions',
+      (route) =>
+        route.method === 'GET' &&
+        route.operationId !== 'getPermissions' &&
+        route.operationId !== 'confirmRecentSignIn',
     );
     expect(reads.map((route) => route.operationId).sort()).toEqual([
       'getCommunicationPreferences',
@@ -265,13 +272,16 @@ describe('the Customer & Identity route table (AC-01)', () => {
 
   test('each route names a permission the domain declares, with the same definition; every declaration has exactly one route', () => {
     const declared = new Map(IDENTITY_PERMISSIONS.map((entry) => [entry.permission.key, entry]));
-    for (const route of ROUTES) {
+    for (const route of [...ROUTES, ...ORGANIZATION_ROUTES]) {
       const entry = declared.get(route.access?.permission.key ?? '');
       expect(entry, route.operationId).toBeDefined();
       expect(route.access?.permission).toBe(entry?.permission);
     }
-    expect(new Set(ROUTES.map((route) => route.access?.permission.key)).size).toBe(23);
-    expect(declared.size).toBe(23);
+    expect(
+      new Set([...ROUTES, ...ORGANIZATION_ROUTES].map((route) => route.access?.permission.key))
+        .size,
+    ).toBe(29);
+    expect(declared.size).toBe(29);
   });
 
   test('self-service routes pass the acting user; an unregistered principal has none', async () => {
@@ -360,5 +370,37 @@ describe('the Customer & Identity route table (AC-01)', () => {
     await expect(resourceOf('revokePropertyAccess', { grantId: 'x' })).rejects.toMatchObject({
       code: 'IDENTITY_REQUEST_INVALID',
     });
+  });
+});
+
+describe('the recent sign-in check (FIX-HO-021 D7)', () => {
+  const route = ROUTES.find((candidate) => candidate.operationId === 'confirmRecentSignIn');
+
+  test('is a GET that reads nothing and declares the 15-minute rule and its refusal code', () => {
+    expect(route?.method).toBe('GET');
+    expect(route?.access?.recentAuthentication).toBe(true);
+    expect(route?.access?.permission.key).toBe('account.read');
+    expect(route?.access?.allowUnregistered).toBe(false);
+    expect(route?.idempotency).toBe('none');
+  });
+});
+
+describe('the recent sign-in check refuses an account whose address is not proven (FIX-HO-021 B1)', () => {
+  const route = ROUTES.find((candidate) => candidate.operationId === 'confirmRecentSignIn');
+  const call = async (status: string | undefined) =>
+    route?.handle({
+      actor: status === undefined ? { kind: 'unregistered' } : { kind: 'user', id: 'u', status },
+    } as never);
+
+  test('answers only for an ACTIVE account', async () => {
+    await expect(call('ACTIVE')).resolves.toMatchObject({ status: 200 });
+  });
+
+  test.each(['PENDING_VERIFICATION', 'SUSPENDED', 'CLOSED'])('refuses %s', async (status) => {
+    await expect(call(status)).rejects.toMatchObject({ code: 'IDENTITY_ACCOUNT_RESTRICTED' });
+  });
+
+  test('refuses a caller with no account', async () => {
+    await expect(call(undefined)).rejects.toMatchObject({ code: 'IDENTITY_ACCOUNT_RESTRICTED' });
   });
 });

@@ -397,6 +397,7 @@ describe('Account commands (D6, D10; AC-05, AC-07, AC-18, AC-19)', () => {
       user: userAt('CLOSED', 5),
       promotions: [{ householdId: HOUSEHOLD_ID, memberId: GRANT_ID, userId: OTHER_USER_ID }],
       endedMemberships: [{ householdId: HOUSEHOLD_ID, memberId: PROPERTY_ID }],
+      organizations: { endedMemberships: [], revokedRoles: [], revokedInvitationIds: [] },
     };
     const { store, calls } = fakeStore({
       runCloseAccount: () =>
@@ -415,7 +416,7 @@ describe('Account commands (D6, D10; AC-05, AC-07, AC-18, AC-19)', () => {
         body: { expected_version: 4 },
       }),
     );
-    expect(calls[0]?.args[1]).toEqual({ actor: ACTOR, userId: USER_ID, expectedVersion: 4 });
+    expect(calls[0]?.args[1]).toMatchObject({ actor: ACTOR, userId: USER_ID, expectedVersion: 4 });
     const promotions = [
       { household_id: HOUSEHOLD_ID, household_member_id: GRANT_ID, user_id: OTHER_USER_ID },
     ];
@@ -426,6 +427,7 @@ describe('Account commands (D6, D10; AC-05, AC-07, AC-18, AC-19)', () => {
       version: 5,
       ended_memberships: ended,
       promotions,
+      ended_organization_memberships: [],
     });
     const [row] = audits();
     expect(row?.[2]).toBe('identity.user.close');
@@ -435,6 +437,9 @@ describe('Account commands (D6, D10; AC-05, AC-07, AC-18, AC-19)', () => {
       status: 'CLOSED',
       ended_memberships: ended,
       promotions,
+      ended_organization_memberships: [],
+      revoked_organization_roles: 0,
+      revoked_organization_invitations: 0,
     });
     expect(result.event?.eventType).toBe('USER_CLOSED');
   });

@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 9,
+  version: 10,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -153,6 +153,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 9,
       description:
         'The SAFETY_ESCALATED consumer of fixora-worker (FIX-RISK-006 D-7, D-8; Trust & Risk specification section 10, ADR-0012 R4): records one risk finding per escalation through RecordRiskFinding, the only system actor that operation accepts.',
+    }),
+    Object.freeze({
+      key: 'customer-identity.organization-invitation-expiry',
+      actor_id: 'b6a41e0d-7c52-4d93-8e1f-2a5c9d7b3f64',
+      kind: 'job',
+      owner: 'FIX-ID-007',
+      since: 10,
+      description:
+        'The scheduled ExpireOrganizationInvitations job of fixora-worker (FIX-ID-007, ADR-0012 R4): moves SENT organization invitations past their expiry to EXPIRED; it exists only once the invitation lifetime setting does (OD-W3-08).',
     }),
   ]),
 });

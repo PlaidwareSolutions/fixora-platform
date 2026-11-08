@@ -8,6 +8,7 @@ import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type PropertyAccessLookup, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
 import { identityRoutes } from './identity.js';
+import { type OrganizationRoutesOptions, organizationRoutes } from './organization.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
 
 /**
@@ -22,6 +23,8 @@ import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
  */
 export interface ApiDomains {
   readonly customerIdentity: CustomerIdentityApplication;
+  /** FIX-ID-007: the organization routes, with the Supply confirmation their access declarations call. */
+  readonly organization: OrganizationRoutesOptions;
   readonly homeIntelligence: {
     readonly application: HomeIntelligenceApplication;
     readonly propertyAccess: PropertyAccessLookup;
@@ -45,6 +48,7 @@ export function apiRoutes(
     apiRootRoute(identity),
     ...healthRoutes(health),
     ...identityRoutes(domains.customerIdentity),
+    ...organizationRoutes(domains.organization),
     ...homeRoutes(domains.homeIntelligence),
     ...trustRiskRoutes(domains.trustRisk),
     ...diagnosisRoutes(domains.diagnosis),

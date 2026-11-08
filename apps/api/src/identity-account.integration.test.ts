@@ -275,6 +275,7 @@ describe('FIX-ID-002 account and self-service commands through the API', () => {
         version: 3,
         ended_memberships: [],
         promotions: [],
+        ended_organization_memberships: [],
       },
     ]);
     committedOneDomain();

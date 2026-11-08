@@ -12,6 +12,10 @@ import {
   HOUSEHOLD_MEMBER_INVITED,
   HOUSEHOLD_MEMBER_JOINED,
   HOUSEHOLD_OWNER_PROMOTED,
+  ORGANIZATION_INVITATION_ACCEPTED,
+  ORGANIZATION_INVITATION_CREATED,
+  ORGANIZATION_MEMBERSHIP_ENDED,
+  ORGANIZATION_MEMBERSHIP_STARTED,
   PROPERTY_ACCESS_GRANTED,
   PROPERTY_ACCESS_REVOKED,
   ROLE_ASSIGNED,
@@ -167,6 +171,45 @@ const EVENT_SPECS: Readonly<Record<string, EventSpec>> = Object.freeze({
     USER_DELETION_DUE,
     pick('USER_DELETION_DUE', ['user_id', 'effective_at']),
   ),
+  // FIX-ID-007: identifiers, role keys and the expiry only; no event ever carries the link or secret
+  ORGANIZATION_MEMBERSHIP_STARTED: spec(
+    ORGANIZATION_MEMBERSHIP_STARTED,
+    pick('ORGANIZATION_MEMBERSHIP_STARTED', [
+      'organization_membership_id',
+      'organization_id',
+      'user_id',
+      'invitation_id',
+    ]),
+  ),
+  ORGANIZATION_MEMBERSHIP_ENDED: spec(
+    ORGANIZATION_MEMBERSHIP_ENDED,
+    pick('ORGANIZATION_MEMBERSHIP_ENDED', [
+      'organization_membership_id',
+      'organization_id',
+      'user_id',
+      'end_cause',
+    ]),
+  ),
+  ORGANIZATION_INVITATION_CREATED: spec(
+    ORGANIZATION_INVITATION_CREATED,
+    pick('ORGANIZATION_INVITATION_CREATED', [
+      'invitation_id',
+      'organization_id',
+      'invited_by_user_id',
+      'role_keys',
+      'expires_at',
+    ]),
+  ),
+  ORGANIZATION_INVITATION_ACCEPTED: spec(
+    ORGANIZATION_INVITATION_ACCEPTED,
+    pick('ORGANIZATION_INVITATION_ACCEPTED', [
+      'invitation_id',
+      'organization_id',
+      'accepted_by_user_id',
+      'organization_membership_id',
+      'role_keys',
+    ]),
+  ),
 });
 
 /** The facts' domain aggregate spelling to the envelope's `aggregate_type`. */
@@ -178,6 +221,8 @@ const AGGREGATE_TYPES: Readonly<Record<string, string>> = Object.freeze({
   communication_preference: 'CommunicationPreference',
   role_assignment: 'RoleAssignment',
   property_access_grant: 'PropertyAccessGrant',
+  organization_membership: 'OrganizationMembership',
+  organization_invitation: 'OrganizationInvitation',
 });
 
 /**

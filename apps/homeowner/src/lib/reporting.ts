@@ -11,6 +11,14 @@ export type ReportKind = 'error' | 'funnel';
 export const FUNNEL_EVENTS = Object.freeze([
   'sign_in_started',
   'sign_in_completed',
+  // FIX-HO-021 (password sign-up, reset and passkeys): names only, never an address, code, token or credential id
+  'sign_up_started',
+  'verification_sent',
+  'email_verification_completed',
+  'reset_requested',
+  'reset_completed',
+  'passkey_registered',
+  'passkey_removed',
   'terms_accepted_viewed',
   'household_created_viewed',
   // FIX-HO-002 (property onboarding)

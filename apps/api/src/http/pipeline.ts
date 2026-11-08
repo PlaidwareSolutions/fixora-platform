@@ -40,7 +40,7 @@ import {
   type RateLimiter,
 } from '@fixora/platform-security';
 import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
-import type { JsonValue } from '@fixora/shared-types';
+import { type JsonValue, isRecord } from '@fixora/shared-types';
 
 import { type ActorResolver, type ResolvedActor, readResolvedActor } from './actor.js';
 import { authenticateRequest } from './authentication.js';
@@ -227,6 +227,31 @@ function asStored(response: ApiResponse): IdempotentResult {
   return data === undefined
     ? { status: response.status ?? 200 }
     : { status: response.status ?? 200, data: response.data };
+}
+
+/** The one-time fields a handler returned beside its stored data (FIX-ID-007), if any. */
+function onceOf(response: ApiResponse): Readonly<Record<string, JsonValue>> | undefined {
+  return 'once' in response ? response.once : undefined;
+}
+
+/**
+ * The first answer of an idempotent route: the stored data with the one-time fields merged in. The
+ * merge applies to an object `data` only (a one-time field beside an array or a scalar is a
+ * programming error and is refused, never dropped); nothing merged here is ever stored.
+ */
+function withOnce(
+  stored: ApiResponse,
+  once: Readonly<Record<string, JsonValue>> | undefined,
+): ApiResponse {
+  if (once === undefined) return stored;
+  const data: unknown = 'data' in stored ? stored.data : undefined;
+  if (stored.status === 204 || !isRecord(data) || Array.isArray(data)) {
+    throw new Error('a one-time field was returned beside data that is not an object');
+  }
+  return {
+    status: stored.status ?? 200,
+    data: { ...(data as Readonly<Record<string, JsonValue>>), ...once },
+  };
 }
 
 /** A stored result as the success writer takes it: the same status and data as the first answer. */
@@ -710,11 +735,23 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
                 Promise.resolve().then(() => access.resource?.(apiRequest)),
                 controller.signal,
               );
+        // FIX-ID-007 (ADR-0012 R9 amendment): the organization the owning domain confirmed, if the
+        // route declares a resolver; `undefined` is passed as absent, so the authoriser denies
+        const organizationId =
+          access.organization === undefined
+            ? undefined
+            : await underDeadline(
+                Promise.resolve().then(() => access.organization?.(apiRequest)),
+                controller.signal,
+              );
         await underDeadline(
           authorize(
-            resource === undefined
-              ? { principal, permission: access.permission }
-              : { principal, permission: access.permission, resource },
+            {
+              principal,
+              permission: access.permission,
+              ...(resource === undefined ? {} : { resource }),
+              ...(organizationId === undefined ? {} : { organizationId }),
+            },
             { authorizer },
           ),
           controller.signal,
@@ -799,6 +836,10 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         );
       } else if (route.idempotency !== 'required') {
         const result = await underDeadline(route.handle(apiRequest), controller.signal);
+        if (onceOf(result) !== undefined) {
+          // a one-time field has meaning only beside an idempotency record (FIX-ID-007); fail closed
+          throw new Error('a route without an idempotency record returned a one-time field');
+        }
         status = writeSuccess(response, context, result, cors.headers);
       } else {
         if (key === undefined || database === undefined || principal.kind !== 'authenticated') {
@@ -820,20 +861,27 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         const afterCommit = (hook: () => Promise<void> | void): void => {
           afterCommitHooks.push(hook);
         };
+        // FIX-ID-007: a one-time field the handler returned beside the stored data (never stored)
+        let once: Readonly<Record<string, JsonValue>> | undefined;
         // The transaction outlives a deadline: a late success still commits and a retry replays it.
         const outcome = await underDeadline(
           database.transaction((transaction) =>
-            runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () =>
-              asStored(await handle(Object.freeze({ ...apiRequest, transaction, afterCommit }))),
-            ),
+            runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () => {
+              const answered = await handle(
+                Object.freeze({ ...apiRequest, transaction, afterCommit }),
+              );
+              once = onceOf(answered);
+              return asStored(answered);
+            }),
           ),
           controller.signal,
         );
         idempotency = outcome.outcome;
+        const stored = asResponse(outcome.result);
         status = writeSuccess(
           response,
           context,
-          asResponse(outcome.result),
+          outcome.outcome === 'applied' ? withOnce(stored, once) : stored,
           outcome.outcome === 'replayed'
             ? { ...cors.headers, 'idempotency-replayed': 'true' }
             : cors.headers,

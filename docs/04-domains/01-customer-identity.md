@@ -383,3 +383,25 @@ The domain foundation is complete when:
 - **Section 10, Consumed events.** `USER_DELETION_DUE` is consumed by this domain (consumer `customer-identity.account-deleted`), which erases the user's personal data unless a retention hold applies (ADR-0011).
 - **Section 16, Background jobs.** `AccountDeletionWorkflow` publishes `USER_DELETION_DUE`; its delay and selection predicate stay governed placeholders (OD-0011-2).
 - **Requirements.** FIX-ID-004 registers the events and implements the publisher and the consumer.
+
+# Amendment 2026-11-07: Organization membership, partner roles and invitations
+
+**Recorded by the FIX-ID-007 plan under the founder's decisions of 2026-11-07 (round 6, item 4: OD-SUP-001-02 option A, OD-W3-07 default and OD-W3-14 option A; round 7, item 1: the catalog row) and ADR-0012 R8 and its R9 amendment of the same date.** The invitation lifetime (OD-W3-08) and whether an organization may have more than one `contractor_admin` user are not decided; this amendment decides neither. It adds to sections 3, 7, 8, 9 and 16; the text above is unchanged and reads together with it.
+
+- **Section 3, Owned entities.** `OrganizationMembership` is built as a user, an organization id and a start and an end time (active while the end time is empty). The organization id is `supply.contractors.id`, held as an opaque uuid with no foreign key and no read of the `supply` schema (ADR-0012 R9 amendment). `OrganizationInvitation` is an authoritative entity of schema `identity` that this amendment adds: an invitation to join an organization in named partner roles, with the state machine of section 5 (created, sent, accepted, expired, revoked), a version, and an acceptance secret stored only as a hash. The manifest lists entities from the table above only; this entity joins that list when the table itself is amended.
+- **Section 7, Command contract.** `InviteToOrganization` (Mutation) creates an invitation and returns its one-time link once, to the inviter, who sends it themselves (OD-W3-14 option A); it is refused with a stable code while the lifetime setting is unset. It is idempotent when externally retried and audited.
+- **Section 7, Command contract.** `AcceptOrganizationInvitation` (Mutation) starts the membership and assigns the invited roles in one transaction; a wrong, used, expired or revoked link gives one indistinguishable refusal.
+- **Section 7, Command contract.** `RevokeOrganizationInvitation` (Mutation) ends a pending invitation.
+- **Section 7, Command contract.** `RemoveOrganizationMember` (Mutation) ends a membership and revokes the member's roles in that organization in one transaction; the last administrator is never removed or demoted.
+- **Section 8, Query Contract.** `ListOrganizationMembers` (Query) returns an organization's active members and their role keys, authorized by organization scope. `GetOrganizationMemberships` (above) returns the acting user's own.
+- **Section 9, Published canonical events.** `ORGANIZATION_MEMBERSHIP_STARTED` v1, published through the outbox when an invitation is accepted.
+- **Section 9, Published canonical events.** `ORGANIZATION_MEMBERSHIP_ENDED` v1, published through the outbox when a member is removed or their account closes.
+- **Section 9, Published canonical events.** `ORGANIZATION_INVITATION_CREATED` v1, published through the outbox with the roles and the expiry, never the link, the secret or its hash.
+- **Section 9, Published canonical events.** `ORGANIZATION_INVITATION_ACCEPTED` v1, published through the outbox when the membership starts.
+- **Section 16, Background jobs.** `ExpireOrganizationInvitations` moves `SENT` invitations past their expiry to `EXPIRED`; it is composed only once the lifetime setting exists.
+- **Section 6, Invariants.** An `organization` role grants only while the user has an active membership there (ADR-0012 R8), a membership ends only after its organization roles, and, until the founder decides otherwise, an organization has at most one active `contractor_admin`, who is never revoked while their account is open. The names of the four events and the shape of the invitation are engineering choices of the FIX-ID-007 plan, open to correction by the lead.
+- **Requirements.** FIX-ID-007 implements all of the above; FIX-SUP-002 reads membership through the facade `GetOrganizationMemberships`; FIX-SUP-004 decides whether the closure of a contractor ends memberships by an event.
+
+# Amendment 2026-11-07: passkey recent sign-in and verification order (FIX-HO-021)
+
+Passkey registration and removal happen at the identity provider, so the API offers a recent-sign-in check (`GET /api/v1/me/recent-sign-in`) the client must pass first; the check is advisory until the founder decides on server-mediated registration, and it refuses any account that is not `ACTIVE`. Password and passkey credentials are created only after the account's address is proven (sign-up is email first).
