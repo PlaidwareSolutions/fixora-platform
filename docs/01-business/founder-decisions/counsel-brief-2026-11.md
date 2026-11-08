@@ -2,7 +2,7 @@
 
 | Record | |
 |---|---|
-| Prepared | 2026-11-02; Wave 2 additions and question 10 added 2026-11-07 |
+| Prepared | 2026-11-02; Wave 2 additions and question 10 added 2026-11-07; facts refreshed 2026-11-08 (identity provider chosen; pilot communities named) |
 | For | The founder's outside counsel (United States; launch in Texas) |
 | From | Fixora engineering, for the founder |
 | Purpose | Get counsel's answers to ten open questions before Fixora's beta, the first release to real users: the original eight, the Wave 2 additions (question 9) and one new question about closing a case with no safety concern (question 10) |
@@ -22,11 +22,11 @@ Each question section has the same five parts:
 
 ## Fixora in five lines
 
-1. Fixora is a home-services marketplace that connects homeowners with licensed, insured technicians and contractors. It launches in West and Southwest Greater Houston: Katy, Fulshear, Richmond and Sugar Land, in Fort Bend County and the neighbouring parts of Harris and Waller counties, Texas (FD-01).
+1. Fixora is a home-services marketplace that connects homeowners with licensed, insured technicians and contractors. It launches in West and Southwest Greater Houston: Katy, Fulshear, Richmond and Sugar Land, in Fort Bend County and the neighbouring parts of Harris and Waller counties, Texas (FD-01). On 2026-11-08 the founder named the pilot: a six-community cluster around Richmond (Aliana, Old Orchard, Windsor Estates, Shiloh Lake Estates, Harvest Green and Pecan Grove), service area ZIP codes 77406 and 77407.
 2. A homeowner app lets a person create an account, form a household with other members, add a property with its systems and equipment, and keep a service history that stays with the house. Homeowners outside the service area can join a waitlist.
 3. A later release adds video diagnosis. The homeowner records video and photos inside the home, optionally with spoken narration, and AI services and human reviewers use them to diagnose a problem. Other people, including children and guests, may appear or be heard.
 4. Data categories: account and profile data; household membership; property address, equipment and repair facts; consent and terms-acceptance history; audit records and policy decision records, which name people only by internal identifier; home video, photos and audio (later); payments, complaints and claims evidence (later).
-5. Today no real person's data is held. Deployed systems reject every sign-in until an identity provider is chosen. The current build phase (Wave 1: identity, property and business-rule foundations) runs on placeholders for every legal text and every legal period.
+5. Today no real person’s data is held. Sign-in runs through the chosen identity provider (Stytch) in the Development environment only, used by the founders for testing; every account is a test account, and the Staging environment still rejects sign-in. The identity, property and business-rule foundations are complete; the current build phase (Wave 2: the video-diagnosis journey) runs on placeholders for every legal text and every legal period.
 
 ## Summary
 
