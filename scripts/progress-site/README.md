@@ -74,9 +74,9 @@ width so its trend reads clearly (owner requests of 2026-11-01); the headline fi
 claims block and the derived visuals in one row: a combined **Progress** tile, two cells wide from
 tablet width (owner request of 2026-11-07), holding the wave's progress, its exit gate and the whole
 plan, each a section with its own label and bar; a combined
-tile of **next up** (the last merge and any work in progress) and the **founder decisions** (the
-first ones needed), a Blocked tile only when something is blocked, the static **hosting spend**
-tile and, last, the **Now** tile, three cells wide at tablet width and two on desktop, only while an
+tile of **next up** (the last merge and any work in progress), the **founder decisions** (the
+first ones needed) and the static **hosting spend** (owner request of 2026-11-08), a Blocked tile
+only when something is blocked and, last, the **Now** tile, three cells wide at tablet width and two on desktop, only while an
 open pull request carries a status block (see "The Now tile" below; layout by owner requests of
 2026-11-02 and 2026-11-07);
 then one cell per roadmap wave. The summary, the progress tile and the exit gate tile follow the wave
@@ -203,8 +203,9 @@ over when the projection exceeds it, otherwise within budget) and rejects a bloc
 Key order is free; every key is required.
 
 `report-model.mjs` reads the block into `model.spend` (`null` when the block is absent, so older
-reports and fixtures keep building). The status view then shows a **Hosting spend** tile, last in
-the status tiles row beside the founder decisions (owner requests of 2026-11-01): "Not yet provisioned" with the budget, or the spend against the budget
+reports and fixtures keep building). The status view then shows a **Hosting spend** section, the last
+section of the combined next-up and founder-decisions tile (owner requests of 2026-11-01 and
+2026-11-08): "Not yet provisioned" with the budget, or the spend against the budget
 with a bar, the billing period, the projection ("too early to project" without one) and the read
 time in UTC. When the spend is projected over or over the budget the tile adds a "Projected over
 budget" or "Over budget" badge and the bar turns amber or red (`bar-warn`, `bar-over`); the badge
