@@ -96,6 +96,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-02 Media rules: length, size, types, number of clips (founder, engineering proposes)
 
+**Decided 2026-11-08 (round 8): the engineering proposal, held in server configuration, never in code or the client alone.** Per case: 3 video clips of at most 60 seconds and 500 MB in all; 10 photos of at most 15 MB each; 2 minutes of audio; video up to 1080p, H.264 or HEVC; photos JPEG, PNG or HEIC. Revisited when the AI vendor is chosen, since the vendor’s input limits may tighten them. Wiring the values into `RequestMediaUpload` validation and the capture screens is engineering work owed.
+
 - **Question.** How long, how large and what kind of video, audio and photo may a homeowner upload for one case?
 - **Why it matters.** It sets upload failure rates on mobile networks, AI cost per case and storage. `docs/05-platform/` and the storage package choose no limit (`platform/storage/README.md`, "Boundaries"); Initial Deployment Specification section 66 requires validation before expensive processing but sets no number.
 - **Who.** Founder, on an engineering proposal built from the chosen vendor's limits (so it depends on OD-W2-01).
@@ -235,6 +237,7 @@ Raised by FIX-OPSW-001 (`docs/requirements/wave-2/FIX-OPSW-001.md`, plan section
   - **Blocks.** Binding a hostname (OD-OPSW-001-01).
   - **Recommendation.** Decide with OD-SEC-002-06 and -07 in one round; no hostname before an access mechanism.
   - **Still open (2026-11-07).** OD-SEC-002-06 (the Operations and Management access mechanism; Cloudflare Access would be an ADR candidate) and OD-SEC-002-07 (origin lock-down) were not part of rounds 6 and 7. `FIX-SEC-004` states them as open and does not replace them.
+  - **Decided 2026-11-08 (round 8), direction:** Cloudflare Access on the Fixora Cloudflare account restricts the staff hosts at the edge (OD-SEC-002-06), with the origin locked to Cloudflare (OD-SEC-002-07); free tier, no new spend. An Architecture Decision Record is drafted for the owner’s approval, and no hostname is bound before FIX-SEC-004 Part 4 is merged and the AC-14 live proof passes (rule R-1).
 
 ### OD-OPSW-005-01 to OD-OPSW-005-03 AI review workbench: media, lists and stranded reviews (owner; founder)
 
@@ -262,6 +265,8 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
 
 ### OD-W2-12 AI monthly spend ceiling (founder; spend)
 
+**Decided 2026-11-08 (round 8): $50 per month, monitored**, across Development, Staging and the bake-off, in the same manner as the hosting budget: shown on the progress report once the AI worker spends at all, an alert on approach, no hard stop. Revisited before the invited beta.
+
 - **Question.** How much may Fixora spend on AI per month in Development, Staging and the beta?
 - **Why it matters.** Initial Deployment Specification section 65 requires cost tracking and budget alerts but sets no number; the $50 hosting budget excludes it.
 - **Blocks.** Production-grade enabling of the AI worker with a real provider.
@@ -277,7 +282,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
 - **Round 6, item 5 (2026-11-07).** FIX-HO-021 delivers password and passkeys only; Google and Apple come later and OD-HO-021-01 stays open.
 - **OD-HO-021-02.** Turn on `Manage user data` (and any other SDK setting the plan names) in the Stytch project, with the sealed variables of OD-HO-001-03. Blocks the live proof and password and passkey in a real environment. **The owner turns it on at the lead's cue (round 6, item 5, 2026-11-07).**
 - **OD-HO-021-03.** Any password rule beyond the provider's policy is a founder value; none is proposed.
-- **H1 (FIX-HO-021, engineering proposes; ADR-level).** Passkeys are added and removed at the identity provider from the browser, so the 15-minute recent sign-in rule cannot be enforced by the server for them; Fixora offers an advisory check (`GET /api/v1/me/recent-sign-in`) that also refuses accounts whose address is not proven. Options: accept the advisory check (recommended for the invited beta), or have the server make the provider's passkey calls on the person's behalf (an ADR; more server work). Blocks nothing now. The live proof also asks whether a code verification plus `resetBySession` ends the provider's other sessions, and whether passkeys registered before verification are removed or flagged once the address verifies; if neither holds, an attacker's session or passkey could survive the real owner's verification and the choice above needs revisiting.
+- **H1 (FIX-HO-021, engineering proposes; ADR-level).** Passkeys are added and removed at the identity provider from the browser, so the 15-minute recent sign-in rule cannot be enforced by the server for them; Fixora offers an advisory check (`GET /api/v1/me/recent-sign-in`) that also refuses accounts whose address is not proven. Options: accept the advisory check (recommended for the invited beta), or have the server make the provider's passkey calls on the person's behalf (an ADR; more server work). Blocks nothing now. The live proof also asks whether a code verification plus `resetBySession` ends the provider’s other sessions, and whether passkeys registered before verification are removed or flagged once the address verifies; if neither holds, an attacker’s session or passkey could survive the real owner’s verification and the choice above needs revisiting. **Decided 2026-11-08 (round 8): the advisory check stands through the internal alpha; the server-mediated question is decided by an Architecture Decision Record before the invited beta; the AC-11 live checks named here run first.**
 - **H3 (FIX-HO-021, engineering proposes; ADR-level, only if the live check shows it).** Whether the provider's raw answers to sign-up and reset differ for known and unknown addresses to a script holding the public token. If they do, server-mediated sign-up and reset are needed to resist enumeration at the network level. Decided after the live proof (AC-11), together with the two session and passkey survival checks named under H1.
 
 ## 4. Wave 3 decisions
