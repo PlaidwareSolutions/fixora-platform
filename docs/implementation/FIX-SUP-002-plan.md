@@ -46,7 +46,7 @@ Section 7 and 8 names on the left; routes on the right. All routes are under `/a
 | `SetServiceZone` | `setTechnicianServiceZones`, `setContractorServiceZones` POST `/technicians/{id}/service-zones`, `/contractors/{id}/service-zones` (V) | Replaces the set; regions confirmed by route |
 | `SetAvailability` | `setTechnicianAvailability` POST `/technicians/{id}/availability` (V) | Replaces the windows |
 | `GetContractor` | `getContractor` GET `/contractors/{id}` | |
-| `GetTechnician` | `getTechnician` GET `/technicians/{id}`; `getMyTechnician` GET `/me/technician` | `user_id` never returned |
+| `GetTechnician` | `getTechnician` GET `/technicians/{id}`; `getMyTechnician` GET `/contractors/{contractorId}/technicians/me` | `user_id` never returned |
 | `GetTechnicianSkills`, `GetAvailability`, `GetServiceZones` | GET `/technicians/{id}/skills|availability|service-zones`, `/contractors/{id}/service-zones` | |
 | `GetCredentialStatus` | `getCredential`, `listTechnicianCredentials` GET `/credentials/{id}`, `/technicians/{id}/credentials` | Status and dates; no licence number, policy number, decider or key |
 | `GetTechnicianEligibility` | `getTechnicianEligibility` GET `/technicians/{id}/eligibility` | One function, `evaluateEligibility` |
@@ -108,8 +108,58 @@ Organization-typed, `technician` only: `technician.self.profile.create`, `techni
 
 ## 7. Break-by-hand record
 
-(filled in after the tests pass)
+Branch head at the time: after `FIX-SUP-002: helper unit tests, credential decider and holder tests`. Each rule was broken once by hand (a script applied one edit, ran the named suite on PostgreSQL 16, recorded the result and restored the file with `git checkout`; the tree was clean afterwards). 26 of 26 caught. One edit first missed its target text (formatting), was corrected and run again.
 
-## 8. Hand-offs
+| Rule broken | Test that failed |
+| --- | --- |
+| Version check removed before the port is asked | `application`: a stale version is refused before any port is asked |
+| A step gate of another policy accepted | `runtime.test`: a gate is the policy for its step |
+| A failed policy call read as satisfied | `application`: every policy-gated step fails closed |
+| An unreadable decider scope read as empty | `application`: the whole onboarding path; an unknown decider scope refuses |
+| Approval skips the decider scope | `application`: an unknown decider scope refuses, and so does a decider of the contractor |
+| Verification skips the decider scope | `application`: the whole onboarding path (credential decider block) |
+| An unknown block state read as clear | `application`: activation refuses on any unknown input |
+| An unreadable service area read as covered | the same |
+| Activation without an approved profile | the same |
+| Approval does not write `approved_at` | `application`: the whole onboarding path |
+| A replay of a replace command applies again | `application`: a replayed command returns the prior result |
+| A repeated invite creates a second slot | the same |
+| Skills editable after review | `application`: skills are locked from review on |
+| Unknown skill ids reach the database | the same (a 422, not `SUPPLY_WRITE_REJECTED`) |
+| A claimed slot can be claimed again | `application`: only the invited slot can be claimed |
+| Anyone submits the technician profile | the same |
+| An upload confirmed without inspecting it | `application`: evidence checks the upload |
+| The bucket is not the store's | the same |
+| The audit row of a transition is not written | `application`: the whole onboarding path |
+| The manual confirmation is not recorded | `application`: the whole onboarding path; the manual payment confirmation is recorded |
+| Technician-held insurance allowed | `application`: insurance is held by the contractor only |
+| A refused state still asks the policy | `application`: a stale version / wrong state asks no port |
+| A staff decision route outside `/manage` | `staff-routes.integration`: a permission only staff roles hold is mounted only under /manage |
+| A technician route takes its organization from a caller-chosen value | `supply-routes.integration`: the same calls on another company answer 403 alike (H-3) |
+| A credential route resolves the wrong organization | the same, and the evidence journey |
+| A zone region not confirmed by the route | `supply-routes.integration`: zones confirm the regions with Home Intelligence |
 
-(filled in at completion)
+## 8. As built, and hand-offs
+
+Deltas from the plan above:
+
+- The technician's own record is `GET /contractors/{contractorId}/technicians/me` (not `/me/technician`): the contractor is the path, so the organization is confirmed and the technician is found by (contractor, caller), with no ambiguity when one person is a technician of two companies.
+- `inviteTechnician` answers the same `TechnicianResponse` as every technician command (with `service_profile_approved`).
+- Two routes take no body: `inviteTechnician` and `confirmCredentialEvidenceUpload`.
+- 34 routes: 23 outside `/manage` and 11 staff routes under `/manage` (the staff-route count of `staff-routes.test.ts` is 46).
+- `AssignSkill`, `SetAvailability`, `SetServiceZone` and `RecordBackgroundCheck` record the operation id through `OperationRepository` (the replace commands are not state transitions); zone writes compare and bump the **contractor** version, also for a technician's zones (FIX-SUP-001 D-15), so `expected_version` of a technician's zones is the contractor's.
+- A mismatching upload makes `ConfirmCredentialEvidenceUpload` refuse and change nothing; the slot stays `PENDING_UPLOAD` (the link refuses to overwrite, so a corrected file needs a new request). Diagnosis rejects the row; there is no repository method for rejecting evidence yet.
+- Not done by design: events (FIX-SUP-004), a progress-report change (the lead's reconciliation), the manifest (it lists the specification's names; the additions are in the specification amendment).
+
+| # | Hand-off | To |
+| --- | --- | --- |
+| H-1 | `ListEligibleTechnicians` and the reviewer's read of credential evidence are deferred (section 2) | FIX-FUL; OD-W3-11 and the Wave 8 workbench |
+| H-2 | The Identity guard still allows one active `contractor_admin` per organization (migration `0030`); founder round 8 allows several | A FIX-ID follow-up migration |
+| H-3 | Register OD-SUP-002-01 (credential document limits) with the founder | The lead, in the next batch |
+| H-4 | FIX-SUP-005's matrix should reuse `supply-routes.integration.test.ts` rows (foreign organization on every technician and credential route; staff decisions refused for partner roles) and add the empty-scope administrator on a decision route | FIX-SUP-005 |
+| H-5 | FIX-SUP-004 adds the events and the `OpsCase` link for `details.ops_review`; the audit rows written here are the source of the transitions it publishes | FIX-SUP-004 |
+| H-6 | FIX-RISK-013 must publish the requirement set (OD-W3-02) the `EligibilityRequirementsPort` reads, and FIX-RISK-010 the block feed | FIX-RISK-010, 013 |
+| H-7 | Declaring the five step policies (`supply.onboarding.*`) with their context schemas, owned by whoever decides identity, documents, training, sandbox and approval content (OD-W3-10) | the owners of those rules |
+| H-8 | The environment sets `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days, round 8) | engineering, deployment |
+| H-9 | Composing an object store and the evidence limits in the bootstrap when storage is wired | the deployment that wires storage |
+| H-10 | Tie the technician slot to the Identity invitation (today any technician-role member of the same contractor can claim an open `INVITED` slot) | FIX-CON-004 |
