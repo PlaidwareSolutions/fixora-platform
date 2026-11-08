@@ -6966,21 +6966,21 @@ paths:
   /api/v1/contractors/{contractorId}:
     get:
       operationId: getContractor
-      summary: "Read a contractor company"
-      description: "GetContractor: the company the caller belongs to or, for staff, any. The organization is confirmed by Supply before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission contractor.read."
+      summary: 'Read a contractor company'
+      description: 'GetContractor: the company the caller belongs to or, for staff, any. The organization is confirmed by Supply before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission contractor.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: contractorId
           in: path
           required: true
-          description: "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9)."
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7025,15 +7025,15 @@ paths:
   /api/v1/contractors/{contractorId}/credentials:
     post:
       operationId: submitContractorCredential
-      summary: "Submit a credential held by the contractor"
-      description: "SubmitCredential for the company (a licence or another credential). The credential starts SUBMITTED; nothing here verifies it, and a renewal is a new credential. Permission credential.submit."
+      summary: 'Submit a credential held by the contractor'
+      description: 'SubmitCredential for the company (a licence or another credential). The credential starts SUBMITTED; nothing here verifies it, and a renewal is a new credential. Permission credential.submit.'
       security:
         - bearerAuth: []
       parameters:
         - name: contractorId
           in: path
           required: true
-          description: "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9)."
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
           schema:
             type: string
             format: uuid
@@ -7051,7 +7051,7 @@ paths:
               $ref: '#/components/schemas/SubmitCredentialRequest'
       responses:
         '201':
-          description: "Created."
+          description: 'Created.'
           content:
             application/json:
               schema:
@@ -7112,14 +7112,14 @@ paths:
     post:
       operationId: recordInsurance
       summary: "Record the contractor's insurance"
-      description: "RecordInsurance: an insurance credential, held by the contractor only. It starts SUBMITTED. Permission credential.submit."
+      description: 'RecordInsurance: an insurance credential, held by the contractor only. It starts SUBMITTED. Permission credential.submit.'
       security:
         - bearerAuth: []
       parameters:
         - name: contractorId
           in: path
           required: true
-          description: "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9)."
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
           schema:
             type: string
             format: uuid
@@ -7137,7 +7137,7 @@ paths:
               $ref: '#/components/schemas/RecordInsuranceRequest'
       responses:
         '201':
-          description: "Created."
+          description: 'Created.'
           content:
             application/json:
               schema:
@@ -7197,21 +7197,21 @@ paths:
   /api/v1/contractors/{contractorId}/service-zones:
     get:
       operationId: getContractorServiceZones
-      summary: "Read the service zones of a contractor"
-      description: "GetServiceZones for the contractor itself. Permission contractor.read."
+      summary: 'Read the service zones of a contractor'
+      description: 'GetServiceZones for the contractor itself. Permission contractor.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: contractorId
           in: path
           required: true
-          description: "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9)."
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7255,7 +7255,7 @@ paths:
         - SUPPLY_REQUEST_INVALID
     post:
       operationId: setContractorServiceZones
-      summary: "Set the service zones of a contractor"
+      summary: 'Set the service zones of a contractor'
       description: "SetServiceZone: replaces the contractor's zone set. expected_version is the contractor version (a zone write compares and bumps it). Every service region is confirmed with Home Intelligence and every trade with Supply before anything is written; an unknown one is SUPPLY_REFERENCE_UNKNOWN. Permission service-zone.set."
       security:
         - bearerAuth: []
@@ -7263,7 +7263,7 @@ paths:
         - name: contractorId
           in: path
           required: true
-          description: "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9)."
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
           schema:
             type: string
             format: uuid
@@ -7281,7 +7281,7 @@ paths:
               $ref: '#/components/schemas/SetServiceZonesRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7344,15 +7344,15 @@ paths:
   /api/v1/contractors/{contractorId}/technicians:
     post:
       operationId: inviteTechnician
-      summary: "Add an invited technician to a contractor"
-      description: "InviteTechnician: creates the technician slot (status INVITED, no person attached). The person is invited to the organization through inviteToOrganization (OD-W3-14: the inviter copies the one-time link) and then claims this slot with createTechnicianProfile. Permission technician.invite."
+      summary: 'Add an invited technician to a contractor'
+      description: 'InviteTechnician: creates the technician slot (status INVITED, no person attached). The person is invited to the organization through inviteToOrganization (OD-W3-14: the inviter copies the one-time link) and then claims this slot with createTechnicianProfile. Permission technician.invite.'
       security:
         - bearerAuth: []
       parameters:
         - name: contractorId
           in: path
           required: true
-          description: "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9)."
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
           schema:
             type: string
             format: uuid
@@ -7364,7 +7364,7 @@ paths:
             type: string
       responses:
         '201':
-          description: "Created."
+          description: 'Created.'
           content:
             application/json:
               schema:
@@ -7419,20 +7419,20 @@ paths:
     get:
       operationId: getMyTechnician
       summary: "Read the caller's own technician record in a contractor"
-      description: "GetTechnician for the signed-in technician: the technician of this contractor whose person is the caller; 404 when there is none. Permission technician.self.read."
+      description: 'GetTechnician for the signed-in technician: the technician of this contractor whose person is the caller; 404 when there is none. Permission technician.self.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: contractorId
           in: path
           required: true
-          description: "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9)."
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7477,21 +7477,21 @@ paths:
   /api/v1/credentials/{credentialId}:
     get:
       operationId: getCredential
-      summary: "Read the status of a credential"
-      description: "GetCredentialStatus. Permission credential.read."
+      summary: 'Read the status of a credential'
+      description: 'GetCredentialStatus. Permission credential.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: credentialId
           in: path
           required: true
-          description: "The credential id."
+          description: 'The credential id.'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7536,7 +7536,7 @@ paths:
   /api/v1/credentials/{credentialId}/evidence-uploads:
     post:
       operationId: requestCredentialEvidenceUpload
-      summary: "Request a private upload for a credential document"
+      summary: 'Request a private upload for a credential document'
       description: "RequestCredentialEvidenceUpload: a short-lived signed link to a private object. The bucket is the store's, the key carries no file name. Refused with SUPPLY_EVIDENCE_LIMITS_NOT_SET while the limits are undecided (OD-SUP-002-01) and SUPPLY_STORAGE_UNAVAILABLE where no store is composed. The link is returned in this answer only. Permission credential.evidence.upload."
       security:
         - bearerAuth: []
@@ -7544,7 +7544,7 @@ paths:
         - name: credentialId
           in: path
           required: true
-          description: "The credential id."
+          description: 'The credential id.'
           schema:
             type: string
             format: uuid
@@ -7562,7 +7562,7 @@ paths:
               $ref: '#/components/schemas/CredentialEvidenceUploadRequest'
       responses:
         '201':
-          description: "Created."
+          description: 'Created.'
           content:
             application/json:
               schema:
@@ -7629,22 +7629,22 @@ paths:
   /api/v1/credentials/{credentialId}/evidence-uploads/{evidenceId}/confirm:
     post:
       operationId: confirmCredentialEvidenceUpload
-      summary: "Confirm a credential document upload"
-      description: "ConfirmCredentialEvidenceUpload: verified_at is set only after the stored object is inspected and matches (Constitution section 23). Permission credential.evidence.upload."
+      summary: 'Confirm a credential document upload'
+      description: 'ConfirmCredentialEvidenceUpload: verified_at is set only after the stored object is inspected and matches (Constitution section 23). Permission credential.evidence.upload.'
       security:
         - bearerAuth: []
       parameters:
         - name: credentialId
           in: path
           required: true
-          description: "The credential id."
+          description: 'The credential id.'
           schema:
             type: string
             format: uuid
         - name: evidenceId
           in: path
           required: true
-          description: "The evidence object id returned by the upload request."
+          description: 'The evidence object id returned by the upload request.'
           schema:
             type: string
             format: uuid
@@ -7656,7 +7656,7 @@ paths:
             type: string
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7718,8 +7718,8 @@ paths:
   /api/v1/manage/contractors:
     post:
       operationId: createContractor
-      summary: "Create a contractor company"
-      description: "CreateContractor (staff): creates the company that is the organization of ADR-0012 R9; its first administrator is invited through the organization invitation routes. The company id is returned. Permission contractor.create, a staff route under /manage."
+      summary: 'Create a contractor company'
+      description: 'CreateContractor (staff): creates the company that is the organization of ADR-0012 R9; its first administrator is invited through the organization invitation routes. The company id is returned. Permission contractor.create, a staff route under /manage.'
       security:
         - bearerAuth: []
       parameters:
@@ -7737,7 +7737,7 @@ paths:
               $ref: '#/components/schemas/CreateContractorRequest'
       responses:
         '201':
-          description: "Created."
+          description: 'Created.'
           content:
             application/json:
               schema:
@@ -7793,15 +7793,15 @@ paths:
   /api/v1/manage/credentials/{credentialId}/reject:
     post:
       operationId: rejectCredential
-      summary: "Reject a credential"
-      description: "RejectCredential (staff): invariant 4 and a reason code. Permission credential.reject, a staff route."
+      summary: 'Reject a credential'
+      description: 'RejectCredential (staff): invariant 4 and a reason code. Permission credential.reject, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: credentialId
           in: path
           required: true
-          description: "The credential id."
+          description: 'The credential id.'
           schema:
             type: string
             format: uuid
@@ -7819,7 +7819,7 @@ paths:
               $ref: '#/components/schemas/ReasonedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7885,15 +7885,15 @@ paths:
   /api/v1/manage/credentials/{credentialId}/start-verification:
     post:
       operationId: startCredentialVerification
-      summary: "Start the verification of a credential"
-      description: "StartCredentialVerification (staff): SUBMITTED to VERIFYING. Permission credential.verify, a staff route."
+      summary: 'Start the verification of a credential'
+      description: 'StartCredentialVerification (staff): SUBMITTED to VERIFYING. Permission credential.verify, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: credentialId
           in: path
           required: true
-          description: "The credential id."
+          description: 'The credential id.'
           schema:
             type: string
             format: uuid
@@ -7911,7 +7911,7 @@ paths:
               $ref: '#/components/schemas/ExpectedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -7974,15 +7974,15 @@ paths:
   /api/v1/manage/credentials/{credentialId}/verify:
     post:
       operationId: verifyCredential
-      summary: "Verify a credential"
-      description: "VerifyCredential (staff): invariant 4, an expiry in the future and a confirmed upload. Permission credential.verify, a staff route."
+      summary: 'Verify a credential'
+      description: 'VerifyCredential (staff): invariant 4, an expiry in the future and a confirmed upload. Permission credential.verify, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: credentialId
           in: path
           required: true
-          description: "The credential id."
+          description: 'The credential id.'
           schema:
             type: string
             format: uuid
@@ -8000,7 +8000,7 @@ paths:
               $ref: '#/components/schemas/ExpectedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8070,15 +8070,15 @@ paths:
   /api/v1/manage/technicians/{technicianId}/activate:
     post:
       operationId: activateTechnician
-      summary: "Activate an approved technician"
-      description: "ActivateTechnician (staff): needs an approved service profile and passes only when the eligibility check finds no problem (invariants 1 and 3); with no requirement set nobody is eligible. Permission technician.activate, a staff route."
+      summary: 'Activate an approved technician'
+      description: 'ActivateTechnician (staff): needs an approved service profile and passes only when the eligibility check finds no problem (invariants 1 and 3); with no requirement set nobody is eligible. Permission technician.activate, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -8096,7 +8096,7 @@ paths:
               $ref: '#/components/schemas/ExpectedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8163,15 +8163,15 @@ paths:
   /api/v1/manage/technicians/{technicianId}/approve:
     post:
       operationId: approveTechnician
-      summary: "Approve a technician in review"
-      description: "ApproveTechnician (staff): invariant 4 (the decider is independent of the contractor and of the technician; an unknown scope refuses) and the approval gate; writes the service-profile approval in the same transaction. Permission technician.approve, a staff route."
+      summary: 'Approve a technician in review'
+      description: 'ApproveTechnician (staff): invariant 4 (the decider is independent of the contractor and of the technician; an unknown scope refuses) and the approval gate; writes the service-profile approval in the same transaction. Permission technician.approve, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -8189,7 +8189,7 @@ paths:
               $ref: '#/components/schemas/ExpectedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8258,15 +8258,15 @@ paths:
   /api/v1/manage/technicians/{technicianId}/background-checks:
     post:
       operationId: recordBackgroundCheck
-      summary: "Record a background-check outcome"
-      description: "RecordBackgroundCheck (staff): the outcome is read from the provider port, never taken from the caller; no provider is chosen (OD-W3-04), so it answers SUPPLY_BACKGROUND_CHECK_UNAVAILABLE. Permission background-check.record, a staff route."
+      summary: 'Record a background-check outcome'
+      description: 'RecordBackgroundCheck (staff): the outcome is read from the provider port, never taken from the caller; no provider is chosen (OD-W3-04), so it answers SUPPLY_BACKGROUND_CHECK_UNAVAILABLE. Permission background-check.record, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -8284,7 +8284,7 @@ paths:
               $ref: '#/components/schemas/RecordBackgroundCheckRequest'
       responses:
         '201':
-          description: "Created."
+          description: 'Created.'
           content:
             application/json:
               schema:
@@ -8344,15 +8344,15 @@ paths:
   /api/v1/manage/technicians/{technicianId}/payment-readiness/confirm:
     post:
       operationId: confirmPaymentReadiness
-      summary: "Record the manual payment-readiness confirmation"
-      description: "ConfirmPaymentReadiness (staff): until Commerce exists, a person with authority records the confirmation (actor, reason code, time) that satisfies PAYMENT_PENDING (founder round 8, W3-C5). Permission technician.payment-readiness.confirm, a staff route."
+      summary: 'Record the manual payment-readiness confirmation'
+      description: 'ConfirmPaymentReadiness (staff): until Commerce exists, a person with authority records the confirmation (actor, reason code, time) that satisfies PAYMENT_PENDING (founder round 8, W3-C5). Permission technician.payment-readiness.confirm, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -8370,7 +8370,7 @@ paths:
               $ref: '#/components/schemas/ReasonedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8433,15 +8433,15 @@ paths:
   /api/v1/manage/technicians/{technicianId}/reject:
     post:
       operationId: rejectTechnician
-      summary: "Reject a technician in review"
-      description: "RejectTechnician (staff): invariant 4 and a reason code. Permission technician.reject, a staff route."
+      summary: 'Reject a technician in review'
+      description: 'RejectTechnician (staff): invariant 4 and a reason code. Permission technician.reject, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -8459,7 +8459,7 @@ paths:
               $ref: '#/components/schemas/ReasonedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8524,7 +8524,7 @@ paths:
   /api/v1/manage/technicians/{technicianId}/steps/{step}/confirm:
     post:
       operationId: confirmOnboardingStep
-      summary: "Confirm an onboarding step"
+      summary: 'Confirm an onboarding step'
       description: "ConfirmOnboardingStep (staff): the step's policy is asked and its answer is the gate; with no declared policy the step is refused and routed to a person (SUPPLY_STEP_GATE_UNDETERMINED, details.ops_review). Permission technician.step.confirm, a staff route."
       security:
         - bearerAuth: []
@@ -8532,14 +8532,14 @@ paths:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
         - name: step
           in: path
           required: true
-          description: "The onboarding step: identity, documents, training or sandbox."
+          description: 'The onboarding step: identity, documents, training or sandbox.'
           schema:
             type: string
             enum: [identity, documents, training, sandbox]
@@ -8557,7 +8557,7 @@ paths:
               $ref: '#/components/schemas/ExpectedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8624,15 +8624,15 @@ paths:
   /api/v1/manage/technicians/{technicianId}/suspend:
     post:
       operationId: suspendTechnician
-      summary: "Suspend a technician"
-      description: "SuspendTechnician (staff): manual, with a reason code (OD-W3-13: no threshold suspends anyone). A suspension ends only in termination until OD-SUP-003-02. Permission technician.suspend, a staff route."
+      summary: 'Suspend a technician'
+      description: 'SuspendTechnician (staff): manual, with a reason code (OD-W3-13: no threshold suspends anyone). A suspension ends only in termination until OD-SUP-003-02. Permission technician.suspend, a staff route.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -8650,7 +8650,7 @@ paths:
               $ref: '#/components/schemas/ReasonedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8713,7 +8713,7 @@ paths:
   /api/v1/technicians/{technicianId}:
     get:
       operationId: getTechnician
-      summary: "Read a technician"
+      summary: 'Read a technician'
       description: "GetTechnician: status, version and whether the service profile is approved. The person's user id is never returned. Permission technician.read."
       security:
         - bearerAuth: []
@@ -8721,13 +8721,13 @@ paths:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8772,21 +8772,21 @@ paths:
   /api/v1/technicians/{technicianId}/availability:
     get:
       operationId: getTechnicianAvailability
-      summary: "Read the availability of a technician"
-      description: "GetAvailability: supply intent only; Fulfillment owns assignment. Permission technician.read."
+      summary: 'Read the availability of a technician'
+      description: 'GetAvailability: supply intent only; Fulfillment owns assignment. Permission technician.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8830,15 +8830,15 @@ paths:
         - SUPPLY_TECHNICIAN_NOT_FOUND
     post:
       operationId: setTechnicianAvailability
-      summary: "Set the availability of a technician"
-      description: "SetAvailability: replaces the windows (supply intent, invariant 5). Permission technician.availability.set."
+      summary: 'Set the availability of a technician'
+      description: 'SetAvailability: replaces the windows (supply intent, invariant 5). Permission technician.availability.set.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -8856,7 +8856,7 @@ paths:
               $ref: '#/components/schemas/SetAvailabilityRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8916,21 +8916,21 @@ paths:
   /api/v1/technicians/{technicianId}/credentials:
     get:
       operationId: listTechnicianCredentials
-      summary: "List the credentials of a technician"
-      description: "GetCredentialStatus for a technician: kind, code, status and dates. No licence number, decider or document key. Permission credential.read."
+      summary: 'List the credentials of a technician'
+      description: 'GetCredentialStatus for a technician: kind, code, status and dates. No licence number, decider or document key. Permission credential.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -8974,15 +8974,15 @@ paths:
         - SUPPLY_TECHNICIAN_NOT_FOUND
     post:
       operationId: submitTechnicianCredential
-      summary: "Submit a credential held by a technician"
-      description: "SubmitCredential for a technician of the contractor. Insurance is contractor-held only. Permission credential.submit."
+      summary: 'Submit a credential held by a technician'
+      description: 'SubmitCredential for a technician of the contractor. Insurance is contractor-held only. Permission credential.submit.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -9000,7 +9000,7 @@ paths:
               $ref: '#/components/schemas/SubmitCredentialRequest'
       responses:
         '201':
-          description: "Created."
+          description: 'Created.'
           content:
             application/json:
               schema:
@@ -9060,15 +9060,15 @@ paths:
   /api/v1/technicians/{technicianId}/deactivate:
     post:
       operationId: deactivateTechnician
-      summary: "Deactivate a technician"
-      description: "DeactivateTechnician: ends the technician (terminal). A reason code is recorded and audited. Permission technician.deactivate."
+      summary: 'Deactivate a technician'
+      description: 'DeactivateTechnician: ends the technician (terminal). A reason code is recorded and audited. Permission technician.deactivate.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -9086,7 +9086,7 @@ paths:
               $ref: '#/components/schemas/ReasonedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -9147,21 +9147,21 @@ paths:
   /api/v1/technicians/{technicianId}/eligibility:
     get:
       operationId: getTechnicianEligibility
-      summary: "Read the eligibility of a technician"
-      description: "GetTechnicianEligibility: computed now from authoritative credentials, skills, block state and service area; reason_codes name what is missing. Unknown inputs are problems, never a pass. Permission technician.eligibility.read."
+      summary: 'Read the eligibility of a technician'
+      description: 'GetTechnicianEligibility: computed now from authoritative credentials, skills, block state and service area; reason_codes name what is missing. Unknown inputs are problems, never a pass. Permission technician.eligibility.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -9206,15 +9206,15 @@ paths:
   /api/v1/technicians/{technicianId}/profile:
     post:
       operationId: createTechnicianProfile
-      summary: "Start the technician profile from an invitation"
-      description: "CreateTechnicianProfile: the signed-in caller claims the INVITED slot; the person is the caller, never a body field. Permission technician.self.profile.create (organization-typed: the caller needs an active technician membership of the contractor)."
+      summary: 'Start the technician profile from an invitation'
+      description: 'CreateTechnicianProfile: the signed-in caller claims the INVITED slot; the person is the caller, never a body field. Permission technician.self.profile.create (organization-typed: the caller needs an active technician membership of the contractor).'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -9232,7 +9232,7 @@ paths:
               $ref: '#/components/schemas/ExpectedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -9294,15 +9294,15 @@ paths:
   /api/v1/technicians/{technicianId}/profile/submit:
     post:
       operationId: submitTechnicianProfile
-      summary: "Submit the technician profile"
-      description: "SubmitTechnicianProfile: only the technician themself. Permission technician.self.profile.submit."
+      summary: 'Submit the technician profile'
+      description: 'SubmitTechnicianProfile: only the technician themself. Permission technician.self.profile.submit.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -9320,7 +9320,7 @@ paths:
               $ref: '#/components/schemas/ExpectedVersionRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -9382,21 +9382,21 @@ paths:
   /api/v1/technicians/{technicianId}/service-zones:
     get:
       operationId: getTechnicianServiceZones
-      summary: "Read the service zones of a technician"
-      description: "GetServiceZones for one technician; version is the contractor version. Permission technician.read."
+      summary: 'Read the service zones of a technician'
+      description: 'GetServiceZones for one technician; version is the contractor version. Permission technician.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -9441,15 +9441,15 @@ paths:
         - SUPPLY_TECHNICIAN_NOT_FOUND
     post:
       operationId: setTechnicianServiceZones
-      summary: "Set the service zones of a technician"
-      description: "SetServiceZone for one technician; expected_version is the contractor version. Permission service-zone.set."
+      summary: 'Set the service zones of a technician'
+      description: 'SetServiceZone for one technician; expected_version is the contractor version. Permission service-zone.set.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -9467,7 +9467,7 @@ paths:
               $ref: '#/components/schemas/SetServiceZonesRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -9531,21 +9531,21 @@ paths:
   /api/v1/technicians/{technicianId}/skills:
     get:
       operationId: getTechnicianSkills
-      summary: "Read the skills of a technician"
-      description: "GetTechnicianSkills. Permission technician.read."
+      summary: 'Read the skills of a technician'
+      description: 'GetTechnicianSkills. Permission technician.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -9589,15 +9589,15 @@ paths:
         - SUPPLY_TECHNICIAN_NOT_FOUND
     post:
       operationId: assignTechnicianSkills
-      summary: "Set the skills of a technician"
-      description: "AssignSkill: replaces the skill set. Allowed until the sandbox step; from REVIEW on it is refused (SUPPLY_SKILLS_LOCKED). Unknown skill ids are SUPPLY_REFERENCE_UNKNOWN, checked before any write. Permission technician.skills.set."
+      summary: 'Set the skills of a technician'
+      description: 'AssignSkill: replaces the skill set. Allowed until the sandbox step; from REVIEW on it is refused (SUPPLY_SKILLS_LOCKED). Unknown skill ids are SUPPLY_REFERENCE_UNKNOWN, checked before any write. Permission technician.skills.set.'
       security:
         - bearerAuth: []
       parameters:
         - name: technicianId
           in: path
           required: true
-          description: "The technician id."
+          description: 'The technician id.'
           schema:
             type: string
             format: uuid
@@ -9615,7 +9615,7 @@ paths:
               $ref: '#/components/schemas/AssignSkillsRequest'
       responses:
         '200':
-          description: "Done."
+          description: 'Done.'
           content:
             application/json:
               schema:
@@ -13458,7 +13458,22 @@ components:
           format: uuid
         status:
           type: string
-          enum: [INVITED, PROFILE_STARTED, IDENTITY_PENDING, DOCUMENTS_PENDING, PAYMENT_PENDING, TRAINING_PENDING, SANDBOX_TEST, REVIEW, APPROVED, ACTIVE, REJECTED, SUSPENDED, INACTIVE]
+          enum:
+            [
+              INVITED,
+              PROFILE_STARTED,
+              IDENTITY_PENDING,
+              DOCUMENTS_PENDING,
+              PAYMENT_PENDING,
+              TRAINING_PENDING,
+              SANDBOX_TEST,
+              REVIEW,
+              APPROVED,
+              ACTIVE,
+              REJECTED,
+              SUSPENDED,
+              INACTIVE,
+            ]
         status_changed_at:
           type: string
           format: date-time
