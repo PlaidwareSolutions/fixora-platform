@@ -37,6 +37,7 @@ import {
   type RouteHandler,
   defineRoute,
 } from '../http/router.js';
+import { staffAccess } from '../http/staff-access.js';
 
 /**
  * The Diagnosis & AI routes (FIX-DIAG-002 decisions D-1, D-4, D-5, D-21; API & Contract
@@ -225,10 +226,18 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     readonly permission: DiagnosisPermission;
     readonly resource?: RouteAccess['resource'];
     readonly versioned?: boolean;
+    /** A staff route (FIX-SEC-004 Part 1): two factors and the staff session age. */
+    readonly staff?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: RouteHandler;
   }): RouteDefinition {
     const resource = input.resource;
+    const declared = access(
+      input.permission,
+      resource === undefined
+        ? undefined
+        : counted(input.operationId, (request: ApiRequest) => resource(request)),
+    );
     return defineRoute({
       method: input.method,
       path: `${API_PREFIX}${input.path}`,
@@ -238,12 +247,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         ? { body: 'json' as const, idempotency: 'required' as const }
         : {}),
       ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
-      access: access(
-        input.permission,
-        resource === undefined
-          ? undefined
-          : counted(input.operationId, (request: ApiRequest) => resource(request)),
-      ),
+      access: input.staff === true ? staffAccess(declared) : declared,
       errors: input.errors,
       handle: counted(input.operationId, input.handle),
     });
@@ -490,6 +494,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'GET',
       path: '/manage/diagnostic-reviews',
+      staff: true,
       operationId: 'listHumanReviewQueue',
       permission: DIAGNOSTIC_REVIEW_READ,
       errors: [],
@@ -498,6 +503,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'POST',
       path: '/manage/diagnostic-reviews/:reviewId/start',
+      staff: true,
       operationId: 'startHumanReview',
       permission: DIAGNOSTIC_REVIEW_COMPLETE,
       resource: onReviewCase,
@@ -512,6 +518,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'POST',
       path: '/manage/diagnostic-reviews/:reviewId/complete',
+      staff: true,
       operationId: 'completeHumanReview',
       permission: DIAGNOSTIC_REVIEW_COMPLETE,
       resource: onReviewCase,
@@ -527,6 +534,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'POST',
       path: '/manage/diagnostic-reviews/:reviewId/close-with-safety-guidance',
+      staff: true,
       operationId: 'closeWithSafetyGuidance',
       permission: DIAGNOSTIC_REVIEW_COMPLETE,
       resource: onReviewCase,
@@ -549,6 +557,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'POST',
       path: '/manage/diagnostic-reviews/:reviewId/conclude-with-result',
+      staff: true,
       operationId: 'concludeHeldCaseWithResult',
       permission: DIAGNOSTIC_REVIEW_COMPLETE,
       resource: onReviewCase,
@@ -576,6 +585,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'GET',
       path: '/manage/diagnostics/held',
+      staff: true,
       operationId: 'listHeldCases',
       permission: DIAGNOSTIC_REVIEW_READ,
       // the cases a reviewer can route, with the version to send (amendment A-22)
@@ -585,6 +595,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'POST',
       path: '/manage/diagnostics/:diagnosticId/route-to-review',
+      staff: true,
       operationId: 'routeHeldCaseToReview',
       permission: DIAGNOSTIC_REVIEW_COMPLETE,
       resource: onCase,
@@ -600,6 +611,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'GET',
       path: '/manage/diagnostics/:diagnosticId/evidence',
+      staff: true,
       operationId: 'getDiagnosticEvidence',
       permission: DIAGNOSTIC_EVIDENCE_READ,
       resource: onCase,
@@ -619,6 +631,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     route({
       method: 'GET',
       path: '/manage/diagnostics/:diagnosticId/trace',
+      staff: true,
       operationId: 'getAITrace',
       permission: DIAGNOSTIC_REVIEW_READ,
       errors: READ_ERRORS,

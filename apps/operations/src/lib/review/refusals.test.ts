@@ -27,6 +27,7 @@ const api = (
 const CASES: readonly (readonly [string, number, RefusalId, string])[] = [
   ['AUTH_MULTI_FACTOR_REQUIRED', 401, 'second_factor', 'second_factor'],
   ['AUTH_RECENT_SIGN_IN_REQUIRED', 401, 'session_ended', 'keep'],
+  ['AUTH_SESSION_TOO_OLD', 401, 'session_limit', 'keep'],
   ['VERSION_CONFLICT', 409, 'conflict', 'refetch'],
   ['IDEMPOTENCY_KEY_REUSED', 409, 'key_reused', 'keep'],
   ['DIAGNOSIS_CASE_HELD', 422, 'case_held', 'refetch'],

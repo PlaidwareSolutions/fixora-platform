@@ -10,6 +10,7 @@ implementation record and the steps that need the owner's approval.
 | [R2 accidental deletion and recovery](r2-deletion-and-recovery.md) | recovery (FIX-DATA-006) | Prevent, detect, recover for the private buckets; Production's options                                                       |
 | [R2 upload failure](r2-upload-failure.md)                      | recovery (FIX-DATA-006) | `verifyUpload` outcomes, provider errors, 412, 403, CORS errors                                                               |
 | [Diagnosis review](diagnosis-review.md)                        | diagnosis-ai (FIX-DIAG-005) | The interim reviewer fallback (OD-W2-05): the queue, routing a held case, the safety close, and the gap to specification section 25 item 11 |
+| [Staff second factor](staff-second-factor.md)                  | platform (FIX-SEC-004)  | The staff rules the server enforces (two factors, 8-hour session, recent sign-in), enrolment, a lost authenticator, the order of the parts and the owner's Part 2 steps |
 
 The remaining runbooks of IDS section 57 ("Redis unavailable" included) belong to FIX-PROD-006, and
 the Production backup restore drill to FIX-PROD-001.

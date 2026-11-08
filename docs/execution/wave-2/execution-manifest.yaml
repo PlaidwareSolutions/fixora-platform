@@ -258,6 +258,7 @@ requirements:
   - ADR-0013
   - ADR-0014
   requirement: docs/requirements/wave-2/FIX-SEC-004.md
+  # 2026-11-07: Parts 1 and 3 built on PR #242 (not merged); plan docs/implementation/FIX-SEC-004-plan.md
   prompt: null
 carried_in:
 - id: OD-DEP-007-04

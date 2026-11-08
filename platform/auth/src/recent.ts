@@ -1,7 +1,12 @@
 import { AppError } from '@fixora/platform-errors';
 
-import { AUTH_MULTI_FACTOR_REQUIRED, AUTH_RECENT_SIGN_IN_REQUIRED } from './errors.js';
+import {
+  AUTH_MULTI_FACTOR_REQUIRED,
+  AUTH_RECENT_SIGN_IN_REQUIRED,
+  AUTH_SESSION_TOO_OLD,
+} from './errors.js';
 import type { AuthenticatedPrincipal } from './principal.js';
+import type { AuthFactor } from './provider.js';
 
 /**
  * ADR-0014 decision 2: the window within which a person must have authenticated before a
@@ -9,6 +14,17 @@ import type { AuthenticatedPrincipal } from './principal.js';
  * the one place it is declared.
  */
 export const RECENT_AUTHENTICATION_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * ADR-0014 amendment of 2026-11-07 (FIX-SEC-004): the longest a staff session may have lasted since
+ * the provider started it. 8 hours is the founder's decision (OD-HO-001-04 item 7, "staff up to 8
+ * hours"); this is the one place it is declared.
+ */
+export const STAFF_SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
+
+/** The session-age rules a route may declare (`access.sessionAge`); one value today. */
+export const SESSION_AGE_RULES = Object.freeze({ staff: STAFF_SESSION_MAX_AGE_MS } as const);
+export type SessionAgeRule = keyof typeof SESSION_AGE_RULES;
 
 /**
  * How far in the future a provider's authentication time may be and still count as now: the clock
@@ -41,12 +57,60 @@ export function requireRecentAuthentication(
 }
 
 /**
- * ADR-0014 decision 3: `'multi'` is satisfied when the session shows two distinct factor kinds.
- * A passkey counts as one factor (engineering's default, an open founder decision in the ADR).
+ * The factor kinds that count toward `'multi'`. `other` (a vendor factor the adapter could not name)
+ * never counts: an unknown factor is not evidence of a second factor (FIX-SEC-004 HIGH review M-A).
+ */
+export const COUNTED_FACTORS: readonly AuthFactor[] = Object.freeze([
+  'email_code',
+  'password',
+  'passkey',
+  'oauth',
+  'totp',
+]);
+
+/**
+ * The authenticator kinds: a factor bound to a device the person holds (an authenticator-app code,
+ * or a passkey). `'multi'` needs at least one (FIX-SEC-004 HIGH review M-B, lead ruling 2026-11-07,
+ * founder ratification queued; ADR-0014 decision 3 note of 2026-11-07).
+ */
+export const AUTHENTICATOR_FACTORS: readonly AuthFactor[] = Object.freeze(['totp', 'passkey']);
+
+/**
+ * ADR-0014 decision 3, as tightened on 2026-11-07: `'multi'` is satisfied when the session shows two
+ * distinct counted factor kinds, at least one of them an authenticator kind. So an email code plus a
+ * TOTP code, or a passkey plus an email code, pass; an email code plus a password, an email code
+ * plus OAuth, a passkey alone and anything involving only `other` are refused. A passkey still counts
+ * as one factor (engineering's default, an open founder decision in the ADR).
  */
 export function requireMultiFactor(principal: AuthenticatedPrincipal): void {
-  const factors = principal.authentication?.factors ?? [];
-  if (new Set(factors).size < 2) {
+  const kinds = new Set(
+    (principal.authentication?.factors ?? []).filter((factor) => COUNTED_FACTORS.includes(factor)),
+  );
+  const authenticator = AUTHENTICATOR_FACTORS.some((factor) => kinds.has(factor));
+  if (kinds.size < 2 || !authenticator) {
     throw new AppError(AUTH_MULTI_FACTOR_REQUIRED);
   }
+}
+
+export interface SessionAgeOptions {
+  /** The current time; the pipeline passes its clock. */
+  readonly now: Date;
+  /** Defaults to `STAFF_SESSION_MAX_AGE_MS`. */
+  readonly maxAgeMs?: number;
+}
+
+/**
+ * ADR-0014 amendment of 2026-11-07: throws `AUTH_SESSION_TOO_OLD` unless the provider reported a
+ * session start no longer ago than the limit. Fail closed: no `sessionStartedAt`, a start in the
+ * future beyond `CLOCK_SKEW_TOLERANCE_MS`, or an unreadable time is too old. A session exactly at the
+ * limit passes. A later factor (`authenticatedAt`) never moves the start.
+ */
+export function requireSessionWithin(
+  principal: AuthenticatedPrincipal,
+  options: SessionAgeOptions,
+): void {
+  const at = principal.authentication?.sessionStartedAt;
+  const age = at === undefined ? Number.NaN : options.now.getTime() - Date.parse(at);
+  const limit = options.maxAgeMs ?? STAFF_SESSION_MAX_AGE_MS;
+  if (!(age >= -CLOCK_SKEW_TOLERANCE_MS && age <= limit)) throw new AppError(AUTH_SESSION_TOO_OLD);
 }

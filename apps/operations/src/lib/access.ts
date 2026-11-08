@@ -118,6 +118,13 @@ const DENIAL_BY_CLIENT_STATE: Readonly<Record<string, DenialState>> = Object.fre
 export const MULTI_FACTOR_CODE = 'AUTH_MULTI_FACTOR_REQUIRED';
 
 /**
+ * The server code for a staff session past its 8 hours (ADR-0014 amendment of 2026-11-07,
+ * FIX-SEC-004). Signing in again cures it only with a new session, so the app signs out first
+ * (`session-limit.ts`); renewing the same session would not.
+ */
+export const SESSION_TOO_OLD_CODE = 'AUTH_SESSION_TOO_OLD';
+
+/**
  * The access state of one API answer. The shared classification maps the missing-second-factor code
  * to "session expired", which would send the person round a sign-in loop; here it is its own state
  * (D5). A client state this app does not map is `unexpected`.
@@ -127,6 +134,10 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
   const { failure } = result;
   if (failure.kind === 'api' && failure.code === MULTI_FACTOR_CODE) {
     return { phase: 'denied', state: 'second_factor_required', reference: failure.correlationId };
+  }
+  if (failure.kind === 'api' && failure.code === SESSION_TOO_OLD_CODE) {
+    // the app signs out on this code (session-limit.ts); until it has, the session has ended
+    return { phase: 'denied', state: 'session_expired', reference: failure.correlationId };
   }
   const state = DENIAL_BY_CLIENT_STATE[classifyFailure(failure)] ?? 'unexpected';
   return { phase: 'denied', state, reference: failure.correlationId };

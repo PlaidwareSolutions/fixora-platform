@@ -1,6 +1,6 @@
 import { type ApiFailure, classifyFailure } from '@fixora/api-client';
 
-import { MULTI_FACTOR_CODE } from '../access';
+import { MULTI_FACTOR_CODE, SESSION_TOO_OLD_CODE } from '../access';
 
 /**
  * What the server's refusal of a reviewer call means on screen (FIX-OPSW-005 D13). The stable `code`
@@ -14,6 +14,7 @@ import { MULTI_FACTOR_CODE } from '../access';
 export type RefusalId =
   | 'second_factor'
   | 'session_ended'
+  | 'session_limit'
   | 'forbidden'
   | 'not_registered'
   | 'account_restricted'
@@ -59,6 +60,8 @@ export interface Refusal {
 const BY_CODE: Readonly<Record<string, { id: RefusalId; effect: RefusalEffect }>> = Object.freeze({
   [MULTI_FACTOR_CODE]: { id: 'second_factor', effect: 'second_factor' },
   AUTH_RECENT_SIGN_IN_REQUIRED: { id: 'session_ended', effect: 'keep' },
+  // FIX-SEC-004 D16: the app signs out on this code (session-limit.ts); nothing typed is kept
+  [SESSION_TOO_OLD_CODE]: { id: 'session_limit', effect: 'keep' },
   VERSION_CONFLICT: { id: 'conflict', effect: 'refetch' },
   IDEMPOTENCY_KEY_REUSED: { id: 'key_reused', effect: 'keep' },
   DIAGNOSIS_CASE_HELD: { id: 'case_held', effect: 'refetch' },
@@ -129,7 +132,11 @@ export interface RefusalCopy {
 export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.freeze({
   second_factor: {
     title: 'A second sign-in step is required',
-    body: 'Staff accounts need a second factor. Setting one up is not available in this application yet.',
+    body: 'Your session needs its second sign-in step. Choose "Enter the code" to give the code from your authenticator app; what you typed here is kept.',
+  },
+  session_limit: {
+    title: 'Your staff session reached its 8-hour limit',
+    body: 'You are being signed out. Sign in again to start a new session; what you typed is not kept.',
   },
   session_ended: {
     title: 'Your session needs a new sign-in',

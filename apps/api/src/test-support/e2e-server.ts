@@ -104,10 +104,18 @@ function databaseUrl(): string {
  */
 function factsFor(profile: E2eProfile, overrides: FactOverrides = {}): AuthenticationFacts {
   const minutesAgo = overrides.authenticatedMinutesAgo ?? 0;
+  const now = new Date().toISOString();
   return {
     authenticatedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
-    factors: overrides.factors ?? ['email_code'],
+    // FIX-SEC-004: a staff profile has enrolled and passed its second factor; a homeowner has one
+    factors:
+      overrides.factors ??
+      (profile === 'platform-admin' || profile === 'homeowner-two-factor'
+        ? ['email_code', 'totp']
+        : ['email_code']),
     emailVerified: overrides.emailVerified ?? profile !== 'homeowner-unverified',
+    // FIX-SEC-004: the session began at this sign-in (a staff route counts its 8 hours from here)
+    sessionStartedAt: now,
   };
 }
 

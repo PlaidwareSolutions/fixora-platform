@@ -24,6 +24,15 @@ const facts = (
   factors: readonly ('email_code' | 'password' | 'totp')[] = ['email_code'],
   emailVerified = true,
 ) => ({ authenticatedAt, factors, emailVerified });
+/** A staff session (FIX-SEC-004): began `startedMinutesAgo`, last factor `authenticatedMinutesAgo`. */
+const session = (
+  startedMinutesAgo: number,
+  factors: readonly ('email_code' | 'password' | 'totp')[] = ['email_code', 'totp'],
+  authenticatedMinutesAgo = 1,
+) => ({
+  ...facts(ago(authenticatedMinutesAgo), factors),
+  sessionStartedAt: ago(startedMinutesAgo),
+});
 
 const TOKENS = {
   fresh: { subject: 'u-fresh', authentication: facts(ago(1)) },
@@ -38,6 +47,17 @@ const TOKENS = {
     authentication: facts(ago(1), ['email_code'], false),
   },
   'pending-untold': { subject: 'u-untold' },
+  'staff-young': { subject: 'u-young', authentication: session(60) },
+  'staff-at-limit': { subject: 'u-limit', authentication: session(8 * 60) },
+  'staff-old': { subject: 'u-old', authentication: session(8 * 60 + 1) },
+  'staff-old-fresh-factor': { subject: 'u-old-fresh', authentication: session(9 * 60) },
+  'staff-old-one-factor': { subject: 'u-old-one', authentication: session(9 * 60, ['email_code']) },
+  'staff-young-one-factor': { subject: 'u-young-one', authentication: session(60, ['password']) },
+  'staff-young-stale': { subject: 'u-young-stale', authentication: session(60, undefined, 16) },
+  'homeowner-29-days': {
+    subject: 'u-home',
+    authentication: session(29 * 24 * 60, ['email_code'], 29 * 24 * 60),
+  },
 } as const;
 
 const PENDING: ResolvedActor = {
@@ -74,6 +94,27 @@ async function start(verifier?: AccountVerifier): Promise<{ base: string; calls:
         auth: 'authenticated',
         access: { ...TEST_ROUTE_ACCESS, recentAuthentication: true, requiredFactors: 'multi' },
         handle: handle('staff'),
+      }),
+      defineRoute({
+        method: 'GET',
+        path: '/api/v1/staff-read',
+        operationId: 'staffRead',
+        auth: 'authenticated',
+        access: { ...TEST_ROUTE_ACCESS, requiredFactors: 'multi', sessionAge: 'staff' },
+        handle: handle('staff-read'),
+      }),
+      defineRoute({
+        method: 'POST',
+        path: '/api/v1/staff-power',
+        operationId: 'staffPower',
+        auth: 'authenticated',
+        access: {
+          ...TEST_ROUTE_ACCESS,
+          requiredFactors: 'multi',
+          sessionAge: 'staff',
+          recentAuthentication: true,
+        },
+        handle: handle('staff-power'),
       }),
       defineRoute({
         method: 'GET',
@@ -159,6 +200,61 @@ describe('required factors (ADR-0014 decision 3)', () => {
       'AUTH_MULTI_FACTOR_REQUIRED',
     );
     expect(calls).toEqual(['staff']);
+  });
+});
+
+describe('the staff session age (ADR-0014 amendment of 2026-11-07, FIX-SEC-004)', () => {
+  const read = (base: string, token: string) =>
+    fetch(`${base}/api/v1/staff-read`, { headers: { authorization: `Bearer ${token}` } });
+  const codeOf = async (response: Response): Promise<string | undefined> =>
+    response.status === 200
+      ? undefined
+      : ((await response.json()) as { error: { code: string } }).error.code;
+
+  test.each([
+    ['staff-young', undefined],
+    ['staff-at-limit', undefined],
+    ['staff-old', 'AUTH_SESSION_TOO_OLD'],
+    // a re-authentication does not extend the session (AC-03)
+    ['staff-old-fresh-factor', 'AUTH_SESSION_TOO_OLD'],
+    // no session start reported: older than the limit (fail closed)
+    ['mfa-ok', 'AUTH_SESSION_TOO_OLD'],
+    ['untimed', 'AUTH_SESSION_TOO_OLD'],
+    // age is checked before factors: a second factor would not cure an old session (D5)
+    ['staff-old-one-factor', 'AUTH_SESSION_TOO_OLD'],
+    ['homeowner-29-days', 'AUTH_SESSION_TOO_OLD'],
+  ])('%s on a staff route: %s', async (token, expected) => {
+    const { base, calls } = await start();
+    const response = await read(base, token);
+    expect(await codeOf(response)).toBe(expected);
+    expect(calls).toEqual(expected === undefined ? ['staff-read'] : []);
+    if (expected !== undefined) expect(response.status).toBe(401);
+  });
+
+  test('a young session with one factor is refused for the factor, not the age', async () => {
+    const { base, calls } = await start();
+    expect(await codeOf(await read(base, 'staff-young-one-factor'))).toBe(
+      'AUTH_MULTI_FACTOR_REQUIRED',
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test('a staff power action also needs a recent sign-in; age and factors come first', async () => {
+    const { base, calls } = await start();
+    const power = (token: string) => post(base, '/api/v1/staff-power', token);
+    expect(await codeOf(await power('staff-young'))).toBeUndefined();
+    expect(await codeOf(await power('staff-young-stale'))).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(await codeOf(await power('staff-old'))).toBe('AUTH_SESSION_TOO_OLD');
+    expect(calls).toEqual(['staff-power']);
+  });
+
+  test('a homeowner route ignores the session age and the factor count', async () => {
+    const { base, calls } = await start();
+    const response = await fetch(`${base}/api/v1/plain`, {
+      headers: { authorization: 'Bearer homeowner-29-days' },
+    });
+    expect(response.status).toBe(200);
+    expect(calls).toEqual(['plain']);
   });
 });
 

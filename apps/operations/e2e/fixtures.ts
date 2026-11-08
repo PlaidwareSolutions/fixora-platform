@@ -117,14 +117,42 @@ export interface Stubs {
   sendFails: boolean;
   /** Answers every API request but `GET /api/v1/me`; unset: 404 as before. */
   handler: ((request: ApiRequestView) => ApiAnswer | undefined) | undefined;
+  /**
+   * FIX-SEC-004: the API refuses every `/manage` call with `AUTH_MULTI_FACTOR_REQUIRED` unless its
+   * bearer is a session JWT the provider issued after a TOTP code (as the real pipeline does from
+   * the verdict's factors).
+   */
+  requireSecondFactor: boolean;
+  /** FIX-SEC-004: the API refuses every `/manage` call with `AUTH_SESSION_TOO_OLD`. */
+  sessionTooOld: boolean;
+  /** Session JWTs whose session holds a TOTP factor. */
+  readonly secondFactorJwts: string[];
+  /** The person already has a verified authenticator (the provider's `user.totps`). */
+  totpEnrolled: boolean;
+  /** The provider project offers TOTP (the owner's Part 2 setting). */
+  totpEnabled: boolean;
+  /** Another tab enrols while this one starts (a conflict): the create is refused, the user enrolled. */
+  enrolElsewhereOnCreate: boolean;
+  /** The login-only send knows no user for the address. */
+  unknownAddress: boolean;
 }
 
+/** The TOTP fixture of the provider stub; none is real key material. */
+export const TOTP_SECRET = 'JBSWY3DPEHPK3PXPFIXTURE';
+export const TOTP_RECOVERY = ['rcv1-aaaa-bbbb', 'rcv2-cccc-dddd'];
+export const TOTP_CODE = '246810';
+const QR_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+let jwtCount = 0;
 function jwt(): string {
   const part = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
-  return `${part({ alg: 'none' })}.${part({ exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
+  // a fresh id each time, so a JWT issued before the second factor never equals one issued after it
+  jwtCount += 1;
+  return `${part({ alg: 'none' })}.${part({ exp: Math.floor(Date.now() / 1000) + 3600, jti: jwtCount })}.sig`;
 }
 
-function sessionBody(): Record<string, unknown> {
+function sessionBody(withTotp = false, totpEnrolled = false): Record<string, unknown> {
   const now = new Date().toISOString();
   return {
     status_code: 200,
@@ -142,13 +170,21 @@ function sessionBody(): Record<string, unknown> {
       attributes: {},
       authentication_factors: [
         { type: 'email_otp', delivery_method: 'email', last_authenticated_at: now },
+        ...(withTotp
+          ? [{ type: 'totp', delivery_method: 'authenticator_app', last_authenticated_at: now }]
+          : []),
       ],
     },
-    user: {
-      user_id: 'user-test-1',
-      status: 'active',
-      emails: [{ email_id: 'email-1', email: 'staff@example.test', verified: true }],
-    },
+    user: userBody(totpEnrolled),
+  };
+}
+
+function userBody(totpEnrolled: boolean): Record<string, unknown> {
+  return {
+    user_id: 'user-test-1',
+    status: 'active',
+    emails: [{ email_id: 'email-1', email: 'staff@example.test', verified: true }],
+    totps: totpEnrolled ? [{ totp_id: 'totp-test-1', verified: true }] : [],
   };
 }
 
@@ -178,7 +214,16 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
     codeFails: false,
     sendFails: false,
     handler: undefined,
+    requireSecondFactor: false,
+    sessionTooOld: false,
+    secondFactorJwts: [],
+    totpEnrolled: false,
+    totpEnabled: true,
+    enrolElsewhereOnCreate: false,
+    unknownAddress: false,
   };
+  /** Whether the provider session holds a TOTP factor (reset at sign-out). */
+  let sessionHasTotp = false;
 
   await page.route(`${API_ORIGIN}/**`, async (route) => {
     const request = route.request();
@@ -197,6 +242,23 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
       stubs.meAuthorizations.push(request.headers().authorization ?? '');
       await json(route, stubs.me.status, stubs.me.body, cors);
       return;
+    }
+    if (path.startsWith('/api/v1/manage/')) {
+      const bearer = (request.headers().authorization ?? '').replace(/^Bearer /, '');
+      const refusal = stubs.sessionTooOld
+        ? 'AUTH_SESSION_TOO_OLD'
+        : stubs.requireSecondFactor && !stubs.secondFactorJwts.includes(bearer)
+          ? 'AUTH_MULTI_FACTOR_REQUIRED'
+          : undefined;
+      if (refusal !== undefined) {
+        await json(
+          route,
+          401,
+          { error: { code: refusal, message: 'x', retryable: false, details: {} } },
+          cors,
+        );
+        return;
+      }
     }
     let parsed: unknown;
     try {
@@ -217,6 +279,11 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
         'access-control-expose-headers': 'idempotency-replayed, retry-after',
         ...answer.headers,
       });
+      return;
+    }
+    if (request.method() === 'GET' && path === '/api/v1/manage/diagnostic-reviews') {
+      // FIX-SEC-004 D7: the admission check reads the queue after /me; an empty queue by default
+      await json(route, 200, { data: { reviews: [] }, meta: {} }, cors);
       return;
     }
     await json(route, 404, { error: { code: 'NOT_FOUND', message: 'x', retryable: false } }, cors);
@@ -256,18 +323,69 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
         }),
         cors,
       );
-    } else if (stubs.sendFails && url.pathname.endsWith('/otps/email/login_or_create')) {
+    } else if (
+      stubs.sendFails &&
+      /\/otps\/email\/(login_or_create|send\/primary|send\/secondary)$/.test(url.pathname)
+    ) {
       await json(route, 500, failure(500, 'internal_server_error'), cors);
     } else if (stubs.codeFails && url.pathname.endsWith('/otps/authenticate')) {
       await json(route, 401, failure(401, 'otp_code_not_found'), cors);
     } else if (url.pathname.endsWith('/otps/email/login_or_create')) {
       await json(route, 200, wrap({ method_id: 'email-test-1', user_id: 'user-test-1' }), cors);
+    } else if (/\/otps\/email\/send\/(primary|secondary)$/.test(url.pathname)) {
+      // the login-only send (FIX-SEC-004 D14): an unknown address is refused by the provider; the
+      // SDK sends to `secondary` while it still holds a session (a re-sign-in over an ended one)
+      if (stubs.unknownAddress) await json(route, 404, failure(404, 'email_not_found'), cors);
+      else
+        await json(route, 200, wrap({ method_id: 'email-test-1', user_id: 'user-test-1' }), cors);
+    } else if (url.pathname.endsWith('/users/me')) {
+      await json(route, 200, wrap(userBody(stubs.totpEnrolled)), cors);
+    } else if (url.pathname.endsWith('/totps') && request.method() === 'POST') {
+      if (stubs.enrolElsewhereOnCreate) {
+        stubs.totpEnrolled = true;
+        await json(route, 400, failure(400, 'totp_already_exists'), cors);
+      } else if (!stubs.totpEnabled) {
+        await json(route, 400, failure(400, 'totp_not_enabled'), cors);
+      } else {
+        await json(
+          route,
+          200,
+          wrap({
+            totp_id: 'totp-test-1',
+            secret: TOTP_SECRET,
+            qr_code: QR_PNG,
+            recovery_codes: TOTP_RECOVERY,
+            user_id: 'user-test-1',
+            user: userBody(false),
+          }),
+          cors,
+        );
+      }
+    } else if (url.pathname.endsWith('/totps/authenticate')) {
+      const sent = request.postDataJSON() as { totp_code?: unknown } | null;
+      if (sent?.totp_code !== TOTP_CODE) {
+        await json(route, 401, failure(401, 'otp_code_not_found'), cors);
+      } else {
+        sessionHasTotp = true;
+        stubs.totpEnrolled = true;
+        const body: Record<string, unknown> = {
+          ...sessionBody(true, true),
+          totp_id: 'totp-test-1',
+        };
+        stubs.issuedJwts.push(String(body.session_jwt));
+        stubs.secondFactorJwts.push(String(body.session_jwt));
+        await json(route, 200, wrap(body), cors);
+      }
+    } else if (url.pathname.endsWith('/sessions/revoke')) {
+      sessionHasTotp = false;
+      await json(route, 200, wrap({}), cors);
     } else if (
       url.pathname.endsWith('/otps/authenticate') ||
       url.pathname.endsWith('/sessions/authenticate')
     ) {
-      const body = sessionBody();
+      const body = sessionBody(sessionHasTotp, stubs.totpEnrolled);
       stubs.issuedJwts.push(String(body.session_jwt));
+      if (sessionHasTotp) stubs.secondFactorJwts.push(String(body.session_jwt));
       await json(route, 200, wrap(body), cors);
     } else {
       await json(route, 200, wrap({}), cors);

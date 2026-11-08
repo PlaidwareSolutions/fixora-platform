@@ -43,7 +43,7 @@ const COPY: Readonly<Record<ScreenState, { readonly title: string; readonly body
   },
   second_factor_required: {
     title: 'A second sign-in step is required',
-    body: 'Staff accounts need a second factor. Setting one up is not available in this application yet; contact your administrator.',
+    body: 'Staff accounts need a second factor: a six-digit code from an authenticator app. The server asked for it before showing any case.',
   },
   unavailable: {
     title: 'Fixora is temporarily unavailable',
@@ -72,7 +72,6 @@ const CONTACT_STATES: ReadonlySet<ScreenState> = new Set([
   'forbidden',
   'not_registered',
   'account_restricted',
-  'second_factor_required',
   'unexpected',
 ]);
 

@@ -38,13 +38,20 @@ export type AuthFactor = (typeof AUTH_FACTORS)[number];
 /**
  * ADR-0014 decision 1: what the provider says about how and when the session was authenticated.
  * `authenticatedAt` is the latest factor time (ISO 8601 UTC, `Z`), `factors` the distinct factor
- * kinds, `emailVerified` whether the provider verified the person's email address. Authentication
+ * kinds, `emailVerified` whether the provider verified the person's email address, and the optional
+ * `sessionStartedAt` when the session began (amendment of 2026-11-07). Authentication
  * metadata only: no business rule may treat it as identity or authority.
  */
 export interface AuthenticationFacts {
   readonly authenticatedAt: string;
   readonly factors: readonly AuthFactor[];
   readonly emailVerified: boolean;
+  /**
+   * ADR-0014 amendment of 2026-11-07: when the provider session began (ISO 8601 UTC, `Z`). Not the
+   * latest factor time: a re-authentication does not move it. Absent when the adapter cannot tell;
+   * absent means "older than any limit" (FIX-SEC-004).
+   */
+  readonly sessionStartedAt?: string;
 }
 
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
@@ -53,16 +60,26 @@ const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
  * Reads provider-returned facts into a frozen copy, or `undefined` when they are not exactly the
  * closed shape (a timestamp that does not parse, an unknown factor, a stray key). Never throws.
  */
+const isIsoUtc = (value: unknown): value is string =>
+  typeof value === 'string' && ISO_UTC.test(value) && !Number.isNaN(Date.parse(value));
+
 export function readAuthenticationFacts(value: unknown): AuthenticationFacts | undefined {
   try {
-    if (!isRecord(value) || !hasExactKeys(value, ['authenticatedAt', 'factors', 'emailVerified'])) {
+    if (!isRecord(value)) return undefined;
+    const withStart = hasExactKeys(value, [
+      'authenticatedAt',
+      'factors',
+      'emailVerified',
+      'sessionStartedAt',
+    ]);
+    if (!withStart && !hasExactKeys(value, ['authenticatedAt', 'factors', 'emailVerified'])) {
       return undefined;
     }
     const { authenticatedAt, factors, emailVerified } = value;
+    const sessionStartedAt: unknown = withStart ? value.sessionStartedAt : undefined;
     if (
-      typeof authenticatedAt !== 'string' ||
-      !ISO_UTC.test(authenticatedAt) ||
-      Number.isNaN(Date.parse(authenticatedAt)) ||
+      !isIsoUtc(authenticatedAt) ||
+      (withStart && !isIsoUtc(sessionStartedAt)) ||
       typeof emailVerified !== 'boolean' ||
       !Array.isArray(factors) ||
       factors.length > AUTH_FACTORS.length
@@ -80,6 +97,7 @@ export function readAuthenticationFacts(value: unknown): AuthenticationFacts | u
       authenticatedAt,
       factors: Object.freeze(kinds),
       emailVerified,
+      ...(typeof sessionStartedAt === 'string' ? { sessionStartedAt } : {}),
     });
   } catch {
     return undefined;

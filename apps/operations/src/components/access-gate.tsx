@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useServices, useSessionState } from '../lib/app-context';
 import { type GateOutcome, gate } from '../lib/gate';
 import { useAccess } from '../lib/use-access';
+import { SecondFactor } from './second-factor';
 import { SessionNotice } from './session-notice';
 import { ShellFrame } from './shell-frame';
 import { SignInForm } from './sign-in-form';
@@ -73,6 +74,10 @@ export function GateView({
           reference={outcome.reference}
           onRetry={outcome.retry === undefined ? undefined : onRetry}
         />
+        {outcome.state === 'second_factor_required' ? (
+          // FIX-SEC-004 Part 3: enrol or enter the code; then the server is asked again
+          <SecondFactor onVerified={onRetry} />
+        ) : null}
         {outcome.signIn ? (
           <>
             <SessionNotice />

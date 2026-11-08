@@ -1,0 +1,156 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { apiRoutes } from './routes/index.js';
+import { stubApiDomains } from './test-support/domains.js';
+import {
+  type IdentityApi,
+  type Principal,
+  activeUser,
+  sessionAs,
+  startIdentityApi,
+} from './test-support/identity-api.js';
+
+/**
+ * FIX-SEC-004 over PostgreSQL with the migrated seeds and the real Customer & Identity `Authorizer`
+ * after the pipeline (Integration Tests; plan D1).
+ *
+ * 1. The seed half of the staff-route rule: a permission that staff roles hold and no other role or
+ *    household role holds is mounted only under `/manage`, and no `/manage` route's permission is
+ *    held by a customer, partner or household role (it would lock that person out). A later
+ *    requirement that adds a staff-only permission outside `/manage` fails here.
+ * 2. A real `platform_admin` is refused on a staff route without a second factor and with an old
+ *    session, and reaches the route with both; a homeowner's one-factor 29-day session still reads
+ *    its own context and creates its household (AC-06 over the real authoriser).
+ */
+const ROUTES = apiRoutes(
+  { service_name: 'fixora-api', service_version: 'staff-routes', environment: 'development' },
+  { checks: [], checkTimeoutMs: 100, draining: () => false },
+  stubApiDomains(),
+);
+const MANAGE = '/api/v1/manage/';
+
+const hours = (n: number): string => new Date(Date.now() - n * 3_600_000).toISOString();
+const SESSIONS = {
+  'one-factor': {
+    authenticatedAt: hours(0),
+    factors: ['email_code'],
+    emailVerified: false,
+    sessionStartedAt: hours(0),
+  },
+  'too-old': {
+    authenticatedAt: hours(0),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: hours(9),
+  },
+  'homeowner-29-days': {
+    authenticatedAt: hours(29 * 24),
+    factors: ['email_code'],
+    emailVerified: false,
+    sessionStartedAt: hours(29 * 24),
+  },
+} as const;
+
+describe('FIX-SEC-004 staff routes against the seeds and the real authoriser', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let admin: Principal;
+  let homeowner: Principal;
+
+  beforeAll(async () => {
+    api = await startIdentityApi({ sessions: SESSIONS });
+    a().authorizer.useReal();
+    const staff = await activeUser(a());
+    admin = staff.principal;
+    const [role] = await a().admin.rows<{ id: string }>(
+      "SELECT id FROM identity.roles WHERE key = 'platform_admin' AND kind = 'staff'",
+    );
+    if (role === undefined) throw new Error('no platform_admin role');
+    await a().admin.rows(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) VALUES ($1, $2, 'platform') RETURNING id",
+      [staff.userId, role.id],
+    );
+    homeowner = (await activeUser(a())).principal;
+  });
+
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('a permission only staff roles hold is mounted only under /manage, and the reverse', async () => {
+    const holders = await a().admin.rows<{
+      key: string;
+      staff: boolean;
+      other: boolean;
+      household: boolean;
+    }>(
+      `SELECT p.key,
+              EXISTS (SELECT 1 FROM identity.role_permissions rp JOIN identity.roles r ON r.id = rp.role_id
+                      WHERE rp.permission_id = p.id AND r.kind = 'staff') AS staff,
+              EXISTS (SELECT 1 FROM identity.role_permissions rp JOIN identity.roles r ON r.id = rp.role_id
+                      WHERE rp.permission_id = p.id AND r.kind <> 'staff') AS other,
+              EXISTS (SELECT 1 FROM identity.household_role_permissions h
+                      WHERE h.permission_id = p.id) AS household
+         FROM identity.permissions p`,
+    );
+    const staffOnly = new Set(
+      holders.filter((row) => row.staff && !row.other && !row.household).map((row) => row.key),
+    );
+    const nonStaff = new Set(
+      holders.filter((row) => row.other || row.household).map((row) => row.key),
+    );
+    expect(staffOnly.size).toBeGreaterThan(20);
+    for (const route of ROUTES) {
+      const key = route.access?.permission.key;
+      if (key === undefined) continue;
+      if (staffOnly.has(key)) {
+        expect(route.path.startsWith(MANAGE), `${route.operationId} (${key})`).toBe(true);
+      }
+      if (route.path.startsWith(MANAGE)) {
+        expect(nonStaff.has(key), `${route.operationId} (${key}) is held by a non-staff role`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  const queue = (principal: Principal) =>
+    a().call({
+      operationId: 'listHumanReviewQueue',
+      method: 'GET',
+      path: '/api/v1/manage/diagnostic-reviews',
+      principal,
+    });
+
+  test('a platform_admin needs two factors and a young session; with both the real authoriser allows', async () => {
+    expect((await queue(sessionAs(admin, 'one-factor'))).code).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+    expect((await queue(sessionAs(admin, 'too-old'))).code).toBe('AUTH_SESSION_TOO_OLD');
+    const allowed = await queue(admin);
+    expect(allowed.status).toBe(200);
+  });
+
+  test('a homeowner with two factors is still refused by the authoriser (the rules grant nothing)', async () => {
+    expect((await queue(homeowner)).code).toBe('AUTH_FORBIDDEN');
+  });
+
+  test('a homeowner one-factor 29-day session still uses the homeowner routes (AC-06)', async () => {
+    const old = sessionAs(homeowner, 'homeowner-29-days');
+    const me = await a().call({
+      operationId: 'getCurrentUserContext',
+      method: 'GET',
+      path: '/api/v1/me',
+      principal: old,
+    });
+    expect(me.status).toBe(200);
+    const created = await a().call({
+      operationId: 'createHousehold',
+      method: 'POST',
+      path: '/api/v1/households',
+      principal: old,
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+  });
+});

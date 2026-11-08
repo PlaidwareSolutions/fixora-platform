@@ -599,7 +599,9 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     expect(currentVersion).toBe(version + 2);
   });
 
-  test('review R2, D14: the 404-rule visibility probes are not counted as decisions; a successful admin revocation adds no household.read deny', async () => {
+  // FIX-SEC-004 HIGH review M-C (interim): a platform_admin no longer revokes a household's grant
+  // through R17 (b). The 404 comes from the visibility probes, so no decision is counted at all
+  test('FIX-SEC-004 M-C: an admin revocation is refused by the visibility probes, with no decision counted', async () => {
     const owner = await activeUser(a());
     const householdId = await householdOf(owner);
     const grantId = await grantToHousehold(householdId);
@@ -608,8 +610,42 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
         (record) => record.kind === 'metric' && record.name === 'identity.authorization.decisions',
       ) as unknown as { labels: Record<string, string> }[];
     const from = decisionsOf().length;
-    const revoked = await post(
+    const refused = await post(
       root().principal,
+      `/api/v1/property-access-grants/${grantId}/revoke`,
+      'revokePropertyAccess',
+    );
+    // the 404 rule: the admin may no longer act on the grant, so it is not found to them
+    expect([refused.status, refused.code]).toEqual([
+      404,
+      'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND',
+    ]);
+    expect(
+      decisionsOf()
+        .slice(from)
+        .map((record) => record.labels),
+    ).toEqual([]); // only visibility probes ran, and they are counted apart
+  });
+
+  test('review R2, D14: the 404-rule visibility probes are not counted as decisions; a successful owner revocation (an admin one before FIX-SEC-004 M-C) adds no deny', async () => {
+    const owner = await activeUser(a());
+    const householdId = await householdOf(owner);
+    const grantId = await grantToHousehold(householdId);
+    const decisionsOf = () =>
+      a().identityMetrics.filter(
+        (record) => record.kind === 'metric' && record.name === 'identity.authorization.decisions',
+      ) as unknown as { labels: Record<string, string> }[];
+    const probesOf = () =>
+      a()
+        .identityMetrics.filter(
+          (record) =>
+            record.kind === 'metric' && record.name === 'identity.authorization.visibility_checks',
+        )
+        .map((record) => (record as unknown as { labels: Record<string, string> }).labels);
+    const from = decisionsOf().length;
+    const fromProbes = probesOf().length;
+    const revoked = await post(
+      owner.principal,
       `/api/v1/property-access-grants/${grantId}/revoke`,
       'revokePropertyAccess',
     );
@@ -620,16 +656,9 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
         .slice(from)
         .map((record) => record.labels),
     ).toEqual([{ permission: 'property-access.revoke', result: 'allow' }]);
-    // the probes are observable on their own instrument
-    const probes = a()
-      .identityMetrics.filter(
-        (record) =>
-          record.kind === 'metric' && record.name === 'identity.authorization.visibility_checks',
-      )
-      .map((record) => (record as unknown as { labels: Record<string, string> }).labels);
-    expect(probes.slice(-2)).toEqual([
-      { permission: 'household.read', result: 'deny' },
-      { permission: 'property-access.revoke', result: 'allow' },
+    // the probes are observable on their own instrument: the owner may see the household
+    expect(probesOf().slice(fromProbes)).toEqual([
+      { permission: 'household.read', result: 'allow' },
     ]);
   });
 

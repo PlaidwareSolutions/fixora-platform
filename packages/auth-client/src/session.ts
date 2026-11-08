@@ -2,9 +2,12 @@ import type { DestinationStore } from './destination.js';
 import type {
   PasskeyListOutcome,
   RegisterPasskeyOutcome,
+  SecondFactorOutcome,
+  SecondFactorStatus,
   SignInOutcome,
   SignInProvider,
   SignInRequest,
+  StartEnrolmentOutcome,
 } from './port.js';
 
 /**
@@ -45,6 +48,14 @@ export interface SessionController {
   signIn(request: SignInRequest): Promise<SignInOutcome>;
   /** Adds a passkey for the signed-in person; `not_supported` unless signed in and the provider can. */
   registerPasskey(): Promise<RegisterPasskeyOutcome>;
+  /** FIX-SEC-004: whether the provider offers a second factor at all (presentation only). */
+  readonly offersSecondFactor: boolean;
+  /** FIX-SEC-004: the person's second factor; `unknown` unless signed in and the provider can tell. */
+  secondFactorStatus(): Promise<SecondFactorStatus>;
+  /** FIX-SEC-004: starts an enrolment; `not_supported` unless signed in and the provider can. */
+  startSecondFactorEnrolment(): Promise<StartEnrolmentOutcome>;
+  confirmSecondFactorEnrolment(code: string): Promise<SecondFactorOutcome>;
+  challengeSecondFactor(code: string): Promise<SecondFactorOutcome>;
   /** The signed-in person's passkeys; `not_supported` unless signed in and the provider can. */
   listPasskeys(): Promise<PasskeyListOutcome>;
   /** Removes one passkey of the signed-in person. */
@@ -137,6 +148,21 @@ export function createSessionController(options: SessionControllerOptions): Sess
     return renewing;
   }
 
+  /** A second-factor call: only for a signed-in person, and a failure of the call never throws. */
+  async function secondFactorStep<T extends StartEnrolmentOutcome | SecondFactorOutcome>(
+    step: (port: NonNullable<SignInProvider['secondFactor']>) => Promise<T>,
+  ): Promise<T | { readonly kind: 'failed'; readonly reason: 'not_supported' | 'unavailable' }> {
+    const port = provider.secondFactor;
+    if (state.status !== 'signed_in' || port === undefined) {
+      return { kind: 'failed', reason: 'not_supported' };
+    }
+    try {
+      return await step(port);
+    } catch {
+      return { kind: 'failed', reason: 'unavailable' };
+    }
+  }
+
   return Object.freeze({
     getState: () => state,
     subscribe(listener: SessionListener) {
@@ -200,6 +226,25 @@ export function createSessionController(options: SessionControllerOptions): Sess
       } catch {
         return { kind: 'failed', reason: 'unavailable' } as const;
       }
+    },
+    offersSecondFactor: provider.secondFactor !== undefined,
+    async secondFactorStatus() {
+      const port = provider.secondFactor;
+      if (state.status !== 'signed_in' || port === undefined) return 'unknown';
+      try {
+        return await port.status();
+      } catch {
+        return 'unknown';
+      }
+    },
+    startSecondFactorEnrolment() {
+      return secondFactorStep((port) => port.startEnrolment());
+    },
+    confirmSecondFactorEnrolment(code: string) {
+      return secondFactorStep((port) => port.confirmEnrolment(code));
+    },
+    challengeSecondFactor(code: string) {
+      return secondFactorStep((port) => port.challenge(code));
     },
     async listPasskeys() {
       if (state.status !== 'signed_in' || provider.listPasskeys === undefined) {

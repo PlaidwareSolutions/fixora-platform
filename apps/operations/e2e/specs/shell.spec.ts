@@ -38,7 +38,13 @@ test('email, code, the server read, then the shell (B1)', async ({ page }) => {
     page.getByRole('navigation', { name: 'Main' }).getByText('Operations home'),
   ).toBeVisible();
   expect(stubs.apiRequests.length).toBeGreaterThan(0);
-  expect(stubs.apiRequests.every((r) => r === 'GET /api/v1/me')).toBe(true);
+  // the context, then the first staff-only read (FIX-SEC-004 D7, hand-off H-10)
+  expect(
+    stubs.apiRequests.every(
+      (r) => r === 'GET /api/v1/me' || r === 'GET /api/v1/manage/diagnostic-reviews',
+    ),
+  ).toBe(true);
+  expect(stubs.apiRequests).toContain('GET /api/v1/manage/diagnostic-reviews');
   // the API received the provider's session JWT as the bearer credential, and only that
   expect(stubs.meAuthorizations.length).toBeGreaterThan(0);
   for (const header of stubs.meAuthorizations) {

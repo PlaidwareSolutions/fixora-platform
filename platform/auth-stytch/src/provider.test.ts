@@ -411,6 +411,68 @@ describe('authentication facts (ADR-0014 decision 1; vendor field names unverifi
     }
   });
 
+  test('maps the session start (ADR-0014 amendment of 2026-11-07) and a TOTP factor', async () => {
+    const verdict = await verifyWith(
+      json({
+        session: {
+          user_id: USER_ID,
+          started_at: '2026-11-07T04:00:00Z',
+          authentication_factors: [
+            {
+              type: 'otp',
+              delivery_method: 'email',
+              last_authenticated_at: '2026-11-07T04:00:00Z',
+            },
+            {
+              type: 'totp',
+              delivery_method: 'authenticator_app',
+              last_authenticated_at: '2026-11-07T11:00:00Z',
+            },
+          ],
+        },
+      }),
+    );
+    expect(verdict).toEqual({
+      kind: 'authenticated',
+      subject: USER_ID,
+      authentication: {
+        authenticatedAt: '2026-11-07T11:00:00.000Z',
+        factors: ['email_code', 'totp'],
+        emailVerified: false,
+        sessionStartedAt: '2026-11-07T04:00:00.000Z',
+      },
+    });
+  });
+
+  test('a missing or unreadable session start leaves it off the facts (refused on staff routes)', async () => {
+    const factors = [
+      { type: 'otp', delivery_method: 'email', last_authenticated_at: '2026-11-07T04:00:00Z' },
+    ];
+    for (const started_at of [
+      undefined,
+      'not a time',
+      1_762_000_000,
+      null,
+      // parseable by Date but not strict ISO 8601 UTC (HIGH review m-2)
+      '2026-11-07',
+      '2026-11-07T04:00:00+02:00',
+      'Sat, 07 Nov 2026 04:00:00 GMT',
+    ]) {
+      const verdict = await verifyWith(
+        json({ session: { user_id: USER_ID, started_at, authentication_factors: factors } }),
+      );
+      expect(verdict).toEqual({
+        kind: 'authenticated',
+        subject: USER_ID,
+        authentication: {
+          authenticatedAt: '2026-11-07T04:00:00.000Z',
+          factors: ['email_code'],
+          emailVerified: false,
+        },
+      });
+    }
+  });
+
   test('no readable factor time means no facts at all (not recent)', async () => {
     for (const factors of [undefined, [], [{ type: 'password', delivery_method: 'knowledge' }]]) {
       const verdict = await verifyWith(

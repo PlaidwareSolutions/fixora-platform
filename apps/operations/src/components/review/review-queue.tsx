@@ -116,7 +116,17 @@ export function ReviewQueue() {
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
   const blocking = rowRefusal?.effect === 'second_factor' ? rowRefusal : listRefusal;
   if (blocking?.effect === 'second_factor') {
-    return <StateView state="second_factor_required" reference={blocking.reference} />;
+    return (
+      <>
+        <StateView state="second_factor_required" reference={blocking.reference} />
+        {shell.retryAccess === undefined ? null : (
+          // HIGH review m-4: the gate's own second-factor flow, not a reload; drafts sit above the gate
+          <button type="button" onClick={shell.retryAccess}>
+            Enter the code
+          </button>
+        )}
+      </>
+    );
   }
   return (
     <>

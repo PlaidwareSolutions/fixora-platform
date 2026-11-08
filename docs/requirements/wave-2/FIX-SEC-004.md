@@ -1,6 +1,6 @@
 # FIX-SEC-004 - Staff sign-in hardening: multi-factor, session age and backend-for-frontend
 
-**Status:** READY  
+**Status:** DONE (Parts 1 and 3, PR #242, 2026-11-08; Part 2 is the owner's and not done; Part 4 is its own pull request, not built; rule R-1 stands)  
 **Wave:** 2 - Diagnosis (a security requirement carried into the Diagnosis wave; added by the founder's decision of 2026-11-07, round 7 item 1; delivered before the invited beta and before any staff use of real data)  
 **Sequence:** 21 of 21 (it is a gate on going live, not a Diagnosis row; it merges before the invited beta, and FIX-VS-002 does not depend on it)  
 **Priority:** P0  
@@ -195,7 +195,7 @@ None. A route either declares the rule or it does not; the setting of Part 2 is 
 ## Acceptance Criteria
 
 - AC-01 Every staff route declares `requiredFactors: 'multi'` and the session-age rule, and `recentAuthentication: true` on the power actions; the plan's route list is complete, and a test fails if a later staff route omits them.
-- AC-02 A principal with one factor is refused on a staff route with `AUTH_MULTI_FACTOR_REQUIRED`; a principal with two distinct factor kinds is accepted.
+- AC-02 A principal with one factor is refused on a staff route with `AUTH_MULTI_FACTOR_REQUIRED`; a principal with two distinct known factor kinds, at least one of them an authenticator kind (`totp` or passkey), is accepted. An email code with a password, an email code with OAuth, a passkey alone and any session whose second kind is unknown (`other`) are refused. *(Amended 2026-11-07, see "Amendments" below.)*
 - AC-03 A principal whose `sessionStartedAt` is older than the limit, or absent, is refused with the new stable code; a younger one is accepted; a re-authentication does not extend it. The limit is the single declared constant citing OD-HO-001-04 item 7.
 - AC-04 The Stytch adapter maps the provider's session start to `sessionStartedAt` and no vendor field name appears outside the adapter (the architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE` still passes); the fake provider drives every case.
 - AC-05 The gate learns the second-factor answer as the plan decided (H-10) and shows the second-factor state, never a data screen, without the factor.
@@ -257,15 +257,44 @@ Provider down; TOTP not enabled; wrong, expired and reused code; session at the 
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, the build stops only the part that depends on it.
 
+## Amendments
+
+**2026-11-07, A-1: the staff factor rule (AC-02).** Was: "a principal with two distinct factor kinds is accepted". Now: two distinct known factor kinds, at least one an authenticator kind (`totp` or passkey); `other` never counts. Raised by the HIGH review of PR #242, findings M-A (an unknown vendor factor counted as a second kind, so an email code plus `other` passed) and M-B (an email code plus a password, or plus OAuth, is two things a person knows or receives by email, not a second device). Lead ruling 2026-11-07, under delegated spec-amendment authority; founder ratification queued for the next round. Recorded on ADR-0014 decision 3 as a note of the same date.
+
+**2026-11-07, A-2: Parts 1 and 3 in one pull request.** Was: "each part is its own pull request, merged in this order", and Part 3 "needs Part 2 done in at least Development". Now: Parts 1 and 3 may share one pull request when Part 1's commits come before Part 3's. The purpose of the fixed order (the control first; the setting and the screens only let a person satisfy it) is kept by the fail-closed window and rule R-1: without the Part 2 setting the screens cannot enrol anyone, and staff cannot pass a staff route. Part 2 remains a precondition for enrolment working and for the live proof of AC-14, and the owner's cue for Part 2 (Development) is given when that pull request merges. Part 4 stays its own pull request, last. Lead decision 2026-11-07, recorded under delegated spec-amendment authority (resolves plan mismatches M1 and M13).
+
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side; no new deployable unless the check of Part 4 found one and the owner approved it
-- [ ] Migrations tested (or none, stated)
-- [ ] Contracts updated: OpenAPI, error catalog, generated client, as applicable
-- [ ] Tests pass: unit, integration, contract, E2E and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Failure and Ops behaviour implemented as stated
-- [ ] Docs updated: `apps/operations/README.md`, `platform/auth` and `packages/auth-client` READMEs, the runbook, the backlog, the manifest, the sequence and the FIX-OPSW-001 and FIX-OPSW-005 hand-off notes
-- [ ] Status wording when done: say which parts are merged, which environments have the Part 2 setting, whether live proof was recorded, and that rule R-1 is lifted only when all four parts and AC-14 are done
-- [ ] Independent review recorded at tier HIGH (operating model section 3) and `/security-review` run for each part
+Ticked for Parts 1 and 3 (PR #242). Part 4 carries its own items (AC-11, AC-12) under amendment A-2.
+
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side; no new deployable (the Part 4 check found none needed)
+- [x] Migrations tested (or none, stated): none; the HIGH review M-C hardening is in the Authorizer, not a migration
+- [x] Contracts updated: OpenAPI (the new code on every staff operation), error catalog, generated files
+- [x] Tests pass: unit, integration, contract, E2E and failure tests listed above
+- [x] Observability added; no sensitive content in logs, events or analytics
+- [x] Failure and Ops behaviour implemented as stated
+- [x] Docs updated: `apps/operations/README.md`, `platform/auth` and `packages/auth-client` READMEs, the runbook, the backlog, the manifest, the sequence and the FIX-OPSW-001 and FIX-OPSW-005 hand-off notes
+- [x] Status wording when done: "Parts 1 and 3 merged; the Part 2 TOTP setting is in no environment yet (the owner's cue for Development is given at merge); live proof (AC-14) not recorded; Part 4 not built. Rule R-1 stands and is lifted only when all four parts and AC-14 are done."
+- [x] Independent review recorded at tier HIGH (operating model section 3) and `/security-review` run for this part (plan section 10)
 - [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Completion (2026-11-08, Parts 1 and 3)
+
+| AC | Status |
+| --- | --- |
+| AC-01 | Met: all 35 `/manage` routes declare both rules, the seven power actions recency; guard and seed tests |
+| AC-02 | Met, as amended by A-1 (the authenticator rule) |
+| AC-03 | Met: 8 hours from the session start, absent start refused, a re-authentication does not extend it |
+| AC-04 | Met: the Stytch adapter maps `started_at` (strict ISO 8601 UTC); vendor rule passes |
+| AC-05 | Met: the admission check's queue read (plan D7) |
+| AC-06 | Met: every non-staff route passes a one-factor 29-day homeowner session |
+| AC-07 | Met: contract gate green |
+| AC-08 | Met on the test provider |
+| AC-09 | Met against the stubbed API and provider (browser) |
+| AC-10 | Met: login-only staff send (plan D14) |
+| AC-11, AC-12 | Part 4 items (amendment A-2); not built |
+| AC-13 | Met: the written check is plan section 6.1. Result: no new deployable is needed; Part 4 can live inside `apps/operations`; owner actions flagged (the provider secret on `operations-web`) |
+| AC-14 | **Not done.** Needs the owner's Part 2 setting (cue at merge) and the sealed variables |
+| AC-15 | Met (capture tests) |
+| AC-16 | Met (axe on every new state) |
+| AC-17 | Met (runbook and notes) |

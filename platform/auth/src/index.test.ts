@@ -19,6 +19,7 @@ describe('the entry points', () => {
   test('the root entry exposes exactly the public contract', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'ANONYMOUS',
+      'AUTHENTICATOR_FACTORS',
       'AUTHORIZATION_ERRORS',
       'AUTH_AUTHORIZER_UNAVAILABLE',
       'AUTH_CREDENTIAL_EXPIRED',
@@ -30,8 +31,10 @@ describe('the entry points', () => {
       'AUTH_PROVIDER_UNAVAILABLE',
       'AUTH_RECENT_SIGN_IN_REQUIRED',
       'AUTH_REQUIRED',
+      'AUTH_SESSION_TOO_OLD',
       'BearerCredential',
       'CLOCK_SKEW_TOLERANCE_MS',
+      'COUNTED_FACTORS',
       'DENY_ALL_AUTHORIZER',
       'MAX_AUTHORIZATION_HEADER_LENGTH',
       'MAX_PERMISSION_KEY_LENGTH',
@@ -40,6 +43,8 @@ describe('the entry points', () => {
       'MAX_RESOURCE_TYPE_LENGTH',
       'MAX_SUBJECT_LENGTH',
       'RECENT_AUTHENTICATION_WINDOW_MS',
+      'SESSION_AGE_RULES',
+      'STAFF_SESSION_MAX_AGE_MS',
       'authenticate',
       'authenticatedPrincipal',
       'authorize',
@@ -56,6 +61,7 @@ describe('the entry points', () => {
       'requireAuthenticated',
       'requireMultiFactor',
       'requireRecentAuthentication',
+      'requireSessionWithin',
     ]);
   });
 

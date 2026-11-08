@@ -132,6 +132,31 @@ describe('GateView: denials (AC-02, AC-03, AC-05, AC-06)', () => {
     expect(markup).not.toContain('Try again');
   });
 
+  it('FIX-SEC-004: a provider without a second factor says it cannot be set up here, and shows no case', () => {
+    // the scripted provider has no second factor (as the development fixture): the empty state
+    const markup = view(screen('second_factor_required'));
+    expect(markup).toContain('data-step="not_available"');
+    expect(markup).toContain('Setting up a second factor is not available here');
+    expect(markup).toContain('Lost your authenticator app?');
+    expect(markup).not.toContain(SECRET);
+  });
+
+  it('FIX-SEC-004: a provider with a second factor starts by checking it (loading state)', () => {
+    const provider = {
+      ...scriptedProvider(),
+      secondFactor: {
+        status: () => new Promise<never>(() => undefined),
+        startEnrolment: () => new Promise<never>(() => undefined),
+        confirmEnrolment: () => new Promise<never>(() => undefined),
+        challenge: () => new Promise<never>(() => undefined),
+      },
+    };
+    const markup = view(screen('second_factor_required'), provider);
+    expect(markup).toContain('data-step="checking"');
+    expect(markup).toContain('role="status"');
+    expect(markup).not.toContain(SECRET);
+  });
+
   it.each(['unavailable', 'offline', 'timeout', 'rate_limited', 'unexpected'] as const)(
     '%s offers a retry',
     (state) => {

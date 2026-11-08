@@ -26,6 +26,7 @@ import {
   type HomePermission,
   WAITLIST_READ_DEMAND,
 } from '@fixora/domain-home-intelligence/application';
+import { STAFF_WITHHELD_PERMISSION_KEYS } from '@fixora/domain-customer-identity';
 
 import { MEMBER_KEYS, allowanceAuthorizer, grantHousehold, homeowner } from './home-api.js';
 import { type IdentityApi, type Principal, activeUser } from './identity-api.js';
@@ -108,7 +109,8 @@ export const ALL_HOME_KEYS: readonly string[] = Object.freeze([
  * Provider A (plan D2): real users and a real household, decisions from `allowanceAuthorizer` over
  * key sets built from the permission declarations. The owner holds every property key on its
  * household and its properties; the member the member's keys (OD-ID-005-01) on the same ids; the
- * stranger the unbound keys every homeowner holds; the admin every Home key on any resource; the
+ * stranger the unbound keys every homeowner holds; the admin every Home key on any resource but the
+ * property write keys the Authorizer withholds from platform staff (FIX-SEC-004 M-C); the
  * `marketOnly` holder nothing (R9).
  */
 export const allowanceActorProvider: HomeActorProvider = Object.freeze({
@@ -138,7 +140,12 @@ export const allowanceActorProvider: HomeActorProvider = Object.freeze({
         keys: [...UNBOUND_PROPERTY_KEYS, ...SELF_SERVICE_HOME_KEYS],
         resources: [],
       },
-      { principal: admin.principal, keys: ALL_HOME_KEYS },
+      // FIX-SEC-004 HIGH review M-C (interim): no property write key through platform scope, as the
+      // real Authorizer decides (ADR-0012 note of 2026-11-07 on R17 (b))
+      {
+        principal: admin.principal,
+        keys: ALL_HOME_KEYS.filter((key) => !STAFF_WITHHELD_PERMISSION_KEYS.has(key)),
+      },
     ]);
     const actor = (
       kind: ActorKind,

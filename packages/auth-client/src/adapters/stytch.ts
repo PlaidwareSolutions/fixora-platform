@@ -4,10 +4,14 @@ import type {
   PasskeyListOutcome,
   RegisterPasskeyOutcome,
   RestoreOutcome,
+  SecondFactorOutcome,
+  SecondFactorPort,
+  SecondFactorStatus,
   SignInFailureReason,
   SignInOutcome,
   SignInProvider,
   SignInRequest,
+  StartEnrolmentOutcome,
 } from '../port.js';
 
 /**
@@ -24,7 +28,9 @@ import type {
  * ("Manage user data" is off) is unverified until OD-HO-001-03. The credential handed to the API is the SDK's short-lived session JWT as a bearer token
  * (ADR-0013 option A, Accepted 2026-11-03). The SDK keeps its session in its own cookies on Fixora's origin;
  * by default page scripts can read them, which ADR-0013 states and puts to the founder. MFA and
- * step-up screens are Fixora's (ADR-0014, Accepted 2026-11-03) and are not built here.
+ * step-up screens are Fixora's (ADR-0014, Accepted 2026-11-03). FIX-SEC-004 adds the authenticator-app
+ * factor (`secondFactor`: `totps.create`, `totps.authenticate`, `user.get`) and the login-only email
+ * send (`createUsers: false`, `otps.email.send`) for the staff console.
  *
  * Unverified against a live project until the owner creates it (OD-HO-001-03): the SDK is typed
  * through the narrow structural interface below, against its documented headless client.
@@ -49,7 +55,11 @@ interface VendorClient {
         email: string,
         options: { expiration_minutes: number },
       ): Promise<{ readonly method_id: string }>;
-      /** Sends a code that, confirmed while a session exists, verifies that session's address. */
+      /**
+       * Sends a code to an existing user only, never creating one: confirmed while a session
+       * exists it verifies that session's address (FIX-HO-021); the staff form's login-only send
+       * (FIX-SEC-004 D14).
+       */
       send(
         email: string,
         options: { expiration_minutes: number },
@@ -107,6 +117,18 @@ interface VendorClient {
   > & {
     authenticate(token: string, options: { session_duration_minutes: number }): Promise<unknown>;
   };
+  /** FIX-SEC-004: the authenticator-app factor (documented headless `totps`). */
+  readonly totps: {
+    create(options: { expiration_minutes: number }): Promise<{
+      readonly secret?: unknown;
+      readonly qr_code?: unknown;
+      readonly recovery_codes?: unknown;
+    }>;
+    authenticate(options: {
+      totp_code: string;
+      session_duration_minutes: number;
+    }): Promise<unknown>;
+  };
   readonly webauthn: {
     /**
      * Adds a passkey to the signed-in user (documented headless `webauthn.register`). No session
@@ -119,6 +141,8 @@ interface VendorClient {
 
 interface VendorUser {
   readonly emails?: readonly { readonly email?: string; readonly verified?: boolean }[];
+  /** FIX-SEC-004: the enrolled authenticators; an unconfirmed one is `verified: false`. */
+  readonly totps?: unknown;
   readonly webauthn_registrations?: readonly {
     readonly webauthn_registration_id: string;
     readonly name?: string;
@@ -161,6 +185,13 @@ export interface StytchSignInOptions {
   readonly resetPasswordUrl?: string | (() => string);
   /** Told when sign-out could not revoke the session at the provider (the local session is cleared anyway). */
   readonly onRevokeFailed?: () => void;
+  /**
+   * Whether the email-code step may create a provider user for an address it does not know
+   * (`true`, the homeowner app's sign-up) or only sends to an existing user (`false`, the staff
+   * console: FIX-SEC-004 D14, FIX-OPSW-001 M-1). With `false` an unknown address answers exactly as
+   * a known one does (no account enumeration) and its code is then refused as `invalid`.
+   */
+  readonly createUsers?: boolean;
   /** Test seam: the clock. */
   readonly now?: () => number;
   /** Test seam: the loaded SDK. */
@@ -169,6 +200,69 @@ export interface StytchSignInOptions {
 
 const PUBLIC_TOKEN = /^public-token-(test|live)-[A-Za-z0-9-]{8,128}$/;
 const EMAIL_CODE_MINUTES = 10;
+/** How long a started, unconfirmed authenticator enrolment stays usable: an implementation bound (D12). */
+const TOTP_ENROLMENT_MINUTES = 10;
+const TOTP_CODE = /^\d{6}$/;
+const QR_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** Implementation bounds on what the provider returns; not policy. */
+const MAX_SECRET_LENGTH = 256;
+const MAX_RECOVERY_CODES = 32;
+
+const typeOf = (error: unknown): unknown =>
+  typeof error === 'object' && error !== null
+    ? (error as { error_type?: unknown }).error_type
+    : undefined;
+
+/** An address the provider does not know, answered by the login-only send (unverified live). */
+function isUnknownAddress(error: unknown): boolean {
+  const type = typeOf(error);
+  return statusOf(error) === 404 || (typeof type === 'string' && type.includes('not_found'));
+}
+
+/**
+ * Why an enrolment could not start. It carries no input of the person, so a refusal that is not
+ * about the session or the rate is the project not offering the factor (Part 2 not done): fail
+ * closed with `not_supported`, never "check what you entered" (FIX-SEC-004 M6; unverified live).
+ */
+function enrolmentReason(error: unknown): SignInFailureReason {
+  const status = statusOf(error);
+  const type = typeOf(error);
+  if (status === 429) return 'rate_limited';
+  if (status === 401 || (typeof type === 'string' && type.includes('session'))) return 'expired';
+  if (typeof status === 'number' && status >= 400 && status < 500) return 'not_supported';
+  return reasonOf(error);
+}
+
+function enrolmentOf(answer: {
+  readonly secret?: unknown;
+  readonly qr_code?: unknown;
+  readonly recovery_codes?: unknown;
+}): StartEnrolmentOutcome {
+  const { secret, qr_code: qr, recovery_codes: codes } = answer;
+  if (typeof secret !== 'string' || secret === '' || secret.length > MAX_SECRET_LENGTH) {
+    return { kind: 'failed', reason: 'unavailable' };
+  }
+  const qrImage =
+    typeof qr === 'string' && QR_DATA_URL.test(qr)
+      ? qr
+      : typeof qr === 'string' && BASE64.test(qr)
+        ? `data:image/png;base64,${qr}`
+        : undefined;
+  const recoveryCodes = Array.isArray(codes)
+    ? (codes as unknown[])
+        .filter((code): code is string => typeof code === 'string' && code !== '')
+        .slice(0, MAX_RECOVERY_CODES)
+    : [];
+  return {
+    kind: 'started',
+    enrolment: Object.freeze({
+      secret,
+      ...(qrImage === undefined ? {} : { qrImage }),
+      recoveryCodes: Object.freeze(recoveryCodes),
+    }),
+  };
+}
 
 const DEPLOYMENT_ERROR = /domain|origin|redirect|public_token|project|sdk|cors/i;
 
@@ -229,6 +323,9 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     options.load ?? (() => import('@stytch/vanilla-js/headless'));
   let client: Promise<VendorClient> | undefined;
   let methodId: string | undefined;
+  /** The login-only send found no user for the address (D14); never told to the person. */
+  let unknownAddress = false;
+  const createUsers = options.createUsers ?? true;
   /** The address in play on this page, in memory only; the provider's own session is the fallback. */
   let knownEmail: string | undefined;
   let loaded: VendorClient | undefined;
@@ -280,17 +377,25 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
         case 'email_code':
           if (request.step === 'send') {
             knownEmail = request.email;
-            const sent =
-              request.attach === true
-                ? await sdk.otps.email.send(request.email, {
-                    expiration_minutes: EMAIL_CODE_MINUTES,
-                  })
-                : await sdk.otps.email.loginOrCreate(request.email, {
-                    expiration_minutes: EMAIL_CODE_MINUTES,
-                  });
-            methodId = sent.method_id;
+            unknownAddress = false;
+            const sendOptions = { expiration_minutes: EMAIL_CODE_MINUTES };
+            if (request.attach !== true && createUsers) {
+              methodId = (await sdk.otps.email.loginOrCreate(request.email, sendOptions)).method_id;
+              return { kind: 'code_sent' };
+            }
+            try {
+              methodId = (await sdk.otps.email.send(request.email, sendOptions)).method_id;
+            } catch (error) {
+              // only the staff form's login-only send hides an unknown address (FIX-SEC-004 D14);
+              // the pending screen's attach send keeps its own errors
+              if (request.attach === true || !isUnknownAddress(error)) throw error;
+              // the same answer as for a known address: the code step then fails as `invalid`
+              methodId = undefined;
+              unknownAddress = true;
+            }
             return { kind: 'code_sent' };
           }
+          if (unknownAddress) return { kind: 'failed', reason: 'invalid' };
           if (methodId === undefined) return { kind: 'failed', reason: 'expired' };
           await sdk.otps.authenticate(request.code, methodId, minutes);
           methodId = undefined;
@@ -429,8 +534,65 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     return knownEmail;
   }
 
+  /** A live session of this person, inside the cap; a second-factor call never starts one. */
+  const live = (sdk: VendorClient): boolean => sdk.session.getTokens() !== null && !beyondCap(sdk);
+
+  async function totpCode(code: string): Promise<SecondFactorOutcome> {
+    if (!TOTP_CODE.test(code)) return { kind: 'failed', reason: 'invalid' };
+    try {
+      const sdk = await vendor();
+      if (!live(sdk)) return { kind: 'failed', reason: 'expired' };
+      // the factor is added to the session the person holds; its start time does not move
+      await sdk.totps.authenticate({ totp_code: code, ...minutes });
+      return { kind: 'verified' };
+    } catch (error) {
+      return { kind: 'failed', reason: reasonOf(error) };
+    }
+  }
+
+  /** Whether the person has a verified authenticator; an unverified (started) one does not count. */
+  async function hasAuthenticator(sdk: VendorClient): Promise<boolean> {
+    const totps = (await sdk.user.get()).totps;
+    return (
+      Array.isArray(totps) &&
+      (totps as unknown[]).some(
+        (entry) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          (entry as { verified?: unknown }).verified === true,
+      )
+    );
+  }
+
+  const secondFactor: SecondFactorPort = Object.freeze({
+    async status(): Promise<SecondFactorStatus> {
+      try {
+        const sdk = await vendor();
+        if (!live(sdk)) return 'unknown';
+        return (await hasAuthenticator(sdk)) ? 'enrolled' : 'not_enrolled';
+      } catch {
+        return 'unknown';
+      }
+    },
+    async startEnrolment(): Promise<StartEnrolmentOutcome> {
+      try {
+        const sdk = await vendor();
+        if (!live(sdk)) return { kind: 'failed', reason: 'expired' };
+        // trust on first use only: a person who has an authenticator re-enrols through support,
+        // never from a session (HIGH review m-1); the screen then asks for the existing code
+        if (await hasAuthenticator(sdk)) return { kind: 'failed', reason: 'not_supported' };
+        return enrolmentOf(await sdk.totps.create({ expiration_minutes: TOTP_ENROLMENT_MINUTES }));
+      } catch (error) {
+        return { kind: 'failed', reason: enrolmentReason(error) };
+      }
+    },
+    confirmEnrolment: totpCode,
+    challenge: totpCode,
+  });
+
   return Object.freeze({
     name: 'stytch',
+    secondFactor,
     methods: Object.freeze(['email_code', 'password', 'oauth', 'passkey'] as const),
     oauthProviders: Object.freeze(['google', 'apple'] as const),
     contentSecurityOrigins: CONTENT_SECURITY_ORIGINS,
@@ -513,6 +675,7 @@ export function createStytchSignInProvider(options: StytchSignInOptions): SignIn
     },
     async signOut() {
       methodId = undefined;
+      unknownAddress = false;
       knownEmail = undefined;
       try {
         await end(await vendor());

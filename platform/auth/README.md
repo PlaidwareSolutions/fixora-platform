@@ -163,12 +163,15 @@ nothing. `requireAuthenticated(principal)` returns the authenticated principal o
 
 ## Errors
 
-| Code                        | Category   | Status | Retryable | Message                                           |
-| --------------------------- | ---------- | ------ | --------- | ------------------------------------------------- |
-| `AUTH_REQUIRED`             | `AUTH`     | 401    | no        | Authentication is required.                       |
-| `AUTH_CREDENTIAL_INVALID`   | `AUTH`     | 401    | no        | The credential is not valid.                      |
-| `AUTH_CREDENTIAL_EXPIRED`   | `AUTH`     | 401    | no        | The credential has expired.                       |
-| `AUTH_PROVIDER_UNAVAILABLE` | `PROVIDER` | 503    | yes       | The identity provider is temporarily unavailable. |
+| Code                           | Category   | Status | Retryable | Message                                                                    |
+| ------------------------------ | ---------- | ------ | --------- | -------------------------------------------------------------------------- |
+| `AUTH_REQUIRED`                | `AUTH`     | 401    | no        | Authentication is required.                                                |
+| `AUTH_CREDENTIAL_INVALID`      | `AUTH`     | 401    | no        | The credential is not valid.                                               |
+| `AUTH_CREDENTIAL_EXPIRED`      | `AUTH`     | 401    | no        | The credential has expired.                                                |
+| `AUTH_PROVIDER_UNAVAILABLE`    | `PROVIDER` | 503    | yes       | The identity provider is temporarily unavailable.                          |
+| `AUTH_RECENT_SIGN_IN_REQUIRED` | `AUTH`     | 401    | no        | A recent sign-in is required for this action. (ADR-0014)                   |
+| `AUTH_MULTI_FACTOR_REQUIRED`   | `AUTH`     | 401    | no        | A second sign-in factor is required for this action. (ADR-0014)            |
+| `AUTH_SESSION_TOO_OLD`         | `AUTH`     | 401    | no        | The session is older than this action allows; sign in again. (FIX-SEC-004) |
 
 All four are declared with `defineError` (owner FIX-PLAT-004) and exported individually and as
 `AUTH_ERRORS` for a bootstrap's `createErrorCatalog`. The `AUTH_` spelling follows the
@@ -339,7 +342,7 @@ internal `actor_id` enters once the identity mapping exists.
   port, the session controller and one adapter per entry).
 - No configuration section and no environment variable here; the provider's keys belong to its
   adapter package. Authentication time and factors on the verdict (recent sign-in, staff MFA,
-  email verification) are ADR-0014 (Accepted 2026-11-03, not yet implemented); the browser session transport is
+  email verification) are ADR-0014 (Accepted 2026-11-03, implemented by FIX-HO-001; the session start by FIX-SEC-004); the browser session transport is
   ADR-0013 (Accepted 2026-11-03).
 - Not here, with owners: HTTP wiring, request pipeline and anonymous-route policy (FIX-API-001);
   OpenAPI security schemes and the codes in the contract (FIX-API-002); roles, permissions as
@@ -352,4 +355,6 @@ internal `actor_id` enters once the identity mapping exists.
 
 ## Authentication facts and step-up (ADR-0014, FIX-HO-001)
 
-An `authenticated` verdict may carry the closed `authentication` facts `{ authenticatedAt, factors, emailVerified }` (factors from `AUTH_FACTORS`); `readVerdict` refuses any other shape, so a malformed report is `AUTH_PROVIDER_UNAVAILABLE`, never a guess. `AuthenticatedPrincipal.authentication` carries them (metadata only, never identity or authority). `requireRecentAuthentication(principal, { now })` (window `RECENT_AUTHENTICATION_WINDOW_MS`, 15 minutes, OD-HO-001-04 item 6) throws `AUTH_RECENT_SIGN_IN_REQUIRED`; `requireMultiFactor(principal)` throws `AUTH_MULTI_FACTOR_REQUIRED` unless two distinct factor kinds are shown. Both fail closed when the provider reported nothing. Routes opt in through `access.recentAuthentication` and `access.requiredFactors` in `apps/api`.
+An `authenticated` verdict may carry the closed `authentication` facts `{ authenticatedAt, factors, emailVerified }` (factors from `AUTH_FACTORS`); `readVerdict` refuses any other shape, so a malformed report is `AUTH_PROVIDER_UNAVAILABLE`, never a guess. `AuthenticatedPrincipal.authentication` carries them (metadata only, never identity or authority). `requireRecentAuthentication(principal, { now })` (window `RECENT_AUTHENTICATION_WINDOW_MS`, 15 minutes, OD-HO-001-04 item 6) throws `AUTH_RECENT_SIGN_IN_REQUIRED`; `requireMultiFactor(principal)` throws `AUTH_MULTI_FACTOR_REQUIRED` unless two distinct known factor kinds are shown, at least one an authenticator kind (`AUTHENTICATOR_FACTORS`: `totp`, `passkey`); `other` never counts (`COUNTED_FACTORS`; ADR-0014 decision 3 note of 2026-11-07, FIX-SEC-004 HIGH review M-A and M-B). Both fail closed when the provider reported nothing. Routes opt in through `access.recentAuthentication` and `access.requiredFactors` in `apps/api`.
+
+**Session age (ADR-0014 amendment of 2026-11-07, FIX-SEC-004).** The facts may also carry `sessionStartedAt`, the time the provider session began (the Stytch adapter maps `session.started_at`); a later factor does not move it. `requireSessionWithin(principal, { now, maxAgeMs })` throws `AUTH_SESSION_TOO_OLD` (401, not retryable) when the session began longer ago than the limit, began in the future beyond `CLOCK_SKEW_TOLERANCE_MS`, or the provider did not say. The one limit is `STAFF_SESSION_MAX_AGE_MS` (8 hours, OD-HO-001-04 item 7), declared next to the 15-minute window and named by the closed rule set `SESSION_AGE_RULES` (`staff`); a staff route declares `access.sessionAge: 'staff'` beside `requiredFactors: 'multi'`.

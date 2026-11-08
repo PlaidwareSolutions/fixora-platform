@@ -53,6 +53,8 @@ const BY_CODE: Readonly<Record<string, ClientState>> = Object.freeze({
   // `_REQUIRED`, which the family rule below would otherwise read as validation.
   AUTH_RECENT_SIGN_IN_REQUIRED: 'session_expired',
   AUTH_MULTI_FACTOR_REQUIRED: 'session_expired',
+  // ADR-0014 amendment of 2026-11-07 (FIX-SEC-004): the staff session reached its limit; sign in again
+  AUTH_SESSION_TOO_OLD: 'session_expired',
   AUTH_PROVIDER_UNAVAILABLE: 'provider_unavailable',
   AUTH_FORBIDDEN: 'forbidden',
   AUTH_AUTHORIZER_UNAVAILABLE: 'unavailable',

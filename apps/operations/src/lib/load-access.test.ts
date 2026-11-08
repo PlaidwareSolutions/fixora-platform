@@ -51,6 +51,7 @@ const ok = (data: unknown): Response => json(200, { data, meta: META });
 const problem = (status: number, code: string): Response =>
   json(status, { error: { code, message: 'text', retryable: false, details: {} } });
 
+const QUEUE = { reviews: [] };
 const STAFF = {
   registered: true,
   account_status: 'ACTIVE',
@@ -65,13 +66,16 @@ async function signedIn(restore: 'signed_in' | 'signed_out' = 'signed_in') {
 }
 
 describe('loadAccess', () => {
-  it('asks the server once, with the bearer credential and the app identity, and grants staff', async () => {
+  it('asks the context then the first staff-only read, with the bearer credential and the app identity, and grants staff', async () => {
     const { session } = await signedIn();
-    const { client, seen } = api([ok(STAFF)]);
+    const { client, seen } = api([ok(STAFF), ok(QUEUE)]);
     const access = await loadAccess(client, session);
     expect(access).toMatchObject({ phase: 'granted' });
-    expect(seen).toHaveLength(1);
+    expect(seen).toHaveLength(2);
     expect(seen[0]?.url).toBe('https://api.example.test/api/v1/me');
+    // FIX-SEC-004 D7 (H-10): the queue declares the staff rules, /me cannot
+    expect(seen[1]?.url).toBe('https://api.example.test/api/v1/manage/diagnostic-reviews');
+    expect(seen[1]?.headers.authorization).toBe(`Bearer ${CREDENTIAL}`);
     expect(seen[0]?.headers.authorization).toBe(`Bearer ${CREDENTIAL}`);
     expect(seen[0]?.headers['x-fixora-client']).toBe('operations-web');
     expect(seen[0]?.url).not.toContain(CREDENTIAL);
@@ -87,9 +91,9 @@ describe('loadAccess', () => {
 
   it('renews a refused credential once and then grants', async () => {
     const { session } = await signedIn();
-    const { client, seen } = api([problem(401, 'AUTH_CREDENTIAL_EXPIRED'), ok(STAFF)]);
+    const { client, seen } = api([problem(401, 'AUTH_CREDENTIAL_EXPIRED'), ok(STAFF), ok(QUEUE)]);
     expect(await loadAccess(client, session)).toMatchObject({ phase: 'granted' });
-    expect(seen).toHaveLength(2);
+    expect(seen).toHaveLength(3);
     expect(session.getState().status).toBe('signed_in');
   });
 
@@ -114,6 +118,35 @@ describe('loadAccess', () => {
     expect(seen).toHaveLength(1); // no renewal, no resend
     expect(session.getState().status).toBe('signed_in');
   });
+
+  it('learns a missing second factor from the staff-only read, never shows the shell (AC-05)', async () => {
+    const { session } = await signedIn();
+    const { client, seen } = api([ok(STAFF), problem(401, 'AUTH_MULTI_FACTOR_REQUIRED')]);
+    const access = await loadAccess(client, session);
+    expect(access).toMatchObject({ phase: 'denied', state: 'second_factor_required' });
+    expect(seen).toHaveLength(2); // no renewal of the staff read
+    expect(session.getState().status).toBe('signed_in');
+  });
+
+  it('a session past the staff limit is not renewed and ends the access (FIX-SEC-004)', async () => {
+    const { session } = await signedIn();
+    const { client, seen } = api([ok(STAFF), problem(401, 'AUTH_SESSION_TOO_OLD')]);
+    const access = await loadAccess(client, session);
+    expect(access).toMatchObject({ phase: 'denied', state: 'session_expired' });
+    expect(seen).toHaveLength(2); // renewing the same session cannot cure its age
+  });
+
+  it.each([
+    ['the server being down', () => problem(503, 'DATABASE_UNAVAILABLE'), 'unavailable'],
+    ['a refusal by the server', () => problem(403, 'AUTH_FORBIDDEN'), 'forbidden'],
+  ] as const)(
+    'a staff read failing on %s denies, even after the context granted',
+    async (_label, make, state) => {
+      const { session } = await signedIn();
+      const { client } = api([ok(STAFF), make()]);
+      expect(await loadAccess(client, session)).toMatchObject({ phase: 'denied', state });
+    },
+  );
 
   it.each([
     ['the server being down', () => problem(503, 'AUTH_AUTHORIZER_UNAVAILABLE'), 'unavailable'],

@@ -66,7 +66,9 @@ test('AC-07, AC-15: a 403 decided by the real authoriser shows the access-denied
   page,
   checkAccessibility,
 }) => {
-  const principal = await mintPrincipal('homeowner');
+  // FIX-SEC-004: a staff route refuses a one-factor session before authorisation, so this homeowner
+  // signed in with two factors, and the refusal below is the authoriser's own
+  const principal = await mintPrincipal('homeowner-two-factor');
   await signInThroughScreen(page, principal.token);
   const householdId = await onboard(page);
 

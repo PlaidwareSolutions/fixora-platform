@@ -3,6 +3,8 @@ import {
   type Authorizer,
   type PermissionDefinition,
   type Principal,
+  SESSION_AGE_RULES,
+  type SessionAgeRule,
   isPermissionDefinition,
 } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
@@ -104,6 +106,13 @@ export interface RouteAccess {
   readonly recentAuthentication?: boolean;
   /** ADR-0014 decision 3: `'multi'` needs two distinct factor kinds (staff consoles). */
   readonly requiredFactors?: 'multi';
+  /**
+   * ADR-0014 amendment of 2026-11-07 (FIX-SEC-004): `'staff'` refuses a session that began more than
+   * `STAFF_SESSION_MAX_AGE_MS` (8 hours, OD-HO-001-04 item 7) ago, or whose start the provider did
+   * not report, with `AUTH_SESSION_TOO_OLD` before anything is read. Every staff route declares it
+   * beside `requiredFactors` (`apps/api/src/staff-routes.test.ts`).
+   */
+  readonly sessionAge?: SessionAgeRule;
 }
 
 /** The access declaration as composed: `allowUnregistered` resolved to a boolean. */
@@ -122,6 +131,8 @@ export interface RouteAccessDefinition {
   readonly recentAuthentication: boolean;
   /** ADR-0014 decision 3. */
   readonly requiredFactors: 'multi' | undefined;
+  /** ADR-0014 amendment of 2026-11-07. */
+  readonly sessionAge: SessionAgeRule | undefined;
 }
 
 /** A webhook route as composed: its marker source (`<namespace>.<provider>`) resolved once. */
@@ -519,6 +530,9 @@ function defineAccess(
   if (access.requiredFactors !== undefined && access.requiredFactors !== 'multi') {
     throw new TypeError("defineRoute: access.requiredFactors must be 'multi' when given");
   }
+  if (access.sessionAge !== undefined && !isSessionAgeRule(access.sessionAge)) {
+    throw new TypeError("defineRoute: access.sessionAge must be 'staff' when given");
+  }
   return Object.freeze({
     permission: access.permission,
     resource: access.resource as RouteAccessDefinition['resource'],
@@ -526,7 +540,12 @@ function defineAccess(
     organization: access.organization as RouteAccessDefinition['organization'],
     recentAuthentication: access.recentAuthentication === true,
     requiredFactors: access.requiredFactors,
+    sessionAge: access.sessionAge,
   });
+}
+
+function isSessionAgeRule(value: unknown): value is SessionAgeRule {
+  return typeof value === 'string' && Object.hasOwn(SESSION_AGE_RULES, value);
 }
 
 function isErrorDefinition(value: unknown): value is ErrorDefinition {
@@ -825,8 +844,8 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
         (value.access.organization === undefined ||
           typeof value.access.organization === 'function') &&
         typeof value.access.recentAuthentication === 'boolean' &&
-        (value.access.requiredFactors === undefined ||
-          value.access.requiredFactors === 'multi'))) &&
+        (value.access.requiredFactors === undefined || value.access.requiredFactors === 'multi') &&
+        (value.access.sessionAge === undefined || isSessionAgeRule(value.access.sessionAge)))) &&
     Array.isArray(value.errors) &&
     typeof value.handle === 'function'
   );

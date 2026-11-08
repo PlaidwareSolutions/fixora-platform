@@ -403,7 +403,23 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await decide(adminIdentity, 'property-access.grant', property(randomUUID()))).toBe(
       'allow',
     );
-    expect(await decide(adminIdentity, 'property.archive', property(propertyId))).toBe('allow');
+    // FIX-SEC-004 HIGH review M-C (interim, ADR-0012 note of 2026-11-07): R17 (b) no longer reaches
+    // the property write keys; the property reads still do
+    expect(await decide(adminIdentity, 'property.read', property(propertyId))).toBe('allow');
+    for (const key of [
+      'property.update',
+      'property.activate',
+      'property.archive',
+      'equipment.write',
+      'fact.dispute',
+    ]) {
+      expect(await decide(adminIdentity, key, property(propertyId)), key).toBe('deny');
+    }
+    for (const key of ['property.create', 'property-access.revoke']) {
+      expect(await decide(adminIdentity, key, household(householdId)), key).toBe('deny');
+    }
+    // the owner keeps every write through R17 (a)
+    expect(await decide(owner.identity, 'property.archive', property(propertyId))).toBe('allow');
     expect(await decide(adminIdentity, 'role.assign')).toBe('allow');
     expect(await decide(adminIdentity, 'role.assign', { type: 'market', id: randomUUID() })).toBe(
       'deny',

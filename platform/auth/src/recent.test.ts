@@ -6,9 +6,14 @@ import { AUTH_ERRORS } from './errors.js';
 import { authenticatedPrincipal } from './principal.js';
 import {
   CLOCK_SKEW_TOLERANCE_MS,
+  AUTHENTICATOR_FACTORS,
+  COUNTED_FACTORS,
   RECENT_AUTHENTICATION_WINDOW_MS,
+  SESSION_AGE_RULES,
+  STAFF_SESSION_MAX_AGE_MS,
   requireMultiFactor,
   requireRecentAuthentication,
+  requireSessionWithin,
 } from './recent.js';
 
 const NOW = new Date('2026-11-03T12:00:00.000Z');
@@ -105,9 +110,93 @@ describe('requireMultiFactor (ADR-0014 decision 3)', () => {
     ).toBe('AUTH_MULTI_FACTOR_REQUIRED');
   });
 
+  // FIX-SEC-004 HIGH review M-A and M-B (lead ruling 2026-11-07, founder ratification queued)
+  test.each([
+    [['email_code', 'totp'], undefined],
+    [['passkey', 'email_code'], undefined],
+    [['password', 'totp'], undefined],
+    [['email_code', 'password'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['email_code', 'oauth'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['email_code', 'other'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['totp', 'other'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['passkey'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['totp'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['other'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+  ] as const)('factors %j: %s', (factors, expected) => {
+    const principal = authenticatedPrincipal(identity, {
+      authenticatedAt: at(0),
+      factors,
+      emailVerified: true,
+    });
+    expect(
+      codeOf(() => {
+        requireMultiFactor(principal);
+      }),
+    ).toBe(expected);
+  });
+
+  test('the authenticator kinds are TOTP and passkey; other never counts', () => {
+    expect(AUTHENTICATOR_FACTORS).toEqual(['totp', 'passkey']);
+    expect(COUNTED_FACTORS).not.toContain('other');
+  });
+
   test('both codes are in the package catalog', () => {
     const codes = AUTH_ERRORS.map((entry) => entry.code);
     expect(codes).toContain('AUTH_RECENT_SIGN_IN_REQUIRED');
     expect(codes).toContain('AUTH_MULTI_FACTOR_REQUIRED');
+  });
+});
+
+describe('requireSessionWithin (ADR-0014 amendment of 2026-11-07, FIX-SEC-004)', () => {
+  const started = (sessionStartedAt: string | undefined, authenticatedAt = at(1)) =>
+    authenticatedPrincipal(identity, {
+      ...facts(authenticatedAt, ['email_code', 'totp']),
+      ...(sessionStartedAt === undefined ? {} : { sessionStartedAt }),
+    });
+  const refusal = (principal: ReturnType<typeof started>) =>
+    codeOf(() => {
+      requireSessionWithin(principal, { now: NOW });
+    });
+
+  test('the staff limit is 8 hours (founder, OD-HO-001-04 item 7), the one declared rule', () => {
+    expect(STAFF_SESSION_MAX_AGE_MS).toBe(8 * 60 * 60 * 1000);
+    expect(SESSION_AGE_RULES).toEqual({ staff: STAFF_SESSION_MAX_AGE_MS });
+    expect(Object.isFrozen(SESSION_AGE_RULES)).toBe(true);
+  });
+
+  test.each([
+    ['just begun', 0, undefined],
+    ['one minute short of the limit', 8 * 60 - 1, undefined],
+    ['exactly at the limit', 8 * 60, undefined],
+    ['one minute past the limit', 8 * 60 + 1, 'AUTH_SESSION_TOO_OLD'],
+    ['a homeowner-length session of 29 days', 29 * 24 * 60, 'AUTH_SESSION_TOO_OLD'],
+  ])('a session %s', (_name, minutesAgo, expected) => {
+    expect(refusal(started(at(minutesAgo)))).toBe(expected);
+  });
+
+  test('a session the provider did not time, or with no facts at all, is too old (fail closed)', () => {
+    expect(refusal(started(undefined))).toBe('AUTH_SESSION_TOO_OLD');
+    expect(
+      codeOf(() => {
+        requireSessionWithin(authenticatedPrincipal(identity), { now: NOW });
+      }),
+    ).toBe('AUTH_SESSION_TOO_OLD');
+  });
+
+  test('a start in the future beyond the skew tolerance, or unreadable, is refused', () => {
+    const ahead = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
+    expect(refusal(started(ahead(CLOCK_SKEW_TOLERANCE_MS)))).toBeUndefined();
+    expect(refusal(started(ahead(CLOCK_SKEW_TOLERANCE_MS + 1000)))).toBe('AUTH_SESSION_TOO_OLD');
+    expect(refusal(started('yesterday'))).toBe('AUTH_SESSION_TOO_OLD');
+  });
+
+  test('a fresh factor on an old session does not extend it', () => {
+    // authenticated a minute ago (a new TOTP challenge), but the session began nine hours ago
+    expect(refusal(started(at(9 * 60), at(1)))).toBe('AUTH_SESSION_TOO_OLD');
+  });
+
+  test('the error is the stable 401, not retryable', () => {
+    const definition = AUTH_ERRORS.find((entry) => entry.code === 'AUTH_SESSION_TOO_OLD');
+    expect(definition).toMatchObject({ status: 401, retryable: false, category: 'AUTH' });
   });
 });
