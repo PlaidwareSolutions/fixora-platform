@@ -176,7 +176,7 @@ async function createCredential(
 }
 
 /** Case-insensitive, ignoring spaces, dashes and underscores: `TX-1234` and `tx 1234` are one number. */
-const squash = (value: string): string => value.toLowerCase().replace(/[\s_-]+/g, '');
+const squash = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**
  * M-1: the code travels in events, the number must not. A code equal to the licence or policy number

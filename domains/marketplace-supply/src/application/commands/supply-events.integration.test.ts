@@ -553,10 +553,12 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
           },
         }),
       );
-    // case, spaces, dashes and underscores do not hide it
+    // no formatting hides it: case, spaces, dashes, underscores, dots and slashes
     for (const [code, number] of [
       ['TX1234567', 'tx-1234567'],
       ['TX_1234567', 'TX 1234567'],
+      ['TX1234567', 'TX.1234567'],
+      ['TX1234567', 'TX/1234567'],
     ] as const) {
       const error = await appRejection(submit(code, number));
       expect(error.code).toBe('SUPPLY_CREDENTIAL_CODE_IS_NUMBER');

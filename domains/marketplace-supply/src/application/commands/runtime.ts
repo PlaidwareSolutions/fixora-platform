@@ -494,7 +494,7 @@ export function expectedVersionOf(body: Readonly<Record<string, unknown>>): numb
   return value;
 }
 
-/** A closed reason code (upper-case token), the shape of every stored decision reason. */
+/** A caller-supplied, pattern-checked reason code (upper-case token), the shape of every stored decision reason. */
 export function readReasonCode(body: Readonly<Record<string, unknown>>): string {
   const value = body.reason_code;
   if (typeof value !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(value)) {
