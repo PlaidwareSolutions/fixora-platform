@@ -52,6 +52,8 @@ describe('the contractor funnel (FIX-CON-001 D-10)', () => {
       'agreement_accepted',
       'service_zones_viewed',
       'service_zones_saved',
+      'team_viewed',
+      'member_roles_changed',
     ]);
   });
 
