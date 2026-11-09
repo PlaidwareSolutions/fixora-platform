@@ -1,0 +1,103 @@
+import type { ServiceZoneOptionsResponse } from '@fixora/api-client';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import { ZoneAdder, ZoneList } from './service-zones';
+
+const OPEN = '11111111-1111-4111-8111-111111111111';
+const TRADE = '33333333-3333-4333-8333-333333333333';
+const options: ServiceZoneOptionsResponse = {
+  regions: [
+    { id: OPEN, display_name: 'Open fixture', status: 'OPEN', postal_codes: ['55501', '55502'] },
+  ],
+  trades: [],
+};
+
+describe('the zone list', () => {
+  it('says there are no areas yet, calmly', () => {
+    const markup = renderToStaticMarkup(<ZoneList zones={[]} options={options} />);
+    expect(markup).toContain('No service areas yet.');
+    expect(markup).not.toContain('<ul');
+  });
+
+  it('shows a covered zone and a zone outside coverage as such, with a remove button when editable', () => {
+    const markup = renderToStaticMarkup(
+      <ZoneList
+        zones={[
+          { trade_id: null, service_region_id: OPEN, postal_code: '55501' },
+          { trade_id: null, service_region_id: OPEN, postal_code: '99999' },
+        ]}
+        options={options}
+        onRemove={() => undefined}
+      />,
+    );
+    expect(markup).toContain('data-coverage="covered"');
+    expect(markup).toContain('data-coverage="outside"');
+    expect(markup).toContain('Outside coverage');
+    expect(markup).toContain('ZIP 55501');
+    expect(markup).toContain('every trade');
+    expect((markup.match(/>Remove</g) ?? []).length).toBe(2);
+  });
+
+  it('names a trade that is no longer listed as unknown, never by guessing', () => {
+    const markup = renderToStaticMarkup(
+      <ZoneList
+        zones={[{ trade_id: TRADE, service_region_id: OPEN, postal_code: null }]}
+        options={options}
+      />,
+    );
+    expect(markup).toContain('unknown trade');
+  });
+});
+
+describe('the screen resets per scope (FIX-CON-007 N-1)', () => {
+  it('keys the panel by the selected scope so notices do not carry over', () => {
+    const source = readFileSync(join(import.meta.dirname, 'service-zones.tsx'), 'utf8');
+    expect(source).toMatch(/<ZonePanel\s+key=\{scopeValue\}/);
+  });
+});
+
+describe('the area picker', () => {
+  it('offers the regions the server listed and no ZIP until a region is chosen', () => {
+    const markup = renderToStaticMarkup(<ZoneAdder options={options} onAdd={() => undefined} />);
+    expect(markup).toContain('Open fixture');
+    expect(markup).toContain('All ZIP codes of the region');
+    expect(markup).not.toContain('55501');
+  });
+
+  it('with no trade list shows no trade choice and the register reference (fails closed)', () => {
+    const markup = renderToStaticMarkup(<ZoneAdder options={options} onAdd={() => undefined} />);
+    expect(markup).toContain('data-register="OD-W2-03"');
+    expect(markup).not.toContain('name="trade"');
+  });
+
+  it('with trades listed offers every trade and each by its code', () => {
+    const markup = renderToStaticMarkup(
+      <ZoneAdder
+        options={{ ...options, trades: [{ id: TRADE, trade_code: 'FIXTURE_TRADE' }] }}
+        onAdd={() => undefined}
+      />,
+    );
+    expect(markup).toContain('name="trade"');
+    expect(markup).toContain('FIXTURE_TRADE');
+    expect(markup).not.toContain('no-trades');
+  });
+
+  it('with no regions says nothing is set up and offers no form', () => {
+    const markup = renderToStaticMarkup(
+      <ZoneAdder options={{ regions: [], trades: [] }} onAdd={() => undefined} />,
+    );
+    expect(markup).toContain('No service areas are set up yet');
+    expect(markup).not.toContain('<form');
+  });
+
+  it('shows a refused choice as an alert', () => {
+    const markup = renderToStaticMarkup(
+      <ZoneAdder options={options} problem="Choose a region." onAdd={() => undefined} />,
+    );
+    expect(markup).toContain('role="alert"');
+    expect(markup).toContain('Choose a region.');
+  });
+});

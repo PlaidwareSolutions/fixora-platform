@@ -84,6 +84,7 @@ operations:
     - ListMarkets
     - GetWaitlistDemand
     - GetGeographyPath
+    - ListServiceRegions
   # Section 16
   jobs:
     - MaintenanceDueScan

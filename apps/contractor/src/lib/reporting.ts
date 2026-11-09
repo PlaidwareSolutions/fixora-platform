@@ -21,6 +21,9 @@ export const FUNNEL_EVENTS = Object.freeze([
   'profile_viewed',
   'profile_saved',
   'agreement_accepted',
+  // FIX-CON-007: names only, never a region, a ZIP code, a trade or an identifier
+  'service_zones_viewed',
+  'service_zones_saved',
 ] as const);
 
 export interface ClientReport {

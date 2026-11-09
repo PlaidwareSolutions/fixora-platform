@@ -28,7 +28,8 @@ organization context by **FIX-CON-001** (`docs/implementation/FIX-CON-001-plan.m
   seals the token, then it is flipped.
 - Funnel events (`src/lib/reporting.ts`; names only, no identifiers): `sign_in_started`,
   `sign_in_completed`, `organization_context_viewed`, `no_organization_viewed`, `profile_viewed`,
-  `profile_saved`, `agreement_accepted`.
+  `profile_saved`, `agreement_accepted`, `service_zones_viewed`, `service_zones_saved`.
+- Service areas (FIX-CON-007): `/service-zones`. The regions, their ZIP lists and the trades are read from the server (`getServiceZoneOptions`); the app holds none (a source scan keeps it so). A save sends the whole set at the contractor version, also for a technician's zones.
 - Tests: `pnpm --filter @fixora/contractor-web test` (unit) and `tests/e2e/src/specs/con-001-context.spec.ts`.
 
 ## What is deliberately not here

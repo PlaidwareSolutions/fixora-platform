@@ -70,6 +70,7 @@ operations:
     - GetMyTechnician
     - ListTechnicians
     - GetContractorAgreement
+    - ListTrades
   # Section 16
   jobs:
     - CredentialExpirationScan

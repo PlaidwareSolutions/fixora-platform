@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   SUPPLY_PERMISSIONS,
   type SupplyApplication,
@@ -14,7 +15,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-SUP-005 acceptance criterion 1: every Marketplace Supply route has allow and deny cases, over
  * the real pipeline, the real PostgreSQL and the real Customer & Identity `Authorizer` with the
  * migrated seeds (ADR-0012 R9 as amended: the organization is `supply.contractors.id`, resolved from
- * the resource by the route). One row per route (38: 27 public-side, 11 staff). An **allow** is a
+ * the resource by the route). One row per route (39: 28 public-side, 11 staff). An **allow** is a
  * success that writes (a read answers 200 with data), never merely "authorised". Every **deny** is
  * run first, and the fingerprint of everything the request could have written (state, versions,
  * operation records, audit rows, outbox rows, confirmations, evidence) must be identical afterwards.
@@ -387,6 +388,23 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           allow: [{ label: 'administrator of A', who: c.a.admin, status: 201 }],
           deny: adminDeny(c, true),
           writes: true,
+        }),
+    },
+    {
+      operationId: 'getServiceZoneOptions',
+      permission: 'service-zone.set',
+      kind: 'public',
+      make: (c) =>
+        Promise.resolve({
+          method: 'GET',
+          path: `/contractors/${c.a.id}/service-zone-options`,
+          ids: { contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: adminDeny(c, false),
+          writes: false,
         }),
     },
     {
@@ -866,7 +884,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (38: 27 public-side, 11 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (39: 28 public-side, 11 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
@@ -877,12 +895,13 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    expect(supply).toHaveLength(38);
+    expect(supply).toHaveLength(39);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
       application: { commands: {}, queries: {} } as unknown as SupplyApplication,
       regionExists: () => Promise.resolve(true),
+      listServiceRegions: () => Promise.resolve([]),
     });
     expect(emitted.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
@@ -891,7 +910,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
     expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
-    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(27);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(28);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
       expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
@@ -968,8 +987,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   );
 
   test('the size of the matrix is pinned', () => {
-    // 38 routes; the counts change only with a row, a person or a case added or removed on purpose
-    expect(executed).toEqual({ allow: 52, deny: 283 });
+    // 39 routes; the counts change only with a row, a person or a case added or removed on purpose
+    expect(executed).toEqual({ allow: 54, deny: 290 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
@@ -1264,5 +1283,28 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         [company.id],
       ),
     ).rejects.toThrow();
+  });
+  test('getServiceZoneOptions answers the regions and ZIP lists Home Intelligence holds and the trades Supply holds, and invents none (FIX-CON-007)', async () => {
+    const control = world.api.supply.control;
+    const url = `/contractors/${cast.a.id}/service-zone-options`;
+    control.regionOptions = [];
+    const empty = await world.get(cast.a.admin, 'getServiceZoneOptions', url);
+    expect([empty.status, empty.data.regions, empty.data.trades]).toEqual([200, [], []]);
+    const region = {
+      id: randomUUID(),
+      display_name: 'Fixture region',
+      status: 'OPEN' as const,
+      postal_codes: ['55501', '55502'],
+    };
+    control.regionOptions = [region];
+    const listed = await world.get(cast.a.admin, 'getServiceZoneOptions', url);
+    expect(listed.data.regions).toEqual([region]);
+    expect(listed.data.trades).toEqual([]);
+    // a failing geography read fails the request and answers no partial list
+    control.regionLookupFails = true;
+    const failed = await world.get(cast.a.admin, 'getServiceZoneOptions', url);
+    control.regionLookupFails = false;
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect(failed.data.regions).toBeUndefined();
   });
 });

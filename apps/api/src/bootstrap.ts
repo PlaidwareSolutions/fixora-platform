@@ -306,7 +306,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           draining: () => draining,
         },
         {
-          supply: { application: supply, regionExists: createRegionExists(homeGeography) },
+          supply: {
+            application: supply,
+            regionExists: createRegionExists(homeGeography),
+            listServiceRegions: () => homeGeography.listServiceRegions(),
+          },
           customerIdentity: customerIdentity.application,
           // FIX-ID-007 (ADR-0012 R9 amendment): the organization is confirmed through the Supply
           // facade on the decision pool, before any request transaction opens (ADR-0011 P1)

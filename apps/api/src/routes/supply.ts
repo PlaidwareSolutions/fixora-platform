@@ -69,6 +69,14 @@ import { staffAccess } from '../http/staff-access.js';
  * a body field.
  */
 
+/** A service region as Home Intelligence lists it (the facade's `ServiceRegionOptionView`). */
+export interface ServiceRegionOption {
+  readonly id: string;
+  readonly display_name: string;
+  readonly status: 'OPEN' | 'CLOSED';
+  readonly postal_codes: readonly string[];
+}
+
 export interface SupplyRoutesOptions {
   readonly application: SupplyApplication;
   /**
@@ -76,6 +84,11 @@ export interface SupplyRoutesOptions {
    * bootstrap (FIX-HOME-006, ADR-0011 S4). A rejection fails the request and writes nothing.
    */
   readonly regionExists: (serviceRegionId: string) => Promise<boolean>;
+  /**
+   * Every service region with its ZIP coverage, asked of Home Intelligence on the decision pool by
+   * the bootstrap (FIX-CON-007; ADR-0011 S4): the data a contractor's service area is chosen from.
+   */
+  readonly listServiceRegions: () => Promise<readonly ServiceRegionOption[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -279,6 +292,23 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       errors: [REQUEST_INVALID, NOT_FOUND.contractor],
       handle: async (request) =>
         ok(await queries.getContractor(pathId(request, 'contractorId', 'contractor_id'))),
+    }),
+    route({
+      method: 'GET',
+      path: '/contractors/:contractorId/service-zone-options',
+      operationId: 'getServiceZoneOptions',
+      // reads the same people as the write it serves: only who may set a zone may see what to set
+      permission: SERVICE_ZONE_SET,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID, NOT_FOUND.contractor],
+      handle: async (request) => {
+        pathId(request, 'contractorId', 'contractor_id');
+        const [regions, trades] = await Promise.all([
+          options.listServiceRegions(),
+          queries.listTrades(),
+        ]);
+        return ok({ regions, trades: trades.trades });
+      },
     }),
     route({
       method: 'GET',

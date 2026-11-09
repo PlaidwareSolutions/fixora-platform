@@ -5,4 +5,5 @@ export const ROUTES = Object.freeze({
   dashboard: '/dashboard',
   technicians: '/technicians',
   profile: '/profile',
+  serviceZones: '/service-zones',
 });

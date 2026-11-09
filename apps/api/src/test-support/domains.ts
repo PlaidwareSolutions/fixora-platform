@@ -53,6 +53,7 @@ export function stubSupplyRoutes(): ApiDomains['supply'] {
       backgroundCheck: refusingBackgroundCheckPort,
     }),
     regionExists: refuse('region'),
+    listServiceRegions: refuse('service regions'),
   });
 }
 

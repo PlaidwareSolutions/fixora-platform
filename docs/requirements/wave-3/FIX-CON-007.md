@@ -1,6 +1,6 @@
 # FIX-CON-007 - Territories/service zones
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 15 (approved 2026-11-07)  
 **Priority:** P1  
