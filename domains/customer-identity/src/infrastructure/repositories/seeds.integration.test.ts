@@ -92,11 +92,12 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     // (platform_admin only), eleven administrator keys (contractor_admin and platform_admin; the
     // technician also holds contractor.read) and three technician self keys; FIX-RISK-010's
     // identity-eligibility-block-permissions adds the three eligibility-block keys, platform_admin
-    // only (apps/api risk-permissions suite)
+    // only (apps/api risk-permissions suite); FIX-RISK-012's identity-manual-override-permissions
+    // adds the two manual-override keys, platform_admin only (same suite)
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(90);
+    expect(keys).toHaveLength(92);
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
@@ -104,7 +105,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(linked).toEqual([
       { role: 'contractor_admin', links: 15 },
       { role: 'homeowner', links: 18 },
-      { role: 'platform_admin', links: 65 },
+      { role: 'platform_admin', links: 67 },
       { role: 'technician', links: 4 },
     ]);
   });

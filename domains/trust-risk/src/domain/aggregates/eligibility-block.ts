@@ -78,6 +78,36 @@ export function isEligibilityBlockClearReasonCode(
   );
 }
 
+/**
+ * Which clear reason may clear which block (FIX-RISK-012 decision D-3, closing FIX-RISK-010 N-2). A
+ * renewal clears only a credential block; a manual block is cleared because it was issued in error
+ * or by a person's decision; a credential block may be cleared for any of the three, and
+ * `MANUAL_STAFF_CLEAR` on one is the judgment override that the governed operation records with a
+ * reason. One constant, enforced under the row lock by the repository for every caller.
+ */
+export const CLEAR_REASON_PAIRING: Readonly<
+  Record<EligibilityBlockReasonCode, readonly EligibilityBlockClearReasonCode[]>
+> = Object.freeze({
+  CREDENTIAL_EXPIRED: Object.freeze([
+    'CREDENTIAL_RENEWED',
+    'ISSUED_IN_ERROR',
+    'MANUAL_STAFF_CLEAR',
+  ] as const),
+  INSURANCE_EXPIRED: Object.freeze([
+    'CREDENTIAL_RENEWED',
+    'ISSUED_IN_ERROR',
+    'MANUAL_STAFF_CLEAR',
+  ] as const),
+  MANUAL_STAFF_BLOCK: Object.freeze(['ISSUED_IN_ERROR', 'MANUAL_STAFF_CLEAR'] as const),
+});
+
+export function isClearReasonAllowed(
+  blockReason: EligibilityBlockReasonCode,
+  clearReason: EligibilityBlockClearReasonCode,
+): boolean {
+  return CLEAR_REASON_PAIRING[blockReason].includes(clearReason);
+}
+
 /** Section 5: `ACTIVE -> CLEARED / EXPIRED`. Only `ACTIVE` and `CLEARED` are ever written (D-5). */
 export const ELIGIBILITY_BLOCK_STATUSES = Object.freeze(['ACTIVE', 'CLEARED', 'EXPIRED'] as const);
 

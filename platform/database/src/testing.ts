@@ -68,6 +68,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'supply.contractors',
   'supply.skills',
   'supply.trades',
+  // 0036_risk-manual-overrides.sql (FIX-RISK-012); references risk.eligibility_blocks
+  'risk.manual_overrides',
   // 0034_risk-eligibility-blocks.sql (FIX-RISK-010)
   'risk.eligibility_blocks',
   // 0026_risk-findings.sql (FIX-RISK-006)

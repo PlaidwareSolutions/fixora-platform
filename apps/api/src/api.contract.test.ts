@@ -155,13 +155,13 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(125);
+    expect(published).toBe(126);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
     const contract = loadApiContract({ repositoryRoot, baseline: false });
     const risk = ROUTES.filter((route) => route.access?.permission.owner === 'trust-risk');
-    expect(risk).toHaveLength(12);
+    expect(risk).toHaveLength(13);
     for (const route of risk) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const statuses = declaredStatuses(contract.document, route.method, path);

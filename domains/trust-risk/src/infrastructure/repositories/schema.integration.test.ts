@@ -23,6 +23,7 @@ import { write } from './sql.js';
 
 const RISK_TABLES = [
   'eligibility_blocks',
+  'manual_overrides',
   'policy_conditions',
   'policy_decisions',
   'policy_definitions',
@@ -68,6 +69,26 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
     'subject_type',
     'updated_at',
     'version',
+  ],
+  manual_overrides: [
+    'actor_id',
+    'actor_type',
+    'after_summary',
+    'before_summary',
+    'block_id',
+    'clear_reason_code',
+    'contractor_id',
+    'created_at',
+    'id',
+    'kind',
+    'operation_id',
+    'permission_key',
+    'policy_name',
+    'policy_version_label',
+    'reason',
+    'signed_in_at',
+    'subject_id',
+    'subject_type',
   ],
   policy_definitions: [
     'activation_guard',
@@ -195,6 +216,11 @@ const INDEXES: Readonly<Record<string, string>> = {
   eligibility_blocks_operation_id_key: 'ON risk.eligibility_blocks USING btree (operation_id)',
   eligibility_blocks_clear_operation_id_key:
     'ON risk.eligibility_blocks USING btree (clear_operation_id)',
+  manual_overrides_block_key:
+    'ON risk.manual_overrides USING btree (block_id) WHERE (block_id IS NOT NULL)',
+  manual_overrides_subject_idx:
+    'ON risk.manual_overrides USING btree (subject_type, subject_id, created_at DESC, id)',
+  manual_overrides_operation_id_key: 'ON risk.manual_overrides USING btree (operation_id)',
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
@@ -205,6 +231,7 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   retention_holds: 'RESTRICTED.',
   risk_findings: 'RESTRICTED.',
   eligibility_blocks: 'RESTRICTED.',
+  manual_overrides: 'RESTRICTED.',
 };
 
 interface Statement {
@@ -339,19 +366,21 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     // 16 of 0010, the two lifecycle guards of 0013 (FIX-RISK-003 D13), the three of risk_findings
     // (0026, FIX-RISK-006: content guard, no delete, no truncate) and the three of eligibility_blocks
-    // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard
-    expect(triggers.length).toBe(25);
+    // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard, and the three of
+    // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
+    expect(triggers.length).toBe(28);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
   });
 
-  test('AC-01, AC-11: no foreign key leaves risk; the four inside it are the D4 and D8 keys and the policy version of a finding', async () => {
+  test('AC-01, AC-11: no foreign key leaves risk; the five inside it are the D4 and D8 keys, the policy version of a finding and the block of an override', async () => {
     const keys = await adm().rows<{ name: string; from_schema: string; to_schema: string }>(
       "SELECT k.conname AS name, sn.nspname AS from_schema, tn.nspname AS to_schema FROM pg_constraint AS k JOIN pg_class AS s ON s.oid = k.conrelid JOIN pg_namespace AS sn ON sn.oid = s.relnamespace JOIN pg_class AS t ON t.oid = k.confrelid JOIN pg_namespace AS tn ON tn.oid = t.relnamespace WHERE k.contype = 'f' AND (sn.nspname = 'risk' OR tn.nspname = 'risk')",
     );
     expect(keys.filter((key) => key.from_schema !== key.to_schema)).toEqual([]);
     expect(keys.map((key) => key.name).sort()).toEqual([
+      'manual_overrides_block_id_fkey',
       'policy_conditions_policy_version_id_fkey',
       'policy_decisions_policy_version_fkey',
       'policy_versions_policy_definition_id_fkey',

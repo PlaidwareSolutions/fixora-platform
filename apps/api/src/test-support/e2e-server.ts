@@ -55,6 +55,7 @@ import { createMediaConsentAdapter } from '../composition/diagnosis.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
+import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
@@ -496,6 +497,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             geography: (id) => homeGeography.getGeographyPath(id),
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            overrideScope: REFUSING_OVERRIDE_SCOPE,
             environment: 'development',
             telemetry: NOOP_TELEMETRY,
           },

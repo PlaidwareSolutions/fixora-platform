@@ -24,6 +24,7 @@ import { createApprovePolicyVersion } from './approve-policy-version.js';
 import { type AuditWriter, COMMAND_LOG_MESSAGE, type TestSystemActors } from './command-support.js';
 import { createClearEligibilityBlock } from './clear-eligibility-block.js';
 import { createCreateEligibilityBlock } from './create-eligibility-block.js';
+import { createCreateManualOverride } from './create-manual-override.js';
 import { createCreatePolicyVersion } from './create-policy-version.js';
 import { createPlaceRetentionHold } from './place-retention-hold.js';
 import { createRecordRiskFinding } from './record-risk-finding.js';
@@ -33,7 +34,9 @@ import { createValidatePolicyVersion } from './validate-policy-version.js';
 import type { PolicyVersionRepository } from '../../domain/aggregates/policy-version-repository.js';
 import type { DeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { createGetEffectivePolicy } from '../queries/get-effective-policy.js';
+import { createGetEligibilityBlockSubject } from '../queries/get-eligibility-block-subject.js';
 import { createGetEligibilityBlocks } from '../queries/get-eligibility-blocks.js';
+import { createGetOverrideHistory } from '../queries/get-override-history.js';
 import { createGetPolicyDecision } from '../queries/get-policy-decision.js';
 import { createGetRetentionHolds } from '../queries/get-retention-holds.js';
 import { createListPolicies } from '../queries/list-policies.js';
@@ -189,6 +192,13 @@ export function operations(observability: Observed, options: OperationOptions) {
       outbox: options.outbox ?? repositoryOutbox(),
     }),
     getBlocks: createGetEligibilityBlocks(base),
+    // FIX-RISK-012: the governed override, its history read and the subject read of the route
+    createOverride: createCreateManualOverride({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    getOverrides: createGetOverrideHistory(base),
+    getBlockSubject: createGetEligibilityBlockSubject(base),
   };
 }
 

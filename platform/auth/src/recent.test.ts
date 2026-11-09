@@ -13,6 +13,7 @@ import {
   STAFF_SESSION_MAX_AGE_MS,
   requireMultiFactor,
   requireRecentAuthentication,
+  requireRecentAuthenticationAt,
   requireSessionWithin,
 } from './recent.js';
 
@@ -86,6 +87,34 @@ describe('requireRecentAuthentication (ADR-0014 decision 2)', () => {
         requireRecentAuthentication(principal, { now: NOW, withinMs: 60_000 });
       }),
     ).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+  });
+});
+
+describe('requireRecentAuthenticationAt (FIX-RISK-012 D-6: the same rule over a bare time)', () => {
+  const run = (value: string | undefined, withinMs?: number): string | undefined =>
+    codeOf(() => {
+      requireRecentAuthenticationAt(value, {
+        now: NOW,
+        ...(withinMs === undefined ? {} : { withinMs }),
+      });
+    });
+
+  test('a time inside the window and the skew passes; the window edge passes', () => {
+    expect(run(at(0))).toBeUndefined();
+    expect(run(at(14))).toBeUndefined();
+    expect(run(at(RECENT_AUTHENTICATION_WINDOW_MS / 60_000))).toBeUndefined();
+    expect(run(new Date(NOW.getTime() + CLOCK_SKEW_TOLERANCE_MS).toISOString())).toBeUndefined();
+  });
+
+  test('a stale, future, missing, unreadable or non-text time is refused', () => {
+    expect(run(at(16))).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(run(new Date(NOW.getTime() + CLOCK_SKEW_TOLERANCE_MS + 1).toISOString())).toBe(
+      'AUTH_RECENT_SIGN_IN_REQUIRED',
+    );
+    expect(run(undefined)).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(run('not a time')).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(run(12 as unknown as string)).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(run(at(5), 60_000)).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
   });
 });
 

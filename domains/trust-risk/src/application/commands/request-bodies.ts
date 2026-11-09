@@ -1,6 +1,7 @@
 import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
+import { isEligibilityBlockClearReasonCode } from '../../domain/aggregates/eligibility-block.js';
 import { policyConditions } from '../../domain/aggregates/policy-version.js';
 import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
 import { RISK_REQUEST_INVALID } from '../../domain/errors/risk-errors.js';
@@ -193,4 +194,18 @@ export function readHoldQuery(query: URLSearchParams): SubjectRequest {
     throw requestInvalid(['query']);
   }
   return readSubject(query.get('subject_type') ?? undefined, query.get('subject_id') ?? undefined);
+}
+
+/** The body of `POST /manage/eligibility-blocks/{blockId}/override` (FIX-RISK-012 D-10). */
+export interface OverrideBlockRequest {
+  readonly clearReasonCode: string;
+  readonly reason: unknown;
+}
+
+export function readOverrideBlock(body: unknown): OverrideBlockRequest {
+  const fields = readBody(body, ['clear_reason_code', 'reason']);
+  if (!isEligibilityBlockClearReasonCode(fields.clear_reason_code)) {
+    throw requestInvalid(['clear_reason_code']);
+  }
+  return Object.freeze({ clearReasonCode: fields.clear_reason_code, reason: fields.reason });
 }

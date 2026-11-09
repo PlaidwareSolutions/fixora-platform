@@ -1,6 +1,6 @@
 # FIX-RISK-012 - Trust & Risk: manual overrides
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 08 (approved 2026-11-07)  
 **Priority:** P1  
@@ -39,13 +39,22 @@ As the plan states.
 
 Staff permission plus recent sign-in.
 
+### Permission keys (ADR-0012 R11; set by the plan, migration `0037`)
+
+| Key | Resource type | Holder |
+| --- | --- | --- |
+| `risk.manual-override.create` | none | `platform_admin` |
+| `risk.manual-override.read` | none | `platform_admin` |
+
+The route `POST /api/v1/manage/eligibility-blocks/{blockId}/override` is a staff power action (two factors, the staff session age and a sign-in within 15 minutes). No route calls the bare `ClearEligibilityBlock`.
+
 ## API Contracts
 
 As the plan states.
 
 ## Events Published
 
-As the plan states.
+None (plan D-11): the clear publishes `ELIGIBILITY_BLOCK_CLEARED`; `MANUAL_OVERRIDE_RECORDED` stays pending.
 
 ## Events Consumed
 

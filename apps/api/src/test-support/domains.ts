@@ -18,6 +18,7 @@ import type { Database } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 
+import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
 import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import type { ApiDomains } from '../routes/index.js';
 
@@ -101,6 +102,7 @@ export function stubApiDomains(): ApiDomains {
       }),
       geography: () => Promise.reject(new Error('the route-table stub reads no geography')),
       isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
+      overrideScope: REFUSING_OVERRIDE_SCOPE,
       environment: 'development' as const,
     }),
     diagnosis: Object.freeze({

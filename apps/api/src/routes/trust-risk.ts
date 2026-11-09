@@ -1,4 +1,10 @@
 import {
+  ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
+  ELIGIBILITY_BLOCK_NOT_FOUND,
+  ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  MANUAL_OVERRIDE_CREATE,
+  OVERRIDE_CONTRACTOR_PERSON_REFUSED,
+  OVERRIDE_SCOPE_UNKNOWN,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
   POLICY_DECISION_NOT_FOUND,
   POLICY_DECISION_READ,
@@ -30,6 +36,7 @@ import {
   type ScopeNode,
   type TrustRiskApplication,
   type TrustRiskUserActor,
+  overrideEligibilityBlockResponse,
 } from '@fixora/domain-trust-risk/application';
 import {
   AUTH_FORBIDDEN,
@@ -43,6 +50,7 @@ import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-err
 import { NOOP_TELEMETRY, type Telemetry, defineCounter } from '@fixora/platform-observability';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
+import type { OverrideScopeReader } from '../composition/override-scope.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import {
   API_PREFIX,
@@ -109,6 +117,12 @@ export interface TrustRiskRoutesOptions {
    * the decision pool (D4); advisory, and the route fails closed.
    */
   readonly isSoleActivePlatformHolder: SoleHolderQuery;
+  /**
+   * Built by the bootstrap over Trust & Risk's block read, Customer & Identity's memberships and
+   * Marketplace Supply's technician facade, all on the decision pool (FIX-RISK-012 D-7); answers
+   * `null` for anything it cannot show, which the command refuses.
+   */
+  readonly overrideScope: OverrideScopeReader;
   /** The deployment environment from configuration (`APP_ENV`). */
   readonly environment: AppEnvironment;
   /** The refusal counter's telemetry; no-op when absent. */
@@ -225,12 +239,16 @@ function ok(data: unknown, status: 200 | 201 = 200): ApiResponse {
 
 export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinition[] {
   if (!isRecord(options)) throw new TypeError('trustRiskRoutes: options must be an object');
-  const { application, geography, isSoleActivePlatformHolder, environment } = options;
+  const { application, geography, isSoleActivePlatformHolder, overrideScope, environment } =
+    options;
   if (typeof geography !== 'function') {
     throw new TypeError('trustRiskRoutes: geography must be a function');
   }
   if (typeof isSoleActivePlatformHolder !== 'function') {
     throw new TypeError('trustRiskRoutes: isSoleActivePlatformHolder must be a function');
+  }
+  if (typeof overrideScope !== 'function') {
+    throw new TypeError('trustRiskRoutes: overrideScope must be a function');
   }
   const { commands, queries, requests, observations } = application;
   const refused = (options.telemetry ?? NOOP_TELEMETRY).counter(TRUST_RISK_ROUTE_REFUSED);
@@ -587,6 +605,52 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
             actor: actingUser(request),
           }),
         ),
+    }),
+    route({
+      method: 'POST',
+      path: '/eligibility-blocks/:blockId/override',
+      operationId: 'overrideEligibilityBlock',
+      // FIX-RISK-012 D-6: a credential override needs a sign-in within 15 minutes (ADR-0014 decision 2)
+      powerAction: true,
+      permission: MANUAL_OVERRIDE_CREATE,
+      errors: [
+        RISK_REQUEST_INVALID,
+        ELIGIBILITY_BLOCK_NOT_FOUND,
+        ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+        ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
+        OVERRIDE_CONTRACTOR_PERSON_REFUSED,
+        OVERRIDE_SCOPE_UNKNOWN,
+        RISK_TRANSITION_REASON_REQUIRED,
+        RISK_ACTOR_NOT_PERMITTED,
+        RISK_WRITE_REJECTED,
+      ],
+      handle: async (request) => {
+        const blockId = requests.id(request.params.blockId, 'block_id');
+        const body = requests.overrideBlock(request.body);
+        const actor = actingUser(request);
+        // D-7 (ADR-0011 S4, P1): who the caller acts for, read on the decision pool; `null` is
+        // refused by the command as `OVERRIDE_SCOPE_UNKNOWN`
+        const scope = await overrideScope({ actorId: actor.id, blockId });
+        const authentication =
+          request.principal.kind === 'authenticated' ? request.principal.authentication : undefined;
+        return ok(
+          overrideEligibilityBlockResponse(
+            await commands.createManualOverride(transactionOf(request), {
+              kind: 'ELIGIBILITY_BLOCK_CLEAR',
+              blockId,
+              clearReasonCode: body.clearReasonCode,
+              reason: body.reason,
+              // each handler run is one operation; a replay of the request is the idempotency
+              // record's (FIX-API-003), never a second handler run
+              operationId: crypto.randomUUID(),
+              scope,
+              // D-6: the command re-checks the time the pipeline already enforced
+              signedInAt: authentication?.authenticatedAt,
+              actor,
+            }),
+          ),
+        );
+      },
     }),
     route({
       method: 'GET',

@@ -51,6 +51,7 @@ import {
   createServiceAreaAdapter,
   createStepGateAdapter,
 } from './composition/supply.js';
+import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
 import { apiSection, apiSettingsFrom } from './config.js';
@@ -226,6 +227,22 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       outbox,
     });
+    // FIX-RISK-012 D-7 (ADR-0011 S4, P1): the override route's independence scope, read on the decision
+    // pool from Trust & Risk (the block's subject), Marketplace Supply (the technician's contractor and
+    // user) and Customer & Identity (the caller's organizations); a failed read is refused
+    const trustRiskReads = composeTrustRisk({
+      database: decisionDatabase,
+      declared: declaredPolicies,
+      logger,
+      telemetry,
+      outbox,
+    });
+    const overrideScope = composeOverrideScope({
+      decisionDatabase,
+      blockSubject: (blockId) => trustRiskReads.queries.getEligibilityBlockSubject(blockId),
+      memberships: identityFacade,
+      logger,
+    });
     const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
     // FIX-DIAG-002 D-1, D-2, D-12: the Diagnosis & AI application; its three ports run over the
     // Customer & Identity and Trust & Risk facades on the decision pool (ADR-0011 S2, P1), and the
@@ -308,6 +325,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             // facade on the decision pool; advisory, and the route fails closed when it cannot answer
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
+            overrideScope,
             environment: config.runtime.APP_ENV,
             telemetry,
           },

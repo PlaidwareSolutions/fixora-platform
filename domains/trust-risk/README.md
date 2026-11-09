@@ -413,6 +413,27 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `platform_admin` only (`0035_identity-eligibility-block-permissions.sql`).
 - **Events** `ELIGIBILITY_BLOCK_CREATED` and `ELIGIBILITY_BLOCK_CLEARED` v1, `INTERNAL` (plan D-12).
 
+### Manual overrides (FIX-RISK-012)
+
+- **The record** `risk.manual_overrides` (migration `0036`): kind, subject and contractor concerned, the block
+  cleared, the closed clear reason, the person's reason (RESTRICTED; never in a log, event, error or answer),
+  before and after, the related policy, the actor, the authority (permission and sign-in time) and the
+  operation id. Never changed or deleted; one clear override per block.
+- **`CreateManualOverride`** (`create-manual-override.ts`): a `user` only; refuses, before any write, a stale
+  or missing sign-in (15 minutes, `requireRecentAuthenticationAt`), a blank reason, a person acting for the
+  contractor concerned (membership by id, or the technician themselves: `OVERRIDE_CONTRACTOR_PERSON_REFUSED`)
+  and any scope it cannot show (`OVERRIDE_SCOPE_UNKNOWN`, fail closed). A clear override clears the block
+  through `ClearEligibilityBlock` in the same transaction; one audit row `risk.manual-override.create`.
+- **Clear-reason pairing** (`CLEAR_REASON_PAIRING`, enforced under the row lock for every caller): a renewal
+  clears only a credential block.
+- **Reinstatement** (OD-SUP-003-02): the kind `TECHNICIAN_REINSTATEMENT` records the authority for a
+  `SUSPENDED` technician who passed the eligibility check to return; `INACTIVE`/`REJECTED` start a new
+  onboarding. It changes no Supply state (Supply's `SUSPENDED` to `ACTIVE` row is a hand-off); no route.
+- **Route** `overrideEligibilityBlock` in `apps/api` (staff power action); the independence scope is read on the
+  decision pool by `apps/api/src/composition/override-scope.ts`. **Read** `GetOverrideHistory` (no reason
+  text, audited; no route yet). Permissions `risk.manual-override.create` and `.read`, `platform_admin` only
+  (`0037`). No event (`MANUAL_OVERRIDE_RECORDED` stays pending).
+
 ### Compliance decisions (FIX-RISK-013)
 
 - **The policy** `trust-risk.technician-compliance` (`src/policies/technician-compliance.ts`, context schema

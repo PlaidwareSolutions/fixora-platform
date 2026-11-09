@@ -263,7 +263,7 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       (await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)))).block;
     const clearInput = (blockId: string, change: Record<string, unknown> = {}) => ({
       blockId,
-      reasonCode: 'CREDENTIAL_RENEWED',
+      reasonCode: 'MANUAL_STAFF_CLEAR',
       operationId: randomUUID(),
       actor: USER,
       ...change,
@@ -279,7 +279,7 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(cleared).toMatchObject({
         id: block.id,
         status: 'CLEARED',
-        clearReasonCode: 'CREDENTIAL_RENEWED',
+        clearReasonCode: 'MANUAL_STAFF_CLEAR',
         version: 2,
       });
       expect(cleared.clearedAt).toEqual(expect.any(String));
@@ -290,7 +290,7 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
         action: 'risk.eligibility-block.clear',
         resource_type: 'eligibility_block',
         actor_id: USER.id,
-        reason: 'CREDENTIAL_RENEWED',
+        reason: 'MANUAL_STAFF_CLEAR',
       });
       expect(audit[0]?.before_summary).toEqual({
         status: 'ACTIVE',
@@ -299,16 +299,41 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(audit[0]?.after_summary).toEqual({
         status: 'CLEARED',
         reasonCode: 'MANUAL_STAFF_BLOCK',
-        clearReasonCode: 'CREDENTIAL_RENEWED',
+        clearReasonCode: 'MANUAL_STAFF_CLEAR',
       });
       const events = (await outboxOf(block.id)).filter((e) => e.event_type.endsWith('cleared'));
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ actor_type: 'user', actor_id: USER.id });
       expect(events[0]?.payload_json).toMatchObject({
         eligibility_block_id: block.id,
-        clear_reason_code: 'CREDENTIAL_RENEWED',
+        clear_reason_code: 'MANUAL_STAFF_CLEAR',
         status: 'CLEARED',
       });
+    });
+
+    test('FIX-RISK-012 D-3: a renewal clears only a credential block; a mismatched pair writes nothing', async () => {
+      const subjectId = randomUUID();
+      const block = await made(subjectId);
+      const rejected = await inTx((tx) =>
+        ops().clearBlock.handle(tx, clearInput(block.id, { reasonCode: 'CREDENTIAL_RENEWED' })),
+      ).catch((error: unknown) => error);
+      expect(rejected).toMatchObject({
+        code: 'ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH',
+        details: {
+          block_reason_code: 'MANUAL_STAFF_BLOCK',
+          clear_reason_code: 'CREDENTIAL_RENEWED',
+        },
+      });
+      expect(await rowsOf(subjectId)).toMatchObject([{ status: 'ACTIVE', version: 1 }]);
+      expect((await auditOf(block.id)).filter((row) => row.action.endsWith('.clear'))).toEqual([]);
+      expect((await outboxOf(block.id)).filter((e) => e.event_type.endsWith('cleared'))).toEqual(
+        [],
+      );
+      // the same block clears for a reason that fits it
+      await inTx((tx) =>
+        ops().clearBlock.handle(tx, clearInput(block.id, { reasonCode: 'ISSUED_IN_ERROR' })),
+      );
+      expect(await rowsOf(subjectId)).toMatchObject([{ status: 'CLEARED' }]);
     });
 
     test('the same clear operation again is a replay: no second audit row, no second event', async () => {

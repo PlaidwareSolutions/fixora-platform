@@ -82,6 +82,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { composeOverrideScope } from '../composition/override-scope.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -349,6 +350,15 @@ export interface IdentityApi {
     real(): void;
   };
   /**
+   * FIX-RISK-012 D-7: the override route's independence scope, the real composition over the block
+   * read, the Supply facade and the Customer & Identity memberships on the decision pool; it counts
+   * reads and its membership read can be made to fail.
+   */
+  readonly overrideScope: {
+    readonly reads: number;
+    failMemberships(error: Error | undefined): void;
+  };
+  /**
    * FIX-ID-007: the organization confirmation the organization routes call; the real Supply facade
    * on the decision pool unless a test makes it fail. It counts reads.
    */
@@ -596,6 +606,37 @@ export async function startIdentityApi(
     logger,
     telemetry: riskTelemetry,
   });
+  // FIX-RISK-012 D-7: the real independence scope on the decision pool, counted; its membership read
+  // can be made to fail
+  let membershipFailure: Error | undefined;
+  let scopeReads = 0;
+  const scopeReader = composeOverrideScope({
+    decisionDatabase: decision,
+    blockSubject: (blockId) =>
+      createTrustRiskApplication({
+        database: decision,
+        declared,
+        outbox,
+        logger,
+        telemetry: riskTelemetry,
+      }).queries.getEligibilityBlockSubject(blockId),
+    memberships: {
+      getOrganizationMemberships: (userId) => {
+        scopeReads += 1;
+        if (membershipFailure !== undefined) return Promise.reject(membershipFailure);
+        return identityFacade.getOrganizationMemberships(userId);
+      },
+    },
+    logger,
+  });
+  const overrideScope = {
+    get reads() {
+      return scopeReads;
+    },
+    failMemberships(error: Error | undefined) {
+      membershipFailure = error;
+    },
+  };
   // D3: the real geography query on the decision pool, counted and replaceable
   const homeFacade = createHomeIntelligenceFacade({ database: decision });
   let geographyFailure: Error | undefined;
@@ -695,6 +736,7 @@ export async function startIdentityApi(
           application: risk,
           geography: lookup,
           isSoleActivePlatformHolder,
+          overrideScope: scopeReader,
           environment: options.environment ?? 'development',
           telemetry: riskTelemetry,
         },
@@ -765,6 +807,7 @@ export async function startIdentityApi(
     supply,
     geography,
     soleHolder,
+    overrideScope,
     organizations,
     authorizer,
     provider,

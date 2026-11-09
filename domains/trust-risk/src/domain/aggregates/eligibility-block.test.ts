@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { USER } from '../value-objects/fixtures.test-support.js';
 import {
+  CLEAR_REASON_PAIRING,
   CREDENTIAL_BLOCK_REASON_CODES,
   ELIGIBILITY_BLOCK_CLEAR_REASON_CODES,
   ELIGIBILITY_BLOCK_REASON_CODES,
@@ -10,6 +11,7 @@ import {
   ELIGIBILITY_BLOCK_SUBJECT_TYPES,
   eligibilityBlockClear,
   eligibilityBlockSubject,
+  isClearReasonAllowed,
   isCredentialBlockReasonCode,
   isEligibilityBlockClearReasonCode,
   isEligibilityBlockReasonCode,
@@ -173,5 +175,40 @@ describe('FIX-RISK-010 D-1 to D-5: block construction', () => {
       TypeError,
     );
     expect(() => eligibilityBlockClear(null)).toThrow(TypeError);
+  });
+});
+
+describe('FIX-RISK-012 D-3: which clear reason may clear which block', () => {
+  const allowed: readonly [string, string][] = [
+    ['CREDENTIAL_EXPIRED', 'CREDENTIAL_RENEWED'],
+    ['CREDENTIAL_EXPIRED', 'ISSUED_IN_ERROR'],
+    ['CREDENTIAL_EXPIRED', 'MANUAL_STAFF_CLEAR'],
+    ['INSURANCE_EXPIRED', 'CREDENTIAL_RENEWED'],
+    ['INSURANCE_EXPIRED', 'ISSUED_IN_ERROR'],
+    ['INSURANCE_EXPIRED', 'MANUAL_STAFF_CLEAR'],
+    ['MANUAL_STAFF_BLOCK', 'ISSUED_IN_ERROR'],
+    ['MANUAL_STAFF_BLOCK', 'MANUAL_STAFF_CLEAR'],
+  ];
+
+  test('the table over all nine pairs: eight fit, a renewal does not clear a manual block', () => {
+    const fitting: string[] = [];
+    for (const block of ELIGIBILITY_BLOCK_REASON_CODES) {
+      for (const clear of ELIGIBILITY_BLOCK_CLEAR_REASON_CODES) {
+        if (isClearReasonAllowed(block, clear)) fitting.push(`${block}/${clear}`);
+      }
+    }
+    expect(fitting.sort()).toEqual(allowed.map(([b, c]) => `${b}/${c}`).sort());
+    expect(isClearReasonAllowed('MANUAL_STAFF_BLOCK', 'CREDENTIAL_RENEWED')).toBe(false);
+  });
+
+  test('the table names every block reason and only known clear reasons, and is frozen', () => {
+    expect(Object.keys(CLEAR_REASON_PAIRING).sort()).toEqual(
+      [...ELIGIBILITY_BLOCK_REASON_CODES].sort(),
+    );
+    for (const reasons of Object.values(CLEAR_REASON_PAIRING)) {
+      expect(Object.isFrozen(reasons)).toBe(true);
+      for (const reason of reasons) expect(isEligibilityBlockClearReasonCode(reason)).toBe(true);
+    }
+    expect(Object.isFrozen(CLEAR_REASON_PAIRING)).toBe(true);
   });
 });
