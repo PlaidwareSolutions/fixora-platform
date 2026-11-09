@@ -244,19 +244,37 @@ describe('FIX-SUP-005 Supply across the policy-version lifecycle (acceptance cri
     expect((await status(technician))?.status).toBe('ACTIVE');
   });
 
-  test('a version is frozen once it leaves DRAFT: its values cannot change under Supply', async () => {
-    const { created } = await approvedVersion([FIXTURE_CODE]);
-    await expect(
-      world.sql(
-        "UPDATE risk.policy_conditions SET value = '[\"FIXTURE_CODE_OTHER\"]'::jsonb WHERE policy_version_id = $1 AND parameter_name = 'requiredCredentialCodes'",
-        [created.policy_version_id],
-      ),
-    ).rejects.toThrow();
+  test('a version is frozen once it leaves DRAFT: no command changes it, a later version leaves it as it was, and Supply reads the stored values', async () => {
+    // (the database guard on a direct write is Trust & Risk's own test; the architecture suite forbids
+    // any other package writing a policy table, so this goes through the lifecycle commands only)
+    const first = await approvedVersion([FIXTURE_CODE]);
+    const again = await inTx((tx) =>
+      risk()
+        .validatePolicyVersion(tx, {
+          versionId: first.created.policy_version_id,
+          expectedVersion: first.approved.version,
+          actor: creator,
+        })
+        .then(
+          () => 'accepted',
+          (error: unknown) => (error as { code?: string }).code ?? 'refused',
+        ),
+    );
+    expect(again).not.toBe('accepted');
+    const second = await approvedVersion([BETA]);
+    expect(second.created.policy_version_id).not.toBe(first.created.policy_version_id);
     const [row] = await world.sql<{ value: unknown }>(
       "SELECT value FROM risk.policy_conditions WHERE policy_version_id = $1 AND parameter_name = 'requiredCredentialCodes'",
-      [created.policy_version_id],
+      [first.created.policy_version_id],
     );
     expect(row?.value).toEqual([FIXTURE_CODE]);
+    // Supply, asking after the first is activated, gets the first version's values and number
+    await activateVersion(first.approved.policy_version_id, first.approved.version);
+    const technician = await world.technicianAt(company, 'APPROVED');
+    await world.verifiedCredential(company, technician.id, FIXTURE_CODE);
+    const read = await eligibility(company.admin, technician);
+    expect(read.policy_version).toBe(await numberOf(first.created.policy_version_id));
+    expect(read.reason_codes).not.toContain('CREDENTIAL_NOT_CURRENT');
   });
 
   test('a second version replaces the first, Supply follows it, and retiring it ends eligibility', async () => {
