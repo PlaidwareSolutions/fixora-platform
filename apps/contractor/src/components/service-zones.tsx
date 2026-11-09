@@ -407,7 +407,7 @@ function ZonesBody({ contractorId }: { readonly contractorId: string }) {
   return (
     <>
       <ScopePicker contractorId={contractorId} value={scopeValue} onChange={setScopeValue} />
-      <ZonePanel contractorId={contractorId} scope={scope} options={result.data} />
+      <ZonePanel key={scopeValue} contractorId={contractorId} scope={scope} options={result.data} />
     </>
   );
 }

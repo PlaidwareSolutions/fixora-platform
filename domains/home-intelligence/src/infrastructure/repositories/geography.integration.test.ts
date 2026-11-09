@@ -599,7 +599,7 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     expect(await facade.getGeographyPath('not-a-uuid')).toEqual({ found: false });
     expect(() => createHomeIntelligenceFacade({ database: {} as Database })).toThrow(TypeError);
   });
-  test('FIX-CON-007: the facade lists every region with its sorted ZIP coverage, read from the data', async () => {
+  test('FIX-CON-007: the facade lists only regions that have ZIP coverage, sorted, read from the data', async () => {
     const facade = createHomeIntelligenceFacade({ database: db() });
     const id = newId();
     const actor = { type: 'user' as const, id: newId() };
@@ -614,7 +614,20 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
       status: expect.stringMatching(/^(OPEN|CLOSED)$/) as string,
       postal_codes: ['55506', '55507'],
     });
-    // the seeded placeholder region is listed too, with whatever coverage the data holds
-    expect(listed.some((option) => option.id === REGION)).toBe(true);
+    // earlier cases in this file gave the seeded placeholder a ZIP; the migrated state has none
+    await adm().rows('DELETE FROM home.service_region_postal_codes WHERE service_region_id = $1', [
+      REGION,
+    ]);
+    const migrated = await facade.listServiceRegions();
+    // fail closed: the 0017 placeholder region (and a fixture with no ZIPs) has nothing to choose
+    expect(migrated.some((option) => option.id === REGION)).toBe(false);
+    const bare = newId();
+    await runAll([region({ id: bare })]);
+    expect((await facade.listServiceRegions()).some((option) => option.id === bare)).toBe(false);
+    // a region that gains coverage appears
+    await db().transaction((tx) => geographyRepository.replaceCoverage(tx, bare, ['55508'], actor));
+    expect(
+      (await facade.listServiceRegions()).find((option) => option.id === bare)?.postal_codes,
+    ).toEqual(['55508']);
   });
 });

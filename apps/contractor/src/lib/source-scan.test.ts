@@ -38,7 +38,7 @@ describe('the contractor app source', () => {
     expect(users.map((path) => path.slice(ROOT.length + 1))).toEqual(['lib/app-context.tsx']);
   });
 
-  it('holds no ZIP code, region or trade of its own: the places and trades come from the server (FIX-CON-007, FD-01 statement 6)', () => {
+  it('is a tripwire for quoted five-digit literals; the assurance is that every choice comes from the answer of the server (FIX-CON-007, FD-01 statement 6)', () => {
     for (const { path, text } of files) {
       // a five-digit code in quotes or a ZIP-shaped literal would be a hardcoded list
       expect(text, path).not.toMatch(/['"`][0-9]{5}['"`]/);

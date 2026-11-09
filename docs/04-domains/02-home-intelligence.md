@@ -405,4 +405,4 @@ The domain foundation is complete when:
 
 # Amendment 2026-11-09: FIX-CON-007
 
-- **Section 8, Query contract.** `ListServiceRegions` is added to the public facade beside `GetGeographyPath` (ADR-0011 S4): every service region with its display name, open or closed state and current ZIP coverage, sorted, read on its own transaction. It lets the API layer offer a contractor the service areas to choose from; the ZIP lists stay Home Intelligence data (FD-01 statement 6), and nothing is cached or copied.
+- **Section 8, Query contract.** `ListServiceRegions` is added to the public facade beside `GetGeographyPath` (ADR-0011 S4): every service region that has ZIP coverage, with its display name, open or closed state and the coverage, sorted (a region with none, such as the migration's placeholder, is left out: nothing to choose), read on its own transaction. It lets the API layer offer a contractor the service areas to choose from; the ZIP lists stay Home Intelligence data (FD-01 statement 6), and nothing is cached or copied.

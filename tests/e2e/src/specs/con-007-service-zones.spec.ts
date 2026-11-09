@@ -321,15 +321,21 @@ test("AC: a technician's areas are saved at the contractor version", async ({ pa
   await mockServer(page, world, 'contractor_admin');
   await signIn(page);
   await openZones(page);
+  // a notice from the company's save does not carry over to another scope
+  await addArea(page, '55502');
+  await page.getByRole('button', { name: 'Save service areas' }).click();
+  await expect(page.getByTestId('zones-saved')).toBeVisible();
+  world.saves.length = 0;
   await page.getByLabel('Service areas of').selectOption({ value: TECH });
   await expect(page.getByTestId('zones-empty')).toBeVisible();
+  await expect(page.getByTestId('zones-saved')).toHaveCount(0);
   await addArea(page, '55501');
   await page.getByRole('button', { name: 'Save service areas' }).click();
   await expect(page.getByTestId('zones-saved')).toBeVisible();
   expect(world.saves.map((save) => save.scope)).toEqual(['technician']);
-  expect((world.saves[0]?.body as { expected_version: number }).expected_version).toBe(4);
+  expect((world.saves[0]?.body as { expected_version: number }).expected_version).toBe(5);
   expect(world.technician).toHaveLength(1);
-  expect(world.company).toEqual([]);
+  expect(world.company).toHaveLength(1);
 });
 
 test('AC: with no regions set up the screen says so and offers no form', async ({

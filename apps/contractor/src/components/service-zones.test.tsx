@@ -1,4 +1,6 @@
 import type { ServiceZoneOptionsResponse } from '@fixora/api-client';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -47,6 +49,13 @@ describe('the zone list', () => {
       />,
     );
     expect(markup).toContain('unknown trade');
+  });
+});
+
+describe('the screen resets per scope (FIX-CON-007 N-1)', () => {
+  it('keys the panel by the selected scope so notices do not carry over', () => {
+    const source = readFileSync(join(import.meta.dirname, 'service-zones.tsx'), 'utf8');
+    expect(source).toMatch(/<ZonePanel\s+key=\{scopeValue\}/);
   });
 });
 
