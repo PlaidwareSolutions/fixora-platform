@@ -84,7 +84,9 @@ async function viewOf(
  * The independence check of invariant 4 (G-3), applied by the command to the two staff steps that
  * have no decider in the domain operation: the caller's memberships come from Identity (unknown
  * scope refuses), and neither a person of the technician's contractor nor a technician of it may
- * act (FIX-SUP-002 m-1). `confirmOnboardingStep` is exempt: a policy gate stands behind it.
+ * act (FIX-SUP-002 m-1). `confirmOnboardingStep` was first exempt, on the reading that a policy gate
+ * stands behind it; the gate cannot know who the caller is, so FIX-SUP-005 applies the check to the
+ * four step confirmations as well: they are decisions of the technician's eligibility.
  */
 async function requireIndependentCaller(
   runtime: SupplyRuntime,
@@ -297,6 +299,11 @@ export function confirmOnboardingStep(
     },
     ({ actor }) => ({
       command: async (aggregate) => {
+        // after the state check, so a refused state asks Identity nothing; before the policy is asked,
+        // so a person of the technician's company never reaches the gate (invariant 4, FIX-SUP-005)
+        if (aggregate !== undefined) {
+          await requireIndependentCaller(runtime, tx, actor, aggregate, step.name);
+        }
         const gate: StepGate | null =
           aggregate === undefined
             ? null
