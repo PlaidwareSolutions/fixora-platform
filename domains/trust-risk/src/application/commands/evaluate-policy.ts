@@ -1,5 +1,6 @@
 import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
+import { systemActorId } from '@fixora/platform-events';
 import { getContext } from '@fixora/platform-observability';
 import { evaluatePolicy } from '@fixora/platform-policy';
 import { isRecord } from '@fixora/shared-types';
@@ -29,7 +30,9 @@ import {
   checkEvaluationRequest,
 } from '../queries/evaluation-request.js';
 import { type PolicySourceReads, createTrustRiskPolicySource } from '../queries/policy-source.js';
+import { TECHNICIAN_COMPLIANCE_POLICY_NAME } from '../../policies/technician-compliance.js';
 import {
+  COMPLIANCE_REQUIREMENTS_ACTOR_KEY,
   type CommandDeps,
   type CommandLogContext,
   commandRuntime,
@@ -133,6 +136,14 @@ function repeated(
     sameCanonicalJson(stored.inputs.context, request.context);
   if (!same) throw new AppError(POLICY_DECISION_OPERATION_MISMATCH);
   return resultOf(stored);
+}
+
+function isComplianceActor(id: string, registry: Parameters<typeof systemActorId>[1]): boolean {
+  try {
+    return systemActorId(COMPLIANCE_REQUIREMENTS_ACTOR_KEY, registry) === id;
+  } catch {
+    return false; // a test registry without the production actor
+  }
 }
 
 export function createEvaluatePolicy(deps: EvaluatePolicyDeps): EvaluatePolicy {
@@ -251,6 +262,14 @@ export function createEvaluatePolicy(deps: EvaluatePolicyDeps): EvaluatePolicy {
           throw new AppError(RISK_ACTOR_NOT_PERMITTED, {
             details: { operation: 'evaluate', actorType: 'system' },
           });
+        }
+        if (actor.type === 'system' && isComplianceActor(actor.id, runtime.registry)) {
+          // FIX-RISK-013 m-3: the requirement-set read's actor may evaluate its own policy only
+          if (request.declared.definition.name !== TECHNICIAN_COMPLIANCE_POLICY_NAME) {
+            throw new AppError(RISK_ACTOR_NOT_PERMITTED, {
+              details: { operation: 'evaluate', actorType: 'system' },
+            });
+          }
         }
         const unit = getContext();
         if (unit === undefined) {

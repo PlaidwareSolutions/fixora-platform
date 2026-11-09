@@ -100,12 +100,20 @@ export const RETIRE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
 ]);
 
 /**
- * The registry keys of the system actors `EvaluatePolicy` admits (ADR-0012: the operation names
- * which system actors may invoke it): none in Wave 1, where no job or consumer evaluates a policy
- * (OD-0011-1, OD-HOME-006-01). The requirement that adds the first system caller lists its key
- * here (hand-off H-14); any other system actor is `RISK_ACTOR_NOT_PERMITTED`.
+ * The registry key of the requirement-set read's system actor (FIX-RISK-013 D-7; ADR-0012 R4),
+ * appended to `contracts/schemas/system-actors.json`. The read evaluates the technician compliance
+ * policy on behalf of Marketplace Supply's eligibility evaluation.
  */
-export const EVALUATE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);
+export const COMPLIANCE_REQUIREMENTS_ACTOR_KEY = 'trust-risk.compliance-requirements';
+
+/**
+ * The registry keys of the system actors `EvaluatePolicy` admits (ADR-0012: the operation names
+ * which system actors may invoke it): exactly the requirement-set read's (FIX-RISK-013 D-7, closing
+ * FIX-RISK-002 hand-off H-14). Any other system actor is `RISK_ACTOR_NOT_PERMITTED`.
+ */
+export const EVALUATE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
+  COMPLIANCE_REQUIREMENTS_ACTOR_KEY,
+]);
 
 /**
  * The registry key of the `SAFETY_ESCALATED` consumer's system actor (FIX-RISK-006 D-8; ADR-0012
@@ -238,7 +246,8 @@ export function commandRuntime(
   });
   const evaluateSystemActors = retireActorIds(
     registry,
-    systemActors?.evaluateKeys ?? EVALUATE_SYSTEM_ACTOR_KEYS,
+    // a test registry replaces the production registry, so the production keys do not apply to it
+    systemActors?.evaluateKeys ?? (registry === undefined ? EVALUATE_SYSTEM_ACTOR_KEYS : []),
   );
   const logger = deps.logger.child({ domain: TRUST_RISK_DOMAIN });
   const counter: Counter = telemetry.counter(failures);

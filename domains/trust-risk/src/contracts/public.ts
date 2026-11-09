@@ -50,6 +50,18 @@ import {
   createEligibilityBlockStateReader,
   isBlockClear,
 } from '../application/queries/eligibility-block-state.js';
+import {
+  type ComplianceRequirementSet,
+  type ComplianceRequirementsReader,
+  type ComplianceRequirementsReaderDeps,
+  type ComplianceRequirementsRequest,
+  type ComplianceRequirementsResult,
+  NO_REQUIREMENT_SET_REASONS,
+  type NoRequirementSet,
+  type NoRequirementSetReason,
+  createComplianceRequirementsReader,
+  isRequirementSet,
+} from '../application/queries/compliance-requirements.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
 import { createPolicyHealthSampler } from '../application/queries/policy-health.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
@@ -70,6 +82,36 @@ export type {
   EligibilityBlockStateRequest,
   EligibilityBlockStateResult,
 };
+
+/**
+ * The requirement-set read Marketplace Supply uses (FIX-RISK-013 D-5, D-6; Trust & Risk specification
+ * section 14): `createComplianceRequirementsReader(...)` evaluates the versioned technician
+ * compliance policy, records the decision (policy name, version, reason codes, time) and answers a
+ * `REQUIREMENT_SET` or a `NO_REQUIREMENT_SET` with a closed reason, in transactions of its own on the
+ * `Database` it is built with (the decision pool) and never in the caller's (ADR-0011 T2). It never
+ * throws: no active policy, a pending value, an empty list or any fault is `NO_REQUIREMENT_SET`, which
+ * a caller treats as "not eligible" (`isRequirementSet` is the one test for a usable answer).
+ */
+export { NO_REQUIREMENT_SET_REASONS, createComplianceRequirementsReader, isRequirementSet };
+export type {
+  ComplianceRequirementSet,
+  ComplianceRequirementsReader,
+  ComplianceRequirementsReaderDeps,
+  ComplianceRequirementsRequest,
+  ComplianceRequirementsResult,
+  NoRequirementSet,
+  NoRequirementSetReason,
+};
+
+/**
+ * The technician compliance policy and its context schema (FIX-RISK-013 D-2), declared in code like
+ * every policy (ADR-0010 PE-17): a composition root hands both to `createDeclaredPolicies`.
+ */
+export {
+  TECHNICIAN_COMPLIANCE_POLICY_NAME,
+  contextSchema as technicianComplianceContextSchema,
+  technicianCompliancePolicy,
+} from '../policies/technician-compliance.js';
 
 export {
   createDeclaredPolicies,

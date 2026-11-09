@@ -7,6 +7,7 @@ import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import {
   type DeclaredPolicyEntry,
   createDeclaredPolicies,
+  createComplianceRequirementsReader,
   createEligibilityBlockStateReader,
   createTrustRiskFacade,
 } from '@fixora/domain-trust-risk';
@@ -45,6 +46,7 @@ import {
   composeSupply,
   createEligibilityBlockAdapter,
   createDeciderScopeAdapter,
+  createRequirementsAdapter,
   createRegionExists,
   createServiceAreaAdapter,
   createStepGateAdapter,
@@ -248,9 +250,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     });
     // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
     // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object
-    // store is composed until a deployment wires the storage section, and the requirement set,
-    // background-check provider and evidence limits are the fail-closed placeholders of OD-W3-02,
-    // OD-W3-04 and OD-SUP-002-01.
+    // store is composed until a deployment wires the storage section; the requirement set is the
+    // versioned technician compliance policy (FIX-RISK-013, values OD-W3-02 and OD-W3-03, none yet:
+    // no active policy means no requirement set and nobody is eligible), and the background-check
+    // provider and evidence limits are the fail-closed placeholders of OD-W3-04 and OD-SUP-002-01.
     const supply = composeSupply({
       database,
       logger,
@@ -258,6 +261,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       deciderScope: createDeciderScopeAdapter(identityFacade),
       stepGate: createStepGateAdapter(trustRiskFacade),
       serviceArea: createServiceAreaAdapter(homeGeography),
+      // FIX-RISK-013 D-10: the requirement set is Trust & Risk's own reader on the decision pool
+      requirements: createRequirementsAdapter(
+        createComplianceRequirementsReader({
+          database: decisionDatabase,
+          declared: declaredPolicies,
+          logger,
+          telemetry,
+          serviceVersion: identity.service_version,
+        }),
+      ),
       // FIX-RISK-010 D-9: the block feed is Trust & Risk's own reader on the decision pool
       blocks: createEligibilityBlockAdapter(
         createEligibilityBlockStateReader({ database: decisionDatabase, logger }),

@@ -106,10 +106,11 @@ describe('startApi', () => {
     expect(created).toBe(0);
   });
 
-  test('FIX-RISK-002 D7: the declared policies are empty in Wave 1, and an invalid entry is refused before anything opens', async () => {
-    // FIX-DIAG-002 D-8: the one declared policy is the submit-time safety check
+  test('FIX-RISK-002 D7: the declared policies are the two code policies, and an invalid entry is refused before anything opens', async () => {
+    // FIX-DIAG-002 D-8: the submit-time safety check; FIX-RISK-013 D-2: the technician compliance policy
     expect(POLICY_DEFINITIONS.map((entry) => (entry.definition as { name: string }).name)).toEqual([
       'diagnosis.safety-check',
+      'trust-risk.technician-compliance',
     ]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
     const fake = refusingDatabase();

@@ -14,6 +14,21 @@
         "requireHumanReview": "boolean"
       },
       "reasons": ["HUMAN_REVIEW_REQUIRED_BY_VERSION", "NO_REVIEW_REQUIRED_BY_VERSION"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/trust-risk/src/policies/technician-compliance.ts",
+          "sha256": "9dd2bb98393301b11c57145e9c22c1e522fe40d6ede48e3bc887b14a1f6b50ea"
+        }
+      ],
+      "name": "trust-risk.technician-compliance",
+      "owner": "trust-risk",
+      "parameters": {
+        "requiredCredentialCodes": "string-list",
+        "requiredSkillIds": "string-list"
+      },
+      "reasons": ["REQUIREMENT_SET_PUBLISHED", "REQUIREMENT_SET_EMPTY", "REQUIREMENT_SET_INVALID"]
     }
   ]
 }

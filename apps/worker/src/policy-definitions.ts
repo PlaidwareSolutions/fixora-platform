@@ -2,15 +2,20 @@ import {
   safetyCheckContextSchema,
   safetyCheckPolicy,
 } from '@fixora/domain-diagnosis-ai/application';
-import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
+import {
+  type DeclaredPolicyEntry,
+  technicianComplianceContextSchema,
+  technicianCompliancePolicy,
+} from '@fixora/domain-trust-risk';
 
 /**
  * The code policy definitions this deployable hands to Trust & Risk (ADR-0010 PE-17 and
  * Consequences; FIX-RISK-002 decision D7). The bootstrap passes the list through
  * `createDeclaredPolicies` at startup, so an invalid entry stops `fixora-worker` from starting.
  *
- * Wave 1 declares no business policy (founder decisions OD-0011-1 and OD-HOME-006-01), so the
- * list is empty. To add one: the declaring domain writes the definition with `definePolicy` in its
+ * Wave 1 declared no business policy (founder decisions OD-0011-1 and OD-HOME-006-01). The list now
+ * holds the Diagnosis safety check and Trust & Risk's technician compliance policy (FIX-RISK-013),
+ * which declare structure only: every value is a policy version's. To add one: the declaring domain writes the definition with `definePolicy` in its
  * `src/policies/`, exports it with its `contextSchema` from its public contract, commits
  * `contracts/schemas/policy-context/<name>.schema.json` and the snapshot entry in
  * `contracts/schemas/policy-definitions.json` (both checked by `pnpm test:architecture`), and the
@@ -19,4 +24,6 @@ import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
  */
 export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
   { definition: safetyCheckPolicy, contextSchema: safetyCheckContextSchema },
+  // FIX-RISK-013 D-2: the requirement set of Supply's eligibility, as data of a versioned policy
+  { definition: technicianCompliancePolicy, contextSchema: technicianComplianceContextSchema },
 ]);

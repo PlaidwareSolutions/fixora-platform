@@ -1,6 +1,6 @@
 # FIX-RISK-013 - Trust & Risk: compliance decisions
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 07 (approved 2026-11-07)  
 **Priority:** P0  
@@ -32,7 +32,7 @@ Trust & Risk policy evaluation.
 
 ## Policy Decisions
 
-The compliance policy itself; values are the founder's.
+The compliance policy itself; values are the founder's. Planned in `docs/implementation/FIX-RISK-013-plan.md`: the policy `trust-risk.technician-compliance` (two list parameters, no value in code), recorded as a policy decision (no new table), read by Supply through `GetComplianceRequirements`.
 
 ## Authorization
 
@@ -40,11 +40,11 @@ Server-side.
 
 ## API Contracts
 
-As the plan states.
+No route. One Trust & Risk operation for Supply, `GetComplianceRequirements` (public entry `createComplianceRequirementsReader`); see the plan.
 
 ## Events Published
 
-As the plan states.
+None (plan D-8): the policy decision row is the record.
 
 ## Events Consumed
 
@@ -56,7 +56,7 @@ None.
 
 ## Data Changes
 
-Set by the plan.
+No migration (plan D-1). One system actor, `trust-risk.compliance-requirements` (registry version 13).
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
