@@ -1,6 +1,6 @@
 # ADR-0016: The AI diagnosis provider is Anthropic (claude-sonnet-5-5)
 
-**Status:** Proposed (the founder accepts)
+**Status:** Accepted (the founder merged #287 personally, 2026-11-09)
 **Date:** 2026-11-09
 **Deciders:** Founder (vendor choice, round 10 addendum); engineering recorded the evidence and made no recommendation
 
