@@ -7435,6 +7435,79 @@ paths:
         - SUPPLY_WRITE_REJECTED
         - VERSION_CONFLICT
   /api/v1/contractors/{contractorId}/technicians:
+    get:
+      operationId: listTechnicians
+      summary: "List a contractor's technicians"
+      description: "ListTechnicians (FIX-CON-003): one page of the contractor's technicians, oldest first, each as getTechnician answers it. The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission technician.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          description: 'The page size, 1 to 50; 50 when absent. Another value is refused 400.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: after
+          in: query
+          required: false
+          description: "The `next_after` of the previous page. An id that is not in this company's roster yields an empty page."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'One page.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechniciansResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_CONTRACTOR_NOT_FOUND
+        - SUPPLY_REQUEST_INVALID
     post:
       operationId: inviteTechnician
       summary: 'Add an invited technician to a contractor'
@@ -13715,6 +13788,26 @@ components:
           type: integer
         service_profile_approved:
           type: boolean
+    TechniciansResponse:
+      description: One page of a contractor's technicians.
+      type: object
+      required:
+        - contractor_id
+        - technicians
+        - next_after
+      additionalProperties: false
+      properties:
+        contractor_id:
+          type: string
+          format: uuid
+        technicians:
+          type: array
+          items:
+            $ref: '#/components/schemas/TechnicianResponse'
+        next_after:
+          description: 'Pass as `after` for the next page; null on the last page.'
+          type: [string, 'null']
+          format: uuid
     TechnicianSkillsResponse:
       description: The skill ids of a technician.
       type: object

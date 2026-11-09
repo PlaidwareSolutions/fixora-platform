@@ -271,6 +271,16 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
       repository.listTechniciansForContractor(tx, contractor.id, 10),
     );
     expect(listed.map((t) => t.id)).toEqual([technician.id, second.id]);
+    // FIX-CON-003: a keyset page after the first, and a cursor from another contractor reads nothing
+    const after = await inTx((tx) =>
+      repository.listTechniciansForContractor(tx, contractor.id, 10, technician.id),
+    );
+    expect(after.map((t) => t.id)).toEqual([second.id]);
+    const other = await inTx((tx) => createTechnician(tx));
+    const foreign = await inTx((tx) =>
+      repository.listTechniciansForContractor(tx, contractor.id, 10, other.technician.id),
+    );
+    expect(foreign).toEqual([]);
   });
 
   test('zones are a replaced set for a contractor or one of its technicians', async () => {

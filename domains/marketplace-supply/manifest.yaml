@@ -66,6 +66,7 @@ operations:
     - GetCredentialStatus
     - GetServiceZones
     - GetMyTechnician
+    - ListTechnicians
   # Section 16
   jobs:
     - CredentialExpirationScan
