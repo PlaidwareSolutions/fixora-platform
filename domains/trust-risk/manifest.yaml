@@ -65,6 +65,8 @@ operations:
     - GetRetentionHolds
     # Amendment 2026-11-08 (FIX-RISK-010)
     - GetEligibilityBlockState
+    # Amendment 2026-11-09 (FIX-RISK-013)
+    - GetComplianceRequirements
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation

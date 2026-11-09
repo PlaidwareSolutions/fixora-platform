@@ -413,6 +413,28 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `platform_admin` only (`0035_identity-eligibility-block-permissions.sql`).
 - **Events** `ELIGIBILITY_BLOCK_CREATED` and `ELIGIBILITY_BLOCK_CLEARED` v1, `INTERNAL` (plan D-12).
 
+### Compliance decisions (FIX-RISK-013)
+
+- **The policy** `trust-risk.technician-compliance` (`src/policies/technician-compliance.ts`, context schema
+  `contracts/schemas/policy-context/trust-risk.technician-compliance.schema.json`): two list parameters,
+  `requiredCredentialCodes` and `requiredSkillIds`, supplied by a policy version. The code holds **no
+  credential, trade, insurance type or limit**: they are OD-W3-02 (counsel) and OD-W3-03 (broker), so no
+  version exists and no requirement set exists. An empty credential list, or a blank or padded entry, is a
+  `deny`. The definition is frozen once merged (`policy-definitions-history`): a coverage amount per
+  insurance type would need a new definition name.
+- **A compliance decision is a policy decision** (`risk.policy_decisions` through `EvaluatePolicy`; no table,
+  no migration, no permission): policy name, `v<n>`, outcome, reason codes (`REQUIREMENT_SET_PUBLISHED`,
+  `REQUIREMENT_SET_EMPTY`, `REQUIREMENT_SET_INVALID`), instant, the system actor
+  `trust-risk.compliance-requirements`; a `deny` is audited. A failed evaluation records nothing (PE-22). No
+  event is published.
+- **The requirement-set read Supply uses**: `createComplianceRequirementsReader` from the public entry
+  (`GetComplianceRequirements`). It evaluates at the global scope, reads the values of the exact decided
+  version, and answers `REQUIREMENT_SET` (name, version number, codes, skill ids, decision id) or
+  `NO_REQUIREMENT_SET` with a closed reason. It never throws and runs on the decision pool, never in the
+  caller's transaction. **No active policy never yields a pass**: `fixora-api` and `fixora-worker` compose
+  Supply's `EligibilityRequirementsPort` over it, and every answer but a set is `null`, which Supply reads as
+  `NO_ACTIVE_REQUIREMENTS` (not eligible). `NO_REQUIREMENTS` is no longer composed by either deployable.
+
 ### Risk findings (FIX-RISK-006)
 
 - **What a finding is.** `risk.risk_findings` (migration `0026_risk-findings.sql`) holds one row per recorded finding: a plain subject reference (for a
