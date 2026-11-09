@@ -32,7 +32,9 @@ describe('the contractor app source', () => {
       expect(text, path).not.toMatch(/localStorage|document\.cookie|indexedDB/);
     }
     // the tab storage that exists is handed to the auth client only (the session and the deep link)
-    const users = files.filter(({ text }) => /sessionStorage/.test(text)).map(({ path }) => path);
+    const users = files
+      .filter(({ text }) => text.includes('sessionStorage'))
+      .map(({ path }) => path);
     expect(users.map((path) => path.slice(ROOT.length + 1))).toEqual(['lib/app-context.tsx']);
   });
 
