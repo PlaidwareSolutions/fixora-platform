@@ -1820,7 +1820,6 @@
           "IDEMPOTENCY_KEY_REUSED",
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "IDENTITY_ACCOUNT_RESTRICTED",
-          "IDENTITY_ORGANIZATION_ADMIN_EXISTS",
           "IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE",
           "IDENTITY_REQUEST_INVALID",
           "IDENTITY_ROLE_NOT_FOUND",
@@ -2167,6 +2166,141 @@
         ]
       }
     },
+    "/api/v1/organizations/{organizationId}/members/{membershipId}/roles": {
+      "post": {
+        "operationId": "changeOrganizationMemberRoles",
+        "summary": "Change the roles of an organization member",
+        "description": "ChangeOrganizationMemberRoles: sets the complete set of partner roles the member holds in the organization (role_keys, one or more, as the invitation names them), in one transaction: missing roles are granted and the others ended. The change applies on the member's next request. The last administrator is never demoted (IDENTITY_ORGANIZATION_ADMIN_REQUIRED); an organization may have several administrators. A role that does not exist is 404 IDENTITY_ROLE_NOT_FOUND, one that is not an organization role of a partner is 422 IDENTITY_ROLE_SCOPE_NOT_ALLOWED. A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. Setting the roles the member already holds answers 200 and changes nothing. Permission organization-member.roles.change.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "description": "The organization id, a contractor company (supply.contractors.id).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "description": "The organization membership id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOrganizationMemberRolesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed, or already as asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ChangedOrganizationMemberRolesResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "IDENTITY_ACCOUNT_RESTRICTED",
+          "IDENTITY_ORGANIZATION_ADMIN_REQUIRED",
+          "IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND",
+          "IDENTITY_REASON_REQUIRED",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_ROLE_NOT_FOUND",
+          "IDENTITY_ROLE_SCOPE_NOT_ALLOWED",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_USER_ERASED",
+          "IDENTITY_USER_NOT_FOUND",
+          "IDENTITY_WRITE_REJECTED",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/organization-invitations/accept": {
       "post": {
         "operationId": "acceptOrganizationInvitation",
@@ -2269,7 +2403,6 @@
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "IDENTITY_ACCOUNT_RESTRICTED",
           "IDENTITY_INVITATION_NOT_VALID",
-          "IDENTITY_ORGANIZATION_ADMIN_EXISTS",
           "IDENTITY_ORGANIZATION_ALREADY_MEMBER",
           "IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED",
           "IDENTITY_REQUEST_INVALID",
@@ -14861,6 +14994,68 @@
                   }
                 }
               }
+            }
+          }
+        }
+      },
+      "ChangeOrganizationMemberRolesRequest": {
+        "description": "The complete set of partner roles the member holds afterwards, and an optional reason for the audit record.",
+        "type": "object",
+        "required": [
+          "role_keys"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "role_keys": {
+            "type": "array",
+            "minItems": 1,
+            "description": "One or more distinct organization role keys of a partner, as an invitation names them (opaque keys).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for the audit record: not blank, at most 500 characters."
+          }
+        }
+      },
+      "ChangedOrganizationMemberRolesResponse": {
+        "description": "The roles an organization member holds after the change.",
+        "type": "object",
+        "required": [
+          "organization_membership_id",
+          "organization_id",
+          "role_keys",
+          "granted_role_keys",
+          "revoked_role_keys"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "organization_membership_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "granted_role_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "revoked_role_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

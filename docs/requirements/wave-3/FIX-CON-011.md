@@ -1,6 +1,6 @@
 # FIX-CON-011 - Contractor user/role management
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 18 (approved 2026-11-07)  
 **Priority:** P1  

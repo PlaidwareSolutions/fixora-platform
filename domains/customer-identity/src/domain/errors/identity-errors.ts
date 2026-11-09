@@ -295,7 +295,11 @@ export const IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED = defineError({
   owner: ORGANIZATION_OWNER,
 });
 
-/** The organization already has an active contractor administrator (the several-administrators question is open). */
+/**
+ * Retired by migration 0040 and FIX-CON-011 (founder round 8, 2026-11-08: an organization may have
+ * several administrators): no operation raises it any more. The definition stays because a stable
+ * code is never reused or removed from the catalogue.
+ */
 export const IDENTITY_ORGANIZATION_ADMIN_EXISTS = defineError({
   code: 'IDENTITY_ORGANIZATION_ADMIN_EXISTS',
   category: 'CONFLICT',

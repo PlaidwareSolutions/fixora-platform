@@ -149,6 +149,7 @@ describe('navigation (D-8)', () => {
       '/technicians',
       '/profile',
       '/service-zones',
+      '/team',
     ]);
     expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
     for (const entry of NAV) expect(entry.roles.length).toBeGreaterThan(0);

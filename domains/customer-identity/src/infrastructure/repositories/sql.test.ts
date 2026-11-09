@@ -59,9 +59,10 @@ describe('FIX-ID-003 D10 constraint translation', () => {
     ]) {
       organization.delete(unmapped);
     }
+    // 0040 (FIX-CON-011) retires the single-administrator trigger check; no code maps to it any more
+    organization.delete('organization_admin_unique_check');
     expect([...organization].sort()).toEqual([
       'organization_admin_last_check',
-      'organization_admin_unique_check',
       'organization_invitations_status_transition_check',
       'organization_invitations_timestamps_check',
       'organization_memberships_assignment_check',

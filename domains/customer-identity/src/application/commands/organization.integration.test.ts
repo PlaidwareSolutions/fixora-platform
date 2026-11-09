@@ -526,53 +526,282 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     );
   });
 
-  test('the several-administrators question is open: a second administrator is refused at invitation, at acceptance and by the database', async () => {
-    const { organizationId, operator, administrator } = await organizationWithAdmin();
+  test('several administrators are allowed (founder round 8): a second one by invitation and by direct SQL, and the last one is still protected', async () => {
+    const {
+      organizationId,
+      operator,
+      administrator,
+      accepted: first,
+    } = await organizationWithAdmin();
+    // a second administrator by invitation and acceptance
+    const second = (await userAt(h(), 'ACTIVE')).userId;
+    const invitation = await invite(administrator, organizationId, ['contractor_admin']);
+    const joined = valueOf(await accept(second, invitation.secret)).data;
+    expect(joined.role_keys).toEqual(['contractor_admin']);
+    const administrators = () =>
+      countOf(
+        "SELECT count(*)::text AS n FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE r.key = 'contractor_admin' AND a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL",
+        [organizationId],
+      );
+    expect(await administrators()).toBe(2);
+    // direct SQL: an active member is made an administrator, no trigger refuses it any more
+    const technicianId = (await userAt(h(), 'ACTIVE')).userId;
+    const tech = await invite(administrator, organizationId, ['technician']);
+    valueOf(await accept(technicianId, tech.secret));
+    await db().transaction(async (tx) => {
+      await tx.query(
+        "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'contractor_admin'",
+        [technicianId, organizationId],
+      );
+    });
+    expect(await administrators()).toBe(3);
+    // the first two may go while another remains…
+    for (const membershipId of [
+      first.organization_membership_id,
+      joined.organization_membership_id,
+    ]) {
+      valueOf(
+        await h().run((tx) =>
+          h().app.commands.removeOrganizationMember(tx, {
+            actor: as(operator),
+            organizationId,
+            membershipId,
+          }),
+        ),
+      );
+    }
+    expect(await administrators()).toBe(1);
+    // …the last one cannot be removed, by the command or by direct SQL
+    const [lastMembership] = await one<{ id: string }>(
+      'SELECT id FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL',
+      [technicianId],
+    );
     const refused = await h().run((tx) =>
-      h().app.commands.inviteToOrganization(tx, {
+      h().app.commands.removeOrganizationMember(tx, {
         actor: as(operator),
         organizationId,
-        body: { role_keys: ['contractor_admin'] },
+        membershipId: lastMembership?.id ?? '',
       }),
     );
-    expect(codeOf(refused)).toBe('IDENTITY_ORGANIZATION_ADMIN_EXISTS');
-    expect(refused.tables).toEqual([]);
-    // a pending administrator invitation created before the first one was accepted cannot win later
-    const org2 = org();
-    const first = await invite(operator, org2, ['contractor_admin']);
-    const second = await invite(operator, org2, ['contractor_admin']);
-    const p1 = (await userAt(h(), 'ACTIVE')).userId;
-    const p2 = (await userAt(h(), 'ACTIVE')).userId;
-    valueOf(await accept(p1, first.secret));
-    const late = await accept(p2, second.secret);
-    expect(codeOf(late)).toBe('IDENTITY_ORGANIZATION_ADMIN_EXISTS');
-    expect(late.tables.filter((t) => t.startsWith('platform.'))).toEqual([]);
-    expect(
-      await countOf(
-        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
-        [p2],
-      ),
-    ).toBe(0);
-    // direct SQL: the trigger is the backstop
-    const technicianId = (await userAt(h(), 'ACTIVE')).userId;
-    const { accepted } = await (async () => {
-      const invitation = await invite(administrator, organizationId, ['technician']);
-      return { accepted: valueOf(await accept(technicianId, invitation.secret)).data };
-    })();
-    expect(accepted.organization_id).toBe(organizationId);
-    const error = await appRejection(
-      db().transaction(async (tx) => {
-        const role = await tx.query<{ id: string }>(
-          "SELECT id FROM identity.roles WHERE key = 'contractor_admin'",
+    expect(codeOf(refused)).toBe('IDENTITY_ORGANIZATION_ADMIN_REQUIRED');
+    expect(await administrators()).toBe(1);
+  });
+
+  describe('FIX-CON-011: ChangeOrganizationMemberRoles', () => {
+    const change = (actor: string, organizationId: string, membershipId: string, body: unknown) =>
+      h().run((tx) =>
+        h().app.commands.changeOrganizationMemberRoles(tx, {
+          actor: as(actor),
+          organizationId,
+          membershipId,
+          body,
+        }),
+      );
+    const rolesOf = async (userId: string, organizationId: string): Promise<string[]> =>
+      (
+        await one<{ key: string }>(
+          'SELECT r.key FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.user_id = $1 AND a.scope_type = \'organization\' AND a.scope_id = $2 AND a.revoked_at IS NULL ORDER BY r.key COLLATE "C"',
+          [userId, organizationId],
+        )
+      ).map((row) => row.key);
+
+    test('promotes a technician, demotes an administrator while another remains, and writes audit rows and events in the same transaction', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      const { technician, accepted } = await technicianIn(organizationId, administrator);
+      const promoted = await change(
+        administrator,
+        organizationId,
+        accepted.organization_membership_id,
+        {
+          role_keys: ['contractor_admin'],
+          reason: 'Promoted to run the office',
+        },
+      );
+      const dto = valueOf(promoted).data;
+      expect(dto.role_keys).toEqual(['contractor_admin']);
+      expect(dto.granted_role_keys).toEqual(['contractor_admin']);
+      expect(dto.revoked_role_keys).toEqual(['technician']);
+      expect(await rolesOf(technician, organizationId)).toEqual(['contractor_admin']);
+      const actions = (await readAuditEvents(db(), { actorId: administrator })).map(
+        (row) => row.action,
+      );
+      expect(actions).toContain('identity.role_assignment.assign');
+      expect(actions).toContain('identity.role_assignment.revoke');
+      const assignments = await one<{ id: string }>(
+        'SELECT id FROM identity.role_assignments WHERE user_id = $1 AND scope_id = $2',
+        [technician, organizationId],
+      );
+      const types: string[] = [];
+      for (const assignment of assignments) {
+        for (const event of await readOutboxEvents(db(), { aggregateId: assignment.id })) {
+          types.push(event.event_type);
+        }
+      }
+      expect(types.filter((type) => type.endsWith('.role_assigned'))).toHaveLength(2);
+      expect(types.filter((type) => type.endsWith('.role_revoked'))).toHaveLength(1);
+      // the first administrator may now step down: the promoted one remains
+      const [firstMembership] = await one<{ id: string }>(
+        'SELECT id FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL',
+        [administrator],
+      );
+      valueOf(
+        await change(technician, organizationId, firstMembership?.id ?? '', {
+          role_keys: ['technician'],
+        }),
+      );
+      expect(await rolesOf(administrator, organizationId)).toEqual(['technician']);
+      // and the one who remains is the last: neither self-demotion nor removal is allowed
+      const last = await change(technician, organizationId, accepted.organization_membership_id, {
+        role_keys: ['technician'],
+      });
+      expect(codeOf(last)).toBe('IDENTITY_ORGANIZATION_ADMIN_REQUIRED');
+      expect(last.tables.filter((t) => t.startsWith('platform.'))).toEqual([]);
+      expect(await rolesOf(technician, organizationId)).toEqual(['contractor_admin']);
+    });
+
+    test('the same set changes nothing and writes nothing; a sole proprietor can hold both roles', async () => {
+      const { organizationId, administrator, accepted } = await organizationWithAdmin();
+      const before = (await readAuditEvents(db(), { actorId: administrator })).length;
+      const same = await change(
+        administrator,
+        organizationId,
+        accepted.organization_membership_id,
+        {
+          role_keys: ['contractor_admin'],
+        },
+      );
+      expect(valueOf(same).outcome).toBe('unchanged');
+      expect(same.tables.filter((t) => t.startsWith('platform.'))).toEqual([]);
+      expect((await readAuditEvents(db(), { actorId: administrator })).length).toBe(before);
+      valueOf(
+        await change(administrator, organizationId, accepted.organization_membership_id, {
+          role_keys: ['technician', 'contractor_admin'],
+        }),
+      );
+      expect(await rolesOf(administrator, organizationId)).toEqual([
+        'contractor_admin',
+        'technician',
+      ]);
+    });
+
+    test('refuses an unknown role, a role that is not a partner organization role, an empty or malformed set, and a member of another organization', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      const other = await organizationWithAdmin();
+      const { accepted } = await technicianIn(organizationId, administrator);
+      const id = accepted.organization_membership_id;
+      expect(
+        codeOf(await change(administrator, organizationId, id, { role_keys: ['nobody'] })),
+      ).toBe('IDENTITY_ROLE_NOT_FOUND');
+      expect(
+        codeOf(await change(administrator, organizationId, id, { role_keys: ['homeowner'] })),
+      ).toBe('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
+      expect(
+        codeOf(await change(administrator, organizationId, id, { role_keys: ['platform_admin'] })),
+      ).toBe('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
+      for (const bad of [
+        { role_keys: [] },
+        { role_keys: 'technician' },
+        { role_keys: ['technician', 'technician'] },
+        { role_keys: ['Technician'] },
+        {},
+        { role_keys: ['technician'], extra: 1 },
+      ]) {
+        expect(codeOf(await change(administrator, organizationId, id, bad))).toBe(
+          'IDENTITY_REQUEST_INVALID',
         );
-        // the technician is an active member; making them a second administrator is refused
-        await tx.query(
-          "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) VALUES ($1, $2, 'organization', $3)",
-          [technicianId, role.rows[0]?.id ?? '', organizationId],
+      }
+      // another organization's administrator naming this organization's membership finds nothing
+      expect(
+        codeOf(
+          await change(other.administrator, other.organizationId, id, {
+            role_keys: ['contractor_admin'],
+          }),
+        ),
+      ).toBe('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND');
+      expect(
+        codeOf(
+          await change(administrator, organizationId, randomUUID(), { role_keys: ['technician'] }),
+        ),
+      ).toBe('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND');
+      expect(
+        await rolesOf(
+          (
+            await one<{ user_id: string }>(
+              'SELECT user_id FROM identity.organization_memberships WHERE id = $1',
+              [id],
+            )
+          )[0]?.user_id ?? '',
+          organizationId,
+        ),
+      ).toEqual(['technician']);
+    });
+
+    test('a removed member cannot be changed; a restricted acting account is refused', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      const { accepted } = await technicianIn(organizationId, administrator);
+      valueOf(
+        await h().run((tx) =>
+          h().app.commands.removeOrganizationMember(tx, {
+            actor: as(administrator),
+            organizationId,
+            membershipId: accepted.organization_membership_id,
+          }),
+        ),
+      );
+      expect(
+        codeOf(
+          await change(administrator, organizationId, accepted.organization_membership_id, {
+            role_keys: ['contractor_admin'],
+          }),
+        ),
+      ).toBe('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND');
+      const suspended = (await userAt(h(), 'SUSPENDED', administrator)).userId;
+      const live = await technicianIn(organizationId, administrator);
+      expect(
+        codeOf(
+          await change(suspended, organizationId, live.accepted.organization_membership_id, {
+            role_keys: ['contractor_admin'],
+          }),
+        ),
+      ).toBe('IDENTITY_ACCOUNT_RESTRICTED');
+    });
+
+    test('two administrators demoting each other at once: exactly one succeeds and one administrator remains', async () => {
+      const {
+        organizationId,
+        administrator,
+        accepted: firstAccepted,
+      } = await organizationWithAdmin();
+      const second = (await userAt(h(), 'ACTIVE')).userId;
+      const invitation = await invite(administrator, organizationId, ['contractor_admin']);
+      const secondAccepted = valueOf(await accept(second, invitation.secret)).data;
+      const demote = (actor: string, membershipId: string) => (tx: Transaction) =>
+        inContext(() =>
+          h().app.commands.changeOrganizationMemberRoles(tx, {
+            actor: as(actor),
+            organizationId,
+            membershipId,
+            body: { role_keys: ['technician'] },
+          }),
         );
-      }),
-    );
-    expect(constraintOf(error)).toBe('organization_admin_unique_check');
+      const [a, b] = await contend(
+        db(),
+        demote(administrator, secondAccepted.organization_membership_id),
+        demote(second, firstAccepted.organization_membership_id),
+        (sql) => sql.includes('FOR UPDATE'),
+      );
+      expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
+      const failed = a.ok ? b : a;
+      expect(!failed.ok && (failed.error as { code?: string }).code).toBe(
+        'IDENTITY_ORGANIZATION_ADMIN_REQUIRED',
+      );
+      expect(
+        await countOf(
+          "SELECT count(*)::text AS n FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE r.key = 'contractor_admin' AND a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL",
+          [organizationId],
+        ),
+      ).toBe(1);
+    });
   });
 
   test('AC-08: an administrator removes a member of their own organization and no other; the roles end in the same transaction', async () => {
@@ -921,23 +1150,6 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         ),
       ),
     ).toBe('organization_admin_last_check');
-    // a second administrator: an active member (the technician) is refused the administrator role
-    expect(
-      constraintOf(
-        await run(
-          "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'contractor_admin'",
-          [
-            (
-              await one<{ user_id: string }>(
-                'SELECT user_id FROM identity.organization_memberships WHERE id = $1',
-                [tech.organization_membership_id],
-              )
-            )[0]?.user_id ?? '',
-            organizationId,
-          ],
-        ),
-      ),
-    ).toBe('organization_admin_unique_check');
     // the invitation: identity fields fixed, no illegal transition, never deleted, a hash only
     const invitation = await invite(administrator, organizationId, ['technician']);
     expect(
