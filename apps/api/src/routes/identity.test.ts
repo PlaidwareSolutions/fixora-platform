@@ -280,8 +280,8 @@ describe('the Customer & Identity route table (AC-01)', () => {
     expect(
       new Set([...ROUTES, ...ORGANIZATION_ROUTES].map((route) => route.access?.permission.key))
         .size,
-    ).toBe(29);
-    expect(declared.size).toBe(29);
+    ).toBe(30);
+    expect(declared.size).toBe(30);
   });
 
   test('self-service routes pass the acting user; an unregistered principal has none', async () => {

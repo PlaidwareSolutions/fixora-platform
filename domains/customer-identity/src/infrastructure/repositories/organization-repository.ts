@@ -64,8 +64,8 @@ export const SELECT_ORGANIZATION_ROLES_SQL =
   "SELECT a.id AS assignment_id, a.user_id, r.key AS role_key FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL AND ($2::uuid IS NULL OR a.user_id = $2) ORDER BY a.assigned_at, a.id";
 export const SELECT_USER_ORGANIZATION_ROLES_SQL =
   "SELECT a.id AS assignment_id, a.scope_id AS organization_id, r.key AS role_key FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.user_id = $1 AND a.scope_type = 'organization' AND a.revoked_at IS NULL ORDER BY a.assigned_at, a.id";
-export const SELECT_ACTIVE_ADMIN_SQL =
-  "SELECT a.user_id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE r.key = 'contractor_admin' AND a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL LIMIT 1";
+export const SELECT_ACTIVE_ADMINS_SQL =
+  "SELECT a.user_id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE r.key = 'contractor_admin' AND a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL ORDER BY a.assigned_at, a.id";
 
 export const INSERT_INVITATION_SQL = `INSERT INTO identity.organization_invitations (organization_id, role_keys, invited_by_user_id, secret_hash, status, expires_at) VALUES ($1, $2, $3, $4, 'CREATED', $5) RETURNING ${INVITATION_COLUMNS}`;
 export const SELECT_INVITATION_FOR_UPDATE_SQL = `SELECT ${INVITATION_COLUMNS} FROM identity.organization_invitations WHERE id = $1 FOR UPDATE`;
@@ -266,16 +266,13 @@ export const organizationRepository = Object.freeze({
     );
   },
 
-  /** The user holding `contractor_admin` in the organization, if any (the open several-administrators decision). */
-  async findActiveAdmin(
-    tx: Transaction,
-    organizationId: string,
-  ): Promise<{ readonly userId: string } | undefined> {
-    assertTransaction(tx, 'findActiveAdmin');
-    assertUuid(organizationId, 'findActiveAdmin', 'organizationId');
-    const row = (await tx.query<{ user_id: string }>(SELECT_ACTIVE_ADMIN_SQL, [organizationId]))
-      .rows[0];
-    return row === undefined ? undefined : Object.freeze({ userId: row.user_id });
+  /** The users holding `contractor_admin` in the organization (several are allowed, founder round 8). */
+  async listActiveAdmins(tx: Transaction, organizationId: string): Promise<readonly string[]> {
+    assertTransaction(tx, 'listActiveAdmins');
+    assertUuid(organizationId, 'listActiveAdmins', 'organizationId');
+    const rows = (await tx.query<{ user_id: string }>(SELECT_ACTIVE_ADMINS_SQL, [organizationId]))
+      .rows;
+    return Object.freeze(rows.map((row) => row.user_id));
   },
 
   async insertInvitation(

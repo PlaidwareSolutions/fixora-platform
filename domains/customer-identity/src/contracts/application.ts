@@ -101,14 +101,17 @@ import {
 } from '../application/commands/account-deletion-workflow.js';
 import {
   type AcceptOrganizationInvitationInput,
+  type ChangeOrganizationMemberRolesInput,
   type InviteToOrganizationInput,
   ORGANIZATION_INVITATION_ACCEPT,
   ORGANIZATION_INVITATION_CREATE,
   ORGANIZATION_INVITATION_REVOKE,
   ORGANIZATION_MEMBER_REMOVE,
+  ORGANIZATION_MEMBER_ROLES_CHANGE,
   type RemoveOrganizationMemberInput,
   type RevokeOrganizationInvitationInput,
   acceptOrganizationInvitation,
+  changeOrganizationMemberRoles,
   inviteToOrganization,
   removeOrganizationMember,
   revokeOrganizationInvitation,
@@ -204,6 +207,8 @@ export type {
 export type {
   AcceptOrganizationInvitationInput,
   AcceptedOrganizationInvitationDto,
+  ChangeOrganizationMemberRolesInput,
+  ChangedOrganizationMemberRolesDto,
   CreatedOrganizationInvitation,
   InviteToOrganizationInput,
   OrganizationInvitationDto,
@@ -251,6 +256,7 @@ export {
   ORGANIZATION_MEMBERSHIP_LIST,
   ORGANIZATION_MEMBER_LIST,
   ORGANIZATION_MEMBER_REMOVE,
+  ORGANIZATION_MEMBER_ROLES_CHANGE,
   PERMISSION_LIST,
   PROPERTY_ACCESS_GRANT,
   PROPERTY_ACCESS_LIST,
@@ -298,6 +304,7 @@ export const IDENTITY_PERMISSIONS: readonly IdentityPermission[] = Object.freeze
   ORGANIZATION_INVITATION_REVOKE,
   ORGANIZATION_MEMBER_LIST,
   ORGANIZATION_MEMBER_REMOVE,
+  ORGANIZATION_MEMBER_ROLES_CHANGE,
   ORGANIZATION_INVITATION_ACCEPT,
   ORGANIZATION_MEMBERSHIP_LIST,
 ]);
@@ -401,6 +408,10 @@ export interface CustomerIdentityCommands {
     RemoveOrganizationMemberInput,
     Awaited<ReturnType<typeof removeOrganizationMember>>
   >;
+  readonly changeOrganizationMemberRoles: Command<
+    ChangeOrganizationMemberRolesInput,
+    Awaited<ReturnType<typeof changeOrganizationMemberRoles>>
+  >;
 }
 
 /** The queries, each on its own read transaction. */
@@ -491,6 +502,8 @@ export function createCustomerIdentityApplication(
     acceptOrganizationInvitation: (tx, input) => acceptOrganizationInvitation(runtime, tx, input),
     revokeOrganizationInvitation: (tx, input) => revokeOrganizationInvitation(runtime, tx, input),
     removeOrganizationMember: (tx, input) => removeOrganizationMember(runtime, tx, input),
+    changeOrganizationMemberRoles: (tx, input) =>
+      changeOrganizationMemberRoles(runtime, tx, input),
   };
   const queries: CustomerIdentityQueries = {
     getCurrentUserContext: (identity) => getCurrentUserContext(database, identity),

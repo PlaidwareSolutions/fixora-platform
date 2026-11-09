@@ -61,6 +61,13 @@ export const ORGANIZATION_MEMBER_REMOVE = declareIdentityPermission({
   description: "End a member's membership in an organization (RemoveOrganizationMember).",
 });
 
+export const ORGANIZATION_MEMBER_ROLES_CHANGE = declareIdentityPermission({
+  key: 'organization-member.roles.change',
+  resourceType: 'organization',
+  description:
+    "Set the partner roles a member holds in an organization (ChangeOrganizationMemberRoles); the administrator of that organization, or platform staff.",
+});
+
 export const ORGANIZATION_INVITATION_ACCEPT = declareIdentityPermission({
   key: 'organization-invitation.accept',
   description:
@@ -483,6 +490,148 @@ export function removeOrganizationMember(
               scope_id: organizationId,
             },
           })),
+        },
+        userRef,
+      );
+    },
+  );
+}
+
+export interface ChangeOrganizationMemberRolesInput {
+  readonly actor: UserActor;
+  readonly organizationId: string;
+  readonly membershipId: string;
+  /** `{ role_keys, reason? }`: the complete set of partner organization roles the member holds afterwards (R10: opaque keys). */
+  readonly body: unknown;
+}
+
+export interface ChangedOrganizationMemberRolesDto {
+  readonly organization_membership_id: string;
+  readonly organization_id: string;
+  readonly role_keys: readonly string[];
+  readonly granted_role_keys: readonly string[];
+  readonly revoked_role_keys: readonly string[];
+}
+
+/**
+ * `ChangeOrganizationMemberRoles` (FIX-CON-011): sets the complete set of partner roles an active
+ * member holds in the organization, in one transaction. The roles are opaque keys looked up in the
+ * role catalog (ADR-0012 R10); each must be an organization role of a partner, the same rule as an
+ * invitation. At least one role remains (removing a member is `RemoveOrganizationMember`). The
+ * last administrator is never demoted: the runner refuses with `IDENTITY_ORGANIZATION_ADMIN_REQUIRED`
+ * when the change would leave the organization with no active administrator, and the database
+ * backstop (`organization_admin_last_check`) fires under the same advisory lock for a race. Access
+ * changes on the member's next request, because the authoriser reads current rows (R2).
+ */
+export function changeOrganizationMemberRoles(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: ChangeOrganizationMemberRolesInput,
+): Promise<CommandResult<ChangedOrganizationMemberRolesDto>> {
+  return observe(
+    runtime,
+    {
+      operation: 'ChangeOrganizationMemberRoles',
+      aggregateType: 'organization_membership',
+      ...(isRecord(input) && typeof input.membershipId === 'string'
+        ? { aggregateId: input.membershipId }
+        : {}),
+    },
+    async () => {
+      if (!isRecord(input)) {
+        throw new TypeError('ChangeOrganizationMemberRoles: input must be an object');
+      }
+      const actor = assertUserActor(input.actor, 'ChangeOrganizationMemberRoles');
+      const organizationId = readPathId(input.organizationId, 'organization_id');
+      const membershipId = readPathId(input.membershipId, 'organization_membership_id');
+      const body = readBody(input.body, ['role_keys', 'reason']);
+      const roleKeys = readRoleKeys(body.role_keys);
+      const reason = body.reason === undefined ? undefined : readReason(body);
+      const result = await runtime.store.runChangeOrganizationMemberRoles(tx, {
+        actor,
+        organizationId,
+        membershipId,
+        roleKeys,
+      });
+      if (result.outcome === 'refused') throw result.error;
+      const { membership, granted, revoked, roleKeys: held } = result.state;
+      const dto = Object.freeze({
+        organization_membership_id: membershipId,
+        organization_id: organizationId,
+        role_keys: Object.freeze([...held]),
+        granted_role_keys: Object.freeze(granted.map((role) => role.roleKey)),
+        revoked_role_keys: Object.freeze(revoked.map((role) => role.roleKey)),
+      });
+      // nothing changed: no audit row and no event, the stored answer says so
+      if (granted.length === 0 && revoked.length === 0) {
+        return { outcome: 'unchanged', aggregateId: membershipId, data: dto, event: null };
+      }
+      const userRef = { type: 'user' as const, id: actor.userId };
+      for (const role of granted) {
+        await audit(runtime, tx, {
+          actor: userRef,
+          action: 'identity.role_assignment.assign',
+          resource: { type: 'role_assignment', id: role.assignmentId },
+          ...(reason === undefined ? {} : { reason }),
+          before: { id: role.assignmentId, state: 'none' },
+          after: {
+            id: role.assignmentId,
+            state: 'active',
+            user_id: membership.userId,
+            role_key: role.roleKey,
+            scope_type: 'organization',
+            scope_id: organizationId,
+          },
+        });
+      }
+      for (const role of revoked) {
+        await audit(runtime, tx, {
+          actor: userRef,
+          action: 'identity.role_assignment.revoke',
+          resource: { type: 'role_assignment', id: role.assignmentId },
+          ...(reason === undefined ? {} : { reason }),
+          before: { id: role.assignmentId, state: 'active' },
+          after: { id: role.assignmentId, state: 'ended', role_key: role.roleKey },
+        });
+      }
+      const events = [
+        ...granted.map((role) => ({
+          eventType: 'ROLE_ASSIGNED',
+          aggregateType: 'role_assignment',
+          aggregateId: role.assignmentId,
+          facts: {
+            role_assignment_id: role.assignmentId,
+            user_id: membership.userId,
+            role_key: role.roleKey,
+            scope_type: 'organization',
+            scope_id: organizationId,
+          },
+        })),
+        ...revoked.map((role) => ({
+          eventType: 'ROLE_REVOKED',
+          aggregateType: 'role_assignment',
+          aggregateId: role.assignmentId,
+          facts: {
+            role_assignment_id: role.assignmentId,
+            user_id: membership.userId,
+            role_key: role.roleKey,
+            scope_type: 'organization',
+            scope_id: organizationId,
+          },
+        })),
+      ];
+      const [first, ...rest] = events;
+      if (first === undefined) throw new Error('ChangeOrganizationMemberRoles: no event to write');
+      return appendCommandEvents(
+        runtime,
+        tx,
+        userRef,
+        {
+          outcome: 'changed',
+          aggregateId: membershipId,
+          data: dto,
+          event: first,
+          additionalEvents: rest,
         },
         userRef,
       );

@@ -328,7 +328,9 @@ scope `organization`), six permissions and the triggers that hold the rules at t
   else needs an active membership in exactly that organization and an active role assignment there
   that holds the key. A removed member is refused on the next request; nothing is cached.
 - **Commands.** `InviteToOrganization`, `AcceptOrganizationInvitation`,
-  `RevokeOrganizationInvitation`, `RemoveOrganizationMember`; `AssignRole` and `RevokeRole` accept an
+  `RevokeOrganizationInvitation`, `RemoveOrganizationMember`, `ChangeOrganizationMemberRoles`
+  (FIX-CON-011: sets a member's partner roles; several `contractor_admin` users are allowed since
+  migration `0040`, and the last one is never demoted or removed); `AssignRole` and `RevokeRole` accept an
   `organization` scope for these roles; `CloseAccount` ends the user's organization roles,
   memberships and pending invitations in its transaction. Queries: `GetOrganizationMemberships`
   (own), `ListOrganizationMembers`.

@@ -215,6 +215,21 @@ export type OrganizationMembersResponse = {
   }>;
 };
 
+/** The complete set of partner roles the member holds afterwards, and an optional reason for the audit record. */
+export type ChangeOrganizationMemberRolesRequest = {
+  readonly role_keys: readonly string[];
+  readonly reason?: string;
+};
+
+/** The roles an organization member holds after the change. */
+export type ChangedOrganizationMemberRolesResponse = {
+  readonly organization_membership_id: string;
+  readonly organization_id: string;
+  readonly role_keys: readonly string[];
+  readonly granted_role_keys: readonly string[];
+  readonly revoked_role_keys: readonly string[];
+};
+
 /** An optional reason for the audit record. */
 export type RemoveOrganizationMemberRequest = {
   readonly reason?: string;
@@ -2030,6 +2045,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RemoveOrganizationMemberRequest;
     readonly data: RemovedOrganizationMemberResponse;
+  };
+  readonly changeOrganizationMemberRoles: {
+    readonly params: { readonly organizationId: string; readonly membershipId: string; };
+    readonly query: undefined;
+    readonly body: ChangeOrganizationMemberRolesRequest;
+    readonly data: ChangedOrganizationMemberRolesResponse;
   };
   readonly listProperties: {
     readonly params: undefined;

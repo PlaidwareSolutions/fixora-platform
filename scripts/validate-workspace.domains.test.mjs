@@ -232,6 +232,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'AcceptOrganizationInvitation',
       'RevokeOrganizationInvitation',
       'RemoveOrganizationMember',
+      'ChangeOrganizationMemberRoles',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 8), ['ListOrganizationMembers']);
     assert.deepEqual(amendedNames(identitySpec, 9), [

@@ -6,7 +6,6 @@ import type {
   OrganizationMembership,
 } from '../../domain/aggregates/organization.js';
 import {
-  IDENTITY_ORGANIZATION_ADMIN_EXISTS,
   IDENTITY_ORGANIZATION_ADMIN_REQUIRED,
   IDENTITY_ORGANIZATION_ALREADY_MEMBER,
   IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND,
@@ -42,11 +41,12 @@ import {
  * insert); a fired database backstop is thrown as its domain code and rolls back the same way.
  *
  * Role keys appear here as opaque strings. The one key the logic names is the administrator role,
- * because the open several-administrators decision (OD-0012-2) is enforced here and at the
- * database; this file is inside Customer & Identity, where ADR-0012 R10 allows it.
+ * because the last-administrator rule (several administrators are allowed, founder round 8; at
+ * least one always remains) is enforced here and at the database (migrations 0030 and 0040); this
+ * file is inside Customer & Identity, where ADR-0012 R10 allows it.
  */
 
-/** The role whose count per organization the open decision governs (see migration 0030). */
+/** The role whose last holder in an organization is protected (see migrations 0030 and 0040). */
 export const ORGANIZATION_ADMIN_ROLE_KEY = 'contractor_admin';
 
 export interface RoleGrantFacts {
@@ -87,12 +87,6 @@ export async function runCreateOrganizationInvitation(
     }
   }
   if (keys.size === 0) return refusal(IDENTITY_ROLE_NOT_FOUND);
-  if (
-    keys.has(ORGANIZATION_ADMIN_ROLE_KEY) &&
-    (await organizationRepository.findActiveAdmin(tx, organizationId)) !== undefined
-  ) {
-    return refusal(IDENTITY_ORGANIZATION_ADMIN_EXISTS);
-  }
   const created = await organizationRepository.insertInvitation(tx, {
     organizationId,
     roleKeys: [...keys],
@@ -164,7 +158,7 @@ export async function runAcceptOrganizationInvitation(
   for (const key of invitation.roleKeys) {
     const role = await roleCatalogRepository.findRoleByKey(tx, key);
     if (role === undefined) return refusal(IDENTITY_ROLE_NOT_FOUND);
-    // the database refuses a second administrator and a role with no membership (migration 0030)
+    // the database refuses a role with no membership (migrations 0030 and 0040)
     const outcome = await roleCatalogRepository.assignRole(tx, {
       userId: actor.userId,
       roleId: role.id,
@@ -259,8 +253,12 @@ export async function runRemoveOrganizationMember(
     organizationId,
     probe.userId,
   );
-  // the single administrator is never removed or demoted (OD-0012-2, fail closed)
-  if (roles.some((role) => role.roleKey === ORGANIZATION_ADMIN_ROLE_KEY)) {
+  // the last administrator is never removed or demoted (founder round 8: several are allowed, so
+  // an administrator may go while another remains; the database backstop is organization_admin_last_check)
+  if (
+    roles.some((role) => role.roleKey === ORGANIZATION_ADMIN_ROLE_KEY) &&
+    !(await hasOtherActiveAdmin(tx, organizationId, probe.userId))
+  ) {
     return refusal(IDENTITY_ORGANIZATION_ADMIN_REQUIRED);
   }
   const revokedRoles: RoleGrantFacts[] = [];
@@ -273,6 +271,107 @@ export async function runRemoveOrganizationMember(
     Object.freeze({ membership: probe, revokedRoles: Object.freeze(revokedRoles) }),
     { organization_membership_id: membershipId, state: 'active' },
     { organization_membership_id: membershipId, state: 'ended' },
+  );
+}
+
+/** Whether an active administrator other than `userId` remains in the organization. */
+async function hasOtherActiveAdmin(
+  tx: Transaction,
+  organizationId: string,
+  userId: string,
+): Promise<boolean> {
+  const admins = await organizationRepository.listActiveAdmins(tx, organizationId);
+  return admins.some((admin) => admin !== userId);
+}
+
+export interface ChangeMemberRolesInput {
+  readonly actor: { readonly type: 'user'; readonly userId: string };
+  readonly organizationId: string;
+  readonly membershipId: string;
+  readonly roleKeys: readonly string[];
+}
+
+export interface ChangedOrganizationMemberRoles {
+  readonly membership: OrganizationMembership;
+  /** The complete set held afterwards. */
+  readonly roleKeys: readonly string[];
+  readonly granted: readonly RoleGrantFacts[];
+  readonly revoked: readonly RoleGrantFacts[];
+}
+
+export async function runChangeOrganizationMemberRoles(
+  tx: Transaction,
+  input: ChangeMemberRolesInput,
+): Promise<TransitionResult<ChangedOrganizationMemberRoles>> {
+  const operation = 'ChangeOrganizationMemberRoles';
+  if (!isRecord(input)) throw new TypeError(`${operation}: input must be an object`);
+  const actor = assertActor(input.actor, operation);
+  const organizationId = assertUuid(input.organizationId, operation, 'input.organizationId');
+  const membershipId = assertUuid(input.membershipId, operation, 'input.membershipId');
+  // user rows first (ascending id), then the membership row: the order RemoveOrganizationMember uses
+  const known = await organizationRepository.findMembership(tx, membershipId);
+  if (known?.organizationId !== organizationId) {
+    return refusal(IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND);
+  }
+  const locked = await lockUsersForShare(tx, involvedUsers(actor, known.userId));
+  const refused = actorRefusal(locked, actor, operation, undefined);
+  if (refused !== undefined) return refused;
+  // re-read under the row lock: a change and a removal of one member resolve to one outcome
+  const probe = await organizationRepository.loadMembershipForUpdate(tx, membershipId);
+  if (probe?.endedAt !== null) return refusal(IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND);
+  const wanted = new Map<string, string>();
+  for (const key of input.roleKeys) {
+    if (!isSnakeKey(key) || wanted.has(key)) return refusal(IDENTITY_ROLE_NOT_FOUND);
+    const role = await roleCatalogRepository.findRoleByKey(tx, key);
+    if (role === undefined) return refusal(IDENTITY_ROLE_NOT_FOUND);
+    // only an organization role of a partner can be set here, as by invitation (R8)
+    if (role.scopeType !== 'organization' || role.kind !== 'partner') {
+      return refusal(IDENTITY_ROLE_SCOPE_NOT_ALLOWED);
+    }
+    wanted.set(key, role.id);
+  }
+  if (wanted.size === 0) return refusal(IDENTITY_ROLE_NOT_FOUND);
+  const current = await organizationRepository.listOrganizationRoles(
+    tx,
+    organizationId,
+    probe.userId,
+  );
+  const dropped = current.filter((role) => !wanted.has(role.roleKey));
+  if (
+    dropped.some((role) => role.roleKey === ORGANIZATION_ADMIN_ROLE_KEY) &&
+    !(await hasOtherActiveAdmin(tx, organizationId, probe.userId))
+  ) {
+    return refusal(IDENTITY_ORGANIZATION_ADMIN_REQUIRED);
+  }
+  const held = new Set(current.map((role) => role.roleKey));
+  const granted: RoleGrantFacts[] = [];
+  // grant first, so a member is never left with no role between the two steps
+  for (const [key, roleId] of wanted) {
+    if (held.has(key)) continue;
+    const outcome = await roleCatalogRepository.assignRole(tx, {
+      userId: probe.userId,
+      roleId,
+      scope: { type: 'organization', id: organizationId },
+    });
+    granted.push(Object.freeze({ assignmentId: outcome.id, roleKey: key }));
+  }
+  const revoked: RoleGrantFacts[] = [];
+  for (const role of dropped) {
+    await roleCatalogRepository.revokeAssignment(tx, role.assignmentId);
+    revoked.push(Object.freeze({ assignmentId: role.assignmentId, roleKey: role.roleKey }));
+  }
+  return changed(
+    Object.freeze({
+      membership: probe,
+      roleKeys: Object.freeze([...wanted.keys()]),
+      granted: Object.freeze(granted),
+      revoked: Object.freeze(revoked),
+    }),
+    {
+      organization_membership_id: membershipId,
+      role_keys: current.map((role) => role.roleKey).join(','),
+    },
+    { organization_membership_id: membershipId, role_keys: [...wanted.keys()].join(',') },
   );
 }
 
