@@ -36,11 +36,24 @@ export interface ProviderAnswer {
   readonly schemaVersion: number;
   /** `unknown` until `RecordAIAnalysis` validates it; never trusted before. */
   readonly output: unknown;
-  /** Units the provider reports using; money is not computed (no price list, OD-W2-12). */
+  /** Units the provider reports using. */
   readonly usage?: { readonly inputUnits: number; readonly outputUnits: number };
+  /**
+   * The cost of the call in whole micro-US-dollars, computed by the adapter from its committed,
+   * sourced price list (Part 2, plan P2-3; OD-W2-12). Absent when the provider reported no usage or
+   * has no price list (the scripted fake): an unpriced call is counted as unpriced, never as free.
+   */
+  readonly costMicroUsd?: number;
 }
 
 export interface MultimodalReasoningProvider {
   /** Must stop when `call.signal` aborts. A rejection is a provider error; an abort is a timeout. */
   analyze(request: AnalysisRequest, call: PortCall): Promise<ProviderAnswer>;
 }
+
+/**
+ * Whether the household still consents to what is about to be sent (FIX-DIAG-007 Part 2, AC-P2-05).
+ * It is the Diagnosis domain's own consent port (`MediaConsentPort`), implemented by the composition
+ * over Customer & Identity, read at the moment of each send and never cached.
+ */
+export type { MediaConsentPort as SendConsentPort } from '@fixora/domain-diagnosis-ai/application';

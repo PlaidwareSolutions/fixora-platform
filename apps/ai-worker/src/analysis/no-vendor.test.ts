@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 /**
- * FIX-DIAG-007 AC-05 (FIX-DIAG-004 AC-07): CI passes on the fake provider only and no AI vendor name
- * appears in the source of the orchestrator or of the domain it drives. A real adapter (Part 2) is
- * the only place a vendor may be named, and it does not exist. The list below is data for the scan,
- * and this file is the one place that holds it, so it is excluded; the scan is proved on a planted
- * name so a scan that always passes cannot pass.
+ * FIX-DIAG-007 AC-05 and AC-P2-01 (FIX-DIAG-004 AC-07): no AI vendor name appears in the source of
+ * the orchestrator, the bootstrap, the ports or the domain they drive. The real adapter of Part 2
+ * (ADR-0016) is the only place a vendor may be named: the directory `analysis/real-provider/`, and
+ * nothing outside it (Constitution section 11 rule 6). The list below is data for the scan, and this
+ * file is the one place that holds it, so it is excluded; the scan is proved on a planted name so a
+ * scan that always passes cannot pass.
  */
 const VENDORS = [
   'openai',
@@ -30,6 +31,8 @@ const VENDORS = [
   'replicate',
   'huggingface',
 ];
+/** The one directory the real adapter lives in; the only place a vendor may be named. */
+const ADAPTER_DIR = join('analysis', 'real-provider');
 const PATTERN = new RegExp(`(?<![a-z0-9])(${VENDORS.join('|')})(?![a-z0-9])`, 'i');
 
 export function vendorIn(text: string): string | undefined {
@@ -66,6 +69,7 @@ describe('no AI vendor is named (the fake provider is the only provider)', () =>
     for (const root of roots) {
       for (const file of sourceFiles(root)) {
         if (file === self) continue;
+        if (file.includes(`${ADAPTER_DIR}/`)) continue;
         scanned += 1;
         const found = vendorIn(readFileSync(file, 'utf8'));
         if (found !== undefined) offenders.push(`${file}: ${found}`);
@@ -74,5 +78,13 @@ describe('no AI vendor is named (the fake provider is the only provider)', () =>
     // the scan really read the source (a wrong path would scan nothing and pass)
     expect(scanned).toBeGreaterThan(50);
     expect(offenders).toEqual([]);
+  });
+
+  test('the adapter directory is real: it names the vendor, so the exclusion hides something', () => {
+    const here = fileURLToPath(new URL('.', import.meta.url));
+    const named = sourceFiles(join(here, 'real-provider')).filter(
+      (file) => vendorIn(readFileSync(file, 'utf8')) !== undefined,
+    );
+    expect(named.map((file) => file.slice(file.lastIndexOf('/') + 1))).toContain('anthropic.ts');
   });
 });
