@@ -58,4 +58,7 @@ describe('technician status copy (FIX-TECH-001 D6)', () => {
   it('names no operation of its own (copy over a server value, no decision)', () => {
     expect(Object.keys(OPERATIONS)).toContain('getMyTechnician');
   });
+
+  // AC-2 stays partial until H-1 (a technician self read of eligibility reason codes) exists
+  it.todo('shows the eligibility reason codes of a blocked technician (needs H-1)');
 });
