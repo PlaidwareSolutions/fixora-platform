@@ -101,6 +101,7 @@ function sameOverride(stored: ManualOverrideAggregate, input: NewManualOverride)
     stored.kind === input.kind &&
     stored.subject.type === input.subject.type &&
     stored.subject.id === input.subject.id &&
+    stored.contractorId === input.contractorId &&
     stored.blockId === input.blockId &&
     stored.clearReasonCode === input.clearReasonCode &&
     stored.actor.id === input.actor.id

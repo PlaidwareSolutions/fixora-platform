@@ -34,6 +34,7 @@ const scope = (change: Record<string, unknown> = {}) => ({
   contractorId: CONTRACTOR,
   actorContractorIds: [randomUUID()],
   subjectUserId: randomUUID(),
+  actorIsTechnicianOfContractor: false,
   ...change,
 });
 
@@ -63,6 +64,28 @@ describe('requireIndependentOverrider (D-7)', () => {
         ),
       ).toBe('OVERRIDE_CONTRACTOR_PERSON_REFUSED');
     }
+  });
+
+  test('SEC-1: another technician of the contractor is refused with no membership at all', () => {
+    expect(
+      codeOf(() =>
+        requireIndependentOverrider(
+          ACTOR,
+          scope({ actorIsTechnicianOfContractor: true, actorContractorIds: [] }),
+          subject,
+        ),
+      ),
+    ).toBe('OVERRIDE_CONTRACTOR_PERSON_REFUSED');
+    const own = { type: 'contractor', id: CONTRACTOR };
+    expect(
+      codeOf(() =>
+        requireIndependentOverrider(
+          ACTOR,
+          scope({ subject: own, subjectUserId: null, actorIsTechnicianOfContractor: true }),
+          own,
+        ),
+      ),
+    ).toBe('OVERRIDE_CONTRACTOR_PERSON_REFUSED');
   });
 
   test('the technician concerned is refused, in any case of their id', () => {
@@ -105,6 +128,8 @@ describe('requireIndependentOverrider (D-7)', () => {
     ['a malformed membership', scope({ actorContractorIds: ['x'] })],
     ['a malformed subject user', scope({ subjectUserId: 'x' })],
     ['a missing subject user', scope({ subjectUserId: undefined })],
+    ['an unread colleague test', scope({ actorIsTechnicianOfContractor: undefined })],
+    ['a non-boolean colleague test', scope({ actorIsTechnicianOfContractor: 'no' })],
   ])('%s fails closed as OVERRIDE_SCOPE_UNKNOWN', (_name, value) => {
     expect(codeOf(() => requireIndependentOverrider(ACTOR, value, subject))).toBe(
       'OVERRIDE_SCOPE_UNKNOWN',

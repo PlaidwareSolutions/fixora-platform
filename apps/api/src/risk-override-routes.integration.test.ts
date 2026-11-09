@@ -285,6 +285,25 @@ describe('FIX-RISK-012 the override route (staff, recent sign-in, never the cont
       expect(await blockState(own)).toBe('ACTIVE');
     });
 
+    test('SEC-1: a staff member who is a technician of the contractor but no Identity member is refused', async () => {
+      const colleague = await staffUser();
+      const { technicianId, contractorId } = await contractorWith(randomUUID());
+      await sql(
+        "INSERT INTO supply.technicians (contractor_id, user_id, status) VALUES ($1, $2, 'ACTIVE')",
+        [contractorId, colleague.userId],
+      );
+      const blockId = await manualBlock(technicianId);
+      expect((await override(colleague.principal, blockId)).code).toBe(
+        'OVERRIDE_CONTRACTOR_PERSON_REFUSED',
+      );
+      const own = await contractorBlock(contractorId);
+      expect((await override(colleague.principal, own)).code).toBe(
+        'OVERRIDE_CONTRACTOR_PERSON_REFUSED',
+      );
+      expect(await blockState(blockId)).toBe('ACTIVE');
+      expect(await blockState(own)).toBe('ACTIVE');
+    });
+
     test('the technician themselves is refused even as staff', async () => {
       const other = await staffUser();
       const { technicianId } = await contractorWith(other.userId);

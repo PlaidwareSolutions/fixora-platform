@@ -25,6 +25,8 @@ export interface OverrideScopeInput {
   readonly contractorId: string;
   readonly actorContractorIds: readonly string[];
   readonly subjectUserId: string | null;
+  /** The G-3 colleague test over Supply's technician rows (SEC-1), not Identity membership. */
+  readonly actorIsTechnicianOfContractor: boolean;
 }
 
 export type OverrideScopeReader = (request: {
@@ -38,11 +40,14 @@ export interface OverrideScopeDependencies {
     readonly subject: { readonly type: 'technician' | 'contractor'; readonly id: string };
   }>;
   readonly memberships: Pick<CustomerIdentityFacade, 'getOrganizationMemberships'>;
-  readonly supply: Pick<MarketplaceSupplyFacade, 'technicianAffiliation'>;
+  readonly supply: Pick<
+    MarketplaceSupplyFacade,
+    'technicianAffiliation' | 'isTechnicianOfContractor'
+  >;
   readonly logger: Logger;
 }
 
-type Reason = 'block' | 'memberships' | 'technician' | 'unknown-technician';
+type Reason = 'block' | 'memberships' | 'technician' | 'unknown-technician' | 'colleague';
 
 export function createOverrideScopeReader(deps: OverrideScopeDependencies): OverrideScopeReader {
   const fail = (reason: Reason): null => {
@@ -67,12 +72,22 @@ export function createOverrideScopeReader(deps: OverrideScopeDependencies): Over
     } catch {
       return fail('memberships');
     }
+    const colleague = async (contractorId: string): Promise<boolean | null> => {
+      try {
+        return await deps.supply.isTechnicianOfContractor(contractorId, actorId);
+      } catch {
+        return null;
+      }
+    };
     if (subject.type === 'contractor') {
+      const isColleague = await colleague(subject.id);
+      if (isColleague === null) return fail('colleague');
       return Object.freeze({
         subject,
         contractorId: subject.id,
         actorContractorIds,
         subjectUserId: null,
+        actorIsTechnicianOfContractor: isColleague,
       });
     }
     let affiliation: Awaited<ReturnType<MarketplaceSupplyFacade['technicianAffiliation']>>;
@@ -82,11 +97,14 @@ export function createOverrideScopeReader(deps: OverrideScopeDependencies): Over
       return fail('technician');
     }
     if (affiliation === null) return fail('unknown-technician');
+    const isColleague = await colleague(affiliation.contractorId);
+    if (isColleague === null) return fail('colleague');
     return Object.freeze({
       subject,
       contractorId: affiliation.contractorId,
       actorContractorIds,
       subjectUserId: affiliation.userId,
+      actorIsTechnicianOfContractor: isColleague,
     });
   };
 }

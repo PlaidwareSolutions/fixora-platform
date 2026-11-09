@@ -27,6 +27,7 @@ function reader(
     blockFails?: boolean;
     memberships?: readonly string[] | Error;
     affiliation?: { contractorId: string; userId: string | null } | null | Error;
+    colleague?: boolean | Error;
   } = {},
 ) {
   const sink = createMemorySink();
@@ -43,6 +44,10 @@ function reader(
           : Promise.resolve({ userId: ACTOR, organizationIds: parts.memberships ?? [] }),
     },
     supply: {
+      isTechnicianOfContractor: () =>
+        parts.colleague instanceof Error
+          ? Promise.reject(parts.colleague)
+          : Promise.resolve(parts.colleague ?? false),
       technicianAffiliation: () => {
         const found =
           parts.affiliation === undefined
@@ -65,6 +70,7 @@ describe('the override scope reader (D-7)', () => {
       contractorId: CONTRACTOR,
       actorContractorIds: orgs,
       subjectUserId: TECH_USER,
+      actorIsTechnicianOfContractor: false,
     });
   });
 
@@ -83,7 +89,22 @@ describe('the override scope reader (D-7)', () => {
       contractorId: CONTRACTOR,
       actorContractorIds: [],
       subjectUserId: null,
+      actorIsTechnicianOfContractor: false,
     });
+  });
+
+  test('SEC-1: the colleague test is read for both subject types', async () => {
+    expect(
+      await reader({ colleague: true }).read({ actorId: ACTOR, blockId: BLOCK }),
+    ).toMatchObject({
+      actorIsTechnicianOfContractor: true,
+    });
+    expect(
+      await reader({ subject: { type: 'contractor', id: CONTRACTOR }, colleague: true }).read({
+        actorId: ACTOR,
+        blockId: BLOCK,
+      }),
+    ).toMatchObject({ actorIsTechnicianOfContractor: true });
   });
 
   test.each([
@@ -91,6 +112,11 @@ describe('the override scope reader (D-7)', () => {
     ['the membership read fails', { memberships: new Error('down') }],
     ['the technician read fails', { affiliation: new Error('down') }],
     ['the technician is unknown', { affiliation: null }],
+    ['the colleague read fails (technician block)', { colleague: new Error('down') }],
+    [
+      'the colleague read fails (contractor block)',
+      { subject: { type: 'contractor' as const, id: CONTRACTOR }, colleague: new Error('down') },
+    ],
   ])('%s: null, never a scope, and the log names no id', async (_name, parts) => {
     const { read, sink } = reader(parts);
     expect(await read({ actorId: ACTOR, blockId: BLOCK })).toBeNull();

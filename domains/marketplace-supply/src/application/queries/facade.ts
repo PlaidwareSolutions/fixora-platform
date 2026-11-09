@@ -24,6 +24,12 @@ export interface MarketplaceSupplyFacade {
    * that is not a uuid. Ids only, no status and no personal data. A failed read rejects and is never
    * read as "no such technician" (ADR-0011 S6): Trust & Risk's override route fails closed on both.
    */
+  /**
+   * Whether this user is a technician of this contractor (FIX-RISK-012 SEC-1; the G-3 colleague test,
+   * `isTechnicianOf`): technicians are Supply rows, not necessarily Identity members. False for an id
+   * that is not a uuid; a failed read rejects and is never read as false (ADR-0011 S6).
+   */
+  isTechnicianOfContractor(contractorId: string, userId: string): Promise<boolean>;
   technicianAffiliation(technicianId: string): Promise<{
     readonly contractorId: string;
     readonly userId: string | null;
@@ -47,6 +53,12 @@ export function createMarketplaceSupplyFacade(options: {
         contractorRepository.loadContractor(tx, contractorId),
       );
       return found !== undefined;
+    },
+    async isTechnicianOfContractor(contractorId: string, userId: string): Promise<boolean> {
+      if (!isUuid(contractorId) || !isUuid(userId)) return false;
+      return database.transaction((tx) =>
+        technicianRepository.isTechnicianOf(tx, contractorId, userId),
+      );
     },
     async technicianAffiliation(technicianId: string) {
       if (!isUuid(technicianId)) return null;

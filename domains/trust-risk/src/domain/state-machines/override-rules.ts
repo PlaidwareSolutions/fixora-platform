@@ -31,6 +31,12 @@ export interface OverrideScope {
   readonly contractorId: string;
   readonly actorContractorIds: readonly string[] | null;
   readonly subjectUserId: string | null;
+  /**
+   * Whether the actor is a technician of the contractor concerned (Supply's `isTechnicianOf`, the G-3
+   * colleague test): a technician is a Supply row, not necessarily an Identity member (SEC-1). `null`
+   * or missing means it could not be read.
+   */
+  readonly actorIsTechnicianOfContractor: boolean;
 }
 
 function scopeUnknown(reason: string): AppError {
@@ -66,11 +72,14 @@ export function requireIndependentOverrider(
   }
   const subjectUserId = scope.subjectUserId;
   if (subjectUserId !== null && !isUuid(subjectUserId)) throw scopeUnknown('subject-user');
+  if (typeof scope.actorIsTechnicianOfContractor !== 'boolean')
+    throw scopeUnknown('actor-technician');
   const contractorId = scope.contractorId.toLowerCase();
   if (subject.type === 'contractor' && subject.id.toLowerCase() !== contractorId) {
     throw scopeUnknown('contractor');
   }
   if (
+    scope.actorIsTechnicianOfContractor ||
     actorContractorIds.some((id) => id.toLowerCase() === contractorId) ||
     (subjectUserId !== null && subjectUserId.toLowerCase() === actorId.toLowerCase())
   ) {
@@ -84,6 +93,7 @@ export function requireIndependentOverrider(
     contractorId,
     actorContractorIds: Object.freeze(actorContractorIds.map((id) => id.toLowerCase())),
     subjectUserId: subjectUserId === null ? null : subjectUserId.toLowerCase(),
+    actorIsTechnicianOfContractor: scope.actorIsTechnicianOfContractor,
   });
 }
 

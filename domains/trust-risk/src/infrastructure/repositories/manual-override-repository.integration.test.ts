@@ -161,6 +161,26 @@ describe('FIX-RISK-012 the manual override table and repository against a real P
     expect(constraintOf(other)).toBe(OPERATION_ID_CONSTRAINT);
   });
 
+  test('N-1: the same operation id with another contractor or clear reason is refused, not replayed', async () => {
+    const technicianId = newId();
+    const blockId = await aBlock(technicianId);
+    const input = override({
+      kind: 'ELIGIBILITY_BLOCK_CLEAR',
+      subject: { type: 'technician', id: technicianId },
+      blockId,
+      clearReasonCode: 'MANUAL_STAFF_CLEAR',
+    });
+    await create(input);
+    for (const change of [
+      { contractorId: newId() },
+      { clearReasonCode: 'ISSUED_IN_ERROR' as const },
+    ]) {
+      const refused = await appRejection(create({ ...input, ...change }));
+      expect(refused.code).toBe(RISK_WRITE_REJECTED.code);
+    }
+    expect((await create(input)).replayed).toBe(true);
+  });
+
   test('a block has one override: a second under another operation is refused', async () => {
     const technicianId = newId();
     const blockId = await aBlock(technicianId);

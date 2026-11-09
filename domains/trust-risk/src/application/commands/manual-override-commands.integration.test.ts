@@ -84,6 +84,7 @@ describe('FIX-RISK-012 the manual override against a real PostgreSQL', () => {
     contractorId,
     actorContractorIds: [] as string[],
     subjectUserId: null,
+    actorIsTechnicianOfContractor: false,
     ...change,
   });
 
@@ -496,6 +497,72 @@ describe('FIX-RISK-012 the manual override against a real PostgreSQL', () => {
       expect((await blockStatus(block.id))?.status).toBe('ACTIVE');
     });
 
+    test('SEC-1: a technician of the contractor with no membership is refused, on a technician block and a contractor block, and on a reinstatement', async () => {
+      const ids = fresh();
+      const colleague = { actorIsTechnicianOfContractor: true };
+      const block = await manualBlock(ids.technicianId);
+      expect(
+        await refusal(
+          inTx((tx) =>
+            ops().createOverride.handle(
+              tx,
+              clearInput(ids, block, {
+                scope: scopeFor(block.subject, ids.contractorId, colleague),
+              }),
+            ),
+          ),
+        ),
+      ).toBe('OVERRIDE_CONTRACTOR_PERSON_REFUSED');
+      const own = await credentialBlock(
+        { type: 'contractor', id: ids.contractorId },
+        'INSURANCE_EXPIRED',
+      );
+      expect(
+        await refusal(
+          inTx((tx) =>
+            ops().createOverride.handle(
+              tx,
+              clearInput(ids, own, { scope: scopeFor(own.subject, ids.contractorId, colleague) }),
+            ),
+          ),
+        ),
+      ).toBe('OVERRIDE_CONTRACTOR_PERSON_REFUSED');
+      const subject = { type: 'technician' as const, id: ids.technicianId };
+      expect(
+        await refusal(
+          inTx((tx) =>
+            ops().createOverride.handle(
+              tx,
+              reinstatement(ids, { scope: scopeFor(subject, ids.contractorId, colleague) }),
+            ),
+          ),
+        ),
+      ).toBe('OVERRIDE_CONTRACTOR_PERSON_REFUSED');
+      expect((await blockStatus(block.id))?.status).toBe('ACTIVE');
+      expect((await blockStatus(own.id))?.status).toBe('ACTIVE');
+      expect(await overrides(ids.technicianId)).toEqual([]);
+    });
+
+    test('N-1: a clear that replays while the override is new is refused and keeps nothing', async () => {
+      const ids = fresh();
+      const block = await manualBlock(ids.technicianId);
+      const operationId = randomUUID();
+      // the block was cleared earlier under this very operation id, with no override beside it
+      await inTx((tx) =>
+        ops().clearBlock.handle(tx, {
+          blockId: block.id,
+          reasonCode: 'MANUAL_STAFF_CLEAR',
+          operationId,
+          actor: ids.actor,
+        }),
+      );
+      const code = await refusal(
+        inTx((tx) => ops().createOverride.handle(tx, clearInput(ids, block, { operationId }))),
+      );
+      expect(code).toBe('ELIGIBILITY_BLOCK_TRANSITION_INVALID');
+      expect(await overrides(ids.technicianId)).toEqual([]);
+    });
+
     test('an independent person, a member of another contractor only, succeeds', async () => {
       const ids = fresh();
       const block = await credentialBlock(
@@ -530,6 +597,7 @@ describe('FIX-RISK-012 the manual override against a real PostgreSQL', () => {
         ['membership malformed', { ...good, actorContractorIds: ['x'] }],
         ['no contractor', { ...good, contractorId: undefined }],
         ['subject user malformed', { ...good, subjectUserId: 'x' }],
+        ['colleague test unread', { ...good, actorIsTechnicianOfContractor: undefined }],
         ['another subject', { ...good, subject: { type: 'technician', id: randomUUID() } }],
         [
           'another subject type',

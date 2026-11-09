@@ -17,6 +17,7 @@ import {
 import type { ManualOverrideRepository } from '../../domain/aggregates/manual-override-repository.js';
 import {
   ELIGIBILITY_BLOCK_NOT_FOUND,
+  ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
 } from '../../domain/errors/risk-errors.js';
 import {
@@ -220,6 +221,13 @@ export function createCreateManualOverride(
             runtime.registry,
           );
           const stored = await overrides.create(tx, checked);
+          // N-1: a record must not claim a clear this call did not perform (the block was cleared
+          // earlier under this operation id, yet no override carries it): refuse, nothing is kept
+          if (parts.blockReplayed && !stored.replayed) {
+            throw new AppError(ELIGIBILITY_BLOCK_TRANSITION_INVALID, {
+              details: { from: 'CLEARED', operation: 'clear' },
+            });
+          }
           context.override_id = stored.override.id;
           context.replayed = stored.replayed || parts.blockReplayed;
           if (!stored.replayed) {

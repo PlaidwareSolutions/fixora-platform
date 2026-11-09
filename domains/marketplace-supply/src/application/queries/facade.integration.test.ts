@@ -75,6 +75,25 @@ describe('FIX-ID-007: the Supply facade confirms an organization', () => {
     ).rejects.toThrow('database is down');
   });
 
+  test('FIX-RISK-012 SEC-1: a technician row makes a user a colleague of the contractor, with no membership', async () => {
+    const facade = createMarketplaceSupplyFacade({ database: db() });
+    const userId = newId();
+    const { contractor } = await db().transaction((tx) => createTechnician(tx, { userId }));
+    expect(await facade.isTechnicianOfContractor(contractor.id, userId)).toBe(true);
+    expect(await facade.isTechnicianOfContractor(contractor.id, newId())).toBe(false);
+    expect(await facade.isTechnicianOfContractor(newId(), userId)).toBe(false);
+    expect(await facade.isTechnicianOfContractor('x', userId)).toBe(false);
+    const broken = {
+      transaction: () => Promise.reject(new Error('database is down')),
+    } as unknown as Database;
+    await expect(
+      createMarketplaceSupplyFacade({ database: broken }).isTechnicianOfContractor(
+        contractor.id,
+        userId,
+      ),
+    ).rejects.toThrow('database is down');
+  });
+
   test('the factory refuses anything that is not a database', () => {
     expect(() => createMarketplaceSupplyFacade({ database: {} as Database })).toThrow(TypeError);
     expect(() => createMarketplaceSupplyFacade(undefined as never)).toThrow(TypeError);
