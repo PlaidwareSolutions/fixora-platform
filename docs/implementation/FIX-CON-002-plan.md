@@ -43,7 +43,7 @@
 | The accept button exists only for a pending version | `company-profile.test.tsx` | Showed the button whenever a label exists | "shows an accepted version ... no button" failed; restored |
 | Only the administrator is offered the profile | `org-context.test.ts`, `con-002-profile.spec.ts` | Added `technician` to the NAV row | the navigation test failed; restored |
 
-Also: `agreement-repository.integration.test.ts` (one row per company and version, first kept, append only by name, label pattern by name), `agreement-version.test.ts` (a throwing or malformed source is none), `agreement.test.ts` (copy keyed by the contract enum, no term in the copy, name rules, UTC date), `company-profile.test.tsx` (the three states, the form), seeds census and `authorization-matrix` link tables, bootstrap and contract route counts, the matrix inventory (three rows), and the browser spec `con-002-profile.spec.ts` (signed-out redirect on the real API; save survives reload; blank not sent; conflict not overwritten; server 403; not-available, accept and reload; technician forbidden with no read; axe on each state).
+Also: `agreement-repository.integration.test.ts` (one row per company and version, first kept, append only by name, label pattern by name), `agreement-version.test.ts` (a throwing or malformed source is none), `agreement.test.ts` (copy keyed by the contract enum, no term in the copy, name rules, UTC date), `company-profile.test.tsx` (the three states, the form), seeds census and `authorization-matrix` link tables, bootstrap and contract route counts, the matrix inventory (three rows), and the browser spec `con-002-profile.spec.ts` (signed-out redirect on the real API; save survives reload; blank not sent; conflict not overwritten; server 403; not-available, accept and reload; technician forbidden with no read; axe on the sign-in-free states: the profile form, not-available, pending, accepted, conflict, server-refused and technician-forbidden).
 
 ## 4. Out of scope and designed around
 
@@ -73,3 +73,9 @@ Also: `agreement-repository.integration.test.ts` (one row per company and versio
 ## 7. Completion
 
 Pending independent review and merge; DONE only by reconciliation after merge.
+
+## 8. Review round notes
+
+- `contractor.update` is held by `platform_admin` through R17 (b) on a public route, and the matrix now has an explicit staff allow case in the profile test. It joins the FIX-SEC-004 H-S1 follow-up list: staff keys on public routes bypass the staff factor rules (the known M-C/H-S1 exposure).
+- Production leaves `agreementVersion` at `() => null`; `supply-composition.test.ts` pins it. The first non-null value must be a deliberate, reviewed act under the requirement that adopts counsel's wording (OD-W3-01).
+- Migration 0038 makes the acceptance record append only against UPDATE, DELETE and TRUNCATE, as `identity.terms_acceptances` does.

@@ -74,7 +74,7 @@ describe('FIX-CON-002 the agreement acceptance record', () => {
     ).toMatchObject({ versionLabel: 'FIXTURE-V1' });
   });
 
-  test('an UPDATE is refused by name and a label that is not a token is refused by the table', async () => {
+  test('an UPDATE, a DELETE and a TRUNCATE are refused by name and a label that is not a token is refused by the table', async () => {
     const contractor = await inTx((tx) => createContractor(tx));
     await inTx((tx) =>
       repository.recordAcceptance(tx, {
@@ -93,6 +93,18 @@ describe('FIX-CON-002 the agreement acceptance record', () => {
       ),
     );
     expect(constraintOf(update)).toBe('contractor_agreement_acceptances_no_update');
+    const del = await rejection(
+      inTx((tx) =>
+        tx.query('DELETE FROM supply.contractor_agreement_acceptances WHERE contractor_id = $1', [
+          contractor.id,
+        ]),
+      ),
+    );
+    expect(constraintOf(del)).toBe('contractor_agreement_acceptances_append_only');
+    const truncate = await rejection(
+      inTx((tx) => tx.query('TRUNCATE supply.contractor_agreement_acceptances')),
+    );
+    expect(constraintOf(truncate)).toBe('contractor_agreement_acceptances_append_only');
     const bad = await rejection(
       inTx((tx) =>
         tx.query(

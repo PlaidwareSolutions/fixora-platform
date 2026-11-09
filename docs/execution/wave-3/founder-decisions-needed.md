@@ -169,7 +169,7 @@ Nothing below is a founder answer; each placeholder fails closed.
 
 | ID | Placeholder | Behaviour |
 | --- | --- | --- |
-| OD-W3-01 | No agreement version is active and no wording exists. The acceptance record stores a version label, the person and the time, never wording. The active version comes from the `agreementVersion` option of the Supply application, which neither deployable composes | `GET .../agreement` answers `NOT_AVAILABLE`; `POST .../agreement/acceptance` answers 422 `SUPPLY_AGREEMENT_NOT_AVAILABLE` and writes nothing; the screen offers nothing to accept |
+| OD-W3-01 | No agreement version is active and no wording exists. The acceptance record stores a version label, the person and the time, never wording. The active version comes from the `agreementVersion` option of the Supply application, which the API leaves at `() => null` (the worker does not use it) | `GET .../agreement` answers `NOT_AVAILABLE`; `POST .../agreement/acceptance` answers 422 `SUPPLY_AGREEMENT_NOT_AVAILABLE` and writes nothing; the screen offers nothing to accept |
 
 Hand-off for the requirement that adopts counsel's wording: it must supply the version label source, the surface where the administrator reads the wording before accepting (the accept button reads only a label today), and the decision whether an earlier acceptance must be repeated for a new version (today a new version reads as pending again and the earlier acceptance stays as history).
 

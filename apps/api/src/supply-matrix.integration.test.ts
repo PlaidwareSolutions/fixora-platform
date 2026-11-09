@@ -1123,14 +1123,21 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       legal_name: 'Fixture Renamed LLC',
       version: version + 1,
     });
+    // staff hold contractor.update through platform scope (R17 (b), as the 0032 administrator keys):
+    // the intended design today; the staff-factor exposure of public routes is FIX-SEC-004 H-S1
+    const byStaff = await world.post(cast.staff, 'updateContractorProfile', path, {
+      expected_version: version + 1,
+      legal_name: 'Fixture Staff Corrected LLC',
+    });
+    expect([byStaff.status, byStaff.data.version]).toEqual([200, version + 2]);
     // a foreign administrator cannot rename this company, even naming it as its own in the body
     const foreign = await world.post(cast.b.admin, 'updateContractorProfile', path, {
-      expected_version: version + 1,
+      expected_version: version + 2,
       legal_name: 'Fixture Takeover LLC',
       organization_id: cast.b.id,
     });
     expect([foreign.status, foreign.code]).toEqual([403, 'AUTH_FORBIDDEN']);
-    expect((await read()).data.legal_name).toBe('Fixture Renamed LLC');
+    expect((await read()).data.legal_name).toBe('Fixture Staff Corrected LLC');
   });
 
   test('the agreement fails closed: with no active version nothing can be accepted and nothing is written (FIX-CON-002, OD-W3-01)', async () => {

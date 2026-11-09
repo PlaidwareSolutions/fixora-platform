@@ -160,6 +160,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'supply.evidence_objects_guard()',
   'supply.credentials_guard()',
   'supply.reject_update()',
+  'supply.reject_append_only_change()', // 0038 (FIX-CON-002)
   'risk.guard_eligibility_block_insert()',
   'risk.guard_eligibility_block_update()',
   'risk.guard_risk_finding_update()',

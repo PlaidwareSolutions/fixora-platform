@@ -208,6 +208,7 @@ test('AC: a blank name is not sent', async ({ page }) => {
 
 test('AC: a stale version is not overwritten; the latest is shown with a conflict notice', async ({
   page,
+  checkAccessibility,
 }) => {
   const world = newWorld(NOT_AVAILABLE);
   await mockServer(page, world, 'contractor_admin');
@@ -218,6 +219,7 @@ test('AC: a stale version is not overwritten; the latest is shown with a conflic
   await page.getByLabel('Legal name of the company').fill('Acme Mine LLC');
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.locator('[data-state="conflict"]')).toBeVisible();
+  await checkAccessibility();
   await expect(page.getByLabel('Legal name of the company')).toHaveValue(
     'Acme Renamed Elsewhere LLC',
   );
@@ -226,6 +228,7 @@ test('AC: a stale version is not overwritten; the latest is shown with a conflic
 
 test('AC: the server refusing the save shows the forbidden state and nothing as saved', async ({
   page,
+  checkAccessibility,
 }) => {
   const world = newWorld(NOT_AVAILABLE);
   world.refuseSave = { status: 403, body: refusal('AUTH_FORBIDDEN') };
@@ -236,6 +239,7 @@ test('AC: the server refusing the save shows the forbidden state and nothing as 
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
   await expect(page.getByTestId('profile-saved')).toHaveCount(0);
+  await checkAccessibility();
 });
 
 test('AC: with no agreement version the screen says it is not available and offers nothing to accept', async ({
@@ -283,19 +287,29 @@ test('AC: an acceptance names its version and when; reloading shows it accepted'
 
 test('AC: a technician has no profile entry and the page shows the forbidden state without reading the company profile or agreement', async ({
   page,
+  checkAccessibility,
 }) => {
   const world = newWorld(NOT_AVAILABLE);
   await mockServer(page, world, 'technician');
   const reads: string[] = [];
+  const contractorReads: string[] = [];
   page.on('request', (request) => {
     if (!request.url().startsWith(`${API_ORIGIN}/api/`)) return;
     const path = new URL(request.url()).pathname;
+    if (path.includes('/contractors/')) contractorReads.push(path);
     if (path.endsWith('/agreement') || path.endsWith('/profile')) reads.push(path);
   });
   await signIn(page);
   await expect(page.getByTestId('shell-role')).toHaveText('Technician');
   await expect(page.getByRole('link', { name: 'Company profile' })).toHaveCount(0);
+  // the organization context reads the company once at sign-in; navigating adds no contractor read
+  const afterSignIn = contractorReads.length;
   await page.goto('/profile');
   await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
   expect(reads).toEqual([]);
+  await checkAccessibility();
+  // a full page load signs in again from the stored session, so the shell's own context read may
+  // repeat; the profile screen itself reads none beyond the one-per-load context reads
+  expect(contractorReads.filter((path) => path !== `/api/v1/contractors/${ORG}`)).toEqual([]);
+  expect(contractorReads.length - afterSignIn).toBeLessThanOrEqual(1);
 });
