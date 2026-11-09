@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+
+import { securityHeaders } from './security-headers';
+
+const NONCE = 'MDEyMzQ1Njc4OWFiY2RlZg==';
+
+describe('securityHeaders', () => {
+  it('sends a nonce CSP with the API and provider origins, no camera and no storage origin', () => {
+    const headers = securityHeaders({
+      nonce: NONCE,
+      apiOrigin: 'https://api.example.test',
+      provider: { connect: ['https://idp.example.test'], frame: [], script: [] },
+      developmentRuntime: false,
+    });
+    const csp = headers['content-security-policy'] ?? '';
+    expect(csp).toContain(`script-src 'self' 'nonce-${NONCE}' 'strict-dynamic'`);
+    expect(csp).toContain("connect-src 'self' https://api.example.test https://idp.example.test");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain('upgrade-insecure-requests');
+    expect(csp).not.toContain('unsafe-eval');
+    expect(headers).toMatchObject({
+      'x-content-type-options': 'nosniff',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+      'cache-control': 'no-store',
+    });
+  });
+
+  it('allows the development runtime only when asked and refuses a malformed nonce', () => {
+    const development = securityHeaders({
+      nonce: NONCE,
+      apiOrigin: 'http://127.0.0.1:4310',
+      provider: { connect: [], frame: [], script: [] },
+      developmentRuntime: true,
+    });
+    expect(development['content-security-policy']).toContain("'unsafe-eval'");
+    expect(() =>
+      securityHeaders({
+        nonce: 'bad nonce',
+        apiOrigin: 'https://a.test',
+        provider: { connect: [], frame: [], script: [] },
+        developmentRuntime: false,
+      }),
+    ).toThrow(/nonce/);
+  });
+});

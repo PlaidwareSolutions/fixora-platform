@@ -17,6 +17,8 @@ export const E2E_PORTS = Object.freeze({
   storage: port('E2E_STORAGE_PORT', 4312),
   /** FIX-HO-021: the second homeowner server, composed with the identity provider adapter over the SDK stand-in. */
   webIdp: port('E2E_WEB_IDP_PORT', 3102),
+  /** FIX-TECH-001: the technician app. */
+  webTechnician: port('E2E_WEB_TECHNICIAN_PORT', 3103),
 });
 
 export const API_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.api)}`;
@@ -29,3 +31,5 @@ export const STORAGE_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.storage)}`;
  */
 export const IDP_WEB_ORIGIN = `http://localhost:${String(E2E_PORTS.webIdp)}`;
 export const IDP_WEB_READY_URL = `http://127.0.0.1:${String(E2E_PORTS.webIdp)}/health`;
+/** FIX-TECH-001: the technician app, built and served with the fixture provider like the homeowner app. */
+export const TECHNICIAN_WEB_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.webTechnician)}`;
