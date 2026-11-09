@@ -772,6 +772,15 @@ describe('FIX-RISK-012 the manual override against a real PostgreSQL', () => {
       expect(await overrides(ids.technicianId)).toEqual([]);
     });
 
+    test('a system actor cannot record a reinstatement: RISK_ACTOR_NOT_PERMITTED', async () => {
+      const ids = fresh();
+      const code = await refusal(
+        inTx((tx) => ops().createOverride.handle(tx, reinstatement(ids, { actor: CONSUMER }))),
+      );
+      expect(code).toBe('RISK_ACTOR_NOT_PERMITTED');
+      expect(await overrides(ids.technicianId)).toEqual([]);
+    });
+
     test('a reinstatement of a contractor is not a thing', async () => {
       const ids = fresh();
       const subject = { type: 'contractor' as const, id: ids.contractorId };

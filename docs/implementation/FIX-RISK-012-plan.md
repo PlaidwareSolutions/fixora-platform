@@ -73,17 +73,43 @@ Shared files with other lanes (kept minimal): `apps/api/src/bootstrap.ts`, `apps
 
 ## 6. Break-by-hand table
 
-(Filled at the end of the build: each key rule broken once, the named suite run, the change reverted.)
+Each key rule was broken once in the source, the named suite run (PostgreSQL 16 where it is an integration suite), and the change reverted (`git checkout`); every row failed as it must (seventeen of seventeen). BH-14 first **survived** (the clear command's own user-only check answered the same code for a clear override), so a reinstatement-by-system-actor test was added and the mutation then failed.
+
+| # | Rule broken | Mutation | Named test that failed |
+| --- | --- | --- | --- |
+| BH-1 | A stale sign-in is refused (acceptance criterion 2) | the `requireRecentAuthenticationAt` call of `CreateManualOverride` removed | `manual-override-commands.integration.test.ts`: acceptance criterion 2 (16 minutes old, a day old, missing, not text, unreadable, in the future each write nothing); a refused override leaves no row |
+| BH-2 | The route is a recent-sign-in power action | `powerAction: true` removed from the route | `staff-routes.test.ts`: exactly the founder power actions declare a recent sign-in; `routes/trust-risk.test.ts`: it is a staff power action |
+| BH-3 | A member of the contractor is refused (criterion 3) | the membership test of `requireIndependentOverrider` made `false` | `override-rules.test.ts`: a member of the contractor concerned is refused; a contractor subject is the contractor concerned |
+| BH-4 | The technician themselves is refused | the own-user test made `false` | `override-rules.test.ts`: the technician concerned is refused, in any case of their id |
+| BH-5 | An unprovable scope fails closed | an unreadable membership list accepted as empty | `override-rules.test.ts`: an unread / a missing membership list fails closed as OVERRIDE_SCOPE_UNKNOWN |
+| BH-6 | A failed membership read is `null` (route-side reader) | the reader's catch continues with an empty list | `override-scope.test.ts`: the membership read fails: null, never a scope |
+| BH-7 | A renewal does not clear a manual block (D-3) | `isClearReasonAllowed` answers `true` for every pair | `eligibility-block.test.ts`: the table over all nine pairs |
+| BH-8 | Every override is audited with before and after (criterion 1) | the override audit write disabled | `manual-override-commands.integration.test.ts`: a clear override stores the record, audits it, clears the block and publishes its event (and two more) |
+| BH-9 | A replay writes no second audit row | the audit write made unconditional | `manual-override-commands.integration.test.ts`: the same operation again is a replay |
+| BH-10 | Only a suspended technician is reinstated (OD-SUP-003-02) | `ACTIVE` accepted beside `SUSPENDED` | `override-rules.test.ts`: a technician state of "ACTIVE" is not a suspension |
+| BH-11 | The eligibility check must be the literal `ELIGIBLE` | any defined answer accepted | `override-rules.test.ts`: an eligibility answer of "NOT_ELIGIBLE" / "UNKNOWN" is a failed check |
+| BH-12 | Inactive and rejected start a new onboarding | the new-onboarding branch removed | `override-rules.test.ts`: an inactive or rejected technician starts a new onboarding |
+| BH-13 | No route calls the bare clear (D-4) | the route names `commands.clearEligibilityBlock` | `routes/trust-risk.test.ts`: no route module names clearEligibilityBlock |
+| BH-14 | Only a person records an override | the user-only check of `CreateManualOverride` removed | `manual-override-commands.integration.test.ts`: a system actor cannot record a reinstatement: RISK_ACTOR_NOT_PERMITTED |
+| BH-15 | The answer never carries the reason | `reason` added to the response mapper | `risk-override-routes.integration.test.ts`: the override answers 200 with the record and no reason (and three more) |
+| BH-16 | An override is append-only | the update guard trigger removed from `0036` | `manual-override-repository.integration.test.ts`: a row is never updated, deleted or truncated |
+| BH-17 | The block names the override as its clear operation | the clear runs under a fresh operation id | `manual-override-commands.integration.test.ts`: a clear override stores the record (clear_operation_id) and the replay test |
 
 ## 7. As built
 
 ### 7.1 Deltas from the plan
 
-(Placeholder.)
+- **Append-only guard reused.** `0036` adds no function: the update guard is `risk.reject_append_only_change()` of `0010`, so `BUNDLED_MIGRATION_FUNCTIONS` did not change; `platform/database/src/testing.ts` lists only the table.
+- **`GetEligibilityBlockSubject` carries the override's permission** (`risk.manual-override.create`), not the block read's, because the one route that calls it authorised that key; the permission table lists it under that row.
+- **Order of refusals.** The reason is checked before the scope, and the sign-in first (the plan listed the sign-in and independence together).
+- **Scope reader.** The block read behind it is a second Trust & Risk application built on the decision pool in the bootstrap (`trustRiskReads`), because the route holds a request transaction (ADR-0011 P1); the reader is `composeOverrideScope` in `apps/api/src/composition/override-scope.ts`, with a refusing stand-in for route-table stubs.
+- **Tests beyond the plan.** `override-scope.test.ts`, `manual-override.test.ts`, `override-rules.test.ts`, the repository integration suite, the staff-route, bootstrap (129 routes), contract (126 published operations; 13 Trust & Risk routes) and composition (11 commands, 8 queries, 17 permissions) counts, and the reinstatement-by-system-actor test that BH-14 asked for.
+- **Existing tests changed by D-3.** `eligibility-block-commands.integration.test.ts` cleared a manual block with `CREDENTIAL_RENEWED`; those cases now use `MANUAL_STAFF_CLEAR`, and one case pins the mismatch.
+- **`ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH` and the five `OVERRIDE_*` codes** are Trust & Risk errors owned by FIX-RISK-012; the OpenAPI document lists the two the route can answer beside the block codes.
 
-### 7.2 Validation
+### 7.2 Validation (pre-flight, owner decision 2026-11-08; PostgreSQL 16 on localhost, scratch database `fixora_test_risk12`, Redis database 12)
 
-(Placeholder.)
+`pnpm lint` (85 tasks), `pnpm typecheck` (83), `pnpm format:check`, `pnpm test` (unit: 68 tasks, root node tests 1327, none failing), `pnpm test:contract` (39 tasks), `pnpm test:architecture` (31), `pnpm events:validate` (54), `pnpm db:validate` (54), `pnpm contracts:validate` (129 operations, generated artefacts current, baseline compared), `node --test scripts/validate-workspace.domains.test.mjs` (27 of 27, the transcription test), `node --test "scripts/contracts/*.test.mjs"` (4 of 4); integration on PostgreSQL 16: `domains/trust-risk` (30 files, 567 tests), `domains/marketplace-supply` (13 files, 117), `domains/customer-identity` (23 files, 271, the seed census), `platform/database` (6 files, 54), `apps/worker` (6 files, 30), `apps/api` (53 files, 377); unit `domains/trust-risk` 801 and `apps/api` 422. The full CI battery on the exact head is the gate.
 
 ### 7.3 Fix round
 
@@ -102,4 +128,13 @@ Shared files with other lanes (kept minimal): `apps/api/src/bootstrap.ts`, `apps
 
 ## 8. Completion record
 
-(Placeholder: written when the build is complete.)
+**Status: complete on this branch; DONE only by the reconciliation after merge.**
+
+- **Every override is audited with before and after: met.** A clear override stores a `risk.manual_overrides` row (actor, permission and sign-in time, reason, before and after, related policy), writes `risk.manual-override.create` with the same, clears the block through `ClearEligibilityBlock` in the same transaction (its own audit row and `ELIGIBILITY_BLOCK_CLEARED`), and a replay writes none; over HTTP too (BH-8, BH-9, BH-17).
+- **A stale sign-in is refused: met.** Twice: the pipeline (`staffAccess` power action; `AUTH_RECENT_SIGN_IN_REQUIRED` before the handler, `AUTH_MULTI_FACTOR_REQUIRED` for one factor) and the command (`requireRecentAuthenticationAt`, 15 minutes, with the skew); nothing is written (BH-1, BH-2).
+- **A contractor person is refused: met.** By id, not by role: a member of the contractor concerned, the technician themselves, any unprovable scope (`OVERRIDE_SCOPE_UNKNOWN`), over HTTP with real Identity memberships and a real Supply technician (BH-3 to BH-6).
+- **OD-SUP-003-02 (adopted by the lead 2026-11-07; no part is an open founder value):** applied in Trust & Risk as D-8; Supply's `SUSPENDED` to `ACTIVE` row is not built (H-1), so the record authorises nothing yet.
+- **Clear-reason pairing (FIX-RISK-010 N-2): closed** by D-3 for every caller.
+- **Placeholders failing closed:** none introduced; the block duration (OD-RISK-010-01) is untouched and the policy version label is `null` while no version is active.
+- **Reviews:** (placeholder: independent HIGH review at tier HIGH, privileged action, and the security review, after the build).
+- **Coverage:** pre-flight + CI gate (owner decision 2026-11-08).
