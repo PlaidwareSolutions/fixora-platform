@@ -341,10 +341,12 @@ scope `organization`), six permissions and the triggers that hold the rules at t
 - **Lifetime (OD-W3-08, undecided).** `organizationInvitationLifetimeMs` has no default: unset,
   creating an invitation fails closed with `IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE` before
   anything is read or written, and the worker composes no `ExpireOrganizationInvitations` job.
-- **Administrators (open decision).** Until the founder decides whether an organization may have
-  several `contractor_admin` users, the database allows at most one and never revokes it while its
-  holder's account is open (`organization_admin_unique_check`, `organization_admin_last_check`);
-  deciding otherwise drops the first rule only.
+- **Administrators (decided 2026-11-08, migration `0040`).** An organization may have several
+  `contractor_admin` users. At least one always remains: the database never revokes an active
+  administrator assignment while no other active one exists, unless its holder's account is
+  `CLOSED` (`organization_admin_last_check`), and `RemoveOrganizationMember` and
+  `ChangeOrganizationMemberRoles` refuse the same case with `IDENTITY_ORGANIZATION_ADMIN_REQUIRED`.
+  The rule counts assignments, not account status (see the FIX-CON-011 plan, G-1).
 - **Facade.** `getOrganizationMemberships(userId)` returns organization ids only (no role key) for
   the port FIX-SUP-002 declares.
 

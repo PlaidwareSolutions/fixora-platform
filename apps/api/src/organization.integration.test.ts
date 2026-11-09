@@ -372,6 +372,34 @@ describe('FIX-ID-007 organization routes through the API', () => {
     expect([unknownOrg.status, unknownOrg.code]).toEqual([403, 'AUTH_FORBIDDEN']);
   });
 
+  test('FIX-CON-011: platform staff change a member role (200) and the audit actor is the staff user', async () => {
+    const mine = await company();
+    const technician = await activeUser(a());
+    const joined = await accept(
+      technician,
+      tokenOf(await invite(mine.administrator, mine.organizationId, ['technician'])),
+    );
+    const membershipId = joined.data.organization_membership_id as string;
+    const changed = await changeRoles(mine.staff, mine.organizationId, membershipId, {
+      role_keys: ['contractor_admin'],
+      reason: 'Staff repair',
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.data).toMatchObject({
+      role_keys: ['contractor_admin'],
+      granted_role_keys: ['contractor_admin'],
+      revoked_role_keys: ['technician'],
+    });
+    const rows = await a().admin.rows<{ actor_id: string; action: string }>(
+      "SELECT actor_id, action FROM platform.audit_events WHERE resource_type = 'role_assignment' AND reason = 'Staff repair'",
+    );
+    expect(rows.map((row) => row.action).sort()).toEqual([
+      'identity.role_assignment.assign',
+      'identity.role_assignment.revoke',
+    ]);
+    expect(rows.every((row) => row.actor_id === mine.staff.userId)).toBe(true);
+  });
+
   test('AC-05, AC-13: the link is returned once; the idempotency record, the audit trail, the events and the log hold no secret', async () => {
     const organizationId = await newOrganization();
     const staff = await platformAdmin();

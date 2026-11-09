@@ -39,7 +39,7 @@ Honest reading of the requirement text: "Change a member's role" over a vocabula
 | D-9 | Refusals | By stable code: last administrator (own copy), member already gone (list reloads, quiet), role unavailable; everything else by a generic sentence with the support reference. A refusal keeps the review open so its message stays beside the row; the list reloads only after a change or "already gone" | |
 | D-10 | Reporting | Funnel names `team_viewed` and `member_roles_changed`: names only, no member, role, reference or id. The pinned list test is updated | |
 | D-11 | Spec | Customer & Identity specification amendment of 2026-11-09 (section 7 `ChangeOrganizationMemberRoles`, section 6 invariants replacing "at most one active contractor_admin"), the manifest command, ADR-0012 OD-0012-2 note (the round 8 decision written down, delegated), the transcription test list, the domain README and the API README | |
-| D-12 | Not in scope | Inviting (FIX-CON-004), removing (FIX-CON-004), roles beyond the two, names or contact details of members (register G-2), technician-record coupling (G-1), a role history screen, bulk changes, an e-mail to the person changed | |
+| D-12 | Not in scope | Inviting (FIX-CON-004), removing (FIX-CON-004), roles beyond the two, names or contact details of members (register G-2), technician-record coupling (CON-004 G-1), a role history screen, bulk changes, an e-mail to the person changed | |
 
 ## 3. Tests (each key rule broken by hand once, the named test must fail)
 
@@ -61,10 +61,16 @@ Honest reading of the requirement text: "Change a member's role" over a vocabula
 
 ## 4. Gaps designed around (none is a founder value invented here)
 
-- **G-1 (suspended administrators).** The last-administrator rule counts active assignments, as 0030 does, not accounts. A company whose only other administrator is suspended can demote its remaining active administrator and be left with only a suspended one. Whether a suspended account counts is a rule the lead set at 0030; recorded for a decision, not changed.
+- **G-1 (suspended administrators).** The last-administrator rule counts active assignments, as 0030 does, not accounts. A company whose only other administrator is suspended can demote its remaining active administrator and be left with only a suspended one. This is reachable on purpose, not only by accident: the role-change route does not check the target's account status, so an administrator can promote a SUSPENDED member to administrator through `/team` and then demote themselves, creating the stranded state deliberately. The reviewed recovery paths are four staff ones: a staff role change on this route, staff `assignRole`, a staff invitation, and reinstatement of the suspended account. Whether a suspended account counts is a rule the lead set at 0030; recorded as founder item OD-CON-011-01 in the register (recommendation recorded, decision pending), not changed here.
 - **G-2 (who is who).** As FIX-CON-004 D-9: the server gives no names; a member is an opaque reference. Needs a decision on what person data an administrator may see.
 - **G-3 (no reason field in the screen).** The route takes an optional audit reason; the screen sends none (a free-text field is a personal-data surface and OD-W3 has not decided its use).
 - **G-4 (staff).** Platform staff hold the new key (R17 (b)) but the ops console has no screen for it, as for the other organization keys.
+
+## 4a. Accepted notes (review)
+
+- **N-1** Positive staff path: `organization.integration.test.ts` "platform staff change a member role (200) and the audit actor is the staff user".
+- **N-2** `roles.ts:30` carries a pre-existing comment that has drifted from the code; not this lane's to fix.
+- **N-3** Overlap with FIX-CON-004 (PR #279): trivial textual conflicts only (`reporting.ts`, `reporting.test.ts`); the member helpers (`roleWords`, `memberRef`, `identityOf`, `reloadsAfter`) are duplicated in `lib/team.ts` and are a consolidation candidate after both merge. No semantic conflict.
 
 ## 5. Evidence and completion
 

@@ -174,6 +174,15 @@ Nothing below is a founder answer; each placeholder fails closed.
 
 Hand-off for the requirement that adopts counsel's wording: it must supply the version label source, the surface where the administrator reads the wording before accepting (the accept button reads only a label today), and the decision whether an earlier acceptance must be repeated for a new version (today a new version reads as pending again and the earlier acceptance stays as history).
 
+## 6c. FIX-CON-011 finding (2026-11-09)
+
+### New: OD-CON-011-01 Does the last-administrator rule count account status (founder; raised by FIX-CON-011)
+
+- **Question.** Should "at least one administrator always remains" mean at least one **active** (not suspended) administrator account, or stay assignment-based with platform-staff recovery?
+- **Why.** Today it counts role assignments (migration 0030/0040). An administrator can promote a suspended member through the Team screen and then demote themselves, leaving only a suspended administrator. Staff can recover (a staff role change, `assignRole`, an invitation, or reinstatement).
+- **Blocks.** Nothing now; it fails safe toward staff recovery.
+- **Recommendation.** Stay assignment-based with staff recovery for the pilot; revisit if it happens. Decision pending; it joins the next round.
+
 ## 7. Founder round 9 (2026-11-08, evening)
 
 Asked by the lead in two batches; the founder took the recommended option in each. Items marked "lead-adopted" follow the owner's standing auto-adopt rule and the founder may overrule them.
