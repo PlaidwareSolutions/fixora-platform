@@ -28,12 +28,17 @@ organization context by **FIX-CON-001** (`docs/implementation/FIX-CON-001-plan.m
   seals the token, then it is flipped.
 - Funnel events (`src/lib/reporting.ts`; names only, no identifiers): `sign_in_started`,
   `sign_in_completed`, `organization_context_viewed`, `no_organization_viewed`, `profile_viewed`,
-  `profile_saved`, `agreement_accepted`.
+  `profile_saved`, `agreement_accepted`, `technician_invited`, `members_viewed`, `member_removed`.
+- Invite and remove (FIX-CON-004): `/technicians/invite` creates the technician slot and an
+  organization invitation and shows the one-time link exactly once for the administrator to copy and
+  send (OD-W3-14); the link lives only in the screen's state, never in storage, the address bar, a
+  report or a log. `/technicians/members` lists the company's members and removes one after a confirm
+  step (the member's access ends on their next request). The server authorizes both.
 - Tests: `pnpm --filter @fixora/contractor-web test` (unit) and `tests/e2e/src/specs/con-001-context.spec.ts`.
 
 ## What is deliberately not here
 
-Owned by later requirements and not to be added ahead of them: roster, invitation,
+Owned by later requirements and not to be added ahead of them:
 credential, insurance, territory, availability, reporting and payout screens (FIX-CON-003 to 012);
 any profile field beyond the legal name (OD-CON-002-01) and any agreement wording (OD-W3-01);
 organization switching; contractor sign-up and password or passkey screens; design tokens and UI
