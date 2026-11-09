@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { removalRefusal, roleWords } from '../lib/members';
+import { identityOf, reloadsAfter, removalRefusal, roleWords } from '../lib/members';
 import { MemberRow } from './members';
 
 const MEMBER = {
@@ -16,7 +16,7 @@ const row = (over: Partial<Parameters<typeof MemberRow>[0]> = {}) =>
   renderToStaticMarkup(
     <MemberRow
       member={MEMBER}
-      isSelf={false}
+      identity="other"
       confirming={false}
       pending={false}
       refusal={undefined}
@@ -45,9 +45,18 @@ describe('the member row (FIX-CON-004)', () => {
   });
 
   it('warns on the person own row', () => {
-    const markup = row({ isSelf: true, confirming: true });
+    const markup = row({ identity: 'self', confirming: true });
     expect(markup).toContain('data-testid="member-self"');
     expect(markup).toContain('ends your own access');
+  });
+
+  it('does not guess when it cannot tell whether the row is the person own (loading or failed)', () => {
+    expect(identityOf(MEMBER.user_id, undefined)).toBe('unknown');
+    expect(identityOf(MEMBER.user_id, MEMBER.user_id)).toBe('self');
+    expect(identityOf(MEMBER.user_id, 'other')).toBe('other');
+    const markup = row({ identity: 'unknown', confirming: true });
+    expect(markup).toContain('could not confirm whether this is you');
+    expect(markup).not.toContain('data-testid="member-self"');
   });
 
   it('shows a refusal in an alert', () => {
@@ -77,5 +86,18 @@ describe('the removal refusals', () => {
     expect(removalRefusal(api('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND'))).toBe('already_gone');
     expect(removalRefusal(api('OTHER'))).toBeUndefined();
     expect(removalRefusal({ kind: 'network', correlationId: 'c' })).toBeUndefined();
+  });
+
+  it('reloads the list after a removal and when the member is already gone, and for no other refusal', () => {
+    expect(reloadsAfter({ ok: true })).toBe(true);
+    expect(
+      reloadsAfter({ ok: false, failure: api('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND') }),
+    ).toBe(true);
+    expect(reloadsAfter({ ok: false, failure: api('IDENTITY_ORGANIZATION_ADMIN_REQUIRED') })).toBe(
+      false,
+    );
+    expect(reloadsAfter({ ok: false, failure: { kind: 'network', correlationId: 'c' } })).toBe(
+      false,
+    );
   });
 });

@@ -358,6 +358,10 @@ test('AC: the last administrator is refused by the server and the screen says wh
   await first.getByRole('button', { name: 'Yes, remove' }).click();
   await expect(page.getByTestId('member-refusal')).toContainText('last administrator');
   await expect(page.getByTestId('member-row')).toHaveCount(2);
+  // the refusal changed nothing: the same two members, the list not reloaded
+  await expect(page.getByTestId('member-row').nth(0)).toContainText('Administrator');
+  await expect(page.getByTestId('member-row').nth(1)).toContainText('Technician');
+  expect(world.listed).toBe(1);
 });
 
 test('AC: a technician-role member sees the forbidden state on both screens and nothing is requested', async ({

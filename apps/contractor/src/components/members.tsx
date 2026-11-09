@@ -9,7 +9,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
-import { memberRef, removalRefusal, roleWords } from '../lib/members';
+import {
+  type Identity,
+  identityOf,
+  memberRef,
+  reloadsAfter,
+  removalRefusal,
+  roleWords,
+} from '../lib/members';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
@@ -30,7 +37,7 @@ type Member = OrganizationMembersResponse['members'][number];
 
 export function MemberRow({
   member,
-  isSelf,
+  identity,
   confirming,
   pending,
   refusal,
@@ -39,7 +46,7 @@ export function MemberRow({
   onConfirm,
 }: {
   readonly member: Member;
-  readonly isSelf: boolean;
+  readonly identity: Identity;
   readonly confirming: boolean;
   readonly pending: boolean;
   readonly refusal: string | undefined;
@@ -50,7 +57,7 @@ export function MemberRow({
   return (
     <li data-testid="member-row">
       Member {memberRef(member.user_id)}
-      {isSelf ? <strong data-testid="member-self"> (you)</strong> : null}:{' '}
+      {identity === 'self' ? <strong data-testid="member-self"> (you)</strong> : null}:{' '}
       {member.role_keys.length === 0
         ? 'No role'
         : member.role_keys.map((key) => roleWords(key)).join(', ')}
@@ -58,9 +65,11 @@ export function MemberRow({
       {confirming ? (
         <span role="group" aria-label={`Confirm removal of member ${memberRef(member.user_id)}`}>
           <span>
-            {isSelf
+            {identity === 'self'
               ? 'This ends your own access to the company on your next request.'
-              : 'Their access to the company ends on their next request.'}
+              : identity === 'unknown'
+                ? 'We could not confirm whether this is you. If it is, this ends your own access to the company on your next request; otherwise their access ends on their next request.'
+                : 'Their access to the company ends on their next request.'}
           </span>{' '}
           <button type="button" disabled={pending} onClick={onConfirm}>
             Yes, remove
@@ -87,12 +96,12 @@ export function MemberRow({
 function Row({
   organizationId,
   member,
-  isSelf,
+  identity,
   reload,
 }: {
   readonly organizationId: string;
   readonly member: Member;
-  readonly isSelf: boolean;
+  readonly identity: Identity;
   readonly reload: () => void;
 }) {
   const { api, reporter } = useServices();
@@ -110,7 +119,7 @@ function Row({
   return (
     <MemberRow
       member={member}
-      isSelf={isSelf}
+      identity={identity}
       confirming={confirming}
       pending={command.pending}
       refusal={refusal}
@@ -137,7 +146,7 @@ function Row({
             }
             // the list is what the server says now after a removal or when the member is already
             // gone; any other refusal keeps the row, so its message stays beside it
-            if (outcome.ok || removalRefusal(outcome.failure) === 'already_gone') reload();
+            if (reloadsAfter(outcome)) reload();
           });
       }}
     />
@@ -182,7 +191,7 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
           key={member.organization_membership_id}
           organizationId={organizationId}
           member={member}
-          isSelf={self !== undefined && member.user_id === self}
+          identity={identityOf(member.user_id, self)}
           reload={members.retry}
         />
       ))}

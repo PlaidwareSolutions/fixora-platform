@@ -24,6 +24,7 @@ describe('the invitation panels (FIX-CON-004)', () => {
     expect(markup).toContain('expires on 2026-11-16');
     expect(markup).toContain('Copy link');
     expect(markup).toContain('Done, I have copied the link');
+    expect(markup).toContain('do not send this link to anyone yet');
   });
 
   it('says so when copying was not possible', () => {

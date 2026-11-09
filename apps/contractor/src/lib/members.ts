@@ -32,3 +32,18 @@ export function removalRefusal(failure: ApiFailure): RemovalRefusal {
   if (failure.code === 'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND') return 'already_gone';
   return undefined;
 }
+
+/** Whether a finished removal reloads the list: after a removal or when the member is already gone. */
+export function reloadsAfter(
+  outcome: { readonly ok: true } | { readonly ok: false; readonly failure: ApiFailure },
+): boolean {
+  return outcome.ok || removalRefusal(outcome.failure) === 'already_gone';
+}
+
+/** Whether the row is the signed-in person's: unknown while their own memberships load or failed. */
+export type Identity = 'self' | 'other' | 'unknown';
+
+export function identityOf(userId: string, self: string | undefined): Identity {
+  if (self === undefined) return 'unknown';
+  return userId === self ? 'self' : 'other';
+}

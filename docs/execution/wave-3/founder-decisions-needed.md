@@ -195,6 +195,7 @@ Nothing below is a founder answer; each item fails closed. Decided and built bef
 
 - **H-10 of FIX-SUP-002 stays open.** Tying a technician slot to the Identity invitation needs Supply to read an invitation or membership fact from Identity, a port that the ADR-0011 graph does not declare (only `GetOrganizationMemberships`). It needs an ADR. The reviewed residual risk of the FIX-SUP-002 plan (D8) stands.
 - **The acceptance screen has no home.** `acceptOrganizationInvitation` is routed and tested, but no app has a screen at `/organization-invitations/accept`, nor a sign-up and sign-in hand-through for an invitee with no account. The link is placed on the contractor app's own origin (FIX-ID-007 hand-off H-5). The lead decides which app hosts it (the technician app is the natural one) and sequences it before an invitation is sent to a real person.
+- **Orphan slot.** If the invitation call fails and the administrator leaves the page, the `INVITED` slot stays unattached and the next attempt creates a second one; it resolves together with the list route below.
 - **Pending invitations have no list route.** An invitation can be cancelled only while its id is known, that is, from the create answer in the same session; a link already handed out and forgotten cannot be listed or revoked from a screen.
 
 ## 7. Founder round 9 (2026-11-08, evening)
