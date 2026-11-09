@@ -5249,6 +5249,96 @@ paths:
         - RISK_TRANSITION_REASON_REQUIRED
         - RISK_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/manage/eligibility-blocks/{blockId}/override:
+    post:
+      operationId: overrideEligibilityBlock
+      summary: 'Override an eligibility block'
+      description: 'CreateManualOverride (FIX-RISK-012): a staff member clears an ACTIVE eligibility block with a closed clear reason (a renewal clears only a credential block) and a reason of their own, which is recorded with the actor, the authority, the before and after and the related policy, and audited. Needs a sign-in within 15 minutes (ADR-0014) and two factors. Refused for anyone who belongs to the contractor concerned or is the technician concerned, and when that cannot be shown. The answer never carries the reason. Permission risk.manual-override.create.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: blockId
+          in: path
+          required: true
+          description: The eligibility block id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OverrideEligibilityBlockRequest'
+      responses:
+        '200':
+          description: 'Overridden: the block is CLEARED and the override is recorded.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OverrideEligibilityBlockResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH
+        - ELIGIBILITY_BLOCK_NOT_FOUND
+        - ELIGIBILITY_BLOCK_TRANSITION_INVALID
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - OVERRIDE_CONTRACTOR_PERSON_REFUSED
+        - OVERRIDE_SCOPE_UNKNOWN
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_TRANSITION_REASON_REQUIRED
+        - RISK_WRITE_REJECTED
   /api/v1/diagnostics:
     post:
       operationId: createDiagnosticCase
@@ -12138,6 +12228,139 @@ components:
               type: string
               format: uuid
         recorded_at:
+          type: string
+          format: date-time
+    OverrideEligibilityBlockRequest:
+      description: "The clear reason (a renewal clears only a credential block) and the staff member's own reason (1 to 1,000 characters, no control character), which is recorded and audited and never returned."
+      type: object
+      required:
+        - clear_reason_code
+        - reason
+      additionalProperties: false
+      properties:
+        clear_reason_code:
+          type: string
+          enum:
+            - CREDENTIAL_RENEWED
+            - ISSUED_IN_ERROR
+            - MANUAL_STAFF_CLEAR
+        reason:
+          type: string
+    ManualOverrideResponse:
+      description: 'A manual override as the route answers: ids, closed codes and instants only, never the reason, the actor or the operation.'
+      type: object
+      required:
+        - manual_override_id
+        - kind
+        - subject
+        - eligibility_block_id
+        - clear_reason_code
+        - policy_name
+        - policy_version
+        - created_at
+      additionalProperties: false
+      properties:
+        manual_override_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - ELIGIBILITY_BLOCK_CLEAR
+            - TECHNICIAN_REINSTATEMENT
+        subject:
+          $ref: '#/components/schemas/EligibilityBlockSubject'
+        eligibility_block_id:
+          type: [string, 'null']
+          format: uuid
+        clear_reason_code:
+          type: [string, 'null']
+          enum:
+            - CREDENTIAL_RENEWED
+            - ISSUED_IN_ERROR
+            - MANUAL_STAFF_CLEAR
+            - null
+        policy_name:
+          type: string
+        policy_version:
+          type: [string, 'null']
+          description: 'The label (v<n>) of the version of the related policy in force at that instant, or null when none was.'
+        created_at:
+          type: string
+          format: date-time
+    OverrideEligibilityBlockResponse:
+      description: 'The recorded override and the block it cleared.'
+      type: object
+      required:
+        - override
+        - block
+      additionalProperties: false
+      properties:
+        override:
+          $ref: '#/components/schemas/ManualOverrideResponse'
+        block:
+          $ref: '#/components/schemas/EligibilityBlockResponse'
+    EligibilityBlockSubject:
+      description: 'Whom an eligibility block names: a technician or a contractor of Marketplace Supply.'
+      type: object
+      required:
+        - type
+        - id
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum:
+            - technician
+            - contractor
+        id:
+          type: string
+          format: uuid
+    EligibilityBlockResponse:
+      description: 'An eligibility block as the staff read returns it: closed codes, status, version and instants only; no cause, operation, actor or source event.'
+      type: object
+      required:
+        - eligibility_block_id
+        - subject
+        - reason_code
+        - status
+        - clear_reason_code
+        - cleared_at
+        - version
+        - created_at
+      additionalProperties: false
+      properties:
+        eligibility_block_id:
+          type: string
+          format: uuid
+        subject:
+          $ref: '#/components/schemas/EligibilityBlockSubject'
+        reason_code:
+          type: string
+          enum:
+            - CREDENTIAL_EXPIRED
+            - INSURANCE_EXPIRED
+            - MANUAL_STAFF_BLOCK
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - CLEARED
+            - EXPIRED
+        clear_reason_code:
+          type: [string, 'null']
+          enum:
+            - CREDENTIAL_RENEWED
+            - ISSUED_IN_ERROR
+            - MANUAL_STAFF_CLEAR
+            - null
+        cleared_at:
+          type: [string, 'null']
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+        created_at:
           type: string
           format: date-time
     RetentionHoldResponse:

@@ -32,14 +32,17 @@ const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
 
 /**
  * OD-HO-001-04 item 6, as plan D6 maps it to operations; founder round 8 (2026-11-08) added
- * retirePolicyVersion, revokeRole and suspendUser (FIX-SEC-004 hand-off H-S2). Changing this
- * list is the founder's.
+ * retirePolicyVersion, revokeRole and suspendUser (FIX-SEC-004 hand-off H-S2). FIX-RISK-012 D-6
+ * declares overrideEligibilityBlock beside them, as ADR-0014 decision 2 asks of the requirement that
+ * builds a credential override (the requirement text: a recent sign-in, 15 minutes); the founder
+ * sees the list grown by one (hand-off H-3). Changing this list is otherwise the founder's.
  */
 const POWER_ACTIONS = [
   'activatePolicyVersion',
   'approvePolicyVersion',
   'assignRole',
   'closeUserAccount',
+  'overrideEligibilityBlock',
   'placeRetentionHold',
   'reinstateUser',
   'releaseRetentionHold',
@@ -51,8 +54,8 @@ const POWER_ACTIONS = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 46 routes under /manage, every one authenticated', () => {
-    expect(staff).toHaveLength(46);
+  test('the staff routes are the 47 routes under /manage, every one authenticated', () => {
+    expect(staff).toHaveLength(47);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

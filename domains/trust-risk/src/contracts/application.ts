@@ -113,6 +113,7 @@ import {
   type RetiredPolicyVersionResponse,
   type RiskQueueResponse,
   eligibilityBlocksResponse,
+  overrideEligibilityBlockResponse,
   overrideHistoryResponse,
   policyDecisionResponse,
   policyListResponse,
@@ -188,6 +189,8 @@ export type {
   TransitionRequest,
 } from '../application/commands/request-bodies.js';
 export type * from '../application/queries/responses.js';
+/** The answer of the override route (FIX-RISK-012 D-10): ids, closed codes and instants, never the reason. */
+export { overrideEligibilityBlockResponse };
 export { POLICY_VERSION_RETIRED_COUNT } from '../domain/state-machines/lifecycle-metrics.js';
 
 /** The internal `user` actor of an authoring request; a route never takes it from a body. */

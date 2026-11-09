@@ -50,6 +50,7 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 - **Question.** Can a suspended technician return, can an inactive one come back, can a rejected one re-apply, and who decides?
 - **Why.** The specification lists them as exceptions and defines no way out. The build has no such row: `SUSPENDED` can only go to `INACTIVE`; `INACTIVE` and `REJECTED` are terminal. So today a suspension can end only in termination, a wrongly suspended technician has no remedy, and a technician still in onboarding cannot be held at all, only deactivated. These are operating rules the build had to pick to stay closed; the founder may want others.
 - **Blocks.** Reinstatement only, which also touches FIX-RISK-012 (manual overrides).
+- **Built so far (FIX-RISK-012, on its branch until merged).** The adopted semantics are applied in Trust & Risk: the override record for a reinstatement needs a person, a reason, a sign-in within 15 minutes, a suspended technician and a passed eligibility check; an inactive or rejected one is told to start a new onboarding. Marketplace Supply's `SUSPENDED` to `ACTIVE` row is not built, so a recorded reinstatement authorises nothing yet.
 - **Recommendation.** Suspended returns to `ACTIVE` through a person with a recorded reason, after the same eligibility check; inactive and rejected start a new onboarding. Needed before the paid pilot.
 
 ### OD-SUP-003-03 Credentials with no expiry (founder with counsel)

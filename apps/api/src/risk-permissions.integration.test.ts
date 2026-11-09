@@ -31,7 +31,7 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
     await api?.close();
   });
 
-  test('fifteen rows, each with the declared resource type and no recovery mark, owned by trust-risk', async () => {
+  test('seventeen rows, each with the declared resource type and no recovery mark, owned by trust-risk', async () => {
     const rows = await a().admin.rows<{
       key: string;
       resource_type: string | null;
@@ -45,13 +45,13 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
         .sort((x, y) => byCodePoint(x.key, y.key))
         .map((row) => ({ key: row.key, resource_type: row.resourceType, recovery_allowed: false })),
     );
-    expect(rows).toHaveLength(15);
+    expect(rows).toHaveLength(17);
     expect(new Set(PERMISSION_TABLE.map((row) => row.permission.owner))).toEqual(
       new Set(['trust-risk']),
     );
   });
 
-  test('platform_admin holds all fifteen; no other role holds any', async () => {
+  test('platform_admin holds all seventeen; no other role holds any', async () => {
     const links = await a().admin.rows<{ role: string; key: string }>(
       `SELECT r.key AS role, p.key AS key FROM identity.role_permissions l
          JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id
@@ -77,12 +77,14 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
     // the visibility checks authorise policy-decision.read and retention-hold.read, both route keys
     // risk.finding.record guards RecordRiskFinding, which has no route (FIX-RISK-006 D-5; A-5), and the
     // three risk.eligibility-block.* keys guard the block commands and the staff read, which have no
-    // route either (FIX-RISK-010 D-10), so those four are the declared keys no route authorises
+    // route either (FIX-RISK-010 D-10), and risk.manual-override.read guards GetOverrideHistory, which
+    // has no route (FIX-RISK-012 D-13), so those five are the declared keys no route authorises
     const routeless = new Set([
       'risk.finding.record',
       'risk.eligibility-block.create',
       'risk.eligibility-block.clear',
       'risk.eligibility-block.read',
+      'risk.manual-override.read',
     ]);
     expect(routeKeys).toEqual(keys().filter((key) => !routeless.has(key)));
     const rows = await a().admin.rows<{ key: string }>(

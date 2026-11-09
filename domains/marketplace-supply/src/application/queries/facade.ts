@@ -3,6 +3,7 @@ import { isRecord } from '@fixora/shared-types';
 
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { contractorRepository } from '../../infrastructure/repositories/contractor-repository.js';
+import { technicianRepository } from '../../infrastructure/repositories/technician-repository.js';
 
 /**
  * The cross-domain facade of Marketplace Supply (`contracts/public.ts`; ADR-0011 T2, R1), added by
@@ -17,6 +18,16 @@ import { contractorRepository } from '../../infrastructure/repositories/contract
 export interface MarketplaceSupplyFacade {
   /** True when a contractor with this id exists; false for an id that is not a uuid. */
   contractorExists(contractorId: string): Promise<boolean>;
+  /**
+   * Whose technician this is (FIX-RISK-012 D-7): the contractor they belong to and their own user,
+   * `null` while they are invited and have none; `null` as a whole for an unknown technician or an id
+   * that is not a uuid. Ids only, no status and no personal data. A failed read rejects and is never
+   * read as "no such technician" (ADR-0011 S6): Trust & Risk's override route fails closed on both.
+   */
+  technicianAffiliation(technicianId: string): Promise<{
+    readonly contractorId: string;
+    readonly userId: string | null;
+  } | null>;
 }
 
 export function createMarketplaceSupplyFacade(options: {
@@ -36,6 +47,17 @@ export function createMarketplaceSupplyFacade(options: {
         contractorRepository.loadContractor(tx, contractorId),
       );
       return found !== undefined;
+    },
+    async technicianAffiliation(technicianId: string) {
+      if (!isUuid(technicianId)) return null;
+      const found = await database.transaction((tx) =>
+        technicianRepository.loadTechnician(tx, technicianId),
+      );
+      if (found === undefined) return null;
+      return Object.freeze({
+        contractorId: found.technician.contractorId,
+        userId: found.technician.userId,
+      });
     },
   });
 }

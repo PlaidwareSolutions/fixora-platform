@@ -837,6 +837,48 @@ export type PolicyDecisionResponse = {
   readonly recorded_at: string;
 };
 
+/** The clear reason (a renewal clears only a credential block) and the staff member's own reason (1 to 1,000 characters, no control character), which is recorded and audited and never returned. */
+export type OverrideEligibilityBlockRequest = {
+  readonly clear_reason_code: "CREDENTIAL_RENEWED" | "ISSUED_IN_ERROR" | "MANUAL_STAFF_CLEAR";
+  readonly reason: string;
+};
+
+/** A manual override as the route answers: ids, closed codes and instants only, never the reason, the actor or the operation. */
+export type ManualOverrideResponse = {
+  readonly manual_override_id: string;
+  readonly kind: "ELIGIBILITY_BLOCK_CLEAR" | "TECHNICIAN_REINSTATEMENT";
+  readonly subject: EligibilityBlockSubject;
+  readonly eligibility_block_id: string | null;
+  readonly clear_reason_code: "CREDENTIAL_RENEWED" | "ISSUED_IN_ERROR" | "MANUAL_STAFF_CLEAR" | null;
+  readonly policy_name: string;
+  readonly policy_version: string | null;
+  readonly created_at: string;
+};
+
+/** The recorded override and the block it cleared. */
+export type OverrideEligibilityBlockResponse = {
+  readonly override: ManualOverrideResponse;
+  readonly block: EligibilityBlockResponse;
+};
+
+/** Whom an eligibility block names: a technician or a contractor of Marketplace Supply. */
+export type EligibilityBlockSubject = {
+  readonly type: "technician" | "contractor";
+  readonly id: string;
+};
+
+/** An eligibility block as the staff read returns it: closed codes, status, version and instants only; no cause, operation, actor or source event. */
+export type EligibilityBlockResponse = {
+  readonly eligibility_block_id: string;
+  readonly subject: EligibilityBlockSubject;
+  readonly reason_code: "CREDENTIAL_EXPIRED" | "INSURANCE_EXPIRED" | "MANUAL_STAFF_BLOCK";
+  readonly status: "ACTIVE" | "CLEARED" | "EXPIRED";
+  readonly clear_reason_code: "CREDENTIAL_RENEWED" | "ISSUED_IN_ERROR" | "MANUAL_STAFF_CLEAR" | null;
+  readonly cleared_at: string | null;
+  readonly version: number;
+  readonly created_at: string;
+};
+
 /** A retention hold as a command returns it: no subject, reason or actor. */
 export type RetentionHoldResponse = {
   readonly hold_id: string;
@@ -1615,6 +1657,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: AITraceResponse;
+  };
+  readonly overrideEligibilityBlock: {
+    readonly params: { readonly blockId: string; };
+    readonly query: undefined;
+    readonly body: OverrideEligibilityBlockRequest;
+    readonly data: OverrideEligibilityBlockResponse;
   };
   readonly listMarkets: {
     readonly params: undefined;

@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   PERMISSION_TABLE,
   TRUST_RISK_REQUESTS,
   type TrustRiskApplication,
@@ -13,6 +14,7 @@ import { AppError, isAppError } from '@fixora/platform-errors';
 import { type TelemetryRecord, createTelemetry } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
+import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
 import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import { type ApiRequest, type RouteDefinition, defineRoute } from '../http/router.js';
 import { TRUST_RISK_ROUTE_REFUSED, policyScopeFor, trustRiskRoutes } from './trust-risk.js';
@@ -30,6 +32,30 @@ const REGION = 'd5dbcb85-f2c8-48f4-a1b0-90deb6f2d8fd';
 const VERSION_ID = '0b9c6a4e-3f1d-4c2b-8a7e-5d6f4e3c2b1a';
 const USER_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 const TX = Object.freeze({ query: () => Promise.reject(new Error('no query')) }) as Transaction;
+
+const OVERRIDE_RESULT = Object.freeze({
+  override: Object.freeze({
+    id: '2f2f2f2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+    kind: 'ELIGIBILITY_BLOCK_CLEAR',
+    subject: Object.freeze({ type: 'technician', id: '3a3a3a3a-3a4b-4c5d-8e6f-7a8b9c0d1e2f' }),
+    blockId: '4b4b4b4b-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+    clearReasonCode: 'MANUAL_STAFF_CLEAR',
+    policyName: 'trust-risk.technician-compliance',
+    policyVersionLabel: null,
+    createdAt: '2026-11-09T10:00:00.000Z',
+  }),
+  block: Object.freeze({
+    id: '4b4b4b4b-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+    subject: Object.freeze({ type: 'technician', id: '3a3a3a3a-3a4b-4c5d-8e6f-7a8b9c0d1e2f' }),
+    reasonCode: 'MANUAL_STAFF_BLOCK',
+    status: 'CLEARED',
+    clearReasonCode: 'MANUAL_STAFF_CLEAR',
+    clearedAt: '2026-11-09T10:00:00.000Z',
+    version: 2,
+    createdAt: '2026-11-09T09:00:00.000Z',
+  }),
+  replayed: false,
+});
 
 interface Calls {
   readonly log: string[];
@@ -57,6 +83,7 @@ function fakeApplication(
       placeRetentionHold: command('place'),
       releaseRetentionHold: command('release'),
       recordRiskFinding: command('record'),
+      createManualOverride: command('override', OVERRIDE_RESULT),
     },
     queries: {
       listPolicies: () => Promise.resolve({ policies: [] }),
@@ -107,6 +134,7 @@ function routes(
     application: fakeApplication(calls),
     geography: () => Promise.resolve({ found: false }),
     isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
+    overrideScope: REFUSING_OVERRIDE_SCOPE,
     environment: 'development',
     ...options,
   });
@@ -177,10 +205,16 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
       'retention-hold.release',
     ],
     ['GET', '/api/v1/manage/retention-holds', 'getRetentionHolds', 'retention-hold.read'],
+    [
+      'POST',
+      '/api/v1/manage/eligibility-blocks/:blockId/override',
+      'overrideEligibilityBlock',
+      'risk.manual-override.create',
+    ],
     ['GET', '/api/v1/manage/risk-findings', 'listRiskQueue', 'risk.finding.read'],
   ];
 
-  test('the twelve routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the thirteen routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [
@@ -400,6 +434,7 @@ describe('the approve and retire handlers (D4, D9)', () => {
           application: fakeApplication(calls, operation),
           geography: () => Promise.resolve({ found: false }),
           isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
+          overrideScope: REFUSING_OVERRIDE_SCOPE,
           environment: 'development',
         }),
         'retirePolicyVersion',
@@ -487,5 +522,163 @@ describe('AC-12: no Trust & Risk source compares a role member with a string lit
     expect(files.length).toBeGreaterThan(20);
     const offending = files.filter((file) => ROLE_LITERAL.test(readFileSync(file, 'utf8')));
     expect(offending).toEqual([]);
+  });
+});
+
+describe('the override route (FIX-RISK-012 D-6, D-7, D-10)', () => {
+  const BLOCK_ID = '4b4b4b4b-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
+  const SCOPE = Object.freeze({
+    subject: { type: 'technician', id: '3a3a3a3a-3a4b-4c5d-8e6f-7a8b9c0d1e2f' },
+    contractorId: 'c1c1c1c1-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+    actorContractorIds: [],
+    subjectUserId: null,
+  });
+  const authenticated = (authenticatedAt: string | undefined) => ({
+    kind: 'authenticated' as const,
+    identity: { provider: 'fake', subject: 'subject-1' },
+    ...(authenticatedAt === undefined ? {} : { authentication: { authenticatedAt } }),
+  });
+  const run = (calls: Calls, overrides: Partial<ApiRequest>, scope: unknown = SCOPE) =>
+    byId(
+      routes(calls, { overrideScope: () => Promise.resolve(scope as never) }),
+      'overrideEligibilityBlock',
+    ).handle(
+      request({
+        params: { blockId: BLOCK_ID },
+        body: { clear_reason_code: 'MANUAL_STAFF_CLEAR', reason: 'Checked with the carrier' },
+        ...overrides,
+      }),
+    );
+
+  test('it is a staff power action: two factors, the staff session age and a recent sign-in', () => {
+    const route = byId(routes({ log: [], inputs: [] }), 'overrideEligibilityBlock');
+    expect(route.access).toMatchObject({
+      requiredFactors: 'multi',
+      sessionAge: 'staff',
+      recentAuthentication: true,
+    });
+    expect(route.access?.resource).toBeUndefined();
+    expect(route.idempotency).toBe('required');
+    expect(route.concurrency).toBe('none');
+  });
+
+  test('it runs the one command with the scope, the sign-in time and the user, never the body actor', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const response = await run(calls, {
+      principal: authenticated('2026-11-09T09:58:00.000Z') as never,
+      body: {
+        clear_reason_code: 'MANUAL_STAFF_CLEAR',
+        reason: 'Checked with the carrier',
+      },
+    });
+    expect(calls.log).toEqual(['override']);
+    expect(calls.inputs[0]).toMatchObject({
+      kind: 'ELIGIBILITY_BLOCK_CLEAR',
+      blockId: BLOCK_ID,
+      clearReasonCode: 'MANUAL_STAFF_CLEAR',
+      reason: 'Checked with the carrier',
+      scope: SCOPE,
+      signedInAt: '2026-11-09T09:58:00.000Z',
+      actor: { type: 'user', id: USER_ID },
+    });
+    expect((calls.inputs[0] as { operationId: string }).operationId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response).toMatchObject({
+      data: {
+        override: { manual_override_id: expect.any(String), eligibility_block_id: BLOCK_ID },
+        block: { status: 'CLEARED' },
+      },
+    });
+    expect(JSON.stringify(response)).not.toContain('Checked with the carrier');
+    expect(JSON.stringify(response)).not.toContain(USER_ID);
+  });
+
+  test('an unprovable scope reaches the command as null for it to refuse; no sign-in time is undefined', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    await run(calls, {}, null);
+    expect(calls.inputs[0]).toMatchObject({ scope: null });
+    expect((calls.inputs[0] as { signedInAt: unknown }).signedInAt).toBeUndefined();
+  });
+
+  test.each([
+    ['an unknown key', { clear_reason_code: 'MANUAL_STAFF_CLEAR', reason: 'x', actor: 'me' }],
+    ['no clear reason', { reason: 'x' }],
+    ['a clear reason outside the set', { clear_reason_code: 'WHENEVER', reason: 'x' }],
+    ['a body that is not an object', 'text'],
+  ])('%s is RISK_REQUEST_INVALID and runs nothing', async (_name, body) => {
+    const calls: Calls = { log: [], inputs: [] };
+    expect(await codeOf(run(calls, { body }))).toBe('RISK_REQUEST_INVALID');
+    expect(calls.log).toEqual([]);
+  });
+
+  test('a malformed block id is RISK_REQUEST_INVALID before the scope is read', async () => {
+    let read = false;
+    const calls: Calls = { log: [], inputs: [] };
+    const route = byId(
+      routes(calls, {
+        overrideScope: () => {
+          read = true;
+          return Promise.resolve(null);
+        },
+      }),
+      'overrideEligibilityBlock',
+    );
+    expect(await codeOf(route.handle(request({ params: { blockId: 'x' }, body: {} })))).toBe(
+      'RISK_REQUEST_INVALID',
+    );
+    expect(read).toBe(false);
+  });
+
+  test('a refusal of the command is passed on and counted', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const records: TelemetryRecord[] = [];
+    const telemetry = createTelemetry({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      exporter: { export: (record) => void records.push(record) },
+    });
+    const app = fakeApplication(calls);
+    (app.commands as { createManualOverride: unknown }).createManualOverride = () =>
+      Promise.reject(new AppError(refusalDefinition()));
+    const route = byId(
+      trustRiskRoutes({
+        application: app,
+        geography: () => Promise.resolve({ found: false }),
+        isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
+        overrideScope: () => Promise.resolve(SCOPE as never),
+        environment: 'development',
+        telemetry,
+      }),
+      'overrideEligibilityBlock',
+    );
+    const req = request({
+      params: { blockId: BLOCK_ID },
+      body: { clear_reason_code: 'MANUAL_STAFF_CLEAR', reason: 'x' },
+    });
+    expect(await codeOf(route.handle(req))).toBe('OVERRIDE_CONTRACTOR_PERSON_REFUSED');
+    expect(
+      records.some(
+        (record) =>
+          record.kind === 'metric' &&
+          record.name === TRUST_RISK_ROUTE_REFUSED.name &&
+          record.labels.error_code === 'OVERRIDE_CONTRACTOR_PERSON_REFUSED',
+      ),
+    ).toBe(true);
+  });
+});
+
+function refusalDefinition() {
+  return OVERRIDE_CONTRACTOR_PERSON_REFUSED;
+}
+
+describe('the bare clear has no route (FIX-RISK-012 D-4)', () => {
+  test('no route module names clearEligibilityBlock: the override is the only HTTP path to a clear', () => {
+    const dir = dirname(fileURLToPath(import.meta.url));
+    const sources = readdirSync(dir).filter(
+      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts'),
+    );
+    expect(sources.length).toBeGreaterThan(5);
+    for (const name of sources) {
+      const code = readFileSync(join(dir, name), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(code, name).not.toMatch(/clearEligibilityBlock/);
+    }
   });
 });
