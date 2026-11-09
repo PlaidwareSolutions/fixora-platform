@@ -198,8 +198,8 @@ async function openZones(page: Page): Promise<void> {
 }
 
 async function addArea(page: Page, zip: string): Promise<void> {
-  await page.getByLabel('Region').selectOption({ label: 'Fixture region' });
-  await page.getByLabel('ZIP code').selectOption(zip);
+  await page.getByLabel('Region', { exact: true }).selectOption({ label: 'Fixture region' });
+  await page.getByLabel('ZIP code', { exact: true }).selectOption(zip);
   await page.getByRole('button', { name: 'Add area' }).click();
 }
 
