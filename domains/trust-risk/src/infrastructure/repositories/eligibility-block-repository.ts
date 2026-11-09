@@ -9,6 +9,7 @@ import {
   type NewEligibilityBlock,
   eligibilityBlockClear,
   eligibilityBlockSubject,
+  isClearReasonAllowed,
   isEligibilityBlockClearReasonCode,
   isEligibilityBlockReasonCode,
   isEligibilityBlockStatus,
@@ -20,6 +21,7 @@ import type {
   StoredEligibilityBlock,
 } from '../../domain/aggregates/eligibility-block-repository.js';
 import {
+  ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
 } from '../../domain/errors/risk-errors.js';
@@ -212,6 +214,12 @@ export function createEligibilityBlockRepository(
         }
         throw new AppError(ELIGIBILITY_BLOCK_TRANSITION_INVALID, {
           details: { from: stored.status, operation },
+        });
+      }
+      // FIX-RISK-012 D-3: the clear reason must fit the block's reason, checked under the row lock
+      if (!isClearReasonAllowed(stored.reasonCode, checked.reasonCode)) {
+        throw new AppError(ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH, {
+          details: { block_reason_code: stored.reasonCode, clear_reason_code: checked.reasonCode },
         });
       }
       const updated = (

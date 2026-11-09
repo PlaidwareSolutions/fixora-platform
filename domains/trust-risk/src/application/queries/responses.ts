@@ -2,11 +2,16 @@ import type { JsonObject, JsonValue } from '@fixora/shared-types';
 
 import type { PolicyScope } from '../../domain/value-objects/policy-scope.js';
 import type { PolicyVersionDto, RetentionHoldDto } from '../commands/command-support.js';
+import type {
+  CreateManualOverrideResult,
+  ManualOverrideDto,
+} from '../commands/create-manual-override.js';
 import type { RetiredPolicyVersionDto } from '../commands/retire-policy-version.js';
 import type { PolicyVersionDetailDto } from './get-policy-version.js';
 import type { PolicyDecisionDto } from './get-policy-decision.js';
 import type { RetentionHoldsResult } from './get-retention-holds.js';
 import type { EligibilityBlocksResult } from './get-eligibility-blocks.js';
+import type { OverrideHistoryResult } from './get-override-history.js';
 import type { RiskQueueResult } from './list-risk-queue.js';
 import type { ListPoliciesResult } from './list-policies.js';
 
@@ -273,6 +278,84 @@ export function eligibilityBlocksResponse(
           cleared_at: block.clearedAt,
           version: block.version,
           created_at: block.createdAt,
+        }),
+      ),
+    ),
+  });
+}
+
+/** An override as the route answers: ids, closed codes and instants only, never the reason text. */
+export interface ManualOverrideResponse {
+  readonly manual_override_id: string;
+  readonly kind: string;
+  readonly subject: { readonly type: string; readonly id: string };
+  readonly eligibility_block_id: string | null;
+  readonly clear_reason_code: string | null;
+  readonly policy_name: string;
+  readonly policy_version: string | null;
+  readonly created_at: string;
+}
+
+export interface OverrideEligibilityBlockResponse {
+  readonly override: ManualOverrideResponse;
+  readonly block: EligibilityBlockResponse;
+}
+
+export function manualOverrideResponse(dto: ManualOverrideDto): ManualOverrideResponse {
+  return Object.freeze({
+    manual_override_id: dto.id,
+    kind: dto.kind,
+    subject: Object.freeze({ type: dto.subject.type, id: dto.subject.id }),
+    eligibility_block_id: dto.blockId,
+    clear_reason_code: dto.clearReasonCode,
+    policy_name: dto.policyName,
+    policy_version: dto.policyVersionLabel,
+    created_at: dto.createdAt,
+  });
+}
+
+export function overrideEligibilityBlockResponse(
+  result: CreateManualOverrideResult,
+): OverrideEligibilityBlockResponse {
+  if (result.block === null) {
+    throw new TypeError('overrideEligibilityBlockResponse: a clear override carries its block');
+  }
+  const block = result.block;
+  return Object.freeze({
+    override: manualOverrideResponse(result.override),
+    block: Object.freeze({
+      eligibility_block_id: block.id,
+      subject: Object.freeze({ type: block.subject.type, id: block.subject.id }),
+      reason_code: block.reasonCode,
+      status: block.status,
+      clear_reason_code: block.clearReasonCode,
+      cleared_at: block.clearedAt,
+      version: block.version,
+      created_at: block.createdAt,
+    }),
+  });
+}
+
+/** One override of the history read: the closed summaries are kept, the reason text never. */
+export interface OverrideHistoryResponse {
+  readonly overrides: readonly (ManualOverrideResponse & {
+    readonly actor_id: string;
+    readonly signed_in_at: string;
+    readonly before: JsonObject;
+    readonly after: JsonObject;
+  })[];
+}
+
+export function overrideHistoryResponse(result: OverrideHistoryResult): OverrideHistoryResponse {
+  return Object.freeze({
+    overrides: Object.freeze(
+      result.overrides.map((entry) =>
+        Object.freeze({
+          ...manualOverrideResponse(entry),
+          actor_id: entry.actorId,
+          signed_in_at: entry.signedInAt,
+          before: entry.before,
+          after: entry.after,
         }),
       ),
     ),

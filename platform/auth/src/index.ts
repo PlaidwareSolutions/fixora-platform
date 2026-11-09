@@ -47,6 +47,7 @@ export {
   STAFF_SESSION_MAX_AGE_MS,
   requireMultiFactor,
   requireRecentAuthentication,
+  requireRecentAuthenticationAt,
   requireSessionWithin,
 } from './recent.js';
 export type { RecentAuthenticationOptions, SessionAgeOptions, SessionAgeRule } from './recent.js';

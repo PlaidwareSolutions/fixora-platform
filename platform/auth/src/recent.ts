@@ -49,8 +49,19 @@ export function requireRecentAuthentication(
   principal: AuthenticatedPrincipal,
   options: RecentAuthenticationOptions,
 ): void {
-  const at = principal.authentication?.authenticatedAt;
-  const age = at === undefined ? Number.NaN : options.now.getTime() - Date.parse(at);
+  requireRecentAuthenticationAt(principal.authentication?.authenticatedAt, options);
+}
+
+/**
+ * The same rule over a bare authentication time (FIX-RISK-012 D-6): a command that re-checks the
+ * sign-in a route passed in uses this, so the window, the skew and the fail-closed reading have one
+ * home. Throws `AUTH_RECENT_SIGN_IN_REQUIRED` unless `at` is an ISO 8601 time within the window.
+ */
+export function requireRecentAuthenticationAt(
+  at: string | undefined,
+  options: RecentAuthenticationOptions,
+): void {
+  const age = typeof at !== 'string' ? Number.NaN : options.now.getTime() - Date.parse(at);
   const limit = options.withinMs ?? RECENT_AUTHENTICATION_WINDOW_MS;
   if (!(age >= -CLOCK_SKEW_TOLERANCE_MS && age <= limit))
     throw new AppError(AUTH_RECENT_SIGN_IN_REQUIRED);

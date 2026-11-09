@@ -41,6 +41,11 @@ import {
   type ClearEligibilityBlockResult,
   createClearEligibilityBlock,
 } from '../application/commands/clear-eligibility-block.js';
+import {
+  type CreateManualOverrideInput,
+  type CreateManualOverrideResult,
+  createCreateManualOverride,
+} from '../application/commands/create-manual-override.js';
 import { createCreateEligibilityBlock } from '../application/commands/create-eligibility-block.js';
 import type {
   CreateEligibilityBlockInput,
@@ -52,6 +57,8 @@ import {
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
+  MANUAL_OVERRIDE_CREATE,
+  MANUAL_OVERRIDE_READ,
   PERMISSION_TABLE,
   POLICY_DECISION_READ,
   POLICY_VERSION_ACTIVATE,
@@ -78,6 +85,7 @@ import {
   readCreateVersion,
   readHoldQuery,
   readId,
+  readOverrideBlock,
   readPlaceHold,
   readTransition,
   requestInvalid,
@@ -85,7 +93,9 @@ import {
 import { createRetirePolicyVersion } from '../application/commands/retire-policy-version.js';
 import { createSafetyEscalatedConsumer } from '../application/commands/safety-escalated-consumer.js';
 import { createValidatePolicyVersion } from '../application/commands/validate-policy-version.js';
+import { createGetEligibilityBlockSubject } from '../application/queries/get-eligibility-block-subject.js';
 import { createGetEligibilityBlocks } from '../application/queries/get-eligibility-blocks.js';
+import { createGetOverrideHistory } from '../application/queries/get-override-history.js';
 import { createGetPolicyDecision } from '../application/queries/get-policy-decision.js';
 import { createGetPolicyVersion } from '../application/queries/get-policy-version.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
@@ -93,6 +103,7 @@ import { createListPolicies } from '../application/queries/list-policies.js';
 import { createListRiskQueue } from '../application/queries/list-risk-queue.js';
 import {
   type EligibilityBlocksResponse,
+  type OverrideHistoryResponse,
   type PolicyDecisionResponse,
   type PolicyListResponse,
   type PolicyVersionDetailResponse,
@@ -102,6 +113,7 @@ import {
   type RetiredPolicyVersionResponse,
   type RiskQueueResponse,
   eligibilityBlocksResponse,
+  overrideHistoryResponse,
   policyDecisionResponse,
   policyListResponse,
   policyVersionDetailResponse,
@@ -114,8 +126,14 @@ import {
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
 
 export {
+  ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  OVERRIDE_CONTRACTOR_PERSON_REFUSED,
+  OVERRIDE_ELIGIBILITY_CHECK_FAILED,
+  OVERRIDE_NEW_ONBOARDING_REQUIRED,
+  OVERRIDE_REINSTATEMENT_STATE_INVALID,
+  OVERRIDE_SCOPE_UNKNOWN,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
   POLICY_DECISION_NOT_FOUND,
   POLICY_EFFECTIVE_WINDOW_INVALID,
@@ -139,6 +157,8 @@ export {
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
+  MANUAL_OVERRIDE_CREATE,
+  MANUAL_OVERRIDE_READ,
   PERMISSION_TABLE,
   POLICY_DECISION_READ,
   POLICY_VERSION_ACTIVATE,
@@ -160,6 +180,7 @@ export type {
 } from '../application/commands/permissions.js';
 export type {
   CreateVersionRequest,
+  OverrideBlockRequest,
   PlaceHoldRequest,
   ScopeNode,
   SubjectRequest,
@@ -253,6 +274,12 @@ export interface TrustRiskCommands {
     CreateEligibilityBlockResult
   >;
   readonly clearEligibilityBlock: Command<ClearEligibilityBlockInput, ClearEligibilityBlockResult>;
+  /**
+   * `CreateManualOverride` (FIX-RISK-012 D-4): the governed override of an eligibility outcome. The
+   * staff route `overrideEligibilityBlock` is its only HTTP caller; the reinstatement kind (D-8)
+   * has none until Supply adds its row (hand-off H-1).
+   */
+  readonly createManualOverride: Command<CreateManualOverrideInput, CreateManualOverrideResult>;
 }
 
 export interface TrustRiskQueries {
@@ -266,6 +293,15 @@ export interface TrustRiskQueries {
   readonly getEligibilityBlocks: (
     query: EligibilityBlocksQuery,
   ) => Promise<EligibilityBlocksResponse>;
+  /** `GetOverrideHistory` (FIX-RISK-012 D-13); the read is audited in its own transaction. */
+  readonly getOverrideHistory: (query: EligibilityBlocksQuery) => Promise<OverrideHistoryResponse>;
+  /**
+   * `GetEligibilityBlockSubject` (FIX-RISK-012 D-10): whom a block is about, for the override
+   * route's independence scope; unaudited, never shown to the caller.
+   */
+  readonly getEligibilityBlockSubject: (blockId: string) => Promise<{
+    readonly subject: { readonly type: 'technician' | 'contractor'; readonly id: string };
+  }>;
 }
 
 export interface EligibilityBlocksQuery {
@@ -284,6 +320,7 @@ export const TRUST_RISK_REQUESTS = Object.freeze({
   createVersion: readCreateVersion,
   transition: readTransition,
   placeHold: readPlaceHold,
+  overrideBlock: readOverrideBlock,
   holdQuery: readHoldQuery,
   id: readId,
   invalid: requestInvalid,
@@ -360,7 +397,10 @@ export function createTrustRiskApplication(
   const record = createRecordRiskFinding({ ...shared, outbox });
   const createBlock = createCreateEligibilityBlock({ ...shared, outbox });
   const clearBlock = createClearEligibilityBlock({ ...shared, outbox });
+  const createOverride = createCreateManualOverride({ ...shared, outbox });
   const getEligibilityBlocks = createGetEligibilityBlocks(shared);
+  const getOverrideHistory = createGetOverrideHistory(shared);
+  const getEligibilityBlockSubject = createGetEligibilityBlockSubject(shared);
   const listRiskQueue = createListRiskQueue(shared);
   const place = createPlaceRetentionHold(shared);
   const release = createReleaseRetentionHold(shared);
@@ -385,6 +425,7 @@ export function createTrustRiskApplication(
     recordRiskFinding: (tx, input) => record.handle(tx, input),
     createEligibilityBlock: (tx, input) => createBlock.handle(tx, input),
     clearEligibilityBlock: (tx, input) => clearBlock.handle(tx, input),
+    createManualOverride: (tx, input) => createOverride.handle(tx, input),
   };
   const queries: TrustRiskQueries = {
     listPolicies: () =>
@@ -436,6 +477,21 @@ export function createTrustRiskApplication(
         });
         return eligibilityBlocksResponse(result);
       }),
+    // D-13: the staff read of one subject's overrides is audited in the read's own transaction, with
+    // the subject reference and the size of the answer only; the reason text is never returned
+    getOverrideHistory: (query) =>
+      database.transaction(async (tx) => {
+        const result = await getOverrideHistory.handle(tx, { subject: query.subject });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: MANUAL_OVERRIDE_READ.key,
+          resource: { type: query.subject.type, id: query.subject.id },
+          after: { count: result.overrides.length },
+        });
+        return overrideHistoryResponse(result);
+      }),
+    getEligibilityBlockSubject: (blockId) =>
+      database.transaction((tx) => getEligibilityBlockSubject.handle(tx, { blockId })),
   };
   const observations: TrustRiskObservations = {
     retiredByCommand: () => {
@@ -469,6 +525,8 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   createEligibilityBlock: ELIGIBILITY_BLOCK_CREATE,
   clearEligibilityBlock: ELIGIBILITY_BLOCK_CLEAR,
   getEligibilityBlocks: ELIGIBILITY_BLOCK_READ,
+  createManualOverride: MANUAL_OVERRIDE_CREATE,
+  getOverrideHistory: MANUAL_OVERRIDE_READ,
 } as const);
 
 export interface TrustRiskWorkerOptions {

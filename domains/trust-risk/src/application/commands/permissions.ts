@@ -102,6 +102,15 @@ export const ELIGIBILITY_BLOCK_READ = declare(
   'Read the eligibility blocks of one subject, without any cause or operation identifier (GetEligibilityBlocks).',
 );
 
+export const MANUAL_OVERRIDE_CREATE = declare(
+  'risk.manual-override.create',
+  'Override an eligibility outcome with a full record: clear an eligibility block, or record the authority for a suspended technician to return (CreateManualOverride); needs a sign-in within 15 minutes and never a person acting for the contractor concerned.',
+);
+export const MANUAL_OVERRIDE_READ = declare(
+  'risk.manual-override.read',
+  'Read the overrides recorded for one subject, without their reason text (GetOverrideHistory).',
+);
+
 /** One row of the Authorization table (requirement step 2; ADR-0012 R11). */
 export interface PermissionTableRow {
   readonly permission: PermissionDefinition;
@@ -127,7 +136,7 @@ function row(
   });
 }
 
-/** The fifteen Trust & Risk permissions, their resource types, holder and operations. */
+/** The seventeen Trust & Risk permissions, their resource types, holder and operations. */
 export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
   row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
@@ -144,6 +153,8 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(ELIGIBILITY_BLOCK_CREATE, null, ['CreateEligibilityBlock']),
   row(ELIGIBILITY_BLOCK_CLEAR, 'eligibility_block', ['ClearEligibilityBlock']),
   row(ELIGIBILITY_BLOCK_READ, null, ['GetEligibilityBlocks']),
+  row(MANUAL_OVERRIDE_CREATE, null, ['CreateManualOverride', 'GetEligibilityBlockSubject']),
+  row(MANUAL_OVERRIDE_READ, null, ['GetOverrideHistory']),
 ]);
 
 /** Every Trust & Risk permission, for a composition root's permission catalogue. */

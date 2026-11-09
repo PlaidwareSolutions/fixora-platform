@@ -5,6 +5,7 @@ const LIFECYCLE = 'FIX-RISK-003';
 const APPLICATION = 'FIX-RISK-002';
 const AUTHORING = 'FIX-RISK-005';
 const ELIGIBILITY = 'FIX-RISK-010';
+const OVERRIDE = 'FIX-RISK-012';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
@@ -306,6 +307,87 @@ export const ELIGIBILITY_BLOCK_TRANSITION_INVALID = defineError({
   description: 'details.from is the block status and details.operation is clear.',
 });
 
+/**
+ * The clear reason does not fit the block's reason (FIX-RISK-012 decision D-3, closing FIX-RISK-010
+ * N-2): `CREDENTIAL_RENEWED` clears only a credential block. `details` holds the two closed codes.
+ */
+export const ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH = defineError({
+  code: 'ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The clear reason does not fit the reason the eligibility block was recorded for.',
+  owner: OVERRIDE,
+  description:
+    'details.block_reason_code and details.clear_reason_code are members of the closed sets; nothing was written.',
+});
+
+/**
+ * The person acting is the contractor concerned, belongs to it, or is the technician concerned
+ * (FIX-RISK-012 decision D-7; invariant 4): never a contractor for themselves, whatever their role is
+ * called.
+ */
+export const OVERRIDE_CONTRACTOR_PERSON_REFUSED = defineError({
+  code: 'OVERRIDE_CONTRACTOR_PERSON_REFUSED',
+  category: 'POLICY',
+  status: 403,
+  retryable: false,
+  message: 'This override must be made by someone independent of the contractor concerned.',
+  owner: OVERRIDE,
+});
+
+/**
+ * The independence of the override could not be shown (FIX-RISK-012 decision D-7): the scope was
+ * missing, unreadable, incomplete or for another subject. Fails closed; a person reviews it.
+ */
+export const OVERRIDE_SCOPE_UNKNOWN = defineError({
+  code: 'OVERRIDE_SCOPE_UNKNOWN',
+  category: 'POLICY',
+  status: 403,
+  retryable: false,
+  message: 'The independence of this override could not be confirmed.',
+  owner: OVERRIDE,
+});
+
+/**
+ * A reinstatement needs a suspended technician (OD-SUP-003-02; FIX-RISK-012 decision D-8).
+ * `details.technician_status` is the closed status given.
+ */
+export const OVERRIDE_REINSTATEMENT_STATE_INVALID = defineError({
+  code: 'OVERRIDE_REINSTATEMENT_STATE_INVALID',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'Only a suspended technician can be reinstated.',
+  owner: OVERRIDE,
+});
+
+/**
+ * An inactive or rejected technician is not reinstated: they start a new onboarding (OD-SUP-003-02;
+ * FIX-RISK-012 decision D-8).
+ */
+export const OVERRIDE_NEW_ONBOARDING_REQUIRED = defineError({
+  code: 'OVERRIDE_NEW_ONBOARDING_REQUIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This technician cannot be reinstated and must start a new onboarding.',
+  owner: OVERRIDE,
+});
+
+/**
+ * The eligibility check that must precede a reinstatement did not pass (OD-SUP-003-02; FIX-RISK-012
+ * decision D-8). Any answer but `ELIGIBLE`, including an unknown one, is this refusal.
+ */
+export const OVERRIDE_ELIGIBILITY_CHECK_FAILED = defineError({
+  code: 'OVERRIDE_ELIGIBILITY_CHECK_FAILED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The technician must pass the eligibility check before they can be reinstated.',
+  owner: OVERRIDE,
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -330,4 +412,10 @@ export const RISK_ERRORS = Object.freeze([
   RISK_INPUT_SOURCE_UNAVAILABLE,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
+  OVERRIDE_CONTRACTOR_PERSON_REFUSED,
+  OVERRIDE_SCOPE_UNKNOWN,
+  OVERRIDE_REINSTATEMENT_STATE_INVALID,
+  OVERRIDE_NEW_ONBOARDING_REQUIRED,
+  OVERRIDE_ELIGIBILITY_CHECK_FAILED,
 ] as const);
