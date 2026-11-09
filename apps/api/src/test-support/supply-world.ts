@@ -65,6 +65,7 @@ export class SupplyWorld {
     control.block = 'CLEAR';
     control.area = 'COVERED';
     control.regionLookupFails = false;
+    control.store = 'ok';
     for (const key of Object.keys(control.backgroundChecks)) {
       Reflect.deleteProperty(control.backgroundChecks, key);
     }
@@ -464,5 +465,125 @@ export class SupplyWorld {
       ),
     };
     return JSON.stringify(rows);
+  }
+}
+
+export type DecisionName =
+  | 'confirmOnboardingStep'
+  | 'confirmPaymentReadiness'
+  | 'approveTechnician'
+  | 'rejectTechnician'
+  | 'activateTechnician'
+  | 'suspendTechnician'
+  | 'startCredentialVerification'
+  | 'verifyCredential'
+  | 'rejectCredential';
+
+export interface PreparedDecision {
+  readonly operationId: DecisionName;
+  readonly path: string;
+  readonly body: Record<string, unknown>;
+  readonly technicianId: string;
+  readonly credentialId?: string;
+  readonly contractorId: string;
+}
+
+/** The names of the decisions a staff member takes, in the order the onboarding path meets them. */
+export const DECISION_NAMES: readonly DecisionName[] = [
+  'confirmOnboardingStep',
+  'confirmPaymentReadiness',
+  'approveTechnician',
+  'rejectTechnician',
+  'activateTechnician',
+  'suspendTechnician',
+  'startCredentialVerification',
+  'verifyCredential',
+  'rejectCredential',
+];
+
+/** A fresh resource in the state the decision needs, and the call that takes the decision. */
+export async function prepareDecision(
+  world: SupplyWorld,
+  company: Company,
+  name: DecisionName,
+): Promise<PreparedDecision> {
+  const base = { operationId: name, contractorId: company.id };
+  switch (name) {
+    case 'confirmOnboardingStep': {
+      const t = await world.technicianAt(company, 'IDENTITY_PENDING');
+      return {
+        ...base,
+        path: `/manage/technicians/${t.id}/steps/identity/confirm`,
+        body: { expected_version: t.version },
+        technicianId: t.id,
+      };
+    }
+    case 'confirmPaymentReadiness': {
+      const t = await world.technicianAt(company, 'PAYMENT_PENDING');
+      return {
+        ...base,
+        path: `/manage/technicians/${t.id}/payment-readiness/confirm`,
+        body: { expected_version: t.version, reason_code: 'MANUAL_CONFIRMATION_FIXTURE' },
+        technicianId: t.id,
+      };
+    }
+    case 'approveTechnician':
+    case 'rejectTechnician': {
+      const t = await world.technicianAt(company, 'REVIEW');
+      const approve = name === 'approveTechnician';
+      return {
+        ...base,
+        path: `/manage/technicians/${t.id}/${approve ? 'approve' : 'reject'}`,
+        body: approve
+          ? { expected_version: t.version }
+          : { expected_version: t.version, reason_code: 'FIXTURE_REASON' },
+        technicianId: t.id,
+      };
+    }
+    case 'activateTechnician': {
+      const t = await world.technicianAt(company, 'APPROVED');
+      await world.makeActivatable(company, t.id);
+      return {
+        ...base,
+        path: `/manage/technicians/${t.id}/activate`,
+        body: { expected_version: t.version },
+        technicianId: t.id,
+      };
+    }
+    case 'suspendTechnician': {
+      const t = await world.technicianAt(company, 'APPROVED');
+      return {
+        ...base,
+        path: `/manage/technicians/${t.id}/suspend`,
+        body: { expected_version: t.version, reason_code: 'FIXTURE_REASON' },
+        technicianId: t.id,
+      };
+    }
+    case 'startCredentialVerification': {
+      const t = await world.invite(company);
+      const credential = await world.credential(company, t.id);
+      return {
+        ...base,
+        path: `/manage/credentials/${credential.id}/start-verification`,
+        body: { expected_version: credential.version },
+        technicianId: t.id,
+        credentialId: credential.id,
+      };
+    }
+    case 'verifyCredential':
+    case 'rejectCredential': {
+      const t = await world.invite(company);
+      const credential = await world.verifyingCredential(company, t.id);
+      const verify = name === 'verifyCredential';
+      return {
+        ...base,
+        path: `/manage/credentials/${credential.id}/${verify ? 'verify' : 'reject'}`,
+        body: verify
+          ? { expected_version: credential.version }
+          : { expected_version: credential.version, reason_code: 'FIXTURE_REASON' },
+        technicianId: t.id,
+        credentialId: credential.id,
+      };
+    }
   }
 }

@@ -41,6 +41,8 @@ export interface SupplyPortControl {
   regionLookupFails: boolean;
   /** FIX-SUP-005: what the background-check provider fake answers, by `providerKey/providerReference`. */
   readonly backgroundChecks: Record<string, BackgroundCheckReading>;
+  /** FIX-SUP-005: the object store fails when asked to sign an upload, or to inspect an object. */
+  store: 'ok' | 'sign' | 'inspect';
   readonly calls: { scope: number; gate: number; regions: number };
 }
 
@@ -79,6 +81,7 @@ export function supplyRoutesForTests(input: {
     regions: new Set(),
     regionLookupFails: false,
     backgroundChecks: {},
+    store: 'ok',
     calls: { scope: 0, gate: 0, regions: 0 },
   };
   const store = createMemoryObjectStore();
@@ -92,7 +95,18 @@ export function supplyRoutesForTests(input: {
     logger: input.logger,
     telemetry: input.telemetry,
     outbox: input.outbox,
-    objectStore: store,
+    objectStore: {
+      bucket: store.bucket,
+      signUpload(request) {
+        if (control.store === 'sign') throw new Error('storage unavailable');
+        return store.signUpload(request);
+      },
+      signRead: (request) => store.signRead(request),
+      inspect(key, context) {
+        if (control.store === 'inspect') return Promise.reject(new Error('storage unavailable'));
+        return store.inspect(key, context);
+      },
+    },
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
     deciderScope: {
       contractorIdsOf(userId) {
