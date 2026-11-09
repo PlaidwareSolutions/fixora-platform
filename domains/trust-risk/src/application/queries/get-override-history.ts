@@ -11,7 +11,7 @@ import {
   commandRuntime,
   inputRecord,
 } from '../commands/command-support.js';
-import { type ManualOverrideDto } from '../commands/create-manual-override.js';
+import type { ManualOverrideDto } from '../commands/create-manual-override.js';
 import { MANUAL_OVERRIDE_READ } from '../commands/permissions.js';
 
 /**

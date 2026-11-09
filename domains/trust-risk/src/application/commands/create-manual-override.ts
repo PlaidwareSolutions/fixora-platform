@@ -39,7 +39,7 @@ import {
   outboxOf,
   repositoryOptions,
 } from './command-support.js';
-import { type EligibilityBlockDto } from './create-eligibility-block.js';
+import type { EligibilityBlockDto } from './create-eligibility-block.js';
 import { MANUAL_OVERRIDE_CREATE } from './permissions.js';
 
 /**

@@ -584,7 +584,10 @@ describe('the override route (FIX-RISK-012 D-6, D-7, D-10)', () => {
     expect((calls.inputs[0] as { operationId: string }).operationId).toMatch(/^[0-9a-f-]{36}$/);
     expect(response).toMatchObject({
       data: {
-        override: { manual_override_id: expect.any(String), eligibility_block_id: BLOCK_ID },
+        override: {
+          manual_override_id: '2f2f2f2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+          eligibility_block_id: BLOCK_ID,
+        },
         block: { status: 'CLEARED' },
       },
     });
