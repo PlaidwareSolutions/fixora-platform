@@ -1,6 +1,6 @@
 # FIX-CON-001 - Contractor authentication/org context
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 10 (approved 2026-11-07)  
 **Priority:** P0  
