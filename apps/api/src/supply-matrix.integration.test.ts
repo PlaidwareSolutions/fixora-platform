@@ -14,7 +14,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-SUP-005 acceptance criterion 1: every Marketplace Supply route has allow and deny cases, over
  * the real pipeline, the real PostgreSQL and the real Customer & Identity `Authorizer` with the
  * migrated seeds (ADR-0012 R9 as amended: the organization is `supply.contractors.id`, resolved from
- * the resource by the route). One row per route (34: 23 public-side, 11 staff). An **allow** is a
+ * the resource by the route). One row per route (37: 26 public-side, 11 staff). An **allow** is a
  * success that writes (a read answers 200 with data), never merely "authorised". Every **deny** is
  * run first, and the fingerprint of everything the request could have written (state, versions,
  * operation records, audit rows, outbox rows, confirmations, evidence) must be identical afterwards.
@@ -221,6 +221,73 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           deny: contractorReadDeny(c),
           writes: false,
         }),
+    },
+    {
+      operationId: 'updateContractorProfile',
+      permission: 'contractor.update',
+      kind: 'public',
+      make: async (c, w) => {
+        const company = await w.company();
+        const version = (await w.get(company.admin, 'getContractor', `/contractors/${company.id}`))
+          .data.version;
+        return {
+          method: 'POST',
+          path: `/contractors/${company.id}/profile`,
+          body: { expected_version: version, legal_name: 'Fixture Heating Renamed LLC' },
+          ids: { contractors: [company.id] },
+          allow: [{ label: 'administrator', who: company.admin, status: 200 }],
+          deny: [
+            { label: 'anonymous', who: undefined, ...UNAUTHENTICATED },
+            { label: 'no role', who: c.stranger, ...FORBIDDEN },
+            { label: 'wrong role (technician)', who: company.tech, ...FORBIDDEN },
+            { label: 'wrong organization (administrator of A)', who: c.a.admin, ...FORBIDDEN },
+            { label: 'wrong organization (technician of B)', who: c.b.tech, ...FORBIDDEN },
+            { label: 'removed member of A (membership ended)', who: c.removed, ...FORBIDDEN },
+            { label: 'suspended administrator', who: company.admin, suspended: true, ...FORBIDDEN },
+          ],
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'getContractorAgreement',
+      permission: 'contractor.read',
+      kind: 'public',
+      make: (c) =>
+        Promise.resolve({
+          method: 'GET',
+          path: `/contractors/${c.a.id}/agreement`,
+          ids: { contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'technician of A', who: c.a.tech, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: contractorReadDeny(c),
+          writes: false,
+        }),
+    },
+    {
+      operationId: 'acceptContractorAgreement',
+      permission: 'contractor.agreement.accept',
+      kind: 'public',
+      make: (c, w) => {
+        // the allowed call needs an active version; the denials are decided before it is read
+        w.api.supply.control.agreement = 'FIXTURE-VERSION-1';
+        return Promise.resolve({
+          method: 'POST',
+          path: `/contractors/${c.a.id}/agreement/acceptance`,
+          body: { version_label: 'FIXTURE-VERSION-1' },
+          ids: { contractors: [c.a.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 201 }],
+          deny: [
+            ...adminDeny(c, true),
+            // an acceptance is the company's own act: staff hold no key to record one for it
+            { label: 'staff (not the company)', who: c.staff, ...FORBIDDEN },
+          ],
+          writes: true,
+        });
+      },
     },
     {
       operationId: 'getContractorServiceZones',
@@ -780,7 +847,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (34: 23 public-side, 11 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (37: 26 public-side, 11 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
@@ -791,7 +858,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    expect(supply).toHaveLength(34);
+    expect(supply).toHaveLength(37);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -805,7 +872,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
     expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
-    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(23);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(26);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
       expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
@@ -882,8 +949,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   );
 
   test('the size of the matrix is pinned', () => {
-    // 34 routes; the counts change only with a row, a person or a case added or removed on purpose
-    expect(executed).toEqual({ allow: 45, deny: 255 });
+    // 37 routes; the counts change only with a row, a person or a case added or removed on purpose
+    expect(executed).toEqual({ allow: 50, deny: 276 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
@@ -932,5 +999,189 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     const technician = await world.invite(cast.b);
     const read = await world.get(cast.staff, 'getTechnician', `/technicians/${technician.id}`);
     expect(read.status).toBe(200);
+  });
+
+  test('the company profile saves, survives a read, and a stale version or a blank name changes nothing (FIX-CON-002)', async () => {
+    const company = await world.company();
+    const path = `/contractors/${company.id}/profile`;
+    const read = () => world.get(company.admin, 'getContractor', `/contractors/${company.id}`);
+    const first = await read();
+    const version = first.data.version as number;
+    const saved = await world.post(company.admin, 'updateContractorProfile', path, {
+      expected_version: version,
+      legal_name: '  Fixture Renamed LLC  ',
+    });
+    expect([saved.status, saved.data.legal_name, saved.data.version]).toEqual([
+      200,
+      'Fixture Renamed LLC',
+      version + 1,
+    ]);
+    expect((await read()).data).toMatchObject({
+      legal_name: 'Fixture Renamed LLC',
+      version: version + 1,
+    });
+    // the stale version is refused and changes nothing
+    const stale = await world.post(company.admin, 'updateContractorProfile', path, {
+      expected_version: version,
+      legal_name: 'Fixture Stale LLC',
+    });
+    expect([stale.status, stale.code]).toEqual([409, 'VERSION_CONFLICT']);
+    // the same name is a no-op: no version bump
+    const same = await world.post(company.admin, 'updateContractorProfile', path, {
+      expected_version: version + 1,
+      legal_name: 'Fixture Renamed LLC',
+    });
+    expect([same.status, same.data.version]).toEqual([200, version + 1]);
+    // blank, over-long, unknown field: refused 400 and nothing written
+    for (const body of [
+      { expected_version: version + 1, legal_name: '   ' },
+      { expected_version: version + 1, legal_name: 'x'.repeat(201) },
+      { expected_version: version + 1, legal_name: 'Fixture LLC', display_name: 'nope' },
+      { expected_version: version + 1 },
+    ]) {
+      const refused = await world.post(company.admin, 'updateContractorProfile', path, body);
+      expect([JSON.stringify(body).slice(0, 40), refused.status]).toEqual([
+        JSON.stringify(body).slice(0, 40),
+        400,
+      ]);
+    }
+    expect((await read()).data).toMatchObject({
+      legal_name: 'Fixture Renamed LLC',
+      version: version + 1,
+    });
+    // a foreign administrator cannot rename this company, even naming it as its own in the body
+    const foreign = await world.post(cast.b.admin, 'updateContractorProfile', path, {
+      expected_version: version + 1,
+      legal_name: 'Fixture Takeover LLC',
+      organization_id: cast.b.id,
+    });
+    expect([foreign.status, foreign.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect((await read()).data.legal_name).toBe('Fixture Renamed LLC');
+  });
+
+  test('the agreement fails closed: with no active version nothing can be accepted and nothing is written (FIX-CON-002, OD-W3-01)', async () => {
+    const company = await world.company();
+    const path = `/contractors/${company.id}/agreement`;
+    const before = await world.fingerprint({ contractors: [company.id] });
+    const status = await world.get(company.admin, 'getContractorAgreement', path);
+    expect(status.data).toEqual({
+      contractor_id: company.id,
+      status: 'NOT_AVAILABLE',
+      active_version_label: null,
+      acceptance: null,
+    });
+    // a label the client invents is no more acceptable than none: there is no active version
+    for (const label of ['FIXTURE-VERSION-1', 'v1']) {
+      const refused = await world.post(
+        company.admin,
+        'acceptContractorAgreement',
+        `${path}/acceptance`,
+        { version_label: label },
+      );
+      expect([label, refused.status, refused.code]).toEqual([
+        label,
+        422,
+        'SUPPLY_AGREEMENT_NOT_AVAILABLE',
+      ]);
+    }
+    expect(await world.fingerprint({ contractors: [company.id] })).toEqual(before);
+    // a malformed label is a bad request, not an acceptance
+    const malformed = await world.post(
+      company.admin,
+      'acceptContractorAgreement',
+      `${path}/acceptance`,
+      { version_label: 'not a label!' },
+    );
+    expect(malformed.status).toBe(400);
+  });
+
+  test('an acceptance names its version, is the administrator, is idempotent and is history when the version moves (FIX-CON-002)', async () => {
+    const company = await world.company();
+    const path = `/contractors/${company.id}/agreement`;
+    const control = world.api.supply.control;
+    control.agreement = 'FIXTURE-VERSION-1';
+    const pending = await world.get(company.admin, 'getContractorAgreement', path);
+    expect(pending.data).toMatchObject({
+      status: 'PENDING',
+      active_version_label: 'FIXTURE-VERSION-1',
+      acceptance: null,
+    });
+    // a label that is not the active one is stale
+    const stale = await world.post(
+      company.admin,
+      'acceptContractorAgreement',
+      `${path}/acceptance`,
+      {
+        version_label: 'FIXTURE-VERSION-0',
+      },
+    );
+    expect([stale.status, stale.code]).toEqual([409, 'SUPPLY_AGREEMENT_VERSION_STALE']);
+    // staff cannot accept on a company's behalf, even with a version active
+    const staff = await world.post(cast.staff, 'acceptContractorAgreement', `${path}/acceptance`, {
+      version_label: 'FIXTURE-VERSION-1',
+    });
+    expect([staff.status, staff.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    const accepted = await world.post(
+      company.admin,
+      'acceptContractorAgreement',
+      `${path}/acceptance`,
+      { version_label: 'FIXTURE-VERSION-1' },
+    );
+    expect(accepted.status).toBe(201);
+    expect(accepted.data).toMatchObject({
+      status: 'ACCEPTED',
+      active_version_label: 'FIXTURE-VERSION-1',
+      acceptance: { version_label: 'FIXTURE-VERSION-1' },
+    });
+    const stored = await world.sql<{ accepted_by_user_id: string; accepted_at: string }>(
+      'SELECT accepted_by_user_id, accepted_at::text FROM supply.contractor_agreement_acceptances WHERE contractor_id = $1',
+      [company.id],
+    );
+    expect(stored.map((row) => row.accepted_by_user_id)).toEqual([company.admin.userId]);
+    // a second acceptance of the same version keeps the first record
+    const again = await world.post(
+      company.admin,
+      'acceptContractorAgreement',
+      `${path}/acceptance`,
+      {
+        version_label: 'FIXTURE-VERSION-1',
+      },
+    );
+    expect(again.status).toBe(200);
+    expect(again.data.acceptance).toEqual((accepted.data as { acceptance: unknown }).acceptance);
+    expect(
+      await world.sql(
+        'SELECT 1 FROM supply.contractor_agreement_acceptances WHERE contractor_id = $1',
+        [company.id],
+      ),
+    ).toHaveLength(1);
+    // the technician reads the status (contractor.read) but cannot accept
+    expect((await world.get(company.tech, 'getContractorAgreement', path)).data.status).toBe(
+      'ACCEPTED',
+    );
+    const tech = await world.post(company.tech, 'acceptContractorAgreement', `${path}/acceptance`, {
+      version_label: 'FIXTURE-VERSION-1',
+    });
+    expect(tech.status).toBe(403);
+    // a new active version is pending again; the earlier acceptance stays as history
+    control.agreement = 'FIXTURE-VERSION-2';
+    const moved = await world.get(company.admin, 'getContractorAgreement', path);
+    expect(moved.data).toMatchObject({
+      status: 'PENDING',
+      active_version_label: 'FIXTURE-VERSION-2',
+      acceptance: { version_label: 'FIXTURE-VERSION-1' },
+    });
+    // a malformed source is none: fail closed
+    control.agreement = 'not a label!';
+    expect((await world.get(company.admin, 'getContractorAgreement', path)).data.status).toBe(
+      'NOT_AVAILABLE',
+    );
+    // append only
+    await expect(
+      world.sql(
+        "UPDATE supply.contractor_agreement_acceptances SET version_label = 'X' WHERE contractor_id = $1",
+        [company.id],
+      ),
+    ).rejects.toThrow();
   });
 });

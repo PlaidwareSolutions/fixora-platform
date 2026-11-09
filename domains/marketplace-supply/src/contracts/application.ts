@@ -38,9 +38,11 @@ import {
   suspendTechnician,
 } from '../application/commands/technician-commands.js';
 import {
+  acceptContractorAgreement,
   inviteTechnician,
   createContractor,
   setServiceZones,
+  updateContractorProfile,
 } from '../application/commands/contractor-commands.js';
 import {
   confirmCredentialEvidenceUpload,
@@ -80,6 +82,7 @@ import {
 import type { SupplyJobRuntime } from '../application/commands/job-runtime.js';
 import { createSupplyQueries } from '../application/queries/supply-queries.js';
 import { jobRepository } from '../infrastructure/repositories/job-repository.js';
+import { agreementAcceptanceRepository } from '../infrastructure/repositories/agreement-repository.js';
 import { contractorRepository } from '../infrastructure/repositories/contractor-repository.js';
 import { applicationRepository } from '../infrastructure/repositories/application-repository.js';
 import { credentialRepository } from '../infrastructure/repositories/credential-repository.js';
@@ -96,8 +99,10 @@ export type {
 } from '../application/commands/runtime.js';
 export {
   BACKGROUND_CHECK_RECORD,
+  CONTRACTOR_AGREEMENT_ACCEPT,
   CONTRACTOR_CREATE,
   CONTRACTOR_READ,
+  CONTRACTOR_UPDATE,
   CREDENTIAL_EVIDENCE_UPLOAD,
   CREDENTIAL_READ,
   CREDENTIAL_REJECT,
@@ -204,6 +209,12 @@ export interface SupplyApplicationOptions {
   readonly objectStore?: ObjectStore;
   /** OD-SUP-002-01: absent or `null` until the founder decides; every upload request is refused. */
   readonly evidenceLimits?: EvidenceLimits | null;
+  /**
+   * OD-W3-01: the label of the active contractor agreement version. Absent until counsel answers and
+   * a later requirement adopts the wording; with none, every acceptance is refused and the agreement
+   * reads as not available (fail closed). Neither deployable composes it today.
+   */
+  readonly agreementVersion?: () => string | null;
   /** Test-only. */
   readonly clock?: () => Date;
   /** Test-only. */
@@ -252,6 +263,8 @@ export function createSupplyApplication(options: SupplyApplicationOptions) {
     technicians: technicianRepository,
     credentials: credentialRepository,
     contractors: contractorRepository,
+    agreements: agreementAcceptanceRepository,
+    agreementVersion: options.agreementVersion ?? (() => null),
     zones: serviceZoneRepository,
     reference: referenceRepository,
     operations: operationRepository,
@@ -273,6 +286,8 @@ export function createSupplyApplication(options: SupplyApplicationOptions) {
   });
   const commands = Object.freeze({
     createContractor: bind(runtime, createContractor),
+    updateContractorProfile: bind(runtime, updateContractorProfile),
+    acceptContractorAgreement: bind(runtime, acceptContractorAgreement),
     inviteTechnician: bind(runtime, inviteTechnician),
     createTechnicianProfile: bind(runtime, createTechnicianProfile),
     submitTechnicianProfile: bind(runtime, submitTechnicianProfile),

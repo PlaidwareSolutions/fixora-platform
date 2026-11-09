@@ -43,6 +43,8 @@ export interface SupplyPortControl {
   readonly backgroundChecks: Record<string, BackgroundCheckReading>;
   /** FIX-SUP-005: the object store fails when asked to sign an upload, or to inspect an object. */
   store: 'ok' | 'sign' | 'inspect';
+  /** FIX-CON-002: the active agreement version label a suite pretends counsel adopted; `null` is none. */
+  agreement: string | null;
   readonly calls: { scope: number; gate: number; regions: number };
 }
 
@@ -82,6 +84,7 @@ export function supplyRoutesForTests(input: {
     regionLookupFails: false,
     backgroundChecks: {},
     store: 'ok',
+    agreement: null,
     calls: { scope: 0, gate: 0, regions: 0 },
   };
   const store = createMemoryObjectStore();
@@ -107,6 +110,7 @@ export function supplyRoutesForTests(input: {
         return store.inspect(key, context);
       },
     },
+    agreementVersion: () => control.agreement,
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
     deciderScope: {
       contractorIdsOf(userId) {

@@ -1226,6 +1226,28 @@ export type CreateContractorRequest = {
   readonly legal_name: string;
 };
 
+/** The business profile of a contractor company at the version the caller read (FIX-CON-002). The legal name is the only profile field the Supply specification names. */
+export type UpdateContractorProfileRequest = {
+  readonly expected_version: number;
+  readonly legal_name: string;
+};
+
+/** The agreement version label the administrator was shown (FIX-CON-002). It must equal the active version label. */
+export type AcceptContractorAgreementRequest = {
+  readonly version_label: string;
+};
+
+/** The agreement status of a contractor company. Versions are named by label; no agreement wording is part of the answer (OD-W3-01). */
+export type ContractorAgreementResponse = {
+  readonly contractor_id: string;
+  readonly status: "NOT_AVAILABLE" | "PENDING" | "ACCEPTED";
+  readonly active_version_label: string | null;
+  readonly acceptance: {
+    readonly version_label: string;
+    readonly accepted_at: string;
+  } | null;
+};
+
 /** A command at the version of the record the caller read (FIX-API-004). */
 export type ExpectedVersionRequest = {
   readonly expected_version: number;
@@ -1412,6 +1434,18 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: ContractorResponse;
   };
+  readonly getContractorAgreement: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorAgreementResponse;
+  };
+  readonly acceptContractorAgreement: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: AcceptContractorAgreementRequest;
+    readonly data: ContractorAgreementResponse;
+  };
   readonly submitContractorCredential: {
     readonly params: { readonly contractorId: string; };
     readonly query: undefined;
@@ -1423,6 +1457,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RecordInsuranceRequest;
     readonly data: SupplyCredentialResponse;
+  };
+  readonly updateContractorProfile: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: UpdateContractorProfileRequest;
+    readonly data: ContractorResponse;
   };
   readonly getContractorServiceZones: {
     readonly params: { readonly contractorId: string; };

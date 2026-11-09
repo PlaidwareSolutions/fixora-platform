@@ -36,6 +36,8 @@ const COMMANDS: Readonly<Record<string, readonly string[]>> = {
   RejectTechnician: ['rejectTechnician'],
   RequestCredentialEvidenceUpload: ['requestCredentialEvidenceUpload'],
   ConfirmCredentialEvidenceUpload: ['confirmCredentialEvidenceUpload'],
+  UpdateContractorProfile: ['updateContractorProfile'],
+  AcceptContractorAgreement: ['acceptContractorAgreement'],
 };
 
 const QUERIES: Readonly<Record<string, string>> = {
@@ -47,6 +49,7 @@ const QUERIES: Readonly<Record<string, string>> = {
   GetCredentialStatus: 'getCredentialStatus',
   GetServiceZones: 'getServiceZones',
   GetMyTechnician: 'getMyTechnician',
+  GetContractorAgreement: 'getContractorAgreement',
 };
 
 /** Deferred, each with its reason (plan section 2). */
@@ -112,10 +115,10 @@ describe('FIX-SUP-002 application contract', () => {
     for (const reason of Object.values(DEFERRED_QUERIES)) expect(reason.length).toBeGreaterThan(20);
   });
 
-  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 24 keys, none repeated', () => {
+  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 26 keys, none repeated', () => {
     const permissions = application.SUPPLY_PERMISSIONS;
-    expect(permissions).toHaveLength(24);
-    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(24);
+    expect(permissions).toHaveLength(26);
+    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(26);
     const platform = permissions
       .filter((p) => p.resourceType === null)
       .map((p) => p.permission.key);

@@ -42,6 +42,9 @@ export const isDate = (value: unknown): value is Date =>
 export { isRecord };
 
 /** Text of 1 to `max` characters, well-formed UTF-16, holding no control character. */
+/** An agreement version label (FIX-CON-002): a short token, never wording. */
+export const VERSION_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
 export function isText(value: unknown, max: number): value is string {
   return (
     typeof value === 'string' &&

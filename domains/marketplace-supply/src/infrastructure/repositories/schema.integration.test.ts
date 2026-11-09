@@ -81,6 +81,8 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
         // FIX-SUP-004 (0033): the consumers' recalculation requests and the decision record
         'eligibility_recalculation_requests',
         'eligibility_decisions',
+        // FIX-CON-002 (0038): the labelled agreement acceptance, no wording
+        'contractor_agreement_acceptances',
       ].sort(),
     );
   });
