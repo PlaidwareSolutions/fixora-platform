@@ -61,4 +61,6 @@
 
 ## 5. Evidence and completion
 
-Filled at delivery.
+No API, contract, permission, matrix or count change, so the full `apps/api` integration suite was not run (nothing it covers was touched). Run in this worktree on the final tree: `pnpm -F @fixora/contractor-web test` (18 files, 109 tests), `lint` and `typecheck` of the contractor app and `@fixora/e2e-tests`, `pnpm format:check`, `pnpm run secrets:scan`, `pnpm run lint:root`, `pnpm run workspace:test` (1327 tests, 1 skipped), `pnpm test:architecture` (31 tasks), `pnpm build` then `pnpm run bundles:check`, and `playwright test con-00` (31 passed, ports and database private to this worktree).
+
+Completion: pending independent review and merge; DONE only by reconciliation after merge.
