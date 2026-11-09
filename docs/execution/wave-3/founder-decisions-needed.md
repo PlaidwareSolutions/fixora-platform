@@ -154,6 +154,25 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 - `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days) was set in the environment templates (#249), the Railway manifests (#254) and the deployed environments (applied and verified with `apply.mjs`, 2026-11-08).
 - FIX-CON-004 should tie the technician slot to the Identity invitation (hand-off H-10 of the FIX-SUP-002 plan): today any technician-role member of the same contractor can claim any open `INVITED` slot of it.
 
+## 6b. FIX-CON-002 findings (2026-11-09)
+
+Nothing below is a founder answer; each placeholder fails closed.
+
+### New: OD-CON-002-01 What a contractor company profile contains (founder, with counsel for any legal field)
+
+- **Question.** Beyond the legal name, which facts does Fixora keep in a company's business profile (for example a trading name, a business address, a contact person, a phone number, a tax or registration identifier, the business structure)?
+- **Why.** The Contractor entity of the Supply specification names the legal name only, the contractor app specification names the screen "Business profile and contacts" without listing fields, and several candidate fields are personal data or legal facts (a tax identifier, a classification, a contact person) that engineering does not decide.
+- **Blocks.** Nothing now: the profile screen edits the legal name. Each added field is one expand migration, one command change and one form row.
+- **Recommendation.** Decide with OD-W3-01 (the classification and agreement answer), because the legally required profile facts follow from it.
+
+### Placeholder: OD-W3-01 the contractor agreement
+
+| ID | Placeholder | Behaviour |
+| --- | --- | --- |
+| OD-W3-01 | No agreement version is active and no wording exists. The acceptance record stores a version label, the person and the time, never wording. The active version comes from the `agreementVersion` option of the Supply application, which the API leaves at `() => null` (the worker does not use it) | `GET .../agreement` answers `NOT_AVAILABLE`; `POST .../agreement/acceptance` answers 422 `SUPPLY_AGREEMENT_NOT_AVAILABLE` and writes nothing; the screen offers nothing to accept |
+
+Hand-off for the requirement that adopts counsel's wording: it must supply the version label source, the surface where the administrator reads the wording before accepting (the accept button reads only a label today), and the decision whether an earlier acceptance must be repeated for a new version (today a new version reads as pending again and the earlier acceptance stays as history).
+
 ## 7. Founder round 9 (2026-11-08, evening)
 
 Asked by the lead in two batches; the founder took the recommended option in each. Items marked "lead-adopted" follow the owner's standing auto-adopt rule and the founder may overrule them.

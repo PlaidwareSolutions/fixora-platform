@@ -66,6 +66,7 @@ export class SupplyWorld {
     control.area = 'COVERED';
     control.regionLookupFails = false;
     control.store = 'ok';
+    control.agreement = null;
     for (const key of Object.keys(control.backgroundChecks)) {
       Reflect.deleteProperty(control.backgroundChecks, key);
     }
@@ -438,6 +439,10 @@ export class SupplyWorld {
       credentials: await this.sql(
         'SELECT id, status, version FROM supply.credentials WHERE id = ANY($1::uuid[]) OR technician_id = ANY($2::uuid[]) OR contractor_id = ANY($3::uuid[]) ORDER BY id',
         [`{${credentials.join(',')}}`, `{${technicians.join(',')}}`, `{${contractors.join(',')}}`],
+      ),
+      agreements: await this.sql(
+        'SELECT contractor_id, version_label, accepted_by_user_id FROM supply.contractor_agreement_acceptances WHERE contractor_id = ANY($1::uuid[]) ORDER BY contractor_id, version_label',
+        [`{${contractors.join(',')}}`],
       ),
       contractors: await this.sql(
         'SELECT id, version FROM supply.contractors WHERE id = ANY($1::uuid[]) ORDER BY id',

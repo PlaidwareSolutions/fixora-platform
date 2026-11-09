@@ -173,3 +173,42 @@ export interface BackgroundCheckResponse {
   readonly outcome_code: string;
   readonly occurred_at: string;
 }
+
+// contractor agreement (FIX-CON-002) ---------------------------------------------------------------
+
+/**
+ * `NOT_AVAILABLE`: no agreement version is active (OD-W3-01); nothing can be accepted. `PENDING`: a
+ * version is active and this company has not accepted it. `ACCEPTED`: this company accepted the
+ * active version. The wording is never part of the answer.
+ */
+export type AgreementStatus = 'NOT_AVAILABLE' | 'PENDING' | 'ACCEPTED';
+
+export interface ContractorAgreementResponse {
+  readonly contractor_id: string;
+  readonly status: AgreementStatus;
+  readonly active_version_label: string | null;
+  /** The company's most recent acceptance of any version (kept as history), or `null`. */
+  readonly acceptance: {
+    readonly version_label: string;
+    readonly accepted_at: string;
+  } | null;
+}
+
+export const toAgreementResponse = (
+  contractorId: string,
+  activeVersionLabel: string | null,
+  latest: { readonly versionLabel: string; readonly acceptedAt: Date } | undefined,
+  acceptedActive: boolean,
+): ContractorAgreementResponse =>
+  Object.freeze({
+    contractor_id: contractorId,
+    status: activeVersionLabel === null ? 'NOT_AVAILABLE' : acceptedActive ? 'ACCEPTED' : 'PENDING',
+    active_version_label: activeVersionLabel,
+    acceptance:
+      latest === undefined
+        ? null
+        : Object.freeze({
+            version_label: latest.versionLabel,
+            accepted_at: latest.acceptedAt.toISOString(),
+          }),
+  });

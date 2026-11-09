@@ -14,16 +14,19 @@ import {
 } from '../../domain/errors/supply-errors.js';
 import { evaluateEligibility } from '../../domain/state-machines/eligibility.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
+import { activeAgreementVersion } from '../commands/contractor-commands.js';
 import { readOutsideInputs } from '../commands/eligibility-inputs.js';
 import type { SupplyRuntime } from '../commands/runtime.js';
 import {
   type AvailabilityResponse,
+  type ContractorAgreementResponse,
   type CredentialsResponse,
   type EligibilityResponse,
   type ServiceZonesResponse,
   type SkillsResponse,
   type TechniciansResponse,
   type TechnicianView,
+  toAgreementResponse,
   toAvailabilityResponse,
   toCredentialsResponse,
   toEligibilityResponse,
@@ -65,6 +68,8 @@ export interface SupplyQueries {
   contractorOfTechnician(technicianId: string): Promise<string | undefined>;
   contractorOfCredential(credentialId: string): Promise<string | undefined>;
   contractorExists(contractorId: string): Promise<string | undefined>;
+  /** The agreement status of a company: never the wording (FIX-CON-002). */
+  getContractorAgreement(contractorId: string): Promise<ContractorAgreementResponse>;
 }
 
 export function createSupplyQueries(
@@ -196,6 +201,20 @@ export function createSupplyQueries(
 
     contractorOfCredential: (credentialId) =>
       read((tx) => runtime.app.contractorIdOfCredential(tx, credentialId)),
+
+    getContractorAgreement: (contractorId) =>
+      read(async (tx) => {
+        const found = isUuid(contractorId)
+          ? await runtime.contractors.loadContractor(tx, contractorId)
+          : undefined;
+        if (found === undefined) throw new AppError(SUPPLY_CONTRACTOR_NOT_FOUND);
+        const active = activeAgreementVersion(runtime);
+        const latest = await runtime.agreements.latestAcceptance(tx, contractorId);
+        const acceptedActive =
+          active !== null &&
+          (await runtime.agreements.acceptanceOf(tx, contractorId, active)) !== undefined;
+        return toAgreementResponse(contractorId, active, latest, acceptedActive);
+      }),
 
     contractorExists: (contractorId) =>
       read(async (tx) =>

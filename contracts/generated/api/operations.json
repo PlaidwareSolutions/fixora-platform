@@ -40,6 +40,73 @@
       ]
     },
     {
+      "operationId": "getContractorAgreement",
+      "method": "GET",
+      "path": "/api/v1/contractors/{contractorId}/agreement",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_CONTRACTOR_NOT_FOUND",
+        "SUPPLY_REQUEST_INVALID"
+      ]
+    },
+    {
+      "operationId": "acceptContractorAgreement",
+      "method": "POST",
+      "path": "/api/v1/contractors/{contractorId}/agreement/acceptance",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_AGREEMENT_NOT_AVAILABLE",
+        "SUPPLY_AGREEMENT_VERSION_STALE",
+        "SUPPLY_CONTRACTOR_NOT_FOUND",
+        "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_WRITE_CONFLICT",
+        "SUPPLY_WRITE_REJECTED"
+      ]
+    },
+    {
       "operationId": "submitContractorCredential",
       "method": "POST",
       "path": "/api/v1/contractors/{contractorId}/credentials",
@@ -115,6 +182,46 @@
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_WRITE_CONFLICT",
         "SUPPLY_WRITE_REJECTED"
+      ]
+    },
+    {
+      "operationId": "updateContractorProfile",
+      "method": "POST",
+      "path": "/api/v1/contractors/{contractorId}/profile",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": true,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "EXPECTED_VERSION_INVALID",
+        "EXPECTED_VERSION_REQUIRED",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_CONTRACTOR_NOT_FOUND",
+        "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_WRITE_CONFLICT",
+        "SUPPLY_WRITE_REJECTED",
+        "VERSION_CONFLICT"
       ]
     },
     {

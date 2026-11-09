@@ -378,6 +378,26 @@ export const SUPPLY_BACKGROUND_CHECK_UNAVAILABLE = defineError({
   owner: APPLICATION_OWNER,
 });
 
+/** OD-W3-01: no agreement version is active (counsel has not answered), so nothing can be accepted. */
+export const SUPPLY_AGREEMENT_NOT_AVAILABLE = defineError({
+  code: 'SUPPLY_AGREEMENT_NOT_AVAILABLE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The contractor agreement is not available yet.',
+  owner: APPLICATION_OWNER,
+});
+
+/** The version the caller was shown is no longer the active one; it must read the agreement again. */
+export const SUPPLY_AGREEMENT_VERSION_STALE = defineError({
+  code: 'SUPPLY_AGREEMENT_VERSION_STALE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The agreement has changed. Read it again before accepting.',
+  owner: APPLICATION_OWNER,
+});
+
 export const SUPPLY_APPLICATION_ERRORS = Object.freeze([
   SUPPLY_REQUEST_INVALID,
   SUPPLY_REFERENCE_UNKNOWN,
@@ -394,4 +414,6 @@ export const SUPPLY_APPLICATION_ERRORS = Object.freeze([
   SUPPLY_CREDENTIAL_HOLDER_INVALID,
   SUPPLY_CREDENTIAL_CODE_IS_NUMBER,
   SUPPLY_BACKGROUND_CHECK_UNAVAILABLE,
+  SUPPLY_AGREEMENT_NOT_AVAILABLE,
+  SUPPLY_AGREEMENT_VERSION_STALE,
 ]);

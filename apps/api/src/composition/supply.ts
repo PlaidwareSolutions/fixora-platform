@@ -207,6 +207,9 @@ export function supplyApplicationOptions(
     outbox: deps.outbox,
     backgroundCheck: refusingBackgroundCheckPort,
     evidenceLimits: null,
+    // OD-W3-01: no agreement version is active until counsel's wording is adopted; every
+    // acceptance is refused and the agreement reads as not available (FIX-CON-002 D-5)
+    agreementVersion: () => null,
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
   });
 }

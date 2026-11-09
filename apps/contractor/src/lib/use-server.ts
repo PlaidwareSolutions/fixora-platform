@@ -4,12 +4,15 @@ import {
   type ApiFailure,
   type ApiResult,
   type ClientState,
+  type CommandOutcome,
+  type Intent,
   classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
+import { submitCommand } from './commands';
 
 /**
  * Server reads and submissions of the screens (FIX-CON-001 D-1). Remote data is held only as a
@@ -85,4 +88,45 @@ export function useLoad<T>(
   // a new key or a retry shows loading until its own answer arrives
   const result: LoadState<T> = stored?.token === token ? stored.result : { phase: 'loading' };
   return { result, retry };
+}
+
+/**
+ * A submission (FIX-CON-002; the homeowner app's `useCommand`): one intent per submission, reused on
+ * a retry of the same one; a version conflict reloads what the screen shows and never overwrites.
+ */
+export function useCommand<T>(
+  /** Reloads what the screen shows; a version conflict calls it. */
+  refetch?: () => void,
+): {
+  readonly pending: boolean;
+  readonly outcome: CommandOutcome<T> | undefined;
+  readonly submit: (send: (intent: Intent) => Promise<ApiResult<T>>) => Promise<CommandOutcome<T>>;
+} {
+  const { session } = useServices();
+  const intent = useRef<Intent | undefined>(undefined);
+  const reload = useRef(refetch);
+  useEffect(() => {
+    reload.current = refetch;
+  });
+  const [pending, setPending] = useState(false);
+  const [outcome, setOutcome] = useState<CommandOutcome<T> | undefined>(undefined);
+  const submit = useCallback(
+    async (send: (intent: Intent) => Promise<ApiResult<T>>) => {
+      setPending(true);
+      const result = await submitCommand({
+        session,
+        send,
+        ...(intent.current === undefined ? {} : { intent: intent.current }),
+        refetch: () => {
+          reload.current?.();
+        },
+      });
+      intent.current = result.ok ? undefined : result.intent;
+      setOutcome(result);
+      setPending(false);
+      return result;
+    },
+    [session],
+  );
+  return { pending, outcome, submit };
 }

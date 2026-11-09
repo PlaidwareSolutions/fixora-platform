@@ -70,6 +70,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'credential.read',
     'credential.evidence.upload',
     'technician.eligibility.read',
+    // FIX-CON-002 (0039): the profile edit and the agreement acceptance
+    'contractor.update',
+    'contractor.agreement.accept',
   ],
   // FIX-SUP-002 (0032): the technician reads its company and itself and starts and submits its own
   // profile; it holds no decision key
@@ -157,6 +160,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'credential.read',
     'credential.evidence.upload',
     'technician.eligibility.read',
+    // FIX-CON-002 (0039): the profile edit only; an acceptance is the company's own act, so staff
+    // do not hold contractor.agreement.accept
+    'contractor.update',
   ],
 });
 

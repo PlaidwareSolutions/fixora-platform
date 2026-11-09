@@ -5,8 +5,10 @@ import type { JsonValue } from '@fixora/shared-types';
 
 import {
   BACKGROUND_CHECK_RECORD,
+  CONTRACTOR_AGREEMENT_ACCEPT,
   CONTRACTOR_CREATE,
   CONTRACTOR_READ,
+  CONTRACTOR_UPDATE,
   CREDENTIAL_EVIDENCE_UPLOAD,
   CREDENTIAL_READ,
   CREDENTIAL_REJECT,
@@ -297,6 +299,57 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
           }),
         );
       },
+    }),
+    route({
+      method: 'POST',
+      path: '/contractors/:contractorId/profile',
+      operationId: 'updateContractorProfile',
+      permission: CONTRACTOR_UPDATE,
+      organization: ofContractor,
+      versioned: true,
+      errors: [REQUEST_INVALID, NOT_FOUND.contractor, VERSION_CONFLICT, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.updateContractorProfile(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            contractorId: pathId(request, 'contractorId', 'contractor_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/contractors/:contractorId/agreement',
+      operationId: 'getContractorAgreement',
+      permission: CONTRACTOR_READ,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID, NOT_FOUND.contractor],
+      handle: async (request) =>
+        ok(await queries.getContractorAgreement(pathId(request, 'contractorId', 'contractor_id'))),
+    }),
+    route({
+      method: 'POST',
+      path: '/contractors/:contractorId/agreement/acceptance',
+      operationId: 'acceptContractorAgreement',
+      permission: CONTRACTOR_AGREEMENT_ACCEPT,
+      organization: ofContractor,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.contractor,
+        error('SUPPLY_AGREEMENT_NOT_AVAILABLE'),
+        error('SUPPLY_AGREEMENT_VERSION_STALE'),
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.acceptContractorAgreement(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            contractorId: pathId(request, 'contractorId', 'contractor_id'),
+            body: request.body,
+          }),
+        ),
     }),
     route({
       method: 'POST',

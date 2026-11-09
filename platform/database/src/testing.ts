@@ -47,6 +47,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   // 0033_supply-events-eligibility.sql (FIX-SUP-004); eligibility_decisions references supply.technicians
   'supply.eligibility_decisions',
   'supply.eligibility_recalculation_requests',
+  // 0038_supply-contractor-agreement-acceptances.sql (FIX-CON-002); references supply.contractors
+  'supply.contractor_agreement_acceptances',
   // 0031_supply-manual-confirmations.sql (FIX-SUP-002); references supply.technicians
   'supply.manual_confirmations',
   // 0029_supply-foundation.sql (FIX-SUP-001), referencing tables before the tables they reference
@@ -158,6 +160,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'supply.evidence_objects_guard()',
   'supply.credentials_guard()',
   'supply.reject_update()',
+  'supply.reject_append_only_change()', // 0038 (FIX-CON-002)
   'risk.guard_eligibility_block_insert()',
   'risk.guard_eligibility_block_update()',
   'risk.guard_risk_finding_update()',

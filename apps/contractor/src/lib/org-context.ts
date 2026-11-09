@@ -161,6 +161,8 @@ export const NAV: readonly NavEntry[] = Object.freeze([
   { label: 'Dashboard', href: '/dashboard', roles: ['contractor_admin', 'technician'] },
   // FIX-CON-003: the roster is for the company's administrators; the server refuses anyone else
   { label: 'Technicians', href: '/technicians', roles: ['contractor_admin'] },
+  // FIX-CON-002: the profile and the agreement are for the company's administrators; the server refuses anyone else
+  { label: 'Company profile', href: '/profile', roles: ['contractor_admin'] },
 ]);
 
 export function navFor(role: PartnerRole): readonly NavEntry[] {

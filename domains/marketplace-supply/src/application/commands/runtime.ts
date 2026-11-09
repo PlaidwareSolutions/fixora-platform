@@ -8,6 +8,7 @@ import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
 
 import type {
+  AgreementAcceptanceRepository,
   ContractorRepository,
   CredentialRepository,
   OperationRepository,
@@ -70,6 +71,9 @@ export interface SupplyRuntime {
   readonly technicians: TechnicianRepository;
   readonly credentials: CredentialRepository;
   readonly contractors: ContractorRepository;
+  readonly agreements: AgreementAcceptanceRepository;
+  /** OD-W3-01: the active agreement version label; `null` until counsel's wording is adopted. */
+  readonly agreementVersion: () => string | null;
   readonly zones: ServiceZoneRepository;
   readonly reference: ReferenceRepository;
   readonly operations: OperationRepository;
@@ -251,6 +255,16 @@ export const CONTRACTOR_READ = declare(
   'Read a contractor company.',
   'organization',
 );
+export const CONTRACTOR_UPDATE = declare(
+  'contractor.update',
+  'Edit the business profile of a contractor company.',
+  'organization',
+);
+export const CONTRACTOR_AGREEMENT_ACCEPT = declare(
+  'contractor.agreement.accept',
+  'Record that the contractor company accepted the active agreement version.',
+  'organization',
+);
 export const TECHNICIAN_INVITE = declare(
   'technician.invite',
   'Add an invited technician to a contractor.',
@@ -331,6 +345,8 @@ export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
   CREDENTIAL_REJECT,
   BACKGROUND_CHECK_RECORD,
   CONTRACTOR_READ,
+  CONTRACTOR_UPDATE,
+  CONTRACTOR_AGREEMENT_ACCEPT,
   TECHNICIAN_INVITE,
   TECHNICIAN_READ,
   TECHNICIAN_DEACTIVATE,

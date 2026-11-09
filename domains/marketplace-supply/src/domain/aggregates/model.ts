@@ -69,6 +69,34 @@ export interface ContractorRepository {
   saveContractor(tx: Transaction, next: ContractorState): Promise<Contractor>;
 }
 
+/** A recorded acceptance of a labelled agreement version (FIX-CON-002). No wording is stored. */
+export interface AgreementAcceptance {
+  readonly contractorId: string;
+  readonly versionLabel: string;
+  readonly acceptedAt: Date;
+}
+
+export interface AgreementAcceptanceRepository {
+  /** Records the acceptance; `false` when this company already accepted this version. */
+  recordAcceptance(
+    tx: Transaction,
+    input: {
+      readonly contractorId: string;
+      readonly versionLabel: string;
+      readonly acceptedByUserId: string;
+      readonly acceptedAt: Date;
+    },
+  ): Promise<boolean>;
+  /** The company's most recent acceptance of any version, if any. */
+  latestAcceptance(tx: Transaction, contractorId: string): Promise<AgreementAcceptance | undefined>;
+  /** The company's acceptance of exactly this version, if any. */
+  acceptanceOf(
+    tx: Transaction,
+    contractorId: string,
+    versionLabel: string,
+  ): Promise<AgreementAcceptance | undefined>;
+}
+
 // technician ------------------------------------------------------------------------------------
 
 export interface Technician {

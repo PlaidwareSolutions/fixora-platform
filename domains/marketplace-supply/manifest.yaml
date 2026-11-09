@@ -55,6 +55,8 @@ operations:
     - StartCredentialVerification
     - RequestCredentialEvidenceUpload
     - ConfirmCredentialEvidenceUpload
+    - UpdateContractorProfile
+    - AcceptContractorAgreement
   # Section 8
   queries:
     - GetTechnician
@@ -67,6 +69,7 @@ operations:
     - GetServiceZones
     - GetMyTechnician
     - ListTechnicians
+    - GetContractorAgreement
   # Section 16
   jobs:
     - CredentialExpirationScan

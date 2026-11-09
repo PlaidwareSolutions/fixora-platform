@@ -1,0 +1,271 @@
+'use client';
+
+import type { ContractorAgreementResponse, ContractorResponse } from '@fixora/api-client';
+import { useEffect, useId, useState } from 'react';
+
+import { AGREEMENT_STATUS_COPY, dateOf, legalNameProblem } from '../lib/agreement';
+import { useServices } from '../lib/app-context';
+import { offersSection } from '../lib/org-context';
+import { useOrganization } from '../lib/organization';
+import { ROUTES } from '../lib/routes';
+import { useCommand, useLoad } from '../lib/use-server';
+import { OrganizationView } from './organization-view';
+import { StateView, type ViewState } from './state-view';
+
+/**
+ * The company profile and the agreement (FIX-CON-002). Everything shown is what the server answered
+ * for the signed-in company. The profile is the legal name, the only profile field the Supply
+ * specification names. The agreement is a versioned placeholder (OD-W3-01): with no active version
+ * the screen says so and offers nothing to accept; an acceptance names its version by label and the
+ * server records who and when. The views are pure (props in, markup out); the containers read and
+ * write through the generated client.
+ */
+
+export function ProfileForm({
+  initialName,
+  version,
+  problem,
+  pending,
+  saved,
+  onSubmit,
+}: {
+  readonly initialName: string;
+  readonly version: number;
+  readonly problem?: string | undefined;
+  readonly pending: boolean;
+  readonly saved: boolean;
+  readonly onSubmit: (legalName: string) => void;
+}) {
+  const [name, setName] = useState(initialName);
+  const [touched, setTouched] = useState(false);
+  const id = useId();
+  const local = touched ? legalNameProblem(name) : undefined;
+  const shown = local ?? problem;
+  return (
+    <form
+      aria-label="Business profile"
+      data-version={version}
+      onSubmit={(event) => {
+        event.preventDefault();
+        setTouched(true);
+        if (legalNameProblem(name) === undefined) onSubmit(name.trim());
+      }}
+      noValidate
+    >
+      <label htmlFor={`${id}-name`}>Legal name of the company</label>
+      <input
+        id={`${id}-name`}
+        name="legal_name"
+        type="text"
+        autoComplete="organization"
+        value={name}
+        maxLength={400}
+        aria-invalid={shown === undefined ? undefined : true}
+        aria-describedby={shown === undefined ? undefined : `${id}-problem`}
+        onChange={(event) => {
+          setName(event.target.value);
+        }}
+        onBlur={() => {
+          setTouched(true);
+        }}
+      />
+      {shown === undefined ? null : (
+        <p id={`${id}-problem`} role="alert" data-testid="profile-problem">
+          {shown}
+        </p>
+      )}
+      <p>
+        <button type="submit" disabled={pending}>
+          Save profile
+        </button>
+      </p>
+      {saved ? (
+        <p role="status" data-testid="profile-saved">
+          Profile saved.
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+export function AgreementPanel({
+  agreement,
+  pending,
+  onAccept,
+}: {
+  readonly agreement: ContractorAgreementResponse;
+  readonly pending: boolean;
+  readonly onAccept: (versionLabel: string) => void;
+}) {
+  const copy = AGREEMENT_STATUS_COPY[agreement.status];
+  const label = agreement.active_version_label;
+  const history = agreement.acceptance;
+  return (
+    <section
+      aria-labelledby="agreement-heading"
+      data-testid="agreement"
+      data-status={agreement.status}
+    >
+      <h2 id="agreement-heading">Agreement</h2>
+      <p>
+        <strong>{copy.title}</strong>
+      </p>
+      <p>{copy.body}</p>
+      {label === null ? null : (
+        <p>
+          Current version: <code data-testid="agreement-version">{label}</code>
+        </p>
+      )}
+      {history === null ? null : (
+        <p data-testid="agreement-acceptance">
+          Accepted version <code>{history.version_label}</code> on {dateOf(history.accepted_at)}.
+        </p>
+      )}
+      {agreement.status === 'PENDING' && label !== null ? (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            onAccept(label);
+          }}
+        >
+          Accept version {label}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+function ProfileSection({ contractorId }: { readonly contractorId: string }) {
+  const { api, reporter } = useServices();
+  const { result, retry } = useLoad<ContractorResponse>(
+    (correlationId) => api.call('getContractor', { params: { contractorId }, correlationId }),
+    `profile:${contractorId}`,
+  );
+  const command = useCommand<ContractorResponse>(retry);
+  const [saved, setSaved] = useState(false);
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') {
+    return (
+      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+    );
+  }
+  const company = result.data;
+  const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
+  const state: ViewState | undefined = failed?.state;
+  return (
+    <section aria-labelledby="profile-heading">
+      <h2 id="profile-heading">Business profile</h2>
+      {failed !== undefined && state !== undefined && state !== 'validation' ? (
+        <StateView
+          state={state}
+          reference={failed.failure.correlationId}
+          retryAfterMs={failed.retryAfterMs}
+        />
+      ) : null}
+      {/* keyed by version: after a save or a reload to the latest version the form starts from it */}
+      <ProfileForm
+        key={company.version}
+        initialName={company.legal_name}
+        version={company.version}
+        problem={state === 'validation' ? 'Check the legal name and try again.' : undefined}
+        pending={command.pending}
+        saved={saved && command.outcome?.ok === true}
+        onSubmit={(legalName) => {
+          setSaved(false);
+          void command
+            .submit((intent) =>
+              api.call('updateContractorProfile', {
+                params: { contractorId },
+                idempotencyKey: intent.idempotencyKey,
+                correlationId: intent.correlationId,
+                body: { expected_version: company.version, legal_name: legalName },
+              }),
+            )
+            .then((outcome) => {
+              if (!outcome.ok) return;
+              setSaved(true);
+              reporter.report({ kind: 'funnel', name: 'profile_saved', route: ROUTES.profile });
+              retry();
+            });
+        }}
+      />
+    </section>
+  );
+}
+
+function AgreementSection({ contractorId }: { readonly contractorId: string }) {
+  const { api, reporter } = useServices();
+  const { result, retry } = useLoad<ContractorAgreementResponse>(
+    (correlationId) =>
+      api.call('getContractorAgreement', { params: { contractorId }, correlationId }),
+    `agreement:${contractorId}`,
+  );
+  const command = useCommand<ContractorAgreementResponse>(retry);
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') {
+    return (
+      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+    );
+  }
+  const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
+  return (
+    <>
+      {failed === undefined ? null : failed.failure.kind === 'api' &&
+        failed.failure.code === 'SUPPLY_AGREEMENT_NOT_AVAILABLE' ? (
+        // the agreement went away between the read and the click: show it as it is now
+        <StateView state="conflict" reference={failed.failure.correlationId} />
+      ) : (
+        <StateView
+          state={failed.state}
+          reference={failed.failure.correlationId}
+          retryAfterMs={failed.retryAfterMs}
+        />
+      )}
+      <AgreementPanel
+        agreement={result.data}
+        pending={command.pending}
+        onAccept={(versionLabel) => {
+          void command
+            .submit((intent) =>
+              api.call('acceptContractorAgreement', {
+                params: { contractorId },
+                idempotencyKey: intent.idempotencyKey,
+                correlationId: intent.correlationId,
+                body: { version_label: versionLabel },
+              }),
+            )
+            .then((outcome) => {
+              if (outcome.ok) {
+                reporter.report({
+                  kind: 'funnel',
+                  name: 'agreement_accepted',
+                  route: ROUTES.profile,
+                });
+              }
+              retry();
+            });
+        }}
+      />
+    </>
+  );
+}
+
+/** `/profile`: the business profile and the agreement, for the company's administrators. */
+export function CompanyProfileScreen() {
+  const { view, retry } = useOrganization();
+  const { reporter } = useServices();
+  const allowed = view.phase === 'ready' && offersSection(view.role, ROUTES.profile);
+  useEffect(() => {
+    if (allowed) reporter.report({ kind: 'funnel', name: 'profile_viewed', route: ROUTES.profile });
+  }, [allowed, reporter]);
+  if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
+  if (!allowed) return <StateView state="forbidden" />;
+  return (
+    <>
+      <h1>Company profile</h1>
+      <ProfileSection contractorId={view.organizationId} />
+      <AgreementSection contractorId={view.organizationId} />
+    </>
+  );
+}
