@@ -129,7 +129,7 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 
 | ID | Placeholder | Behaviour |
 | --- | --- | --- |
-| OD-W3-02 | The required-credential list: the requirement set is the policy `trust-risk.technician-compliance` (FIX-RISK-013); no version exists, and none may be activated until counsel's list is approved by two people | No active policy: no requirement set (`NO_ACTIVE_POLICY`), the port answers `null`, nobody is eligible and nobody activates |
+| OD-W3-02 | The required-credential list: the requirement set is the policy `trust-risk.technician-compliance` (FIX-RISK-013); no version exists, and none may be activated until counsel's list is approved (two-person approval binds Staging and Production; in Development a sole admin may approve their own version, OD-0010-1) | No active policy: no requirement set (`NO_ACTIVE_POLICY`), the port answers `null`, nobody is eligible and nobody activates |
 | OD-W3-03 | Insurance types and minimum limits: a required insurance type is one more credential code of the same policy; a minimum amount per type has **no field** (a new policy definition name when the broker answers) | Same as above: no version, no requirement set, not eligible |
 | OD-W3-04 | No background-check provider: the production port refuses | `SUPPLY_BACKGROUND_CHECK_UNAVAILABLE` |
 | OD-W3-05 | The real payment rule (Commerce): the recorded manual confirmation stands in (round 8) | The step is satisfied only by a staff record |

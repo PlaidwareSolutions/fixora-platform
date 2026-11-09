@@ -36,27 +36,31 @@ describe('FIX-RISK-013 the technician compliance policy definition', () => {
   });
 
   test('a non-empty credential list publishes the set; an empty one is denied', () => {
-    expect(evaluate(['x'])).toEqual({ outcome: 'allow', reasons: ['REQUIREMENT_SET_PUBLISHED'] });
-    expect(evaluate(['x'], [])).toMatchObject({ outcome: 'allow' });
+    expect(evaluate(['X'])).toEqual({ outcome: 'allow', reasons: ['REQUIREMENT_SET_PUBLISHED'] });
+    expect(evaluate(['X'], [])).toMatchObject({ outcome: 'allow' });
     expect(evaluate([])).toEqual({ outcome: 'deny', reasons: ['REQUIREMENT_SET_EMPTY'] });
     expect(evaluate([], ['skill'])).toMatchObject({ outcome: 'deny' });
   });
 
-  test('a blank or padded entry is denied as invalid, in either list', () => {
+  test('an entry outside the Supply grammar is denied as invalid, in either list', () => {
     const invalid = { outcome: 'deny', reasons: ['REQUIREMENT_SET_INVALID'] };
-    expect(evaluate(['x', ' '])).toEqual(invalid);
-    expect(evaluate([' x'])).toEqual(invalid);
-    expect(evaluate(['x'], [''])).toEqual(invalid);
-    expect(evaluate(['x'], ['y '])).toEqual(invalid);
+    const skill = '5e7d1c2b-3a4f-4b6c-9d8e-000000005121';
+    expect(evaluate(['X', ' '])).toEqual(invalid);
+    expect(evaluate([' X'])).toEqual(invalid);
+    expect(evaluate(['lower_case'])).toEqual(invalid);
+    expect(evaluate(['1ABC'])).toEqual(invalid);
+    expect(evaluate(['X'], [''])).toEqual(invalid);
+    expect(evaluate(['X'], ['not-a-uuid'])).toEqual(invalid);
+    expect(evaluate(['X'], [skill.toUpperCase()])).toEqual(invalid);
+    expect(evaluate(['X_1'], [skill])).toMatchObject({ outcome: 'allow' });
   });
 
-  test('the source holds no value: no string literal beyond the structure', () => {
+  test('the source holds no value: no single-quoted string literal beyond the structure (template and number literals rest on the definition freeze and the sha snapshot)', () => {
     const source = readFileSync(new URL('./technician-compliance.ts', import.meta.url), 'utf8');
     const code = source.replace(/\/\*[\s\S]*?\*\//g, '');
     const literals = [...code.matchAll(/'([^'\n]*)'/g)].map((match) => match[1]);
     expect(new Set(literals)).toEqual(
       new Set([
-        '',
         '@fixora/platform-policy',
         'object',
         'subjectKind',

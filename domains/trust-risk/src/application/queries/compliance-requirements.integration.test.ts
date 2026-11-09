@@ -9,7 +9,7 @@ import {
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
-import { unresolved } from '@fixora/platform-policy';
+import { definePolicy, unresolved } from '@fixora/platform-policy';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { createComplianceRequirementsReader as publicReader } from '../../contracts/public.js';
@@ -120,6 +120,24 @@ describe('FIX-RISK-013 the requirement-set read against a real PostgreSQL', () =
       );
     }
   });
+
+  async function withdrawActive(): Promise<void> {
+    const rows = await db().transaction((tx) =>
+      tx.query<{ id: string; version: number }>(
+        "SELECT id, version FROM risk.policy_versions WHERE state = 'ACTIVE'",
+      ),
+    );
+    for (const row of rows.rows) {
+      await inRequest(db(), (tx) =>
+        ops().retire.handle(tx, {
+          versionId: row.id,
+          expectedVersion: row.version,
+          reason: REASON,
+          actor: newUser(),
+        }),
+      );
+    }
+  }
 
   interface Publish {
     readonly values?: Readonly<Record<string, unknown>>;
@@ -409,6 +427,47 @@ describe('FIX-RISK-013 the requirement-set read against a real PostgreSQL', () =
       const answer = await read('not-a-uuid');
       expect(answer).toEqual({ kind: 'NO_REQUIREMENT_SET', reason: 'INVALID_SUBJECT' });
       expect(await decisionCount()).toBe(before);
+    });
+
+    test('a lower-case code or a non-uuid skill id is a recorded deny and VALUES_INVALID, never a set', async () => {
+      for (const values of [
+        { requiredCredentialCodes: ['lower_case'], requiredSkillIds: [] },
+        { requiredCredentialCodes: ['FIXTURE_CODE_ALPHA'], requiredSkillIds: ['not-a-uuid'] },
+      ]) {
+        await publish({ values });
+        const technicianId = randomUUID();
+        expect(await read(technicianId)).toEqual({
+          kind: 'NO_REQUIREMENT_SET',
+          reason: 'VALUES_INVALID',
+        });
+        expect(await decisionsOf(technicianId)).toMatchObject([
+          { outcome: 'deny', reason_codes: ['REQUIREMENT_SET_INVALID'] },
+        ]);
+        await withdrawActive();
+      }
+    });
+
+    test('the reader revalidates the grammar when a policy wrongly allows (second line)', async () => {
+      await publish({ values: { requiredCredentialCodes: ['lower_case'], requiredSkillIds: [] } });
+      const permissive = definePolicy({
+        name: technicianCompliancePolicy.name,
+        owner: 'trust-risk',
+        description: 'A fixture that allows everything, to reach the reader revalidation.',
+        parameters: { requiredCredentialCodes: 'string-list', requiredSkillIds: 'string-list' },
+        reasons: ['REQUIREMENT_SET_PUBLISHED'],
+        evaluate: () => ({ outcome: 'allow', reasons: ['REQUIREMENT_SET_PUBLISHED'] }),
+      });
+      const loose = publicReader({
+        database: db(),
+        declared: createDeclaredPolicies([{ definition: permissive, contextSchema }]),
+        logger: view.logger,
+        telemetry: view.telemetry,
+        serviceVersion: 'risk013-test',
+      });
+      const answer = await inUnitOfWork(() =>
+        loose.requirementsFor({ technicianId: randomUUID() }),
+      );
+      expect(answer).toEqual({ kind: 'NO_REQUIREMENT_SET', reason: 'VALUES_INVALID' });
     });
 
     test('blank credential text in a version is a recorded deny and VALUES_INVALID, never a set', async () => {

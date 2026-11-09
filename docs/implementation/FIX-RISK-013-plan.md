@@ -90,6 +90,18 @@ Each key rule was broken once in the source, the named suite run (PostgreSQL 16 
 - **Production actor keys.** When a test registry is injected without `evaluateKeys`, no key is listed (the production key does not exist in a test registry).
 - **Tests beyond the plan.** `bootstrap.test.ts` and `bootstrap.integration.test.ts` of both deployables (two declared policies), `policy-context-schemas.contract.test.ts` (the new schema file), and a lexical wiring test in each adapter suite.
 
+### 7.1b Review round (HIGH: accepted with notes)
+
+| Finding | What it got |
+| --- | --- |
+| m-1 | Value grammar mirrored locally (no Supply import): codes `^[A-Z][A-Z0-9_]{0,63}$`, skill ids lower-case uuids. The policy denies with `REQUIREMENT_SET_INVALID` and the reader revalidates (`VALUES_INVALID`). Tests at both layers: policy unit (lower-case code, non-uuid and upper-case-uuid skill), integration (recorded deny for each) and a permissive-policy integration test that reaches the reader's own check. The policy hash in the snapshot was regenerated. |
+| m-2 | **Deviation from PE-22 stated:** Supply's port has no field for the decision id, and the port is not widened (scope). The adapters have no logger, so the reader (their only source) logs `decision_id` with `technician_id` at info on every published set (`trust_risk.compliance_requirements`), so an activation can be correlated. Hand-off H-7. |
+| m-3 | `EvaluatePolicy` binds the compliance actor to its own policy: for any other declared policy it is `RISK_ACTOR_NOT_PERMITTED`. The facade test is a real refusal test (other policy refused; its own policy and a user actor pass the actor checks). |
+| N-2 | The literal pin in `technician-compliance.test.ts` covers single-quoted strings only; template and number literals rest on the definition freeze and the sha snapshot. |
+| N-3 | Section 8 corrected: the API test drives adapter plus reader against the real policy commands; the `null` to `NO_ACTIVE_REQUIREMENTS` step rests on Supply's unit tests. |
+| N-4 | Operations note below (section 9). |
+| N-6 | Not cheap: the label-mismatch guard (`version?.label !== decision.policyVersion`) and the `VALUES_INVALID` path after a missing version cannot be reached without stubbing the reader's internal `EvaluatePolicy`. Recorded as two unexercised defensive branches (the label guard and the `findByLabel` miss); both only ever return `POLICY_UNAVAILABLE`. |
+
 ### 7.2 Validation (pre-flight, owner decision 2026-11-08; PostgreSQL 16 on localhost, scratch database `fixora_test_risk13`, Redis database 9)
 
 `pnpm lint` (85 tasks), `pnpm typecheck` (83), `pnpm format:check`, `pnpm test` (unit: 68 tasks, root node tests 1327 with 1326 passing and none failing), `pnpm test:contract` (39 tasks), `pnpm test:architecture` (31), `pnpm events:validate` (169 catalogued, 63 registered contracts), `pnpm db:validate` (54), `pnpm contracts:validate`, `node --test scripts/validate-workspace.domains.test.mjs` (27 of 27), `node --test "scripts/contracts/*.test.mjs"` (4 of 4); integration on PostgreSQL 16: `domains/trust-risk` (28 files, 495 tests), `apps/api` (52 files, 356 tests), `apps/worker` (6 files, 30 tests), `platform/database` (6 files, 54 tests), `domains/marketplace-supply` (13 files, 115 tests). The full CI battery on the exact head is the gate.
@@ -107,6 +119,7 @@ Each key rule was broken once in the source, the named suite run (PostgreSQL 16 
 | H-3 | Trade- and geography-scoped requirement sets (D-4): Supply's port needs a trade | OD-W3-02, FIX-SUP follow-up |
 | H-4 | Automatic clearing of a block after a renewal needs this policy's rule (FIX-RISK-010 H-7) | FIX-RISK-012 |
 | H-5 | Retention of `risk.policy_decisions` (one row per evaluation) | OD-0010-2, FIX-DATA-007 |
+| H-7 | The compliance decision id is not carried into Supply (its port has no field); a Supply-side port or evidence field belongs to the requirement that next touches eligibility (FIX-SUP-005 or Wave 4). Until then the reader's info log correlates | FIX-SUP-005, Wave 4 |
 | H-6 | Authoring the first real version needs the founder values and the two-person approval (ADR-0010 PE-19) | operations |
 
 ## 8. Completion record
@@ -114,6 +127,10 @@ Each key rule was broken once in the source, the named suite run (PostgreSQL 16 
 **Status: complete on this branch; DONE only by the reconciliation after merge.**
 
 - **A decision records policy name, version, reason codes and time: met.** Every evaluation of the technician compliance policy commits one `risk.policy_decisions` row with the policy name, `v<n>`, outcome, closed reason codes, `evaluated_at` and the system actor `trust-risk.compliance-requirements`; a `deny` is audited (`compliance-requirements.integration.test.ts`).
-- **No active policy never yields a pass: met.** No version, a version that is only `DRAFT`/`VALIDATED`/`APPROVED`, a `RETIRED` one, a window not yet open or already closed, a governed placeholder, an empty list, a blank entry, a closed database, a read outside a unit of work and a malformed id each give `NO_REQUIREMENT_SET`; a failed evaluation commits no decision row; both adapters map everything but a set to `null`, which Supply reads as `NO_ACTIVE_REQUIREMENTS` (the API integration test drives the whole path against the real policy commands).
+- **No active policy never yields a pass: met.** No version, a version that is only `DRAFT`/`VALIDATED`/`APPROVED`, a `RETIRED` one, a window not yet open or already closed, a governed placeholder, an empty list, a blank entry, a closed database, a read outside a unit of work and a malformed id each give `NO_REQUIREMENT_SET`; a failed evaluation commits no decision row; both adapters map everything but a set to `null`, which Supply reads as `NO_ACTIVE_REQUIREMENTS` (the API integration test drives the adapter and the reader against the real policy commands; the step from `null` to `NO_ACTIVE_REQUIREMENTS` rests on Supply's unit tests).
 - **Requirement sets as data: met.** Supply receives name, version number, credential codes and skill ids from a versioned policy; `NO_REQUIREMENTS` is composed by neither deployable.
 - **No value is invented.** The policy holds no credential, trade, insurance type or limit (a unit test pins the literals of the source). OD-W3-02 and OD-W3-03 stay open; with no approved version nobody is eligible.
+
+## 9. Operations note
+
+With no active policy (the expected state until OD-W3-02 and OD-W3-03 are answered) every eligibility read and every worker recalculation emits one warn line `trust_risk.compliance_requirements` (`reason: NO_ACTIVE_POLICY`) and one `POLICY_UNRESOLVED` evaluation failure count. This is expected noise, not an incident; alert on the reasons `POLICY_UNAVAILABLE` or `VALUES_INVALID` instead.

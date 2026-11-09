@@ -19,7 +19,7 @@
       "modules": [
         {
           "path": "domains/trust-risk/src/policies/technician-compliance.ts",
-          "sha256": "dbd83a41d56319cd3eb8b4125c68763f26dc41ba091cc9748edd1187dd6c1d80"
+          "sha256": "9dd2bb98393301b11c57145e9c22c1e522fe40d6ede48e3bc887b14a1f6b50ea"
         }
       ],
       "name": "trust-risk.technician-compliance",

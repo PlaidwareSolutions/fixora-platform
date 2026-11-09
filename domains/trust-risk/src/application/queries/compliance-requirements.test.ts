@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { SYSTEM_ACTORS } from '@fixora/platform-events';
+import { systemActorId } from '@fixora/platform-events';
+import { definePolicy } from '@fixora/platform-policy';
 import { describe, expect, test } from 'vitest';
 
 import { createDeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
@@ -117,19 +118,51 @@ describe('FIX-RISK-013 the requirement-set reader fails closed', () => {
     );
   });
 
-  test('the production actor is registered and listed for EvaluatePolicy', () => {
-    expect(
-      SYSTEM_ACTORS.entries.some((entry) => entry.key === 'trust-risk.compliance-requirements'),
-    ).toBe(true);
-    // the facade built over the production registry admits the same actor and no other
-    expect(() =>
-      createTrustRiskFacade({
-        database: { transaction: () => Promise.resolve() } as never,
-        declared,
-        logger: observed().logger,
-        telemetry: observed().telemetry,
-        serviceVersion: 'test',
-      }),
-    ).not.toThrow();
+  test('the compliance actor is refused for any other policy; a user actor still passes the check', async () => {
+    const other = definePolicy({
+      name: 'fixture.other-policy',
+      owner: 'trust-risk',
+      description: 'A fixture policy that is not the compliance policy.',
+      parameters: { flag: 'boolean' },
+      reasons: ['OK'],
+      evaluate: () => ({ outcome: 'allow', reasons: ['OK'] }),
+    });
+    const both = createDeclaredPolicies([
+      { definition: technicianCompliancePolicy, contextSchema },
+      { definition: other, contextSchema },
+    ]);
+    const seen = observed();
+    const facade = createTrustRiskFacade({
+      database: { transaction: () => Promise.reject(new Error('unreachable')) } as never,
+      declared: both,
+      logger: seen.logger,
+      telemetry: seen.telemetry,
+      serviceVersion: 'test',
+    });
+    const request = (policyName: string, actor: { type: 'user' | 'system'; id: string }) => ({
+      policyName,
+      subject: { type: 'technician', id: randomUUID() },
+      scope: { geography: {} },
+      context: { subjectKind: 'technician' },
+      operationId: randomUUID(),
+      actor,
+    });
+    const compliance = {
+      type: 'system' as const,
+      id: systemActorId('trust-risk.compliance-requirements'),
+    };
+    await expect(
+      facade.evaluatePolicy(request('fixture.other-policy', compliance)),
+    ).rejects.toMatchObject({
+      code: 'RISK_ACTOR_NOT_PERMITTED',
+    });
+    // its own policy passes the actor checks (and stops at the missing unit of work)
+    await expect(
+      facade.evaluatePolicy(request(technicianCompliancePolicy.name, compliance)),
+    ).rejects.toThrow(/unit-of-work/);
+    // a user actor is not bound to a policy
+    await expect(
+      facade.evaluatePolicy(request('fixture.other-policy', { type: 'user', id: randomUUID() })),
+    ).rejects.toThrow(/unit-of-work/);
   });
 });

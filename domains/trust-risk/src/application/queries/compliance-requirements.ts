@@ -48,7 +48,7 @@ export const NO_REQUIREMENT_SET_REASONS = Object.freeze([
   'EMPTY_REQUIREMENT_SET',
   /** The decision was `deny` or `review` for any other reason. */
   'DECISION_NOT_ALLOW',
-  /** The decided version's values are not two lists of trimmed, non-blank text. */
+  /** The decided version's values are not two lists of upper-case codes and uuid skill ids. */
   'VALUES_INVALID',
   /** The technician id is not a uuid. */
   'INVALID_SUBJECT',
@@ -115,12 +115,14 @@ const OPERATION = 'GetComplianceRequirements';
 const GLOBAL_SCOPE = Object.freeze({ geography: Object.freeze({}) });
 const CONTEXT = Object.freeze({ subjectKind: 'technician' });
 
-function isTextList(value: unknown): value is readonly string[] {
+/** Supply's grammar, mirrored (plan m-1): the policy denies the same, this is the second line. */
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function isList(value: unknown, pattern: RegExp): value is readonly string[] {
   return (
     Array.isArray(value) &&
-    value.every(
-      (item: unknown) => typeof item === 'string' && item.trim() !== '' && item === item.trim(),
-    )
+    value.every((item: unknown) => typeof item === 'string' && pattern.test(item))
   );
 }
 
@@ -215,8 +217,19 @@ export function createComplianceRequirementsReader(
         }
         const codes: unknown = version.conditions.requiredCredentialCodes;
         const skills: unknown = version.conditions.requiredSkillIds;
-        if (!isTextList(codes) || codes.length === 0 || !isTextList(skills)) {
+        if (!isList(codes, CODE) || codes.length === 0 || !isList(skills, UUID)) {
           return refused('VALUES_INVALID');
+        }
+        try {
+          // the decision id lets an activation be correlated with the decision (ADR-0010 PE-22)
+          logger.info(LOG_MESSAGE, {
+            operation: OPERATION,
+            result: 'requirement_set',
+            decision_id: decision.decisionId,
+            technician_id: technicianId,
+          });
+        } catch {
+          // the log never changes an outcome
         }
         return Object.freeze({
           kind: 'REQUIREMENT_SET' as const,
