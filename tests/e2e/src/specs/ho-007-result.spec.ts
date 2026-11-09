@@ -263,9 +263,15 @@ test('AC-05, AC-06: another household reads nothing; offline keeps the last resu
   await expect(page.getByTestId('result-safety-text')).toContainText(PLACEHOLDER);
   await expect(page.getByTestId('result-label')).toContainText(PLACEHOLDER);
   await checkAccessibility();
-  // back online, the next read replaces it
+  // Back online, the screen re-reads on `online` by itself, so the refresh can remove the
+  // Try again button between Playwright's actionability check and the click; the click is a
+  // best-effort user action and the refreshed state is what the test asserts.
   await context.setOffline(false);
-  await page.getByTestId('status-stale').getByRole('button', { name: 'Try again' }).click();
+  await page
+    .getByTestId('status-stale')
+    .getByRole('button', { name: 'Try again' })
+    .click({ timeout: 5_000 })
+    .catch(() => undefined);
   await expect(page.getByTestId('status-stale')).toHaveCount(0);
   await expect(page.getByTestId('result-page')).toBeVisible();
 });
