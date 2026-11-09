@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "water-heater-leak",
+  "dryRun": false,
+  "latencyMs": 2926,
+  "usage": {
+    "inputUnits": 1908,
+    "outputUnits": 186
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The drain valve on the electric water heater is leaking. The slow drip and rust-colored streak originating from the brass drain valve indicate a faulty or failing valve seal or internal component.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": \"minor flooding risk if the leak worsens or the valve fails completely\",\n    \"next_step\": \"technician\",\n    \"rationale\": \"The evidence (drip, rust streak, puddle formation) clearly points to the drain valve as the source of the leak. While the leak is currently minor, it could worsen over time, potentially causing water damage. The water heater has not been serviced in over five years, increasing the likelihood of component failure. A technician should inspect and replace the valve to prevent further issues.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

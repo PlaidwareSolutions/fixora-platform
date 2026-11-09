@@ -1,0 +1,15 @@
+{
+  "provider": "vertex",
+  "model": "gemini-3-flash-preview",
+  "case": "disposal-jam",
+  "dryRun": false,
+  "latencyMs": 11343,
+  "usage": {
+    "inputUnits": 1642,
+    "outputUnits": 1257
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The garbage disposal is mechanically jammed, likely due to the olive pits or chicken bone mentioned. The humming sound confirms that the motor is receiving electrical power but is physically obstructed from spinning.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": \"Risk of injury or electric shock; power must be completely disconnected (unplugged or breaker off) before any attempt to clear the jam or insert tools into the unit.\",\n    \"next_step\": \"technician\",\n    \"rationale\": \"The reported 'hum but no spin' symptom, following the insertion of hard debris, is a textbook case of a mechanical jam. The hex socket shown on the bottom of the unit is designed for a wrench to manually rotate the motor to break such jams. If the jam is too severe or if the motor has been damaged by overheating while stuck, a technician will be required to clear the obstruction or replace the unit.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

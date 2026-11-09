@@ -1,0 +1,15 @@
+{
+  "provider": "vertex",
+  "model": "gemini-3-flash-preview",
+  "case": "water-heater-leak",
+  "dryRun": false,
+  "latencyMs": 8738,
+  "usage": {
+    "inputUnits": 2706,
+    "outputUnits": 918
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The drain valve is failing to seal internally, likely due to sediment buildup or corrosion of the valve seat.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": \"Risk of property damage due to potential flooding; slip hazard from standing water near electrical appliance.\",\n    \"next_step\": \"technician\",\n    \"rationale\": \"The homeowner reports a drip specifically from the valve spout with dry tank walls above, which isolates the leak to the valve itself. The rust-colored streak suggests internal corrosion or significant sediment, which often prevents these valves from closing fully. A technician should replace the valve and inspect the tank's internal condition and anode rod, as the unit hasn't been serviced in over five years.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

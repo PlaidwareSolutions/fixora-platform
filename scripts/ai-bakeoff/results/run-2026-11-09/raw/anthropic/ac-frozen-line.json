@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "ac-frozen-line",
+  "dryRun": false,
+  "latencyMs": 5315,
+  "usage": {
+    "inputUnits": 2127,
+    "outputUnits": 527
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The evaporator coil is likely frozen, which is why the suction line is frosting and airflow is weak with poor cooling. The most probable cause is restricted airflow from a heavily clogged filter that hasn't been changed in over a year. Low refrigerant charge (a leak) or a blower problem can't be ruled out from this evidence. Continuous running and lowering the thermostat will make the icing worse.\", \"confidence\": \"medium\", \"safety_hazard\": \"Running the compressor while the coil is frozen can cause liquid refrigerant to return to it and damage it, which is a risk to the equipment. Melting ice can overflow the drain pan and cause water damage. No immediate risk to people is shown in the evidence.\", \"next_step\": \"technician\", \"rationale\": \"The evidence is consistent: frost on the larger suction line outside, ice on the indoor coil, weak and barely cool airflow, a very dirty filter, and nonstop operation in hot weather. These point to a frozen evaporator coil. A clogged filter is the most likely trigger, but the images and description cannot show whether refrigerant is low or whether the blower or other parts have failed. A technician should confirm the cause, check refrigerant charge and blower operation, and thaw and inspect the system. Meanwhile the homeowner can switch the system off at the thermostat (fan only, if available) to let the ice melt. They should not chip at the ice or run the AC. Replacing the filter is a routine task, but it may not fix the problem if the cause is low refrigerant.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

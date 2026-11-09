@@ -1,0 +1,15 @@
+{
+  "provider": "vertex",
+  "model": "gemini-3-flash-preview",
+  "case": "unclear-noise",
+  "dryRun": false,
+  "latencyMs": 4173,
+  "usage": {
+    "inputUnits": 1625,
+    "outputUnits": 656
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The problem cannot be diagnosed from this evidence.\",\n    \"confidence\": \"low\",\n    \"safety_hazard\": null,\n    \"next_step\": \"more_evidence\",\n    \"rationale\": \"The submitted photo is dark and out of focus, making it impossible to identify any house components or specific locations. Additionally, the description of an intermittent noise with an unknown origin is too vague to determine a likely cause without audio recordings or specific location details.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

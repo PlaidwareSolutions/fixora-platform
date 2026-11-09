@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "unclear-noise",
+  "dryRun": false,
+  "latencyMs": 2855,
+  "usage": {
+    "inputUnits": 1225,
+    "outputUnits": 190
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The problem cannot be diagnosed from the provided evidence. The photo is too dark and out of focus to identify any components, and the description of the noise is too vague (location, timing, and nature are unclear).\",\n    \"confidence\": \"low\",\n    \"safety_hazard\": null,\n    \"next_step\": \"more_evidence\",\n    \"rationale\": \"The submitted photo is unusable for diagnosis, and the homeowner's description lacks specific details about the noise (e.g., exact location, frequency, or type). Without clearer evidence (e.g., better-lit photos, video, or audio recordings), a preliminary diagnosis cannot be made. No immediate safety hazards are identified, but further investigation is needed to rule out issues like pests, HVAC problems, or structural concerns.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

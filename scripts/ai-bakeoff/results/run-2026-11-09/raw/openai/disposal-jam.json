@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "disposal-jam",
+  "dryRun": false,
+  "latencyMs": 33329,
+  "usage": {
+    "inputUnits": 1203,
+    "outputUnits": 2272
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"Garbage disposal rotor/flywheel is jammed by hard debris (olive pits/small bone). The motor has power and hums but cannot turn; the reset did not trip/resolve it. If the jam is cleared and it still only hums, a failed start capacitor or motor could be secondary causes.\", \"confidence\": \"high\", \"safety_hazard\": \"Do not keep it powered while stalled—the motor can overheat. Disconnect power before any work; never put hands inside the chamber (use tools only).\", \"next_step\": \"technician\", \"rationale\": \"Symptoms (hums, does not spin) immediately after hard items entered the unit, plus a working reset, are classic for a mechanical stall. The underside typically has a hex socket (shown) for manually freeing the flywheel. Recommended sequence: disconnect power; use an Allen key in the bottom socket to work the rotor back and forth until free; inspect from above with a flashlight and remove debris with tongs/pliers; press reset and test with cold water. If it still hums, trips, or the shaft cannot be turned freely, the start capacitor or motor windings are likely failed—service or unit replacement is needed. A tech can also check the discharge for blockage if slow draining persists.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

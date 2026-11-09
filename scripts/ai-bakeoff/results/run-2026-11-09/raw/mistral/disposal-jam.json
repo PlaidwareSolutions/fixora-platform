@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "disposal-jam",
+  "dryRun": false,
+  "latencyMs": 3390,
+  "usage": {
+    "inputUnits": 1245,
+    "outputUnits": 224
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"Garbage disposal motor is likely jammed, possibly due to olive pits or bone lodged in the impeller or shredder ring. The humming sound indicates power is reaching the motor, but it cannot spin due to obstruction or mechanical failure.\",\n    \"confidence\": \"medium\",\n    \"safety_hazard\": \"Potential electrical hazard if the unit is left on while jammed, risking motor burnout or overheating. Do not attempt to run the disposal until the issue is resolved.\",\n    \"next_step\": \"technician\",\n    \"rationale\": \"The evidence (humming without blade movement, possible foreign objects, failed reset) strongly suggests a jam or mechanical obstruction. While manual unjamming via the hex socket is possible, it requires caution due to electrical components and sharp blades. A technician can safely disassemble, inspect, and clear the obstruction or confirm motor failure if needed. The slow drain may be unrelated but warrants inspection for secondary clogs.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}
