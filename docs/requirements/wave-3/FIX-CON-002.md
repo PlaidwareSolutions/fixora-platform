@@ -1,6 +1,6 @@
 # FIX-CON-002 - Company profile/onboarding
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 13 (approved 2026-11-07)  
 **Priority:** P0  
