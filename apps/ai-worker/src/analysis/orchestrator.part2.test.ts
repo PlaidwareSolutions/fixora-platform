@@ -13,7 +13,7 @@ import { SecretValue } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
 import { AI_PROVIDER_REJECTED as rejectedDefinition } from './errors.js';
-import { createFakeProvider } from '../test-support/analysis-fakes.js';
+import { type Behaviour, createFakeProvider } from '../test-support/analysis-fakes.js';
 import { createOrchestrator } from './orchestrator.js';
 
 /**
@@ -56,7 +56,7 @@ function rig(
     consent?: boolean;
     lease?: boolean;
     answer?: unknown;
-    behaviours?: Parameters<ReturnType<typeof createFakeProvider>['next']>;
+    behaviours?: Behaviour[];
   } = {},
 ) {
   const exporter = createMemoryExporter();
@@ -134,8 +134,9 @@ describe('AC-P2-05: consent is re-read before every send', () => {
   });
 
   test('narration is needed only when a transcript would be sent', async () => {
-    const noNarration = (r: ReturnType<typeof rig>) =>
+    const noNarration = (r: ReturnType<typeof rig>): void => {
       r.consent.grant(USER, { mediaCapture: true, audioNarration: false });
+    };
     const without = rig();
     noNarration(without);
     await run(without);
@@ -334,5 +335,23 @@ describe('a request the provider will never accept is not sent again', () => {
     const flaky = rig({ behaviours: [{ kind: 'throw' }, { kind: 'throw' }, { kind: 'throw' }] });
     await run(flaky);
     expect(flaky.provider.calls()).toBe(3);
+  });
+});
+
+describe('a read link outlives the whole analysis', () => {
+  test('a link shorter than every call and back-off is refused at construction', () => {
+    const make = (readLinkSeconds: number) => () =>
+      createOrchestrator({
+        database: { transaction: (work) => work({} as Transaction) },
+        diagnosis: {} as DiagnosisApplication,
+        store: {} as never,
+        provider: createFakeProvider({ kind: 'throw' }),
+        settings: { callTimeoutMs: 1_000, providerAttempts: 3, backoffMs: 100, readLinkSeconds },
+        logger: createLogger({ identity, sink: createMemorySink() }),
+        telemetry: createTelemetry({ identity, exporter: createMemoryExporter() }),
+      });
+    // 3 calls of 1000 ms and waits of 100 and 200 ms is 3300 ms: 3 seconds is short, 4 is enough
+    expect(make(3)).toThrow(/readLinkSeconds must cover/);
+    expect(make(4)).not.toThrow();
   });
 });

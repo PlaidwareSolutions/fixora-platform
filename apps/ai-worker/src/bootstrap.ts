@@ -28,7 +28,7 @@ import {
 } from '@fixora/platform-queues';
 import type { ObjectStore } from '@fixora/platform-storage';
 
-import { type OrchestratorSettings } from './analysis/orchestrator.js';
+import type { OrchestratorSettings } from './analysis/orchestrator.js';
 import type { MultimodalReasoningProvider, SendConsentPort } from './analysis/ports.js';
 import {
   type AiProviderSelection,

@@ -217,6 +217,13 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
       );
     }
   }
+  // the links are signed once for the run and every attempt re-sends them: a link must outlive the
+  // longest the analysis can take, or a healthy retry would hand the provider an expired link
+  if (settings.readLinkSeconds * 1000 < orchestratorMinimumJobMs(settings)) {
+    throw new TypeError(
+      'createOrchestrator: settings.readLinkSeconds must cover every provider call and back-off of one analysis',
+    );
+  }
   const logger = options.logger.child({ component: 'orchestrator' });
   const steps = options.telemetry.counter(ORCHESTRATOR_STEPS_COUNTER);
   const callDuration = options.telemetry.histogram(AI_CALL_DURATION);

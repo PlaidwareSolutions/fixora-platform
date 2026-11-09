@@ -1,5 +1,5 @@
 import { SecretValue } from '@fixora/platform-config';
-import { AppError, isAppError } from '@fixora/platform-errors';
+import { type AppError, isAppError } from '@fixora/platform-errors';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { validateProviderAnswer } from '../output.js';
@@ -54,14 +54,20 @@ interface Seen {
   body: Record<string, unknown>;
 }
 
+function first(seen: readonly Seen[]): Seen {
+  const one = seen[0];
+  if (one === undefined) throw new Error('no request reached the boundary');
+  return one;
+}
+
 function boundary(
   reply: (body: Record<string, unknown>) => Response | Promise<Response> = () =>
     ok(JSON.stringify(GOOD)),
 ) {
   const seen: Seen[] = [];
   const mock: typeof fetch = async (input, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    seen.push({ url: String(input), init: init ?? {}, body });
+    const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+    seen.push({ url: input as string, init: init ?? {}, body });
     return reply(body);
   };
   return { fetch: mock, seen };
@@ -123,7 +129,7 @@ describe('the real adapter over a mocked HTTP boundary', () => {
     const http = boundary();
     await provider(http.fetch).analyze(request(), call());
     expect(http.seen).toHaveLength(1);
-    const sent = http.seen[0]!;
+    const sent = first(http.seen);
     expect(sent.url).toBe('https://api.anthropic.com/v1/messages');
     expect(sent.init.method).toBe('POST');
     const headers = sent.init.headers as Record<string, string>;
@@ -140,17 +146,17 @@ describe('the real adapter over a mocked HTTP boundary', () => {
   test('images go by their signed link; video is not sent; transcripts and answers are the text', async () => {
     const http = boundary();
     await provider(http.fetch).analyze(request(), call());
-    const body = JSON.stringify(http.seen[0]!.body);
+    const body = JSON.stringify(first(http.seen).body);
     expect(body).toContain(LINK);
     expect(body).toContain(LINK2);
     expect(body).not.toContain(VIDEO_LINK);
-    const messages = http.seen[0]!.body.messages as { content: Record<string, unknown>[] }[];
-    const blocks = messages[0]!.content;
+    const messages = first(http.seen).body.messages as { content: Record<string, unknown>[] }[];
+    const blocks = messages[0]?.content ?? [];
     expect(blocks.filter((b) => b.type === 'image')).toEqual([
       { type: 'image', source: { type: 'url', url: LINK } },
       { type: 'image', source: { type: 'url', url: LINK2 } },
     ]);
-    const text = String(blocks[blocks.length - 1]!.text);
+    const text = blocks[blocks.length - 1]?.text as string;
     expect(text).toContain('the tap drips all night');
     expect(text).toContain('kitchen');
     // no case id, no user, no property id travels
@@ -274,7 +280,7 @@ describe('the real adapter over a mocked HTTP boundary', () => {
       expect((error as AppError).retryable).toBe(retryable);
       // neither the vendor's body, the key nor a link is in what is thrown
       const text =
-        JSON.stringify(error) + String((error as Error).message) + String((error as Error).stack);
+        JSON.stringify(error) + (error as Error).message + String((error as Error).stack);
       expect(text).not.toContain(KEY);
       expect(text).not.toContain('LINK-SECRET');
     }
@@ -286,7 +292,7 @@ describe('the real adapter over a mocked HTTP boundary', () => {
       .analyze(request(), call())
       .catch((e: unknown) => e);
     expect((error as AppError).code).toBe('AI_PROVIDER_FAILED');
-    expect(JSON.stringify(error) + String((error as Error).message)).not.toContain(KEY);
+    expect(JSON.stringify(error) + (error as Error).message).not.toContain(KEY);
     const junk = boundary(() => new Response('<html>gateway</html>', { status: 200 }));
     const e2 = await provider(junk.fetch)
       .analyze(request(), call())
@@ -300,9 +306,9 @@ describe('the real adapter over a mocked HTTP boundary', () => {
     const hanging: typeof fetch = (_input, init) => {
       received = init?.signal;
       return new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('aborted', 'AbortError')),
-        );
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
       });
     };
     const pending = provider(hanging).analyze(request(), { signal: controller.signal });
@@ -347,7 +353,8 @@ describe('the real adapter over a mocked HTTP boundary', () => {
     });
     const http2 = boundary();
     const answer = await provider(http2.fetch).analyze(many, call());
-    const blocks = (http2.seen[0]!.body.messages as { content: { type: string }[] }[])[0]!.content;
+    const blocks =
+      (first(http2.seen).body.messages as { content: { type: string }[] }[])[0]?.content ?? [];
     expect(blocks.filter((b) => b.type === 'image')).toHaveLength(20);
     expect((answer.output as { inputReferences: unknown[] }).inputReferences).toHaveLength(20);
   });

@@ -33,6 +33,15 @@ const VENDORS = [
 ];
 /** The one directory the real adapter lives in; the only place a vendor may be named. */
 const ADAPTER_DIR = join('analysis', 'real-provider');
+/**
+ * Tests outside the adapter directory that name the provider only as the **configuration value** of
+ * `DIAGNOSIS_AI_PROVIDER` (a selection, a manifest check). Each is listed, so a new file naming a
+ * vendor fails this scan until someone decides it belongs.
+ */
+const CONFIG_VALUE_TESTS = [
+  join('src', 'bootstrap.test.ts'),
+  join('src', 'analysis', 'not-switched-on.test.ts'),
+];
 const PATTERN = new RegExp(`(?<![a-z0-9])(${VENDORS.join('|')})(?![a-z0-9])`, 'i');
 
 export function vendorIn(text: string): string | undefined {
@@ -70,6 +79,7 @@ describe('no AI vendor is named (the fake provider is the only provider)', () =>
       for (const file of sourceFiles(root)) {
         if (file === self) continue;
         if (file.includes(`${ADAPTER_DIR}/`)) continue;
+        if (CONFIG_VALUE_TESTS.some((allowed) => file.endsWith(allowed))) continue;
         scanned += 1;
         const found = vendorIn(readFileSync(file, 'utf8'));
         if (found !== undefined) offenders.push(`${file}: ${found}`);
@@ -78,6 +88,16 @@ describe('no AI vendor is named (the fake provider is the only provider)', () =>
     // the scan really read the source (a wrong path would scan nothing and pass)
     expect(scanned).toBeGreaterThan(50);
     expect(offenders).toEqual([]);
+  });
+
+  test('each allowed test file exists and names the vendor as a configuration value only', () => {
+    const here = fileURLToPath(new URL('.', import.meta.url));
+    for (const allowed of CONFIG_VALUE_TESTS) {
+      const text = readFileSync(join(here, '..', '..', allowed), 'utf8');
+      expect(vendorIn(text), allowed).toBeDefined();
+      // the value of the selector only: never an endpoint, a header or a model id
+      expect(text, allowed).not.toMatch(/api\.\w+\.com|x-api-key|claude-/);
+    }
   });
 
   test('the adapter directory is real: it names the vendor, so the exclusion hides something', () => {

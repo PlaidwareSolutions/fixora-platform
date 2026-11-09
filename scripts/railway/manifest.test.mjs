@@ -2439,6 +2439,63 @@ describe('verify', () => {
       assert.equal(sealed.code, 0, sealed.output);
     });
 
+    const AI_KEY = 'DIAGNOSIS_ANTHROPIC_API_KEY';
+
+    test('the AI provider ships merged and off in both environments: none, with the sealed key slot named (FIX-DIAG-007 Part 2)', () => {
+      for (const file of ['development.json', 'staging.json']) {
+        const manifest = JSON.parse(
+          readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'),
+        );
+        const worker = byName(manifest, 'fixora-ai-worker');
+        assert.equal(worker.variables.DIAGNOSIS_AI_PROVIDER, 'none', file);
+        assert.deepEqual(worker.sealedVariables, [AI_KEY], file);
+        assert.equal(Object.hasOwn(worker.variables, AI_KEY), false, file);
+        // the registered version ids are set at activation, not now
+        for (const key of [
+          'DIAGNOSIS_AI_MODEL_VERSION_ID',
+          'DIAGNOSIS_AI_PROMPT_VERSION_ID',
+          'DIAGNOSIS_AI_RULE_VERSION_ID',
+        ]) {
+          assert.equal(Object.hasOwn(worker.variables, key), false, `${file} ${key}`);
+        }
+      }
+    });
+
+    test('the AI key absent live while DIAGNOSIS_AI_PROVIDER is none: no finding (merged and off)', () => {
+      const manifest = copy(IDS);
+      assert.equal(byName(manifest, 'fixora-ai-worker').variables.DIAGNOSIS_AI_PROVIDER, 'none');
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-ai-worker', [AI_KEY]);
+      const result = run('verify', manifest, fakeRailway(state));
+      assert.equal(result.code, 0, result.output);
+    });
+
+    test('the AI key absent while DIAGNOSIS_AI_PROVIDER is anthropic: drift, the service would refuse to start', () => {
+      const manifest = copy(IDS);
+      byName(manifest, 'fixora-ai-worker').variables.DIAGNOSIS_AI_PROVIDER = 'anthropic';
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-ai-worker', [AI_KEY]);
+      const result = run('verify', manifest, fakeRailway(state));
+      assert.equal(result.code, 1);
+      assert.ok(
+        result.output.includes(
+          `RAILWAY_DRIFT fixora-ai-worker: sealed variable ${AI_KEY} is not set while DIAGNOSIS_AI_PROVIDER is anthropic`,
+        ),
+        result.output,
+      );
+      seal(state, 'fixora-ai-worker', [AI_KEY]);
+      const sealed = run('verify', manifest, fakeRailway(state));
+      assert.equal(sealed.code, 0, sealed.output);
+    });
+
+    test('the AI key as a manifest variable is refused (a sealed value never sits in a manifest)', () => {
+      const manifest = copy(IDS);
+      byName(manifest, 'fixora-ai-worker').variables[AI_KEY] = 'x';
+      const result = run('verify', manifest, fakeRailway(appliedState(manifest)));
+      assert.equal(result.code, 1);
+      assert.match(result.output, /RAILWAY_VARIABLE_SEALED fixora-ai-worker/);
+    });
+
     test('absent while PUBLIC_AUTH_PROVIDER is stytch live: drift on the web client', () => {
       const state = appliedState(copy(IDS));
       unseal(state, 'homeowner-web', ['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']);

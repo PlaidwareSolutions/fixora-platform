@@ -67,7 +67,7 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
   the API domain already bound in the environment (`https://fixora-api.nawazcoded.me` here,
   `https://fixora-staging-api.nawazcoded.me` on Staging), and `PUBLIC_AUTH_PROVIDER=stytch`
   (FIX-HO-001 D7, D8). The Stytch keys are sealed variables, never manifest values (below).
-- No R2, Turnstile or AI variable.
+- No R2 or Turnstile variable. The AI worker carries `DIAGNOSIS_AI_PROVIDER=none` (FIX-DIAG-007 Part 2), below.
 
 ### Sealed variables and the identity provider (FIX-HO-001 D8)
 
@@ -75,12 +75,13 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 (`RAILWAY_ISOLATION`), so a variable the owner sets by hand has a declared place: a service's
 `sealedVariables` lists its **names**. On Development and Staging:
 
-| Service          | `sealedVariables`                                  | Selected by                       |
-| ---------------- | -------------------------------------------------- | --------------------------------- |
-| `fixora-api`     | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)        |
-| `homeowner-web`  | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`) |
-| `technician-web` | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`) |
-| `contractor-web` | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`) |
+| Service            | `sealedVariables`                                  | Selected by                           |
+| ------------------ | -------------------------------------------------- | ------------------------------------- |
+| `fixora-api`       | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)            |
+| `homeowner-web`    | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
+| `technician-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
+| `contractor-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
+| `fixora-ai-worker` | `DIAGNOSIS_ANTHROPIC_API_KEY`                      | `DIAGNOSIS_AI_PROVIDER` (`anthropic`) |
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
@@ -114,6 +115,20 @@ which nobody has yet; the app does not offer those buttons until they are config
 for the server render is deployed** (the browser provider read `window` during server rendering, so
 every page answered 500 with `stytch`). The fix is on the FIX-HO-001 branch; flip only after it has
 merged and released.
+
+### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
+
+`fixora-ai-worker` selects its AI provider with `DIAGNOSIS_AI_PROVIDER`, **`none` in both manifests**
+(the code default too): no provider is composed and no case is analysed. Its one sealed variable,
+`DIAGNOSIS_ANTHROPIC_API_KEY`, is named in `sealedVariables` and never written by `apply`; `verify`
+reports it absent as `RAILWAY_DRIFT` only while the selector is `anthropic`, so the provider merges
+and ships off with the key unset. The process refuses to start with `anthropic` selected and the key,
+or any of the three registered version ids (`DIAGNOSIS_AI_MODEL_VERSION_ID`,
+`DIAGNOSIS_AI_PROMPT_VERSION_ID`, `DIAGNOSIS_AI_RULE_VERSION_ID`, non-secret variables set at
+activation), missing; and it refuses `anthropic` in `production` until the signed vendor terms are
+recorded (OD-W2-09). Nothing routes the case-submitted event to the worker yet (H-Activation), so
+selecting the provider alone starts no analysis. The owner's steps are in the FIX-DIAG-007 plan,
+section 13.
 
 ### Development values
 

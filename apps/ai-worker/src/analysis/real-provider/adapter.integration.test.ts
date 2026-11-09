@@ -34,9 +34,9 @@ import { createMemoryRedisStore } from '@fixora/platform-queues/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { REAL_PROVIDER_KEY } from './real-provider/anthropic.js';
-import { REAL_PROVIDER_MODEL, createRealProvider } from './real-provider/index.js';
-import { type Orchestrator, createOrchestrator } from './orchestrator.js';
+import { REAL_PROVIDER_KEY } from './anthropic.js';
+import { REAL_PROVIDER_MODEL, createRealProvider } from './index.js';
+import { type Orchestrator, createOrchestrator } from '../orchestrator.js';
 
 /**
  * FIX-DIAG-007 Part 2 against PostgreSQL: the REAL adapter, over a mocked HTTP boundary, driven by
@@ -123,7 +123,7 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
     );
   const boundary: typeof fetch = (_input, init) => {
     sent.push({
-      body: String(init?.body),
+      body: init?.body as string,
       headers: init?.headers as Record<string, string>,
     });
     return reply();

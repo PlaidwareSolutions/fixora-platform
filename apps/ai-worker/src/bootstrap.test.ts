@@ -216,7 +216,7 @@ describe('FIX-DIAG-007 Part 2: the provider is chosen by configuration (plan P2-
     expect(taken?.acquired).toBe(true);
     expect(context.redis.ttlOf(key)).toBeLessThanOrEqual(5_000);
     expect(context.redis.ttlOf(key)).toBeGreaterThan(4_000);
-    await taken?.release?.();
+    if (taken?.acquired) await taken.release();
   });
 
   test('start-up fails closed on an incomplete real selection, naming keys and never values', async () => {
