@@ -1053,6 +1053,33 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     expect(r().control.calls.requirements).toBe(requirementReadsNow);
   });
 
+  test('a step confirmation applies the independence check before the policy is asked (FIX-SUP-005)', async () => {
+    const early = await walk('submit'); // IDENTITY_PENDING
+    const confirm = (actorId = staff) =>
+      r().run((tx) =>
+        r().app.commands.confirmOnboardingStep(tx, {
+          actor: user(actorId),
+          operationId: newOperation(),
+          technicianId: early.technician.id,
+          step: 'identity',
+          body: { expected_version: early.technician.version },
+        }),
+      );
+    const gateReads = r().control.calls.gate;
+    const before = await snapshot(early.technician.id);
+    r().control.scope = [early.contractorId];
+    expect((await appRejection(confirm())).code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    r().control.scope = 'reject';
+    expect((await appRejection(confirm())).code).toBe('SUPPLY_DECIDER_SCOPE_UNKNOWN');
+    r().control.scope = [];
+    expect((await appRejection(confirm(early.userId))).code).toBe('SUPPLY_SELF_APPROVAL_REFUSED');
+    // refused before the gate was asked, and nothing changed
+    expect(r().control.calls.gate).toBe(gateReads);
+    expect(await snapshot(early.technician.id)).toEqual(before);
+    // a person of no company confirms
+    expect((await confirm()).data.status).toBe('DOCUMENTS_PENDING');
+  });
+
   test('concurrent payment confirmations: one wins, the other refuses, one record stays for the winner (m-6)', async () => {
     const { technician } = await walk('documents');
     const other = newId();

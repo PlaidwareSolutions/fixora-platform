@@ -151,7 +151,7 @@ Deltas from the plan above:
 - 34 routes: 23 outside `/manage` and 11 staff routes under `/manage` (the staff-route count of `staff-routes.test.ts` is 46).
 - `AssignSkill`, `SetAvailability`, `SetServiceZone` and `RecordBackgroundCheck` record the operation id through `OperationRepository` (the replace commands are not state transitions); zone writes compare and bump the **contractor** version, also for a technician's zones (FIX-SUP-001 D-15), so `expected_version` of a technician's zones is the contractor's.
 - A mismatching upload makes `ConfirmCredentialEvidenceUpload` refuse and change nothing; the slot stays `PENDING_UPLOAD` (the link refuses to overwrite, so a corrected file needs a new request). Diagnosis rejects the row; there is no repository method for rejecting evidence yet.
-- `ConfirmOnboardingStep` takes no independence check beside its policy gate: a policy gate stands behind it (FIX-SUP-002 m-1 records the exemption). `ConfirmPaymentReadiness` and `ActivateTechnician` do, because they have no decider in the domain operation.
+- `ConfirmOnboardingStep` takes no independence check beside its policy gate: a policy gate stands behind it (FIX-SUP-002 m-1 records the exemption). _Note, 2026-11-09: the exemption is superseded by FIX-SUP-005 F-1; the four step confirmations now apply the independence check._ `ConfirmPaymentReadiness` and `ActivateTechnician` do, because they have no decider in the domain operation.
 - Not done by design: events (FIX-SUP-004), a progress-report change (the lead's reconciliation), the manifest (it lists the specification's names; the additions are in the specification amendment).
 
 | # | Hand-off | To |

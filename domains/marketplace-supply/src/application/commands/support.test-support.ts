@@ -39,6 +39,7 @@ export interface JobRig {
   readonly clock: { now: Date };
   readonly audits: { action: string; actorId: string; resourceId: string | undefined }[];
   readonly database: Database;
+  readonly sink: ReturnType<typeof createMemorySink>;
   run(job: ScheduledJob, options?: { aborted?: boolean }): Promise<JobRunResult>;
 }
 
@@ -49,13 +50,14 @@ export function buildJobRig(
 ): JobRig {
   const clock = { now: T0 };
   const audits: JobRig['audits'] = [];
+  const sink = createMemorySink();
   const logger = createLogger({
     identity: {
       service_name: 'fixora-worker',
       service_version: 'test',
       environment: 'development',
     },
-    sink: createMemorySink(),
+    sink,
     level: 'debug',
   });
   const worker = createSupplyWorker({
@@ -84,6 +86,7 @@ export function buildJobRig(
     clock,
     audits,
     database,
+    sink,
     run: (job, options = {}) => {
       const controller = new AbortController();
       if (options.aborted === true) controller.abort();

@@ -671,7 +671,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       permission: TECHNICIAN_STEP_CONFIRM,
       staff: true,
       versioned: true,
-      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...GATE, ...TRANSITION, ...WRITE],
+      errors: [REQUEST_INVALID, NOT_FOUND.technician, ...DECIDER, ...GATE, ...TRANSITION, ...WRITE],
       handle: async (request) =>
         respond(
           await commands.confirmOnboardingStep(transactionOf(request), {

@@ -241,6 +241,11 @@ describe('FIX-SUP-004: EligibilityRecalculation', () => {
       expect(result.outcome).toBe('partial');
       expect(result.summary).toMatchObject({ failed: 1 });
       expect(await pending()).toBe(before); // none marked DONE
+      // the only escalation that exists until Operations ships (hand-off H-4): a warn line with the counts
+      const line = r.sink.records.findLast(
+        (record) => record.message === 'eligibility recalculation run',
+      );
+      expect(line).toMatchObject({ level: 'warn', failed: 1, requests_left_pending: before });
       expect(await decisions(broken.id)).toEqual([]);
       expect(await decisions(fine.id)).toHaveLength(1);
     } finally {

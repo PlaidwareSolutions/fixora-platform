@@ -1,0 +1,936 @@
+import {
+  SUPPLY_PERMISSIONS,
+  type SupplyApplication,
+} from '@fixora/domain-marketplace-supply/application';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import { apiRoutes } from './routes/index.js';
+import { supplyRoutes } from './routes/supply.js';
+import { stubApiDomains } from './test-support/domains.js';
+import { type IdentityApi, sessionAs, startIdentityApi } from './test-support/identity-api.js';
+import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
+
+/**
+ * FIX-SUP-005 acceptance criterion 1: every Marketplace Supply route has allow and deny cases, over
+ * the real pipeline, the real PostgreSQL and the real Customer & Identity `Authorizer` with the
+ * migrated seeds (ADR-0012 R9 as amended: the organization is `supply.contractors.id`, resolved from
+ * the resource by the route). One row per route (34: 23 public-side, 11 staff). An **allow** is a
+ * success that writes (a read answers 200 with data), never merely "authorised". Every **deny** is
+ * run first, and the fingerprint of everything the request could have written (state, versions,
+ * operation records, audit rows, outbox rows, confirmations, evidence) must be identical afterwards.
+ *
+ * The harness fakes the Trust & Risk ports here (they are not the subject: the policy-version and
+ * failure suites use the real adapters); the authorisation, the organization resolution, the
+ * Identity memberships and the state machines are real.
+ */
+
+const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
+const hours = (n: number): string => new Date(Date.now() - n * 3_600_000).toISOString();
+const SESSIONS = {
+  'one-factor': {
+    authenticatedAt: minutes(1),
+    factors: ['email_code'],
+    emailVerified: false,
+    sessionStartedAt: minutes(1),
+  },
+  'too-old': {
+    authenticatedAt: minutes(1),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: hours(9),
+  },
+} as const;
+
+interface Cast {
+  /** Staff: `platform_admin`, two factors, a young session. */
+  readonly staff: Person;
+  readonly staffOneFactor: Person;
+  readonly staffTooOld: Person;
+  /** A signed-in user with no role. */
+  readonly stranger: Person;
+  readonly a: Company;
+  /** A second technician-role member of A who is no technician row (another technician). */
+  readonly colleague: Person;
+  /** A former technician-role member of A: assignment revoked, membership ended. */
+  readonly removed: Person;
+  readonly b: Company;
+}
+
+interface Attempt {
+  readonly label: string;
+  /** `undefined` is an anonymous call. */
+  readonly who: Person | undefined;
+  /** A body replacing the case's own for this attempt (a current version after the allowed call). */
+  readonly body?: unknown;
+  /** The caller's account is suspended for the duration of the call. */
+  readonly suspended?: boolean;
+  readonly status: number;
+  readonly code?: string;
+}
+
+interface Ids {
+  readonly technicians?: readonly string[];
+  readonly credentials?: readonly string[];
+  readonly contractors?: readonly string[];
+}
+
+interface Case {
+  readonly method: 'GET' | 'POST';
+  readonly path: string;
+  readonly body?: unknown;
+  readonly ids: Ids;
+  /** The first allowed call of a mutating row executes it; reads may list several. */
+  readonly allow: readonly {
+    readonly label: string;
+    readonly who: Person;
+    readonly status: number;
+  }[];
+  readonly deny: readonly Attempt[];
+  /** Denials that only make sense after the allowed call has run. */
+  readonly afterAllow?: readonly Attempt[];
+  /** True when the allowed call must change what the fingerprint reads. */
+  readonly writes: boolean;
+}
+
+interface Row {
+  readonly operationId: string;
+  readonly permission: string;
+  readonly kind: 'public' | 'staff';
+  readonly make: (cast: Cast, world: SupplyWorld) => Promise<Case>;
+}
+
+const FORBIDDEN = { status: 403, code: 'AUTH_FORBIDDEN' } as const;
+const UNAUTHENTICATED = { status: 401, code: 'AUTH_REQUIRED' } as const;
+
+describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let world: SupplyWorld;
+  let cast: Cast;
+  /** The attempts the rows ran, so the matrix cannot shrink without this file changing. */
+  const executed = { allow: 0, deny: 0 };
+
+  beforeAll(async () => {
+    api = await startIdentityApi({ sessions: SESSIONS });
+    world = new SupplyWorld(a());
+    await world.start();
+    const staff = world.reviewer;
+    const companyA = await world.company();
+    const companyB = await world.company();
+    // a former member: the assignment is revoked, then the membership ends (the guards require this order)
+    const removed = await world.member(companyA.id, 'technician');
+    await world.sql(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND scope_id = $2',
+      [removed.userId, companyA.id],
+    );
+    await world.endMembership(companyA.id, removed.userId);
+    cast = {
+      staff,
+      staffOneFactor: { ...staff, principal: sessionAs(staff.principal, 'one-factor') },
+      staffTooOld: { ...staff, principal: sessionAs(staff.principal, 'too-old') },
+      stranger: await world.user(),
+      a: companyA,
+      colleague: await world.member(companyA.id, 'technician'),
+      removed,
+      b: companyB,
+    };
+  });
+  afterAll(async () => {
+    await api?.close();
+  });
+  beforeEach(() => {
+    world.reset();
+  });
+
+  /** The standard denials of an administrator-key route against company A's resource. */
+  const adminDeny = (c: Cast, mutating: boolean): Attempt[] => [
+    { label: 'anonymous', who: undefined, ...UNAUTHENTICATED },
+    { label: 'no role', who: c.stranger, ...FORBIDDEN },
+    { label: 'wrong role (technician of A)', who: c.a.tech, ...FORBIDDEN },
+    { label: 'wrong role (another technician of A)', who: c.colleague, ...FORBIDDEN },
+    { label: 'wrong organization (administrator of B)', who: c.b.admin, ...FORBIDDEN },
+    { label: 'wrong organization (technician of B)', who: c.b.tech, ...FORBIDDEN },
+    { label: 'removed member of A (membership ended)', who: c.removed, ...FORBIDDEN },
+    ...(mutating
+      ? [{ label: 'suspended administrator of A', who: c.a.admin, suspended: true, ...FORBIDDEN }]
+      : []),
+  ];
+  /** The denials of a `contractor.read` route: a technician of A is allowed here. */
+  const contractorReadDeny = (c: Cast): Attempt[] => [
+    { label: 'anonymous', who: undefined, ...UNAUTHENTICATED },
+    { label: 'no role', who: c.stranger, ...FORBIDDEN },
+    { label: 'wrong organization (administrator of B)', who: c.b.admin, ...FORBIDDEN },
+    { label: 'wrong organization (technician of B)', who: c.b.tech, ...FORBIDDEN },
+    { label: 'removed member of A (membership ended)', who: c.removed, ...FORBIDDEN },
+  ];
+  /** The denials of a technician-self route. */
+  const selfDeny = (c: Cast): Attempt[] => [
+    { label: 'anonymous', who: undefined, ...UNAUTHENTICATED },
+    { label: 'no role', who: c.stranger, ...FORBIDDEN },
+    { label: 'wrong role (administrator of A)', who: c.a.admin, ...FORBIDDEN },
+    { label: 'wrong organization (technician of B)', who: c.b.tech, ...FORBIDDEN },
+    { label: 'wrong organization (administrator of B)', who: c.b.admin, ...FORBIDDEN },
+    { label: 'removed member of A (membership ended)', who: c.removed, ...FORBIDDEN },
+  ];
+  /** The denials of a staff route. */
+  const staffDeny = (c: Cast): Attempt[] => [
+    { label: 'anonymous', who: undefined, ...UNAUTHENTICATED },
+    { label: 'no role', who: c.stranger, ...FORBIDDEN },
+    { label: 'administrator of A', who: c.a.admin, ...FORBIDDEN },
+    { label: 'technician of A', who: c.a.tech, ...FORBIDDEN },
+    { label: 'administrator of B (another organization)', who: c.b.admin, ...FORBIDDEN },
+    { label: 'removed member of A (membership ended)', who: c.removed, ...FORBIDDEN },
+    {
+      label: 'staff without a second factor',
+      who: c.staffOneFactor,
+      status: 401,
+      code: 'AUTH_MULTI_FACTOR_REQUIRED',
+    },
+    {
+      label: 'staff with a session older than the limit',
+      who: c.staffTooOld,
+      status: 401,
+      code: 'AUTH_SESSION_TOO_OLD',
+    },
+  ];
+
+  const contractorCount = async (): Promise<string> =>
+    (await world.sql<{ n: string }>('SELECT count(*)::text AS n FROM supply.contractors'))[0]?.n ??
+    '';
+  const zoneBody = (version: unknown) => ({ expected_version: version, zones: [] });
+
+  const rows: readonly Row[] = [
+    // ---- public side: contractor ------------------------------------------------------------
+    {
+      operationId: 'getContractor',
+      permission: 'contractor.read',
+      kind: 'public',
+      make: (c) =>
+        Promise.resolve({
+          method: 'GET',
+          path: `/contractors/${c.a.id}`,
+          ids: { contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'technician of A', who: c.a.tech, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: contractorReadDeny(c),
+          writes: false,
+        }),
+    },
+    {
+      operationId: 'getContractorServiceZones',
+      permission: 'contractor.read',
+      kind: 'public',
+      make: (c) =>
+        Promise.resolve({
+          method: 'GET',
+          path: `/contractors/${c.a.id}/service-zones`,
+          ids: { contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'technician of A', who: c.a.tech, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: contractorReadDeny(c),
+          writes: false,
+        }),
+    },
+    {
+      operationId: 'setContractorServiceZones',
+      permission: 'service-zone.set',
+      kind: 'public',
+      make: async (c, w) => {
+        const company = await w.company();
+        const version = (
+          await w.get(
+            company.admin,
+            'getContractorServiceZones',
+            `/contractors/${company.id}/service-zones`,
+          )
+        ).data.version;
+        return {
+          method: 'POST',
+          path: `/contractors/${company.id}/service-zones`,
+          body: zoneBody(version),
+          ids: { contractors: [company.id] },
+          allow: [{ label: 'administrator', who: company.admin, status: 200 }],
+          deny: [
+            { label: 'anonymous', who: undefined, ...UNAUTHENTICATED },
+            { label: 'no role', who: c.stranger, ...FORBIDDEN },
+            { label: 'wrong role (technician)', who: company.tech, ...FORBIDDEN },
+            { label: 'wrong organization (administrator of A)', who: c.a.admin, ...FORBIDDEN },
+            { label: 'wrong organization (technician of B)', who: c.b.tech, ...FORBIDDEN },
+            { label: 'removed member of A (membership ended)', who: c.removed, ...FORBIDDEN },
+            { label: 'suspended administrator', who: company.admin, suspended: true, ...FORBIDDEN },
+          ],
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'submitContractorCredential',
+      permission: 'credential.submit',
+      kind: 'public',
+      make: (c) =>
+        Promise.resolve({
+          method: 'POST',
+          path: `/contractors/${c.a.id}/credentials`,
+          body: { credential_code: 'FIXTURE_OTHER', kind: 'OTHER' },
+          ids: { contractors: [c.a.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 201 }],
+          deny: adminDeny(c, true),
+          writes: true,
+        }),
+    },
+    {
+      operationId: 'recordInsurance',
+      permission: 'credential.submit',
+      kind: 'public',
+      make: (c) =>
+        Promise.resolve({
+          method: 'POST',
+          path: `/contractors/${c.a.id}/insurance`,
+          body: {
+            credential_code: 'FIXTURE_INSURANCE',
+            carrier_name: 'Fixture Carrier',
+            policy_number: 'FIXTURE-POLICY-1',
+            effective_at: '2026-01-01T00:00:00Z',
+            expires_at: '2035-01-01T00:00:00Z',
+          },
+          ids: { contractors: [c.a.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 201 }],
+          deny: adminDeny(c, true),
+          writes: true,
+        }),
+    },
+    {
+      operationId: 'inviteTechnician',
+      permission: 'technician.invite',
+      kind: 'public',
+      make: (c) =>
+        Promise.resolve({
+          method: 'POST',
+          path: `/contractors/${c.a.id}/technicians`,
+          ids: { contractors: [c.a.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 201 }],
+          deny: adminDeny(c, true),
+          writes: true,
+        }),
+    },
+    {
+      operationId: 'getMyTechnician',
+      permission: 'technician.self.read',
+      kind: 'public',
+      make: async (c, w) => {
+        const person = await w.member(c.a.id, 'technician');
+        const technician = await w.technicianAt(c.a, 'PROFILE_STARTED', { person });
+        return {
+          method: 'GET',
+          path: `/contractors/${c.a.id}/technicians/me`,
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'the technician', who: person, status: 200 }],
+          deny: [
+            ...selfDeny(c),
+            // another technician of the same company holds the key and finds no record of their own
+            {
+              label: 'self vs other (another technician of A)',
+              who: c.colleague,
+              status: 404,
+              code: 'SUPPLY_TECHNICIAN_NOT_FOUND',
+            },
+          ],
+          writes: false,
+        };
+      },
+    },
+    // ---- public side: technician reads and replaces ------------------------------------------
+    ...(
+      [
+        ['getTechnician', '', 'technician.read'],
+        ['getTechnicianSkills', '/skills', 'technician.read'],
+        ['getTechnicianAvailability', '/availability', 'technician.read'],
+        ['getTechnicianServiceZones', '/service-zones', 'technician.read'],
+        ['listTechnicianCredentials', '/credentials', 'credential.read'],
+        ['getTechnicianEligibility', '/eligibility', 'technician.eligibility.read'],
+      ] as const
+    ).map(([operationId, suffix, permission]): Row => ({
+      operationId,
+      permission,
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        return {
+          method: 'GET',
+          path: `/technicians/${technician.id}${suffix}`,
+          ids: { technicians: [technician.id], contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: adminDeny(c, false),
+          writes: false,
+        };
+      },
+    })),
+    {
+      operationId: 'assignTechnicianSkills',
+      permission: 'technician.skills.set',
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/skills`,
+          body: { expected_version: technician.version, skill_ids: [] },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 200 }],
+          deny: adminDeny(c, true),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'setTechnicianAvailability',
+      permission: 'technician.availability.set',
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/availability`,
+          body: { expected_version: technician.version, windows: [] },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 200 }],
+          deny: adminDeny(c, true),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'setTechnicianServiceZones',
+      permission: 'service-zone.set',
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        const version = (
+          await w.get(
+            c.a.admin,
+            'getTechnicianServiceZones',
+            `/technicians/${technician.id}/service-zones`,
+          )
+        ).data.version;
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/service-zones`,
+          body: zoneBody(version),
+          ids: { technicians: [technician.id], contractors: [c.a.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 200 }],
+          deny: adminDeny(c, true),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'submitTechnicianCredential',
+      permission: 'credential.submit',
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/credentials`,
+          body: { credential_code: 'FIXTURE_OTHER', kind: 'OTHER' },
+          ids: { technicians: [technician.id], contractors: [c.a.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 201 }],
+          deny: adminDeny(c, true),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'deactivateTechnician',
+      permission: 'technician.deactivate',
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/deactivate`,
+          body: { expected_version: technician.version, reason_code: 'FIXTURE_REASON' },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 200 }],
+          deny: adminDeny(c, true),
+          writes: true,
+        };
+      },
+    },
+    // ---- public side: technician self -------------------------------------------------------
+    {
+      operationId: 'createTechnicianProfile',
+      permission: 'technician.self.profile.create',
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        const person = await w.member(c.a.id, 'technician');
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/profile`,
+          body: { expected_version: technician.version },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'a technician of A', who: person, status: 200 }],
+          deny: selfDeny(c),
+          // the slot is claimed once: the next technician of the company is refused
+          afterAllow: [
+            {
+              label: 'self vs other (a second technician claims the claimed slot)',
+              who: c.colleague,
+              body: { expected_version: technician.version + 1 },
+              status: 409,
+              code: 'SUPPLY_PROFILE_NOT_CLAIMABLE',
+            },
+          ],
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'submitTechnicianProfile',
+      permission: 'technician.self.profile.submit',
+      kind: 'public',
+      make: async (c, w) => {
+        const person = await w.member(c.a.id, 'technician');
+        const technician = await w.technicianAt(c.a, 'PROFILE_STARTED', { person });
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/profile/submit`,
+          body: { expected_version: technician.version },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'the claiming technician', who: person, status: 200 }],
+          deny: [
+            ...selfDeny(c),
+            {
+              label: 'self vs other (another technician of A)',
+              who: c.colleague,
+              status: 403,
+              code: 'SUPPLY_ACTOR_NOT_PERMITTED',
+            },
+          ],
+          writes: true,
+        };
+      },
+    },
+    // ---- public side: credentials -----------------------------------------------------------
+    {
+      operationId: 'getCredential',
+      permission: 'credential.read',
+      kind: 'public',
+      make: async (c, w) => {
+        const credential = await w.credential(c.a, null);
+        return {
+          method: 'GET',
+          path: `/credentials/${credential.id}`,
+          ids: { credentials: [credential.id], contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: adminDeny(c, false),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'requestCredentialEvidenceUpload',
+      permission: 'credential.evidence.upload',
+      kind: 'public',
+      make: async (c, w) => {
+        const credential = await w.credential(c.a, null);
+        return {
+          method: 'POST',
+          path: `/credentials/${credential.id}/evidence-uploads`,
+          body: { content_type: 'application/pdf', size_bytes: 100 },
+          ids: { credentials: [credential.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 201 }],
+          deny: adminDeny(c, true),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'confirmCredentialEvidenceUpload',
+      permission: 'credential.evidence.upload',
+      kind: 'public',
+      make: async (c, w) => {
+        const credential = await w.credential(c.a, null);
+        const { evidenceId } = await w.evidence(c.a, credential.id, { confirm: false });
+        return {
+          method: 'POST',
+          path: `/credentials/${credential.id}/evidence-uploads/${evidenceId}/confirm`,
+          ids: { credentials: [credential.id] },
+          allow: [{ label: 'administrator of A', who: c.a.admin, status: 200 }],
+          deny: adminDeny(c, true),
+          writes: true,
+        };
+      },
+    },
+    // ---- staff routes -----------------------------------------------------------------------
+    {
+      operationId: 'createContractor',
+      permission: 'contractor.create',
+      kind: 'staff',
+      make: (c) =>
+        Promise.resolve({
+          method: 'POST',
+          path: '/manage/contractors',
+          body: { legal_name: 'Fixture Plumbing LLC' },
+          ids: {},
+          // Allowed for a staff member of the technician's own company too, with a caller-chosen
+          // provider reference: harmless today because eligibility reads no background check. When
+          // OD-W3-04 / FD-08 makes a check an eligibility input this must gain an independence
+          // check or a provider-side binding of the reference to the subject (plan hand-off H-2).
+          allow: [{ label: 'staff', who: c.staff, status: 201 }],
+          deny: staffDeny(c),
+          writes: false,
+        }),
+    },
+    {
+      operationId: 'confirmOnboardingStep',
+      permission: 'technician.step.confirm',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.technicianAt(c.a, 'IDENTITY_PENDING');
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/steps/identity/confirm`,
+          body: { expected_version: technician.version },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'confirmPaymentReadiness',
+      permission: 'technician.payment-readiness.confirm',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.technicianAt(c.a, 'PAYMENT_PENDING');
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/payment-readiness/confirm`,
+          body: {
+            expected_version: technician.version,
+            reason_code: 'MANUAL_CONFIRMATION_FIXTURE',
+          },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'approveTechnician',
+      permission: 'technician.approve',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.technicianAt(c.a, 'REVIEW');
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/approve`,
+          body: { expected_version: technician.version },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'staff independent of A', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'rejectTechnician',
+      permission: 'technician.reject',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.technicianAt(c.a, 'REVIEW');
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/reject`,
+          body: { expected_version: technician.version, reason_code: 'FIXTURE_REASON' },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'staff independent of A', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'activateTechnician',
+      permission: 'technician.activate',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.technicianAt(c.a, 'APPROVED');
+        await w.makeActivatable(c.a, technician.id);
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/activate`,
+          body: { expected_version: technician.version },
+          ids: { technicians: [technician.id], contractors: [c.a.id] },
+          allow: [
+            { label: 'staff independent of A (eligible technician)', who: c.staff, status: 200 },
+          ],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'suspendTechnician',
+      permission: 'technician.suspend',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.technicianAt(c.a, 'APPROVED');
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/suspend`,
+          body: { expected_version: technician.version, reason_code: 'FIXTURE_REASON' },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'recordBackgroundCheck',
+      permission: 'background-check.record',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        w.api.supply.control.backgroundChecks['fixture-provider/ref-1'] = {
+          outcomeCode: 'FIXTURE_CLEAR',
+          occurredAt: new Date(),
+        };
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/background-checks`,
+          body: { provider_key: 'fixture-provider', provider_reference: 'ref-1' },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'staff', who: c.staff, status: 201 }],
+          deny: staffDeny(c),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'startCredentialVerification',
+      permission: 'credential.verify',
+      kind: 'staff',
+      make: async (c, w) => {
+        const credential = await w.credential(c.a, null);
+        return {
+          method: 'POST',
+          path: `/manage/credentials/${credential.id}/start-verification`,
+          body: { expected_version: credential.version },
+          ids: { credentials: [credential.id] },
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'verifyCredential',
+      permission: 'credential.verify',
+      kind: 'staff',
+      make: async (c, w) => {
+        const credential = await w.verifyingCredential(c.a, null);
+        return {
+          method: 'POST',
+          path: `/manage/credentials/${credential.id}/verify`,
+          body: { expected_version: credential.version },
+          ids: { credentials: [credential.id] },
+          allow: [{ label: 'staff independent of A', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+    {
+      operationId: 'rejectCredential',
+      permission: 'credential.reject',
+      kind: 'staff',
+      make: async (c, w) => {
+        const credential = await w.verifyingCredential(c.a, null);
+        return {
+          method: 'POST',
+          path: `/manage/credentials/${credential.id}/reject`,
+          body: { expected_version: credential.version, reason_code: 'FIXTURE_REASON' },
+          ids: { credentials: [credential.id] },
+          allow: [{ label: 'staff independent of A', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
+  ];
+
+  test('the matrix covers exactly the Supply routes of the route table (34: 23 public-side, 11 staff)', () => {
+    const table = apiRoutes(
+      { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
+      { checks: [], checkTimeoutMs: 100, draining: () => false },
+      stubApiDomains(),
+    );
+    const keys = new Set(SUPPLY_PERMISSIONS.map((declared) => declared.permission.key));
+    const supply = table.filter((route) => keys.has(route.access?.permission.key ?? ''));
+    expect(supply.map((route) => route.operationId).sort()).toEqual(
+      rows.map((row) => row.operationId).sort(),
+    );
+    expect(supply).toHaveLength(34);
+    // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
+    // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
+    const emitted = supplyRoutes({
+      application: { commands: {}, queries: {} } as unknown as SupplyApplication,
+      regionExists: () => Promise.resolve(true),
+    });
+    expect(emitted.map((route) => route.operationId).sort()).toEqual(
+      rows.map((row) => row.operationId).sort(),
+    );
+    for (const route of emitted) {
+      expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
+    }
+    expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(23);
+    for (const route of supply) {
+      const row = rows.find((candidate) => candidate.operationId === route.operationId);
+      expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
+      // a staff decision is mounted under /manage and an administrator key is not
+      expect(route.path.includes('/manage/'), route.operationId).toBe(row?.kind === 'staff');
+      // a public-side route resolves the organization from the resource it names
+      expect(typeof route.access?.organization, route.operationId).toBe(
+        row?.kind === 'public' ? 'function' : 'undefined',
+      );
+    }
+  });
+
+  test.each(rows.map((row) => [row.operationId, row] as const))(
+    '%s: every deny writes nothing, then the allow succeeds',
+    async (_name, row) => {
+      const planned = await row.make(cast, world);
+      const attempt = (who: Person | undefined, body: unknown = planned.body) =>
+        world.call(who, planned.method, row.operationId, planned.path, body);
+      const before = await world.fingerprint(planned.ids);
+      const globalBefore = row.operationId === 'createContractor' ? await contractorCount() : '';
+      for (const denied of planned.deny) {
+        if (denied.suspended === true && denied.who !== undefined) {
+          await world.sql("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [
+            denied.who.userId,
+          ]);
+        }
+        executed.deny += 1;
+        let response;
+        try {
+          response = await attempt(denied.who);
+        } finally {
+          if (denied.suspended === true && denied.who !== undefined) {
+            await world.sql("UPDATE identity.users SET status = 'ACTIVE' WHERE id = $1", [
+              denied.who.userId,
+            ]);
+          }
+        }
+        expect(
+          [denied.label, response.status, response.code ?? null],
+          `${row.operationId} deny: ${denied.label}`,
+        ).toEqual([denied.label, denied.status, denied.code ?? null]);
+      }
+      expect(await world.fingerprint(planned.ids), `${row.operationId}: a denial wrote`).toEqual(
+        before,
+      );
+      if (row.operationId === 'createContractor')
+        expect(await contractorCount()).toBe(globalBefore);
+      for (const allowed of planned.allow) {
+        executed.allow += 1;
+        const response = await attempt(allowed.who);
+        expect(
+          [allowed.label, response.status, response.code ?? null],
+          `${row.operationId} allow: ${allowed.label}`,
+        ).toEqual([allowed.label, allowed.status, null]);
+        if (planned.method === 'GET') expect(Object.keys(response.data).length).toBeGreaterThan(0);
+        else break;
+      }
+      if (planned.writes) {
+        expect(
+          await world.fingerprint(planned.ids),
+          `${row.operationId}: the allowed call wrote nothing`,
+        ).not.toEqual(before);
+      }
+      for (const denied of planned.afterAllow ?? []) {
+        executed.deny += 1;
+        const response = await attempt(denied.who, denied.body ?? planned.body);
+        expect([denied.label, response.status, response.code ?? null]).toEqual([
+          denied.label,
+          denied.status,
+          denied.code ?? null,
+        ]);
+      }
+    },
+  );
+
+  test('the size of the matrix is pinned', () => {
+    // 34 routes; the counts change only with a row, a person or a case added or removed on purpose
+    expect(executed).toEqual({ allow: 45, deny: 255 });
+  });
+
+  test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
+    const stranger = cast.a.admin;
+    const unknown = '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f';
+    const technician = await world.invite(cast.b);
+    for (const row of rows.filter((candidate) => candidate.kind === 'public')) {
+      const planned = await row.make(cast, world);
+      const path = planned.path
+        .replace(/\/(contractors|technicians|credentials)\/[0-9a-f-]{36}/, `/$1/${unknown}`)
+        .replace(/\/evidence-uploads\/[0-9a-f-]{36}/, `/evidence-uploads/${unknown}`);
+      const response = await world.call(
+        stranger,
+        planned.method,
+        row.operationId,
+        path,
+        planned.body,
+      );
+      expect([row.operationId, response.status, response.code]).toEqual([
+        row.operationId,
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
+    // the administrator of A names A in the body and the query against B's technician
+    const attackSeen = a().authorizer.requests.length;
+    const attack = await world.post(
+      cast.a.admin,
+      'assignTechnicianSkills',
+      `/technicians/${technician.id}/skills?contractor_id=${cast.a.id}`,
+      {
+        expected_version: technician.version,
+        skill_ids: [],
+        contractor_id: cast.a.id,
+        organization_id: cast.a.id,
+      },
+    );
+    expect([attack.status, attack.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    const asked = a()
+      .authorizer.requests.slice(attackSeen)
+      .filter((request) => request.permission.key === 'technician.skills.set');
+    expect(asked.map((request) => request.organizationId)).toEqual([cast.b.id]);
+  });
+
+  test('a staff member holds the administrator keys through platform scope and is not refused on another organization', async () => {
+    const technician = await world.invite(cast.b);
+    const read = await world.get(cast.staff, 'getTechnician', `/technicians/${technician.id}`);
+    expect(read.status).toBe(200);
+  });
+});

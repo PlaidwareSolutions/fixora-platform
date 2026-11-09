@@ -28,7 +28,14 @@ import {
 } from '@fixora/domain-home-intelligence/application';
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
-import { type DeclaredPolicies, createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import {
+  type DeclaredPolicies,
+  TECHNICIAN_COMPLIANCE_POLICY_NAME,
+  createComplianceRequirementsReader,
+  createDeclaredPolicies,
+  createEligibilityBlockStateReader,
+  createTrustRiskFacade,
+} from '@fixora/domain-trust-risk';
 import {
   type TrustRiskApplication,
   createTrustRiskApplication,
@@ -83,6 +90,11 @@ import {
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
+import {
+  createEligibilityBlockAdapter,
+  createRequirementsAdapter,
+  createStepGateAdapter,
+} from '../composition/supply.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -406,6 +418,11 @@ export interface StartIdentityApiOptions {
   /** FIX-ID-007: a controllable clock for the identity application (invitation expiry). */
   readonly clock?: () => Date;
   /**
+   * FIX-SUP-005: the clock of the real Trust & Risk policy evaluation behind Supply's `'real'`
+   * ports, so a suite can move past a policy version's window. The system clock by default.
+   */
+  readonly riskClock?: () => Date;
+  /**
    * FIX-SEC-004: other sign-ins of every pool principal, by name: the same subject with these facts
    * (none for `undefined`), reached with `sessionAs(principal, name)`.
    */
@@ -716,8 +733,38 @@ export async function startIdentityApi(
       };
     },
   });
+  // FIX-SUP-005: the production adapters of the Trust & Risk ports on the decision pool, built when
+  // the suite declared the compliance policy; a suite switches a port to 'real' to use them
+  const realSupplyPorts = declared.has(TECHNICIAN_COMPLIANCE_POLICY_NAME)
+    ? {
+        stepGate: createStepGateAdapter(
+          createTrustRiskFacade({
+            database: decision,
+            declared,
+            logger,
+            telemetry: riskTelemetry,
+            serviceVersion: 'test',
+            ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
+          }),
+        ),
+        requirements: createRequirementsAdapter(
+          createComplianceRequirementsReader({
+            database: decision,
+            declared,
+            logger,
+            telemetry: riskTelemetry,
+            serviceVersion: 'test',
+            ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
+          }),
+        ),
+        blocks: createEligibilityBlockAdapter(
+          createEligibilityBlockStateReader({ database: decision, logger }),
+        ),
+      }
+    : undefined;
   // FIX-SUP-002: the Supply routes over programmable port fakes and an in-memory object store
   const supply = supplyRoutesForTests({
+    ...(realSupplyPorts === undefined ? {} : { real: realSupplyPorts }),
     database: faults,
     logger,
     telemetry: riskTelemetry,
