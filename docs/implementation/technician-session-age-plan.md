@@ -45,3 +45,7 @@ no provider-side change (the client already requests 720 minutes); no cut-off of
 **Recorded residual.** The technician role also reaches the shared `contractor.read` routes with any
 session age; the administrator surface's own enforcement follows OD-CON-001-01's server-side decision
 when it comes.
+
+## Reviews (completion)
+
+Independent review (HIGH tier, combined correctness and security): **CHANGES REQUIRED** — the one blocker was the guard resting on an opt-in flag: the reviewer's probe proved an unflagged future `technician.self.*` route would accept a 30-day token, the exact bypass this change closes. Fixed at `de061dd0` the mechanical way: the rule derives from the permission key itself, a whole-table test requires it for every route whose key matches, and the probe is now a real negative test; the ADR-0014 note describes the mechanics. Boundaries (the inclusive 12-hour edge mirroring staff), the refusal semantics, the untouched homeowner/staff/administrator surfaces and the three-operation contract change were all verified by execution. The recorded residual stands: the technician role reaches the shared `contractor.read` routes with any session age until OD-CON-001-01's server-side half is decided. Lead read of the fix diff passed. Coverage: pre-flight + CI gate (owner decision 2026-11-08).
