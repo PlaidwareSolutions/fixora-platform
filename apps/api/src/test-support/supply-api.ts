@@ -5,6 +5,11 @@
  * Test-only: excluded from the build and never composed by a bootstrap.
  */
 import {
+  type EligibilityBlockPort,
+  type EligibilityRequirementsPort,
+  type BackgroundCheckReading,
+  type ServiceAreaPort,
+  type StepGatePort,
   type SupplyApplication,
   createFakeBackgroundCheckPort,
   createSupplyApplication,
@@ -24,17 +29,35 @@ export interface SupplyPortControl {
    * production adapter) on the decision pool; a list or `'reject'` replaces it.
    */
   scope: readonly string[] | 'reject' | 'real';
-  gate: 'allow' | 'deny' | 'review' | 'reject';
-  requirements: 'none' | { codes: readonly string[] };
-  block: 'CLEAR' | 'BLOCKED' | 'UNKNOWN' | 'reject';
+  /** `'real'` (FIX-SUP-005): the production adapter over the real Trust & Risk policy machinery. */
+  gate: 'allow' | 'deny' | 'review' | 'reject' | 'real';
+  /** `'real'`: the production adapter over the versioned technician compliance policy. */
+  requirements: 'none' | 'real' | { codes: readonly string[] };
+  /** `'real'`: the production adapter over Trust & Risk's block feed. */
+  block: 'CLEAR' | 'BLOCKED' | 'UNKNOWN' | 'reject' | 'real';
   area: 'COVERED' | 'NOT_COVERED' | 'UNKNOWN' | 'reject';
   /** Service regions `regionExists` knows. */
   regions: Set<string>;
   regionLookupFails: boolean;
+  /** FIX-SUP-005: what the background-check provider fake answers, by `providerKey/providerReference`. */
+  readonly backgroundChecks: Record<string, BackgroundCheckReading>;
   readonly calls: { scope: number; gate: number; regions: number };
 }
 
+/**
+ * FIX-SUP-005: the production adapters of the ports Trust & Risk answers, built over the real
+ * readers, so a suite can switch a port to `'real'` and exercise the real policy machinery. The
+ * background-check provider and the evidence store stay the programmable fakes.
+ */
+export interface RealSupplyPorts {
+  readonly stepGate: StepGatePort;
+  readonly requirements: EligibilityRequirementsPort;
+  readonly blocks: EligibilityBlockPort;
+  readonly serviceArea?: ServiceAreaPort;
+}
+
 export function supplyRoutesForTests(input: {
+  readonly real?: RealSupplyPorts;
   readonly database: Database;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
@@ -55,9 +78,14 @@ export function supplyRoutesForTests(input: {
     area: 'COVERED',
     regions: new Set(),
     regionLookupFails: false,
+    backgroundChecks: {},
     calls: { scope: 0, gate: 0, regions: 0 },
   };
   const store = createMemoryObjectStore();
+  const realPorts = (): RealSupplyPorts => {
+    if (input.real === undefined) throw new Error('this suite composed no real Supply ports');
+    return input.real;
+  };
   const real = createDeciderScopeAdapter(input.identity);
   const application = createSupplyApplication({
     database: input.database,
@@ -77,6 +105,7 @@ export function supplyRoutesForTests(input: {
     stepGate: {
       evaluate(request) {
         control.calls.gate += 1;
+        if (control.gate === 'real') return realPorts().stepGate.evaluate(request);
         if (control.gate === 'reject') return Promise.reject(new Error('policy unavailable'));
         return Promise.resolve({
           policyName: request.policyName,
@@ -87,7 +116,9 @@ export function supplyRoutesForTests(input: {
       },
     },
     requirements: {
-      requirementsFor() {
+      requirementsFor(subject) {
+        if (control.requirements === 'real')
+          return realPorts().requirements.requirementsFor(subject);
         return Promise.resolve(
           control.requirements === 'none'
             ? null
@@ -101,7 +132,8 @@ export function supplyRoutesForTests(input: {
       },
     },
     blocks: {
-      blockStateOf() {
+      blockStateOf(subject) {
+        if (control.block === 'real') return realPorts().blocks.blockStateOf(subject);
         return control.block === 'reject'
           ? Promise.reject(new Error('blocks unavailable'))
           : Promise.resolve(control.block);
@@ -114,7 +146,10 @@ export function supplyRoutesForTests(input: {
           : Promise.resolve(control.area);
       },
     },
-    backgroundCheck: createFakeBackgroundCheckPort({}),
+    backgroundCheck: {
+      readOutcome: (request) =>
+        createFakeBackgroundCheckPort(control.backgroundChecks).readOutcome(request),
+    },
   });
   return {
     application,
