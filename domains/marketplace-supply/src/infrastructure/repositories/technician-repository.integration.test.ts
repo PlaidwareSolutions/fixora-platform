@@ -263,6 +263,8 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
   });
 
   test('a listed contractor returns its technicians in creation order', async () => {
+    // created first, so a cursor that leaked across contractors would return the whole other roster
+    const other = await inTx((tx) => createTechnician(tx));
     const { contractor, technician } = await inTx((tx) => createTechnician(tx));
     const second = await inTx((tx) =>
       repository.createTechnician(tx, { contractorId: contractor.id }),
@@ -276,7 +278,6 @@ describe('FIX-SUP-001 AC-7: contractor, technician, zones, reference data and op
       repository.listTechniciansForContractor(tx, contractor.id, 10, technician.id),
     );
     expect(after.map((t) => t.id)).toEqual([second.id]);
-    const other = await inTx((tx) => createTechnician(tx));
     const foreign = await inTx((tx) =>
       repository.listTechniciansForContractor(tx, contractor.id, 10, other.technician.id),
     );

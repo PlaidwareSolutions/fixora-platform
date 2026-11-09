@@ -159,8 +159,19 @@ export interface NavEntry {
 
 export const NAV: readonly NavEntry[] = Object.freeze([
   { label: 'Dashboard', href: '/dashboard', roles: ['contractor_admin', 'technician'] },
+  // FIX-CON-003: the roster is for the company's administrators; the server refuses anyone else
+  { label: 'Technicians', href: '/technicians', roles: ['contractor_admin'] },
 ]);
 
 export function navFor(role: PartnerRole): readonly NavEntry[] {
   return NAV.filter((entry) => entry.roles.includes(role));
+}
+
+/**
+ * Whether a role is offered a section (FIX-CON-003): the same table as the navigation, so a screen
+ * and its menu entry cannot disagree. A convenience only: the server refuses what a role may not do,
+ * and a refused read renders the forbidden state.
+ */
+export function offersSection(role: PartnerRole, href: string): boolean {
+  return NAV.some((entry) => entry.href === href && entry.roles.includes(role));
 }
