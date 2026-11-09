@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "entries": [
     {
       "key": "anonymous",
@@ -112,6 +112,14 @@
       "owner": "FIX-SUP-004",
       "since": 11,
       "description": "The scheduled InsuranceExpirationScan of fixora-worker (FIX-SUP-004 D-7, ADR-0012 R4): the same moves for insurance credentials held by contractors; the actor of the audit rows and CREDENTIAL_EXPIRING and CREDENTIAL_EXPIRED events of those moves."
+    },
+    {
+      "key": "trust-risk.credential-expired",
+      "actor_id": "d4e8a2b6-5c1f-4a73-9b0d-6e2f8a4c1b97",
+      "kind": "consumer",
+      "owner": "FIX-RISK-010",
+      "since": 12,
+      "description": "The CREDENTIAL_EXPIRED consumer of fixora-worker (FIX-RISK-010 D-8, D-13; Trust & Risk specification section 10, ADR-0012 R4): creates one eligibility block per expired credential through CreateEligibilityBlock, the only system actor that operation accepts, and only for the two credential reason codes."
     }
   ]
 }

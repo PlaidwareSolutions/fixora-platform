@@ -27,6 +27,7 @@ export const TRUST_RISK_RESOURCE_TYPES = Object.freeze([
   'policy_version',
   'policy_decision',
   'retention_hold',
+  'eligibility_block',
 ] as const);
 
 export type TrustRiskResourceType = (typeof TRUST_RISK_RESOURCE_TYPES)[number];
@@ -88,6 +89,19 @@ export const RISK_FINDING_RECORD = declare(
   'Record a risk finding by hand, as an authorised reviewer (RecordRiskFinding); the Diagnosis safety escalation consumer records its own as a registered system actor.',
 );
 
+export const ELIGIBILITY_BLOCK_CREATE = declare(
+  'risk.eligibility-block.create',
+  'Create an eligibility block on a technician or a contractor by hand, with a closed reason code (CreateEligibilityBlock); the credential expiry consumer creates its own as a registered system actor.',
+);
+export const ELIGIBILITY_BLOCK_CLEAR = declare(
+  'risk.eligibility-block.clear',
+  'Clear an ACTIVE eligibility block, with a closed reason code (ClearEligibilityBlock); no system actor clears a block.',
+);
+export const ELIGIBILITY_BLOCK_READ = declare(
+  'risk.eligibility-block.read',
+  'Read the eligibility blocks of one subject, without any cause or operation identifier (GetEligibilityBlocks).',
+);
+
 /** One row of the Authorization table (requirement step 2; ADR-0012 R11). */
 export interface PermissionTableRow {
   readonly permission: PermissionDefinition;
@@ -113,7 +127,7 @@ function row(
   });
 }
 
-/** The twelve Trust & Risk permissions, their resource types, holder and operations. */
+/** The fifteen Trust & Risk permissions, their resource types, holder and operations. */
 export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
   row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
@@ -127,6 +141,9 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(RETENTION_HOLD_READ, null, ['GetRetentionHolds']),
   row(RISK_FINDING_READ, null, ['ListRiskQueue']),
   row(RISK_FINDING_RECORD, null, ['RecordRiskFinding']),
+  row(ELIGIBILITY_BLOCK_CREATE, null, ['CreateEligibilityBlock']),
+  row(ELIGIBILITY_BLOCK_CLEAR, 'eligibility_block', ['ClearEligibilityBlock']),
+  row(ELIGIBILITY_BLOCK_READ, null, ['GetEligibilityBlocks']),
 ]);
 
 /** Every Trust & Risk permission, for a composition root's permission catalogue. */

@@ -36,8 +36,22 @@ import {
   countRetired,
   outboxOf,
 } from '../application/commands/command-support.js';
+import {
+  type ClearEligibilityBlockInput,
+  type ClearEligibilityBlockResult,
+  createClearEligibilityBlock,
+} from '../application/commands/clear-eligibility-block.js';
+import { createCreateEligibilityBlock } from '../application/commands/create-eligibility-block.js';
+import type {
+  CreateEligibilityBlockInput,
+  CreateEligibilityBlockResult,
+} from '../application/commands/create-eligibility-block.js';
+import { createCredentialExpiredConsumer } from '../application/commands/credential-expired-consumer.js';
 import { createCreatePolicyVersion } from '../application/commands/create-policy-version.js';
 import {
+  ELIGIBILITY_BLOCK_CLEAR,
+  ELIGIBILITY_BLOCK_CREATE,
+  ELIGIBILITY_BLOCK_READ,
   PERMISSION_TABLE,
   POLICY_DECISION_READ,
   POLICY_VERSION_ACTIVATE,
@@ -71,12 +85,14 @@ import {
 import { createRetirePolicyVersion } from '../application/commands/retire-policy-version.js';
 import { createSafetyEscalatedConsumer } from '../application/commands/safety-escalated-consumer.js';
 import { createValidatePolicyVersion } from '../application/commands/validate-policy-version.js';
+import { createGetEligibilityBlocks } from '../application/queries/get-eligibility-blocks.js';
 import { createGetPolicyDecision } from '../application/queries/get-policy-decision.js';
 import { createGetPolicyVersion } from '../application/queries/get-policy-version.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
 import { createListPolicies } from '../application/queries/list-policies.js';
 import { createListRiskQueue } from '../application/queries/list-risk-queue.js';
 import {
+  type EligibilityBlocksResponse,
   type PolicyDecisionResponse,
   type PolicyListResponse,
   type PolicyVersionDetailResponse,
@@ -85,6 +101,7 @@ import {
   type RetentionHoldResponse,
   type RetiredPolicyVersionResponse,
   type RiskQueueResponse,
+  eligibilityBlocksResponse,
   policyDecisionResponse,
   policyListResponse,
   policyVersionDetailResponse,
@@ -97,6 +114,8 @@ import {
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
 
 export {
+  ELIGIBILITY_BLOCK_NOT_FOUND,
+  ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
   POLICY_DECISION_NOT_FOUND,
   POLICY_EFFECTIVE_WINDOW_INVALID,
@@ -117,6 +136,9 @@ export {
   RISK_WRITE_REJECTED,
 } from '../domain/errors/risk-errors.js';
 export {
+  ELIGIBILITY_BLOCK_CLEAR,
+  ELIGIBILITY_BLOCK_CREATE,
+  ELIGIBILITY_BLOCK_READ,
   PERMISSION_TABLE,
   POLICY_DECISION_READ,
   POLICY_VERSION_ACTIVATE,
@@ -221,6 +243,16 @@ export interface TrustRiskCommands {
    * amendment A-5.
    */
   readonly recordRiskFinding: Command<RecordRiskFindingInput, RecordRiskFindingResult>;
+  /**
+   * `CreateEligibilityBlock` and `ClearEligibilityBlock` (FIX-RISK-010 D-3, D-10): route-less. The
+   * `CREDENTIAL_EXPIRED` consumer of `createTrustRiskWorker` creates blocks in production; the staff
+   * routes and the governed override are FIX-RISK-012 and the Operations surface.
+   */
+  readonly createEligibilityBlock: Command<
+    CreateEligibilityBlockInput,
+    CreateEligibilityBlockResult
+  >;
+  readonly clearEligibilityBlock: Command<ClearEligibilityBlockInput, ClearEligibilityBlockResult>;
 }
 
 export interface TrustRiskQueries {
@@ -230,6 +262,16 @@ export interface TrustRiskQueries {
   readonly getRetentionHolds: (query: RetentionHoldsQuery) => Promise<RetentionHoldListResponse>;
   /** `ListRiskQueue` (FIX-RISK-006 D-10); the read is audited in its own transaction. */
   readonly listRiskQueue: (query: RiskQueueQuery) => Promise<RiskQueueResponse>;
+  /** `GetEligibilityBlocks` (FIX-RISK-010 D-11); the read is audited in its own transaction. */
+  readonly getEligibilityBlocks: (
+    query: EligibilityBlocksQuery,
+  ) => Promise<EligibilityBlocksResponse>;
+}
+
+export interface EligibilityBlocksQuery {
+  readonly subject: { readonly type: string; readonly id: string };
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
 }
 
 export interface RiskQueueQuery {
@@ -316,6 +358,9 @@ export function createTrustRiskApplication(
   const activate = createActivatePolicyVersion(events);
   const retire = createRetirePolicyVersion(events);
   const record = createRecordRiskFinding({ ...shared, outbox });
+  const createBlock = createCreateEligibilityBlock({ ...shared, outbox });
+  const clearBlock = createClearEligibilityBlock({ ...shared, outbox });
+  const getEligibilityBlocks = createGetEligibilityBlocks(shared);
   const listRiskQueue = createListRiskQueue(shared);
   const place = createPlaceRetentionHold(shared);
   const release = createReleaseRetentionHold(shared);
@@ -338,6 +383,8 @@ export function createTrustRiskApplication(
     releaseRetentionHold: async (tx, input) =>
       retentionHoldResponse(await release.handle(tx, input)),
     recordRiskFinding: (tx, input) => record.handle(tx, input),
+    createEligibilityBlock: (tx, input) => createBlock.handle(tx, input),
+    clearEligibilityBlock: (tx, input) => clearBlock.handle(tx, input),
   };
   const queries: TrustRiskQueries = {
     listPolicies: () =>
@@ -376,6 +423,19 @@ export function createTrustRiskApplication(
         });
         return riskQueueResponse(result);
       }),
+    // D-11: the staff read of one subject's blocks is audited in the read's own transaction, with
+    // the subject reference and the size of the answer only, never a reason code
+    getEligibilityBlocks: (query) =>
+      database.transaction(async (tx) => {
+        const result = await getEligibilityBlocks.handle(tx, { subject: query.subject });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: ELIGIBILITY_BLOCK_READ.key,
+          resource: { type: query.subject.type, id: query.subject.id },
+          after: { count: result.blocks.length },
+        });
+        return eligibilityBlocksResponse(result);
+      }),
   };
   const observations: TrustRiskObservations = {
     retiredByCommand: () => {
@@ -406,12 +466,15 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   getRetentionHolds: RETENTION_HOLD_READ,
   listRiskQueue: RISK_FINDING_READ,
   recordRiskFinding: RISK_FINDING_RECORD,
+  createEligibilityBlock: ELIGIBILITY_BLOCK_CREATE,
+  clearEligibilityBlock: ELIGIBILITY_BLOCK_CLEAR,
+  getEligibilityBlocks: ELIGIBILITY_BLOCK_READ,
 } as const);
 
 export interface TrustRiskWorkerOptions {
   readonly logger: Logger;
   readonly telemetry: Telemetry;
-  /** The worker's one outbox: the consumer's `RISK_FINDING_CREATED`. Required. */
+  /** The worker's one outbox: the consumers' `RISK_FINDING_CREATED` and `ELIGIBILITY_BLOCK_CREATED`. Required. */
   readonly outbox: Outbox;
   /** Test-only: a fixed command clock. */
   readonly clock?: () => Date;
@@ -421,9 +484,9 @@ export interface TrustRiskWorkerOptions {
   readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
 }
 
-/** What `fixora-worker` runs for Trust & Risk (FIX-RISK-006 D-7). */
+/** What `fixora-worker` runs for Trust & Risk (FIX-RISK-006 D-7, FIX-RISK-010 D-8). */
 export interface TrustRiskWorker {
-  /** `trust-risk.safety-escalated`. */
+  /** `trust-risk.safety-escalated` and `trust-risk.credential-expired`. */
   readonly consumers: readonly EventConsumer[];
 }
 
@@ -445,9 +508,18 @@ export function createTrustRiskWorker(options: TrustRiskWorkerOptions): TrustRis
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
     ...(options.audit === undefined ? {} : { audit: options.audit }),
   });
+  const createBlock = createCreateEligibilityBlock({
+    logger: options.logger,
+    telemetry: options.telemetry,
+    outbox,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
+  });
   return Object.freeze({
     consumers: Object.freeze([
       createSafetyEscalatedConsumer(record, options.systemActors?.registry),
+      createCredentialExpiredConsumer(createBlock, options.systemActors?.registry),
     ]),
   });
 }

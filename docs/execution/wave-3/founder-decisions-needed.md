@@ -76,6 +76,13 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 - **Why.** An empty requirement set counts as "no requirements", so nobody is eligible. A trade that truly needs no credential could not be activated.
 - **Recommendation.** Keep it; every supported trade names at least one credential or the rule is changed then.
 
+### New: OD-RISK-010-01 Eligibility block duration and auto-expiry (founder; raised by FIX-RISK-010)
+
+- **Question.** Does an eligibility block ever end by itself (for example a fixed period for a manual block), or does it last until a person clears it?
+- **Why.** Trust & Risk specification section 5 draws `ACTIVE -> CLEARED / EXPIRED` and section 16 lists an `EligibilityBlockExpiration` job, but no duration is decided. FIX-RISK-010 therefore stores no end time: the value is **absent** and the design fails closed.
+- **Blocks.** The `EligibilityBlockExpiration` job and any writer of `EXPIRED` (the database refuses a block born `EXPIRED`, and the only change of an `ACTIVE` block is to `CLEARED`). Nothing else waits on it.
+- **Status.** Decision pending; no threshold is proposed here. Until it is answered a block lasts until a person clears it.
+
 ## 3. Catalog corrections and amendments
 
 **W3-C1 is applied** (round 7 item 1, 2026-11-07): the catalog row `FIX-ID-007`. **W3-C2 to W3-C5 (outline section 8) stay proposals**; no other Wave 3 row changed. The specification amendments the early-start branches carried were recorded as dated amendments for the lead to accept or drop; **the lead accepted both on 2026-11-07** (under the owner's delegation of specification amendments, recorded here, not as founder answers):
@@ -128,7 +135,7 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 | OD-W3-10 | Training and sandbox content: both steps take a policy gate; no policy is declared | Refused and routed to a person |
 | OD-W3-11 | The interim credential review path: evidence is not readable by a reviewer (no read link is issued) | Deferred; the "Operations fallback" evidence waits on it |
 | OD-SUP-002-01 | Credential document limits (above) | `SUPPLY_EVIDENCE_LIMITS_NOT_SET` |
-| FIX-RISK-010 | The eligibility block feed | Block state is `UNKNOWN`, a problem |
+| FIX-RISK-010 | Block duration and auto-expiry (OD-RISK-010-01): the feed and enforcement are implemented (DONE at the FIX-RISK-010 merge), and a block lasts until a person clears it | `EXPIRED` has no writer; no job, no value |
 
 ### Engineering follow-ups owed (not founder items)
 

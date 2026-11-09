@@ -1,6 +1,6 @@
 # FIX-RISK-010 - Trust & Risk: eligibility blocks
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 06 (approved 2026-11-07)  
 **Priority:** P0  
@@ -38,6 +38,14 @@ Versioned, no invented threshold.
 ## Authorization
 
 Server-side, staff only.
+
+### Permission keys (ADR-0012 R11; set by the plan, migration `0035`)
+
+| Key | Resource type | Holder |
+| --- | --- | --- |
+| `risk.eligibility-block.create` | none | `platform_admin` |
+| `risk.eligibility-block.clear` | `eligibility_block` | `platform_admin` |
+| `risk.eligibility-block.read` | none | `platform_admin` |
 
 ## API Contracts
 

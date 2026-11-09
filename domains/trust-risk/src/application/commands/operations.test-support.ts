@@ -22,6 +22,8 @@ import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 import { createActivatePolicyVersion } from './activate-policy-version.js';
 import { createApprovePolicyVersion } from './approve-policy-version.js';
 import { type AuditWriter, COMMAND_LOG_MESSAGE, type TestSystemActors } from './command-support.js';
+import { createClearEligibilityBlock } from './clear-eligibility-block.js';
+import { createCreateEligibilityBlock } from './create-eligibility-block.js';
 import { createCreatePolicyVersion } from './create-policy-version.js';
 import { createPlaceRetentionHold } from './place-retention-hold.js';
 import { createRecordRiskFinding } from './record-risk-finding.js';
@@ -31,6 +33,7 @@ import { createValidatePolicyVersion } from './validate-policy-version.js';
 import type { PolicyVersionRepository } from '../../domain/aggregates/policy-version-repository.js';
 import type { DeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { createGetEffectivePolicy } from '../queries/get-effective-policy.js';
+import { createGetEligibilityBlocks } from '../queries/get-eligibility-blocks.js';
 import { createGetPolicyDecision } from '../queries/get-policy-decision.js';
 import { createGetRetentionHolds } from '../queries/get-retention-holds.js';
 import { createListPolicies } from '../queries/list-policies.js';
@@ -176,6 +179,16 @@ export function operations(observability: Observed, options: OperationOptions) {
       outbox: options.outbox ?? repositoryOutbox(),
     }),
     listRiskQueue: createListRiskQueue(base),
+    // FIX-RISK-010: the block commands (over the repository's real outbox) and the staff read
+    createBlock: createCreateEligibilityBlock({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    clearBlock: createClearEligibilityBlock({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    getBlocks: createGetEligibilityBlocks(base),
   };
 }
 

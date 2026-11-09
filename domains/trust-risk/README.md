@@ -388,6 +388,31 @@ activated fails closed with `POLICY_UNRESOLVED`.
 - **Rows.** The ten permissions land in the Customer & Identity migration `0020_identity-risk-permissions.sql`,
   held by `platform_admin` only; who may place or release a hold beyond that is open (FD-14 F-6).
 
+### Eligibility blocks (FIX-RISK-010)
+
+- **What a block is.** `risk.eligibility_blocks` (migration `0034_risk-eligibility-blocks.sql`): a plain
+  subject reference (`technician` or `contractor`, no foreign key), a closed reason code
+  (`CREDENTIAL_EXPIRED`, `INSURANCE_EXPIRED`, `MANUAL_STAFF_BLOCK`), the source event and cause, a status
+  (`ACTIVE`, `CLEARED`; `EXPIRED` is in the closed set and never written), the actors and a closed clear
+  reason (`CREDENTIAL_RENEWED`, `ISSUED_IN_ERROR`, `MANUAL_STAFF_CLEAR`). No free text, no credential code, **no
+  duration**: none is decided (plan D-5), so a block lasts until a person clears it and the
+  `EligibilityBlockExpiration` job is not built. Content is fixed after insert; only `ACTIVE -> CLEARED`;
+  never deleted.
+- **Commands** (`create-eligibility-block.ts`, `clear-eligibility-block.ts`; route-less, plan D-10):
+  audit `risk.eligibility-block.create` / `.clear`, event after the audit row, nothing on a replay. A person
+  may only use `MANUAL_STAFF_BLOCK`, only the system actor `trust-risk.credential-expired` may use a
+  credential code, and no system actor clears.
+- **Consumer** `trust-risk.credential-expired` (`credential-expired-consumer.ts`): one block per event on the
+  technician (or the contractor for company-held credentials), reading four fields and no credential code.
+- **The block query Supply reads**: `createEligibilityBlockStateReader` from the public entry answers
+  `CLEAR`, `BLOCKED` or `UNKNOWN` (never throws; only `CLEAR` passes, `isBlockClear`), in a transaction of its
+  own. `fixora-api` and `fixora-worker` compose Supply's `EligibilityBlockPort` over it. A block outranks any
+  ranking: ask before reading any ranking input, and again on every evaluation.
+- **Staff read** `GetEligibilityBlocks` (`application` entry, audited with a count). Permissions
+  `risk.eligibility-block.create`, `.clear` (resource type `eligibility_block`) and `.read`, held by
+  `platform_admin` only (`0035_identity-eligibility-block-permissions.sql`).
+- **Events** `ELIGIBILITY_BLOCK_CREATED` and `ELIGIBILITY_BLOCK_CLEARED` v1, `INTERNAL` (plan D-12).
+
 ### Risk findings (FIX-RISK-006)
 
 - **What a finding is.** `risk.risk_findings` (migration `0026_risk-findings.sql`) holds one row per recorded finding: a plain subject reference (for a

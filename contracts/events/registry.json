@@ -1215,7 +1215,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/eligibility_block_created.v1.schema.json",
+      "examples": "trust-risk/eligibility_block_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "ELIGIBILITY_BLOCK_CLEARED",
@@ -1223,7 +1227,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/eligibility_block_cleared.v1.schema.json",
+      "examples": "trust-risk/eligibility_block_cleared.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "ENTITY_SUSPENDED",

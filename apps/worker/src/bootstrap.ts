@@ -4,13 +4,13 @@ import { fileURLToPath } from 'node:url';
 import {
   type DeclaredPolicyEntry,
   createDeclaredPolicies,
+  createEligibilityBlockStateReader,
   createPolicyEffectiveDateJob,
   samplePolicyHealth,
 } from '@fixora/domain-trust-risk';
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
   NO_REQUIREMENTS,
-  UNKNOWN_BLOCK_STATE,
   UNKNOWN_SERVICE_AREA,
   createSupplyWorker,
 } from '@fixora/domain-marketplace-supply/application';
@@ -22,7 +22,12 @@ import {
 } from '@fixora/domain-customer-identity/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
-import { createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  DECISION_POOL_SETTINGS,
+  type Database,
+  createDatabase,
+  databaseSection,
+} from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import {
   type LogSink,
@@ -82,6 +87,7 @@ import {
   supplyExpirySection,
   supplyWarningWindowMsFrom,
 } from './supply-config.js';
+import { createEligibilityBlockPort } from './supply-blocks.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 import {
@@ -244,11 +250,20 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
     exporter: options.telemetryExporter ?? createLogExporter(logger),
   });
   const recordTick = tickRecorder(telemetry);
+  // FIX-RISK-010 M-1 (ADR-0011 P1): the pool Trust & Risk's block reader runs on, opened once the
+  // migration gate has passed; a consumer or job holding a transaction of `database` never waits on
+  // its own pool for the reader's connection
+  let decisionDatabase: Database | undefined;
   try {
     try {
       await database.assertSchemas();
       // FIX-DEP-007 D4: never dispatch against a ledger missing a migration this build carries
       await database.awaitMigrations({ ...MIGRATION_GATE, signal: options.signal });
+      decisionDatabase = (options.createDatabase ?? createDatabase)({
+        config: config.database,
+        logger,
+        pool: DECISION_POOL_SETTINGS,
+      });
     } catch (error) {
       logger.error('fixora-worker failed to start', describeError(error));
       throw error;
@@ -328,15 +343,17 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         // FIX-RISK-006 D-7: the Trust & Risk consumer of SAFETY_ESCALATED
         const trustRisk = createTrustRiskWorker({ logger, telemetry, outbox });
         // FIX-SUP-004 D-7 to D-9: the Supply consumers, the two expiration scans and the eligibility
-        // recalculation; the three outside ports are the fail-closed placeholders until FIX-RISK-010
-        // and FIX-RISK-013 supply real adapters
+        // recalculation; the block feed is Trust & Risk's reader (FIX-RISK-010), the requirement set and
+        // the service area stay fail-closed placeholders until FIX-RISK-013 and FIX-HOME-006
         const supply = createSupplyWorker({
           database,
           logger,
           telemetry,
           outbox,
           requirements: NO_REQUIREMENTS,
-          blocks: UNKNOWN_BLOCK_STATE,
+          blocks: createEligibilityBlockPort(
+            createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+          ),
           serviceArea: UNKNOWN_SERVICE_AREA,
           expiration: { ...SUPPLY_JOB_SETTINGS.expiration, warningWindowMs: supplyWarningWindowMs },
           recalculation: SUPPLY_JOB_SETTINGS.recalculation,
@@ -492,7 +509,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       await connection.close();
     }
   } finally {
-    await database.close();
+    try {
+      await decisionDatabase?.close();
+    } finally {
+      await database.close();
+    }
     logger.info('fixora-worker stopped');
   }
 }

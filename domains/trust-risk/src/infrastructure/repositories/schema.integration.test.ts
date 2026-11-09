@@ -22,6 +22,7 @@ import { write } from './sql.js';
  */
 
 const RISK_TABLES = [
+  'eligibility_blocks',
   'policy_conditions',
   'policy_decisions',
   'policy_definitions',
@@ -32,6 +33,8 @@ const RISK_TABLES = [
 
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
+  'guard_eligibility_block_insert',
+  'guard_eligibility_block_update',
   'guard_exclusive_active',
   'guard_policy_condition_write',
   'guard_policy_definition_update',
@@ -45,6 +48,27 @@ const RISK_FUNCTIONS = [
 ];
 
 const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  eligibility_blocks: [
+    'cause_id',
+    'clear_operation_id',
+    'clear_reason_code',
+    'cleared_at',
+    'cleared_by_actor_id',
+    'cleared_by_actor_type',
+    'created_at',
+    'created_by_actor_id',
+    'created_by_actor_type',
+    'id',
+    'operation_id',
+    'reason_code',
+    'source_event_id',
+    'source_event_type',
+    'status',
+    'subject_id',
+    'subject_type',
+    'updated_at',
+    'version',
+  ],
   policy_definitions: [
     'activation_guard',
     'created_at',
@@ -162,6 +186,15 @@ const INDEXES: Readonly<Record<string, string>> = {
     "ON risk.risk_findings USING btree (created_at, id) WHERE (status = ANY (ARRAY['OPEN'::text, 'ACKNOWLEDGED'::text]))",
   risk_findings_subject_idx: 'ON risk.risk_findings USING btree (subject_type, subject_id)',
   risk_findings_operation_id_key: 'ON risk.risk_findings USING btree (operation_id)',
+  eligibility_blocks_active_cause_key:
+    "ON risk.eligibility_blocks USING btree (subject_type, subject_id, reason_code, cause_id) WHERE ((status = 'ACTIVE'::text) AND (cause_id IS NOT NULL))",
+  eligibility_blocks_active_subject_idx:
+    "ON risk.eligibility_blocks USING btree (subject_type, subject_id) WHERE (status = 'ACTIVE'::text)",
+  eligibility_blocks_subject_idx:
+    'ON risk.eligibility_blocks USING btree (subject_type, subject_id, created_at DESC, id)',
+  eligibility_blocks_operation_id_key: 'ON risk.eligibility_blocks USING btree (operation_id)',
+  eligibility_blocks_clear_operation_id_key:
+    'ON risk.eligibility_blocks USING btree (clear_operation_id)',
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
@@ -171,6 +204,7 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   policy_decisions: 'CONFIDENTIAL.',
   retention_holds: 'RESTRICTED.',
   risk_findings: 'RESTRICTED.',
+  eligibility_blocks: 'RESTRICTED.',
 };
 
 interface Statement {
@@ -288,6 +322,8 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       [RISK_TABLES],
     );
     expect(own.map((row) => row.proname).sort()).toEqual([
+      'guard_eligibility_block_insert',
+      'guard_eligibility_block_update',
       'guard_exclusive_active',
       'guard_policy_condition_write',
       'guard_policy_definition_update',
@@ -301,9 +337,10 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     const triggers = await adm().rows<{ table_schema: string; function_schema: string }>(
       "SELECT tn.nspname AS table_schema, fn.nspname AS function_schema FROM pg_trigger AS t JOIN pg_class AS c ON c.oid = t.tgrelid JOIN pg_namespace AS tn ON tn.oid = c.relnamespace JOIN pg_proc AS p ON p.oid = t.tgfoid JOIN pg_namespace AS fn ON fn.oid = p.pronamespace WHERE NOT t.tgisinternal AND (tn.nspname = 'risk' OR fn.nspname = 'risk')",
     );
-    // 16 of 0010, the two lifecycle guards of 0013 (FIX-RISK-003 D13) and the three of risk_findings
-    // (0026, FIX-RISK-006: content guard, no delete, no truncate)
-    expect(triggers.length).toBe(21);
+    // 16 of 0010, the two lifecycle guards of 0013 (FIX-RISK-003 D13), the three of risk_findings
+    // (0026, FIX-RISK-006: content guard, no delete, no truncate) and the three of eligibility_blocks
+    // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard
+    expect(triggers.length).toBe(25);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
@@ -354,12 +391,19 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
         .filter((row) => row.column_name === 'version')
         .map((row) => row.table_name)
         .sort(),
-    ).toEqual(['policy_versions', 'retention_holds', 'risk_findings']);
-    // no expiry, duration or default period on a hold (invariant 9)
+    ).toEqual(['eligibility_blocks', 'policy_versions', 'retention_holds', 'risk_findings']);
+    // no expiry, duration or default period on a hold (invariant 9) or on an eligibility block (D-5)
     expect(
       rows.filter(
         (row) =>
           row.table_name === 'retention_holds' && /expir|duration|period/.test(row.column_name),
+      ),
+    ).toEqual([]);
+    expect(
+      rows.filter(
+        (row) =>
+          row.table_name === 'eligibility_blocks' &&
+          /expir|duration|period|until|valid_to/.test(row.column_name),
       ),
     ).toEqual([]);
   });

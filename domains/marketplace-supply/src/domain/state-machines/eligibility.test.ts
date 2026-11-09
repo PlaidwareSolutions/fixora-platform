@@ -110,6 +110,18 @@ describe('eligibility (invariants 1 and 3)', () => {
     expect(result.reasons).toEqual(['BLOCK_STATE_UNKNOWN']);
   });
 
+  test('FIX-RISK-010: the block feed answers an otherwise eligible technician through evaluateEligibility: only CLEAR passes, UNKNOWN and BLOCKED refuse', () => {
+    expect(evaluateEligibility('ACTIVE', eligibleInput({ blockState: 'CLEAR' })).eligible).toBe(
+      true,
+    );
+    const unknown = evaluateEligibility('ACTIVE', eligibleInput({ blockState: 'UNKNOWN' }));
+    expect(unknown.eligible).toBe(false);
+    expect(unknown.reasons).toEqual(['BLOCK_STATE_UNKNOWN']);
+    const blocked = evaluateEligibility('ACTIVE', eligibleInput({ blockState: 'BLOCKED' }));
+    expect(blocked.eligible).toBe(false);
+    expect(blocked.reasons).toEqual(['ELIGIBILITY_BLOCKED']);
+  });
+
   test.each<[string, unknown]>([
     ['CLEARED', 'CLEARED'],
     ['undefined', undefined],

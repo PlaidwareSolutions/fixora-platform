@@ -6,8 +6,9 @@
  * are `contracts/events/trust-risk/*.v1.schema.json`, registered in `contracts/events/registry.json`;
  * `@fixora/platform-events` validates a value against them, and these types never make a value
  * trustworthy by themselves. Every other event of `manifest.yaml` `publishes` stays `pending` until
- * the requirement that adds its entity registers it (FIX-RISK-006 registered RISK_FINDING_CREATED).
- * Trust & Risk consumes one event, SAFETY_ESCALATED, from FIX-RISK-006 on; the consumer reads its
+ * the requirement that adds its entity registers it (FIX-RISK-006 registered RISK_FINDING_CREATED; FIX-RISK-010 registered
+ * ELIGIBILITY_BLOCK_CREATED and ELIGIBILITY_BLOCK_CLEARED).
+ * Trust & Risk consumes SAFETY_ESCALATED from FIX-RISK-006 on and CREDENTIAL_EXPIRED from FIX-RISK-010 on; each consumer reads its
  * payload type from `@fixora/event-types`, never from the publisher's package.
  *
  * Types and constants only: no runtime dependency, no `Transaction`.
@@ -41,6 +42,23 @@ export const POLICY_VERSION_RETIRED = Object.freeze({
 export const RISK_FINDING_CREATED = Object.freeze({
   constant: 'RISK_FINDING_CREATED',
   eventType: 'fixora.trust_risk.risk_finding_created',
+  version: 1,
+} as const);
+
+/**
+ * A block was recorded (FIX-RISK-010 decision D-7; Trust & Risk specification section 9). One event
+ * per new block, appended in the transaction that stores it; a replay appends none.
+ */
+export const ELIGIBILITY_BLOCK_CREATED = Object.freeze({
+  constant: 'ELIGIBILITY_BLOCK_CREATED',
+  eventType: 'fixora.trust_risk.eligibility_block_created',
+  version: 1,
+} as const);
+
+/** A block was cleared by a person (FIX-RISK-010 D-7); one event per clearing, none on a replay. */
+export const ELIGIBILITY_BLOCK_CLEARED = Object.freeze({
+  constant: 'ELIGIBILITY_BLOCK_CLEARED',
+  eventType: 'fixora.trust_risk.eligibility_block_cleared',
   version: 1,
 } as const);
 
@@ -112,4 +130,34 @@ export interface RiskFindingCreatedPayloadV1 {
   readonly policy_version_id: string | null;
   /** The event that made the finding, or `null` for a finding recorded by a person. */
   readonly source_event_id: string | null;
+}
+
+/** The `aggregate_type` of both eligibility block events. */
+export const ELIGIBILITY_BLOCK_AGGREGATE = 'EligibilityBlock';
+
+/** The payload of `fixora.trust_risk.eligibility_block_created` version 1 (FIX-RISK-010 D-7). */
+export interface EligibilityBlockCreatedPayloadV1 {
+  readonly eligibility_block_id: string;
+  /** The reference of the blocked subject: a technician or a contractor of Marketplace Supply. */
+  readonly subject_type: 'technician' | 'contractor';
+  readonly subject_id: string;
+  /** A member of the closed set of block reason codes; never free text. */
+  readonly reason_code: 'CREDENTIAL_EXPIRED' | 'INSURANCE_EXPIRED' | 'MANUAL_STAFF_BLOCK';
+  readonly status: 'ACTIVE';
+  /** The credential id for a credential block, or `null`. */
+  readonly cause_id: string | null;
+  /** The event that made the block, or `null` for a block recorded by a person. */
+  readonly source_event_id: string | null;
+}
+
+/** The payload of `fixora.trust_risk.eligibility_block_cleared` version 1 (FIX-RISK-010 D-7). */
+export interface EligibilityBlockClearedPayloadV1 {
+  readonly eligibility_block_id: string;
+  readonly subject_type: 'technician' | 'contractor';
+  readonly subject_id: string;
+  readonly reason_code: 'CREDENTIAL_EXPIRED' | 'INSURANCE_EXPIRED' | 'MANUAL_STAFF_BLOCK';
+  /** A member of the closed set of clear reason codes; never free text. */
+  readonly clear_reason_code: 'CREDENTIAL_RENEWED' | 'ISSUED_IN_ERROR' | 'MANUAL_STAFF_CLEAR';
+  readonly status: 'CLEARED';
+  readonly cleared_at: string;
 }

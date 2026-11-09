@@ -4,6 +4,7 @@ const FOUNDATION = 'FIX-RISK-001';
 const LIFECYCLE = 'FIX-RISK-003';
 const APPLICATION = 'FIX-RISK-002';
 const AUTHORING = 'FIX-RISK-005';
+const ELIGIBILITY = 'FIX-RISK-010';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
@@ -280,6 +281,31 @@ export const RISK_INPUT_SOURCE_UNAVAILABLE = defineError({
   description: 'details.source is geography or sole-holder.',
 });
 
+/** No eligibility block has the given id (FIX-RISK-010 decision D-3). */
+export const ELIGIBILITY_BLOCK_NOT_FOUND = defineError({
+  code: 'ELIGIBILITY_BLOCK_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The eligibility block was not found.',
+  owner: ELIGIBILITY,
+});
+
+/**
+ * The block is not `ACTIVE`, so it cannot be cleared again by another operation (FIX-RISK-010
+ * decision D-3): `CLEARED` and `EXPIRED` are terminal. A repeat with the same clear operation id is a
+ * replay, not this error.
+ */
+export const ELIGIBILITY_BLOCK_TRANSITION_INVALID = defineError({
+  code: 'ELIGIBILITY_BLOCK_TRANSITION_INVALID',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The eligibility block cannot make this change from its current state.',
+  owner: ELIGIBILITY,
+  description: 'details.from is the block status and details.operation is clear.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -302,4 +328,6 @@ export const RISK_ERRORS = Object.freeze([
   POLICY_DECISION_OPERATION_MISMATCH,
   RISK_REQUEST_INVALID,
   RISK_INPUT_SOURCE_UNAVAILABLE,
+  ELIGIBILITY_BLOCK_NOT_FOUND,
+  ELIGIBILITY_BLOCK_TRANSITION_INVALID,
 ] as const);

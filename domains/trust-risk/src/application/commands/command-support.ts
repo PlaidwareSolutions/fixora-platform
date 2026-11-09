@@ -114,6 +114,13 @@ export const EVALUATE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([]);
  */
 export const SAFETY_ESCALATED_ACTOR_KEY = 'trust-risk.safety-escalated';
 
+/**
+ * The registry key of the `CREDENTIAL_EXPIRED` consumer's system actor (FIX-RISK-010 D-13; ADR-0012
+ * R4), appended to `contracts/schemas/system-actors.json`. `CreateEligibilityBlock` accepts no other
+ * system actor, and it admits this one only for the two credential reason codes.
+ */
+export const CREDENTIAL_EXPIRED_ACTOR_KEY = 'trust-risk.credential-expired';
+
 /** The dependencies every command and query takes. */
 export interface CommandDeps {
   readonly logger: Logger;
@@ -135,6 +142,9 @@ export interface CommandLogContext {
   finding_kind?: string;
   finding_severity?: string;
   replayed?: boolean;
+  /** An eligibility block's id and its closed reason code (FIX-RISK-010). */
+  block_id?: string;
+  block_reason_code?: string;
   outcome?: string;
 }
 

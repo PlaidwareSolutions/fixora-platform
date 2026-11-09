@@ -89,8 +89,23 @@ the other seven `INTERNAL`. No payload carries a licence number, a policy number
 name, an object key or a link. The two expiry events come from the scans (system actors
 `supply.credential-expiration-scan` and `supply.insurance-expiration-scan`, system-actor registry
 version 11); the others from the commands of FIX-SUP-002. Events of one transaction share a version
-and are not ordered among themselves. `ELIGIBILITY_BLOCK_CREATED` and `_CLEARED` stay `pending`: their
-producer, Trust & Risk (FIX-RISK-010), registers the contracts; Supply's consumers read no payload field.
+and are not ordered among themselves. `ELIGIBILITY_BLOCK_CREATED` and `_CLEARED` were `pending` until
+their producer, Trust & Risk, registered the contracts (FIX-RISK-010, below); Supply's consumers read no
+payload field.
+
+## Trust & Risk eligibility block events (FIX-RISK-010)
+
+`fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer
+`trust-risk`, aggregate `EligibilityBlock`), `additionalProperties: false`, every field required, payload
+types in the Trust & Risk `./events` entry. Both are **`INTERNAL`** with retention class
+`delivered-outbox-event`: they carry identifiers (block, technician or contractor, credential, source
+event), instants and members of closed sets (subject type, block and clear reason codes) only, and no
+caller-typed string, which is why the classification rule of FIX-SUP-004 (classify by what the payload
+carries) gives a lower class than the credential events they follow. If a reason vocabulary is ever
+opened, the event moves to a new version classified `CONFIDENTIAL`. The producer is Trust & Risk's
+`CreateEligibilityBlock` and `ClearEligibilityBlock`; the block is created from `CREDENTIAL_EXPIRED` by
+the consumer `trust-risk.credential-expired` (system actor of the same name, system-actor registry
+version 12).
 
 ## Registry metadata: `pii_classification` and `retention_class`
 
