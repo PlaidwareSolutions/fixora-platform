@@ -1,0 +1,83 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000010001",
+    "event_type": "fixora.trust_risk.eligibility_block_created",
+    "event_version": 1,
+    "aggregate_type": "EligibilityBlock",
+    "aggregate_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000010201",
+    "occurred_at": "2026-11-08T15:00:01.000Z",
+    "recorded_at": "2026-11-08T15:00:01.040Z",
+    "actor_type": "system",
+    "actor_id": "d4e8a2b6-5c1f-4a73-9b0d-6e2f8a4c1b97",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000010009",
+    "causation_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000520701",
+    "payload": {
+      "eligibility_block_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000010201",
+      "subject_type": "technician",
+      "subject_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005121",
+      "reason_code": "CREDENTIAL_EXPIRED",
+      "status": "ACTIVE",
+      "cause_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005101",
+      "source_event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000520701"
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.eligibility_block_created.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000010002",
+    "event_type": "fixora.trust_risk.eligibility_block_created",
+    "event_version": 1,
+    "aggregate_type": "EligibilityBlock",
+    "aggregate_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000010202",
+    "occurred_at": "2026-11-08T15:00:01.000Z",
+    "recorded_at": "2026-11-08T15:00:01.040Z",
+    "actor_type": "system",
+    "actor_id": "d4e8a2b6-5c1f-4a73-9b0d-6e2f8a4c1b97",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000010009",
+    "causation_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000520702",
+    "payload": {
+      "eligibility_block_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000010202",
+      "subject_type": "contractor",
+      "subject_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005112",
+      "reason_code": "INSURANCE_EXPIRED",
+      "status": "ACTIVE",
+      "cause_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005102",
+      "source_event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000520702"
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.eligibility_block_created.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000010003",
+    "event_type": "fixora.trust_risk.eligibility_block_created",
+    "event_version": 1,
+    "aggregate_type": "EligibilityBlock",
+    "aggregate_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000010203",
+    "occurred_at": "2026-11-08T15:00:01.000Z",
+    "recorded_at": "2026-11-08T15:00:01.040Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000010022",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000010009",
+    "causation_id": null,
+    "payload": {
+      "eligibility_block_id": "8a1b2c3d-4e5f-4a6b-8c9d-000000010203",
+      "subject_type": "technician",
+      "subject_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000005122",
+      "reason_code": "MANUAL_STAFF_BLOCK",
+      "status": "ACTIVE",
+      "cause_id": null,
+      "source_event_id": null
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.eligibility_block_created.v1"
+    }
+  }
+]

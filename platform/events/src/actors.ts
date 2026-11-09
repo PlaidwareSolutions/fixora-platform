@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 11,
+  version: 12,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -180,6 +180,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 11,
       description:
         'The scheduled InsuranceExpirationScan of fixora-worker (FIX-SUP-004 D-7, ADR-0012 R4): the same moves for insurance credentials held by contractors; the actor of the audit rows and CREDENTIAL_EXPIRING and CREDENTIAL_EXPIRED events of those moves.',
+    }),
+    Object.freeze({
+      key: 'trust-risk.credential-expired',
+      actor_id: 'd4e8a2b6-5c1f-4a73-9b0d-6e2f8a4c1b97',
+      kind: 'consumer',
+      owner: 'FIX-RISK-010',
+      since: 12,
+      description:
+        'The CREDENTIAL_EXPIRED consumer of fixora-worker (FIX-RISK-010 D-8, D-13; Trust & Risk specification section 10, ADR-0012 R4): creates one eligibility block per expired credential through CreateEligibilityBlock, the only system actor that operation accepts, and only for the two credential reason codes.',
     }),
   ]),
 });

@@ -26,12 +26,13 @@ const REQUEST = {
   versionId: ID,
   decisionId: ID,
   holdId: ID,
+  blockId: ID,
   policyName: 'fixture.policy',
   expectedVersion: 1,
 } as never;
 
 describe('the Trust & Risk permissions (D3)', () => {
-  test('are twelve declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
+  test('are fifteen declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
     expect(PERMISSION_TABLE.map((row) => row.key)).toEqual([
       'policy-version.create',
       'policy-version.validate',
@@ -45,6 +46,9 @@ describe('the Trust & Risk permissions (D3)', () => {
       'retention-hold.read',
       'risk.finding.read',
       'risk.finding.record',
+      'risk.eligibility-block.create',
+      'risk.eligibility-block.clear',
+      'risk.eligibility-block.read',
     ]);
     for (const row of PERMISSION_TABLE) {
       expect(isPermissionDefinition(row.permission)).toBe(true);
@@ -53,12 +57,18 @@ describe('the Trust & Risk permissions (D3)', () => {
       expect(row.holder).toBe(INTENDED_HOLDER);
       expect(row.holder).toBe('platform_admin');
     }
-    // two segments for the Wave 1 keys; only risk.finding.* has three (named by FIX-RISK-006)
+    // two segments for the Wave 1 keys; risk.finding.* and risk.eligibility-block.* have three
     expect(
       PERMISSION_TABLE.map((row) => row.key).filter((key) => key.split('.').length === 3),
-    ).toEqual(['risk.finding.read', 'risk.finding.record']);
+    ).toEqual([
+      'risk.finding.read',
+      'risk.finding.record',
+      'risk.eligibility-block.create',
+      'risk.eligibility-block.clear',
+      'risk.eligibility-block.read',
+    ]);
     expect(TRUST_RISK_PERMISSIONS).toEqual(PERMISSION_TABLE.map((row) => row.permission));
-    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(12);
+    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(15);
   });
 
   test('name resource types in the identity.permissions grammar, or none (R17)', () => {
@@ -76,6 +86,8 @@ describe('the Trust & Risk permissions (D3)', () => {
       'retention-hold.read',
       'risk.finding.read',
       'risk.finding.record',
+      'risk.eligibility-block.create',
+      'risk.eligibility-block.read',
     ]);
   });
 

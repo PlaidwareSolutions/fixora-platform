@@ -7,6 +7,7 @@ import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import {
   type DeclaredPolicyEntry,
   createDeclaredPolicies,
+  createEligibilityBlockStateReader,
   createTrustRiskFacade,
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
@@ -42,6 +43,7 @@ import {
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import {
   composeSupply,
+  createEligibilityBlockAdapter,
   createDeciderScopeAdapter,
   createRegionExists,
   createServiceAreaAdapter,
@@ -246,9 +248,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     });
     // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
     // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object
-    // store is composed until a deployment wires the storage section, and the requirement set, block
-    // feed, background-check provider and evidence limits are the fail-closed placeholders of
-    // OD-W3-02, FIX-RISK-010, OD-W3-04 and OD-SUP-002-01.
+    // store is composed until a deployment wires the storage section, and the requirement set,
+    // background-check provider and evidence limits are the fail-closed placeholders of OD-W3-02,
+    // OD-W3-04 and OD-SUP-002-01.
     const supply = composeSupply({
       database,
       logger,
@@ -256,6 +258,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       deciderScope: createDeciderScopeAdapter(identityFacade),
       stepGate: createStepGateAdapter(trustRiskFacade),
       serviceArea: createServiceAreaAdapter(homeGeography),
+      // FIX-RISK-010 D-9: the block feed is Trust & Risk's own reader on the decision pool
+      blocks: createEligibilityBlockAdapter(
+        createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      ),
       outbox,
     });
     const router = createRouter(

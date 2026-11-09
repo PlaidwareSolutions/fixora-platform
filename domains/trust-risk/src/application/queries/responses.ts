@@ -6,6 +6,7 @@ import type { RetiredPolicyVersionDto } from '../commands/retire-policy-version.
 import type { PolicyVersionDetailDto } from './get-policy-version.js';
 import type { PolicyDecisionDto } from './get-policy-decision.js';
 import type { RetentionHoldsResult } from './get-retention-holds.js';
+import type { EligibilityBlocksResult } from './get-eligibility-blocks.js';
 import type { RiskQueueResult } from './list-risk-queue.js';
 import type { ListPoliciesResult } from './list-policies.js';
 
@@ -235,6 +236,43 @@ export function retentionHoldListResponse(result: RetentionHoldsResult): Retenti
           kind: hold.kind,
           placed_at: hold.placedAt,
           version: hold.version,
+        }),
+      ),
+    ),
+  });
+}
+
+/** A block as the staff read returns it: closed codes, status, version and instants only. */
+export interface EligibilityBlockResponse {
+  readonly eligibility_block_id: string;
+  readonly subject: { readonly type: string; readonly id: string };
+  readonly reason_code: string;
+  readonly status: string;
+  readonly clear_reason_code: string | null;
+  readonly cleared_at: string | null;
+  readonly version: number;
+  readonly created_at: string;
+}
+
+export interface EligibilityBlocksResponse {
+  readonly blocks: readonly EligibilityBlockResponse[];
+}
+
+export function eligibilityBlocksResponse(
+  result: EligibilityBlocksResult,
+): EligibilityBlocksResponse {
+  return Object.freeze({
+    blocks: Object.freeze(
+      result.blocks.map((block) =>
+        Object.freeze({
+          eligibility_block_id: block.id,
+          subject: Object.freeze({ type: block.subject.type, id: block.subject.id }),
+          reason_code: block.reasonCode,
+          status: block.status,
+          clear_reason_code: block.clearReasonCode,
+          cleared_at: block.clearedAt,
+          version: block.version,
+          created_at: block.createdAt,
         }),
       ),
     ),

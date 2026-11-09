@@ -41,9 +41,35 @@ import {
   POLICY_EFFECTIVE_DATE_JOB_NAME,
   createPolicyEffectiveDateJob as createJob,
 } from '../application/commands/policy-effective-date-activation.js';
+import {
+  type EligibilityBlockState,
+  type EligibilityBlockStateReader,
+  type EligibilityBlockStateReaderDeps,
+  type EligibilityBlockStateRequest,
+  type EligibilityBlockStateResult,
+  createEligibilityBlockStateReader,
+  isBlockClear,
+} from '../application/queries/eligibility-block-state.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
 import { createPolicyHealthSampler } from '../application/queries/policy-health.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
+
+/**
+ * The eligibility block read other domains use (FIX-RISK-010 D-9, D-14; Constitution section 12):
+ * `createEligibilityBlockStateReader({ database, logger })` answers `CLEAR`, `BLOCKED` or `UNKNOWN` for
+ * one to four subject references (a technician and its contractor), in a transaction of its own that
+ * never joins the caller's, and never throws: every failure is `UNKNOWN`. A caller lets only the literal
+ * `CLEAR` through (`isBlockClear`), asks before it reads any ranking input and again on every
+ * evaluation, so a block outranks any ranking and an unreadable state refuses.
+ */
+export { createEligibilityBlockStateReader, isBlockClear };
+export type {
+  EligibilityBlockState,
+  EligibilityBlockStateReader,
+  EligibilityBlockStateReaderDeps,
+  EligibilityBlockStateRequest,
+  EligibilityBlockStateResult,
+};
 
 export {
   createDeclaredPolicies,

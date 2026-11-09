@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:eligibility_block_cleared:v1",
+  "title": "fixora.trust_risk.eligibility_block_cleared payload, version 1",
+  "description": "An eligibility block was cleared by a person (Trust & Risk specification sections 3, 5 and 9; Canonical Event Catalog section 19). Registered by FIX-RISK-010 (decision D-7). One event per clearing, appended in the transaction that clears the block; a replay appends none, and no system actor clears a block. reason_code is the code the block was created with and clear_reason_code a member of the closed set of clear reasons, never free text. Identifiers, instants and closed values only (classification INTERNAL): never a credential code, reason text, operation id, actor or payload of any source event.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eligibility_block_id",
+    "subject_type",
+    "subject_id",
+    "reason_code",
+    "clear_reason_code",
+    "status",
+    "cleared_at"
+  ],
+  "properties": {
+    "eligibility_block_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject_type": {
+      "type": "string",
+      "enum": ["technician", "contractor"]
+    },
+    "subject_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reason_code": {
+      "type": "string",
+      "enum": ["CREDENTIAL_EXPIRED", "INSURANCE_EXPIRED", "MANUAL_STAFF_BLOCK"]
+    },
+    "clear_reason_code": {
+      "type": "string",
+      "enum": ["CREDENTIAL_RENEWED", "ISSUED_IN_ERROR", "MANUAL_STAFF_CLEAR"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["CLEARED"]
+    },
+    "cleared_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

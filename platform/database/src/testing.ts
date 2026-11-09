@@ -68,6 +68,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'supply.contractors',
   'supply.skills',
   'supply.trades',
+  // 0034_risk-eligibility-blocks.sql (FIX-RISK-010)
+  'risk.eligibility_blocks',
   // 0026_risk-findings.sql (FIX-RISK-006)
   'risk.risk_findings',
   // 0023_diagnosis-application.sql (FIX-DIAG-002)
@@ -154,6 +156,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'supply.evidence_objects_guard()',
   'supply.credentials_guard()',
   'supply.reject_update()',
+  'risk.guard_eligibility_block_update()',
   'risk.guard_risk_finding_update()',
   'diagnosis.media_assets_guard()',
   'diagnosis.reject_delete()',

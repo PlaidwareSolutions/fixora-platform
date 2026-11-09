@@ -36,9 +36,12 @@ const APPLICATION_CODES = ['POLICY_CONTEXT_INVALID', 'POLICY_DECISION_OPERATION_
 
 const AUTHORING_CODES = ['RISK_REQUEST_INVALID', 'RISK_INPUT_SOURCE_UNAVAILABLE'];
 
+const ELIGIBILITY_CODES = ['ELIGIBILITY_BLOCK_NOT_FOUND', 'ELIGIBILITY_BLOCK_TRANSITION_INVALID'];
+
 function ownerOf(code: string): string {
   if (FOUNDATION_CODES.includes(code)) return 'FIX-RISK-001';
   if (AUTHORING_CODES.includes(code)) return 'FIX-RISK-005';
+  if (ELIGIBILITY_CODES.includes(code)) return 'FIX-RISK-010';
   return APPLICATION_CODES.includes(code) ? 'FIX-RISK-002' : 'FIX-RISK-003';
 }
 
@@ -50,6 +53,7 @@ describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3, FIX-RISK-002
       ...LIFECYCLE_CODES,
       ...APPLICATION_CODES,
       ...AUTHORING_CODES,
+      ...ELIGIBILITY_CODES,
     ]);
     expect(Object.isFrozen(RISK_ERRORS)).toBe(true);
     for (const definition of RISK_ERRORS) {

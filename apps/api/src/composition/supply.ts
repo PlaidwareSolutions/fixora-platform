@@ -2,16 +2,16 @@ import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { HomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import {
   type DeciderScopePort,
+  type EligibilityBlockPort,
   type ServiceAreaPort,
   type StepGatePort,
   type SupplyApplication,
   type SupplyApplicationOptions,
   NO_REQUIREMENTS,
-  UNKNOWN_BLOCK_STATE,
   createSupplyApplication,
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
-import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
+import type { EligibilityBlockStateReader, TrustRiskFacade } from '@fixora/domain-trust-risk';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
@@ -76,11 +76,39 @@ export function createStepGateAdapter(
 }
 
 /**
- * The fail-closed placeholders (OD-W3-02 and FIX-RISK-013 for the requirement set, FIX-RISK-010 for
- * the block feed) now live in the domain, so `fixora-worker` composes the very same ones
- * (FIX-SUP-004 D-9); re-exported here under their FIX-SUP-002 names.
+ * The fail-closed placeholder of the requirement set (OD-W3-02 and FIX-RISK-013) lives in the
+ * domain, so `fixora-worker` composes the very same one (FIX-SUP-004 D-9); re-exported here under
+ * its FIX-SUP-002 name.
  */
-export { NO_REQUIREMENTS, UNKNOWN_BLOCK_STATE };
+export { NO_REQUIREMENTS };
+
+/**
+ * Over Trust & Risk's eligibility block reader (FIX-RISK-010 D-9, D-14): a technician is blocked
+ * when an `ACTIVE` block names the technician or its contractor, so both subjects are asked in one
+ * read. The answer maps one to one onto the port: only `CLEAR` is clear, `BLOCKED` and `UNKNOWN`
+ * stay what they are, and a rejection (the reader never throws, but a test double might) is
+ * `UNKNOWN`, never `CLEAR`. Supply reads no `risk` table: the reader is Trust & Risk's own
+ * operation. `fixora-worker` composes the same mapping (`apps/worker/src/supply-blocks.ts`).
+ */
+export function createEligibilityBlockAdapter(
+  reader: Pick<EligibilityBlockStateReader, 'stateOf'>,
+): EligibilityBlockPort {
+  return Object.freeze({
+    async blockStateOf(subject: Parameters<EligibilityBlockPort['blockStateOf']>[0]) {
+      try {
+        const { state } = await reader.stateOf({
+          subjects: [
+            { type: 'technician', id: subject.technicianId },
+            { type: 'contractor', id: subject.contractorId },
+          ],
+        });
+        return state === 'CLEAR' || state === 'BLOCKED' ? state : ('UNKNOWN' as const);
+      } catch {
+        return 'UNKNOWN' as const;
+      }
+    },
+  });
+}
 
 /**
  * Over `getGeographyPath` (FIX-HOME-006). A region Home Intelligence knows as a service region
@@ -119,6 +147,8 @@ export interface SupplyCompositionDependencies {
   readonly deciderScope: DeciderScopePort;
   readonly stepGate: StepGatePort;
   readonly serviceArea: ServiceAreaPort;
+  /** The eligibility block feed over Trust & Risk's reader (FIX-RISK-010 D-9). */
+  readonly blocks: EligibilityBlockPort;
   /** The process outbox the Supply commands append their canonical events through (FIX-SUP-004 D-13). */
   readonly outbox: Outbox;
   /** Composed only where a deployment wires the storage section (FIX-DIAG-002 D-17 pattern). */
@@ -127,8 +157,8 @@ export interface SupplyCompositionDependencies {
 
 /**
  * The options the production composition passes: no test-only clock or audit writer. The
- * requirement set, the block feed, the background-check provider and the evidence limits are the
- * placeholders of OD-W3-02, FIX-RISK-010, OD-W3-04 and OD-SUP-002-01: each fails closed.
+ * requirement set, the background-check provider and the evidence limits are the placeholders of
+ * OD-W3-02, OD-W3-04 and OD-SUP-002-01: each fails closed. The block feed is Trust & Risk's reader.
  */
 export function supplyApplicationOptions(
   deps: SupplyCompositionDependencies,
@@ -140,7 +170,7 @@ export function supplyApplicationOptions(
     deciderScope: deps.deciderScope,
     stepGate: deps.stepGate,
     requirements: NO_REQUIREMENTS,
-    blocks: UNKNOWN_BLOCK_STATE,
+    blocks: deps.blocks,
     serviceArea: deps.serviceArea,
     outbox: deps.outbox,
     backgroundCheck: refusingBackgroundCheckPort,
