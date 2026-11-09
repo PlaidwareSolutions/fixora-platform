@@ -1,6 +1,6 @@
 # FIX-CON-003 - Technician roster
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 12 (approved 2026-11-07)  
 **Priority:** P0  

@@ -51,3 +51,7 @@ Full `apps/api` integration suite (`pnpm test:integration`, 58 files): 55 files 
 ## 5. Completion
 
 Pending independent review and merge; DONE only by reconciliation after merge.
+
+## Reviews (completion)
+
+Independent HIGH review (new server route raises the tier): **CHANGES REQUIRED** — one must-fix (the bootstrap route-count pin, which the subset pre-flight missed and the full suite catches) and two test hardenings (the foreign-cursor matrix test could not detect a dropped contractor scope because of creation order; the malformed-cursor and over-limit 400 cases were untested). All fixed at `9591596d`; the scope mutation was re-verified for real (dropping `AND c.contractor_id = $1` and rebuilding the domain package fails the matrix test — note: the API suite runs the domain's built dist, so mutations need a rebuild to be visible). Security review: **clean** — the cursor is bound to the path's company at the SQL level with no existence oracle (foreign, nonexistent and own-last cursors answer identically), no parameter yields an unscoped query or a 500, the permission reuse carries the same organization binding as the single reads, and the merge commit was verified to contain no conflict edits. Lead read of the fix diff passed. Coverage: pre-flight + CI gate (owner decision 2026-11-08).
