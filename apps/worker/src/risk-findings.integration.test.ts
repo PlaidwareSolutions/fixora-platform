@@ -166,6 +166,8 @@ describe('FIX-RISK-006 the SAFETY_ESCALATED consumer through the worker router',
   test('the router routes SAFETY_ESCALATED to the Trust & Risk consumer', () => {
     expect(routerOver(outbox).routes).toEqual({
       'fixora.diagnosis_ai.safety_escalated': [CONSUMER],
+      // FIX-RISK-010 D-8: the second Trust & Risk consumer, one block per expired credential
+      'fixora.marketplace_supply.credential_expired': ['trust-risk.credential-expired'],
     });
   });
 

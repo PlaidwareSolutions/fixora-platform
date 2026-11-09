@@ -63,6 +63,8 @@ operations:
     - ListRiskQueue
     - GetOverrideHistory
     - GetRetentionHolds
+    # Amendment 2026-11-08 (FIX-RISK-010)
+    - GetEligibilityBlockState
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation

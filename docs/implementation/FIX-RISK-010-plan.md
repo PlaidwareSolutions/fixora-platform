@@ -71,23 +71,39 @@ Shared files with other lanes: `contracts/events/registry.json`, `platform/event
 
 ## 6. Break-by-hand table
 
-Filled in as built (section 7).
+Each key rule was broken once in the source, the named suite run against PostgreSQL 16, and the change reverted (`git checkout`); every row failed as it must (twelve of twelve).
+
+| # | Rule broken | Mutation | Named test that failed |
+| --- | --- | --- | --- |
+| BH-1 | An unreadable state is `UNKNOWN`, never `CLEAR` | the reader's catch answers `CLEAR` | `eligibility-block-state.test.ts`: a failing read is UNKNOWN, never CLEAR; a database that refuses the transaction is UNKNOWN |
+| BH-2 | Only the literal `CLEAR` passes the gate | `isBlockClear` also accepts `UNKNOWN` | `eligibility-block-state.test.ts`: only the literal CLEAR passes the gate |
+| BH-3 | No system actor clears a block | the user-only check in `ClearEligibilityBlock` removed | `eligibility-block-commands.integration.test.ts`: the credential consumer, and another registered system actor, cannot clear a block |
+| BH-4 | A person may create only a manual block | the actor and reason pairing accepts any reason for a person | `eligibility-block-commands.integration.test.ts`: refuses a person with a credential, and with an insurance, reason code |
+| BH-5 | A replay appends no event and writes no audit row | `if (!replayed)` made unconditional in `CreateEligibilityBlock` | `eligibility-block-commands.integration.test.ts`: a replay by operation id writes no audit row and no event |
+| BH-6 | Clearing is audited | the audit write of `ClearEligibilityBlock` removed | `eligibility-block-commands.integration.test.ts`: a person clears an ACTIVE block: audited with before and after; the same clear again is a replay |
+| BH-7 | The consumer reads only four fields, never the credential code | a read of `payload.credential_code` added | `credential-expired-consumer.architecture.test.ts`: the consumer module imports only the event types, the platform and its own domain (trigger discipline) |
+| BH-8 | A second event for a live credential block records nothing | the active-cause lookup of `create` removed | `credential-expired-consumer.integration.test.ts`: a second event for the same live credential block is skipped |
+| BH-9 | A `CLEARED` block never changes again | the terminal guard removed from migration `0034` | `eligibility-block-repository.integration.test.ts`: the only change of an ACTIVE block is to CLEARED, and a CLEARED block never changes |
+| BH-10 | The events are `INTERNAL` | the registry class of `ELIGIBILITY_BLOCK_CREATED` set to `CONFIDENTIAL` | `eligibility-block-events.contract.test.ts`: is registered at version 1 as INTERNAL |
+| BH-11 | An insurance expiry blocks the contractor as `INSURANCE_EXPIRED` | the consumer's reason code fixed to `CREDENTIAL_EXPIRED` | `credential-expired-consumer.integration.test.ts`: a contractor-held insurance expiry blocks the contractor with INSURANCE_EXPIRED |
+| BH-12 | An unreadable state makes Supply refuse | the adapter maps `UNKNOWN` to `CLEAR` | `apps/api/src/composition/supply-blocks.test.ts`: the reader answer UNKNOWN is the port answer UNKNOWN |
 
 ## 7. As built
 
-Placeholder: deltas from the plan, validation record, fix rounds and hand-offs are written here as the work lands.
-
 ### 7.1 Deltas from the plan
 
-Placeholder.
+- **Staff read audit.** `getEligibilityBlocks` is on the application entry (as D-11 says) and the audit row carries the subject reference and the count; its resource type is the subject's, not `eligibility_block`.
+- **Application entry sizes.** `createTrustRiskApplication` now exposes ten commands, six queries and fifteen permissions; the API composition test holds the new numbers.
+- **Supply wiring.** `apps/api/src/composition/supply.ts` gained `createEligibilityBlockAdapter` and a required `blocks` dependency; `fixora-worker` has the same mapping in `apps/worker/src/supply-blocks.ts`. `UNKNOWN_BLOCK_STATE` stays exported by the Supply domain (its own tests use it) but neither deployable composes it any more.
+- **Tests beyond the plan.** `schema.integration.test.ts` (risk schema table, function, trigger, index and class lists) and the worker router test (`CREDENTIAL_EXPIRED` now routes to `trust-risk.credential-expired`) changed with the new table and consumer.
 
-### 7.2 Validation
+### 7.2 Validation (pre-flight, owner decision 2026-11-08; PostgreSQL 16 on localhost, scratch database `fixora_test_risk10`, Redis database 7)
 
-Placeholder (pre-flight commands and results).
+`pnpm lint` (85 tasks), `pnpm typecheck` (83), `pnpm format:check`, `pnpm test` (unit: all packages, root node tests 1327), `pnpm test:contract` (39 tasks), `pnpm test:architecture` (27), `pnpm events:validate` (169 catalogued, 63 registered contracts with valid examples), `pnpm db:validate`, `node --test scripts/validate-workspace.domains.test.mjs` (27 of 27); integration on PostgreSQL 16: `domains/trust-risk` (27 files, 483 tests), `apps/api` (51 files, 355 tests), `apps/worker` (4 files, 26 tests), `platform/database` (6 files, 54 tests). The full CI battery on the exact head is the gate.
 
 ### 7.3 Fix round
 
-Placeholder (review findings and their closure).
+Placeholder: filled if the HIGH review finds anything.
 
 ### 7.4 Hand-offs
 
@@ -95,11 +111,19 @@ Placeholder (review findings and their closure).
 | --- | --- | --- |
 | H-1 | Supply's `blocks` port now reads Trust & Risk through the public reader in both deployables; `NO_REQUIREMENTS` and `UNKNOWN_SERVICE_AREA` remain placeholders (FIX-RISK-013, FIX-HOME-006) | FIX-RISK-013 |
 | H-2 | No route for create, clear or the staff read: the staff surface and the governed override (recent sign-in, ADR-0014) | FIX-RISK-012, Operations (Wave 8), OD-W3-11 interim script |
-| H-3 | `EligibilityBlockExpiration` and the `EXPIRED` transition are not built: no auto-expiry duration is decided; a block lasts until cleared. Needs a founder value before any job | founder (register row to be raised by the lead) |
-| H-4 | `CREDENTIAL_REVOKED`/revocation blocks are not modelled (OD-SUP-003-01 option A adopted); option B would add a reason code and a consumer | OD-SUP-003-01 |
+| H-3 | `EligibilityBlockExpiration` and the `EXPIRED` transition are not built: no auto-expiry duration is decided; a block lasts until cleared. Needs a founder value before any job (the lead raises the register row) | founder |
+| H-4 | Revocation blocks are not modelled (OD-SUP-003-01 option A adopted); option B would add a reason code and a consumer | OD-SUP-003-01 |
 | H-5 | Migrations `0034` and `0035`: renumber if another lane lands first | lead |
 | H-6 | Fulfillment ranking (Wave 4) must call the reader and use `isBlockClear` before any scoring (D-14) | FIX-FUL |
+| H-7 | No block is created for a `REVOKED` credential, and a renewed credential does not clear a block: a person clears it (D-4); automatic clearing needs FIX-RISK-013's requirement rule | FIX-RISK-013 |
+| H-8 | Retention of `risk.eligibility_blocks` is not registered: rows are never deleted, like `risk.risk_findings` (OD-RISK-006-01); the table is `RESTRICTED` | FIX-DATA-007 |
 
 ## 8. Completion record
 
-Placeholder, written when the branch is complete. DONE only by the reconciliation after merge.
+**Status: complete on this branch; DONE only by the reconciliation after merge.**
+
+- **An expired credential creates a block: met.** `trust-risk.credential-expired` creates one block per event (technician, or contractor for company-held and insurance), one audit row and one `ELIGIBILITY_BLOCK_CREATED`; duplicates, a second event for a live credential, and concurrent deliveries change nothing.
+- **An unreadable block state makes Supply refuse: met.** The reader answers `CLEAR`, `BLOCKED` or `UNKNOWN` and never throws; both deployables compose Supply over it; the adapter maps anything but `CLEAR` or `BLOCKED` to `UNKNOWN`, which Supply's check treats as a problem (BH-1, BH-2, BH-12).
+- **Clearing is audited: met.** Before and after, the closed reason code, one `ELIGIBILITY_BLOCK_CLEARED`; a replay writes neither (BH-5, BH-6).
+- **Placeholders, each failing closed:** the block duration (absent, D-5, H-3), the requirement set (OD-W3-02, FIX-RISK-013), the credential vocabulary of the reason codes (engineering-defined, closed, no threshold).
+- **Reviews:** pending (HIGH).

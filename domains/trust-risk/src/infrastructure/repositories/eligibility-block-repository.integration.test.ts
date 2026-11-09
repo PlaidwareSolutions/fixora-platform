@@ -280,10 +280,8 @@ describe('FIX-RISK-010 the eligibility block table and repository against a real
       const [a, b] = await Promise.allSettled([clear(made.id), clear(made.id)]);
       const outcomes = [a, b];
       expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
-      const failed = outcomes.find((o) => o.status === 'rejected');
-      expect((failed as PromiseRejectedResult).reason).toMatchObject({
-        code: ELIGIBILITY_BLOCK_TRANSITION_INVALID.code,
-      });
+      const failed = outcomes.find((o): o is PromiseRejectedResult => o.status === 'rejected');
+      expect(failed?.reason).toMatchObject({ code: ELIGIBILITY_BLOCK_TRANSITION_INVALID.code });
       expect((await db().transaction((tx) => blocks.load(tx, made.id)))?.version).toBe(2);
     });
   });
@@ -404,7 +402,7 @@ describe('FIX-RISK-010 the eligibility block table and repository against a real
       const columns = await run(
         "SELECT column_name FROM information_schema.columns WHERE table_schema = 'risk' AND table_name = 'eligibility_blocks'",
       );
-      const names = columns.rows.map((row) => String((row as { column_name: string }).column_name));
+      const names = columns.rows.map((row) => (row as { column_name: string }).column_name);
       expect(names.filter((name) => /expir|until|duration|ends|valid_to/i.test(name))).toEqual([]);
     });
 
