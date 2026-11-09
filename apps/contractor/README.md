@@ -27,13 +27,15 @@ organization context by **FIX-CON-001** (`docs/implementation/FIX-CON-001-plan.m
   no value, sign-in is not offered. The deployed value of `PUBLIC_AUTH_PROVIDER` is `none` until the owner
   seals the token, then it is flipped.
 - Funnel events (`src/lib/reporting.ts`; names only, no identifiers): `sign_in_started`,
-  `sign_in_completed`, `organization_context_viewed`, `no_organization_viewed`.
+  `sign_in_completed`, `organization_context_viewed`, `no_organization_viewed`, `profile_viewed`,
+  `profile_saved`, `agreement_accepted`.
 - Tests: `pnpm --filter @fixora/contractor-web test` (unit) and `tests/e2e/src/specs/con-001-context.spec.ts`.
 
 ## What is deliberately not here
 
-Owned by later requirements and not to be added ahead of them: profile, roster, invitation,
-credential, insurance, territory, availability, reporting and payout screens (FIX-CON-002 to 012);
+Owned by later requirements and not to be added ahead of them: roster, invitation,
+credential, insurance, territory, availability, reporting and payout screens (FIX-CON-003 to 012);
+any profile field beyond the legal name (OD-CON-002-01) and any agreement wording (OD-W3-01);
 organization switching; contractor sign-up and password or passkey screens; design tokens and UI
 components (`@fixora/design-system`, `@fixora/ui`); the PWA and offline behaviour.
 

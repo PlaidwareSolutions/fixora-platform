@@ -39,7 +39,7 @@ export function createAgreementAcceptanceRepository(): AgreementAcceptanceReposi
         'a version label',
       );
       assertThat(input.acceptedAt instanceof Date, operation, 'acceptedAt', 'a Date');
-      const { rows } = await write<QueryRow>(
+      const { rows } = await write(
         tx,
         `INSERT INTO supply.contractor_agreement_acceptances
            (contractor_id, version_label, accepted_by_user_id, accepted_at)
