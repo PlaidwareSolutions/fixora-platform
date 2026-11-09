@@ -44,7 +44,7 @@
 | B-2 | No contractor role = no organization | keep every membership regardless of key | `org-context.test.ts`, `con-001-context.spec.ts` (no organization) |
 | B-3 | Signed out never reaches a protected call | `Protected` renders children while signed out | `protected.test.tsx`, spec (redirect) |
 | B-4 | Ambiguous organizations show nothing | take the first organization | `org-context.test.ts` |
-| B-5 | No invented session length | give the provider a default minutes value | `sign-in-provider.test.ts` |
+| B-5 | No invented session length | drop the missing-minutes guard so the provider composes without a value | `sign-in-provider.test.ts` |
 | B-6 | A method is offered only with its screen | add `password` to the offered methods | `sign-in-provider.test.ts` |
 | B-7 | Fixture adapter never outside development | drop the check in `clientSettingsFrom` | `settings.test.ts` |
 | B-8 | The CSP names no wildcard and only the API and provider origins | add `*` to connect-src | `security-headers.test.ts` |

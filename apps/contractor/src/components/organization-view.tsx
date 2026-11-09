@@ -1,7 +1,7 @@
 'use client';
 
 import { StateView } from './state-view';
-import { ROLE_LABEL, type OrgView } from '../lib/org-context';
+import { ROLE_LABEL, ROLE_NOTE, type OrgView } from '../lib/org-context';
 
 /** What the dashboard shows for each organization view (FIX-CON-001 D-4, D-9). Presentation only. */
 export function OrganizationView({
@@ -51,11 +51,7 @@ export function OrganizationView({
           <p>
             Your role: <span data-testid="organization-role">{ROLE_LABEL[view.role]}</span>
           </p>
-          {view.role === 'technician' ? (
-            <p>
-              Technician work is in the Fixora technician app. This app is for managing the company.
-            </p>
-          ) : null}
+          {ROLE_NOTE[view.role] === undefined ? null : <p>{ROLE_NOTE[view.role]}</p>}
         </>
       );
   }

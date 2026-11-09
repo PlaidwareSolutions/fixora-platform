@@ -25,11 +25,19 @@ export type OrgContext =
       readonly role: PartnerRole;
     };
 
-const PARTNER_ROLES: readonly PartnerRole[] = ['contractor_admin', 'technician'];
+/**
+ * `contractor_admin` outranks `technician` when a person holds both in one organization. Role keys
+ * are opaque data outside Customer & Identity (ADR-0012 R10): this is a display ranking looked up in a
+ * table, never a comparison against a literal, and it decides nothing the server does not also decide.
+ */
+const RANK: Readonly<Record<PartnerRole, number>> = Object.freeze({
+  contractor_admin: 2,
+  technician: 1,
+});
+const PARTNER_ROLES = Object.keys(RANK) as PartnerRole[];
 
-/** `contractor_admin` outranks `technician` when a person holds both in one organization. */
 function strongest(keys: readonly string[]): PartnerRole | undefined {
-  return PARTNER_ROLES.find((role) => keys.includes(role));
+  return PARTNER_ROLES.filter((key) => keys.includes(key)).sort((a, b) => RANK[b] - RANK[a])[0];
 }
 
 export function deriveContext(memberships: readonly MembershipFact[]): OrgContext {
@@ -39,7 +47,7 @@ export function deriveContext(memberships: readonly MembershipFact[]): OrgContex
     if (role === undefined) continue;
     const held = partner.get(membership.organization_id);
     // the same organization twice: keep the stronger role
-    if (held === undefined || (held === 'technician' && role === 'contractor_admin')) {
+    if (held === undefined || RANK[role] > RANK[held]) {
       partner.set(membership.organization_id, role);
     }
   }
@@ -117,6 +125,13 @@ export function resolveView(
 export const ROLE_LABEL: Readonly<Record<PartnerRole, string>> = Object.freeze({
   contractor_admin: 'Administrator',
   technician: 'Technician',
+});
+
+/** A line shown under the role, for the roles that have one (display only). */
+export const ROLE_NOTE: Readonly<Record<PartnerRole, string | undefined>> = Object.freeze({
+  contractor_admin: undefined,
+  technician:
+    'Technician work is in the Fixora technician app. This app is for managing the company.',
 });
 
 /**
