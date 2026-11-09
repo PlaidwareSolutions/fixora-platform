@@ -4,9 +4,10 @@ export {
   E2E_PORTS,
   IDP_WEB_ORIGIN,
   STORAGE_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
   WEB_ORIGIN,
 } from './ports.js';
-export { HOMEOWNER_ENV, webServers } from './servers.js';
+export { HOMEOWNER_ENV, TECHNICIAN_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {
   addHouseholdMember,

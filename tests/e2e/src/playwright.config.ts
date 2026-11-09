@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-import { WEB_ORIGIN } from './harness/ports.js';
+import { TECHNICIAN_WEB_ORIGIN, WEB_ORIGIN } from './harness/ports.js';
 import { webServers } from './harness/servers.js';
 
 /**
@@ -25,6 +25,8 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      // FIX-TECH-001: the technician specs run in their own project against the technician app
+      testIgnore: /tech-\d+-.*\.spec\.ts$/,
       use: {
         ...devices['Desktop Chrome'],
         // FIX-HO-005: a fake camera and microphone stream, with the permission prompt answered
@@ -32,6 +34,11 @@ export default defineConfig({
           args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
         },
       },
+    },
+    {
+      name: 'technician',
+      testMatch: /tech-\d+-.*\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'], baseURL: TECHNICIAN_WEB_ORIGIN },
     },
   ],
   webServer: webServers(),

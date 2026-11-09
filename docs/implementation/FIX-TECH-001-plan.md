@@ -74,7 +74,8 @@ New in `apps/technician/src/**` (app, components, lib, tests), `apps/technician/
 
 - `pnpm-lock.yaml` (the new workspace dependencies of the technician app only).
 - `tests/e2e/src/harness/ports.ts`, `servers.ts`, `src/playwright.config.ts` (a technician web server and a Playwright project with its own `baseURL` and `testMatch`) and `tests/e2e/src/specs/tech-001-*.spec.ts` and `harness/technician-fixtures.ts`.
-- `turbo.json` (`@fixora/technician-web#build` in the `test:e2e` dependencies; `E2E_WEB_TECH_PORT` pass-through).
+- `turbo.json` (`@fixora/technician-web#build` in the `test:e2e` dependencies; `E2E_WEB_TECHNICIAN_PORT` pass-through).
+- `deploy/railway/development.json` and `staging.json` (technician-web: `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER`, sealed `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`, the same pattern as homeowner-web; found when `workspace:test` failed because the new `.env.example` keys had to be set or sealed in the manifest) and `scripts/railway/manifest.test.mjs` (the Staging API origin rule now covers technician-web). Nothing is applied to Railway by this lane.
 - `tests/architecture/src/lib/rules/vendor-sdk.ts` (three technician modules in the allow list).
 
 No change to `apps/api`, `packages/*`, `contracts/*`, `apps/contractor` or any domain.
@@ -89,4 +90,25 @@ No change to `apps/api`, `packages/*`, `contracts/*`, `apps/contractor` or any d
 
 ## 3. Implementation record
 
-(Filled in as the work lands.)
+### 3.1 What was built
+
+`apps/technician`: request-time public configuration (`public-config`, `server-settings`, `settings`), the nonce-CSP `proxy`, the provider composition (`sign-in-provider`, 12-hour session, email code only, fixture in development), app services and session hooks (`app-context`), `useLoad`, the redacting reporter, the context derivation (`lib/context.ts`), status copy (`lib/status-copy.ts`), the shared state view, `Protected` guard, shell with skip link and sign-out, and the routes `/`, `/sign-in`, `/home`. Tests: 30 unit tests in 6 files (context derivation, status copy against the contract, provider composition and session length, headers, proxy matcher, source scans); `tests/e2e/src/specs/tech-001-context.spec.ts` (10 browser tests, own Playwright project `technician` on port 3103).
+
+### 3.2 Deviations from the plan
+
+- None in design. One addition found by the suite: the Railway manifests and their test (1.6).
+- The sign-in screen needed no new copy beyond the homeowner's; password, passkey and OAuth controls were removed from the copied component rather than hidden.
+
+### 3.3 Break-by-hand (each restored with `git checkout`)
+
+| Rule broken | How | Test that failed |
+|---|---|---|
+| A failure is never "no profile" | `continue` on any failed self read | `context.test.ts`: outage, lost connection and expired session cases (3 failed) |
+| Session is 12 hours | constant set to 30 days | `sign-in-provider.test.ts`: "is 12 hours, and that is what the provider is asked for" |
+| Signed-out access redirects | `Protected` removed from `/home` | `tech-001-context.spec.ts`: AC-3 signed-out redirect |
+
+### 3.4 Not run / not done
+
+- Credential alerts and eligibility reason codes (H-1); AC-2 is partial.
+- No real-data technician in the browser (the E2E authorizer cannot seed a Supply technician): the profile states are proven against a mocked API origin; FIX-VS-003's browser half owns the real journey.
+- No live identity-provider run, no Railway/Cloudflare/Staging action.
