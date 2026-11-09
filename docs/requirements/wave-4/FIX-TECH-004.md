@@ -2,43 +2,53 @@
 
 **Status:** DRAFT  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08); sequenced when its wave is planned  
+**Sequence:** 08 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`). Moved here from Wave 3 by W3-C3 (2026-11-08)  
 **Priority:** P0  
 **Owner:** platform  
-**Participating domains:** Marketplace Fulfillment through the API  
+**Participating domains:** Marketplace Fulfillment and Marketplace Supply through the API  
 **Client applications:** Technician  
-**Dependencies:** FIX-FUL (Wave 4)  
-**Required reading:** Technician App Specification; Client Experience Standard; FIX-HO-001 record; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
+**Dependencies:** FIX-FUL-002, FIX-FUL-004, FIX-TECH-002, FIX-TECH-003  
+**Required reading:** Technician App Specification (sections 1 to 8, 10, 11, 14, 16 to 22); Client Experience Standard; FIX-HO-001 and FIX-TECH-001 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-4/outline.md`; `docs/execution/wave-4/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal). Its move out of Wave 3 is a proposal (W3-C3, OD-W3-12); the sequence approval of 2026-11-07 does not cover it.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
-As the catalog title. **Cannot be finished in Wave 3.** Appointments are Fulfillment's. Availability entry could join it (G-3).
+Show a technician their upcoming appointments and one appointment's detail, and (if OD-W4-11 chooses so) let the technician set their own availability.
 
 ## User / Actor
 
-Technicians.
+Approved, active technicians.
+
+## Preconditions
+
+- Every dependency is DONE.
+- The generated API client carries the DTOs this screen needs (FIX-HO-002 pattern).
 
 ## Primary Flow
 
-1. Proposed: move to Wave 4 (W3-C3), or keep an empty-state screen (OD-W3-12).
+1. List upcoming appointments with their state.
+2. Show appointment detail: window, state, area, and the full address and contact once the assignment rules allow (OD-W4-09).
+3. Show reschedule and cancel states the server reports; actions appear only if OD-W4-10 and FUL-002 allow them.
+4. If OD-W4-11 selects the technician app, add an availability editor that calls the Supply `SetAvailability` command through the API and shows the result; if not, show read-only availability.
 
 ## Business Rules / Invariants
 
-- Appointments are Fulfillment's. Availability entry could join it (G-3).
+- Appointments are Fulfillment's; availability is Supply's. The client calls each through its owner's API and holds neither (Technician App Specification section 8).
+- Availability is supply intent and creates no assignment (Supply invariant 5).
+- Times are shown in the market's time zone as the server states (the plan sets the source).
 
 ## Policy Decisions
 
-None.
+None: the client holds no policy. Server decisions are displayed, not recomputed.
 
 ## Authorization
 
-Server-side.
+Server-side. The client hides what the server refuses; it never grants.
 
 ## API Contracts
 
-Waits for Fulfillment.
+Reads `GetAppointment` and a schedule list; possibly Supply `SetAvailability`. List queries: ambiguity A-5.
 
 ## Events Published
 
@@ -54,15 +64,18 @@ None.
 
 ## Data Changes
 
-Set by the plan.
+None (client only; local cache and drafts follow the Client Experience Standard and are non-authoritative).
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003 records.
+Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
 
 ## Acceptance Criteria
 
-- [ ] Written when OD-W3-12 is answered.
+- [ ] Schedule and detail render from server state.
+- [ ] Availability entry (if chosen) round-trips and fires `TECHNICIAN_AVAILABILITY_CHANGED` through Supply.
+- [ ] Address and contact appear only after assignment.
+- [ ] Accessibility baseline met.
 
 ## Tests
 
@@ -70,14 +83,16 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Everything until OD-W3-12 is answered.
+- En-route and arrival actions (FIX-TECH-005).
+- Work, scope, evidence (Wave 5).
+- Calendar sync with external calendars (no source).
 
 ## Open Decisions
 
-OD-W3-12
+OD-W4-04, OD-W4-09, OD-W4-10, OD-W4-11.
 
-Register: `docs/execution/wave-3/founder-decisions-needed.md`, and `docs/execution/wave-2/founder-decisions-needed.md` section 4. No value here is invented.
+Register: `docs/execution/wave-4/founder-decisions-needed.md`. No value here is invented.
 
 ## Definition of Done
 
-As the Wave 2 requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+As the Wave 2 and Wave 3 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
