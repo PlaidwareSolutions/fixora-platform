@@ -14,6 +14,8 @@ export interface ClientSettings {
   readonly providerPublicToken?: string;
   /** The session length asked of the provider, in minutes; undecided for a contractor (OD-CON-001-01). */
   readonly sessionMinutes?: number;
+  /** Where an organization invitation link is handed to (the technician app); absent when not configured. */
+  readonly technicianAppOrigin?: string;
   readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
 }
 
@@ -23,6 +25,7 @@ export interface SettingsInput {
   readonly PUBLIC_AUTH_PROVIDER: AuthProviderSetting;
   readonly PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN?: string | undefined;
   readonly PUBLIC_SESSION_MINUTES?: number | undefined;
+  readonly PUBLIC_TECHNICIAN_APP_ORIGIN?: string | undefined;
   readonly SERVICE_VERSION: string;
 }
 
@@ -49,6 +52,22 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
   ) {
     throw new Error('PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN is required for the identity provider');
   }
+  let technician: string | undefined;
+  if (input.PUBLIC_TECHNICIAN_APP_ORIGIN !== undefined) {
+    let url: URL;
+    try {
+      url = new URL(input.PUBLIC_TECHNICIAN_APP_ORIGIN);
+    } catch {
+      throw new Error('PUBLIC_TECHNICIAN_APP_ORIGIN must be an absolute URL');
+    }
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(development && local && url.protocol === 'http:')) {
+      throw new Error(
+        'PUBLIC_TECHNICIAN_APP_ORIGIN must be https (http only on loopback in development)',
+      );
+    }
+    technician = url.origin;
+  }
   const version = VERSION.test(input.SERVICE_VERSION) ? input.SERVICE_VERSION : 'unknown';
   return Object.freeze({
     appEnv: input.PUBLIC_APP_ENV,
@@ -61,6 +80,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     ...(input.PUBLIC_SESSION_MINUTES === undefined
       ? {}
       : { sessionMinutes: input.PUBLIC_SESSION_MINUTES }),
+    ...(technician === undefined ? {} : { technicianAppOrigin: technician }),
     client: Object.freeze({ app: 'contractor-web', version, buildId: version }),
   });
 }

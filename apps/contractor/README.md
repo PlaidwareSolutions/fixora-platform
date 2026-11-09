@@ -26,6 +26,7 @@ organization context by **FIX-CON-001** (`docs/implementation/FIX-CON-001-plan.m
   `PUBLIC_SESSION_MINUTES`, undecided for a contractor administrator (OD-CON-001-01): with `stytch` and
   no value, sign-in is not offered. The deployed value of `PUBLIC_AUTH_PROVIDER` is `none` until the owner
   seals the token, then it is flipped.
+- Invitation links (Invitation acceptance D7): `/organization-invitations/accept` is a one-page bounce that forwards the link, fragment included, to the technician app (`PUBLIC_TECHNICIAN_APP_ORIGIN`, optional); the acceptance screen itself lives there.
 - Funnel events (`src/lib/reporting.ts`; names only, no identifiers): `sign_in_started`,
   `sign_in_completed`, `organization_context_viewed`, `no_organization_viewed`, `profile_viewed`,
   `profile_saved`, `agreement_accepted`, `service_zones_viewed`, `service_zones_saved`.

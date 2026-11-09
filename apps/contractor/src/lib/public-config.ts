@@ -29,4 +29,11 @@ export const contractorPublicSection = definePublicSection('contractor', {
       owner: 'FIX-CON-001',
     })
     .optional(),
+  PUBLIC_TECHNICIAN_APP_ORIGIN: field
+    .string({
+      description:
+        'The technician app origin an organization invitation link is handed to (Invitation acceptance D7). Optional; unset means the contractor app only says to open the link in the technician app. https, or http on loopback in development.',
+      owner: 'Invitation acceptance',
+    })
+    .optional(),
 });
