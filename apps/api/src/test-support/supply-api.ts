@@ -21,7 +21,7 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
 import type { Outbox } from '@fixora/platform-outbox';
 import { createDeciderScopeAdapter } from '../composition/supply.js';
-import type { SupplyRoutesOptions } from '../routes/supply.js';
+import type { ServiceRegionOption, SupplyRoutesOptions } from '../routes/supply.js';
 
 export interface SupplyPortControl {
   /**
@@ -39,6 +39,8 @@ export interface SupplyPortControl {
   /** Service regions `regionExists` knows. */
   regions: Set<string>;
   regionLookupFails: boolean;
+  /** FIX-CON-007: the regions with their ZIP coverage that `listServiceRegions` answers. */
+  regionOptions: ServiceRegionOption[];
   /** FIX-SUP-005: what the background-check provider fake answers, by `providerKey/providerReference`. */
   readonly backgroundChecks: Record<string, BackgroundCheckReading>;
   /** FIX-SUP-005: the object store fails when asked to sign an upload, or to inspect an object. */
@@ -81,6 +83,7 @@ export function supplyRoutesForTests(input: {
     block: 'CLEAR',
     area: 'COVERED',
     regions: new Set(),
+    regionOptions: [],
     regionLookupFails: false,
     backgroundChecks: {},
     store: 'ok',
@@ -173,6 +176,11 @@ export function supplyRoutesForTests(input: {
     application,
     control,
     store,
+    listServiceRegions() {
+      return control.regionLookupFails
+        ? Promise.reject(new Error('geography unavailable'))
+        : Promise.resolve(control.regionOptions);
+    },
     regionExists(id) {
       control.calls.regions += 1;
       return control.regionLookupFails

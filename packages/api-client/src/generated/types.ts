@@ -1338,6 +1338,20 @@ export type TechnicianResponse = {
   readonly service_profile_approved: boolean;
 };
 
+/** What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). */
+export type ServiceZoneOptionsResponse = {
+  readonly regions: ReadonlyArray<{
+    readonly id: string;
+    readonly display_name: string;
+    readonly status: "OPEN" | "CLOSED";
+    readonly postal_codes: readonly string[];
+  }>;
+  readonly trades: ReadonlyArray<{
+    readonly id: string;
+    readonly trade_code: string;
+  }>;
+};
+
 /** One page of a contractor's technicians. */
 export type TechniciansResponse = {
   readonly contractor_id: string;
@@ -1470,6 +1484,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: UpdateContractorProfileRequest;
     readonly data: ContractorResponse;
+  };
+  readonly getServiceZoneOptions: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ServiceZoneOptionsResponse;
   };
   readonly getContractorServiceZones: {
     readonly params: { readonly contractorId: string; };

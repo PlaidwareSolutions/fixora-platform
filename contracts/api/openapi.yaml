@@ -7532,6 +7532,65 @@ paths:
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
+  /api/v1/contractors/{contractorId}/service-zone-options:
+    get:
+      operationId: getServiceZoneOptions
+      summary: 'Read what a contractor can choose a service area from'
+      description: 'The service regions with their current ZIP coverage (Home Intelligence ListServiceRegions) and the trades held as data (Supply ListTrades), for choosing a service area. The ZIP lists are data (FD-01 statement 6); the trade list is empty until the founder loads it (OD-W2-03). Permission service-zone.set, the organization taken from the path.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ServiceZoneOptionsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_CONTRACTOR_NOT_FOUND
+        - SUPPLY_REQUEST_INVALID
   /api/v1/contractors/{contractorId}/service-zones:
     get:
       operationId: getContractorServiceZones
@@ -14096,6 +14155,52 @@ components:
           type: integer
         service_profile_approved:
           type: boolean
+    ServiceZoneOptionsResponse:
+      description: 'What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list).'
+      type: object
+      required:
+        - regions
+        - trades
+      additionalProperties: false
+      properties:
+        regions:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - display_name
+              - status
+              - postal_codes
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              display_name:
+                type: string
+              status:
+                type: string
+                enum: [OPEN, CLOSED]
+              postal_codes:
+                type: array
+                items:
+                  type: string
+                  pattern: '^[0-9]{5}$'
+        trades:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - trade_code
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              trade_code:
+                type: string
     TechniciansResponse:
       description: One page of a contractor's technicians.
       type: object

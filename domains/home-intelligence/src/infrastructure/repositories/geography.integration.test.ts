@@ -599,4 +599,22 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     expect(await facade.getGeographyPath('not-a-uuid')).toEqual({ found: false });
     expect(() => createHomeIntelligenceFacade({ database: {} as Database })).toThrow(TypeError);
   });
+  test('FIX-CON-007: the facade lists every region with its sorted ZIP coverage, read from the data', async () => {
+    const facade = createHomeIntelligenceFacade({ database: db() });
+    const id = newId();
+    const actor = { type: 'user' as const, id: newId() };
+    await runAll([region({ id })]);
+    await db().transaction((tx) =>
+      geographyRepository.replaceCoverage(tx, id, ['55507', '55506'], actor),
+    );
+    const listed = await facade.listServiceRegions();
+    expect(listed.find((option) => option.id === id)).toEqual({
+      id,
+      display_name: expect.any(String) as string,
+      status: expect.stringMatching(/^(OPEN|CLOSED)$/) as string,
+      postal_codes: ['55506', '55507'],
+    });
+    // the seeded placeholder region is listed too, with whatever coverage the data holds
+    expect(listed.some((option) => option.id === REGION)).toBe(true);
+  });
 });
