@@ -1,0 +1,134 @@
+# FIXORA
+# Founder Decisions Needed for Wave 4
+
+**Status:** PROPOSAL, drafted 2026-11-09. Nothing here is a founder answer. The owner is asked only through the lead, in one batch.
+**Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number is the founder's; each decision has options, a recommendation and a fail-closed placeholder.
+
+## 1. What the founder must decide to open Wave 4 (needs-owner summary)
+
+**Blocks opening Wave 4 (two decisions):**
+
+1. **Approve the sequence and outline** (`execution-sequence.md`, `outline.md`): 14 rows, the order, the lanes, the entry gates. Governance: execution sequences need the founder.
+2. **OD-W4-13**, the catalog corrections and specification amendments (owner).
+
+**Blocks a later step, not the start:**
+
+3. **OD-W4-01**, the interim dispatch fallback. Needed before FIX-FUL-005 (sequence 05) and for FIX-VS-004's exit evidence. Recommendation A (audited script) for the alpha, B (pull FIX-OPSW-006 forward) before real homeowners book.
+
+**Everything else (OD-W4-02 to 12) blocks no build.** Each has a fail-closed placeholder; the value is needed before the matching, booking or location behaviour is switched on for real people, and nothing is switched on until the founder answers. Suggested rounds: (i) OD-W4-01, 13 and the sequence now; (ii) OD-W4-02, 03, 04, 11, 12 before FIX-FUL-002 is planned (product mechanics, auto-adoptable under the owner's standing rule where the recommendation is clear); (iii) OD-W4-05 to 10 before the invited beta, with counsel for 05, 08, 10 (the counsel brief could add these as items).
+
+Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applied); OD-W2-03 trades (read by OD-W4-12); OD-W2-06 (no figures; read by OD-W4-08); the pilot ZIPs 77406 and 77407 (decided); FD-09 suspension thresholds and FD-11 and FD-12 (Commerce) stay out of Wave 4.
+
+## 2. Register
+
+### OD-W4-01 Interim dispatch fallback before the Operations app exists (founder (sequence; precedent OD-W2-05 and OD-W3-11))
+
+- **Question.** The exit gate asks for a manual Operations fallback, but the dispatch exception workbench is FIX-OPSW-006 and the Operations domain is Wave 8. What does a person use to resolve a request that automation could not match?
+- **Blocks.** FIX-FUL-005 (the fallback test), FIX-VS-004 (its forced-failure run), and any real request.
+- **Options.** (A) An audited script or API client run by a named engineer that calls the Fulfillment commands (`ListOpenDispatchExceptions`, manual dispatch) and nothing else. (B) Pull FIX-OPSW-006 forward into Wave 4: a real tool, moves a Wave 8 row, needs staff MFA and the Operations app shell, which exist since Wave 2 (FIX-OPSW-001). (C) Delay real requests until Wave 8: safest scope, much later.
+- **Recommendation.** A for the internal alpha; B before any invited homeowner books a real job, as OD-W2-05 settled the same shape for AI review. Under A the script goes through the same commands and eligibility checks (invariant 6), never the tables. A catalog and sequence change if B is chosen, so the owner decides. The turnaround target for resolving a dispatch exception is the founder's number and is not proposed here.
+- **Placeholder until decided (fails closed).** Requests that fail automation wait in `MANUAL_DISPATCH`; nobody is silently assigned.
+
+### OD-W4-02 Offer rules: expiry, simultaneity, retries, declines (founder)
+
+- **Question.** How long does an offer stay open, is it sent to one technician at a time or several, how many times and how far down the candidate list does the system try before it escalates, and what happens after a decline?
+- **Blocks.** FIX-FUL-002, 004 (values), FIX-TECH-002, 003 (display).
+- **Options.** (A) One technician at a time, in order; the next only after decline or expiry. (B) A small batch at once, first to accept wins (invariant 3 already protects this). (C) Broadcast to all eligible. The expiry length, the batch size and the retry count are numbers the founder gives; none is proposed.
+- **Recommendation.** A for a six-community pilot where few technicians exist: it is the simplest to explain and to audit. The numbers are the founder's; the build stores them as a versioned policy (ADR-0010), not constants.
+- **Placeholder until decided (fails closed).** No active matching policy, so no offer is created and the request goes to manual dispatch.
+
+### OD-W4-03 Ordering rule among eligible candidates (founder)
+
+- **Question.** After hard eligibility, how are eligible technicians ordered? Day-4 architecture section 20 lists factors (availability, route, quality, equipment experience, customer preference, expected duration, economics) and says Day 1 is rules or deterministic scoring, but names no rule or weight.
+- **Blocks.** FIX-FUL-002.
+- **Options.** (A) A single plain rule the founder names (for example from the listed factors), no weights. (B) A weighted score from a founder-approved table. (C) No ordering: the person running dispatch chooses among eligible candidates.
+- **Recommendation.** A or C at pilot scale; B needs data Fixora does not have yet. Ranking can never override a block (invariant 4) under any option.
+- **Placeholder until decided (fails closed).** Without a rule, candidates are not ordered by the system and the request goes to manual dispatch with the eligible list attached.
+
+### OD-W4-04 Appointment model, lead time, overlap and reschedule allowance (founder)
+
+- **Question.** Is an appointment an exact time or an arrival window, how are windows sized, how far ahead can a homeowner book, can a technician hold overlapping appointments, who proposes the time, and how often may it be rescheduled?
+- **Blocks.** FIX-FUL-002, 003 (inputs), FIX-HO-008, FIX-HO-009, FIX-TECH-004.
+- **Options.** (A) The homeowner gives availability windows and the technician accepts a job knowing them; the appointment is an arrival window the founder sizes. (B) The technician proposes a time after accepting. (C) Exact slots from a calendar. No numbers are proposed.
+- **Recommendation.** A, because it needs no extra round-trip and matches the homeowner journey (availability and preferences before the request). Overlap: no overlapping appointments per technician unless the founder says otherwise. Reschedule and lead-time limits are the founder's numbers.
+- **Placeholder until decided (fails closed).** The model and limits are server-validated data; with none set, an appointment cannot be scheduled and the request goes to a person.
+
+### OD-W4-05 Technician location: capture, consent and retention (founder with counsel)
+
+- **Question.** Does Wave 4 capture technician location at all, with what consent, in what form, and for how long is it kept? FD-14 covers raw media and consents but does not name location; the architecture says location is purpose-limited and retained only as long as justified.
+- **Blocks.** FIX-FUL-001 (retention class), FIX-FUL-002, 004, FIX-TECH-005, FIX-HO-010.
+- **Options.** (A) No location in Wave 4: en route and arrival are explicit taps; ETA is OD-W4-06. (B) Location shared only while en route, with in-app consent, deleted on arrival or after a founder-set period. (C) Continuous location while on shift (heavier consent and retention; likely a native-client question).
+- **Recommendation.** A for the internal alpha, with B designed behind a flag for the invited beta once counsel and FD-14 have named the retention. No duration is proposed.
+- **Placeholder until decided (fails closed).** The `UpdateOperationalLocation` command refuses; the table exists with a placeholder retention class and nothing is written.
+
+### OD-W4-06 ETA source (founder (spend))
+
+- **Question.** Where does an ETA come from: technician-entered, a straight-line estimate from known positions, or a routing provider? A routing provider is a new vendor, a data processor and a cost.
+- **Blocks.** FIX-FUL-004 (`RecalculateETA`), FIX-HO-010.
+- **Options.** (A) No ETA; show the appointment window and the en-route and arrived states only. (B) The technician enters an arrival estimate when marking en route. (C) A routing provider behind an adapter (new vendor and spend, owner decides; no vendor chosen here).
+- **Recommendation.** A, then B. Decide C only after the pilot shows ETA is worth a vendor.
+- **Placeholder until decided (fails closed).** No ETA is shown.
+
+### OD-W4-07 How a technician learns of an offer before Engagement exists (founder (sequence; possible spend))
+
+- **Question.** Engagement (email, SMS, push) is Wave 7. Until then, how does a technician find out they have an offer?
+- **Blocks.** FIX-TECH-002 and the real-world usefulness of every offer.
+- **Options.** (A) In-app only: the technician has the app open and it polls or streams. (B) A person at Fixora phones or messages the technician for each offer (manual). (C) Pull a minimal SMS or push slice forward: a provider, a spend and a catalog change.
+- **Recommendation.** A with B as the human backstop for the alpha. C is a founder and owner decision with spend and consent implications and is not recommended before Wave 7 without a pilot reason.
+- **Placeholder until decided (fails closed).** In-app only.
+
+### OD-W4-08 What booking commits the homeowner to before Commerce (founder with counsel)
+
+- **Question.** Wave 2 decided the homeowner sees no estimate figures (OD-W2-06). Booking arrives before payment (Wave 6). What does the homeowner agree to when they book, what does the screen promise, and what terms apply?
+- **Blocks.** FIX-HO-008, FIX-FUL-001 (no price columns).
+- **Options.** (A) Booking is a request with no price, no payment and no charge, with plain wording that a technician will confirm scope and price on site; terms wording by counsel. (B) A card hold at booking: needs Commerce and the merchant-of-record decision (FD-11), so it cannot be offered in Wave 4. (C) Do not release booking to real homeowners until Wave 6.
+- **Recommendation.** A for the internal alpha. Release to real homeowners is gated on counsel-approved wording (the Wave 2 safety-text pattern).
+- **Placeholder until decided (fails closed).** Booking wording is server data, shown 'not for release' until approved; no price or payment text exists.
+
+### OD-W4-09 What a technician may see of the customer, and when (founder (privacy))
+
+- **Question.** Specification section 18 says address exposure follows assignment and access rules without stating them. What does an offer show, and what is revealed on acceptance?
+- **Blocks.** FIX-FUL-002, 005, FIX-TECH-002 to 004, 006, FIX-HO-009.
+- **Options.** (A) Area only (community or ZIP, trade, problem summary) at offer; full address, name and contact after acceptance and until completion. (B) Full address at offer. (C) Area only until the technician is en route.
+- **Recommendation.** A: it matches the specification's own assignment rule and limits exposure to people who decline. The period access lasts after completion is the founder's and counsel's.
+- **Placeholder until decided (fails closed).** Technician DTOs carry area-level fields only until the policy says otherwise.
+
+### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
+
+- **Question.** Who may cancel a request or appointment and until when, what is recorded when a technician or homeowner does not show, when a request is declared unfulfilled, and what follows? Fees are Commerce (Wave 6); penalties and suspension thresholds are FD-09.
+- **Blocks.** FIX-FUL-002, 003, 004, FIX-HO-008, 009, FIX-TECH-003, 004; ambiguity A-1.
+- **Options.** (A) Wave 4 records cancellations, no-shows and unfulfilled outcomes with a closed reason list and applies no fee and no penalty. (B) Apply consequences now (needs FD-09 thresholds and Commerce, which do not exist).
+- **Recommendation.** A: record everything, decide consequences later with real data.
+- **Placeholder until decided (fails closed).** No consequence is applied; reasons are recorded.
+
+### OD-W4-11 Where a technician's availability is set (founder (product mechanic; Wave 3 gap G-3))
+
+- **Question.** `SetAvailability` is a Supply command. No Wave 3 screen sets it. Where is it set?
+- **Blocks.** FIX-TECH-004, FIX-CON-008, candidate generation.
+- **Options.** (A) The technician sets their own in FIX-TECH-004. (B) The contractor administrator sets it for their technicians (an amendment to FIX-CON-008, which is read-only today). (C) Both.
+- **Recommendation.** A, as the Wave 3 outline proposed.
+- **Placeholder until decided (fails closed).** With no availability set nobody is available and the request goes to manual dispatch.
+
+### OD-W4-12 Bookable trades and urgency in the pilot (founder)
+
+- **Question.** Which trades and problem types can be booked, and are same-day or emergency requests bookable? OD-W2-03 decides what Diagnosis covers; booking may be narrower. Safety escalations show emergency instructions and never reach booking.
+- **Blocks.** FIX-HO-008, FIX-FUL-002.
+- **Options.** (A) Book exactly the trades Diagnosis supports and licensed technicians exist for, standard (non-emergency) only. (B) Narrower. (C) Allow same-day or urgent with a faster fallback.
+- **Recommendation.** A, with urgent handling decided after the pilot has data.
+- **Placeholder until decided (fails closed).** Anything outside the supported list is refused.
+
+### OD-W4-13 Catalog corrections W4-C1 to W4-C4 and the Fulfillment specification amendments (owner (catalog change; precedent W3-C2 to W3-C5))
+
+- **Question.** Approve the outline's section 8 corrections and section 9 amendments, including recording the OD-W4-01 path as the exit evidence.
+- **Blocks.** Opening Wave 4.
+- **Options.** (A) Approve as proposed. (B) Amend. (C) Reject and keep the catalog as it is.
+- **Recommendation.** A. The corrections only repair dependency columns and record specification gaps; none changes scope.
+- **Placeholder until decided (fails closed).** Catalog stays as it is; drafts carry the real dependencies regardless.
+
+## 3. Ambiguities in the sources the founder may wish to clarify
+
+- A-1: who cancels a service request and who publishes `SERVICE_REQUEST_CANCELLED` (consumed by Fulfillment, produced by no specification).
+- A-2: how a `JobOffer` becomes `WITHDRAWN` and a request `UNFULFILLED` (states without a command).
+- Whether the catalog's single FIX-FUL-002 should be split (W4-C4).
+- Whether FIX-TECH-006 (diagnostic brief) belongs in Wave 4 or with Service Execution in Wave 5; the catalog says Wave 4 and the draft follows it.
+- Whether the Phase F domains Engagement and Intelligence are expected to be exercised in Wave 4; the catalog has no Wave 4 row for them, so the plan treats them as not built.
