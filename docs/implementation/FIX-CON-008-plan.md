@@ -54,3 +54,7 @@ Contractor unit suite 139 passed (20 files); lint, typecheck and prettier clean 
 ## 5. Completion
 
 Pending independent review and merge; DONE only by reconciliation after merge.
+
+## Reviews (completion)
+
+Combined independent review at STANDARD tier (the risk-tiered depth's first use: client-only, read-only, zero server change): **ACCEPTED WITH NOTES** — no majors. The one minor (the timestamp parser trusted a prefix, so an offset instant would have carried the wrong UTC label and an impossible value would have rendered) was fixed at `b43019b4` with real parsing, UTC re-expression and the boundary unit cases; the row-level forbidden copy, the missing axe call and the recorded #290 collision note rode along. The reviewer reproduced every evidence claim (139-unit and 58-spec runs) and verified the read-only guarantee by scan and by browser (no non-GET request leaves the screens). Lead read of the fix diff passed. Coverage: pre-flight + CI gate (owner decision 2026-11-08).
