@@ -30,13 +30,16 @@ describe('FIX-TECH-001 source scans', () => {
     expect(files.length).toBeGreaterThanOrEqual(15);
   });
 
-  it('calls no operation outside the three self-scoped reads', () => {
+  it('calls no operation outside the three self-scoped reads and the one invitation acceptance', () => {
     const named = new Set<string>();
     for (const file of files) {
       for (const match of code(file).matchAll(/\.call\(\s*'([A-Za-z]+)'/g))
         named.add(match[1] ?? '');
     }
-    expect([...named].sort()).toEqual([...CONTEXT_OPERATIONS].sort());
+    // the only write: accepting the person's own invitation (the invitation acceptance screen)
+    expect([...named].sort()).toEqual(
+      [...CONTEXT_OPERATIONS, 'acceptOrganizationInvitation'].sort(),
+    );
   });
 
   it('never reads role keys and names no administrator or staff route', () => {
@@ -51,5 +54,16 @@ describe('FIX-TECH-001 source scans', () => {
     for (const file of files) {
       expect(code(file), file).not.toMatch(/localStorage|indexedDB|document\.cookie/);
     }
+  });
+
+  it('keeps the invitation secret out of storage, reports and the router', () => {
+    const screen = code(join(SRC, 'components/invitation-acceptance.tsx'));
+    const lib = code(join(SRC, 'lib/invitation.ts'));
+    for (const text of [screen, lib]) {
+      expect(text).not.toMatch(/sessionStorage|localStorage|indexedDB|document\.cookie/);
+      expect(text).not.toMatch(/router\.(push|replace)|searchParams|useSearchParams/);
+    }
+    // no report call carries the secret: reports name only the fixed fields
+    expect(screen).not.toMatch(/report\([^)]*\b(token|secret)\b/s);
   });
 });
