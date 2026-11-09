@@ -13,7 +13,8 @@ import {
   acceptBody,
   settle,
   stepOf,
-  takeLink,
+  clearFragment,
+  readFragment,
 } from '../lib/invitation';
 import { ROUTES } from '../lib/routes';
 import { SignInMethods } from './sign-in-methods';
@@ -50,7 +51,14 @@ export function InvitationAcceptance() {
   useEffect(() => {
     if (!taken.current) {
       taken.current = true;
-      const reading = takeLink(window.location, window.history);
+      const { hash, pathname, search } = window.location;
+      const reading = readFragment(hash);
+      // The framework patches history.replaceState in a parent effect, which runs after this one.
+      // Clearing the address in the next task goes through that patch, so the router's own copy of
+      // the URL loses the fragment too (otherwise a later router refresh restores the secret).
+      setTimeout(() => {
+        clearFragment({ hash, pathname, search }, window.history);
+      }, 0);
       secret.current = reading.kind === 'token' ? reading.token : undefined;
       setLink(reading.kind);
     } else {
@@ -120,7 +128,13 @@ export function InvitationAcceptance() {
   return (
     <>
       <h1>Join your company</h1>
-      <Body step={step} onAccept={accept} retry={retryState} />
+      <Body
+        step={step}
+        onAccept={accept}
+        retry={retryState}
+        expired={status === 'session_expired'}
+        email={session.accountEmail()}
+      />
     </>
   );
 }
@@ -129,7 +143,11 @@ function Body({
   step,
   onAccept,
   retry,
+  expired,
+  email,
 }: {
+  readonly expired: boolean;
+  readonly email: string | undefined;
   readonly step: ReturnType<typeof stepOf>;
   readonly onAccept: () => void;
   readonly retry: { readonly state: ClientState; readonly reference: string } | undefined;
@@ -180,11 +198,30 @@ function Body({
       return (
         <section className="state" data-state="invitation_ready" aria-labelledby="inv-h">
           <h2 id="inv-h">Join your company on Fixora</h2>
-          <p>
-            You are signed in. Accepting adds you to the company that invited you. Your company
-            controls your onboarding from there.
-          </p>
-          {retry === undefined ? null : retry.state === 'not_registered' ? (
+          {expired ? (
+            <>
+              <p role="alert">
+                Your session has ended. Sign in again here to continue: your invitation is kept on
+                this page while you sign in, and you will be asked to confirm joining.
+              </p>
+              <SignInMethods idPrefix="invite-reauth" />
+            </>
+          ) : (
+            <>
+              <p>
+                {email === undefined ? 'You are signed in.' : `You are signed in as ${email}.`}{' '}
+                Accepting adds you to the company that invited you. Your company controls your
+                onboarding from there.
+              </p>
+              <p>
+                Not you? Sign out first. Signing out discards this invitation link, so you would
+                open it again from your email.
+              </p>
+            </>
+          )}
+          {retry === undefined ||
+          (retry.state === 'session_expired' && !expired) ? null : retry.state ===
+            'not_registered' ? (
             <section className="state" data-state="invitation_no_account" role="alert">
               <h3>Your account is not set up yet</h3>
               <p>
@@ -193,12 +230,22 @@ function Body({
                 while you stay on this page; your company will tell you when to try again.
               </p>
             </section>
-          ) : (
+          ) : retry.state === 'key_reused' ? (
+            <section className="state" data-state="key_reused" role="alert">
+              <h3>Something went wrong</h3>
+              <p>
+                This invitation is already being processed. If it does not complete, open the link
+                from your email again.
+              </p>
+            </section>
+          ) : expired ? null : (
             <StateView state={retry.state} reference={retry.reference} />
           )}
-          <button type="button" onClick={onAccept} disabled={step === 'accepting'}>
-            {step === 'accepting' ? 'Accepting...' : 'Accept invitation'}
-          </button>
+          {expired ? null : (
+            <button type="button" onClick={onAccept} disabled={step === 'accepting'}>
+              {step === 'accepting' ? 'Accepting...' : 'Accept invitation'}
+            </button>
+          )}
         </section>
       );
     case 'joined':

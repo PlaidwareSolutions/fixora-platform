@@ -44,15 +44,21 @@ interface HistoryLike {
 }
 
 /**
- * Reads the link and removes the fragment from the address bar in the same step, so the secret is
- * not left in the URL, in a copied address, or in the entry a later Back returns to. The current
- * history state is passed through unchanged (the framework's own); the secret is never put in it.
+ * Removes the fragment from the address bar, so the secret is not left in the URL, in a copied
+ * address, or in the entry a later Back returns to. The history state is replaced with null on
+ * purpose: passing the framework's own state makes Next skip updating its canonical URL, which
+ * still holds the fragment and would write it back to the address bar on a later router refresh.
  */
+export function clearFragment(location: LocationLike, history: HistoryLike): void {
+  if (location.hash !== '') {
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+  }
+}
+
+/** Reads the link and removes the fragment from the address bar in the same step. */
 export function takeLink(location: LocationLike, history: HistoryLike): LinkReading {
   const reading = readFragment(location.hash);
-  if (location.hash !== '') {
-    history.replaceState(history.state, '', `${location.pathname}${location.search}`);
-  }
+  clearFragment(location, history);
   return reading;
 }
 

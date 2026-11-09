@@ -39,7 +39,7 @@ describe('takeLink', () => {
     );
     expect(reading).toEqual({ kind: 'token', token: TOKEN });
     expect(replaceState).toHaveBeenCalledTimes(1);
-    expect(replaceState).toHaveBeenCalledWith({ framework: true }, '', `${ACCEPT_PATH}?a=1`);
+    expect(replaceState).toHaveBeenCalledWith(null, '', `${ACCEPT_PATH}?a=1`);
     expect(JSON.stringify(replaceState.mock.calls)).not.toContain(TOKEN);
   });
   it('also clears a malformed fragment, and touches nothing when there is none', () => {

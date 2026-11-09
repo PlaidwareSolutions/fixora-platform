@@ -5,7 +5,9 @@ import {
   CONTRACTOR_ORIGIN,
   TECHNICIAN_WEB_ORIGIN,
   expect,
+  expirePrincipal,
   mintPrincipal,
+  renewPrincipal,
   test,
 } from '../harness/index.js';
 
@@ -121,6 +123,8 @@ test('a signed-out invitee signs in on the same page, accepts, and the secret is
   await page.getByRole('button', { name: 'Sign in' }).click();
   const ready = page.locator('[data-state="invitation_ready"]');
   await expect(ready).toBeVisible();
+  await expect(ready).toContainText('You are signed in');
+  await expect(ready).toContainText('Not you? Sign out first');
   await expect(page).toHaveURL(`${TECHNICIAN_WEB_ORIGIN}/organization-invitations/accept`);
   await checkAccessibility();
   expect(seen.keys).toEqual([]);
@@ -263,6 +267,70 @@ test('signing out on the page forgets the secret', async ({ page, signInAs }) =>
   await expect(page).toHaveURL(`${TECHNICIAN_WEB_ORIGIN}/`);
   await page.goBack();
   await expect(page.locator('[data-state="invitation_sign_in"]')).toHaveCount(0);
+  // sign-out replaced the invitation's history entry, so Back leaves the page; the secret is gone
+  // from the address and a fresh visit to the acceptance path finds no link
+  expect(page.url()).not.toContain(TOKEN);
+  await page.goto('/organization-invitations/accept');
+  await expect(page.locator('[data-state="invitation_no_link"]')).toBeVisible();
+  await page.goBack();
+  await page.goForward();
+  await expect(page.locator('[data-state="invitation_no_link"]')).toBeVisible();
+});
+
+test('a router refresh after the secret was taken never restores it to the address bar', async ({
+  page,
+  signInAs,
+}) => {
+  const watched = watch(page);
+  await signInAs('homeowner');
+  await mockAccept(page, [accepted]);
+  await page.goto(LINK);
+  await expect(page.locator('[data-state="invitation_ready"]')).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { next: { router: { refresh(): void } } }).next.router.refresh();
+  });
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('[data-state="invitation_ready"]')).toBeVisible();
+  await expectSecretNowhere(page, watched.consoleLines); // no fragment, no token, state clean
+  await page.reload();
+  await expect(page.locator('[data-state="invitation_no_link"]')).toBeVisible();
+  await expect(page.locator('[data-state="invitation_sign_in"]')).toHaveCount(0);
+  expect(page.url()).not.toContain('#');
+});
+
+test('an expired session on the page signs in again in place and the same key completes it', async ({
+  page,
+}) => {
+  const watched = watch(page);
+  // the accept call is refused while the credential is expired, and answered once it is renewed
+  let renewedIn = false;
+  const refused = reply(401, error('AUTH_CREDENTIAL_EXPIRED'));
+  const seen = await mockAccept(page, [
+    ...Array.from({ length: 6 }, () => async (route: Route) => {
+      if (renewedIn) return accepted(route);
+      return refused(route);
+    }),
+  ]);
+  const principal = await mintPrincipal('homeowner');
+  await page.goto(LINK);
+  await page.getByLabel('Test sign-in token (development only)').fill(principal.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('[data-state="invitation_ready"]')).toBeVisible();
+  await expirePrincipal(principal);
+  await page.getByRole('button', { name: 'Accept invitation' }).click();
+  const reauth = page.locator('[data-state="invitation_ready"]');
+  await expect(reauth.getByLabel('Test sign-in token (development only)')).toBeVisible();
+  await expect(page).toHaveURL(`${TECHNICIAN_WEB_ORIGIN}/organization-invitations/accept`);
+  const renewed = await renewPrincipal(principal);
+  await reauth.getByLabel('Test sign-in token (development only)').fill(renewed.token);
+  await reauth.getByRole('button', { name: 'Sign in' }).click();
+  renewedIn = true;
+  await page.getByRole('button', { name: 'Accept invitation' }).click();
+  await expect(page.locator('[data-state="invitation_joined"]')).toBeVisible();
+  expect(seen.keys.length).toBeGreaterThanOrEqual(1);
+  expect(new Set(seen.keys).size).toBe(1); // the same idempotency key throughout
+  expect(JSON.parse(seen.bodies.at(-1) ?? '{}')).toEqual({ token: TOKEN });
+  await expectSecretNowhere(page, watched.consoleLines);
 });
 
 test('the link on the contractor origin is handed to the technician app with its fragment', async ({

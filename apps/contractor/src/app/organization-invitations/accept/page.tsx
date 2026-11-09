@@ -20,7 +20,7 @@ export default function InvitationHandoffPage() {
     done.current = true;
     const { hash, pathname, search } = window.location;
     const result = handoffOf(hash, settings.technicianAppOrigin);
-    if (hash !== '') window.history.replaceState(window.history.state, '', `${pathname}${search}`);
+    if (hash !== '') window.history.replaceState(null, '', `${pathname}${search}`);
     if (result.kind === 'forward') {
       window.location.replace(result.url);
       return;
@@ -41,8 +41,8 @@ export default function InvitationHandoffPage() {
         </p>
       ) : handoff.kind === 'not_configured' ? (
         <p role="alert">
-          Invitations are accepted in the Fixora technician app. Open the link from your email in
-          that app. If it does not open there, contact Fixora support.
+          This invitation cannot be accepted from this link yet. Ask your company administrator to
+          send the invitation again, or contact Fixora support.
         </p>
       ) : (
         <p role="alert">
