@@ -188,7 +188,7 @@ describe('requireSessionWithin (ADR-0014 amendment of 2026-11-07, FIX-SEC-004)',
       requireSessionWithin(principal, { now: NOW });
     });
 
-  test('the staff limit is 8 hours (founder, OD-HO-001-04 item 7), the one declared rule', () => {
+  test('the staff limit is 8 hours (founder, OD-HO-001-04 item 7); the rule table holds staff and technician', () => {
     expect(STAFF_SESSION_MAX_AGE_MS).toBe(8 * 60 * 60 * 1000);
     expect(SESSION_AGE_RULES).toEqual({
       staff: STAFF_SESSION_MAX_AGE_MS,

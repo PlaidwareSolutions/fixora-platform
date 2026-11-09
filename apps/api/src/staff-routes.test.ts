@@ -5,7 +5,7 @@ import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing'
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { createRouter } from './http/router.js';
+import { createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
 import { STAFF_SESSION_RULES } from './http/staff-access.js';
 import { apiRoutes } from './routes/index.js';
@@ -103,7 +103,24 @@ describe('the staff-route declaration (AC-01)', () => {
     }
   });
 
-  test('exactly the technician self routes declare the technician session age, and no staff route does', () => {
+  /** The guard over the whole composed table: the key pattern, not a route module's convention. */
+  const technicianKeyViolations = (routes: readonly (typeof ROUTES)[number][]): string[] =>
+    routes
+      .filter(
+        (route) =>
+          (route.access?.permission.key ?? '').startsWith('technician.self.') &&
+          route.access?.sessionAge !== 'technician',
+      )
+      .map((route) => route.operationId);
+
+  test('every route whose key is technician.self.* declares the technician session age, and only those do', () => {
+    expect(technicianKeyViolations(ROUTES)).toEqual([]);
+    const byKey = ROUTES.filter((route) =>
+      (route.access?.permission.key ?? '').startsWith('technician.self.'),
+    )
+      .map((route) => route.operationId)
+      .sort();
+    expect(byKey).toEqual(TECHNICIAN_SELF_ROUTES);
     const declared = ROUTES.filter((route) => route.access?.sessionAge === 'technician')
       .map((route) => route.operationId)
       .sort();
@@ -112,8 +129,22 @@ describe('the staff-route declaration (AC-01)', () => {
       TECHNICIAN_SELF_ROUTES.includes(candidate.operationId),
     )) {
       expect(isStaff(route.path), route.operationId).toBe(false);
-      expect(route.access?.permission.key, route.operationId).toMatch(/^technician\.self\./);
     }
+  });
+
+  test('the probe: a technician.self.* route mounted anywhere without the rule is caught', () => {
+    const permission = ROUTES.find((route) => route.operationId === 'getMyTechnician')?.access
+      ?.permission;
+    if (permission === undefined) throw new Error('getMyTechnician is not composed');
+    const unflagged = defineRoute({
+      method: 'GET',
+      path: '/api/v1/probe/technician-eligibility',
+      operationId: 'probeTechnicianEligibility',
+      auth: 'authenticated',
+      access: { permission },
+      handle: () => Promise.resolve({ data: { ok: true } }),
+    });
+    expect(technicianKeyViolations([...ROUTES, unflagged])).toEqual(['probeTechnicianEligibility']);
   });
 
   test('no staff route declares a key the Authorizer withholds from platform staff (HIGH review M-C)', () => {

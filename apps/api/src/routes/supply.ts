@@ -182,6 +182,9 @@ function respond<D>(result: CommandResult<D>): ApiResponse {
 
 const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
 
+/** The permission keys of the technician self surface (FIX-SUP-002). */
+const TECHNICIAN_SELF_KEY = /^technician\.self\./;
+
 interface RouteSpec {
   readonly method: 'GET' | 'POST';
   readonly path: string;
@@ -191,11 +194,6 @@ interface RouteSpec {
   readonly organization?: (request: ApiRequest) => Promise<string | undefined>;
   /** A staff decision: mounted under `/manage`, with the staff session rules. */
   readonly staff?: boolean;
-  /**
-   * A technician self route (`technician.self.*`): declares the 12-hour technician session age
-   * (ADR-0014 note of 2026-11-09, founder round 10 decision 3; OD-HO-001-04 item 7).
-   */
-  readonly technicianSelf?: boolean;
   readonly versioned?: boolean;
   /** A command with no input beyond its path: no body is read. */
   readonly bodyless?: boolean;
@@ -217,7 +215,11 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
     const declared: RouteAccess = Object.freeze({
       permission: spec.permission.permission,
       ...(spec.organization === undefined ? {} : { organization: spec.organization }),
-      ...(spec.technicianSelf === true ? { sessionAge: 'technician' as const } : {}),
+      // ADR-0014 note of 2026-11-09: derived from the key, so a technician.self.* route cannot be
+      // declared without the 12-hour technician session age
+      ...(TECHNICIAN_SELF_KEY.test(spec.permission.permission.key)
+        ? { sessionAge: 'technician' as const }
+        : {}),
     });
     const prefix = spec.staff === true ? '/manage' : '';
     return defineRoute({
@@ -415,8 +417,6 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       path: '/contractors/:contractorId/technicians/me',
       operationId: 'getMyTechnician',
       permission: TECHNICIAN_SELF_READ,
-      technicianSelf: true,
-
       organization: ofContractor,
       errors: [REQUEST_INVALID, NOT_FOUND.technician],
       handle: async (request) =>
@@ -696,7 +696,6 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       path: '/technicians/:technicianId/profile',
       operationId: 'createTechnicianProfile',
       permission: TECHNICIAN_SELF_PROFILE_CREATE,
-      technicianSelf: true,
       organization: ofTechnician,
       versioned: true,
       errors: [
@@ -719,7 +718,6 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       path: '/technicians/:technicianId/profile/submit',
       operationId: 'submitTechnicianProfile',
       permission: TECHNICIAN_SELF_PROFILE_SUBMIT,
-      technicianSelf: true,
       organization: ofTechnician,
       versioned: true,
       errors: [

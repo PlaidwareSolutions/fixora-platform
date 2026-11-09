@@ -18,10 +18,10 @@ precedent, FIX-SEC-004 (`platform/auth/src/recent.ts`, `apps/api/src/http/pipeli
   OD-CON-001-01, a separate decision), `contractor.read` routes the technician role shares with
   administrators, staff routes (own rule), homeowner routes (30 days).
 - **D3. No factor requirement.** The technician rule is age only; technicians sign in with one factor.
-- **D4. Declaration.** `RouteSpec.technicianSelf` in `apps/api/src/routes/supply.ts` sets
-  `access.sessionAge: 'technician'`; the route-error list gains `AUTH_SESSION_TOO_OLD` automatically
-  (`route-errors.ts`). A future `technician.self.*` route sets the flag; the guard test fails if the
-  declared set differs from the expected three.
+- **D4. Declaration.** `apps/api/src/routes/supply.ts` derives `access.sessionAge: 'technician'` from a
+  permission key starting `technician.self.` (no opt-in flag); the route-error list gains `AUTH_SESSION_TOO_OLD` automatically
+  (`route-errors.ts`). `staff-routes.test.ts` asserts the key pattern over the whole composed table (a route mounted in any
+  module) and includes a negative probe: an unflagged `technician.self.*` route is reported.
 - **D5. Docs.** ADR-0014 dated note (2026-11-09); H-4 row closed in the FIX-TECH-001 plan; READMEs.
 
 ## Tests, and what breaks them
@@ -32,7 +32,7 @@ precedent, FIX-SEC-004 (`platform/auth/src/recent.ts`, `apps/api/src/http/pipeli
 | At the limit passes, a minute past, 29 days, missing or unreadable start refused | `recent.test.ts` technician cases | change `<=`/limit, or drop fail-closed |
 | 9-hour session passes technician rule, fails staff rule | `recent.test.ts` | make technician = staff |
 | Pipeline refuses before the handler runs; fresh passes | `apps/api/src/http/step-up.test.ts` "technician session age" | make the pipeline use the staff limit for every rule |
-| Exactly the three self routes declare it; no staff or other route | `apps/api/src/staff-routes.test.ts` | remove `technicianSelf: true` from a route |
+| Exactly the three self routes declare it; no staff or other route | `apps/api/src/staff-routes.test.ts` | remove the key derivation |
 | The rule name is closed | `apps/api/src/http/router.test.ts` | accept any string |
 | Real stack: 13 h and 29-day tokens get 401 on all three routes with no write; 11 h passes; administrator surface unaffected | `apps/api/src/supply-routes.integration.test.ts` | remove the declaration |
 
@@ -41,3 +41,7 @@ precedent, FIX-SEC-004 (`platform/auth/src/recent.ts`, `apps/api/src/http/pipeli
 No change to staff, homeowner or administrator routes; no new error code (the staff code is reused);
 no provider-side change (the client already requests 720 minutes); no cut-off of a removed technician
 (a separate control, as for staff).
+
+**Recorded residual.** The technician role also reaches the shared `contractor.read` routes with any
+session age; the administrator surface's own enforcement follows OD-CON-001-01's server-side decision
+when it comes.
