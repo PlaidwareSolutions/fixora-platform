@@ -134,6 +134,7 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 - **Why.** OD-HO-001-04 item 7 sets homeowners at 30 days, technicians at 12 hours and staff at 8 hours; no value exists for a contractor administrator. The sign-in adapter requires a duration, and engineering does not invent one.
 - **Blocks.** Turning on sign-in for `contractor-web`. The app reads the optional `PUBLIC_SESSION_MINUTES`; with the identity provider selected and no value, sign-in is "not available yet" (fail closed). The fixture adapter (development and tests) is unaffected.
 - **Recommendation.** Ask with the other session lengths, alongside the technician session-age item (FIX-TECH-001), in the next founder round.
+- **Decided, founder round 10 (2026-11-09): 12 hours** — a working day, matching the technician value's field-shift logic; an administrator acts only for their own company. The value goes to `contractor-web` as `PUBLIC_SESSION_MINUTES=720` when the owner seals the token and flips the provider.
 
 ### Placeholders this requirement leaves, by register ID
 
@@ -186,3 +187,11 @@ Asked by the lead in two batches; the founder took the recommended option in eac
 - **OD-W3-12 (rows that cannot finish in Wave 3):** closed by correction W3-C3, applied in round 8; recorded here for the register.
 - **OD-W3-04 (background checks):** the evidence table is committed at `docs/01-business/founder-decisions/background-check-vendor-evidence-2026-11.md` (six providers, public pages only, no recommendation); the founder picks from it; no account is created before that pick.
 - **OD-W3-01, -02, -03 and -09 (classification, licences, insurance, document retention):** routed to counsel and the broker through the licensing annex at `docs/01-business/founder-decisions/counsel-annex-licensing-2026-11.md`, which the founder sends with the privacy brief. Interim stays fail-closed: nothing activates and nothing is deleted.
+
+## 8. Founder round 10 (2026-11-09, evening; AskUserQuestion, three questions, all recommended options taken)
+
+1. **Override route ratified on the 15-minute list (FIX-RISK-012 H-3, ADR-0014).** `overrideEligibilityBlock` stays a power action requiring a sign-in within fifteen minutes. No change; this records the founder's approval of the list addition the lane made on the requirement text.
+2. **OD-CON-001-01 decided: 12 hours** for a contractor administrator's session (see the section above).
+3. **Technician session age, server-side (ADR-0014 item 4): enforce now.** The twelve-hour technician value (OD-HO-001-04 item 7) is today only what the technician app requests from the provider; a thirty-day token obtained through the homeowner app passes every technician route. The founder chose immediate enforcement: a `technician` session-age rule on the technician self routes, with the ADR-0014 note the amendment requires. The lead builds it as a small change (FIX-TECH-001 hand-off H-4 closes with it).
+
+**Auto-adopted the same evening under the standing rule (product mechanics, recommended option, reported): OD-CON-004-01** — removing an organization member does **not** deactivate the Supply technician record. Removal ends access; deactivation is terminal and stays a deliberate, staff-governed act through the existing route. OD-CON-004-02 (how an administrator maps a member to a technician) stays open.
