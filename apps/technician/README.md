@@ -55,3 +55,5 @@ Everything below is owned by later requirements and must not be added ahead of t
   may depend on it (`scripts/validate-workspace.mjs`).
 - Only public, non-secret configuration may reach the browser bundle.
 - Dependencies are declared only when the app actually imports them.
+
+- Invitation acceptance: `/organization-invitations/accept` (secret in the URL fragment, held in memory only, sign-in on the same page); decisions D1 to D8 in `docs/implementation/INVITATION-ACCEPTANCE-record.md`.
