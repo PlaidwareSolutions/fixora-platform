@@ -1,4 +1,4 @@
-import { SYSTEM_ACTORS } from '@fixora/platform-events';
+import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import { AppError } from '@fixora/platform-errors';
 import { DATABASE_UNAVAILABLE } from '@fixora/platform-database';
 import type { Telemetry } from '@fixora/platform-observability';
@@ -148,14 +148,16 @@ describe('commandRuntime', () => {
     expect(() => runtime.now()).toThrow(TypeError);
   });
 
-  test('lists no system actor for EvaluatePolicy in production; the test keys by id', () => {
-    expect(EVALUATE_SYSTEM_ACTOR_KEYS).toEqual([]);
+  test('lists only the requirement-set read for EvaluatePolicy in production; the test keys by id', () => {
+    expect(EVALUATE_SYSTEM_ACTOR_KEYS).toEqual(['trust-risk.compliance-requirements']);
     const seen = observed();
     const production = commandRuntime(
       { logger: seen.logger, telemetry: seen.telemetry },
       'Fixture',
     );
-    expect(production.evaluateSystemActors).toEqual([]);
+    expect(production.evaluateSystemActors).toEqual([
+      systemActorId('trust-risk.compliance-requirements'),
+    ]);
     const test = commandRuntime(
       {
         logger: seen.logger,

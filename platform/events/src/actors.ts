@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 12,
+  version: 13,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -189,6 +189,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 12,
       description:
         'The CREDENTIAL_EXPIRED consumer of fixora-worker (FIX-RISK-010 D-8, D-13; Trust & Risk specification section 10, ADR-0012 R4): creates one eligibility block per expired credential through CreateEligibilityBlock, the only system actor that operation accepts, and only for the two credential reason codes.',
+    }),
+    Object.freeze({
+      key: 'trust-risk.compliance-requirements',
+      actor_id: '7a2c9e41-3b58-4d06-8f17-c5e0a9b24d63',
+      kind: 'automation',
+      owner: 'FIX-RISK-013',
+      since: 13,
+      description:
+        "The requirement-set read of Trust & Risk (FIX-RISK-013 D-5, D-7; Trust & Risk specification section 14, ADR-0012 R4): evaluates the technician compliance policy on behalf of Marketplace Supply's eligibility evaluation, in the API and in the worker alike, and is the only system actor EvaluatePolicy admits.",
     }),
   ]),
 });
