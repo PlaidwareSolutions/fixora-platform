@@ -1,6 +1,6 @@
 # FIX-RISK-012 - Trust & Risk: manual overrides
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 08 (approved 2026-11-07)  
 **Priority:** P1  
