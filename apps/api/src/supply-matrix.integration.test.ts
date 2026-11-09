@@ -394,17 +394,18 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       operationId: 'getServiceZoneOptions',
       permission: 'service-zone.set',
       kind: 'public',
-      make: (c) => ({
-        method: 'GET',
-        path: `/contractors/${c.a.id}/service-zone-options`,
-        ids: { contractors: [c.a.id] },
-        allow: [
-          { label: 'administrator of A', who: c.a.admin, status: 200 },
-          { label: 'staff', who: c.staff, status: 200 },
-        ],
-        deny: adminDeny(c, false),
-        writes: false,
-      }),
+      make: (c) =>
+        Promise.resolve({
+          method: 'GET',
+          path: `/contractors/${c.a.id}/service-zone-options`,
+          ids: { contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: adminDeny(c, false),
+          writes: false,
+        }),
     },
     {
       operationId: 'listTechnicians',
@@ -1292,7 +1293,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     const region = {
       id: randomUUID(),
       display_name: 'Fixture region',
-      status: 'OPEN',
+      status: 'OPEN' as const,
       postal_codes: ['55501', '55502'],
     };
     control.regionOptions = [region];
