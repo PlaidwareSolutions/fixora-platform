@@ -129,6 +129,8 @@ test('AC: a contractor administrator lands in their organization, with the role 
     'Dashboard',
     'Technicians', // FIX-CON-003
     'Company profile', // FIX-CON-002: the administrator's third entry
+    'Service areas', // FIX-CON-007: the administrator's fourth entry
+    'Team and roles', // FIX-CON-011: the administrator's fifth entry
   ]);
   await checkAccessibility();
 });

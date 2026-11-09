@@ -19,6 +19,7 @@ import {
 } from '../../infrastructure/repositories/consent-transitions.js';
 import {
   runAcceptOrganizationInvitation,
+  runChangeOrganizationMemberRoles,
   runCreateOrganizationInvitation,
   runExpireOrganizationInvitation,
   runRemoveOrganizationMember,
@@ -59,6 +60,7 @@ export interface IdentityStore {
   readonly runAcceptOrganizationInvitation: typeof runAcceptOrganizationInvitation;
   readonly runRevokeOrganizationInvitation: typeof runRevokeOrganizationInvitation;
   readonly runRemoveOrganizationMember: typeof runRemoveOrganizationMember;
+  readonly runChangeOrganizationMemberRoles: typeof runChangeOrganizationMemberRoles;
   readonly runExpireOrganizationInvitation: typeof runExpireOrganizationInvitation;
   readonly listExpirableOrganizationInvitations: typeof organizationRepository.listExpirableInvitations;
   readonly runGrantPropertyAccess: typeof runGrantPropertyAccess;
@@ -96,6 +98,7 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
   runAcceptOrganizationInvitation,
   runRevokeOrganizationInvitation,
   runRemoveOrganizationMember,
+  runChangeOrganizationMemberRoles,
   runExpireOrganizationInvitation,
   listExpirableOrganizationInvitations: (
     ...args: Parameters<typeof organizationRepository.listExpirableInvitations>

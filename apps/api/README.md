@@ -351,9 +351,9 @@ commands (FIX-ID-004, FIX-RISK-005) passes on; the worker keeps the same list.
 
 ## Organization routes (FIX-ID-007)
 
-`src/routes/organization.ts` mounts six routes of Customer & Identity under `/api/v1`
-(`inviteToOrganization`, `revokeOrganizationInvitation`, `listOrganizationMembers` and
-`removeOrganizationMember` under `/organizations/{organizationId}`, `acceptOrganizationInvitation` at
+`src/routes/organization.ts` mounts seven routes of Customer & Identity under `/api/v1`
+(`inviteToOrganization`, `revokeOrganizationInvitation`, `listOrganizationMembers`,
+`removeOrganizationMember` and `changeOrganizationMemberRoles` (FIX-CON-011) under `/organizations/{organizationId}`, `acceptOrganizationInvitation` at
 `/organization-invitations/accept`, `getOrganizationMemberships` at `/me/organization-memberships`).
 The organization is a contractor company of Marketplace Supply (ADR-0012 R9 amendment of
 2026-11-07, mechanism (a)): a route that names one declares `access.organization`, a resolver the

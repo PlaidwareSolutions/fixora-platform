@@ -14,6 +14,7 @@ import {
   ORGANIZATION_MEMBERSHIP_LIST,
   ORGANIZATION_MEMBER_LIST,
   ORGANIZATION_MEMBER_REMOVE,
+  ORGANIZATION_MEMBER_ROLES_CHANGE,
   type UserActor,
 } from '@fixora/domain-customer-identity/application';
 
@@ -70,7 +71,6 @@ const REASON_REQUIRED = identityError('IDENTITY_REASON_REQUIRED');
 const INVITATION_NOT_VALID = identityError('IDENTITY_INVITATION_NOT_VALID');
 const INVITATIONS_UNAVAILABLE = identityError('IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE');
 const ALREADY_MEMBER = identityError('IDENTITY_ORGANIZATION_ALREADY_MEMBER');
-const ADMIN_EXISTS = identityError('IDENTITY_ORGANIZATION_ADMIN_EXISTS');
 const ADMIN_REQUIRED = identityError('IDENTITY_ORGANIZATION_ADMIN_REQUIRED');
 const MEMBER_NOT_FOUND = identityError('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND');
 const INVITATION_NOT_FOUND = identityError('IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND');
@@ -172,13 +172,7 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       body: 'json',
       idempotency: 'required',
       access: access(ORGANIZATION_INVITATION_CREATE, { organization: confirmedPath }),
-      errors: [
-        ...COMMAND_ERRORS,
-        INVITATIONS_UNAVAILABLE,
-        ROLE_NOT_FOUND,
-        ROLE_SCOPE_NOT_ALLOWED,
-        ADMIN_EXISTS,
-      ],
+      errors: [...COMMAND_ERRORS, INVITATIONS_UNAVAILABLE, ROLE_NOT_FOUND, ROLE_SCOPE_NOT_ALLOWED],
       handle: async (request) => {
         const result = await commands.inviteToOrganization(transactionOf(request), {
           actor: actingUser(request),
@@ -250,6 +244,31 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
     }),
     route({
       method: 'POST',
+      path: '/organizations/:organizationId/members/:membershipId/roles',
+      operationId: 'changeOrganizationMemberRoles',
+      body: 'json',
+      idempotency: 'required',
+      access: access(ORGANIZATION_MEMBER_ROLES_CHANGE, { organization: confirmedPath }),
+      errors: [
+        ...COMMAND_ERRORS,
+        REASON_REQUIRED,
+        ROLE_NOT_FOUND,
+        ROLE_SCOPE_NOT_ALLOWED,
+        MEMBER_NOT_FOUND,
+        ADMIN_REQUIRED,
+      ],
+      handle: async (request) =>
+        answer(
+          await commands.changeOrganizationMemberRoles(transactionOf(request), {
+            actor: actingUser(request),
+            organizationId: pathId(request, 'organizationId', 'organization_id'),
+            membershipId: pathId(request, 'membershipId', 'organization_membership_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
       path: '/organization-invitations/accept',
       operationId: 'acceptOrganizationInvitation',
       body: 'json',
@@ -273,7 +292,6 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
         ...COMMAND_ERRORS,
         INVITATION_NOT_VALID,
         ALREADY_MEMBER,
-        ADMIN_EXISTS,
         MEMBERSHIP_REQUIRED,
         ROLE_NOT_FOUND,
       ],

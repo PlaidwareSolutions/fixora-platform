@@ -25,6 +25,7 @@ import {
   type ServiceZonesResponse,
   type SkillsResponse,
   type TechniciansResponse,
+  type TradesResponse,
   type TechnicianView,
   toAgreementResponse,
   toAvailabilityResponse,
@@ -34,6 +35,7 @@ import {
   toSkillsResponse,
   toTechnicianViewOf,
   toTechniciansResponse,
+  toTradesResponse,
 } from './dto.js';
 
 /**
@@ -62,6 +64,8 @@ export interface SupplyQueries {
     readonly contractorId?: string;
     readonly technicianId?: string;
   }): Promise<ServiceZonesResponse>;
+  /** The trades held as data, in code order; none until the founder's list is loaded (FIX-CON-007). */
+  listTrades(): Promise<TradesResponse>;
   getCredentialStatus(credentialId: string): Promise<CredentialDto>;
   listTechnicianCredentials(technicianId: string): Promise<CredentialsResponse>;
   getTechnicianEligibility(technicianId: string): Promise<EligibilityResponse>;
@@ -156,6 +160,8 @@ export function createSupplyQueries(
           await runtime.zones.listZones(tx, { contractorId: contractor.id, technicianId }),
         );
       }),
+
+    listTrades: () => read(async (tx) => toTradesResponse(await runtime.reference.listTrades(tx))),
 
     getCredentialStatus: (credentialId) =>
       read(async (tx) => {

@@ -1,0 +1,440 @@
+'use client';
+
+import type {
+  ServiceZoneOptionsResponse,
+  SupplyServiceZonesResponse,
+  TechniciansResponse,
+} from '@fixora/api-client';
+import { useEffect, useId, useState } from 'react';
+
+import { useServices } from '../lib/app-context';
+import { offersSection } from '../lib/org-context';
+import { useOrganization } from '../lib/organization';
+import { ROUTES } from '../lib/routes';
+import {
+  type Coverage,
+  type Draft,
+  PROBLEM_COPY,
+  TRADE_LIST_REGISTER,
+  type Zone,
+  addZone,
+  coverageOf,
+  removeZone,
+  sameZones,
+  zoneKey,
+} from '../lib/service-zones';
+import { shortId } from '../lib/technician-status';
+import { useCommand, useLoad } from '../lib/use-server';
+import { OrganizationView } from './organization-view';
+import { StateView } from './state-view';
+
+/**
+ * Service areas (FIX-CON-007). The administrator chooses regions, ZIP codes and trades for the
+ * company or for one technician and submits the whole set through `SetServiceZone`. Nothing
+ * selectable is written here: the regions and their ZIP lists come from Home Intelligence's data
+ * (FD-01 statement 6) and the trades from Supply's, both through `getServiceZoneOptions`. A zone the
+ * coverage does not list is kept and shown as outside coverage. A write compares and bumps the
+ * contractor's version, also for a technician's zones (FIX-SUP-001 D-15), so a conflict reloads the
+ * latest set and never overwrites. The views are pure (props in, markup out).
+ */
+
+const COVERAGE_COPY: Readonly<Record<Coverage, string>> = Object.freeze({
+  covered: 'In coverage',
+  closed: 'In a region that is not open yet',
+  outside: 'Outside coverage',
+});
+
+export function ZoneList({
+  zones,
+  options,
+  onRemove,
+}: {
+  readonly zones: readonly Zone[];
+  readonly options: ServiceZoneOptionsResponse;
+  readonly onRemove?: ((key: string) => void) | undefined;
+}) {
+  if (zones.length === 0) {
+    return (
+      <p data-testid="zones-empty" role="status">
+        No service areas yet.
+      </p>
+    );
+  }
+  return (
+    <ul aria-label="Service areas" className="roster">
+      {zones.map((zone) => {
+        const coverage = coverageOf(zone, options.regions);
+        const region = options.regions.find((candidate) => candidate.id === zone.service_region_id);
+        const trade = options.trades.find((candidate) => candidate.id === zone.trade_id);
+        const key = zoneKey(zone);
+        return (
+          <li key={key} data-testid="zone-row" data-coverage={coverage}>
+            <strong>
+              {zone.service_region_id === null
+                ? 'Any region'
+                : (region?.display_name ?? 'Unknown region')}
+            </strong>
+            {', '}
+            {zone.postal_code === null ? 'all ZIP codes' : `ZIP ${zone.postal_code}`}
+            {', '}
+            {zone.trade_id === null ? (
+              'every trade'
+            ) : trade === undefined ? (
+              'unknown trade'
+            ) : (
+              <code>{trade.trade_code}</code>
+            )}{' '}
+            <span className="notice" data-testid="zone-coverage">
+              {COVERAGE_COPY[coverage]}
+            </span>
+            {onRemove === undefined ? null : (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  aria-label={`Remove ${region?.display_name ?? 'area'}${zone.postal_code === null ? '' : ` ZIP ${zone.postal_code}`}`}
+                  onClick={() => {
+                    onRemove(key);
+                  }}
+                >
+                  Remove
+                </button>
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function ZoneAdder({
+  options,
+  problem,
+  onAdd,
+}: {
+  readonly options: ServiceZoneOptionsResponse;
+  readonly problem?: string | undefined;
+  readonly onAdd: (draft: Draft) => void;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState<Draft>({ regionId: '', postalCode: '', tradeId: '' });
+  const region = options.regions.find((candidate) => candidate.id === draft.regionId);
+  if (options.regions.length === 0) {
+    return (
+      <p data-testid="no-regions" role="status">
+        No service areas are set up yet, so there is nothing to choose from. Fixora adds the areas
+        it serves; check back later.
+      </p>
+    );
+  }
+  return (
+    <form
+      aria-label="Add a service area"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        onAdd(draft);
+      }}
+    >
+      <label htmlFor={`${id}-region`}>Region</label>
+      <select
+        id={`${id}-region`}
+        name="region"
+        value={draft.regionId}
+        onChange={(event) => {
+          setDraft({ ...draft, regionId: event.target.value, postalCode: '' });
+        }}
+      >
+        <option value="">Choose a region</option>
+        {options.regions.map((candidate) => (
+          <option key={candidate.id} value={candidate.id}>
+            {candidate.display_name}
+            {candidate.status === 'OPEN' ? '' : ' (not open yet)'}
+          </option>
+        ))}
+      </select>
+      <label htmlFor={`${id}-zip`}>ZIP code</label>
+      <select
+        id={`${id}-zip`}
+        name="postal_code"
+        value={draft.postalCode}
+        disabled={region === undefined}
+        onChange={(event) => {
+          setDraft({ ...draft, postalCode: event.target.value });
+        }}
+      >
+        <option value="">All ZIP codes of the region</option>
+        {(region?.postal_codes ?? []).map((zip) => (
+          <option key={zip} value={zip}>
+            {zip}
+          </option>
+        ))}
+      </select>
+      {options.trades.length === 0 ? (
+        <p className="notice" data-testid="no-trades" data-register={TRADE_LIST_REGISTER}>
+          The trade list has not been set up yet (reference {TRADE_LIST_REGISTER}), so an area
+          applies to every trade.
+        </p>
+      ) : (
+        <>
+          <label htmlFor={`${id}-trade`}>Trade</label>
+          <select
+            id={`${id}-trade`}
+            name="trade"
+            value={draft.tradeId}
+            onChange={(event) => {
+              setDraft({ ...draft, tradeId: event.target.value });
+            }}
+          >
+            <option value="">Every trade</option>
+            {options.trades.map((trade) => (
+              <option key={trade.id} value={trade.id}>
+                {trade.trade_code}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+      {problem === undefined ? null : (
+        <p role="alert" data-testid="zone-problem">
+          {problem}
+        </p>
+      )}
+      <p>
+        <button type="submit">Add area</button>
+      </p>
+    </form>
+  );
+}
+
+/** One set being edited; remounted (keyed by the contractor version) whenever the latest set loads. */
+function ZoneEditor({
+  saved,
+  options,
+  pending,
+  onSave,
+}: {
+  readonly saved: SupplyServiceZonesResponse;
+  readonly options: ServiceZoneOptionsResponse;
+  readonly pending: boolean;
+  readonly onSave: (zones: readonly Zone[]) => void;
+}) {
+  const [zones, setZones] = useState<readonly Zone[]>(saved.zones);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const changed = !sameZones(zones, saved.zones);
+  return (
+    <div data-version={saved.version}>
+      <ZoneList
+        zones={zones}
+        options={options}
+        onRemove={(key) => {
+          setProblem(undefined);
+          setZones(removeZone(zones, key));
+        }}
+      />
+      <ZoneAdder
+        options={options}
+        problem={problem}
+        onAdd={(draft) => {
+          const result = addZone(zones, draft, options);
+          if (!result.ok) {
+            setProblem(PROBLEM_COPY[result.problem]);
+            return;
+          }
+          setProblem(undefined);
+          setZones(result.zones);
+        }}
+      />
+      <p>
+        <button
+          type="button"
+          disabled={pending || !changed}
+          onClick={() => {
+            onSave(zones);
+          }}
+        >
+          Save service areas
+        </button>
+      </p>
+    </div>
+  );
+}
+
+type Scope = { readonly kind: 'company' } | { readonly kind: 'technician'; readonly id: string };
+
+function ZonePanel({
+  contractorId,
+  scope,
+  options,
+}: {
+  readonly contractorId: string;
+  readonly scope: Scope;
+  readonly options: ServiceZoneOptionsResponse;
+}) {
+  const { api, reporter } = useServices();
+  const scopeKey = scope.kind === 'company' ? 'company' : scope.id;
+  const { result, retry } = useLoad<SupplyServiceZonesResponse>(
+    (correlationId) =>
+      scope.kind === 'company'
+        ? api.call('getContractorServiceZones', { params: { contractorId }, correlationId })
+        : api.call('getTechnicianServiceZones', {
+            params: { technicianId: scope.id },
+            correlationId,
+          }),
+    `zones:${contractorId}:${scopeKey}`,
+  );
+  const command = useCommand<SupplyServiceZonesResponse>(retry);
+  const [savedNotice, setSavedNotice] = useState(false);
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') {
+    return (
+      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+    );
+  }
+  const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
+  const saved = result.data;
+  return (
+    <>
+      {failed === undefined ? null : (
+        <StateView
+          state={failed.state}
+          reference={failed.failure.correlationId}
+          retryAfterMs={failed.retryAfterMs}
+        />
+      )}
+      {savedNotice && command.outcome?.ok === true ? (
+        <p role="status" data-testid="zones-saved">
+          Service areas saved.
+        </p>
+      ) : null}
+      {/* keyed by scope and version: a reload to the latest set starts the editor from it */}
+      <ZoneEditor
+        key={`${scopeKey}:${String(saved.version)}`}
+        saved={saved}
+        options={options}
+        pending={command.pending}
+        onSave={(zones) => {
+          setSavedNotice(false);
+          // the contractor version, also for a technician's zones (FIX-SUP-001 D-15)
+          const body = { expected_version: saved.version, zones: [...zones] };
+          void command
+            .submit((intent) =>
+              scope.kind === 'company'
+                ? api.call('setContractorServiceZones', {
+                    params: { contractorId },
+                    idempotencyKey: intent.idempotencyKey,
+                    correlationId: intent.correlationId,
+                    body,
+                  })
+                : api.call('setTechnicianServiceZones', {
+                    params: { technicianId: scope.id },
+                    idempotencyKey: intent.idempotencyKey,
+                    correlationId: intent.correlationId,
+                    body,
+                  }),
+            )
+            .then((outcome) => {
+              if (!outcome.ok) return;
+              setSavedNotice(true);
+              reporter.report({
+                kind: 'funnel',
+                name: 'service_zones_saved',
+                route: ROUTES.serviceZones,
+              });
+              retry();
+            });
+        }}
+      />
+    </>
+  );
+}
+
+function ScopePicker({
+  contractorId,
+  value,
+  onChange,
+}: {
+  readonly contractorId: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}) {
+  const { api } = useServices();
+  const id = useId();
+  const { result } = useLoad<TechniciansResponse>(
+    (correlationId) =>
+      api.call('listTechnicians', { params: { contractorId }, query: {}, correlationId }),
+    `zones-scope:${contractorId}`,
+  );
+  const technicians = result.phase === 'success' ? result.data.technicians : [];
+  return (
+    <p>
+      <label htmlFor={`${id}-scope`}>Service areas of</label>
+      <select
+        id={`${id}-scope`}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      >
+        <option value="company">The company</option>
+        {technicians.map((technician) => (
+          <option key={technician.id} value={technician.id}>
+            Technician {shortId(technician.id)}
+          </option>
+        ))}
+      </select>
+    </p>
+  );
+}
+
+function ZonesBody({ contractorId }: { readonly contractorId: string }) {
+  const { api } = useServices();
+  const [scopeValue, setScopeValue] = useState('company');
+  const { result, retry } = useLoad<ServiceZoneOptionsResponse>(
+    (correlationId) =>
+      api.call('getServiceZoneOptions', { params: { contractorId }, correlationId }),
+    `zone-options:${contractorId}`,
+  );
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') {
+    return (
+      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+    );
+  }
+  const scope: Scope =
+    scopeValue === 'company' ? { kind: 'company' } : { kind: 'technician', id: scopeValue };
+  return (
+    <>
+      <ScopePicker contractorId={contractorId} value={scopeValue} onChange={setScopeValue} />
+      <ZonePanel key={scopeValue} contractorId={contractorId} scope={scope} options={result.data} />
+    </>
+  );
+}
+
+/** `/service-zones`: the service areas, for the company's administrators. */
+export function ServiceZonesScreen() {
+  const { view, retry } = useOrganization();
+  const { reporter } = useServices();
+  const allowed = view.phase === 'ready' && offersSection(view.role, ROUTES.serviceZones);
+  useEffect(() => {
+    if (allowed) {
+      reporter.report({
+        kind: 'funnel',
+        name: 'service_zones_viewed',
+        route: ROUTES.serviceZones,
+      });
+    }
+  }, [allowed, reporter]);
+  if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
+  if (!allowed) return <StateView state="forbidden" />;
+  return (
+    <>
+      <h1>Service areas</h1>
+      <p className="notice">
+        Choose the regions and ZIP codes the company serves. The list of places comes from Fixora.
+      </p>
+      <ZonesBody contractorId={view.organizationId} />
+    </>
+  );
+}

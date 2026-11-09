@@ -136,6 +136,7 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'runAcceptOrganizationInvitation',
     'runRevokeOrganizationInvitation',
     'runRemoveOrganizationMember',
+    'runChangeOrganizationMemberRoles',
     'runExpireOrganizationInvitation',
     'listExpirableOrganizationInvitations',
     'runGrantPropertyAccess',

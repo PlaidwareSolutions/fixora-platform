@@ -7,4 +7,6 @@ export const ROUTES = Object.freeze({
   technicianInvite: '/technicians/invite',
   members: '/technicians/members',
   profile: '/profile',
+  serviceZones: '/service-zones',
+  team: '/team',
 });

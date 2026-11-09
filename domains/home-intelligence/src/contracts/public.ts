@@ -12,8 +12,9 @@
 import type { Database } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
-import type { GeographyNodeView } from '../application/queries/dto.js';
+import type { GeographyNodeView, ServiceRegionOptionView } from '../application/queries/dto.js';
 import { getGeographyPath } from '../application/queries/geography-path.js';
+import { listServiceRegions } from '../application/queries/service-region-options.js';
 import { geographyRepository } from '../infrastructure/repositories/geography-repository.js';
 
 export type * from '../application/queries/dto.js';
@@ -24,6 +25,11 @@ export interface HomeIntelligenceFacade {
    * (`country`, `state`, `market`, and `serviceRegion` for a region), or `{ found: false }`.
    */
   getGeographyPath(id: string): Promise<GeographyNodeView>;
+  /**
+   * Every service region with its current ZIP coverage (FIX-CON-007): the data a contractor's
+   * service area is chosen from. Each call reads on its own transaction.
+   */
+  listServiceRegions(): Promise<readonly ServiceRegionOptionView[]>;
 }
 
 export interface HomeIntelligenceFacadeOptions {
@@ -44,5 +50,6 @@ export function createHomeIntelligenceFacade(
   const runtime = Object.freeze({ database, geography: geographyRepository });
   return Object.freeze({
     getGeographyPath: (id: string) => getGeographyPath(runtime, id),
+    listServiceRegions: () => listServiceRegions(runtime),
   });
 }

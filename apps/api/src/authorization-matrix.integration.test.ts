@@ -58,6 +58,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'organization-invitation.revoke',
     'organization-member.list',
     'organization-member.remove',
+    // FIX-CON-011 (0040): setting a member's roles
+    'organization-member.roles.change',
     // FIX-SUP-002 (0032): the eleven administrator keys
     'contractor.read',
     'technician.invite',
@@ -138,6 +140,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'organization-invitation.revoke',
     'organization-member.list',
     'organization-member.remove',
+    // FIX-CON-011 (0040): R17 (b) on the roles key
+    'organization-member.roles.change',
     // FIX-SUP-002 (0032): the ten staff decisions, and R17 (b) on the eleven administrator keys
     'contractor.create',
     'technician.step.confirm',

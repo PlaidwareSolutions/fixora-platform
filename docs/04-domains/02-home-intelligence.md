@@ -402,3 +402,7 @@ The domain foundation is complete when:
 - **Section 11, Synchronous dependencies.** "Customer & Identity for property access." is replaced by "Customer & Identity `GetEffectiveConsent`, through the consent port (ADR-0011 S2); property access is authorised in the API pipeline (ADR-0011 S5)." FIX-HOME-006 declares the same port in the domain manifest.
 - **Not decided here.** The pilot communities and ZIP codes (FD-01 F-1 and F-4); whether out-of-area property creation is refused (OD-HOME-006-01, decided against for Wave 1 on 2026-11-02).
 - **Requirements.** FIX-HOME-006 implements the entity, the commands, the queries and the consent port; FIX-HOME-005 registers the system actors that call `RemoveUserWaitlistEntries` on account deletion.
+
+# Amendment 2026-11-09: FIX-CON-007
+
+- **Section 8, Query contract.** `ListServiceRegions` is added to the public facade beside `GetGeographyPath` (ADR-0011 S4): every service region that has ZIP coverage, with its display name, open or closed state and the coverage, sorted (a region with none, such as the migration's placeholder, is left out: nothing to choose), read on its own transaction. It lets the API layer offer a contractor the service areas to choose from; the ZIP lists stay Home Intelligence data (FD-01 statement 6), and nothing is cached or copied.

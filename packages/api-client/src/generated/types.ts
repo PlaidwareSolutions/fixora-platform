@@ -215,6 +215,21 @@ export type OrganizationMembersResponse = {
   }>;
 };
 
+/** The complete set of partner roles the member holds afterwards, and an optional reason for the audit record. */
+export type ChangeOrganizationMemberRolesRequest = {
+  readonly role_keys: readonly string[];
+  readonly reason?: string;
+};
+
+/** The roles an organization member holds after the change. */
+export type ChangedOrganizationMemberRolesResponse = {
+  readonly organization_membership_id: string;
+  readonly organization_id: string;
+  readonly role_keys: readonly string[];
+  readonly granted_role_keys: readonly string[];
+  readonly revoked_role_keys: readonly string[];
+};
+
 /** An optional reason for the audit record. */
 export type RemoveOrganizationMemberRequest = {
   readonly reason?: string;
@@ -1338,6 +1353,20 @@ export type TechnicianResponse = {
   readonly service_profile_approved: boolean;
 };
 
+/** What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). */
+export type ServiceZoneOptionsResponse = {
+  readonly regions: ReadonlyArray<{
+    readonly id: string;
+    readonly display_name: string;
+    readonly status: "OPEN" | "CLOSED";
+    readonly postal_codes: readonly string[];
+  }>;
+  readonly trades: ReadonlyArray<{
+    readonly id: string;
+    readonly trade_code: string;
+  }>;
+};
+
 /** One page of a contractor's technicians. */
 export type TechniciansResponse = {
   readonly contractor_id: string;
@@ -1470,6 +1499,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: UpdateContractorProfileRequest;
     readonly data: ContractorResponse;
+  };
+  readonly getServiceZoneOptions: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ServiceZoneOptionsResponse;
   };
   readonly getContractorServiceZones: {
     readonly params: { readonly contractorId: string; };
@@ -2010,6 +2045,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RemoveOrganizationMemberRequest;
     readonly data: RemovedOrganizationMemberResponse;
+  };
+  readonly changeOrganizationMemberRoles: {
+    readonly params: { readonly organizationId: string; readonly membershipId: string; };
+    readonly query: undefined;
+    readonly body: ChangeOrganizationMemberRolesRequest;
+    readonly data: ChangedOrganizationMemberRolesResponse;
   };
   readonly listProperties: {
     readonly params: undefined;

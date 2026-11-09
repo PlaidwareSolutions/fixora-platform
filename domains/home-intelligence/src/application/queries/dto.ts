@@ -320,3 +320,15 @@ export type GeographyNodeView =
       readonly level: 'market' | 'service_region';
       readonly path: GeographyPathView;
     };
+
+/**
+ * One service region as the facade lists it for a partner choosing its service area (FIX-CON-007):
+ * the region's display name, open or closed state and its current ZIP coverage, sorted. The ZIP
+ * list is data (FD-01 statement 6), never a constant. No market, community or version.
+ */
+export interface ServiceRegionOptionView {
+  readonly id: string;
+  readonly display_name: string;
+  readonly status: 'OPEN' | 'CLOSED';
+  readonly postal_codes: readonly string[];
+}

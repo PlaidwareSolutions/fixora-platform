@@ -118,6 +118,23 @@ export const toServiceZonesResponse = (
     ),
   });
 
+export interface TradesResponse {
+  readonly trades: readonly { readonly id: string; readonly trade_code: string }[];
+}
+
+/**
+ * The trades Supply holds as data (FIX-CON-007). The table has no seed: the list is the founder's
+ * (OD-W2-03), so an empty answer is the honest one and the caller invents nothing.
+ */
+export const toTradesResponse = (
+  trades: readonly { readonly id: string; readonly tradeCode: string }[],
+): TradesResponse =>
+  Object.freeze({
+    trades: Object.freeze(
+      trades.map((trade) => Object.freeze({ id: trade.id, trade_code: trade.tradeCode })),
+    ),
+  });
+
 export interface CredentialsResponse {
   readonly technician_id: string;
   readonly credentials: readonly CredentialDto[];
