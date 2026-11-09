@@ -114,3 +114,11 @@ No change to `apps/api`, `packages/*`, `contracts/*`, `apps/contractor` or any d
 - Server enforcement of the 12-hour technician session (H-4).
 - No real-data technician in the browser (the E2E authorizer cannot seed a Supply technician): the profile states are proven against a mocked API origin; FIX-VS-003's browser half owns the real journey.
 - No live identity-provider run, no Railway/Cloudflare/Staging action.
+
+### 3.5 Reviews and completion evidence
+
+- **Independent HIGH review (authentication): CHANGES REQUIRED**, two majors and four minors. M-1: the 12-hour session decision ADR-0014 handed to this plan was not recorded and M5 overstated server enforcement; M-2: the Railway manifests flipped the provider to `stytch` before the token was sealed; minors m-1 to m-4 (H-1 owner, H-3 stale and incomplete, a wrong test citation, a missing reporter test). All fixed at `0af35f16`. The lead read passed; the reviewer's expected verdict is ACCEPTED WITH NOTES.
+- **Security review: clean.** Bundle scanned, the reporter cannot leak, the fixture provider is refused server-side outside development.
+- **AC-2 stays [~] partial.** The reconciliation must not close it: eligibility reason codes and credential alerts need hand-off H-1. Server enforcement of the 12-hour session is H-4.
+- **Resync:** `origin/main` (FIX-CON-001, merge `4fb283ed`) merged; conflicts in `deploy/railway/README.md`, `scripts/railway/manifest.test.mjs`, `tests/architecture/src/lib/rules/vendor-sdk.ts`, `tests/e2e/src/harness/{index,servers}.ts` and `turbo.json` resolved by keeping both sides (the Staging API origin rule now covers homeowner-web, technician-web and contractor-web); `pnpm-lock.yaml` auto-merged and `pnpm install` was clean.
+- **Coverage:** pre-flight plus the CI gate on the exact head (owner decision 2026-11-08).
