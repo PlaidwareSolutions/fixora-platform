@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   type DeclaredPolicyEntry,
+  createComplianceRequirementsReader,
   createDeclaredPolicies,
   createEligibilityBlockStateReader,
   createPolicyEffectiveDateJob,
@@ -10,7 +11,6 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
-  NO_REQUIREMENTS,
   UNKNOWN_SERVICE_AREA,
   createSupplyWorker,
 } from '@fixora/domain-marketplace-supply/application';
@@ -88,6 +88,7 @@ import {
   supplyWarningWindowMsFrom,
 } from './supply-config.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
+import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 import {
@@ -343,14 +344,22 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         // FIX-RISK-006 D-7: the Trust & Risk consumer of SAFETY_ESCALATED
         const trustRisk = createTrustRiskWorker({ logger, telemetry, outbox });
         // FIX-SUP-004 D-7 to D-9: the Supply consumers, the two expiration scans and the eligibility
-        // recalculation; the block feed is Trust & Risk's reader (FIX-RISK-010), the requirement set and
-        // the service area stay fail-closed placeholders until FIX-RISK-013 and FIX-HOME-006
+        // recalculation; the block feed and the requirement set are Trust & Risk's readers on the decision
+        // pool (FIX-RISK-010, FIX-RISK-013); the service area stays a fail-closed placeholder until FIX-HOME-006
         const supply = createSupplyWorker({
           database,
           logger,
           telemetry,
           outbox,
-          requirements: NO_REQUIREMENTS,
+          requirements: createRequirementsPort(
+            createComplianceRequirementsReader({
+              database: decisionDatabase,
+              declared: declaredPolicies,
+              logger,
+              telemetry,
+              serviceVersion: identity.service_version,
+            }),
+          ),
           blocks: createEligibilityBlockPort(
             createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
           ),

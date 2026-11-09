@@ -3,15 +3,20 @@ import type { HomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import {
   type DeciderScopePort,
   type EligibilityBlockPort,
+  type EligibilityRequirementsPort,
   type ServiceAreaPort,
   type StepGatePort,
   type SupplyApplication,
   type SupplyApplicationOptions,
-  NO_REQUIREMENTS,
   createSupplyApplication,
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
-import type { EligibilityBlockStateReader, TrustRiskFacade } from '@fixora/domain-trust-risk';
+import {
+  type ComplianceRequirementsReader,
+  type EligibilityBlockStateReader,
+  type TrustRiskFacade,
+  isRequirementSet,
+} from '@fixora/domain-trust-risk';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
@@ -76,11 +81,36 @@ export function createStepGateAdapter(
 }
 
 /**
- * The fail-closed placeholder of the requirement set (OD-W3-02 and FIX-RISK-013) lives in the
- * domain, so `fixora-worker` composes the very same one (FIX-SUP-004 D-9); re-exported here under
- * its FIX-SUP-002 name.
+ * Over Trust & Risk's requirement-set reader (FIX-RISK-013 D-5, D-6, D-10): the requirement set
+ * arrives as data from the versioned technician compliance policy, with the policy name and version
+ * of the decision Trust & Risk recorded. Only a published `REQUIREMENT_SET` becomes
+ * `EligibilityRequirements`; every other answer, a rejection and a malformed answer included, is
+ * `null`, which Supply's pure check turns into `NO_ACTIVE_REQUIREMENTS` (not eligible). With no active
+ * policy there is no set, so the answer is `null`: nothing ever passes without one. Supply reads no
+ * `risk` table. `fixora-worker` composes the same mapping (`apps/worker/src/supply-requirements.ts`).
  */
-export { NO_REQUIREMENTS };
+export function createRequirementsAdapter(
+  reader: Pick<ComplianceRequirementsReader, 'requirementsFor'>,
+): EligibilityRequirementsPort {
+  return Object.freeze({
+    async requirementsFor(subject: Parameters<EligibilityRequirementsPort['requirementsFor']>[0]) {
+      try {
+        const answer: unknown = await reader.requirementsFor({
+          technicianId: subject.technicianId,
+        });
+        if (!isRequirementSet(answer)) return null;
+        return Object.freeze({
+          policyName: answer.policyName,
+          policyVersion: answer.policyVersion,
+          requiredCredentialCodes: Object.freeze([...answer.requiredCredentialCodes]),
+          requiredSkillIds: Object.freeze([...answer.requiredSkillIds]),
+        });
+      } catch {
+        return null;
+      }
+    },
+  });
+}
 
 /**
  * Over Trust & Risk's eligibility block reader (FIX-RISK-010 D-9, D-14): a technician is blocked
@@ -147,6 +177,8 @@ export interface SupplyCompositionDependencies {
   readonly deciderScope: DeciderScopePort;
   readonly stepGate: StepGatePort;
   readonly serviceArea: ServiceAreaPort;
+  /** The requirement set over Trust & Risk's reader (FIX-RISK-013 D-10); no placeholder is composed. */
+  readonly requirements: EligibilityRequirementsPort;
   /** The eligibility block feed over Trust & Risk's reader (FIX-RISK-010 D-9). */
   readonly blocks: EligibilityBlockPort;
   /** The process outbox the Supply commands append their canonical events through (FIX-SUP-004 D-13). */
@@ -157,8 +189,8 @@ export interface SupplyCompositionDependencies {
 
 /**
  * The options the production composition passes: no test-only clock or audit writer. The
- * requirement set, the background-check provider and the evidence limits are the placeholders of
- * OD-W3-02, OD-W3-04 and OD-SUP-002-01: each fails closed. The block feed is Trust & Risk's reader.
+ * background-check provider and the evidence limits are the placeholders of OD-W3-04 and
+ * OD-SUP-002-01: each fails closed. The requirement set and the block feed are Trust & Risk's readers.
  */
 export function supplyApplicationOptions(
   deps: SupplyCompositionDependencies,
@@ -169,7 +201,7 @@ export function supplyApplicationOptions(
     telemetry: deps.telemetry,
     deciderScope: deps.deciderScope,
     stepGate: deps.stepGate,
-    requirements: NO_REQUIREMENTS,
+    requirements: deps.requirements,
     blocks: deps.blocks,
     serviceArea: deps.serviceArea,
     outbox: deps.outbox,
