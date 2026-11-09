@@ -1,0 +1,44 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * FIX-CON-001 D-2/D-5: the identity, organization and role are never kept in the browser by this app
+ * and every server read goes through the generated client. A source scan, as the homeowner screens do.
+ */
+const ROOT = join(import.meta.dirname, '..');
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return sources(path);
+    return /\.(ts|tsx)$/.test(name) &&
+      !/\.test\.(ts|tsx)$/.test(name) &&
+      name !== 'test-services.tsx'
+      ? [path]
+      : [];
+  });
+}
+
+describe('the contractor app source', () => {
+  const files = sources(ROOT).map((path) => ({ path, text: readFileSync(path, 'utf8') }));
+
+  it('finds its source', () => {
+    expect(files.length).toBeGreaterThan(10);
+  });
+
+  it('writes no organization, role or identity to browser storage or cookies', () => {
+    for (const { path, text } of files) {
+      expect(text, path).not.toMatch(/localStorage|document\.cookie|indexedDB/);
+    }
+    // the tab storage that exists is handed to the auth client only (the session and the deep link)
+    const users = files.filter(({ text }) => /sessionStorage/.test(text)).map(({ path }) => path);
+    expect(users.map((path) => path.slice(ROOT.length + 1))).toEqual(['lib/app-context.tsx']);
+  });
+
+  it('calls the server only through the generated client, and decodes no credential', () => {
+    for (const { path, text } of files) {
+      expect(text, path).not.toMatch(/\bfetch\(|XMLHttpRequest|atob\(|jwt|JSON\.parse\(/i);
+    }
+  });
+});

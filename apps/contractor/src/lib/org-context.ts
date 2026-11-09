@@ -1,0 +1,138 @@
+import type { ClientState } from '@fixora/api-client';
+
+/**
+ * Who the signed-in person acts for (FIX-CON-001 D-2, D-3, D-4). Pure: it maps what the server
+ * answered to what the screen shows. The server decides every read and write; this derivation only
+ * chooses what to display, so a wrong answer here can hide or mislabel a screen but never grant
+ * access (the API refuses what the person may not do).
+ */
+
+/** The two partner roles a contractor-app member can hold (ADR-0012 R8, opaque keys). */
+export type PartnerRole = 'contractor_admin' | 'technician';
+
+/** The part of a membership this app reads. */
+export interface MembershipFact {
+  readonly organization_id: string;
+  readonly role_keys: readonly string[];
+}
+
+export type OrgContext =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'ambiguous' }
+  | {
+      readonly kind: 'organization';
+      readonly organizationId: string;
+      readonly role: PartnerRole;
+    };
+
+const PARTNER_ROLES: readonly PartnerRole[] = ['contractor_admin', 'technician'];
+
+/** `contractor_admin` outranks `technician` when a person holds both in one organization. */
+function strongest(keys: readonly string[]): PartnerRole | undefined {
+  return PARTNER_ROLES.find((role) => keys.includes(role));
+}
+
+export function deriveContext(memberships: readonly MembershipFact[]): OrgContext {
+  const partner = new Map<string, PartnerRole>();
+  for (const membership of memberships) {
+    const role = strongest(membership.role_keys);
+    if (role === undefined) continue;
+    const held = partner.get(membership.organization_id);
+    // the same organization twice: keep the stronger role
+    if (held === undefined || (held === 'technician' && role === 'contractor_admin')) {
+      partner.set(membership.organization_id, role);
+    }
+  }
+  if (partner.size === 0) return { kind: 'none' };
+  // one organization per person today (migration 0030); more than one is not shown, never guessed
+  if (partner.size > 1) return { kind: 'ambiguous' };
+  const [entry] = [...partner.entries()];
+  if (entry === undefined) return { kind: 'none' };
+  return { kind: 'organization', organizationId: entry[0], role: entry[1] };
+}
+
+/** What a screen renders. `signed_out` is the state before sign-in: nothing is loaded. */
+export type OrgView =
+  | { readonly phase: 'signed_out' }
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'none' }
+  | { readonly phase: 'ambiguous' }
+  | {
+      readonly phase: 'error';
+      readonly state: ClientState;
+      readonly reference?: string;
+    }
+  | {
+      readonly phase: 'ready';
+      readonly organizationId: string;
+      readonly name: string;
+      readonly role: PartnerRole;
+    };
+
+/** A load as the screens see it (the shape `useLoad` returns), without the retry. */
+export type Loaded<T> =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'success'; readonly data: T }
+  | {
+      readonly phase: 'error';
+      readonly state: ClientState;
+      readonly failure: { readonly correlationId?: string | undefined };
+    };
+
+function errorView(load: Extract<Loaded<unknown>, { phase: 'error' }>): OrgView {
+  const reference = load.failure.correlationId;
+  return reference === undefined
+    ? { phase: 'error', state: load.state }
+    : { phase: 'error', state: load.state, reference };
+}
+
+/**
+ * The view from the two server reads. A person who signed in but has no Fixora account
+ * (`not_registered`) has no organization, which is a state and not an error (D-4). The company's name
+ * is read only for a derived organization; a failed read shows the error, never a partial context.
+ */
+export function resolveView(
+  memberships: Loaded<readonly MembershipFact[]>,
+  company: Loaded<{ readonly legal_name: string } | undefined>,
+): OrgView {
+  if (memberships.phase === 'loading') return { phase: 'loading' };
+  if (memberships.phase === 'error') {
+    return memberships.state === 'not_registered' ? { phase: 'none' } : errorView(memberships);
+  }
+  const context = deriveContext(memberships.data);
+  if (context.kind === 'none') return { phase: 'none' };
+  if (context.kind === 'ambiguous') return { phase: 'ambiguous' };
+  if (company.phase === 'loading') return { phase: 'loading' };
+  if (company.phase === 'error') return errorView(company);
+  if (company.data === undefined) return { phase: 'loading' };
+  return {
+    phase: 'ready',
+    organizationId: context.organizationId,
+    name: company.data.legal_name,
+    role: context.role,
+  };
+}
+
+/** The label of a role for the person (presentation only). */
+export const ROLE_LABEL: Readonly<Record<PartnerRole, string>> = Object.freeze({
+  contractor_admin: 'Administrator',
+  technician: 'Technician',
+});
+
+/**
+ * The navigation (FIX-CON-001 D-8): each entry names the roles that see it. Hiding is a convenience;
+ * the server refuses what a role may not do. Later requirements append rows.
+ */
+export interface NavEntry {
+  readonly label: string;
+  readonly href: string;
+  readonly roles: readonly PartnerRole[];
+}
+
+export const NAV: readonly NavEntry[] = Object.freeze([
+  { label: 'Dashboard', href: '/dashboard', roles: ['contractor_admin', 'technician'] },
+]);
+
+export function navFor(role: PartnerRole): readonly NavEntry[] {
+  return NAV.filter((entry) => entry.roles.includes(role));
+}

@@ -1,0 +1,66 @@
+/**
+ * The settings the browser receives (FIX-CON-001 D-1), derived from the public configuration and
+ * validated against the composition rules: the fixture adapter only in development, the identity
+ * provider only with its public token, an https API origin outside development. A pure module: the
+ * server builds it, the client receives it as props.
+ */
+
+export type AuthProviderSetting = 'none' | 'fixture' | 'stytch';
+
+export interface ClientSettings {
+  readonly appEnv: 'development' | 'staging' | 'production';
+  readonly apiBaseUrl: string;
+  readonly authProvider: AuthProviderSetting;
+  readonly providerPublicToken?: string;
+  /** The session length asked of the provider, in minutes; undecided for a contractor (OD-CON-001-01). */
+  readonly sessionMinutes?: number;
+  readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
+}
+
+export interface SettingsInput {
+  readonly PUBLIC_APP_ENV: ClientSettings['appEnv'];
+  readonly PUBLIC_API_BASE_URL: string;
+  readonly PUBLIC_AUTH_PROVIDER: AuthProviderSetting;
+  readonly PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN?: string | undefined;
+  readonly PUBLIC_SESSION_MINUTES?: number | undefined;
+  readonly SERVICE_VERSION: string;
+}
+
+const VERSION = /^[A-Za-z0-9._:+/-]{1,128}$/;
+
+export function clientSettingsFrom(input: SettingsInput): ClientSettings {
+  const development = input.PUBLIC_APP_ENV === 'development';
+  let api: URL;
+  try {
+    api = new URL(input.PUBLIC_API_BASE_URL);
+  } catch {
+    throw new Error('PUBLIC_API_BASE_URL must be an absolute URL');
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(api.hostname);
+  if (api.protocol !== 'https:' && !(development && loopback && api.protocol === 'http:')) {
+    throw new Error('PUBLIC_API_BASE_URL must be https (http only on loopback in development)');
+  }
+  if (input.PUBLIC_AUTH_PROVIDER === 'fixture' && !development) {
+    throw new Error('PUBLIC_AUTH_PROVIDER=fixture is refused outside PUBLIC_APP_ENV=development');
+  }
+  if (
+    input.PUBLIC_AUTH_PROVIDER === 'stytch' &&
+    input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN === undefined
+  ) {
+    throw new Error('PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN is required for the identity provider');
+  }
+  const version = VERSION.test(input.SERVICE_VERSION) ? input.SERVICE_VERSION : 'unknown';
+  return Object.freeze({
+    appEnv: input.PUBLIC_APP_ENV,
+    apiBaseUrl: api.origin,
+    authProvider: input.PUBLIC_AUTH_PROVIDER,
+    ...(input.PUBLIC_AUTH_PROVIDER === 'stytch' &&
+    input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN !== undefined
+      ? { providerPublicToken: input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN }
+      : {}),
+    ...(input.PUBLIC_SESSION_MINUTES === undefined
+      ? {}
+      : { sessionMinutes: input.PUBLIC_SESSION_MINUTES }),
+    client: Object.freeze({ app: 'contractor-web', version, buildId: version }),
+  });
+}
