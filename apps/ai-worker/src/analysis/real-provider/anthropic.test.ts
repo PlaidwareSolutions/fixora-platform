@@ -1,6 +1,6 @@
 import { SecretValue } from '@fixora/platform-config';
 import { AppError, isAppError } from '@fixora/platform-errors';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { validateProviderAnswer } from '../output.js';
 import type { AnalysisRequest } from '../ports.js';
@@ -89,14 +89,21 @@ function provider(fetchImpl: typeof fetch) {
 
 const call = () => ({ signal: new AbortController().signal });
 
-const ambient = vi.fn(() => Promise.reject(new Error('the network must not be reached by a test')));
+let ambient = vi.fn<typeof fetch>();
 
 describe('the real adapter over a mocked HTTP boundary', () => {
-  beforeAll(() => {
+  // the shared config unstubs globals after every test, so the tripwire is set before each one
+  beforeEach(() => {
+    ambient = vi.fn<typeof fetch>(() =>
+      Promise.reject(new Error('the network must not be reached by a test')),
+    );
     vi.stubGlobal('fetch', ambient);
   });
-  afterAll(() => {
-    vi.unstubAllGlobals();
+  afterEach(() => {
+    // every test but the tripwire's own went through the injected seam, never the ambient network
+    if (!(expect.getState().currentTestName ?? '').includes('tripwire')) {
+      expect(ambient).not.toHaveBeenCalled();
+    }
   });
 
   test('the ambient fetch is a tripwire: an adapter built without the seam reaches it, and the tests never do', async () => {
@@ -353,11 +360,6 @@ describe('the real adapter over a mocked HTTP boundary', () => {
       .catch((e: unknown) => e);
     expect((error as AppError).code).toBe('AI_PROVIDER_REJECTED');
     expect(http.seen).toHaveLength(0);
-  });
-
-  test('no test above reached the ambient network', () => {
-    // the tripwire test accounts for the single call; every other test went through the seam
-    expect(ambient).toHaveBeenCalledTimes(1);
   });
 
   test('limits have no default and the price must be sourced', () => {
