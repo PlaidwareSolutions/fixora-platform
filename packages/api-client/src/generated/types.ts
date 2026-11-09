@@ -1316,6 +1316,13 @@ export type TechnicianResponse = {
   readonly service_profile_approved: boolean;
 };
 
+/** One page of a contractor's technicians. */
+export type TechniciansResponse = {
+  readonly contractor_id: string;
+  readonly technicians: readonly TechnicianResponse[];
+  readonly next_after: string | null;
+};
+
 /** The skill ids of a technician. */
 export type TechnicianSkillsResponse = {
   readonly technician_id: string;
@@ -1435,6 +1442,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: SetServiceZonesRequest;
     readonly data: SupplyServiceZonesResponse;
+  };
+  readonly listTechnicians: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: TechniciansResponse;
   };
   readonly inviteTechnician: {
     readonly params: { readonly contractorId: string; };

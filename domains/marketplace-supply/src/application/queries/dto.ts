@@ -37,6 +37,25 @@ export const toTechnicianViewOf = (aggregate: TechnicianAggregate): TechnicianVi
     aggregate.serviceProfile !== null && aggregate.serviceProfile.approvedAt !== null,
   );
 
+export interface TechniciansResponse {
+  readonly contractor_id: string;
+  readonly technicians: readonly TechnicianView[];
+  /** The id to pass as `after` for the next page; null when this was the last page. */
+  readonly next_after: string | null;
+}
+
+/** One page of a contractor's technicians; `service_profile_approved` is read per row by the caller. */
+export const toTechniciansResponse = (
+  contractorId: string,
+  technicians: readonly TechnicianView[],
+  nextAfter: string | null,
+): TechniciansResponse =>
+  Object.freeze({
+    contractor_id: contractorId,
+    technicians: Object.freeze([...technicians]),
+    next_after: nextAfter,
+  });
+
 export interface SkillsResponse {
   readonly technician_id: string;
   readonly version: number;

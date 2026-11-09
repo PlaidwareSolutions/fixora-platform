@@ -256,14 +256,34 @@ export function createTechnicianRepository(): TechnicianRepository {
       });
     },
 
-    async listTechniciansForContractor(tx: Transaction, contractorId: string, limit: number) {
+    async listTechniciansForContractor(
+      tx: Transaction,
+      contractorId: string,
+      limit: number,
+      afterId?: string,
+    ) {
       const operation = 'listTechniciansForContractor';
       assertTransaction(tx, operation);
       assertThat(isUuid(contractorId), operation, 'contractorId', 'a lowercase uuid');
+      assertThat(
+        afterId === undefined || isUuid(afterId),
+        operation,
+        'afterId',
+        'a lowercase uuid',
+      );
+      // keyset page: the cursor row is looked up inside the same contractor, so another company's
+      // technician id as a cursor matches nothing and yields an empty page
       const { rows } = await tx.query<TechnicianRow>(
-        `SELECT ${COLUMNS} FROM supply.technicians WHERE contractor_id = $1
-         ORDER BY created_at, id LIMIT $2`,
-        [contractorId, assertLimit(limit, operation)],
+        afterId === undefined
+          ? `SELECT ${COLUMNS} FROM supply.technicians WHERE contractor_id = $1
+             ORDER BY created_at, id LIMIT $2`
+          : `SELECT ${COLUMNS} FROM supply.technicians t WHERE t.contractor_id = $1
+             AND (t.created_at, t.id) > (SELECT c.created_at, c.id FROM supply.technicians c
+                                         WHERE c.id = $3 AND c.contractor_id = $1)
+             ORDER BY t.created_at, t.id LIMIT $2`,
+        afterId === undefined
+          ? [contractorId, assertLimit(limit, operation)]
+          : [contractorId, assertLimit(limit, operation), afterId],
       );
       return Object.freeze(rows.map(toTechnician));
     },

@@ -47,6 +47,7 @@ const QUERIES: Readonly<Record<string, string>> = {
   GetCredentialStatus: 'getCredentialStatus',
   GetServiceZones: 'getServiceZones',
   GetMyTechnician: 'getMyTechnician',
+  ListTechnicians: 'listTechnicians',
 };
 
 /** Deferred, each with its reason (plan section 2). */

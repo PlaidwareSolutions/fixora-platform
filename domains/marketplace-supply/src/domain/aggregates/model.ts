@@ -172,6 +172,7 @@ export interface TechnicianRepository {
     tx: Transaction,
     contractorId: string,
     limit: number,
+    afterId?: string,
   ): Promise<readonly Technician[]>;
   saveTechnician(tx: Transaction, next: TechnicianState): Promise<Technician>;
   /** True when the user is a technician of the contractor, in any status (FIX-SUP-003 G-3). */

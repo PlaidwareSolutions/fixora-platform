@@ -14,6 +14,9 @@ export const FUNNEL_EVENTS = Object.freeze([
   // FIX-CON-001: names only, never an organization, a name, a role or an identifier
   'organization_context_viewed',
   'no_organization_viewed',
+  // FIX-CON-003: names only, never a technician, a status or an identifier
+  'roster_viewed',
+  'technician_detail_viewed',
 ] as const);
 
 export interface ClientReport {
