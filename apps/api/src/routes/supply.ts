@@ -132,6 +132,18 @@ function pathId(request: ApiRequest, param: string, field: string): string {
   return value;
 }
 
+const DEFAULT_PAGE = 50;
+const MAX_PAGE = 50;
+
+/** The `limit` query parameter of a list: 1 to 50, 50 when absent; anything else is refused 400. */
+function pageLimit(value: string | null): number {
+  if (value === null) return DEFAULT_PAGE;
+  if (!/^[0-9]{1,3}$/.test(value)) throw requestInvalid(['limit']);
+  const limit = Number(value);
+  if (limit < 1 || limit > MAX_PAGE) throw requestInvalid(['limit']);
+  return limit;
+}
+
 function actingUser(request: ApiRequest): UserActor {
   const actor = request.actor;
   if (actor?.kind !== 'user') {
@@ -267,6 +279,26 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       errors: [REQUEST_INVALID, NOT_FOUND.contractor],
       handle: async (request) =>
         ok(await queries.getContractor(pathId(request, 'contractorId', 'contractor_id'))),
+    }),
+    route({
+      method: 'GET',
+      path: '/contractors/:contractorId/technicians',
+      operationId: 'listTechnicians',
+      permission: TECHNICIAN_READ,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID, NOT_FOUND.contractor],
+      handle: async (request) => {
+        const contractorId = pathId(request, 'contractorId', 'contractor_id');
+        const limit = pageLimit(request.query.get('limit'));
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(
+          await queries.listTechnicians(contractorId, {
+            limit,
+            ...(after === undefined ? {} : { after }),
+          }),
+        );
+      },
     }),
     route({
       method: 'POST',

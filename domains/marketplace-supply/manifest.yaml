@@ -68,6 +68,7 @@ operations:
     - GetCredentialStatus
     - GetServiceZones
     - GetMyTechnician
+    - ListTechnicians
     - GetContractorAgreement
   # Section 16
   jobs:

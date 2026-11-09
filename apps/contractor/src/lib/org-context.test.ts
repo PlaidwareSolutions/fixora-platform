@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type Loaded, NAV, deriveContext, navFor, resolveView } from './org-context';
+import { type Loaded, NAV, deriveContext, navFor, offersSection, resolveView } from './org-context';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -144,8 +144,18 @@ describe('resolveView (D-3, D-4)', () => {
 
 describe('navigation (D-8)', () => {
   it('lists only entries that name the role, and the dashboard is for both partner roles', () => {
-    expect(navFor('contractor_admin').map((e) => e.href)).toEqual(['/dashboard', '/profile']);
+    expect(navFor('contractor_admin').map((e) => e.href)).toEqual([
+      '/dashboard',
+      '/technicians',
+      '/profile',
+    ]);
     expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
     for (const entry of NAV) expect(entry.roles.length).toBeGreaterThan(0);
+  });
+
+  it('offers the roster to the administrator only, from the same table as the menu (FIX-CON-003)', () => {
+    expect(offersSection('contractor_admin', '/technicians')).toBe(true);
+    expect(offersSection('technician', '/technicians')).toBe(false);
+    expect(offersSection('contractor_admin', '/nowhere')).toBe(false);
   });
 });

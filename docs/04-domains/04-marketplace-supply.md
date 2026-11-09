@@ -403,6 +403,10 @@ Proposed by the FIX-SUP-004 build; the lead accepts or drops it at merge. It add
 
 - Invariant 4's refusal now covers seven decisions: approve, reject, verify credential, reject credential, payment-readiness confirmation, activation, and the four onboarding step confirmations (one entry); a person of the technician's contractor, the technician, or a caller whose scope cannot be read is refused.
 
+# Amendment 2026-11-09: FIX-CON-003
+
+- **Section 8, Queries.** `ListTechnicians` is added for the contractor administrator's roster: one page of one contractor's technicians, oldest first, each as `GetTechnician` answers it (no person, no name), read under the existing `technician.read` permission with the organization taken from the path; a technician's own keys do not grant it.
+
 # Amendment 2026-11-09: FIX-CON-002
 
 - **Section 7, Commands.** `UpdateContractorProfile` is added: a contractor administrator (or staff) edits the company's business profile, which today is the legal name and nothing else, because the Contractor entity of this document names no other field. The save compares the contractor version the caller read; a stale version is a conflict, the same name changes nothing, and no event is published. It is read and written under the new organization-typed permission `contractor.update`, with the organization taken from the path.

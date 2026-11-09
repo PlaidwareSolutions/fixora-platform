@@ -24,6 +24,7 @@ import {
   type EligibilityResponse,
   type ServiceZonesResponse,
   type SkillsResponse,
+  type TechniciansResponse,
   type TechnicianView,
   toAgreementResponse,
   toAvailabilityResponse,
@@ -32,6 +33,7 @@ import {
   toServiceZonesResponse,
   toSkillsResponse,
   toTechnicianViewOf,
+  toTechniciansResponse,
 } from './dto.js';
 
 /**
@@ -44,6 +46,14 @@ import {
 export interface SupplyQueries {
   getContractor(contractorId: string): Promise<ContractorDto>;
   getTechnician(technicianId: string): Promise<TechnicianView>;
+  /**
+   * The technicians of one contractor, oldest first, one page (FIX-CON-003). Org-scoped by the
+   * contractor id alone; `after` is the last id of the previous page. Same view as `getTechnician`.
+   */
+  listTechnicians(
+    contractorId: string,
+    page: { readonly limit: number; readonly after?: string },
+  ): Promise<TechniciansResponse>;
   /** The technician of a contractor who is this user (`GET .../technicians/me`). */
   getMyTechnician(contractorId: string, userId: string): Promise<TechnicianView>;
   getTechnicianSkills(technicianId: string): Promise<SkillsResponse>;
@@ -86,6 +96,31 @@ export function createSupplyQueries(
 
     getTechnician: (technicianId) =>
       read(async (tx) => toTechnicianViewOf(await technicianOrThrow(tx, technicianId))),
+
+    listTechnicians: (contractorId, page) =>
+      read(async (tx) => {
+        const found = isUuid(contractorId)
+          ? await runtime.contractors.loadContractor(tx, contractorId)
+          : undefined;
+        if (found === undefined) throw new AppError(SUPPLY_CONTRACTOR_NOT_FOUND);
+        // one extra row tells whether another page exists
+        const rows = await runtime.technicians.listTechniciansForContractor(
+          tx,
+          found.id,
+          page.limit + 1,
+          page.after,
+        );
+        const shown = rows.slice(0, page.limit);
+        const views = [];
+        for (const row of shown)
+          views.push(toTechnicianViewOf(await technicianOrThrow(tx, row.id)));
+        const last = shown[shown.length - 1];
+        return toTechniciansResponse(
+          found.id,
+          views,
+          rows.length > page.limit && last !== undefined ? last.id : null,
+        );
+      }),
 
     getMyTechnician: (contractorId, userId) =>
       read(async (tx) => {

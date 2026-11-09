@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from 'react';
 
 import { AGREEMENT_STATUS_COPY, dateOf, legalNameProblem } from '../lib/agreement';
 import { useServices } from '../lib/app-context';
-import { navFor } from '../lib/org-context';
+import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { useCommand, useLoad } from '../lib/use-server';
@@ -255,8 +255,7 @@ function AgreementSection({ contractorId }: { readonly contractorId: string }) {
 export function CompanyProfileScreen() {
   const { view, retry } = useOrganization();
   const { reporter } = useServices();
-  const allowed =
-    view.phase === 'ready' && navFor(view.role).some((entry) => entry.href === ROUTES.profile);
+  const allowed = view.phase === 'ready' && offersSection(view.role, ROUTES.profile);
   useEffect(() => {
     if (allowed) reporter.report({ kind: 'funnel', name: 'profile_viewed', route: ROUTES.profile });
   }, [allowed, reporter]);

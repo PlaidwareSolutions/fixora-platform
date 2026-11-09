@@ -14,7 +14,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-SUP-005 acceptance criterion 1: every Marketplace Supply route has allow and deny cases, over
  * the real pipeline, the real PostgreSQL and the real Customer & Identity `Authorizer` with the
  * migrated seeds (ADR-0012 R9 as amended: the organization is `supply.contractors.id`, resolved from
- * the resource by the route). One row per route (37: 26 public-side, 11 staff). An **allow** is a
+ * the resource by the route). One row per route (38: 27 public-side, 11 staff). An **allow** is a
  * success that writes (a read answers 200 with data), never merely "authorised". Every **deny** is
  * run first, and the fingerprint of everything the request could have written (state, versions,
  * operation records, audit rows, outbox rows, confirmations, evidence) must be identical afterwards.
@@ -388,6 +388,25 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           deny: adminDeny(c, true),
           writes: true,
         }),
+    },
+    {
+      operationId: 'listTechnicians',
+      permission: 'technician.read',
+      kind: 'public',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        return {
+          method: 'GET',
+          path: `/contractors/${c.a.id}/technicians`,
+          ids: { technicians: [technician.id], contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: adminDeny(c, false),
+          writes: false,
+        };
+      },
     },
     {
       operationId: 'getMyTechnician',
@@ -847,7 +866,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (37: 26 public-side, 11 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (38: 27 public-side, 11 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
@@ -858,7 +877,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    expect(supply).toHaveLength(37);
+    expect(supply).toHaveLength(38);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -872,7 +891,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
     expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
-    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(26);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(27);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
       expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
@@ -949,8 +968,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   );
 
   test('the size of the matrix is pinned', () => {
-    // 37 routes; the counts change only with a row, a person or a case added or removed on purpose
-    expect(executed).toEqual({ allow: 50, deny: 276 });
+    // 38 routes; the counts change only with a row, a person or a case added or removed on purpose
+    expect(executed).toEqual({ allow: 52, deny: 283 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
@@ -999,6 +1018,61 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     const technician = await world.invite(cast.b);
     const read = await world.get(cast.staff, 'getTechnician', `/technicians/${technician.id}`);
     expect(read.status).toBe(200);
+  });
+
+  test('listTechnicians returns only its own technicians and a foreign cursor yields nothing (FIX-CON-003)', async () => {
+    // B's first, so a cursor that lost its contractor scope would still return all of A's rows
+    const foreign = await world.invite(cast.b);
+    const own = await world.invite(cast.a);
+    const list = await world.get(
+      cast.a.admin,
+      'listTechnicians',
+      `/contractors/${cast.a.id}/technicians`,
+    );
+    expect(list.status).toBe(200);
+    const ids = (list.data.technicians as { id: string; contractor_id: string }[]).map((t) => t.id);
+    expect(ids).toContain(own.id);
+    expect(ids).not.toContain(foreign.id);
+    for (const t of list.data.technicians as { contractor_id: string }[]) {
+      expect(t.contractor_id).toBe(cast.a.id);
+    }
+    // B's technician id as the cursor reads nothing of A or B
+    const stray = await world.get(
+      cast.a.admin,
+      'listTechnicians',
+      `/contractors/${cast.a.id}/technicians?after=${foreign.id}`,
+    );
+    expect([stray.status, stray.data.technicians]).toEqual([200, []]);
+    // paging: one at a time, no overlap, ends with a null cursor
+    const seen: string[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 500; page += 1) {
+      const next = await world.get(
+        cast.a.admin,
+        'listTechnicians',
+        `/contractors/${cast.a.id}/technicians?limit=1${after === null ? '' : `&after=${after}`}`,
+      );
+      for (const t of next.data.technicians as { id: string }[]) seen.push(t.id);
+      after = next.data.next_after as string | null;
+      if (after === null) break;
+    }
+    expect(after).toBeNull();
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toContain(own.id);
+    const bad = await world.get(
+      cast.a.admin,
+      'listTechnicians',
+      `/contractors/${cast.a.id}/technicians?limit=0`,
+    );
+    expect(bad.status).toBe(400);
+    for (const query of ['limit=51', 'after=not-a-uuid']) {
+      const refused = await world.get(
+        cast.a.admin,
+        'listTechnicians',
+        `/contractors/${cast.a.id}/technicians?${query}`,
+      );
+      expect([query, refused.status]).toEqual([query, 400]);
+    }
   });
 
   test('the company profile saves, survives a read, and a stale version or a blank name changes nothing (FIX-CON-002)', async () => {

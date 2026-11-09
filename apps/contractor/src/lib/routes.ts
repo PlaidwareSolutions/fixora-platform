@@ -3,5 +3,6 @@ export const ROUTES = Object.freeze({
   entry: '/',
   signIn: '/sign-in',
   dashboard: '/dashboard',
+  technicians: '/technicians',
   profile: '/profile',
 });
