@@ -135,7 +135,7 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 | OD-W3-10 | Training and sandbox content: both steps take a policy gate; no policy is declared | Refused and routed to a person |
 | OD-W3-11 | The interim credential review path: evidence is not readable by a reviewer (no read link is issued) | Deferred; the "Operations fallback" evidence waits on it |
 | OD-SUP-002-01 | Credential document limits (above) | `SUPPLY_EVIDENCE_LIMITS_NOT_SET` |
-| FIX-RISK-010 | Block duration and auto-expiry (OD-RISK-010-01): the feed is live and blocks are enforced (delivered 2026-11-08), but a block lasts until a person clears it | `EXPIRED` has no writer; no job, no value |
+| FIX-RISK-010 | Block duration and auto-expiry (OD-RISK-010-01): the feed and enforcement are implemented (DONE at the FIX-RISK-010 merge), and a block lasts until a person clears it | `EXPIRED` has no writer; no job, no value |
 
 ### Engineering follow-ups owed (not founder items)
 

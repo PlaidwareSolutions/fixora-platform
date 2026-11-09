@@ -1,6 +1,6 @@
 # FIX-RISK-010 - Trust & Risk: eligibility blocks
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 06 (approved 2026-11-07)  
 **Priority:** P0  

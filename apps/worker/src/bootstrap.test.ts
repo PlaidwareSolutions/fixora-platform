@@ -2,6 +2,7 @@ import { ConfigError } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import {
   DATABASE_MIGRATION_PENDING,
+  DECISION_POOL_SETTINGS,
   type Database,
   type createDatabase,
 } from '@fixora/platform-database';
@@ -181,6 +182,39 @@ describe('startWorker', () => {
       service_version: 'abc1234',
     });
     expect(JSON.stringify(sink.records)).not.toContain('fixture-secret');
+  });
+
+  test('FIX-RISK-010 M-1 (ADR-0011 P1): once the gate passes, a second pool opens with the decision settings for the block reader', async () => {
+    const pools: unknown[] = [];
+    const calls: string[] = [];
+    const passing = {
+      assertSchemas: () => {
+        calls.push('assertSchemas');
+        return Promise.resolve();
+      },
+      awaitMigrations: () => {
+        calls.push('awaitMigrations');
+        return Promise.resolve();
+      },
+      close: () => {
+        calls.push('close');
+        return Promise.resolve();
+      },
+    } as unknown as Database;
+    const sentinel = new Error('fixture: stop once the decision pool is requested');
+    const create = ((options: { pool?: unknown }) => {
+      pools.push(options.pool);
+      if (pools.length > 1) throw sentinel;
+      return passing;
+    }) as typeof createDatabase;
+    const error = await startWorker({
+      source: COMPLETE_SOURCE(),
+      signal: new AbortController().signal,
+      createDatabase: create,
+    }).catch((e: unknown) => e);
+    expect(error).toBe(sentinel);
+    expect(pools).toEqual([undefined, DECISION_POOL_SETTINGS]);
+    expect(calls).toEqual(['assertSchemas', 'awaitMigrations', 'close']);
   });
 
   test('FIX-RISK-002 D7: the declared policies are empty in Wave 1, and an invalid entry is refused before anything opens', async () => {
