@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { CONTRACTOR_ORIGIN, contractorServer } from './contractor.js';
 import {
   API_ORIGIN,
   CONTROL_ORIGIN,
@@ -107,7 +108,7 @@ export function webServers(): WebServerEntry[] {
         DATABASE_URL: databaseUrl(),
         E2E_API_PORT: String(E2E_PORTS.api),
         E2E_CONTROL_PORT: String(E2E_PORTS.control),
-        E2E_WEB_ORIGIN: `${WEB_ORIGIN},${IDP_WEB_ORIGIN},${TECHNICIAN_WEB_ORIGIN}`,
+        E2E_WEB_ORIGIN: `${WEB_ORIGIN},${IDP_WEB_ORIGIN},${CONTRACTOR_ORIGIN},${TECHNICIAN_WEB_ORIGIN}`,
         E2E_STORAGE_PORT: String(E2E_PORTS.storage),
       },
       reuseExistingServer: false,
@@ -145,5 +146,6 @@ export function webServers(): WebServerEntry[] {
       stdout: 'ignore',
       stderr: 'pipe',
     },
+    contractorServer(path, log('web-contractor.log')),
   ];
 }

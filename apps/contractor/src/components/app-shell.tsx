@@ -1,0 +1,63 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { ReactNode } from 'react';
+
+import { useServices, useSessionStatus } from '../lib/app-context';
+import { ROLE_LABEL, navFor } from '../lib/org-context';
+import { useOrganization } from '../lib/organization';
+import { ROUTES } from '../lib/routes';
+
+/**
+ * The app frame (FIX-CON-001 D-8): a skip link, the header with the role-aware navigation and the
+ * sign-out action, and the main landmark. Navigation entries come from the derived role; hiding an
+ * entry is a convenience, the server refuses what a role may not do.
+ */
+export function AppShell({ children }: { readonly children: ReactNode }) {
+  const status = useSessionStatus();
+  const { session } = useServices();
+  const { view } = useOrganization();
+  const router = useRouter();
+  const signedIn = status === 'signed_in' || status === 'session_expired';
+  const entries = view.phase === 'ready' ? navFor(view.role) : [];
+  return (
+    <>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="shell">
+        <Link href={signedIn ? ROUTES.dashboard : ROUTES.entry} className="brand">
+          Fixora for contractors
+        </Link>
+        <nav aria-label="Main">
+          <ul>
+            {entries.map((entry) => (
+              <li key={entry.href}>
+                <Link href={entry.href}>{entry.label}</Link>
+              </li>
+            ))}
+            {view.phase === 'ready' ? (
+              <li data-testid="shell-role">{ROLE_LABEL[view.role]}</li>
+            ) : null}
+            {signedIn ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void session.signOut().then(() => {
+                      router.replace(ROUTES.entry);
+                    });
+                  }}
+                >
+                  Sign out
+                </button>
+              </li>
+            ) : null}
+          </ul>
+        </nav>
+      </header>
+      <main id="main">{children}</main>
+    </>
+  );
+}

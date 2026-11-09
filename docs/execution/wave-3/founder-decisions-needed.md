@@ -126,6 +126,15 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 - **Blocks.** Issuing any evidence upload link. While the limits are unset the command answers `SUPPLY_EVIDENCE_LIMITS_NOT_SET` (and `SUPPLY_STORAGE_UNAVAILABLE` where no object store is composed). Without a confirmed upload a credential cannot be verified (G-5).
 - **Recommendation.** Decide with OD-W3-11 (the credential review path), which also settles whether a reviewer reads the document.
 
+## 6a. FIX-CON-001 finding (2026-11-09)
+
+### New: OD-CON-001-01 Contractor administrator session length (founder; raised by FIX-CON-001)
+
+- **Question.** How long may a contractor administrator stay signed in (one session)?
+- **Why.** OD-HO-001-04 item 7 sets homeowners at 30 days, technicians at 12 hours and staff at 8 hours; no value exists for a contractor administrator. The sign-in adapter requires a duration, and engineering does not invent one.
+- **Blocks.** Turning on sign-in for `contractor-web`. The app reads the optional `PUBLIC_SESSION_MINUTES`; with the identity provider selected and no value, sign-in is "not available yet" (fail closed). The fixture adapter (development and tests) is unaffected.
+- **Recommendation.** Ask with the other session lengths, alongside the technician session-age item (FIX-TECH-001), in the next founder round.
+
 ### Placeholders this requirement leaves, by register ID
 
 | ID | Placeholder | Behaviour |

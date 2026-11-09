@@ -7,6 +7,7 @@ export {
   TECHNICIAN_WEB_ORIGIN,
   WEB_ORIGIN,
 } from './ports.js';
+export { CONTRACTOR_ORIGIN } from './contractor.js';
 export { HOMEOWNER_ENV, TECHNICIAN_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {

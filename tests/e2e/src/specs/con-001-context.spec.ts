@@ -1,0 +1,219 @@
+import type { Page, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  CONTRACTOR_ORIGIN,
+  expect,
+  mintPrincipal,
+  registerFor,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-CON-001 in a browser: the contractor app signs a person in through the fixture adapter (the
+ * email-code screen is proven by its unit tests and the provider composition) and lands in the
+ * organization context the SERVER answers.
+ *
+ * Real API and database: signed out, a person with no account, a registered person with no
+ * membership. Mocked API origin for the two reads the E2E composition cannot produce yet
+ * (`getOrganizationMemberships` for a member, `getContractor`: the composition stubs the Supply
+ * routes and has no control to seed a membership; the precedent is `ho-003-mocked.spec.ts`).
+ * Everything the app decides is a derivation of those answers, so the mocked cases prove it; the
+ * server's own authorization is proven by the API suites.
+ */
+test.use({ baseURL: CONTRACTOR_ORIGIN });
+
+const CORS = {
+  'access-control-allow-origin': CONTRACTOR_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id',
+};
+
+const ORG = '33333333-3333-4333-8333-333333333333';
+const OTHER_ORG = '44444444-4444-4444-8444-444444444444';
+const USER = '55555555-5555-4555-8555-555555555555';
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+
+const meta = { request_id: '66666666-6666-4666-8666-666666666666' };
+
+async function mockMemberships(page: Page, memberships: readonly unknown[]): Promise<void> {
+  await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    return answer(route, 200, { data: { user_id: USER, memberships }, meta });
+  });
+}
+
+const membership = (organization: string, ...roles: string[]) => ({
+  organization_membership_id: '77777777-7777-4777-8777-777777777777',
+  organization_id: organization,
+  started_at: '2026-11-01T00:00:00.000Z',
+  role_keys: roles,
+});
+
+async function mockCompany(page: Page, legalName: string): Promise<void> {
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const id = route.request().url().split('/').pop() ?? '';
+    return answer(route, 200, { data: { id, legal_name: legalName, version: 1 }, meta });
+  });
+}
+
+async function signInThroughScreen(page: Page, token: string): Promise<void> {
+  await page.goto('/sign-in');
+  await page.getByLabel('Test sign-in token (development only)').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+test('AC: signed out, a contractor screen redirects to sign-in and calls nothing; the destination is kept', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const apiCalls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith(API_ORIGIN)) apiCalls.push(new URL(request.url()).pathname);
+  });
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible();
+  await checkAccessibility();
+  expect(apiCalls).toEqual([]);
+  // signing in takes the person to the screen they asked for
+  const principal = await mintPrincipal('homeowner');
+  await page.getByLabel('Test sign-in token (development only)').fill(principal.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test('AC: a person with no Fixora account sees the no-organization state, not an error', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const principal = await mintPrincipal('homeowner'); // minted, never registered
+  await signInThroughScreen(page, principal.token);
+  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(page.locator('main [role="alert"]')).toHaveCount(0);
+  await expect(page.getByTestId('organization-name')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
+  await checkAccessibility();
+});
+
+test('AC: a registered person with no membership sees the no-organization state on the real API', async ({
+  page,
+}) => {
+  const principal = await mintPrincipal('homeowner');
+  await registerFor(principal);
+  await signInThroughScreen(page, principal.token);
+  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(page.getByTestId('organization-name')).toHaveCount(0);
+});
+
+test('AC: a contractor administrator lands in their organization, with the role and the navigation', async ({
+  page,
+  checkAccessibility,
+}) => {
+  await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
+  await mockCompany(page, 'Acme Plumbing LLC');
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByTestId('organization-name')).toHaveText('Acme Plumbing LLC');
+  await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([
+    'Dashboard',
+  ]);
+  await checkAccessibility();
+});
+
+test('AC: a technician member sees the role and is pointed to the technician app', async ({
+  page,
+}) => {
+  await mockMemberships(page, [membership(ORG, 'technician')]);
+  await mockCompany(page, 'Acme Plumbing LLC');
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  await expect(page.getByTestId('organization-role')).toHaveText('Technician');
+  await expect(page.getByText('Technician work is in the Fixora technician app.')).toBeVisible();
+});
+
+test('AC: a technician at one company and an administrator at another lands in the administrator company', async ({
+  page,
+}) => {
+  await mockMemberships(page, [
+    membership(OTHER_ORG, 'technician'),
+    membership(ORG, 'contractor_admin'),
+  ]);
+  const companyReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/contractors/')) companyReads.push(request.url());
+  });
+  await mockCompany(page, 'Beta Heating LLC');
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  await expect(page.getByTestId('organization-name')).toHaveText('Beta Heating LLC');
+  await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
+  expect(companyReads.every((url) => url.endsWith(`/contractors/${ORG}`))).toBe(true);
+});
+
+test('AC: a membership without a contractor role shows no organization, whatever the organization', async ({
+  page,
+}) => {
+  await mockMemberships(page, [membership(OTHER_ORG, 'homeowner')]);
+  const principal = await mintPrincipal('homeowner');
+  const companyReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/contractors/')) companyReads.push(request.url());
+  });
+  await signInThroughScreen(page, principal.token);
+  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  expect(companyReads).toEqual([]);
+});
+
+test('AC: the server refusing the company (not a member of it) shows no organization data', async ({
+  page,
+}) => {
+  await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*`, (route) =>
+    route.request().method() === 'GET'
+      ? answer(route, 403, {
+          error: { code: 'AUTH_FORBIDDEN', message: 'x', retryable: false, details: {} },
+        })
+      : route.continue(),
+  );
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  await expect(page.getByTestId('organization-name')).toHaveCount(0);
+  await expect(page.getByTestId('shell-role')).toHaveCount(0);
+});
+
+test('AC: sign-out ends the session here, and the next person on the tab does not inherit the organization', async ({
+  page,
+}) => {
+  await mockMemberships(page, [membership(ORG, 'contractor_admin')]);
+  await mockCompany(page, 'Acme Plumbing LLC');
+  const first = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, first.token);
+  await expect(page.getByTestId('organization-name')).toHaveText('Acme Plumbing LLC');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('Acme Plumbing LLC')).toHaveCount(0);
+  // a protected screen is no longer reachable
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  // another person, who has no membership, signs in on the same tab
+  await page.unroute(`${API_ORIGIN}/api/v1/me/organization-memberships`);
+  await mockMemberships(page, []);
+  const second = await mintPrincipal('homeowner');
+  await page.getByLabel('Test sign-in token (development only)').fill(second.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'No organization yet' })).toBeVisible();
+  await expect(page.getByText('Acme Plumbing LLC')).toHaveCount(0);
+});

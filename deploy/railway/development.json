@@ -231,9 +231,12 @@
         "APP_ENV": "development",
         "SERVICE_NAME": "contractor-web",
         "PUBLIC_APP_ENV": "development",
+        "PUBLIC_API_BASE_URL": "https://fixora-api.nawazcoded.me",
+        "PUBLIC_AUTH_PROVIDER": "none",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
-      }
+      },
+      "sealedVariables": ["PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN"]
     },
     {
       "name": "management-web",

@@ -65,6 +65,7 @@
         "@fixora/api#build:e2e",
         "@fixora/homeowner-web#build",
         "@fixora/technician-web#build",
+        "@fixora/contractor-web#build",
         "@fixora/operations-web#build"
       ],
       "cache": false,
@@ -74,6 +75,7 @@
         "E2E_CONTROL_PORT",
         "E2E_WEB_PORT",
         "E2E_WEB_TECHNICIAN_PORT",
+        "E2E_CONTRACTOR_PORT",
         "CI"
       ]
     },
