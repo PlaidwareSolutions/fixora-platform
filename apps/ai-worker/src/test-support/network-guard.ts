@@ -1,7 +1,7 @@
 /**
  * The mechanical no-live-call rule (FIX-DIAG-007 Part 2, review M-1). A guard replaces the ambient
  * `fetch` before every test: a loopback URL is passed to the real `fetch` (a local test server is not
- * the internet), anything else is refused and recorded, and `src/test-support/no-network.setup.ts`
+ * the internet), anything else is refused and recorded, and `test/no-network.setup.ts`
  * fails the test that made the attempt. It is a factory so its own behaviour can be tested without
  * tripping the global instance.
  */

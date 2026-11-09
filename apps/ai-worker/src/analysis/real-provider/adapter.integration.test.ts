@@ -42,7 +42,7 @@ import { type Orchestrator, createOrchestrator } from '../orchestrator.js';
 /**
  * FIX-DIAG-007 Part 2 against PostgreSQL: the REAL adapter, over a mocked HTTP boundary, driven by
  * the real orchestrator and the real commands. The mocked boundary is the only way out of the
- * process; the global network guard (`src/test-support/no-network.setup.ts`) fails any test that reaches the network. No live call, no
+ * process; the global network guard (`test/no-network.setup.ts`) fails any test that reaches the network. No live call, no
  * real key, no real media.
  */
 function required(): string {

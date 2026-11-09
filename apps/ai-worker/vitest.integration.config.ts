@@ -13,7 +13,7 @@ export default {
   test: {
     ...base.test,
     include: ['src/**/*.integration.test.ts'],
-    setupFiles: ['./src/test-support/no-network.setup.ts'],
+    setupFiles: ['./test/no-network.setup.ts'],
     fileParallelism: false,
   },
 };
