@@ -1,6 +1,6 @@
 import { SecretValue } from '@fixora/platform-config';
 import { type AppError, isAppError } from '@fixora/platform-errors';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { validateProviderAnswer } from '../output.js';
 import type { AnalysisRequest } from '../ports.js';
@@ -17,6 +17,7 @@ import { ANALYSIS_PROMPT } from './prompt.js';
 const KEY = 'test-key-not-real-0000';
 const LINK = 'https://objects.example.invalid/private/frame-1?signature=LINK-SECRET-1';
 const LINK2 = 'https://objects.example.invalid/private/frame-2?signature=LINK-SECRET-2';
+const ORIGINAL_LINK = 'https://objects.example.invalid/private/photo?signature=LINK-SECRET-4';
 const VIDEO_LINK = 'https://objects.example.invalid/private/video?signature=LINK-SECRET-3';
 const IDS = {
   modelVersionId: '11111111-1111-4111-8111-111111111111',
@@ -27,13 +28,20 @@ const A1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const A2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const AV = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const AA = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const AO = 'f0f0f0f0-f0f0-40f0-80f0-f0f0f0f0f0f0';
 
 const request = (overrides: Partial<AnalysisRequest> = {}): AnalysisRequest => ({
   caseId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
   propertyContextVersion: 3,
   evidence: [
     { assetId: A1, contentType: 'image/jpeg', readUrl: new SecretValue(LINK), derived: true },
-    { assetId: A2, contentType: 'image/png', readUrl: new SecretValue(LINK2), derived: false },
+    { assetId: A2, contentType: 'image/png', readUrl: new SecretValue(LINK2), derived: true },
+    {
+      assetId: AO,
+      contentType: 'image/jpeg',
+      readUrl: new SecretValue(ORIGINAL_LINK),
+      derived: false,
+    },
     { assetId: AV, contentType: 'video/mp4', readUrl: new SecretValue(VIDEO_LINK), derived: false },
   ],
   transcripts: [{ assetId: AA, text: 'the tap drips all night' }],
@@ -95,34 +103,33 @@ function provider(fetchImpl: typeof fetch) {
 
 const call = () => ({ signal: new AbortController().signal });
 
-let ambient = vi.fn<typeof fetch>();
+const limits = { maxOutputTokens: 1, maxImages: 1, maxTextChars: 100_000 };
 
 describe('the real adapter over a mocked HTTP boundary', () => {
-  // the shared config unstubs globals after every test, so the tripwire is set before each one
-  beforeEach(() => {
-    ambient = vi.fn<typeof fetch>(() =>
-      Promise.reject(new Error('the network must not be reached by a test')),
-    );
-    vi.stubGlobal('fetch', ambient);
-  });
-  afterEach(() => {
-    // every test but the tripwire's own went through the injected seam, never the ambient network
-    if (!(expect.getState().currentTestName ?? '').includes('tripwire')) {
-      expect(ambient).not.toHaveBeenCalled();
-    }
+  test('under a test runner the adapter refuses to be built without an injected fetch (review M-1c)', () => {
+    expect(() =>
+      createAnthropicProvider({
+        apiKey: new SecretValue(KEY),
+        price: priceOf('claude-sonnet-5-5'),
+        versions: IDS,
+        limits,
+      }),
+    ).toThrow(/options\.fetch is required/);
   });
 
-  test('the ambient fetch is a tripwire: an adapter built without the seam reaches it, and the tests never do', async () => {
-    const bare = createAnthropicProvider({
+  test('an injected fetch that refuses every call is a retryable provider failure, not a result (review M-1b)', async () => {
+    const refusing: typeof fetch = () =>
+      Promise.reject(new Error('the network must not be reached by a test'));
+    const rejected = createAnthropicProvider({
       apiKey: new SecretValue(KEY),
       price: priceOf('claude-sonnet-5-5'),
       versions: IDS,
-      limits: { maxOutputTokens: 1, maxImages: 1, maxTextChars: 100_000 },
+      limits,
+      fetch: refusing,
     });
-    await expect(bare.analyze(request(), call())).rejects.toMatchObject({
+    await expect(rejected.analyze(request(), call())).rejects.toMatchObject({
       code: 'AI_PROVIDER_FAILED',
     });
-    expect(ambient).toHaveBeenCalledTimes(1);
   });
 
   test('the request: endpoint, key header, version header, model, US inference, system prompt', async () => {
@@ -150,6 +157,8 @@ describe('the real adapter over a mocked HTTP boundary', () => {
     expect(body).toContain(LINK);
     expect(body).toContain(LINK2);
     expect(body).not.toContain(VIDEO_LINK);
+    // review m-2: an original photo would carry its EXIF (GPS) to the vendor; only derived images go
+    expect(body).not.toContain(ORIGINAL_LINK);
     const messages = first(http.seen).body.messages as { content: Record<string, unknown>[] }[];
     const blocks = messages[0]?.content ?? [];
     expect(blocks.filter((b) => b.type === 'image')).toEqual([
@@ -159,7 +168,9 @@ describe('the real adapter over a mocked HTTP boundary', () => {
     const text = blocks[blocks.length - 1]?.text as string;
     expect(text).toContain('the tap drips all night');
     expect(text).toContain('kitchen');
-    // no case id, no user, no property id travels
+    // the case id is not put in the request body by the adapter. NOTE (review m-1): the real signed
+    // links DO carry opaque uuids, because object keys embed the case and asset ids; these made-up
+    // links do not, so this assertion proves only the adapter's own part
     expect(body).not.toContain('eeeeeeee-eeee');
   });
 
@@ -335,6 +346,26 @@ describe('the real adapter over a mocked HTTP boundary', () => {
       .catch((e: unknown) => e);
     expect((error as AppError).code).toBe('AI_PROVIDER_NO_INPUT');
     expect((error as AppError).retryable).toBe(false);
+    expect(http.seen).toHaveLength(0);
+  });
+
+  test('an original photo alone is not sent: nothing derived, nothing to send (review m-2)', async () => {
+    const http = boundary();
+    const onlyOriginal = request({
+      evidence: [
+        {
+          assetId: AO,
+          contentType: 'image/jpeg',
+          readUrl: new SecretValue(ORIGINAL_LINK),
+          derived: false,
+        },
+      ],
+      transcripts: [],
+    });
+    const error = await provider(http.fetch)
+      .analyze(onlyOriginal, call())
+      .catch((e: unknown) => e);
+    expect((error as AppError).code).toBe('AI_PROVIDER_NO_INPUT');
     expect(http.seen).toHaveLength(0);
   });
 

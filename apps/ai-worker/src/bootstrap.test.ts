@@ -202,13 +202,23 @@ describe('FIX-DIAG-007 Part 2: the provider is chosen by configuration (plan P2-
     expect(() => resolveAnalysis({ settings, provider: fake }, real, context)).toThrow(/ambiguous/);
   });
 
+  test('an injected provider is refused in production (review N-3)', () => {
+    expect(() =>
+      resolveAnalysis({ settings, provider: fake }, none, {
+        ...context,
+        environment: 'production',
+      }),
+    ).toThrow(/refused in production/);
+  });
+
   test('a real provider without the consent port is refused: nothing is sent unguarded', () => {
     expect(() => resolveAnalysis({ settings }, real, context)).toThrow(/consent port/);
   });
 
   test('a real provider is composed with its consent and a per-case lease no longer than the job bound', async () => {
     const consent = createStaticMediaConsent();
-    const composed = resolveAnalysis({ settings, consent }, real, context);
+    const refusing: typeof fetch = () => Promise.reject(new Error('no network in a test'));
+    const composed = resolveAnalysis({ settings, consent, providerFetch: refusing }, real, context);
     expect(composed?.consent).toBe(consent);
     expect(composed?.lease).toBeDefined();
     const key = composed?.lease?.keyFor('case-1') ?? '';

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  AI_WORKER_KEY,
   type DiagnosisApplication,
   type MediaLimits,
   createDiagnosisApplication,
@@ -20,7 +21,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
 import {
   createLogger,
   createMemorySink,
@@ -32,7 +33,7 @@ import { createOutbox } from '@fixora/platform-outbox';
 import { createLock } from '@fixora/platform-queues';
 import { createMemoryRedisStore } from '@fixora/platform-queues/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { REAL_PROVIDER_KEY } from './anthropic.js';
 import { REAL_PROVIDER_MODEL, createRealProvider } from './index.js';
@@ -41,7 +42,7 @@ import { type Orchestrator, createOrchestrator } from '../orchestrator.js';
 /**
  * FIX-DIAG-007 Part 2 against PostgreSQL: the REAL adapter, over a mocked HTTP boundary, driven by
  * the real orchestrator and the real commands. The mocked boundary is the only way out of the
- * process; the ambient `fetch` is a tripwire that fails the test that reaches it. No live call, no
+ * process; the global network guard (`src/test-support/no-network.setup.ts`) fails any test that reaches the network. No live call, no
  * real key, no real media.
  */
 function required(): string {
@@ -128,17 +129,10 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
     });
     return reply();
   };
-  const ambient = vi.fn<typeof fetch>(() =>
-    Promise.reject(new Error('the network must not be reached by a test')),
-  );
   beforeEach(() => {
     sent = [];
     reply = () => Promise.resolve(okResponse(GOOD));
     exporter.clear();
-    vi.stubGlobal('fetch', ambient);
-  });
-  afterEach(() => {
-    expect(ambient).not.toHaveBeenCalled();
   });
 
   const leaseStore = createMemoryRedisStore();
@@ -233,7 +227,6 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
   });
 
   afterAll(async () => {
-    vi.unstubAllGlobals();
     try {
       await admin?.tearDown();
     } finally {
@@ -277,11 +270,11 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
         actor,
         operationId: randomUUID(),
         caseId,
-        body: { content_type: 'image/jpeg', size_bytes: 500, purpose: 'diagnostic_original' },
+        body: { content_type: 'video/mp4', size_bytes: 500, purpose: 'diagnostic_original' },
       }),
     );
     store.put(`diagnostics/${caseId}/original/${asked.data.asset_id}`, {
-      contentType: 'image/jpeg',
+      contentType: 'video/mp4',
       sizeBytes: 500,
     });
     await inTx((tx) =>
@@ -292,7 +285,25 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
         assetId: asked.data.asset_id,
       }),
     );
-    // what the media pipeline leaves: a final asset the provider can be sent (an image)
+    // what the media pipeline leaves for a video (review m-2: only derived images are sent): the
+    // original is admitted, its re-encoded frame is recorded by the real command as a derived asset
+    // of the case, and both are final
+    await inTx((tx) =>
+      tx.query("UPDATE diagnosis.media_assets SET processing_status = 'PROCESSING' WHERE id = $1", [
+        asked.data.asset_id,
+      ]),
+    );
+    const derived = await inTx((tx) =>
+      diagnosis.commands.recordMediaDerivatives(tx, {
+        actor: { type: 'system', id: systemActorId(AI_WORKER_KEY) },
+        operationId: randomUUID(),
+        caseId,
+        assetId: asked.data.asset_id,
+        step: 'frames',
+        outputs: [{ index: 0, contentType: 'image/jpeg', sizeBytes: 5 }],
+      }),
+    );
+    const frameId = must(derived.data.derived_asset_ids[0]);
     await inTx((tx) =>
       tx.query("UPDATE diagnosis.media_assets SET processing_status = 'PROCESSED' WHERE id = $1", [
         asked.data.asset_id,
@@ -308,7 +319,7 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
         propertyContext: context,
       }),
     );
-    return { caseId, userId, assetId: asked.data.asset_id };
+    return { caseId, userId, assetId: frameId };
   }
   const count = async (sql: string, params: unknown[]): Promise<number> =>
     Number(

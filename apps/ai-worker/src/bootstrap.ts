@@ -125,6 +125,10 @@ export function resolveAnalysis(
         'fixora-ai-worker: analysis was requested but DIAGNOSIS_AI_PROVIDER is none; no provider is composed',
       );
     }
+    // review N-3: an injected provider is a test seam and sends whatever it likes; never in production
+    if (context.environment === 'production') {
+      throw new TypeError('fixora-ai-worker: an injected AI provider is refused in production');
+    }
     return {
       provider: requested.provider,
       settings: requested.settings,

@@ -148,7 +148,7 @@ export interface OrchestratorOptions {
   /**
    * The per-case lease taken before the provider call and held until its attempts end (AC-P2-04):
    * at most one call per case is in flight. Coordination, not correctness (Constitution section 10
-   * item 6): its lifetime must cover `orchestratorMinimumJobMs`, and a lost lease costs a call,
+   * item 6): held through the call attempts and the record; its lifetime must cover `orchestratorMinimumJobMs`, and a lost lease costs a call,
    * never a second result (the domain records one analysis).
    */
   readonly lease?: Lock;
@@ -366,9 +366,20 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     plan: OrchestrationPlan,
     onStep: (step: OrchestratorStep) => void,
   ): Promise<void> {
+    // the lease is held through the record (review m-3): a second delivery must not pay for a second
+    // call while the first is between its answer and its commit. The record is a short transaction
+    // inside the job bound that already covers every attempt
+    await withLease(plan.diagnostic_case_id, () => analyseLeased(eventId, plan, onStep));
+  }
+
+  async function analyseLeased(
+    eventId: string,
+    plan: OrchestrationPlan,
+    onStep: (step: OrchestratorStep) => void,
+  ): Promise<void> {
     onStep('RunMultimodalAnalysis');
     const request = requestOf(plan);
-    const called = await withLease(plan.diagnostic_case_id, () => callProvider(plan, request));
+    const called = await callProvider(plan, request);
     onStep('RecordAIAnalysis');
     if (called.kind === 'blocked') {
       // a consent was withdrawn (or never given): nothing was sent, and a person takes the case.

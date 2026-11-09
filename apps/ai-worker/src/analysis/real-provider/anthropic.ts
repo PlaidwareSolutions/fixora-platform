@@ -20,7 +20,7 @@ import { ANALYSIS_PROMPT } from './prompt.js';
  * holds none, and the bake-off adapter in `scripts/ai-bakeoff/providers.mjs` is the precedent for
  * the wire shape, not shared code). What this file does and does not do:
  *
- * - Images are sent **by their short-lived signed read link**: the worker never downloads or holds
+ * - Derived images only (re-encoded video frames; see `isImage`) are sent **by their short-lived signed read link**: the worker never downloads or holds
  *   the bytes. Video and audio objects are not sent (the provider reads images; their derived frames
  *   and transcripts are the evidence). Nothing is sent but the evidence of the request (FD-14
  *   statement 7 is the contract's to carry; this adapter only sends the minimum).
@@ -76,7 +76,14 @@ function assertLimits(limits: RequestLimits): void {
   }
 }
 
-const isImage = (evidence: AnalysisEvidence): boolean => IMAGE_TYPES.includes(evidence.contentType);
+/**
+ * Only a **derived** image is sent (review m-2): the frames the media pipeline re-encodes from a
+ * video. An original photo is not, because it would carry the phone's EXIF (GPS position, device) to
+ * the vendor and nothing here strips it. Sending uploaded photos waits for a normalising step that
+ * produces derived images (plan 13.5, H-Image).
+ */
+const isImage = (evidence: AnalysisEvidence): boolean =>
+  evidence.derived && IMAGE_TYPES.includes(evidence.contentType);
 
 interface Content {
   readonly outcome: unknown;
@@ -152,6 +159,10 @@ export function createAnthropicProvider(
 ): MultimodalReasoningProvider {
   assertLimits(options.limits);
   const { apiKey, price, versions, limits } = options;
+  // review M-1(c): under a test runner the ambient network is never an option; the seam is required
+  if (options.fetch === undefined && process.env.VITEST !== undefined) {
+    throw new TypeError('createAnthropicProvider: options.fetch is required under a test runner');
+  }
   const http = options.fetch ?? fetch;
 
   /** What is sent, and the evidence references that stand for it; nothing else leaves the process. */

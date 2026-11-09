@@ -106,7 +106,7 @@ function rig(
   });
   const metric = (name: string) =>
     exporter.records.filter((r) => r.kind === 'metric' && r.name === name);
-  return { orchestrator, provider, consent, recorded, metric, store, lease };
+  return { orchestrator, provider, consent, recorded, metric, store, lease, diagnosis };
 }
 
 const run = (r: ReturnType<typeof rig>) => r.orchestrator.run({ eventId: EVENT, caseId: CASE });
@@ -207,6 +207,36 @@ describe('AC-P2-05: consent is re-read before every send', () => {
 });
 
 describe('AC-P2-04: at most one provider call per case is in flight', () => {
+  test('the lease is held through the record: a second delivery between answer and commit is refused (review m-3)', async () => {
+    const r = rig({ lease: true });
+    let commit!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    let atRecord!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      atRecord = resolve;
+    });
+    const stub = r.diagnosis as unknown as {
+      commands: { recordAIAnalysis: (...a: unknown[]) => Promise<unknown> };
+    };
+    const original = stub.commands.recordAIAnalysis;
+    stub.commands.recordAIAnalysis = async (...args) => {
+      atRecord();
+      await gate;
+      return original(...args);
+    };
+    const first = run(r);
+    await reached; // the provider has answered; the commit has not happened
+    expect(r.provider.calls()).toBe(1);
+    const second = await run(r).catch((e: unknown) => e);
+    expect((second as AppError).code).toBe('AI_PROVIDER_BUSY');
+    expect(r.provider.calls()).toBe(1);
+    commit();
+    expect(await first).toBe('analysed');
+    expect(r.store.keys()).toEqual([]);
+  });
+
   test('two simultaneous runs of one case: one call, the other refused as busy and retryable', async () => {
     const r = rig({ lease: true });
     // the first call hangs until released, so the second run meets the lease
