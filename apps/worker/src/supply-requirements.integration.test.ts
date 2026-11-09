@@ -139,6 +139,8 @@ describe('FIX-RISK-013 the worker requirements port on a decision pool of one co
         policyName: technicianCompliancePolicy.name,
         scope: {},
         values: { requiredCredentialCodes: ['FIXTURE_CODE_ALPHA'], requiredSkillIds: [] },
+        effectiveFrom: null,
+        effectiveTo: null,
         actor: creator,
       }),
     );

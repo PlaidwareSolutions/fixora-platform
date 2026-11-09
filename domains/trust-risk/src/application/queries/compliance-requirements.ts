@@ -210,7 +210,7 @@ export function createComplianceRequirementsReader(
         const version = await database.transaction((tx) =>
           policyVersionReadRepository.findByLabel(tx, decision.policyName, decision.policyVersion),
         );
-        if (version === undefined || version.label !== decision.policyVersion) {
+        if (version?.label !== decision.policyVersion) {
           return refused('POLICY_UNAVAILABLE');
         }
         const codes: unknown = version.conditions.requiredCredentialCodes;

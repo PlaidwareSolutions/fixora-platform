@@ -86,6 +86,8 @@ describe('FIX-RISK-013 the API composes Supply with the real requirement set', (
         policyName: technicianCompliancePolicy.name,
         scope: {},
         values: { requiredCredentialCodes: ['FIXTURE_CODE_ALPHA'], requiredSkillIds: [] },
+        effectiveFrom: null,
+        effectiveTo: null,
         actor: creator,
       }),
     );
