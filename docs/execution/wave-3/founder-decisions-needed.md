@@ -151,7 +151,7 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 
 ### Engineering follow-ups owed (not founder items)
 
-- The database still allows one active `contractor_admin` per organization (migration `0030`, `organization_admin_unique_check`); founder round 8 allows several. An Identity migration lifting that guard is owed (FIX-ID follow-up). Supply assumes no single administrator.
+- The database still allows one active `contractor_admin` per organization (migration `0030`, `organization_admin_unique_check`); founder round 8 allows several. An Identity migration lifting that guard is owed (FIX-ID follow-up). Supply assumes no single administrator. *Done 2026-11-09 by FIX-CON-011: migration `0040` lifts it and keeps the last-administrator guard (`organization_admin_last_check`).*
 - `ORGANIZATION_INVITATION_LIFETIME_MS` (7 days) was set in the environment templates (#249), the Railway manifests (#254) and the deployed environments (applied and verified with `apply.mjs`, 2026-11-08).
 - FIX-CON-004 should tie the technician slot to the Identity invitation (hand-off H-10 of the FIX-SUP-002 plan): today any technician-role member of the same contractor can claim any open `INVITED` slot of it.
 

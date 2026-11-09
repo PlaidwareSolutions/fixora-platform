@@ -502,8 +502,7 @@ export function createCustomerIdentityApplication(
     acceptOrganizationInvitation: (tx, input) => acceptOrganizationInvitation(runtime, tx, input),
     revokeOrganizationInvitation: (tx, input) => revokeOrganizationInvitation(runtime, tx, input),
     removeOrganizationMember: (tx, input) => removeOrganizationMember(runtime, tx, input),
-    changeOrganizationMemberRoles: (tx, input) =>
-      changeOrganizationMemberRoles(runtime, tx, input),
+    changeOrganizationMemberRoles: (tx, input) => changeOrganizationMemberRoles(runtime, tx, input),
   };
   const queries: CustomerIdentityQueries = {
     getCurrentUserContext: (identity) => getCurrentUserContext(database, identity),

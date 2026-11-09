@@ -65,7 +65,7 @@ export const ORGANIZATION_MEMBER_ROLES_CHANGE = declareIdentityPermission({
   key: 'organization-member.roles.change',
   resourceType: 'organization',
   description:
-    "Set the partner roles a member holds in an organization (ChangeOrganizationMemberRoles); the administrator of that organization, or platform staff.",
+    'Set the partner roles a member holds in an organization (ChangeOrganizationMemberRoles); the administrator of that organization, or platform staff.',
 });
 
 export const ORGANIZATION_INVITATION_ACCEPT = declareIdentityPermission({

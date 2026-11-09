@@ -294,9 +294,14 @@ describe('FIX-ID-007 organization routes through the API', () => {
     });
     expect([foreign.status, foreign.code]).toEqual([403, 'AUTH_FORBIDDEN']);
     // and cannot reach it through its own company either: the membership is not its own (404)
-    const wrongCompany = await changeRoles(other.administrator, other.organizationId, membershipId, {
-      role_keys: ['contractor_admin'],
-    });
+    const wrongCompany = await changeRoles(
+      other.administrator,
+      other.organizationId,
+      membershipId,
+      {
+        role_keys: ['contractor_admin'],
+      },
+    );
     expect([wrongCompany.status, wrongCompany.code]).toEqual([
       404,
       'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND',
@@ -354,8 +359,11 @@ describe('FIX-ID-007 organization routes through the API', () => {
         .code,
     ).toBe('IDENTITY_ROLE_NOT_FOUND');
     expect(
-      (await changeRoles(technician, mine.organizationId, membershipId, { role_keys: ['homeowner'] }))
-        .code,
+      (
+        await changeRoles(technician, mine.organizationId, membershipId, {
+          role_keys: ['homeowner'],
+        })
+      ).code,
     ).toBe('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
     // an organization Supply does not know answers like one the caller does not belong to
     const unknownOrg = await changeRoles(technician, randomUUID(), membershipId, {

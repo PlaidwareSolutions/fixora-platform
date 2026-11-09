@@ -212,7 +212,9 @@ test('AC: promoting a technician reviews the change, sends the whole role set on
   await expect(row.getByTestId('change-consequences')).toContainText(
     'will be able to manage the company profile',
   );
-  await expect(row.getByTestId('change-consequences')).toContainText('applies on their next request');
+  await expect(row.getByTestId('change-consequences')).toContainText(
+    'applies on their next request',
+  );
   // going back sends nothing
   await row.getByRole('button', { name: 'Back' }).click();
   expect(world.changes).toHaveLength(0);
@@ -270,9 +272,7 @@ test('AC: demoting yourself warns first; the last administrator refusal is shown
     'You will no longer be able to manage',
   );
   await row.getByRole('button', { name: 'Yes, change roles' }).click();
-  await expect(row.getByTestId('member-refusal')).toContainText(
-    'at least one administrator',
-  );
+  await expect(row.getByTestId('member-refusal')).toContainText('at least one administrator');
   // the review stays open and the list is not reloaded over the message
   await expect(row.getByRole('button', { name: 'Yes, change roles' })).toBeVisible();
   expect(world.listed).toBe(1);

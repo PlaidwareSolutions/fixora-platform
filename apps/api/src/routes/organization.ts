@@ -172,12 +172,7 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       body: 'json',
       idempotency: 'required',
       access: access(ORGANIZATION_INVITATION_CREATE, { organization: confirmedPath }),
-      errors: [
-        ...COMMAND_ERRORS,
-        INVITATIONS_UNAVAILABLE,
-        ROLE_NOT_FOUND,
-        ROLE_SCOPE_NOT_ALLOWED,
-      ],
+      errors: [...COMMAND_ERRORS, INVITATIONS_UNAVAILABLE, ROLE_NOT_FOUND, ROLE_SCOPE_NOT_ALLOWED],
       handle: async (request) => {
         const result = await commands.inviteToOrganization(transactionOf(request), {
           actor: actingUser(request),
