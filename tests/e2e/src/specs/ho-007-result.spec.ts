@@ -271,7 +271,7 @@ test('AC-05, AC-06: another household reads nothing; offline keeps the last resu
     .getByTestId('status-stale')
     .getByRole('button', { name: 'Try again' })
     .click({ timeout: 5_000 })
-    .catch(() => {});
+    .catch(() => undefined);
   await expect(page.getByTestId('status-stale')).toHaveCount(0);
   await expect(page.getByTestId('result-page')).toBeVisible();
 });
