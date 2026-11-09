@@ -1,6 +1,6 @@
 # FIX-RISK-013 - Trust & Risk: compliance decisions
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 07 (approved 2026-11-07)  
 **Priority:** P0  

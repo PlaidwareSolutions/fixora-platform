@@ -130,6 +130,8 @@ Each key rule was broken once in the source, the named suite run (PostgreSQL 16 
 - **No active policy never yields a pass: met.** No version, a version that is only `DRAFT`/`VALIDATED`/`APPROVED`, a `RETIRED` one, a window not yet open or already closed, a governed placeholder, an empty list, a blank entry, a closed database, a read outside a unit of work and a malformed id each give `NO_REQUIREMENT_SET`; a failed evaluation commits no decision row; both adapters map everything but a set to `null`, which Supply reads as `NO_ACTIVE_REQUIREMENTS` (the API integration test drives the adapter and the reader against the real policy commands; the step from `null` to `NO_ACTIVE_REQUIREMENTS` rests on Supply's unit tests).
 - **Requirement sets as data: met.** Supply receives name, version number, credential codes and skill ids from a versioned policy; `NO_REQUIREMENTS` is composed by neither deployable.
 - **No value is invented.** The policy holds no credential, trade, insurance type or limit (a unit test pins the literals of the source). OD-W3-02 and OD-W3-03 stay open; with no approved version nobody is eligible.
+- **Reviews:** independent HIGH review ACCEPTED WITH NOTES (no major; three minors and six notes, addressed in section 7.1b at `cb3776f7`, lead read passed — the mirrored grammar is byte-identical to Supply's `checks.ts` regexes). Security review clean, no findings.
+- **Coverage:** pre-flight + CI gate (owner decision 2026-11-08).
 
 ## 9. Operations note
 
