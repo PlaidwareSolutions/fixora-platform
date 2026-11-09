@@ -1,0 +1,64 @@
+# FIX-CON-004 - Implementation Plan (Invite and remove a technician)
+
+**Requirement:** `docs/requirements/wave-3/FIX-CON-004.md` (Wave 3, sequence 14, P0; owner `platform`). Review tier STANDARD (presentation; it handles a sign-in-bearing one-time link, so the lead may raise it).
+**Branch:** `req/FIX-CON-004-invite-remove`, worktree `/Users/nawaz/projects/fixora-con4`, from `origin/main` at `3d6eb52d`.
+**Decision rule:** the owner auto-adopts recommended options on mechanics. Each D below is lead-adopted. No founder, legal or commercial value is set or invented.
+**Binding decisions:** OD-W3-14 option A (the inviter copies a one-time link and sends it; no vendor, no email, no spend); OD-W3-08 (a link lives 7 days; the value is the server's `ORGANIZATION_INVITATION_LIFETIME_MS`, live in both environments, and the client shows the server's `expires_at`, never a constant).
+**Binding sources:** ADR-0012 (R8 to R10), ADR-0011 (port graph: Supply reaches Identity only through `GetOrganizationMemberships`), FIX-ID-007 record (invitation machinery, `once` field, membership guards), FIX-SUP-002 plan (D8, H-10), FIX-CON-001 to -003 plans, Client Experience Standard.
+
+## 1. Check before building (server surface found; nothing built on the server)
+
+| Need | Found on `main` | Notes |
+| --- | --- | --- |
+| Technician slot | `inviteTechnician` `POST /contractors/{id}/technicians`, permission `technician.invite` (`contractor_admin`, `platform_admin`), no request body, answers `TechnicianResponse` (`INVITED`, no person attached) | The slot carries no link to a person or an invitation (SUP-002 D8) |
+| One-time link | `inviteToOrganization` `POST /organizations/{id}/invitations`, body `{ role_keys }`, permission `organization-invitation.create`. `OrganizationInvitationResponse.acceptance_link` is present only in the first answer (`once`), never stored; a replay with the same key omits it. The path is `/organization-invitations/accept#token=<43 chars>`; the client places it on an origin (H-5). `expires_at` is returned | The lifetime is the server's (OD-W3-08) |
+| Cancel a pending link | `revokeOrganizationInvitation` (`organization-invitation.revoke`) | No list route for pending invitations exists: an invitation id is known only from the create answer |
+| Removal | `removeOrganizationMember` `POST /organizations/{id}/members/{membershipId}/remove` (`organization-member.remove`, `contractor_admin`): ends the membership **and revokes the member's roles in the organization in one transaction; access ends on the next request** (R2, no cache). The last administrator is never removed (`IDENTITY_ORGANIZATION_ADMIN_REQUIRED`); a foreign, ended or unknown membership answers one 404. Audited, idempotency required | This is the decided meaning of OD-ID-003-02's deferred "member removal", and it is exactly acceptance criterion 2 |
+| Member list | `listOrganizationMembers` (`organization-member.list`): `organization_membership_id`, `user_id`, `started_at`, `role_keys` (opaque). No names, no email | The caller's own `user_id` is in `getOrganizationMemberships` |
+| Technician record on removal | `deactivateTechnician` (`technician.deactivate`, terminal `INACTIVE`, needs `expected_version` and a reason code) exists but nothing connects it to the membership: `TechnicianResponse` never carries the person (`user_id` stays on the server) | See G-1 and G-2 |
+
+**Conclusion.** The server surface is complete for this requirement. No route, permission, migration, matrix row or count changes. The counts of the lead's brief (134 operations, bootstrap 134, matrix 39 routes) are untouched by this lane.
+
+## 2. Decisions
+
+| ID | Topic | Adopted | Alternatives |
+| --- | --- | --- | --- |
+| D-1 | Invite is two calls, in order | Call 1 `inviteTechnician` (the slot, status `INVITED`: acceptance criterion 1). Call 2 `inviteToOrganization` with `role_keys` from a closed table. Each call has its own intent (idempotency key), kept across retries of that step only. If call 1 succeeded and call 2 failed, the person retries call 2 and the slot is not created again | One call; a new server route that does both (rejected: a second route and matrix rows for what two decided routes do) |
+| D-2 | The role key sent | A single constant in `lib/invitation.ts`, `INVITE_ROLE_KEYS = ['technician']`, in the same R10 display-table style as `org-context.ts`: sent, never compared | Compare roles in screens (R10 breach) |
+| D-3 | The one-time link, in memory only | The link is read from the create answer inside the `send` callback and **removed from the result before it reaches `useCommand`**, so the hook's `outcome` state never holds it. It lives in one `useState` of the panel component. "Done" clears it; leaving the page, a reload or sign-out loses it. No `localStorage`, `sessionStorage`, cookie, URL, funnel, error report, `console` call or log field ever receives it (source scan and unit tests, section 3) | Hold the link in the command hook (rejected: it would outlive the panel) |
+| D-4 | Absolute link | `window.location.origin` + the server's `acceptance_link`, accepted only when the path is exactly `/organization-invitations/accept#token=` + 43 base64url characters; anything else is "no link" (never an off-origin or odd URL) | Trust the string |
+| D-5 | A replay loses the link | If call 2 succeeds with `replayed: true` or no `acceptance_link` (a retry after an unknown outcome), the screen says the link cannot be shown again and offers "Cancel it and create a new link": `revokeOrganizationInvitation` for the id the answer gave, then call 2 again with a new intent. A revoke failure shows the state with a retry | Re-display (impossible: not stored) |
+| D-6 | Copy | A read-only field with the link and a "Copy link" button using `navigator.clipboard.writeText` in try/catch; on refusal the copy says to select the field. The expiry is the server's `expires_at`, shown as a date | |
+| D-7 | Removal = end the membership | The "Company members" screen lists `listOrganizationMembers`; each row has "Remove" with an explicit confirm step (a second click names the consequence: access ends on their next request). `removeOrganizationMember` with a fresh intent per row. Refusals by code: the last administrator (own copy), already gone (list reloads, quiet), anything else by the shared state view. The caller's own row is marked "You" (from `getOrganizationMemberships.user_id`) and its confirm copy warns that it ends their own access | Hide the button by role literal (R10) |
+| D-8 | The Supply technician record is not changed by removal | Removal ends Identity membership and roles only. Whether it should also deactivate the Supply technician is not decided: **register G-1**, fail closed (the screen says "Their access to the company has ended", not "technician deactivated") | Call `deactivateTechnician` too (invents a terminal-state coupling and a reason code) |
+| D-9 | Which member is which technician | Not derivable: the roster has no person and the member list has no technician. The members screen shows an opaque reference (first eight of the user id), the role keys as codes through a label table with an "Unknown role" fallback, and the joined date. Nothing is invented; **register G-2** | Expose `user_id` on `TechnicianResponse` (rejected: the contract says it never leaves the server) |
+| D-10 | Slot tied to the invitation (SUP-002 H-10) | **Not built here** and recorded: tying the claim to an accepted invitation needs Supply to read an Identity invitation, a port ADR-0011 does not declare, so it is an ADR-level change. The SUP-002 D8 risk stands (reviewed there). **Register G-3** | A new Supply to Identity port (material architecture change; needs an ADR) |
+| D-11 | Where the invitee accepts | No acceptance screen exists in any app (technician app has context only). The link is placed on the contractor app's own origin per H-5. **Register G-4** (which app hosts `/organization-invitations/accept`, and the sign-up/sign-in hand-through) | Build an acceptance screen here (token-handling screen, HIGH tier, outside "invite/remove") |
+| D-12 | Screens and gate | `/technicians/invite` and `/technicians/members` inside `Protected`, gated by `offersSection(role, '/technicians')` (the same NAV row as the roster, so the menu and the screens cannot disagree; no new nav row, no merge surface with FIX-CON-007's `/service-zones` row). Links from the roster page. A non-administrator sees the forbidden state and no request is made; the server refuses anyway | A new nav row |
+| D-13 | Reporting | Funnel names `technician_invited` and `member_removed` (names only; no id, role, link or reference). The pinned list test is updated. Failures report through the existing `load_failed` only | |
+| D-14 | Refetch and conflict | After a removal the member list reloads; after an invite the roster is not shown on the same page, so no stale list exists | |
+| D-15 | Not in scope | Revoke from a list (no list route), resending, household invitations, the acceptance screen, any e-mail or SMS, technician deactivation | |
+
+## 3. Tests (each key rule broken by hand once, the named test must fail)
+
+| Rule | Test | Broken by hand | Result |
+| --- | --- | --- | --- |
+| The link leaves the answer before a hook keeps it | `invitation.test.ts` "removes the link from the answer a hook keeps" | `splitInvitation` returned the answer unchanged | failed; restored |
+| A replay shows no link | `invitation.test.ts` "shows no link for a replay" | the replay check removed | failed; restored |
+| The link is gone after Done, another invitation and any failure | `invitation.test.ts` "loses the link on done..." | `dismissed` kept the state | 2 tests failed; restored |
+| The slot is created once when only call 2 failed | `invitation.test.ts` "remembers the slot..." | `started` reset `slotCreated` | failed; restored |
+| Only the issued path becomes a link | `invitation.test.ts` "builds the absolute link only from the exact path" | the 43-character fragment pattern loosened | failed; restored |
+| An unknown role is never shown raw | `members.test.tsx` | `roleWords` returned the key | 2 tests failed; restored |
+| The link never reaches a report, the console or storage | `invitation.test.ts` (reporter drops a link-bearing report), `invitation-scan.test.ts` (one reader of `acceptance_link`, split before the hook, no console, no navigation), `source-scan.test.ts` (storage) and the browser spec (storage, console, address bar, page content, reload) | not broken by hand: the wiring of `splitInvitation` into the screen has a source-scan test and the browser proof, no mutation run | |
+| Browser | `con-004-invite-remove.spec.ts`: signed-out redirect (real API); link shown once, copy, Done, reload shows nothing, axe; failed call 2 keeps the slot (same key on retry); replay then cancel-and-recreate; remove after confirm; last administrator refused; technician role forbidden with no request. The first run found one defect (a refusal reloaded the list, losing the row's message), fixed | | 7 passed; con-001 to -004: 31 passed |
+
+## 4. Founder and lead gaps designed around (register: `docs/execution/wave-3/founder-decisions-needed.md` section 6d, OD-CON-004-01 and -02 and the hand-offs)
+
+- **G-1** Does removing a member also deactivate their Supply technician record (terminal `INACTIVE`), and with which reason code?
+- **G-2** How does an administrator tell which member is which technician (a display name, a join of technician to member)? Needs a decision on what person data the administrator may see.
+- **G-3** Tying a technician slot to its invitation (H-10) needs a Supply to Identity read port: ADR.
+- **G-4** Which app hosts the acceptance screen, and how a not-yet-registered invitee reaches it.
+
+## 5. Evidence and completion
+
+Filled at delivery.
