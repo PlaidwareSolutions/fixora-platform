@@ -68,4 +68,8 @@ Honest reading of the requirement text: "Change a member's role" over a vocabula
 
 ## 5. Evidence and completion
 
-See the final entry below, written after the pre-flight.
+Run in this worktree on the final tree (PostgreSQL 16 and a local Redis; databases and ports private to this worktree; PostgreSQL 18 was not run locally, CI on the exact head is the gate): `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm run lint:root`, `pnpm run secrets:scan`, `pnpm contracts:validate` (after `pnpm contracts:generate`), `pnpm test` (70 tasks), `pnpm test:contract`, `pnpm test:architecture` (31 tasks), `pnpm run workspace:test` (1327 tests, 0 failed), `pnpm build` then `pnpm run bundles:check`; the full `apps/api` integration suite (58 files, 482 tests, 0 failed; the three Redis suites need `REDIS_URL` and passed with it), the Customer & Identity integration suite (23 files, 276 tests, which includes the census suite: 95 keys, `contractor_admin` 18, `platform_admin` 69), the Marketplace Supply integration suite (14 files, 122 tests) and the platform database suite (6 files, 54 tests, which includes the migration gate); `playwright test con-00 con-011` (42 passed).
+
+Counts after this lane: operations 135 (was 134), bootstrap `routes` 135, published routes with access 132, Identity route table 30 permissions. The Supply matrix (39 routes, 28 public, 54 allow, 290 deny) and `SUPPLY_PERMISSIONS` (26) are untouched: the new route is an Identity route and its matrix is in `organization.integration.test.ts` and `authorization-matrix.integration.test.ts`.
+
+Completion: pending independent review and merge; DONE only by reconciliation after merge.
