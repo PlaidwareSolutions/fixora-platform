@@ -53,8 +53,23 @@ Also: `agreement-repository.integration.test.ts` (one row per company and versio
 
 ## 5. Resync with FIX-CON-003 (#273)
 
-CON-003 pins: 130 operations, bootstrap routes 130, matrix 35 routes (24 public), allow 47, deny 262, api contract published 127. This lane adds three routes, 5 allow and 21 deny attempts: after the merge the pins are **133 operations, bootstrap 133, matrix 38 routes (27 public), allow 52, deny 283, published 130**. On `1dd67054` alone they read 132, 37 (26), 50, 276 and 129.
+#273 landed while this lane was built (`162cffd0`) and was merged in. The stacked pins are: 133 operations, bootstrap routes 133, matrix 38 routes (27 public-side, 11 staff), allow 52, deny 283, published routes in the API contract test 130. The contractor `routes.ts`, `NAV` (Dashboard, Technicians, Company profile), funnel list and the `con-001` navigation assertion keep both sides; the screen uses CON-003's `offersSection`.
 
-## 6. Completion
+## 6. Evidence (head after the merge)
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint`, `pnpm typecheck`, `pnpm format:check` | 85 of 85, 83 of 83, clean |
+| `pnpm contracts:validate` | clean, baseline comparison additive |
+| `pnpm test:architecture` | 31 of 31 |
+| `pnpm workspace:test` | 1327 pass, 0 fail |
+| `apps/contractor` unit | 13 files, 84 tests |
+| `apps/api` full integration (`pnpm test:integration`, `REDIS_URL` set) | 58 files, 479 passed, 1 todo |
+| `domains/marketplace-supply` integration | 14 files, 122 passed |
+| `domains/customer-identity` integration (seeds census) | 23 files, 271 passed |
+| `platform/database` integration (migration gate) | 6 files, 54 passed |
+| Browser: `con-001`, `con-002`, `con-003` specs | 24 passed (`con-002` alone: 8 passed, three runs in a row) |
+
+## 7. Completion
 
 Pending independent review and merge; DONE only by reconciliation after merge.
