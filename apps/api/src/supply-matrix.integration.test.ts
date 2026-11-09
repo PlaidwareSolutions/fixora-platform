@@ -1,7 +1,11 @@
-import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/application';
+import {
+  SUPPLY_PERMISSIONS,
+  type SupplyApplication,
+} from '@fixora/domain-marketplace-supply/application';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { apiRoutes } from './routes/index.js';
+import { supplyRoutes } from './routes/supply.js';
 import { stubApiDomains } from './test-support/domains.js';
 import { type IdentityApi, sessionAs, startIdentityApi } from './test-support/identity-api.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
@@ -585,6 +589,10 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           path: '/manage/contractors',
           body: { legal_name: 'Fixture Plumbing LLC' },
           ids: {},
+          // Allowed for a staff member of the technician's own company too, with a caller-chosen
+          // provider reference: harmless today because eligibility reads no background check. When
+          // OD-W3-04 / FD-08 makes a check an eligibility input this must gain an independence
+          // check or a provider-side binding of the reference to the subject (plan hand-off H-2).
           allow: [{ label: 'staff', who: c.staff, status: 201 }],
           deny: staffDeny(c),
           writes: false,
@@ -784,6 +792,18 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       rows.map((row) => row.operationId).sort(),
     );
     expect(supply).toHaveLength(34);
+    // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
+    // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
+    const emitted = supplyRoutes({
+      application: { commands: {}, queries: {} } as unknown as SupplyApplication,
+      regionExists: () => Promise.resolve(true),
+    });
+    expect(emitted.map((route) => route.operationId).sort()).toEqual(
+      rows.map((row) => row.operationId).sort(),
+    );
+    for (const route of emitted) {
+      expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
+    }
     expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
     expect(rows.filter((row) => row.kind === 'public')).toHaveLength(23);
     for (const route of supply) {

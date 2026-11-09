@@ -167,6 +167,14 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     if (audit === undefined) throw new Error('no audit row');
     expect([audit.actor_type, audit.actor_id]).toEqual(['user', world.reviewer.userId]);
     expect(audit.action).toBe(action);
+    // the state before is `after_summary.from`; `before_summary` is null for a Supply decision (F-3)
+    const [{ before_summary: beforeSummary } = { before_summary: undefined }] = await world.sql<{
+      before_summary: unknown;
+    }>(
+      'SELECT before_summary FROM platform.audit_events WHERE resource_id = $1 AND request_id = $2',
+      [resourceId, meta.request_id],
+    );
+    expect(beforeSummary).toBeNull();
     expect(audit.correlation_id).toBe(meta.correlation_id);
 
     // the request log names the operation and the same actor
