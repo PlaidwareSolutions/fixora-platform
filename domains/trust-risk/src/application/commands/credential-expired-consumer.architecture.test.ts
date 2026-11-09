@@ -128,6 +128,17 @@ describe('FIX-RISK-010: the CREDENTIAL_EXPIRED consumer imports no Supply packag
     }
     expect(specifiers).toContain('@fixora/event-types');
     // trigger discipline: the four fields it reads, and no credential code, version or expiry
-    expect(source).not.toMatch(/payload\.credential_code|payload\.expires_at|credential_version/);
+    expect(source).not.toMatch(/\.(credential_code|expires_at|credential_version|status)\b/);
+    // a mutation case: the widened scan catches a read through any receiver
+    for (const bad of [
+      'typed.credential_code',
+      'event.payload.expires_at',
+      'x.credential_version',
+      'p.status',
+    ]) {
+      expect(/\.(credential_code|expires_at|credential_version|status)\b/.test(bad), bad).toBe(
+        true,
+      );
+    }
   });
 });

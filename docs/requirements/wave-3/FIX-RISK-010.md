@@ -39,6 +39,14 @@ Versioned, no invented threshold.
 
 Server-side, staff only.
 
+### Permission keys (ADR-0012 R11; set by the plan, migration `0035`)
+
+| Key | Resource type | Holder |
+| --- | --- | --- |
+| `risk.eligibility-block.create` | none | `platform_admin` |
+| `risk.eligibility-block.clear` | `eligibility_block` | `platform_admin` |
+| `risk.eligibility-block.read` | none | `platform_admin` |
+
 ## API Contracts
 
 As the plan states.

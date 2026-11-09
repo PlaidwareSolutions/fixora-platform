@@ -22,7 +22,12 @@ import {
 } from '@fixora/domain-customer-identity/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
-import { createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  DECISION_POOL_SETTINGS,
+  type Database,
+  createDatabase,
+  databaseSection,
+} from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import {
   type LogSink,
@@ -245,11 +250,20 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
     exporter: options.telemetryExporter ?? createLogExporter(logger),
   });
   const recordTick = tickRecorder(telemetry);
+  // FIX-RISK-010 M-1 (ADR-0011 P1): the pool Trust & Risk's block reader runs on, opened once the
+  // migration gate has passed; a consumer or job holding a transaction of `database` never waits on
+  // its own pool for the reader's connection
+  let decisionDatabase: Database | undefined;
   try {
     try {
       await database.assertSchemas();
       // FIX-DEP-007 D4: never dispatch against a ledger missing a migration this build carries
       await database.awaitMigrations({ ...MIGRATION_GATE, signal: options.signal });
+      decisionDatabase = (options.createDatabase ?? createDatabase)({
+        config: config.database,
+        logger,
+        pool: DECISION_POOL_SETTINGS,
+      });
     } catch (error) {
       logger.error('fixora-worker failed to start', describeError(error));
       throw error;
@@ -338,7 +352,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           outbox,
           requirements: NO_REQUIREMENTS,
           blocks: createEligibilityBlockPort(
-            createEligibilityBlockStateReader({ database, logger }),
+            createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
           ),
           serviceArea: UNKNOWN_SERVICE_AREA,
           expiration: { ...SUPPLY_JOB_SETTINGS.expiration, warningWindowMs: supplyWarningWindowMs },
@@ -495,7 +509,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       await connection.close();
     }
   } finally {
-    await database.close();
+    try {
+      await decisionDatabase?.close();
+    } finally {
+      await database.close();
+    }
     logger.info('fixora-worker stopped');
   }
 }

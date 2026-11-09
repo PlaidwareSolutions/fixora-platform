@@ -355,7 +355,13 @@ describe('FIX-RISK-010 the eligibility block table and repository against a real
         { reason_code: 'licence lapsed' },
         'eligibility_blocks_reason_code_check',
       ],
-      ['a status outside the set', { status: 'RELEASED' }, 'eligibility_blocks_status_check'],
+      [
+        'a status outside the set (the insert guard fires first)',
+        { status: 'RELEASED' },
+        'eligibility_blocks_born_active',
+      ],
+      ['a block born CLEARED', { status: 'CLEARED' }, 'eligibility_blocks_born_active'],
+      ['a block born EXPIRED', { status: 'EXPIRED' }, 'eligibility_blocks_born_active'],
       [
         'an actor type outside the set',
         { created_by_actor_type: 'anonymous' },
@@ -373,26 +379,9 @@ describe('FIX-RISK-010 the eligibility block table and repository against a real
         'eligibility_blocks_source_event_type_check',
       ],
       [
-        'a CLEARED block with no clear columns',
-        { status: 'CLEARED' },
-        'eligibility_blocks_clear_columns_check',
-      ],
-      [
         'clear columns on an ACTIVE block',
         { clear_reason_code: 'CREDENTIAL_RENEWED' },
         'eligibility_blocks_clear_columns_check',
-      ],
-      [
-        'a clear reason outside the set',
-        {
-          status: 'CLEARED',
-          clear_reason_code: 'BECAUSE',
-          clear_operation_id: newId(),
-          cleared_by_actor_type: 'user',
-          cleared_by_actor_id: newId(),
-          cleared_at: new Date(),
-        },
-        'eligibility_blocks_clear_reason_code_check',
       ],
     ])('%s', async (_name, values, constraint) => {
       expect(constraintOf(await rejection(rawInsert(values)))).toBe(constraint);

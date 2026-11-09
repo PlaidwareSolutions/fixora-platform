@@ -33,6 +33,7 @@ const RISK_TABLES = [
 
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
+  'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
   'guard_exclusive_active',
   'guard_policy_condition_write',
@@ -321,6 +322,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       [RISK_TABLES],
     );
     expect(own.map((row) => row.proname).sort()).toEqual([
+      'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
       'guard_exclusive_active',
       'guard_policy_condition_write',
@@ -337,8 +339,8 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     // 16 of 0010, the two lifecycle guards of 0013 (FIX-RISK-003 D13), the three of risk_findings
     // (0026, FIX-RISK-006: content guard, no delete, no truncate) and the three of eligibility_blocks
-    // (0034, FIX-RISK-010: update guard, no delete, no truncate)
-    expect(triggers.length).toBe(24);
+    // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard
+    expect(triggers.length).toBe(25);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }

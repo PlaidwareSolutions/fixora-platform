@@ -45,7 +45,7 @@ None of D-1 to D-16 is a Constitution section 31 trigger: no new technology, dep
 | AC | Test (kind) |
 | --- | --- |
 | An expired credential creates a block | `credential-expired-consumer.integration.test.ts`: a `CREDENTIAL_EXPIRED` for a technician, and one for contractor-held insurance, each through `consumeOnce`: one block of the right subject and reason code, one audit row, one `ELIGIBILITY_BLOCK_CREATED`; a second delivery and a second event for the same credential change nothing; concurrent deliveries leave one block; a malformed payload writes nothing |
-| An unreadable block state makes Supply refuse | `block-state.integration.test.ts` (reader: `CLEAR`, `BLOCKED`, a cleared block is `CLEAR`, `UNKNOWN` on a closed database and on invalid input, never a throw) and `apps/api` adapter test: the port answers `UNKNOWN` and Supply's `evaluateEligibility` refuses |
+| An unreadable block state makes Supply refuse | `eligibility-block-state.integration.test.ts` (reader: `CLEAR`, `BLOCKED`, a cleared block is `CLEAR`, `UNKNOWN` on a closed database; `eligibility-block-state.test.ts`: `UNKNOWN` for any failure or malformed input, never a throw); `apps/api` and `apps/worker` adapter unit tests (the port answers `UNKNOWN` for anything but `CLEAR` or `BLOCKED`) and `supply-blocks.integration.test.ts` of both (real block, closed database, `UNKNOWN`); the worker port test on a decision pool of one connection (M-1); and `eligibility.test.ts` of Supply, which takes an otherwise eligible technician through `evaluateEligibility` with `CLEAR`, `UNKNOWN` and `BLOCKED` (only `CLEAR` passes) |
 | Clearing is audited | `block-commands.integration.test.ts`: the clear writes `risk.eligibility-block.clear` with before and after and the clear reason code, publishes `ELIGIBILITY_BLOCK_CLEARED`, a replay writes neither, a second clear is `ELIGIBILITY_BLOCK_TRANSITION_INVALID` |
 | Events | `eligibility-block-events.contract.test.ts`: registered at v1, `INTERNAL`, examples validate, every required field, an extra field or an out-of-set value fails, builders pass the real envelope validation, redaction by sentinels, every string property bounded |
 | Domain | `eligibility-block.test.ts` (factory, closed sets, actor and reason pairing), `eligibility-block-repository.integration.test.ts` (insert, active-cause key, operation reuse, guard trigger, no delete, CHECKs) |
@@ -101,9 +101,18 @@ Each key rule was broken once in the source, the named suite run against Postgre
 
 `pnpm lint` (85 tasks), `pnpm typecheck` (83), `pnpm format:check`, `pnpm test` (unit: all packages, root node tests 1327), `pnpm test:contract` (39 tasks), `pnpm test:architecture` (27), `pnpm events:validate` (169 catalogued, 63 registered contracts with valid examples), `pnpm db:validate`, `node --test scripts/validate-workspace.domains.test.mjs` (27 of 27); integration on PostgreSQL 16: `domains/trust-risk` (27 files, 483 tests), `apps/api` (51 files, 355 tests), `apps/worker` (4 files, 26 tests), `platform/database` (6 files, 54 tests). The full CI battery on the exact head is the gate.
 
-### 7.3 Fix round
+### 7.3 Fix round (HIGH review: CHANGES REQUIRED, one major, three minors, four notes)
 
-Placeholder: filled if the HIGH review finds anything.
+| Finding | What it got |
+| --- | --- |
+| M-1 | `fixora-worker` opens a **decision pool** (`DECISION_POOL_SETTINGS`) after the migration gate and builds Trust & Risk's block reader on it, closing it at shutdown (the `retention-holds.ts` precedent, ADR-0011 P1); the reader no longer takes a second connection from the pool whose transaction the recalculation holds. New `apps/worker/src/supply-blocks.integration.test.ts`: with a decision pool of one connection the port answers `CLEAR` then `BLOCKED` while the caller holds a main-pool transaction, and a reader wrongly built on the caller's own saturated pool answers `UNKNOWN` within its bound, never `CLEAR` and never a hang |
+| m-1 | The consumer casts the payload to `Pick<CredentialExpiredPayloadV1, 'credential_id' \| 'contractor_id' \| 'technician_id' \| 'kind'>`; the architecture test now refuses `.credential_code`, `.expires_at`, `.credential_version` and `.status` on any receiver, with mutation cases |
+| m-2 | Section 3 wording corrected to what each test shows; Supply's `eligibility.test.ts` gained the assertion through `evaluateEligibility` (`CLEAR` passes, `UNKNOWN` gives `BLOCK_STATE_UNKNOWN`, `BLOCKED` gives `ELIGIBILITY_BLOCKED`) |
+| m-3 | `founder-decisions-needed.md`: the FIX-RISK-010 row now states the delivered state; new row **OD-RISK-010-01** (block duration and auto-expiry, value absent, decision pending, no threshold) |
+| N-1 | Migration `0034` gained a `BEFORE INSERT` guard (`risk.guard_eligibility_block_insert`, constraint name `eligibility_blocks_born_active`): a block cannot be born `CLEARED` or `EXPIRED`; the repository, schema and drop-list tests follow |
+| N-2 | The pairing of a clear reason with a block reason is **deliberately unconstrained** today (no route exists, every clear is audited with its reason code); it is decided with FIX-RISK-012's governed override |
+| N-3 | No policy version is recorded on a block: the required-credential policy belongs to FIX-RISK-013 and OD-W3-02, and nothing is invented here |
+| N-4 | `docs/requirements/wave-3/FIX-RISK-010.md` lists the three keys, their resource types and holder (`platform_admin`) |
 
 ### 7.4 Hand-offs
 
@@ -126,4 +135,4 @@ Placeholder: filled if the HIGH review finds anything.
 - **An unreadable block state makes Supply refuse: met.** The reader answers `CLEAR`, `BLOCKED` or `UNKNOWN` and never throws; both deployables compose Supply over it; the adapter maps anything but `CLEAR` or `BLOCKED` to `UNKNOWN`, which Supply's check treats as a problem (BH-1, BH-2, BH-12).
 - **Clearing is audited: met.** Before and after, the closed reason code, one `ELIGIBILITY_BLOCK_CLEARED`; a replay writes neither (BH-5, BH-6).
 - **Placeholders, each failing closed:** the block duration (absent, D-5, H-3), the requirement set (OD-W3-02, FIX-RISK-013), the credential vocabulary of the reason codes (engineering-defined, closed, no threshold).
-- **Reviews:** pending (HIGH).
+- **Reviews:** HIGH review CHANGES REQUIRED, fixed in section 7.3; re-review pending. Security review clean.

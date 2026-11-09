@@ -76,6 +76,24 @@ CREATE INDEX eligibility_blocks_subject_idx
 
 -- Guards -------------------------------------------------------------------------------------------
 
+-- A block is born ACTIVE: it cannot be inserted CLEARED or EXPIRED, so "EXPIRED has no writer" holds
+-- at the database level too (D-5).
+CREATE FUNCTION risk.guard_eligibility_block_insert() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.status <> 'ACTIVE' THEN
+    RAISE EXCEPTION 'risk.eligibility_blocks: a block is born ACTIVE'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'eligibility_blocks_born_active';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER eligibility_blocks_guard_insert
+  BEFORE INSERT ON risk.eligibility_blocks
+  FOR EACH ROW EXECUTE FUNCTION risk.guard_eligibility_block_insert();
+
 -- Everything but the clear columns, the status, the version and the update time is fixed once the
 -- block exists, and the only status change is ACTIVE to CLEARED: a CLEARED or EXPIRED block never
 -- changes again.

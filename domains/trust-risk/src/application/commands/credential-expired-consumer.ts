@@ -62,7 +62,11 @@ export function createCredentialExpiredConsumer(
           `${CREDENTIAL_EXPIRED_CONSUMER}: the payload lacks a credential, holder or kind`,
         );
       }
-      const typed = payload as unknown as CredentialExpiredPayloadV1;
+      // the four fields the handler may read, and no others: the type has no credential code to reach for
+      const typed = payload as unknown as Pick<
+        CredentialExpiredPayloadV1,
+        'credential_id' | 'contractor_id' | 'technician_id' | 'kind'
+      >;
       const reasonCode: EligibilityBlockReasonCode =
         typed.kind === 'INSURANCE' ? 'INSURANCE_EXPIRED' : 'CREDENTIAL_EXPIRED';
       const result = await create.handle(tx, {
