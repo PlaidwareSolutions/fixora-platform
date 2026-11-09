@@ -6,6 +6,7 @@ export {
   STORAGE_ORIGIN,
   WEB_ORIGIN,
 } from './ports.js';
+export { CONTRACTOR_ORIGIN } from './contractor.js';
 export { HOMEOWNER_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {

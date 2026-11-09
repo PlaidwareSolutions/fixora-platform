@@ -75,10 +75,11 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 (`RAILWAY_ISOLATION`), so a variable the owner sets by hand has a declared place: a service's
 `sealedVariables` lists its **names**. On Development and Staging:
 
-| Service         | `sealedVariables`                                  | Selected by                       |
-| --------------- | -------------------------------------------------- | --------------------------------- |
-| `fixora-api`    | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)        |
-| `homeowner-web` | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`) |
+| Service          | `sealedVariables`                                  | Selected by                       |
+| ---------------- | -------------------------------------------------- | --------------------------------- |
+| `fixora-api`     | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)        |
+| `homeowner-web`  | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`) |
+| `contractor-web` | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`) |
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
