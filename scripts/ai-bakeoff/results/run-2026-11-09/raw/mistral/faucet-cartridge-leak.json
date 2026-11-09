@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "faucet-cartridge-leak",
+  "dryRun": false,
+  "latencyMs": 3574,
+  "usage": {
+    "inputUnits": 1255,
+    "outputUnits": 257
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The single-handle kitchen faucet has two likely failure points: (1) the internal cartridge (or seals) is worn, causing the spout to drip continuously when the handle is off, and (2) the O-ring or packing at the handle base has degraded, allowing water to seep out around the handle when the faucet is on. The stiffness and grittiness of the handle movement further suggest mineral buildup or cartridge wear.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": null,\n    \"next_step\": \"technician\",\n    \"rationale\": \"The evidence—continuous spout drip, water seepage at the handle base when the faucet is on, and stiff/gritty handle movement—strongly indicates a worn cartridge and degraded O-rings/packing. The faucet's age (10 years) supports this diagnosis. While a DIY-savvy homeowner could replace the cartridge and O-rings, the stiffness suggests potential complications (e.g., corroded parts), making a technician visit advisable for a reliable repair.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

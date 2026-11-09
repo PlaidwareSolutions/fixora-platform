@@ -1,0 +1,15 @@
+{
+  "provider": "vertex",
+  "model": "gemini-3-flash-preview",
+  "case": "breaker-scorch",
+  "dryRun": false,
+  "latencyMs": 7850,
+  "usage": {
+    "inputUnits": 2704,
+    "outputUnits": 898
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The 20A circuit breaker has suffered a catastrophic thermal failure, likely caused by a high-resistance connection at the breaker-to-busbar interface or an internal mechanical failure. The use of high-draw appliances like a space heater and toaster oven on a single circuit likely exacerbated a loose connection, leading to arcing, heat generation, and the visible melting/scorching.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": \"Immediate fire hazard and risk of electrical shock. Melting plastic and scorch marks indicate localized heat high enough to ignite materials within the panel.\",\n    \"next_step\": \"diy_never\",\n    \"rationale\": \"The presence of a burning smell, visible melting of the breaker housing, and soot streaks are signs of a critical electrical fault. The fact that the breaker did not trip despite physical damage suggests the safety mechanism is compromised. A licensed electrician is required to inspect the panel's busbar for damage and safely replace the faulty hardware.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

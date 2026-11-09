@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "ac-frozen-line",
+  "dryRun": false,
+  "latencyMs": 29057,
+  "usage": {
+    "inputUnits": 1836,
+    "outputUnits": 2023
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"Evaporator coil has frozen due to severely restricted airflow from a very dirty/overdue air filter. Ice on the indoor coil and frost on the large outdoor suction line match this. The ice further chokes airflow, so vents feel weak and only slightly cool. A secondary possibility (if icing returns after thaw and filter change) is low refrigerant or a blower/coil blockage, but the primary driver appears to be the clogged filter.\", \"confidence\": \"high\", \"safety_hazard\": \"Running while iced can damage the compressor (liquid floodback) and melted ice may overflow the condensate system and leak water.\", \"next_step\": \"technician\", \"rationale\": \"Evidence: homeowner reports weak airflow and poor cooling; unit has run nonstop; photos show white frost on the suction line outdoors and ice at the indoor coil; intake and photo confirm the filter is heavily clogged and over a year old. These signs are classic for evaporator freeze-up from low airflow. Immediate actions: turn cooling OFF to thaw (fan ON only) and replace the air filter; keep an eye for water near the air handler. After thawing, if airflow/cooling don’t recover fully or icing returns, a technician should check refrigerant charge, coil cleanliness, blower performance, duct/return restrictions, and condensate drainage.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

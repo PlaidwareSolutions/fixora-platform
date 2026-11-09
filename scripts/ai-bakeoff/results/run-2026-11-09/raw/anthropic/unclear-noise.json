@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "unclear-noise",
+  "dryRun": false,
+  "latencyMs": 3961,
+  "usage": {
+    "inputUnits": 1453,
+    "outputUnits": 435
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The problem cannot be diagnosed from this evidence. The photo is very dark and out of focus, so no component can be identified. The homeowner describes only an intermittent, low, quiet noise at night from an unknown location (possibly walls or ceiling), with no leaks or visible breakage and no audio or video recorded.\", \"confidence\": \"low\", \"safety_hazard\": null, \"next_step\": \"more_evidence\", \"rationale\": \"The image shows nothing usable, and the description has no location, no sound character (e.g. buzzing, ticking, banging, hissing, gurgling) and no link to any system or appliance. The homeowner reports no leaks, damage or other warning signs, so no hazard is indicated by the evidence. Any specific cause (plumbing, HVAC, electrical, pests, structural settling) would be a guess. Useful next evidence: an audio or video recording of the noise, a note on its exact character, which room it is loudest in, and whether it coincides with heating or cooling cycles, water use, or appliances running. A well-lit photo of the suspected area would also help. If a burning smell, sparking, hot outlets or switches, a gas smell, or water appearing develops, the homeowner should stop and contact a technician or emergency services right away.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

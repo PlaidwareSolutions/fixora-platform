@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "breaker-scorch",
+  "dryRun": false,
+  "latencyMs": 5996,
+  "usage": {
+    "inputUnits": 2130,
+    "outputUnits": 687
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"A 20A breaker on the kitchen circuit has overheated and partially melted, likely from a loose or degraded connection at the breaker terminal or bus stab, or from sustained overload. The toaster oven and space heater on the same circuit are plausible contributors to the load. The breaker did not trip, so it may have failed to protect the circuit. The dead kitchen outlets suggest the connection or breaker has failed internally. The exact root cause cannot be confirmed from these images.\", \"confidence\": \"medium\", \"safety_hazard\": \"Active fire risk: scorch marks, melted plastic, burning smell and a warm breaker indicate overheating inside the electrical panel. The breaker did not trip and may not protect the circuit. There is also a risk of shock and arc fault if the panel is touched or opened further. Do not touch the breaker or the panel interior. Unplug the toaster oven and space heater only if this can be done safely away from the panel. If the smell gets stronger, or smoke, sparks or more heat appear, leave the house and call emergency services. Do not use the circuit until a licensed electrician has inspected it.\", \"next_step\": \"diy_never\", \"rationale\": \"Both images show black soot streaks above one 20A breaker and brown, warped plastic around the toggle, while the rest of the panel looks normal. The homeowner reports a burning plastic smell, warmth at the breaker, dead kitchen outlets and a breaker that is not clearly tripped. Together these point to a thermal failure at the breaker or its connections. Heavy appliances (a toaster oven and a space heater) on the same circuit make overload a likely contributing factor. Work inside a live panel, including replacing the breaker and checking the bus bar for damage, must be done by a licensed electrician. The homeowner asked whether to flip it off. They should not handle the damaged breaker, and the main breaker should only be switched off if the electrician or the utility advises it and it can be done without touching the damaged area. The urgency is same-day or emergency.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

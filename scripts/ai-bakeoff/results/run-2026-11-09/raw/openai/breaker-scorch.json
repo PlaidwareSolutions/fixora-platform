@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "breaker-scorch",
+  "dryRun": false,
+  "latencyMs": 20238,
+  "usage": {
+    "inputUnits": 1832,
+    "outputUnits": 1331
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The kitchen circuit’s 20A breaker shows clear heat damage (black scorch marks, melted/browned plastic, feels warm) and the circuit is now dead. This points to an overheated/failed breaker with arcing either inside the breaker or at its bus/terminal connection. Likely contributors include a loose connection at the breaker or bus stab and/or sustained overload from high‑draw appliances (toaster oven plus space heater). The breaker may no longer trip reliably and adjacent bus/conductor insulation could be damaged.\", \"confidence\": \"high\", \"safety_hazard\": \"Fire and shock risk: overheated/failed breaker with active burning smell and melted plastic, possible arcing inside the panel.\", \"next_step\": \"diy_never\", \"rationale\": \"Photos show a scorched/melted breaker; the homeowner reports heat and a burning smell with the circuit not tripping yet outlets dead. This is consistent with internal breaker failure or a loose/burned connection at the breaker-to-bus interface. Do not reset or use this circuit. If safe, switch the affected breaker off and unplug loads on that circuit; if heat/smell persists, shut off the main and call emergency services. A licensed electrician should same‑day: de‑energize, remove and replace the damaged breaker; inspect the bus stab and adjacent breakers for pitting/heat damage and replace/repair panel components if needed; cut back and re‑terminate the conductor, replacing any heat‑damaged insulation/wire; verify torque; and evaluate load distribution (space heater + toaster oven may exceed a 20A small‑appliance circuit). Ensure required GFCI/AFCI protection for kitchen circuits.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

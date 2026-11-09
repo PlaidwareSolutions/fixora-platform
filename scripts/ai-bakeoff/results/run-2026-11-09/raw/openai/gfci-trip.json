@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "gfci-trip",
+  "dryRun": false,
+  "latencyMs": 38195,
+  "usage": {
+    "inputUnits": 1198,
+    "outputUnits": 2545
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The bathroom receptacle is a GFCI. It trips only when the hair dryer is turned on; lighter loads (phone charger, toothbrush) are fine and there are no burn/scorch marks. This pattern is most consistent with the GFCI correctly detecting small ground‑fault/leakage current from the hair dryer (exacerbated by bathroom humidity) or moisture/neutral‑to‑ground leakage somewhere on the bathroom GFCI circuit or within the box. The dryer operating in other rooms (which may not be GFCI‑protected) does not rule out a small leakage fault. A weakened/aging GFCI is also possible but not proven by the evidence.\", \"confidence\": \"medium\", \"safety_hazard\": \"Potential electric shock risk: repeated GFCI tripping indicates leakage/ground fault in a wet location.\", \"next_step\": \"technician\", \"rationale\": \"Evidence: GFCI outlet near sink trips immediately with hair dryer; light loads OK; outlet face is cool/clean; trips more in humid conditions. Interpretation: GFCIs trip at ~5 mA of imbalance; hair dryers often have slight leakage that can increase with moisture. Alternatively, moisture or a neutral‑to‑ground fault on the bathroom GFCI circuit (in the box or downstream) can cause trips under load. The fact that the dryer works elsewhere is not conclusive if those receptacles are not GFCI. Technician should: 1) Test the hair dryer on a known GFCI circuit to check for repeat tripping and measure leakage if possible. 2) Inspect the bathroom GFCI box and downstream devices for moisture intrusion, incorrect line/load connections, neutral‑to‑ground contact, or loose/backsized terminations. 3) Test the GFCI with a proper tester; replace it if it fails tests or nuisance‑trips with no measurable leakage. This addresses both a potentially faulty appliance and any circuit/wiring/moisture issues.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}
