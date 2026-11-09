@@ -106,7 +106,7 @@ test('AC: signed out, the roster redirects to sign-in and calls nothing (real AP
   expect(apiCalls).toEqual([]);
 });
 
-test('AC: an administrator sees the roster with server-reported status, pages it, and opens a detail', async ({
+test('AC: an administrator sees the roster with server-reported status, and pages it', async ({
   page,
   checkAccessibility,
 }) => {

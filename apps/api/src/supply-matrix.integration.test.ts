@@ -954,8 +954,9 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   });
 
   test('listTechnicians returns only its own technicians and a foreign cursor yields nothing (FIX-CON-003)', async () => {
-    const own = await world.invite(cast.a);
+    // B's first, so a cursor that lost its contractor scope would still return all of A's rows
     const foreign = await world.invite(cast.b);
+    const own = await world.invite(cast.a);
     const list = await world.get(
       cast.a.admin,
       'listTechnicians',
@@ -997,5 +998,13 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       `/contractors/${cast.a.id}/technicians?limit=0`,
     );
     expect(bad.status).toBe(400);
+    for (const query of ['limit=51', 'after=not-a-uuid']) {
+      const refused = await world.get(
+        cast.a.admin,
+        'listTechnicians',
+        `/contractors/${cast.a.id}/technicians?${query}`,
+      );
+      expect([query, refused.status]).toEqual([query, 400]);
+    }
   });
 });

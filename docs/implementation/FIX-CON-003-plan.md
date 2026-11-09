@@ -46,7 +46,7 @@
 
 ## 4. Evidence
 
-Recorded in the lane report: pre-flight commands and results.
+Full `apps/api` integration suite (`pnpm test:integration`, 58 files): 55 files passed without Redis (457 tests passed, 16 skipped, 1 todo) and the 3 files that need Redis (`rate-limit`, `readiness`, `vertical-slice`) passed with `REDIS_URL` set (with `bootstrap`, 19 tests in the 4-file re-run). `supply-matrix`: 40 tests passed. Review round 1 fixes: M-1 bootstrap `routes: 130`; m-1 foreign technician created before the company's own; m-2 `limit=51` and `after=not-a-uuid` refused 400.
 
 ## 5. Completion
 
