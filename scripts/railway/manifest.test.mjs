@@ -2627,8 +2627,12 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       if (service.name === 'fixora-api') {
         service.variables.API_CORS_ALLOWED_ORIGINS = STAGING_CORS;
       }
-      // FIX-HO-001 D8, FIX-CON-001: a client that calls the API uses its own environment's API domain
-      if (service.name === 'homeowner-web' || service.name === 'contractor-web') {
+      // FIX-HO-001 D8, FIX-TECH-001, FIX-CON-001: a client that calls the API uses its own environment's API domain
+      if (
+        service.name === 'homeowner-web' ||
+        service.name === 'technician-web' ||
+        service.name === 'contractor-web'
+      ) {
         service.variables.PUBLIC_API_BASE_URL = `https://${STAGING_HOSTS['fixora-api']}`;
       }
     }

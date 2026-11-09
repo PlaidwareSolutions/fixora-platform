@@ -123,9 +123,12 @@
         "APP_ENV": "staging",
         "SERVICE_NAME": "technician-web",
         "PUBLIC_APP_ENV": "staging",
+        "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
+        "PUBLIC_AUTH_PROVIDER": "none",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
+      "sealedVariables": ["PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN"],
       "customDomains": [
         {
           "hostname": "fixora-staging-technician.nawazcoded.me",

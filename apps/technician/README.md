@@ -8,39 +8,44 @@
 | Specification   | `docs/03-apps/technician-app-specification.md`                |
 | Local dev port  | 3002 (`pnpm --filter @fixora/technician-web dev`)             |
 
-Created by **FIX-REPO-002** as a buildable Next.js skeleton: one root layout and one static
-placeholder page, a Next.js configuration with `reactStrictMode` and `poweredByHeader: false`, the
-shared `@fixora/tsconfig/next.json` preset and the shared `@fixora/eslint-config/next` lint preset.
+Created by **FIX-REPO-002** as a buildable Next.js skeleton; **FIX-TECH-001** gives it its front door:
+sign-in, the shell and the technician context, on the shared client contracts `@fixora/api-client`
+(generated from the contract) and `@fixora/auth-client` (the sign-in port and session controller),
+with the same patterns as `apps/homeowner` (FIX-HO-001). Record: `docs/implementation/FIX-TECH-001-plan.md`.
+
+## Routes (FIX-TECH-001 D3)
+
+| Route      | What it shows                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `/`        | the public entry screen; a signed-in person goes to `/home`                                                        |
+| `/sign-in` | the email-code sign-in (and the fixture token in development); the deep link asked for before sign-in is kept      |
+| `/home`    | the technician context: company, onboarding status by its closed code, service profile; or "No technician profile" |
+| `/health`  | the process serves requests                                                                                        |
+
+The context is read from the server and nothing else: `getOrganizationMemberships`, then
+`getMyTechnician` and `getContractor` per organization (`src/lib/context.ts`). The client never
+compares a role key and never calls an administrator route; a refused or missing self read means
+"no profile in that organization", any other failure is an error state. The session is 12 hours
+(OD-HO-001-04). Not built, by design: credential alerts and eligibility reason codes (the technician
+role cannot read them yet; hand-off H-1 in the plan), password and passkey sign-in, offers and schedule.
+
+## Configuration
+
+`.env.example` lists the server runtime and the `PUBLIC_*` values (`PUBLIC_API_BASE_URL`,
+`PUBLIC_AUTH_PROVIDER`, `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`). They are read by the server at request
+time and passed to the browser as props. Only the public token reaches the browser.
 
 ## What is deliberately not here
 
 Everything below is owned by later requirements and must not be added ahead of them:
 
-- Routes, screens, navigation, forms and every product journey (the client requirements for this
-  application).
-- Authentication, session handling and authorization UI (FIX-PLAT-005, client requirements).
-  Browser authentication integration is not delivered by FIX-PLAT-004, which provides only the
-  server-side authentication abstraction (`@fixora/platform-auth`); it remains deferred and no
-  owner is assigned here.
-- API integration through `@fixora/api-client`. The contract it is generated from exists since
-  FIX-API-002 (`contracts/api/openapi.yaml`); the typed client generator is chosen by the first
-  web-app requirement that calls the API (owner decision of 2026-10-31).
-- Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
-- Web App Manifest, service worker, installability, cache and update strategy, offline behaviour
-  and push readiness (Client & Experience Architecture Standard sections 9 to 14; the client
-  requirements and the `pwa-core` and `offline-sync` packages they create).
-- The startup call that loads this client's configuration and its delivery to the browser. Typed
-  configuration exists (`@fixora/platform-config`, FIX-PLAT-001): `.env.example` names the server
-  runtime variables of the Next.js process and the `PUBLIC_*` values a browser may receive; both
-  arrive with the client requirement that first consumes a value. Browser-bundle guardrails exist
-  (FIX-SEC-001): the architecture suite rejects a browser-bound module that imports server
-  configuration, Node-only code or `process.env`, or that names a `NEXT_PUBLIC_` key, and
-  `pnpm bundles:check` inspects the built output after `pnpm build`.
-- Health check path, deployment output mode, headers and edge configuration (FIX-OBS-001,
-  FIX-DEP-001, FIX-DEP-004). FIX-SEC-002 declares this client's edge controls in
-  `platform/security/edge/baseline.json` (applied at Cloudflare by FIX-DEP-004) and lets the API
-  answer this client's browser calls only once its origin is listed in the API's
-  `API_CORS_ALLOWED_ORIGINS`; the origin itself is an owner decision per environment.
+- Offers, schedule, job detail, credential and eligibility screens (FIX-TECH-002 to 004 and later).
+- Password, passkey and OAuth sign-in, and the claim-your-profile action.
+- Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`).
+- Web App Manifest, service worker, installability, offline behaviour and push readiness (Client &
+  Experience Architecture Standard sections 9 to 14).
+- Deployment output mode and edge configuration (FIX-DEP-*); the API answers this client's browser
+  calls only once its origin is listed in `API_CORS_ALLOWED_ORIGINS` (an owner decision per environment).
 
 ## Boundaries
 
@@ -49,5 +54,4 @@ Everything below is owned by later requirements and must not be added ahead of t
 - This application is a deployable, not a library: `exports` is closed and no workspace package
   may depend on it (`scripts/validate-workspace.mjs`).
 - Only public, non-secret configuration may reach the browser bundle.
-- Dependencies are declared only when the skeleton actually imports them; shared packages are
-  added by the requirements that use them.
+- Dependencies are declared only when the app actually imports them.

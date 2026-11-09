@@ -1,0 +1,7 @@
+/** The technician routes (FIX-TECH-001 D3). */
+export const ROUTES = Object.freeze({
+  entry: '/',
+  signIn: '/sign-in',
+  /** The technician context: who I am as a technician, my company and my status, from the server. */
+  home: '/home',
+});

@@ -11,6 +11,7 @@ import {
   IDP_WEB_ORIGIN,
   IDP_WEB_READY_URL,
   STORAGE_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
   WEB_ORIGIN,
 } from './ports.js';
 
@@ -82,6 +83,17 @@ export const HOMEOWNER_IDP_ENV: Readonly<Record<string, string>> = Object.freeze
   PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: 'public-token-test-e2e-standin-0001',
 });
 
+/** FIX-TECH-001: the technician app's runtime configuration under test (fixture provider, development only). */
+export const TECHNICIAN_ENV: Readonly<Record<string, string>> = Object.freeze({
+  APP_ENV: 'development',
+  SERVICE_NAME: 'technician-web',
+  SERVICE_VERSION: 'e2e',
+  PUBLIC_APP_ENV: 'development',
+  PUBLIC_API_BASE_URL: API_ORIGIN,
+  PUBLIC_AUTH_PROVIDER: 'fixture',
+  NEXT_TELEMETRY_DISABLED: '1',
+});
+
 export function webServers(): WebServerEntry[] {
   const path = process.env.PATH ?? '';
   mkdirSync(SERVER_LOG_DIR, { recursive: true });
@@ -96,7 +108,7 @@ export function webServers(): WebServerEntry[] {
         DATABASE_URL: databaseUrl(),
         E2E_API_PORT: String(E2E_PORTS.api),
         E2E_CONTROL_PORT: String(E2E_PORTS.control),
-        E2E_WEB_ORIGIN: `${WEB_ORIGIN},${IDP_WEB_ORIGIN},${CONTRACTOR_ORIGIN}`,
+        E2E_WEB_ORIGIN: `${WEB_ORIGIN},${IDP_WEB_ORIGIN},${CONTRACTOR_ORIGIN},${TECHNICIAN_WEB_ORIGIN}`,
         E2E_STORAGE_PORT: String(E2E_PORTS.storage),
       },
       reuseExistingServer: false,
@@ -119,6 +131,16 @@ export function webServers(): WebServerEntry[] {
       cwd: resolve(root, 'apps/homeowner'),
       url: IDP_WEB_READY_URL,
       env: { PATH: path, ...HOMEOWNER_IDP_ENV },
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      command: `node ${resolve(root, 'apps/technician/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.webTechnician)} --hostname 127.0.0.1 ${log('web-technician.log')}`,
+      cwd: resolve(root, 'apps/technician'),
+      url: `${TECHNICIAN_WEB_ORIGIN}/health`,
+      env: { PATH: path, ...TECHNICIAN_ENV },
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'ignore',
