@@ -22,8 +22,20 @@ export const RECENT_AUTHENTICATION_WINDOW_MS = 15 * 60 * 1000;
  */
 export const STAFF_SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000;
 
-/** The session-age rules a route may declare (`access.sessionAge`); one value today. */
-export const SESSION_AGE_RULES = Object.freeze({ staff: STAFF_SESSION_MAX_AGE_MS } as const);
+/**
+ * ADR-0014 amendment note of 2026-11-09 (founder round 10, decision 3): the longest a technician
+ * session may have lasted since the provider started it, enforced on the technician self routes.
+ * 12 hours (720 minutes) is the founder's decision (OD-HO-001-04 item 7); the technician client
+ * requests the same value (`TECHNICIAN_SESSION_MINUTES`). This is the one place the server's limit
+ * is declared.
+ */
+export const TECHNICIAN_SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+/** The session-age rules a route may declare (`access.sessionAge`): `staff` and `technician`. */
+export const SESSION_AGE_RULES = Object.freeze({
+  staff: STAFF_SESSION_MAX_AGE_MS,
+  technician: TECHNICIAN_SESSION_MAX_AGE_MS,
+} as const);
 export type SessionAgeRule = keyof typeof SESSION_AGE_RULES;
 
 /**

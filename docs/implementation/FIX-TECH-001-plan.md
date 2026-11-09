@@ -85,7 +85,7 @@ No change to `apps/api`, `packages/*`, `contracts/*`, `apps/contractor` or any d
 - **H-1 (owner: a new Supply requirement in Wave 3, or an amendment to FIX-VS-003's server part; recommended by the reviewer, to be chosen by the lead):** technician self reads of eligibility reason codes and credential status (M1), `getMyTechnicianEligibility` and `listMyTechnicianCredentials`. The Identity seed is a new migration that inserts permissions `technician.self.eligibility.read` and `technician.self.credential.read` (organization-typed) and grants them to the `technician` role in `identity.role_permissions`, in the shape of `0032_identity-supply-permissions.sql`. Needed for AC-2 in full and for the credential alerts. AC-2 is **[~] partial** and must not be closed by the reconciliation until H-1 lands (a `test.todo` for the reason-code display marks it).
 - **H-2 (optional, Supply/Identity):** one self read that lists the caller's technician records across organizations (M3).
 - **H-3 (owner, per environment):** the technician origin is already in `API_CORS_ALLOWED_ORIGINS`. Steps in order: (1) add the technician origin as an authorised domain in the Stytch Test environments, or email-code sign-in is refused from it; (2) seal `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` on `technician-web`; **then** (3) flip `PUBLIC_AUTH_PROVIDER` from `none` to `stytch` in the manifest and apply. The manifests ship `none` (the FIX-HO-001 precedent) so an apply cannot take the app from skeleton to an error on every route. Not done in this lane.
-- **H-4 (owner: next founder decision round; the lead carries it):** a `technician` session-age rule on the technician self routes (12 hours, OD-HO-001-04 item 7), with the ADR-0014 note it requires. The enforcement mechanism is a founder decision (the staff precedent OD-OPSW-001-04 was a round item). Until then the 12 hours is requested by the client and not enforced by the server (M5).
+- **H-4 (CLOSED 2026-11-09, founder round 10 decision 3):** the `technician` session-age rule (12 hours, OD-HO-001-04 item 7) is declared on the three technician self routes and enforced by the pipeline; ADR-0014 carries the dated note. Built in `docs/implementation/technician-session-age-plan.md`. The statements in M5 and section 3.4 that the server does not enforce it were true when written and are superseded by that plan.
 - **F-1:** extract the duplicated client shell modules into a shared package once a third client needs them.
 - **F-2:** password, passkey and the claim-your-profile screens are separate requirements.
 
@@ -111,7 +111,7 @@ No change to `apps/api`, `packages/*`, `contracts/*`, `apps/contractor` or any d
 ### 3.4 Not run / not done
 
 - Credential alerts and eligibility reason codes (H-1); AC-2 is **[~] partial** and must not be closed by reconciliation.
-- Server enforcement of the 12-hour technician session (H-4).
+- Server enforcement of the 12-hour technician session (H-4): not done in this requirement; closed afterwards by `docs/implementation/technician-session-age-plan.md`.
 - No real-data technician in the browser (the E2E authorizer cannot seed a Supply technician): the profile states are proven against a mocked API origin; FIX-VS-003's browser half owns the real journey.
 - No live identity-provider run, no Railway/Cloudflare/Staging action.
 

@@ -51,6 +51,16 @@ const POWER_ACTIONS = [
   'suspendUser',
 ];
 
+/**
+ * The technician self surface (technician.self.* permissions, FIX-SUP-002): the routes that declare
+ * the 12-hour technician session age (ADR-0014 note of 2026-11-09, founder round 10 decision 3).
+ */
+const TECHNICIAN_SELF_ROUTES = [
+  'createTechnicianProfile',
+  'getMyTechnician',
+  'submitTechnicianProfile',
+];
+
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
@@ -81,13 +91,28 @@ describe('the staff-route declaration (AC-01)', () => {
     }
   });
 
-  test('no route outside /manage declares a staff rule (homeowner and technician routes unchanged)', () => {
+  test('no route outside /manage declares a staff rule, and only the technician self routes declare the technician session age (homeowner routes unchanged)', () => {
     for (const route of ROUTES.filter((candidate) => !isStaff(candidate.path))) {
       expect(route.access?.requiredFactors, route.operationId).toBeUndefined();
-      expect(route.access?.sessionAge, route.operationId).toBeUndefined();
+      expect(route.access?.sessionAge, route.operationId).toBe(
+        TECHNICIAN_SELF_ROUTES.includes(route.operationId) ? 'technician' : undefined,
+      );
       expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(
         HOMEOWNER_RECENT_ROUTES.includes(route.operationId),
       );
+    }
+  });
+
+  test('exactly the technician self routes declare the technician session age, and no staff route does', () => {
+    const declared = ROUTES.filter((route) => route.access?.sessionAge === 'technician')
+      .map((route) => route.operationId)
+      .sort();
+    expect(declared).toEqual(TECHNICIAN_SELF_ROUTES);
+    for (const route of ROUTES.filter((candidate) =>
+      TECHNICIAN_SELF_ROUTES.includes(candidate.operationId),
+    )) {
+      expect(isStaff(route.path), route.operationId).toBe(false);
+      expect(route.access?.permission.key, route.operationId).toMatch(/^technician\.self\./);
     }
   });
 
@@ -276,8 +301,11 @@ describe('every other authenticated route is unchanged (AC-06)', () => {
         const own =
           HOMEOWNER_RECENT_ROUTES.includes(route.operationId) &&
           code === 'AUTH_RECENT_SIGN_IN_REQUIRED';
+        // a technician self route answers its own age rule (the technician session age, 12 hours)
+        const technicianAge =
+          TECHNICIAN_SELF_ROUTES.includes(route.operationId) && code === 'AUTH_SESSION_TOO_OLD';
         expect(
-          STAFF_REFUSALS.has(code) && !own,
+          STAFF_REFUSALS.has(code) && !own && !technicianAge,
           `${route.operationId} answered ${code} to ${who}`,
         ).toBe(false);
       }

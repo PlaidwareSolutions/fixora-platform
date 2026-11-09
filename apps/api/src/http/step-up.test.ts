@@ -54,6 +54,14 @@ const TOKENS = {
   'staff-old-one-factor': { subject: 'u-old-one', authentication: session(9 * 60, ['email_code']) },
   'staff-young-one-factor': { subject: 'u-young-one', authentication: session(60, ['password']) },
   'staff-young-stale': { subject: 'u-young-stale', authentication: session(60, undefined, 16) },
+  'tech-young': { subject: 'u-tech-young', authentication: session(60, ['email_code']) },
+  'tech-nine-hours': { subject: 'u-tech-nine', authentication: session(9 * 60, ['email_code']) },
+  'tech-at-limit': { subject: 'u-tech-limit', authentication: session(12 * 60, ['email_code']) },
+  'tech-old': { subject: 'u-tech-old', authentication: session(12 * 60 + 1, ['email_code']) },
+  'tech-old-fresh-factor': {
+    subject: 'u-tech-old-fresh',
+    authentication: session(13 * 60, ['email_code', 'totp']),
+  },
   'homeowner-29-days': {
     subject: 'u-home',
     authentication: session(29 * 24 * 60, ['email_code'], 29 * 24 * 60),
@@ -115,6 +123,14 @@ async function start(verifier?: AccountVerifier): Promise<{ base: string; calls:
           recentAuthentication: true,
         },
         handle: handle('staff-power'),
+      }),
+      defineRoute({
+        method: 'GET',
+        path: '/api/v1/technician-read',
+        operationId: 'technicianRead',
+        auth: 'authenticated',
+        access: { ...TEST_ROUTE_ACCESS, sessionAge: 'technician' },
+        handle: handle('technician-read'),
       }),
       defineRoute({
         method: 'GET',
@@ -293,5 +309,41 @@ describe('email verification (ADR-0014 decision 4)', () => {
       headers: { authorization: 'Bearer pending' },
     });
     expect(response.status).toBe(200);
+  });
+});
+
+describe('the technician session age (ADR-0014 note of 2026-11-09, founder round 10 decision 3)', () => {
+  const read = (base: string, token: string) =>
+    fetch(`${base}/api/v1/technician-read`, { headers: { authorization: `Bearer ${token}` } });
+  const codeOf = async (response: Response): Promise<string | undefined> =>
+    response.status === 200
+      ? undefined
+      : ((await response.json()) as { error: { code: string } }).error.code;
+
+  test.each([
+    ['tech-young', undefined],
+    // the staff limit (8 hours) is not the technician limit (12 hours)
+    ['tech-nine-hours', undefined],
+    ['tech-at-limit', undefined],
+    ['tech-old', 'AUTH_SESSION_TOO_OLD'],
+    // a re-authentication does not extend the session
+    ['tech-old-fresh-factor', 'AUTH_SESSION_TOO_OLD'],
+    // fail closed: no session start reported (an unreadable one is the unit suite's case; the
+    // fake provider refuses to carry it)
+    ['untimed', 'AUTH_SESSION_TOO_OLD'],
+    ['mfa-ok', 'AUTH_SESSION_TOO_OLD'],
+    // the 30-day token a homeowner session holds
+    ['homeowner-29-days', 'AUTH_SESSION_TOO_OLD'],
+  ])('%s on a technician route: %s', async (token, expected) => {
+    const { base, calls } = await start();
+    const response = await read(base, token);
+    expect(await codeOf(response)).toBe(expected);
+    expect(calls).toEqual(expected === undefined ? ['technician-read'] : []);
+    if (expected !== undefined) expect(response.status).toBe(401);
+  });
+
+  test('a technician rule asks for one factor only: a one-factor young session passes', async () => {
+    const { base } = await start();
+    expect(await codeOf(await read(base, 'tech-young'))).toBeUndefined();
   });
 });

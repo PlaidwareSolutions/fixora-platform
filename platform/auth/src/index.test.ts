@@ -45,6 +45,7 @@ describe('the entry points', () => {
       'RECENT_AUTHENTICATION_WINDOW_MS',
       'SESSION_AGE_RULES',
       'STAFF_SESSION_MAX_AGE_MS',
+      'TECHNICIAN_SESSION_MAX_AGE_MS',
       'authenticate',
       'authenticatedPrincipal',
       'authorize',

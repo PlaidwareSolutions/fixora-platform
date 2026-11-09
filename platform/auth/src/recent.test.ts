@@ -11,6 +11,7 @@ import {
   RECENT_AUTHENTICATION_WINDOW_MS,
   SESSION_AGE_RULES,
   STAFF_SESSION_MAX_AGE_MS,
+  TECHNICIAN_SESSION_MAX_AGE_MS,
   requireMultiFactor,
   requireRecentAuthentication,
   requireRecentAuthenticationAt,
@@ -189,8 +190,53 @@ describe('requireSessionWithin (ADR-0014 amendment of 2026-11-07, FIX-SEC-004)',
 
   test('the staff limit is 8 hours (founder, OD-HO-001-04 item 7), the one declared rule', () => {
     expect(STAFF_SESSION_MAX_AGE_MS).toBe(8 * 60 * 60 * 1000);
-    expect(SESSION_AGE_RULES).toEqual({ staff: STAFF_SESSION_MAX_AGE_MS });
+    expect(SESSION_AGE_RULES).toEqual({
+      staff: STAFF_SESSION_MAX_AGE_MS,
+      technician: TECHNICIAN_SESSION_MAX_AGE_MS,
+    });
     expect(Object.isFrozen(SESSION_AGE_RULES)).toBe(true);
+  });
+
+  test('the technician limit is 12 hours (founder, OD-HO-001-04 item 7; round 10 decision 3)', () => {
+    expect(TECHNICIAN_SESSION_MAX_AGE_MS).toBe(12 * 60 * 60 * 1000);
+    expect(SESSION_AGE_RULES.technician).toBe(720 * 60 * 1000);
+  });
+
+  test.each([
+    ['just begun', 0, undefined],
+    ['the technician limit less a minute', 12 * 60 - 1, undefined],
+    ['exactly the technician limit', 12 * 60, undefined],
+    ['one minute past the technician limit', 12 * 60 + 1, 'AUTH_SESSION_TOO_OLD'],
+    ['a 29-day token', 29 * 24 * 60, 'AUTH_SESSION_TOO_OLD'],
+  ])('under the technician rule, a session %s', (_name, minutesAgo, expected) => {
+    expect(
+      codeOf(() => {
+        requireSessionWithin(started(at(minutesAgo)), {
+          now: NOW,
+          maxAgeMs: SESSION_AGE_RULES.technician,
+        });
+      }),
+    ).toBe(expected);
+  });
+
+  test('the technician rule fails closed on an unreadable or missing start', () => {
+    for (const bad of [undefined, 'yesterday']) {
+      expect(
+        codeOf(() => {
+          requireSessionWithin(started(bad), { now: NOW, maxAgeMs: SESSION_AGE_RULES.technician });
+        }),
+      ).toBe('AUTH_SESSION_TOO_OLD');
+    }
+  });
+
+  test('a nine-hour session passes the technician rule and is refused by the staff rule', () => {
+    const nine = started(at(9 * 60));
+    expect(
+      codeOf(() => {
+        requireSessionWithin(nine, { now: NOW, maxAgeMs: SESSION_AGE_RULES.technician });
+      }),
+    ).toBeUndefined();
+    expect(refusal(nine)).toBe('AUTH_SESSION_TOO_OLD');
   });
 
   test.each([
