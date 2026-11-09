@@ -167,7 +167,7 @@ Each key rule was broken once in the source (a script applied one edit, rebuilt 
 
 ## 9. Fix round after the independent review
 
-_Placeholder: filled in after the HIGH review._
+Independent HIGH review (tier HIGH, authorization): **ACCEPTED WITH NOTES** — no blocker, no major. The reviewer ruled the F-1 fix correct on documentary evidence: `technician.step.confirm` is a platform-typed key never linked to a partner role (migration 0032's own header), the route is staff-mounted, the spec says "a person confirms" with the staff permission as the positive check, and no document gives contractor administrators the confirmation; independent staff still succeed in the tests. Five minors (two-way inventory guard, the background-check forward tripwire H-2, the AC3 partial marking, the recalculation warn-line evidence, the invariant-4 amendment with the dated supersession note) and note N-2 were fixed at `871a376f`; the lead read of that diff passed. Security review: **clean** — the fix verified complete (both independence halves, nothing writes before the refusal, fail-closed scope, no leakage) and the new test-support verified unable to mask future regressions (defaults unchanged, no privileged fallback, opt-in real ports that throw when uncomposed).
 
 ## 10. Completion Record
 
