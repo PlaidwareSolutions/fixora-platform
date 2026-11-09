@@ -6,29 +6,45 @@
  * renders everywhere; the pilot's local zone is not a value this app owns.
  */
 
-/** The calendar date and the minute of an ISO instant in UTC, or undefined when it is not one. */
-function parts(instant: string): { readonly date: string; readonly time: string } | undefined {
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(instant);
-  const date = match?.[1];
-  const time = match?.[2];
-  return date === undefined || time === undefined ? undefined : { date, time };
+/** An ISO 8601 instant with an explicit zone (`Z` or an offset), as a millisecond count, or undefined. */
+function instantOf(value: string): number | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    return undefined;
+  }
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? undefined : ms;
 }
 
-/** One window as text, or undefined when either end is not an instant (shown as unreadable). */
+/** The UTC date and minute of an instant. */
+function utcParts(ms: number): { readonly date: string; readonly time: string } {
+  const iso = new Date(ms).toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+}
+
+/**
+ * One window as text in UTC, or undefined when either end is not a real instant (shown as
+ * unreadable). The value is parsed and re-expressed in UTC, so an offset time is converted, never
+ * relabelled, and an impossible date is refused.
+ */
 export function windowText(startsAt: string, endsAt: string): string | undefined {
-  const start = parts(startsAt);
-  const end = parts(endsAt);
-  if (start === undefined || end === undefined) return undefined;
+  const a = instantOf(startsAt);
+  const b = instantOf(endsAt);
+  if (a === undefined || b === undefined) return undefined;
+  const start = utcParts(a);
+  const end = utcParts(b);
   return start.date === end.date
     ? `${start.date}, ${start.time} to ${end.time} UTC`
     : `${start.date} ${start.time} to ${end.date} ${end.time} UTC`;
 }
 
-/** The windows in start order (presentation only; the server's order is not relied on). */
+/** The windows in start order by instant (presentation only); unreadable values sort last. */
 export function inStartOrder<T extends { readonly starts_at: string }>(
   windows: readonly T[],
 ): readonly T[] {
-  return [...windows].sort((a, b) =>
-    a.starts_at < b.starts_at ? -1 : a.starts_at > b.starts_at ? 1 : 0,
-  );
+  const key = (w: T): number => instantOf(w.starts_at) ?? Number.POSITIVE_INFINITY;
+  return [...windows].sort((x, y) => {
+    const a = key(x);
+    const b = key(y);
+    return a === b ? 0 : a < b ? -1 : 1;
+  });
 }

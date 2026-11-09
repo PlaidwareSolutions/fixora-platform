@@ -71,7 +71,13 @@ function AvailabilityRow({ technician }: { readonly technician: TechnicianRespon
         {labelOf(TECHNICIAN_STATUS_LABEL, technician.status)}
       </strong>
       {result.phase === 'loading' ? <StateView state="loading" /> : null}
-      {result.phase === 'error' ? (
+      {result.phase === 'error' && result.state === 'forbidden' ? (
+        <section className="state" data-state="forbidden" role="status" aria-live="polite">
+          <h2>You do not have access</h2>
+          <p>Your account cannot see this technician&apos;s availability.</p>
+        </section>
+      ) : null}
+      {result.phase === 'error' && result.state !== 'forbidden' ? (
         <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
       ) : null}
       {result.phase === 'success' ? <WindowList windows={result.data.windows} /> : null}

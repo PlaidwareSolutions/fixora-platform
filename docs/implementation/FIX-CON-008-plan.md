@@ -24,7 +24,7 @@
 | D-1 | Read-only | The screen never calls `setTechnicianAvailability`; no form, input or button that writes. A unit test scans the source for the write operation and the e2e test asserts no non-GET request leaves the page | A contractor-side edit (needs an amendment under G-3) |
 | D-2 | No new route | The overview is the roster (`listTechnicians`, `limit=10`) plus one `getTechnicianAvailability` per row, each row loading and failing on its own. The page size of 10 bounds the fan-out; "Show more" appends the next page. A company-wide aggregate route would be new server surface the requirement does not need | A new `listAvailability` route (rejected: extra surface, matrix and count stacking for a presentation need) |
 | D-3 | Supply intent copy | A standing note on the page: availability is what a technician has told Fixora they can work and is not a job assignment or a booking. The screen derives nothing from windows (no "available now", no coverage, no hour totals) and reads no Fulfillment data | Derived badges |
-| D-4 | Time | Windows are shown as received, in UTC, labelled "UTC", sorted by start for display only; same-day windows are written once. A value that is not an instant shows "Window unreadable", never raw text. No local zone is assumed (the pilot zone is not owned here) | Browser local time |
+| D-4 | Time | Windows are shown in UTC (parsed as zoned instants, offsets converted), labelled "UTC", sorted by start for display only; same-day windows are written once. A value that is not an instant shows "Window unreadable", never raw text. No local zone is assumed (the pilot zone is not owned here) | Browser local time |
 | D-5 | Empty | A technician with no windows shows "No availability windows set." (calm, not an alert); a company with no technicians shows the same empty state as the roster | |
 | D-6 | Authorization (R10) | The `NAV` table gets an `Availability` row for `contractor_admin`; `offersSection(role, href)` reads the same table, so menu and screen cannot disagree. A technician-role person sees no entry and opening the URL renders the forbidden state without requesting anything; a server 403 on a row renders the forbidden state for that row. No role-literal comparison | A separate guard |
 | D-7 | Permission | Reuses `technician.read` through the existing reads: no new key, no seed change | |
@@ -32,6 +32,10 @@
 | D-9 | Row content | Technician reference (first eight id characters, as the roster), the server-reported status through the existing closed label table, a link to the CON-003 detail, and the windows. No name or person field exists | |
 | D-10 | Idempotency / concurrency / audit | Not applicable: reads only, no command, no event. The `version` of the availability is not shown or used (it is the write's concurrency token, and nothing writes) | |
 | D-11 | Not in scope | Setting availability (technician app, Wave 4, or an amendment); anything reading Fulfillment or assignments | |
+
+**Known collision (PR #290, FIX-CON-004).** CON-004 also edits `routes.ts`, `reporting.ts` and the app README. On the merge keep both sides; the funnel-name order in `reporting.ts` must match the pinned list in `reporting.test.ts`.
+
+**Review round 1.** D-4 now parses each end as a zoned ISO instant (`Date`), refuses impossible or zone-less values, converts offsets to UTC and orders by instant. The row-level forbidden copy names the technician's availability, not the page.
 
 ## 3. Tests (each key rule broken by hand once, the named test must fail)
 

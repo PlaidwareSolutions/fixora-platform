@@ -242,6 +242,7 @@ test('AC: a technician-role member has no entry, sees forbidden, and nothing is 
 
 test('AC: when the server refuses one technician availability the row says so calmly', async ({
   page,
+  checkAccessibility,
 }) => {
   await mockContext(page, 'contractor_admin');
   await mockRoster(page);
@@ -252,4 +253,6 @@ test('AC: when the server refuses one technician availability the row says so ca
     page.getByTestId('availability-row').first().locator('[data-state="forbidden"]'),
   ).toBeVisible();
   await expect(page.getByTestId('window')).toHaveCount(0);
+  await expect(page.getByText("cannot see this technician's availability").first()).toBeVisible();
+  await checkAccessibility();
 });
