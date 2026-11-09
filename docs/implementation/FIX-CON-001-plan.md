@@ -13,7 +13,7 @@
 | Who is the user | The server session, ADR-0013: the browser holds the provider's session, the API client sends it as the bearer credential, the API resolves the user. The app never decodes a credential or stores an identity |
 | Organization context sources | `GET /api/v1/me/organization-memberships` (`getOrganizationMemberships`: the caller's active memberships with opaque `role_keys`, current data, "for navigation only, never authority") and `GET /api/v1/contractors/{id}` (`getContractor`: the company the caller belongs to; an unknown company and one the caller does not belong to both answer 403). Both exist in the generated client. **No route is missing**, so no hand-off is needed |
 | Role vocabulary | Partner roles are `contractor_admin` and `technician` (migration 0030 and 0032 seeds). Other keys (homeowner, staff) are not contractor roles and are ignored here |
-| Multiplicity | OD-W3-07 and round 8: a sole proprietor is a one-person organization; one organization may have several `contractor_admin` users; one person has one active organization today. A response with more than one organization is not expected |
+| Multiplicity | OD-W3-07 and round 8: a sole proprietor is a one-person organization; one organization may have several `contractor_admin` users. Migration 0030 enforces one active membership per (user, organization) only: nothing stops a person belonging to two organizations (for example a technician at A and an administrator at B through two invitations), so a multi-organization answer is reachable and D-2 handles it |
 | Session length | OD-HO-001-04 item 7 sets homeowner 30 days, technician 12 hours, staff 8 hours. **No value exists for a contractor administrator.** The adapter requires a duration (D-7) |
 | E2E harness | `servers.ts` starts the API composition and the homeowner app only. The E2E API composes `stubSupplyRoutes()`, so `getContractor` is not real there; `getOrganizationMemberships` is real (Identity). The member happy path therefore runs against a mocked API origin for those two reads, the precedent of `ho-003-mocked.spec.ts` |
 | Sibling lane | FIX-TECH-001 builds `apps/technician` and the same harness additions. Shared files are kept additive and tiny (D-11) |
@@ -23,7 +23,7 @@
 | ID | Topic | Adopted (recommended) option | Alternatives |
 | --- | --- | --- | --- |
 | D-1 | Architecture | Follow `apps/homeowner` exactly: Next 16 app router, a request-time public configuration (`PUBLIC_*` only, passed as props), the `@fixora/auth-client` session controller over one composition module, the generated `@fixora/api-client`, a nonce CSP in `proxy.ts`. Shared code is not extracted (no shared package is widened); the small generic modules are copied and trimmed. **Lead-adopted** | A shared web-kit package (a separate requirement) |
-| D-2 | Who and which organization | A pure function `deriveContext(memberships)` over the answer of `getOrganizationMemberships`: keep memberships holding `contractor_admin` or `technician`; none -> `none`; one organization -> `organization` with its `role` (`contractor_admin` wins over `technician`); more than one distinct organization -> `ambiguous` (nothing is shown, support is named). Organization switching is out of scope | Pick the first membership |
+| D-2 | Who and which organization | A pure function `deriveContext(memberships)` over `getOrganizationMemberships`: keep memberships holding a partner role (`contractor_admin` outranks `technician` inside one organization). This is the administrator app, so: exactly one administrator organization -> that one (technician memberships elsewhere are not shown); two or more administrator organizations -> `ambiguous`; no administrator organization and one technician organization -> that one; no administrator organization and two or more technician organizations -> `ambiguous`; none -> `none`. `ambiguous` shows nothing and names support. Organization switching is out of scope. Role keys stay opaque (ADR-0012 R10): the ranking is a table lookup, never a comparison with a literal. **Lead-adopted** | Pick the first membership |
 | D-3 | The name | `getContractor` for the derived organization id, shown as the legal name. A refusal or failure is shown through the shared state view; the screen never shows a partly derived context. A 403 for the company is treated as "no access to this organization", not a retry loop | Name in the membership answer (needs a contract change) |
 | D-4 | Unregistered or unaffiliated | `not_registered` (the person signed in but has no Fixora account) and an empty or non-contractor membership list both render the **no organization** state: a clear explanation, no contractor data, no error styling, a sign-out action. `forbidden` on the membership read renders the shared forbidden state. No call for contractor data is made without a derived organization | Show an error |
 | D-5 | Client guard | `Protected` only redirects or waits: signed out -> remember the path and go to `/sign-in`; the person's own sign-out forgets the destination; an expired session keeps the screen mounted with an in-place sign-in. The role check hides navigation (convenience); every read is refused or allowed by the server | Middleware cookie check (ADR-0013 keeps the credential out of cookies) |
@@ -53,4 +53,25 @@
 
 - **OD-CON-001-01 (founder):** the contractor administrator's session length. Fails closed (D-7). Ask with the other session lengths.
 - Password and passkey sign-in for contractors: a later requirement with its screens (D-6).
-- `getContractor` is stubbed in the E2E API composition; a real-API happy path needs the Supply routes composed there (a test-support change in `apps/api`, left to a requirement that owns that file).
+- **H-2 (real-API happy path; owner FIX-VS-003):** a member's landing against the real API needs two pieces that do not exist: `apps/api/src/test-support/e2e-server.ts:481` composes `stubSupplyRoutes()` (so `getContractor` is a stub), and the control server has no endpoint that seeds an organization membership with a role. FIX-CON-001 proves the member cases against a mocked API origin instead (`ho-003-mocked.spec.ts` precedent).
+- **H-3 (deployment, seal then flip):** `contractor-web` ships in both Railway manifests with `PUBLIC_API_BASE_URL` (the environment's API domain), `PUBLIC_AUTH_PROVIDER: none` and `sealedVariables: [PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN]`, so every page renders ("sign-in is not available yet") with no secret. Order: the owner seals the token, then sets `PUBLIC_AUTH_PROVIDER` to `stytch`; and `PUBLIC_SESSION_MINUTES` must also be set once OD-CON-001-01 is decided, or sign-in stays unavailable (fail closed). Same order as `technician-web`.
+
+## 5. Implementation record
+
+Pre-flight on `req/FIX-CON-001-contractor-auth` (all ran and passed):
+
+| Check | Result |
+| --- | --- |
+| `pnpm lint` | 85 of 85 tasks |
+| `pnpm typecheck` | 83 of 83 tasks |
+| `pnpm format:check` | clean |
+| contractor unit suite (`pnpm --filter @fixora/contractor-web test`) | 9 files, 63 tests passed (after the D-2 change) |
+| `pnpm test:architecture` | 31 of 31 |
+| `node --test scripts/railway/manifest.test.mjs` | all pass after the manifest edit |
+| full `pnpm test:e2e` (at e2b0cc75) | 115 passed; the 8 `con-001` tests passed three times in a row |
+| `con-001` spec after the review fix | 9 passed (the technician-at-A, administrator-at-B case added) |
+| `pnpm workspace:test` | 1326 pass, 0 fail |
+
+Break by hand (section 3), each broken once, the named test failed, then reverted: B-1, B-2, B-3, B-4, B-5, B-6, B-7, B-8 all failed as named (B-1 and B-2 repeated after the role-key refactor and after the D-2 change).
+
+Review fix (HIGH review): M-1 manifests and `.env.example` (H-3), M-2 D-2 rule and the technician-at-A, administrator-at-B tests (unit and e2e), m-1 register row OD-CON-001-01, m-2 README, m-3 H-2 owner and missing pieces, m-4 this record, m-5 `.env.example` comment.

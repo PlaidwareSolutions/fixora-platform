@@ -40,6 +40,18 @@ function strongest(keys: readonly string[]): PartnerRole | undefined {
   return PARTNER_ROLES.filter((key) => keys.includes(key)).sort((a, b) => RANK[b] - RANK[a])[0];
 }
 
+/**
+ * This is the administrator app (FIX-CON-001 D-2). Migration 0030 allows one active membership per
+ * (user, organization) and nothing stops a person belonging to two organizations (for example a
+ * technician at A and an administrator at B through two invitations), so the rule is:
+ * - exactly one organization where the person is an administrator: that one (technician memberships
+ *   elsewhere are not shown);
+ * - two or more administrator organizations: ambiguous;
+ * - no administrator organization and exactly one technician organization: that one;
+ * - no administrator organization and two or more technician organizations: ambiguous;
+ * - no partner membership: none.
+ * Switching organizations is out of scope; an ambiguous person sees nothing and is told so.
+ */
 export function deriveContext(memberships: readonly MembershipFact[]): OrgContext {
   const partner = new Map<string, PartnerRole>();
   for (const membership of memberships) {
@@ -52,9 +64,10 @@ export function deriveContext(memberships: readonly MembershipFact[]): OrgContex
     }
   }
   if (partner.size === 0) return { kind: 'none' };
-  // one organization per person today (migration 0030); more than one is not shown, never guessed
-  if (partner.size > 1) return { kind: 'ambiguous' };
-  const [entry] = [...partner.entries()];
+  const top = Math.max(...[...partner.values()].map((role) => RANK[role]));
+  const best = [...partner.entries()].filter(([, role]) => RANK[role] === top);
+  if (best.length > 1) return { kind: 'ambiguous' };
+  const [entry] = best;
   if (entry === undefined) return { kind: 'none' };
   return { kind: 'organization', organizationId: entry[0], role: entry[1] };
 }

@@ -142,6 +142,25 @@ test('AC: a technician member sees the role and is pointed to the technician app
   await expect(page.getByText('Technician work is in the Fixora technician app.')).toBeVisible();
 });
 
+test('AC: a technician at one company and an administrator at another lands in the administrator company', async ({
+  page,
+}) => {
+  await mockMemberships(page, [
+    membership(OTHER_ORG, 'technician'),
+    membership(ORG, 'contractor_admin'),
+  ]);
+  const companyReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/contractors/')) companyReads.push(request.url());
+  });
+  await mockCompany(page, 'Beta Heating LLC');
+  const principal = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, principal.token);
+  await expect(page.getByTestId('organization-name')).toHaveText('Beta Heating LLC');
+  await expect(page.getByTestId('organization-role')).toHaveText('Administrator');
+  expect(companyReads.every((url) => url.endsWith(`/contractors/${ORG}`))).toBe(true);
+});
+
 test('AC: a membership without a contractor role shows no organization, whatever the organization', async ({
   page,
 }) => {

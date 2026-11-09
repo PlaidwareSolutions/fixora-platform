@@ -51,8 +51,25 @@ describe('deriveContext (D-2)', () => {
     });
   });
 
-  it('shows nothing, and never guesses, when two organizations apply', () => {
-    expect(deriveContext([member(A, 'contractor_admin'), member(B, 'technician')])).toEqual({
+  it('shows the one administrator organization, not the technician one (technician at A, administrator at B)', () => {
+    expect(deriveContext([member(A, 'technician'), member(B, 'contractor_admin')])).toEqual({
+      kind: 'organization',
+      organizationId: B,
+      role: 'contractor_admin',
+    });
+    expect(deriveContext([member(B, 'contractor_admin'), member(A, 'technician')])).toMatchObject({
+      organizationId: B,
+    });
+  });
+
+  it('shows nothing, and never guesses, for two administrator organizations', () => {
+    expect(deriveContext([member(A, 'contractor_admin'), member(B, 'contractor_admin')])).toEqual({
+      kind: 'ambiguous',
+    });
+  });
+
+  it('shows nothing for two technician organizations and no administrator one', () => {
+    expect(deriveContext([member(A, 'technician'), member(B, 'technician')])).toEqual({
       kind: 'ambiguous',
     });
   });
@@ -107,6 +124,12 @@ describe('resolveView (D-3, D-4)', () => {
       phase: 'error',
       state: 'forbidden',
     });
+  });
+
+  it('is ready for the administrator organization when the person is a technician elsewhere', () => {
+    expect(
+      resolveView(ok([member(A, 'technician'), member(B, 'contractor_admin')]), company),
+    ).toMatchObject({ phase: 'ready', organizationId: B, role: 'contractor_admin' });
   });
 
   it('is ambiguous for two organizations, without reading a name', () => {
