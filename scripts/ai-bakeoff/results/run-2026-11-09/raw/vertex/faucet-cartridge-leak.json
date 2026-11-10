@@ -1,0 +1,15 @@
+{
+  "provider": "vertex",
+  "model": "gemini-3-flash-preview",
+  "case": "faucet-cartridge-leak",
+  "dryRun": false,
+  "latencyMs": 6248,
+  "usage": {
+    "inputUnits": 1639,
+    "outputUnits": 705
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"Worn or failed faucet cartridge and internal seals.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": null,\n    \"next_step\": \"technician\",\n    \"rationale\": \"The reported symptoms—a constant drip from the spout when off, seepage from the handle base when on, and a gritty/stiff handle—are classic signs of a failed internal mixing cartridge and worn O-rings. At ten years of age, mineral buildup and seal degradation are expected. While a cartridge replacement often fixes this, a technician should evaluate if the valve body is pitted or if the faucet should be replaced entirely given its age.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

@@ -2,43 +2,55 @@
 
 **Status:** DRAFT  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08); sequenced when its wave is planned  
+**Sequence:** 07 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`). Moved here from Wave 3 by W3-C3 (2026-11-08)  
 **Priority:** P0  
 **Owner:** platform  
 **Participating domains:** Marketplace Fulfillment through the API  
 **Client applications:** Technician  
-**Dependencies:** FIX-FUL-002, FIX-FUL-004 (Wave 4)  
-**Required reading:** Technician App Specification; Client Experience Standard; FIX-HO-001 record; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
+**Dependencies:** FIX-FUL-002, FIX-FUL-004, FIX-TECH-002  
+**Required reading:** Technician App Specification (sections 1 to 8, 10, 11, 14, 16 to 22); Client Experience Standard; FIX-HO-001 and FIX-TECH-001 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-4/outline.md`; `docs/execution/wave-4/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal). Its move out of Wave 3 is a proposal (W3-C3, OD-W3-12); the sequence approval of 2026-11-07 does not cover it.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
-As the catalog title. **Cannot be finished in Wave 3.** Atomic acceptance is Fulfillment's.
+Let a technician accept or decline an offer, with the server's atomic acceptance as the only truth.
 
 ## User / Actor
 
-Technicians.
+Approved, active technicians.
+
+## Preconditions
+
+- Every dependency is DONE.
+- The generated API client carries the DTOs this screen needs (FIX-HO-002 pattern).
 
 ## Primary Flow
 
-1. Proposed: move to Wave 4 (W3-C3), or keep an empty-state screen (OD-W3-12).
+1. Open an offer; show the context the policy allows.
+2. Accept: send `AcceptJobOffer` with an idempotency key and show a pending state until the server confirms.
+3. If another technician won, or the offer expired, show that plainly and return to the inbox.
+4. Decline: send `DeclineJobOffer` with the closed reason list the server provides (OD-W4-02).
+5. After acceptance show the assignment and what is revealed to the technician (OD-W4-09).
 
 ## Business Rules / Invariants
 
-- Atomic acceptance is Fulfillment's.
+- Local acceptance is not final until confirmed (Technician App Specification journey 1).
+- Retrying after a lost response returns the prior result, never a second assignment.
+- A conflict is shown as a conflict, not silently merged.
+- Decline reasons are a closed list from the server; free text only if the plan finds a source.
 
 ## Policy Decisions
 
-None.
+None: the client holds no policy. Server decisions are displayed, not recomputed.
 
 ## Authorization
 
-Server-side.
+Server-side. The client hides what the server refuses; it never grants.
 
 ## API Contracts
 
-Waits for Fulfillment.
+`AcceptJobOffer`, `DeclineJobOffer` (idempotent, versioned).
 
 ## Events Published
 
@@ -54,15 +66,18 @@ None.
 
 ## Data Changes
 
-Set by the plan.
+None (client only; local cache and drafts follow the Client Experience Standard and are non-authoritative).
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003 records.
+Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
 
 ## Acceptance Criteria
 
-- [ ] Written when OD-W3-12 is answered.
+- [ ] Accept, decline, lost-race and expired states render correctly.
+- [ ] A double-tap and a retry create one assignment (test against a real API).
+- [ ] Pending state survives a reload and reconciles.
+- [ ] E2E: two browsers accept the same offer; one wins.
 
 ## Tests
 
@@ -70,14 +85,15 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Everything until OD-W3-12 is answered.
+- Reschedule or cancel by the technician (OD-W4-10).
+- Counter-offers or time proposals (no source).
 
 ## Open Decisions
 
-OD-W3-12
+OD-W4-02, OD-W4-09, OD-W4-10.
 
-Register: `docs/execution/wave-3/founder-decisions-needed.md`, and `docs/execution/wave-2/founder-decisions-needed.md` section 4. No value here is invented.
+Register: `docs/execution/wave-4/founder-decisions-needed.md`. No value here is invented.
 
 ## Definition of Done
 
-As the Wave 2 requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+As the Wave 2 and Wave 3 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.

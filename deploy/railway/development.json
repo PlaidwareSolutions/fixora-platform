@@ -459,8 +459,10 @@
         "APP_ENV": "development",
         "SERVICE_NAME": "fixora-ai-worker",
         "DATABASE_URL": "${{postgres.DATABASE_URL}}",
-        "REDIS_URL": "${{redis.REDIS_URL}}"
-      }
+        "REDIS_URL": "${{redis.REDIS_URL}}",
+        "DIAGNOSIS_AI_PROVIDER": "none"
+      },
+      "sealedVariables": ["DIAGNOSIS_ANTHROPIC_API_KEY"]
     },
     {
       "name": "postgres",

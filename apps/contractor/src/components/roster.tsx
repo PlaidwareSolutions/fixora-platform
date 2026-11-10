@@ -144,6 +144,11 @@ export function RosterScreen() {
     <>
       <h1>Technicians</h1>
       <p className="notice">Statuses are as Fixora reports them.</p>
+      <p>
+        <Link href={ROUTES.technicianInvite}>Invite a technician</Link>
+        {' | '}
+        <Link href={ROUTES.members}>Company members</Link>
+      </p>
       <RosterPage contractorId={view.organizationId} first />
     </>
   );

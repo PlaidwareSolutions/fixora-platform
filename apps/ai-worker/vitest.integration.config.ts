@@ -10,5 +10,10 @@ const base = defineFixoraTestConfig({ test: { testTimeout: 60_000, hookTimeout: 
 
 export default {
   ...base,
-  test: { ...base.test, include: ['src/**/*.integration.test.ts'], fileParallelism: false },
+  test: {
+    ...base.test,
+    include: ['src/**/*.integration.test.ts'],
+    setupFiles: ['./test/no-network.setup.ts'],
+    fileParallelism: false,
+  },
 };

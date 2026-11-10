@@ -58,4 +58,24 @@ describe('clientSettingsFrom (AC-13)', () => {
     expect(clientSettingsFrom(BASE).sessionMinutes).toBeUndefined();
     expect(clientSettingsFrom({ ...BASE, PUBLIC_SESSION_MINUTES: 90 }).sessionMinutes).toBe(90);
   });
+
+  it('passes the technician app origin on only when valid (Invitation acceptance D7)', () => {
+    expect(clientSettingsFrom(BASE).technicianAppOrigin).toBeUndefined();
+    expect(
+      clientSettingsFrom({ ...BASE, PUBLIC_TECHNICIAN_APP_ORIGIN: 'http://127.0.0.1:3103/x' })
+        .technicianAppOrigin,
+    ).toBe('http://127.0.0.1:3103');
+    expect(() =>
+      clientSettingsFrom({ ...BASE, PUBLIC_TECHNICIAN_APP_ORIGIN: 'not a url' }),
+    ).toThrow(/absolute URL/);
+    expect(() =>
+      clientSettingsFrom({
+        ...BASE,
+        PUBLIC_APP_ENV: 'staging',
+        PUBLIC_AUTH_PROVIDER: 'none',
+        PUBLIC_API_BASE_URL: 'https://api.example.test',
+        PUBLIC_TECHNICIAN_APP_ORIGIN: 'http://technician.example.test',
+      }),
+    ).toThrow(/https/);
+  });
 });

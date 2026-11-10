@@ -60,8 +60,8 @@
  * templates ship with one; remove it first, D3). `verify` runs read-only commands only and applies
  * the D13 rules (`rules.mjs`) to the live state, each domain by hostname and kind. A service's
  * `sealedVariables` (FIX-HO-001 D8) are the owner's: never written, read live by presence only (never
- * reported as "not in the manifest"), and each one absent while the service's provider key is
- * `stytch` is `RAILWAY_DRIFT`.
+ * reported as "not in the manifest"), and each one absent while the service's provider selector holds
+ * its sealing value (`SEALED_SELECTORS`: `stytch`, and `anthropic` on the AI worker) is `RAILWAY_DRIFT`.
  *
  * Every CLI call goes through an injectable runner, so the tests never call Railway; each call is
  * given its stdin explicitly (an edit its patch, every other call empty input), so none reads the
@@ -77,9 +77,8 @@ import { parseArgs } from 'node:util';
 
 import {
   LIMIT_SETTINGS,
-  PROVIDER_KEYS,
   RAILWAY_ENVIRONMENTS,
-  SEALED_PROVIDER,
+  SEALED_SELECTORS,
   customDomainsOf,
   isPort,
   SETTING_PATHS,
@@ -723,14 +722,14 @@ function drift(live, desired) {
     if (!Object.hasOwn(desired.variables, key)) fail(`variable ${key} is not in the manifest`);
   }
   // FIX-HO-001 D8: with the provider selected, an absent sealed variable would stop the service
-  const providerKey = PROVIDER_KEYS.find(
-    (key) => desired.variables[key] === SEALED_PROVIDER || live.variables[key] === SEALED_PROVIDER,
+  const selected = SEALED_SELECTORS.find(
+    ({ key, value }) => desired.variables[key] === value || live.variables[key] === value,
   );
-  if (providerKey !== undefined) {
+  if (selected !== undefined) {
     for (const name of sealedNamesOf(desired)) {
       if (!(live.sealedPresent ?? []).includes(name)) {
         fail(
-          `sealed variable ${name} is not set while ${providerKey} is ${SEALED_PROVIDER}; the owner sets it (FIX-HO-001 D8)`,
+          `sealed variable ${name} is not set while ${selected.key} is ${selected.value}; the owner sets it (FIX-HO-001 D8)`,
         );
       }
     }

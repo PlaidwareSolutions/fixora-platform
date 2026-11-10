@@ -1,0 +1,33 @@
+{
+  "dryRun": false,
+  "startedAt": "2026-11-09T22:30:53.182Z",
+  "cases": [
+    "ac-frozen-line",
+    "breaker-scorch",
+    "disposal-jam",
+    "faucet-cartridge-leak",
+    "gfci-trip",
+    "toilet-running",
+    "unclear-noise",
+    "water-heater-leak"
+  ],
+  "providers": [
+    {
+      "provider": "openai",
+      "model": "gpt-5"
+    },
+    {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "provider": "vertex",
+      "model": "gemini-3-flash-preview"
+    },
+    {
+      "provider": "mistral",
+      "model": "mistral-large-latest"
+    }
+  ],
+  "skipped": []
+}

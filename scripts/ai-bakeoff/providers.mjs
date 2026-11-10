@@ -113,7 +113,12 @@ export const vertex = {
     Boolean(env('FIXORA_BAKEOFF_VERTEX_KEY') && env('FIXORA_BAKEOFF_VERTEX_PROJECT')),
   async call(prompt) {
     const project = env('FIXORA_BAKEOFF_VERTEX_PROJECT');
-    const url = `https://us-central1-aiplatform.googleapis.com/v1/projects/${project}/locations/us-central1/publishers/google/models/${this.model()}:generateContent`;
+    // Preview Gemini models are served from the `global` location (confirmed live 2026-11-09);
+    // a regional location stays selectable for models that need one.
+    const location = env('FIXORA_BAKEOFF_VERTEX_LOCATION') || 'global';
+    const host =
+      location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+    const url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/google/models/${this.model()}:generateContent`;
     const data = await postJson(
       url,
       { authorization: `Bearer ${env('FIXORA_BAKEOFF_VERTEX_KEY')}` }, // an access token, e.g. from gcloud

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { EVENT_QUEUE_ROUTES } from '@fixora/platform-queues';
 import { describe, expect, test } from 'vitest';
 
+import { PRODUCTION_PROVIDER_TERMS_SIGNED } from './real-provider/index.js';
+
 /**
  * FIX-DIAG-007 AC-11: the orchestrator is built and not switched on. No event is routed to the
  * `ai-media` queue, no environment example or Railway file names the orchestrator, and no deployed
@@ -39,5 +41,27 @@ describe('the orchestrator is not switched on anywhere', () => {
       );
     }
     expect(read).toBeGreaterThan(2);
+  });
+
+  test('Part 2: the real provider is off in every environment file, and production cannot have it', () => {
+    const dir = join(root, 'deploy', 'railway');
+    const manifests = readdirSync(dir).filter((name) => name.endsWith('.json'));
+    expect(manifests.length).toBeGreaterThanOrEqual(2);
+    for (const name of manifests) {
+      const manifest = JSON.parse(readFileSync(join(dir, name), 'utf8')) as {
+        services: { name: string; variables?: Record<string, string> }[];
+      };
+      for (const service of manifest.services) {
+        const variables = service.variables ?? {};
+        const provider = variables.DIAGNOSIS_AI_PROVIDER;
+        if (service.name === 'fixora-ai-worker') expect(provider, name).toBe('none');
+        else expect(provider, `${name} ${service.name}`).toBeUndefined();
+        for (const key of Object.keys(variables)) {
+          expect(key, `${name} ${service.name}`).not.toMatch(/ANTHROPIC|_VERSION_ID$/);
+        }
+      }
+    }
+    // OD-W2-09: the terms are not signed; flipping this is a reviewed change with the evidence
+    expect(PRODUCTION_PROVIDER_TERMS_SIGNED).toBe(false);
   });
 });

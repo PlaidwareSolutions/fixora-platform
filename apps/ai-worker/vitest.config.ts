@@ -7,6 +7,7 @@ export default {
   ...base,
   test: {
     ...base.test,
+    setupFiles: ['./test/no-network.setup.ts'],
     exclude: ['**/node_modules/**', '**/dist/**', 'src/**/*.integration.test.ts'],
   },
 };

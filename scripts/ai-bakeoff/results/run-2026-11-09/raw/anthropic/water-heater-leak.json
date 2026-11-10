@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "water-heater-leak",
+  "dryRun": false,
+  "latencyMs": 5028,
+  "usage": {
+    "inputUnits": 2117,
+    "outputUnits": 568
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"Leaking brass drain valve at the bottom of the electric water heater. The valve seat or washer is likely worn or corroded, or sediment is preventing it from sealing fully. The rust-coloured streak and the drip at the valve spout, with the tank wall dry above, point to the valve itself and not the tank. Without a closer look, a slow leak from the tank bottom or a fitting at the valve threads cannot be fully ruled out.\", \"confidence\": \"medium\", \"safety_hazard\": \"Ongoing leak is causing water on a garage floor, which risks water damage and slip hazards. The leak is next to an electric water heater, so water near its wiring or controls is a possible shock risk. The leak is getting worse, and if it comes from the tank bottom it could be early tank failure with a larger release of hot water.\", \"next_step\": \"technician\", \"rationale\": \"Both images and the transcript agree: a drip every few seconds at the drain valve outlet, a rust streak running down from the spout, and a dry tank wall above. Hot water performance is unchanged, and the homeowner has not touched the valve. The heater has never been serviced, so sediment buildup and a worn valve seat are plausible. The leak has worsened over two weeks. A technician should confirm the leak source, check the tank bottom for corrosion, and replace or cap the valve. If the leak is from the tank, the whole heater may need replacing. Until then, the homeowner should not force or over-tighten the valve. If the leak increases or water reaches the electrical supply, they should turn off power at the breaker and shut off the cold water supply to the heater. The images are schematic, so the technician should verify on site.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

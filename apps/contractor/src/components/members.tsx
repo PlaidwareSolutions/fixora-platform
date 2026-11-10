@@ -1,0 +1,224 @@
+'use client';
+
+import type {
+  OrganizationMembersResponse,
+  OrganizationMembershipsResponse,
+  RemovedOrganizationMemberResponse,
+} from '@fixora/api-client';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+
+import { useServices } from '../lib/app-context';
+import {
+  type Identity,
+  identityOf,
+  memberRef,
+  reloadsAfter,
+  removalRefusal,
+  roleWords,
+} from '../lib/members';
+import { offersSection } from '../lib/org-context';
+import { useOrganization } from '../lib/organization';
+import { ROUTES } from '../lib/routes';
+import { dateOf } from '../lib/technician-status';
+import { useCommand, useLoad } from '../lib/use-server';
+import { OrganizationView } from './organization-view';
+import { StateView } from './state-view';
+
+/**
+ * The company's members and removal (FIX-CON-004). Removing a member ends their membership and
+ * their roles in the company at once; the server enforces it on their next request and refuses to
+ * remove the last administrator. This screen only asks, after a confirm step, and shows the answer.
+ * It does not touch the Supply technician record (register G-1) and cannot tell which member is
+ * which technician (register G-2): a member is an opaque reference with role words and a join date.
+ */
+
+type Member = OrganizationMembersResponse['members'][number];
+
+export function MemberRow({
+  member,
+  identity,
+  confirming,
+  pending,
+  refusal,
+  onAsk,
+  onCancel,
+  onConfirm,
+}: {
+  readonly member: Member;
+  readonly identity: Identity;
+  readonly confirming: boolean;
+  readonly pending: boolean;
+  readonly refusal: string | undefined;
+  readonly onAsk: () => void;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}) {
+  return (
+    <li data-testid="member-row">
+      Member {memberRef(member.user_id)}
+      {identity === 'self' ? <strong data-testid="member-self"> (you)</strong> : null}:{' '}
+      {member.role_keys.length === 0
+        ? 'No role'
+        : member.role_keys.map((key) => roleWords(key)).join(', ')}
+      <span className="notice"> since {dateOf(member.started_at)}</span>{' '}
+      {confirming ? (
+        <span role="group" aria-label={`Confirm removal of member ${memberRef(member.user_id)}`}>
+          <span>
+            {identity === 'self'
+              ? 'This ends your own access to the company on your next request.'
+              : identity === 'unknown'
+                ? 'We could not confirm whether this is you. If it is, this ends your own access to the company on your next request; otherwise their access ends on their next request.'
+                : 'Their access to the company ends on their next request.'}
+          </span>{' '}
+          <button type="button" disabled={pending} onClick={onConfirm}>
+            Yes, remove
+          </button>{' '}
+          <button type="button" disabled={pending} onClick={onCancel}>
+            Keep
+          </button>
+        </span>
+      ) : (
+        <button type="button" onClick={onAsk}>
+          Remove member {memberRef(member.user_id)}
+        </button>
+      )}
+      {refusal === undefined ? null : (
+        <span role="alert" data-testid="member-refusal">
+          {' '}
+          {refusal}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Row({
+  organizationId,
+  member,
+  identity,
+  reload,
+}: {
+  readonly organizationId: string;
+  readonly member: Member;
+  readonly identity: Identity;
+  readonly reload: () => void;
+}) {
+  const { api, reporter } = useServices();
+  const command = useCommand<RemovedOrganizationMemberResponse>();
+  const [confirming, setConfirming] = useState(false);
+  const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
+  const refusal =
+    failed === undefined
+      ? undefined
+      : removalRefusal(failed.failure) === 'last_administrator'
+        ? 'The last administrator cannot be removed. Add another administrator first.'
+        : removalRefusal(failed.failure) === 'already_gone'
+          ? 'This member is no longer in the company.'
+          : `Could not remove this member. Try again. Support reference ${failed.failure.correlationId}.`;
+  return (
+    <MemberRow
+      member={member}
+      identity={identity}
+      confirming={confirming}
+      pending={command.pending}
+      refusal={refusal}
+      onAsk={() => {
+        setConfirming(true);
+      }}
+      onCancel={() => {
+        setConfirming(false);
+      }}
+      onConfirm={() => {
+        void command
+          .submit((intent) =>
+            api.call('removeOrganizationMember', {
+              params: { organizationId, membershipId: member.organization_membership_id },
+              idempotencyKey: intent.idempotencyKey,
+              correlationId: intent.correlationId,
+              body: {},
+            }),
+          )
+          .then((outcome) => {
+            setConfirming(false);
+            if (outcome.ok) {
+              reporter.report({ kind: 'funnel', name: 'member_removed', route: ROUTES.members });
+            }
+            // the list is what the server says now after a removal or when the member is already
+            // gone; any other refusal keeps the row, so its message stays beside it
+            if (reloadsAfter(outcome)) reload();
+          });
+      }}
+    />
+  );
+}
+
+function MembersList({ organizationId }: { readonly organizationId: string }) {
+  const { api } = useServices();
+  const members = useLoad<OrganizationMembersResponse>(
+    (correlationId) =>
+      api.call('listOrganizationMembers', { params: { organizationId }, correlationId }),
+    `members:${organizationId}`,
+  );
+  const me = useLoad<OrganizationMembershipsResponse>(
+    (correlationId) => api.call('getOrganizationMemberships', { correlationId }),
+    'members-me',
+  );
+  if (members.result.phase === 'loading') return <StateView state="loading" />;
+  if (members.result.phase === 'error') {
+    return (
+      <StateView
+        state={members.result.state}
+        reference={members.result.failure.correlationId}
+        onRetry={members.retry}
+      />
+    );
+  }
+  const self = me.result.phase === 'success' ? me.result.data.user_id : undefined;
+  const { members: list } = members.result.data;
+  if (list.length === 0) {
+    return (
+      <section className="state" data-state="empty" role="status" aria-live="polite">
+        <h2>No members</h2>
+        <p>The company has no active members.</p>
+      </section>
+    );
+  }
+  return (
+    <ul className="roster" aria-label="Company members">
+      {list.map((member) => (
+        <Row
+          key={member.organization_membership_id}
+          organizationId={organizationId}
+          member={member}
+          identity={identityOf(member.user_id, self)}
+          reload={members.retry}
+        />
+      ))}
+    </ul>
+  );
+}
+
+export function MembersScreen() {
+  const { view, retry } = useOrganization();
+  const { reporter } = useServices();
+  const allowed = view.phase === 'ready' && offersSection(view.role, ROUTES.technicians);
+  useEffect(() => {
+    if (allowed) reporter.report({ kind: 'funnel', name: 'members_viewed', route: ROUTES.members });
+  }, [allowed, reporter]);
+  if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
+  if (!allowed) return <StateView state="forbidden" />;
+  return (
+    <>
+      <h1>Company members</h1>
+      <p className="notice">
+        Removing a member ends their access to the company on their next request. Fixora shows each
+        member by a short reference, their role and when they joined.
+      </p>
+      <MembersList organizationId={view.organizationId} />
+      <p>
+        <Link href={ROUTES.technicians}>Back to technicians</Link>
+      </p>
+    </>
+  );
+}

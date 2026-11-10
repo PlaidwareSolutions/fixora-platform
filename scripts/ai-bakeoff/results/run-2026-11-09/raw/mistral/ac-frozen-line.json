@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "ac-frozen-line",
+  "dryRun": false,
+  "latencyMs": 3540,
+  "usage": {
+    "inputUnits": 1907,
+    "outputUnits": 235
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"Restricted airflow due to a heavily clogged air filter has caused the evaporator coil to freeze. This ice formation is insulating the coil, reducing heat exchange efficiency, and causing the suction line to frost over. The system is unable to cool effectively, and weak airflow is being delivered through the vents.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": \"Prolonged operation in this state may cause liquid refrigerant to return to the compressor, risking compressor damage or failure. Additionally, ice buildup could lead to water leakage when thawing, potentially causing water damage.\",\n    \"next_step\": \"technician\",\n    \"rationale\": \"The evidence includes a heavily clogged air filter, frost on the suction line, ice on the evaporator coil, and weak, barely cool airflow. These symptoms strongly indicate frozen coils due to restricted airflow. A technician should inspect the system to ensure no permanent damage has occurred, check refrigerant levels, and verify proper system operation after resolving the airflow issue.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

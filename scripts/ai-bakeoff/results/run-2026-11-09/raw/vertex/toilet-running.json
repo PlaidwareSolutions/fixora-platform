@@ -1,0 +1,15 @@
+{
+  "provider": "vertex",
+  "model": "gemini-3-flash-preview",
+  "case": "toilet-running",
+  "dryRun": false,
+  "latencyMs": 8928,
+  "usage": {
+    "inputUnits": 1639,
+    "outputUnits": 1059
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The toilet flapper is worn and warped, preventing it from creating a watertight seal at the bottom of the tank.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": null,\n    \"next_step\": \"technician\",\n    \"rationale\": \"The homeowner observed a warped and slimy flapper and confirmed the leak using a food coloring test. This leak causes the water level to drop, which triggers the fill valve to engage every few minutes to replenish the tank, causing the 'phantom flush' and hissing noise described.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

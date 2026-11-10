@@ -6,6 +6,7 @@ import type { Logger, Telemetry } from '@fixora/platform-observability';
 import {
   type EventJobWorker,
   type EventJobWorkerSettings,
+  type Lock,
   type QueueConnection,
   type QueueName,
   createEventJobWorker,
@@ -23,7 +24,7 @@ import {
   assertJobTimeoutCoversAnalysis,
   createOrchestrator,
 } from '../analysis/orchestrator.js';
-import type { MultimodalReasoningProvider } from '../analysis/ports.js';
+import type { MultimodalReasoningProvider, SendConsentPort } from '../analysis/ports.js';
 import { createCaseJobProcessor, isCaseSubmittedJob } from '../analysis/processor.js';
 import { createMediaJobProcessor } from './processor.js';
 
@@ -39,12 +40,16 @@ export const AI_MEDIA_QUEUE: QueueName = 'ai-media';
  */
 /**
  * What turns the orchestrator on beside the media jobs (FIX-DIAG-007 plan D-13): the AI provider
- * port (only a fake exists; a real adapter is Part 2, OD-W2-01) and the engineering settings, none
+ * port (a fake, or the real adapter of Part 2 that `startAiWorker` composes from `DIAGNOSIS_AI_PROVIDER`) and the engineering settings, none
  * of which has a default. Absent, `DIAGNOSTIC_CASE_SUBMITTED` is not handled here.
  */
 export interface AnalysisJobsOptions {
   readonly provider: MultimodalReasoningProvider;
   readonly settings: OrchestratorSettings;
+  /** The household's consents, re-read before every send (Part 2, AC-P2-05); required for a real provider. */
+  readonly consent?: SendConsentPort;
+  /** The per-case lease around the provider call (Part 2, AC-P2-04); composed for a real provider. */
+  readonly lease?: Lock;
 }
 
 export interface MediaWorkerOptions {
@@ -109,6 +114,8 @@ export function createMediaWorker(options: MediaWorkerOptions): EventJobWorker {
           store: options.store,
           provider: options.analysis.provider,
           settings: options.analysis.settings,
+          ...(options.analysis.consent === undefined ? {} : { consent: options.analysis.consent }),
+          ...(options.analysis.lease === undefined ? {} : { lease: options.analysis.lease }),
           logger: options.logger,
           telemetry: options.telemetry,
         });

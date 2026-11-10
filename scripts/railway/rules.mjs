@@ -49,7 +49,7 @@
  * service reads and none is also in `variables` (`RAILWAY_VARIABLE_SEALED`); a web client's sealed
  * names are exempt from "every template key is required". `apply.mjs` never writes them, does not
  * report one live as unknown, and reports one absent live while the service's provider key
- * (`PROVIDER_KEYS`) is `stytch` as drift.
+ * (`SEALED_SELECTORS`) holds its sealing value as drift.
  *
  * A finding names a service, a setting, a variable key, a hostname or a manifest file; it never
  * carries a variable value or an ID. Dependency-free, like every script in this directory.
@@ -200,6 +200,7 @@ export const SECTION_SOURCES = Object.freeze({
   retentionExpirySection: 'platform/retention/src/config.ts',
   policyEffectiveDateSection: 'apps/worker/src/policy-effective-date-config.ts',
   stytchSection: 'platform/auth-stytch/src/config.ts',
+  diagnosisAiSection: 'apps/ai-worker/src/analysis/real-provider/config.ts',
   eventConsumerSection: 'apps/worker/src/event-consumer-config.ts',
   supplyExpirySection: 'apps/worker/src/supply-config.ts',
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
@@ -207,14 +208,18 @@ export const SECTION_SOURCES = Object.freeze({
 });
 
 /**
- * The keys that select a service's identity provider (FIX-HO-001 D5, D7): the API's `AUTH_PROVIDER`
- * and a web client's `PUBLIC_AUTH_PROVIDER`. While one is `stytch`, every sealed variable of that
- * service must be set live (`apply.mjs` drift, D8).
+ * What selects a provider whose credentials the owner seals, as `{ key, value }`: the API's
+ * `AUTH_PROVIDER` and a web client's `PUBLIC_AUTH_PROVIDER` when `stytch` (FIX-HO-001 D5, D7), and the
+ * AI worker's `DIAGNOSIS_AI_PROVIDER` when `anthropic` (FIX-DIAG-007 Part 2, ADR-0016). While a
+ * service's selector holds its value, every sealed variable of that service must be set live
+ * (`apply.mjs` drift, D8); while it holds anything else (`unselected`, `none`) the sealed names may
+ * be absent, which is how a provider ships merged and off.
  */
-export const PROVIDER_KEYS = Object.freeze(['AUTH_PROVIDER', 'PUBLIC_AUTH_PROVIDER']);
-
-/** The provider value under which a service's sealed variables must exist (D8). */
-export const SEALED_PROVIDER = 'stytch';
+export const SEALED_SELECTORS = Object.freeze([
+  Object.freeze({ key: 'AUTH_PROVIDER', value: 'stytch' }),
+  Object.freeze({ key: 'PUBLIC_AUTH_PROVIDER', value: 'stytch' }),
+  Object.freeze({ key: 'DIAGNOSIS_AI_PROVIDER', value: 'anthropic' }),
+]);
 
 /** The deploy and build settings of D5, in the order `apply` writes them. */
 export const SETTING_PATHS = Object.freeze([

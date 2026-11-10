@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "unclear-noise",
+  "dryRun": false,
+  "latencyMs": 22702,
+  "usage": {
+    "inputUnits": 1186,
+    "outputUnits": 1167
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The source of the intermittent low nighttime noise cannot be determined from the current evidence. The photo is too dark to identify any component or location, and there is no audio or clear description of where the sound originates.\", \"confidence\": \"low\", \"safety_hazard\": null, \"next_step\": \"more_evidence\", \"rationale\": \"Evidence is insufficient: the image shows no identifiable features and there is no audio. Please gather targeted evidence so we can triage: 1) Record a 30–60 second audio/video clip when the noise occurs, moving the phone to where it sounds loudest. 2) Note timing, duration, and what was running just before/during the sound (HVAC/thermostat state, bathroom/kitchen water use, refrigerator/ice maker, water heater/boiler, sump pump, laundry). 3) Try quick isolation tests: turn HVAC to Off at the thermostat for a minute to see if the noise stops; if comfortable, switch off suspected appliances one at a time at their controls (avoid opening panels). 4) Provide bright, in-focus photos of any area where the sound seems strongest (supply/return vents, pipe chases, attic or ceiling area, mechanical room, near exterior vents). 5) Note any conditions that correlate (windy/cold evenings, after flushing toilets, after hot showers, etc.). With these details a technician can narrow it to HVAC duct noises, plumbing flow/expansion, appliance cycling, or other sources.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}
