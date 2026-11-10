@@ -134,3 +134,24 @@ its own error when a close fails too. It fails closed without either variable.
 - Vendor SDKs stay behind platform adapters (Architecture Constitution section 14): Redis is reached
   only through `@fixora/platform-queues`, PostgreSQL only through `@fixora/platform-database`.
 - Dependencies are declared only when the code actually imports them.
+
+## The real AI provider (FIX-DIAG-007 Part 2, ADR-0016), built and off
+
+`src/analysis/real-provider/` is the only place a vendor is named: the adapter for
+`MultimodalReasoningProvider` (plain `fetch`, no SDK; images by short-lived signed link; the model
+returns its content only and the adapter writes the provider key, version ids and input references),
+the committed, sourced price list (money in whole micro-US-dollars), the analysis prompt (its SHA-256
+pinned) and the `diagnosisAi` configuration section.
+
+- `DIAGNOSIS_AI_PROVIDER` is `none` unless set, and `none` composes no provider. `anthropic` needs
+  `DIAGNOSIS_ANTHROPIC_API_KEY` (sealed in Railway) and the three registered version ids, or the
+  process refuses to start; it is refused when `APP_ENV` is `production` until the signed vendor terms
+  are recorded (OD-W2-09, `PRODUCTION_PROVIDER_TERMS_SIGNED`).
+- A real provider is composed only by `resolveAnalysis` in `src/bootstrap.ts`, with the household's
+  consents re-read before every send (a withdrawal sends nothing and routes the case to a person) and
+  a per-case lease around the call. Nothing in `main.ts` passes `media`, so nothing runs yet.
+- Telemetry: `diagnosis.ai_cost_micro_usd` (the $50 monthly ceiling is monitored on its sum),
+  `diagnosis.ai_unpriced_calls`, `diagnosis.ai_sends_blocked`, with the units and latency of Part 1.
+- No test reaches the network: the adapter takes an injected `fetch`, and the tests replace the
+  ambient one with a tripwire. Plan section 13 of `docs/implementation/FIX-DIAG-007-plan.md` has the
+  decisions, the proof and the owner's steps.

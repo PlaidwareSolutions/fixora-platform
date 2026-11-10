@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "water-heater-leak",
+  "dryRun": false,
+  "latencyMs": 16959,
+  "usage": {
+    "inputUnits": 1835,
+    "outputUnits": 1222
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The bottom drain valve on the electric water heater is leaking. Drips appear to be coming from the valve outlet/spout, not from the tank body. Likely causes are a worn or fouled valve seat/washer or internal debris preventing full closure; the orange‑brown streak indicates rust/sediment in the water.\", \"confidence\": \"high\", \"safety_hazard\": \"Active water leak near an electric appliance—risk of water reaching electrical components (shock) and causing water damage; leak could worsen.\", \"next_step\": \"technician\", \"rationale\": \"Homeowner reports a small puddle each morning, hot water otherwise normal. Images and description show the tank sides/top dry and a visible drip at the brass drain valve with rust staining below it. This points to a seeping drain valve rather than a tank seam or T&P valve issue. A plumber should replace the drain valve (often with a full‑port ball valve), flush sediment, and inspect overall water heater condition (anode/T&P) since there has been no service for 5+ years. If leak increases, the homeowner should shut off power and cold supply until serviced.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

@@ -174,6 +174,31 @@ Nothing below is a founder answer; each placeholder fails closed.
 
 Hand-off for the requirement that adopts counsel's wording: it must supply the version label source, the surface where the administrator reads the wording before accepting (the accept button reads only a label today), and the decision whether an earlier acceptance must be repeated for a new version (today a new version reads as pending again and the earlier acceptance stays as history).
 
+## 6d. FIX-CON-004 findings (2026-11-09)
+
+Nothing below is a founder answer; each item fails closed. Decided and built before this requirement: removal of a member is `removeOrganizationMember` (FIX-ID-007), which ends the membership and the member's roles in the company, access ending on the next request. The screens use exactly that and nothing more.
+
+### New: OD-CON-004-01 Does removing a member also deactivate their technician record (founder, with the lead)
+
+- **Question.** When an administrator removes a member who is a technician, should the Supply technician (`ACTIVE` or any other status) also be deactivated (`INACTIVE`, terminal), and with which reason code?
+- **Why.** Membership removal (Identity) and technician status (Supply) are separate records with no event between them. After a removal the technician row stays as it was and the roster still lists it. Joining them is a cross-domain effect (an event consumed by Supply, or a route that composes two commands), and `deactivateTechnician` is terminal.
+- **Blocks.** Nothing now: the screens say only that the person's access to the company ends.
+- **Recommendation.** Supply consumes the Identity `ORGANIZATION_MEMBERSHIP_ENDED` event and suspends (not deactivates) the technician it belongs to, so a re-invited person can be reinstated under OD-SUP-003-02. Decide with that item.
+
+### New: OD-CON-004-02 How an administrator tells which member is which technician (founder, with counsel)
+
+- **Question.** What may a contractor administrator see about a person: a display name, a phone number, an e-mail address?
+- **Why.** `TechnicianResponse` never carries the person (`user_id` stays on the server) and `listOrganizationMembers` carries no name, so the members screen shows a short reference, the role and the join date, and the administrator cannot map a member to a roster row. Any answer is personal data shown to a third party.
+- **Blocks.** Nothing now; the members screen works, with an opaque reference.
+- **Recommendation.** Ask the person for a display name at sign-up with a purpose statement, and expose it to the company administrator only.
+
+### Engineering hand-offs (not founder items)
+
+- **H-10 of FIX-SUP-002 stays open.** Tying a technician slot to the Identity invitation needs Supply to read an invitation or membership fact from Identity, a port that the ADR-0011 graph does not declare (only `GetOrganizationMemberships`). It needs an ADR. The reviewed residual risk of the FIX-SUP-002 plan (D8) stands.
+- **The acceptance screen has no home.** `acceptOrganizationInvitation` is routed and tested, but no app has a screen at `/organization-invitations/accept`, nor a sign-up and sign-in hand-through for an invitee with no account. The link is placed on the contractor app's own origin (FIX-ID-007 hand-off H-5). The lead decides which app hosts it (the technician app is the natural one) and sequences it before an invitation is sent to a real person.
+- **Orphan slot.** If the invitation call fails and the administrator leaves the page, the `INVITED` slot stays unattached and the next attempt creates a second one; it resolves together with the list route below.
+- **Pending invitations have no list route.** An invitation can be cancelled only while its id is known, that is, from the create answer in the same session; a link already handed out and forgotten cannot be listed or revoked from a screen.
+
 ## 6c. FIX-CON-011 finding (2026-11-09)
 
 ### New: OD-CON-011-01 Does the last-administrator rule count account status (founder; raised by FIX-CON-011)

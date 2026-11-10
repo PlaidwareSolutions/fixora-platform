@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "disposal-jam",
+  "dryRun": false,
+  "latencyMs": 8584,
+  "usage": {
+    "inputUnits": 1468,
+    "outputUnits": 948
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"Jammed grinding mechanism (flywheel/impeller) caused by hard debris, most likely the olive pits and small bone. The motor is energised and humming but cannot turn the blades. The reset button had no effect, which fits a mechanical jam rather than a tripped overload. A seized motor or failed start capacitor cannot be ruled out from this evidence.\", \"confidence\": \"medium\", \"safety_hazard\": \"Cutting and crushing hazard from the grinding components if hands or fingers go into the disposal. Electrical hazard if the unit is worked on while still powered. Repeatedly switching on a jammed unit can overheat and burn out the motor. Power must be fully isolated (unplugged or breaker off, not just the wall switch) before anyone clears the jam.\", \"next_step\": \"technician\", \"rationale\": \"The humming with no blade rotation, the onset right after hard items went down, and the failed reset all point to a jam. The image is a schematic, not a photo of the actual unit. It shows a hex socket at the centre of the base, which is normally used to turn the mechanism by hand to free a jam. The slow drain is consistent with debris in or just past the disposal. The homeowner asks about a DIY fix. A technician should review and guide or perform it. Any attempt must follow the isolation precautions above and use the hex key from below and tongs or pliers from above, never hands. If the blades still do not turn freely after the jam is cleared, a technician should check for motor or capacitor failure.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

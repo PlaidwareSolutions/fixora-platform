@@ -147,6 +147,7 @@ describe('navigation (D-8)', () => {
     expect(navFor('contractor_admin').map((e) => e.href)).toEqual([
       '/dashboard',
       '/technicians',
+      '/availability',
       '/profile',
       '/service-zones',
       '/team',
@@ -158,6 +159,11 @@ describe('navigation (D-8)', () => {
   it('offers the service areas to the administrator only, from the same table as the menu (FIX-CON-007)', () => {
     expect(offersSection('contractor_admin', '/service-zones')).toBe(true);
     expect(offersSection('technician', '/service-zones')).toBe(false);
+  });
+
+  it('offers availability to the administrator only, from the same table as the menu (FIX-CON-008)', () => {
+    expect(offersSection('contractor_admin', '/availability')).toBe(true);
+    expect(offersSection('technician', '/availability')).toBe(false);
   });
 
   it('offers the roster to the administrator only, from the same table as the menu (FIX-CON-003)', () => {

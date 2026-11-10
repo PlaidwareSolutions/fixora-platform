@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "toilet-running",
+  "dryRun": false,
+  "latencyMs": 4247,
+  "usage": {
+    "inputUnits": 1480,
+    "outputUnits": 452
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"Worn or warped flapper at the bottom of the toilet tank is not sealing against the flush valve seat. Water slowly leaks from the tank into the bowl (a 'phantom flush'), the water level drops, and the fill valve refills the tank every few minutes. The slack chain and slimy, warped flapper edge fit this. The chain is a minor possible contributor.\", \"confidence\": \"high\", \"safety_hazard\": null, \"next_step\": \"technician\", \"rationale\": \"The homeowner's description, the intake answers and the schematic agree. The toilet refills and hisses every few minutes with no use, flushes normally and has no floor leak. The tank level stays below the overflow tube, so the overflow tube is not the source. The homeowner saw a faint trickle of food coloring past the flapper, and the flapper edge is warped and slimy. All of this points to a flapper seal failure rather than a fill valve fault. A technician should confirm by inspecting the flapper and valve seat for wear or mineral buildup and checking the chain length. The usual fix is a low-cost flapper replacement, possibly with chain adjustment or seat cleaning. The homeowner asked about cost, and this is typically a minor, inexpensive repair. No safety hazard is evident, though the continuous leak wastes water.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

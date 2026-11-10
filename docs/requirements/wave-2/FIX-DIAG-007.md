@@ -1,6 +1,6 @@
 # FIX-DIAG-007 - Diagnosis & AI: AI provider adapters and orchestrator (Part C)
 
-**Status:** IN_PROGRESS (Part 1, the non-vendor part, is merged through pull request #223; Part 2, the real provider adapter, needs OD-W2-01 and an Accepted AI provider ADR)  
+**Status:** IN_PROGRESS (Part 1, the non-vendor part, is merged through pull request #223; Part 2, the real provider adapter of ADR-0016, is built on branch `req/FIX-DIAG-007-part-2` and merges **off**: `DIAGNOSIS_AI_PROVIDER` is `none` everywhere and production refuses the provider until the signed vendor terms, OD-W2-09, are recorded; see the plan section 13)  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 13 of 20  
 **Priority:** P0  
@@ -46,7 +46,7 @@ No end-user actor for the orchestrator. System actor: the AI worker (`diagnosis.
 6. **A reviewer finds held cases and reads the version they act on.** `GET /api/v1/manage/diagnostics/held` (permission `diagnostic.review.read`) lists cases in `MEDIA_PROCESSING` that are held, oldest first, with the case id, the case version, the status, the closed hold reasons and the update time. No content.
 7. **Fake provider only.** The port (`MultimodalReasoningProvider`) has one implementation, a scripted fake. CI passes on it; no vendor name appears outside a future adapter. Latency and usage units are recorded per call as telemetry; money is not computed (no price list exists, OD-W2-12).
 
-## Part 2 - Primary Flow (not built)
+## Part 2 - Primary Flow (built, merged off; plan section 13)
 
 The real adapter behind the port (`TranscriptionProvider`, `VisionProvider`, `MultimodalReasoningProvider`), the capabilities `ClassifySafetySignal` and `GenerateCustomerExplanation`, per-call cost in money, and `ModelEvaluationProjection`. It needs: OD-W2-01 (the vendor, with the criteria decided on 2026-11-05), an Accepted AI provider ADR, a contract that meets FD-14 statement 7 (OD-W2-09), the monthly spend ceiling (OD-W2-12), the reviewed version records (A-2), and counsel's wording for any customer-facing explanation.
 
@@ -168,15 +168,15 @@ Part 1 (this pull request):
 - [ ] AC-16 (round 5 additions, OD-DIAG-003-01 count) The API composition governs `maxEvidenceReturns = 2` for every environment; a held case goes back twice and a third return is refused, proved over `composeDiagnosis` in Development and Staging. `maxWaitSeconds` stays open.
 - [ ] AC-17 The do-it-yourself refusal reads the compact form of a code and the words of scope prose (A-14); trade language (`LOW_WATER_PRESSURE`, `gas range igniter`, `Grand Parkway`) is not money.
 - [ ] AC-18 A stale delivery (a step that replays with no change of state) ends as skipped with no failure row.
-- [ ] AC-11 Nothing is switched on: the process without `media.analysis` is the unchanged start-up, and no Railway, queue route or environment variable changed.
+- [ ] AC-11 Nothing is switched on: the process without `media.analysis` is the unchanged start-up, and no Railway, queue route or environment variable changed (Part 2 later adds only `DIAGNOSIS_AI_PROVIDER=none`, and the sealed key's name, which switch nothing on).
 
-Part 2 (not built; this requirement stays READY until it is):
+Part 2 (built on `req/FIX-DIAG-007-part-2`, merged off; the requirement stays IN_PROGRESS until activation, plan H-Activation):
 
-- [ ] AC-P2-01 The real adapter sits behind the port, with contract tests against the fake's behaviour; no vendor name outside it.
-- [ ] AC-P2-02 The vendor ADR is Accepted and OD-W2-01, OD-W2-09 and OD-W2-12 are decided.
-- [ ] AC-P2-03 Cost per call in money is recorded once a price list exists.
-- [ ] AC-P2-04 At most one provider call per case is in flight (a per-case lease taken before the call), so a duplicate delivery cannot spend twice.
-- [ ] AC-P2-05 Before any media, transcript or answer is sent to a real provider, the orchestrator re-reads the household's media-capture, narration and AI consents; a withdrawal stops the send and routes the case to a person. (Part 1 sends nothing real; the consent port is read at upload time only.)
+- [x] AC-P2-01 The real adapter sits behind the port, with contract tests against the fake's behaviour; no vendor name outside it.
+- [ ] AC-P2-02 The vendor ADR is Accepted and OD-W2-01, OD-W2-09 and OD-W2-12 are decided. (OD-W2-01 and OD-W2-12 are decided and ADR-0016 is awaiting its flip to Accepted; OD-W2-09, the signed terms, is open and is why production refuses the provider.)
+- [x] AC-P2-03 Cost per call in money is recorded once a price list exists.
+- [x] AC-P2-04 At most one provider call per case is in flight (a per-case lease taken before the call), so a duplicate delivery cannot spend twice.
+- [x] AC-P2-05 Before any media, transcript or answer is sent to a real provider, the orchestrator re-reads the household's media-capture and narration consents (the AI training and evaluation consent is not a send condition: vendors never train, FD-14 statement 7); a withdrawal stops the send and routes the case to a person. (Part 1 sends nothing real; the consent port is read at upload time only.)
 
 ## Unit Tests
 

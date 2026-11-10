@@ -46,3 +46,10 @@ export function validateProviderAnswer(answer: unknown): ValidatedAnswer {
     usage: { inputUnits: usage.inputUnits, outputUnits: usage.outputUnits },
   };
 }
+
+/** The cost an adapter reports in whole micro-US-dollars, if the report is well formed. */
+export function readCost(answer: unknown): number | undefined {
+  if (!isRecord(answer)) return undefined;
+  const { costMicroUsd } = answer;
+  return isUnits(costMicroUsd) ? costMicroUsd : undefined;
+}

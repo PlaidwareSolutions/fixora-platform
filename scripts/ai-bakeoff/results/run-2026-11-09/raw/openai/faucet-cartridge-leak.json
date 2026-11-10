@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "faucet-cartridge-leak",
+  "dryRun": false,
+  "latencyMs": 20040,
+  "usage": {
+    "inputUnits": 1203,
+    "outputUnits": 1304
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"Worn single‑handle mixing cartridge (ceramic/ball) and its seals/packing. The shutoff surfaces inside the cartridge are not sealing, causing a constant spout drip, and the cartridge stem/bonnet O‑ring or packing is leaking when the faucet is on, so water seeps at the handle base. The stiff, gritty handle suggests mineral buildup/debris inside the cartridge. Age (~10 years) aligns with end‑of‑life of cartridge and seals.\", \"confidence\": \"high\", \"safety_hazard\": \"Active leak can cause water damage to countertop/cabinet and promote mold if it spreads.\", \"next_step\": \"technician\", \"rationale\": \"Evidence: continuous drip from spout with handle off; leak at handle base only when running; handle stiff/gritty; faucet age ~10 years; no leak under sink. These signs point to internal valve wear and failed O‑rings/packing at the cartridge/bonnet rather than supply or drain issues. A technician should identify the faucet model, replace the cartridge and associated O‑rings/packing, clean mineral scale, and test. If the valve body is pitted/corroded or parts unavailable, replacing the entire faucet may be more economical.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

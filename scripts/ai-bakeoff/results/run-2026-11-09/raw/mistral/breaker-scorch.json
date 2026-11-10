@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "breaker-scorch",
+  "dryRun": false,
+  "latencyMs": 3679,
+  "usage": {
+    "inputUnits": 1903,
+    "outputUnits": 249
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The 20A breaker in the electrical panel shows signs of overheating and possible internal failure, including scorching, melted plastic, and a burning smell. This has likely caused the breaker to fail in a closed (on) position, resulting in the loss of power to the kitchen outlets on that circuit.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": \"Fire and electrical shock risk due to a potentially failed breaker that may not trip under overload or fault conditions, combined with visible scorching and melting.\",\n    \"next_step\": \"diy_never\",\n    \"rationale\": \"The evidence includes visible scorching, melted plastic, a burning smell, and a warm breaker that has not tripped despite the fault. These are clear indicators of a serious electrical issue that poses immediate fire and shock risks. The circuit may be overloaded (e.g., toaster oven and space heater on the same circuit), exacerbating the problem. This requires immediate attention from a licensed electrician to inspect, replace the breaker, and assess the panel and wiring for further damage or hazards.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

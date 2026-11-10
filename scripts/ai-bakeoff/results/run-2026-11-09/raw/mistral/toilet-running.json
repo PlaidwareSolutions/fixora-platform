@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "toilet-running",
+  "dryRun": false,
+  "latencyMs": 3071,
+  "usage": {
+    "inputUnits": 1246,
+    "outputUnits": 211
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"The toilet's flapper valve is warped and degraded, causing water to leak from the tank into the bowl. This triggers the fill valve to refill the tank periodically, resulting in the hissing noise and random refills.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": null,\n    \"next_step\": \"technician\",\n    \"rationale\": \"The evidence clearly shows a warped and improperly sealing rubber flapper, which is a common cause of intermittent refilling in toilets. The homeowner's observations (hissing noise, random refills, visible trickle past the flapper, and warped/slimy edge) strongly support this diagnosis. While this is often a simple DIY repair (replacing the flapper), the homeowner may prefer a technician for assurance or if they lack confidence in performing the repair themselves. No immediate safety hazards are present.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

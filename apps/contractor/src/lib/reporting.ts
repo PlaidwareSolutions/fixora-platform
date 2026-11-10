@@ -17,6 +17,12 @@ export const FUNNEL_EVENTS = Object.freeze([
   // FIX-CON-003: names only, never a technician, a status or an identifier
   'roster_viewed',
   'technician_detail_viewed',
+  // FIX-CON-008: the name only, never a technician, a window or an identifier
+  'availability_viewed',
+  // FIX-CON-004: names only, never a link, a member, a technician, a role or an identifier
+  'technician_invited',
+  'members_viewed',
+  'member_removed',
   // FIX-CON-002: names only, never a company name, a version label or an identifier
   'profile_viewed',
   'profile_saved',

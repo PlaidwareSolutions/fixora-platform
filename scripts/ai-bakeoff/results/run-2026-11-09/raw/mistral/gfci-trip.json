@@ -1,0 +1,15 @@
+{
+  "provider": "mistral",
+  "model": "mistral-large-latest",
+  "case": "gfci-trip",
+  "dryRun": false,
+  "latencyMs": 4760,
+  "usage": {
+    "inputUnits": 1241,
+    "outputUnits": 261
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"GFCI outlet is tripping due to a ground-fault or leakage current when the hair dryer is operated, potentially exacerbated by humidity. The outlet itself may be functioning correctly (as a protective device), but the fault could be in the hair dryer, wiring, or excessive moisture in the environment.\",\n    \"confidence\": \"medium\",\n    \"safety_hazard\": \"Possible ground-fault or electrical leakage, which could pose a shock risk if the GFCI were to fail or if the fault worsens.\",\n    \"next_step\": \"technician\",\n    \"rationale\": \"The GFCI outlet is performing its intended function by tripping when it detects a ground-fault or leakage current, likely caused by the hair dryer or environmental factors (e.g., humidity). The outlet face shows no visible damage, and smaller devices work fine, suggesting the outlet itself is not faulty. However, the tripping behavior indicates a potential issue with the hair dryer, wiring, or moisture ingress. A technician should inspect the outlet, test for proper GFCI functionality, check the hair dryer for faults, and assess the bathroom's humidity levels or wiring integrity.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

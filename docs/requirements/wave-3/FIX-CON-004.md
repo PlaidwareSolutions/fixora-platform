@@ -1,6 +1,6 @@
 # FIX-CON-004 - Invite/remove technician
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 14 (approved 2026-11-07)  
 **Priority:** P0  
