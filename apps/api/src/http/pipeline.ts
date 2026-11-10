@@ -7,6 +7,7 @@ import {
   type Authorizer,
   type Principal,
   authorize,
+  enforceStaffGrantStrength,
   SESSION_AGE_RULES,
   requireMultiFactor,
   requireRecentAuthentication,
@@ -395,9 +396,13 @@ function rateLimitUnavailable(cause: unknown): AppError {
  * itself never throws and never rejects.
  */
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
-  const { router, logger, provider, authorizer, settings } = deps;
+  const { router, logger, provider, settings } = deps;
   const { database, actorResolver, accountVerifier } = deps;
   const wallClock = deps.wallClock ?? ((): Date => new Date());
+  // ADR-0014 note of 2026-11-09 (FIX-SEC-004 H-S1): the one authoriser every decision of a request goes
+  // through (the route's own, a resource function's, a handler's, a stream's) refuses an allow made
+  // through a staff grant unless the session shows the staff factors and age, whatever the route.
+  const authorizer = enforceStaffGrantStrength(deps.authorizer, { now: wallClock });
   if (
     router.routes.some((route) => route.auth === 'authenticated') &&
     (actorResolver === undefined || typeof actorResolver.resolve !== 'function')

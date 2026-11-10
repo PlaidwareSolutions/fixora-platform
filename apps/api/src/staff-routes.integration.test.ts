@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { apiRoutes } from './routes/index.js';
@@ -152,5 +154,66 @@ describe('FIX-SEC-004 staff routes against the seeds and the real authoriser', (
       principal: old,
     });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
+  });
+
+  test('H-S1: a platform_admin on a key the homeowner also holds needs the staff factors and age, on a homeowner route', async () => {
+    const owner = await activeUser(a());
+    const created = await a().call({
+      operationId: 'createHousehold',
+      method: 'POST',
+      path: '/api/v1/households',
+      principal: sessionAs(owner.principal, 'homeowner-29-days'),
+    });
+    expect(created.status).toBe(201);
+    const householdId = (created.body as { data: { household_id: string } }).data.household_id;
+    const grant = async (): Promise<string> => {
+      const granted = await a().call({
+        operationId: 'grantPropertyAccess',
+        method: 'POST',
+        path: '/api/v1/manage/property-access-grants',
+        principal: admin,
+        body: {
+          property_id: randomUUID(),
+          grantee_type: 'household',
+          grantee_id: householdId,
+        },
+      });
+      expect(granted.status, JSON.stringify(granted.body)).toBe(201);
+      return (granted.body as { data: { property_access_grant_id: string } }).data
+        .property_access_grant_id;
+    };
+    const revoke = (principal: Principal, grantId: string) =>
+      a().call({
+        operationId: 'revokePropertyAccess',
+        method: 'POST',
+        path: `/api/v1/property-access-grants/${grantId}/revoke`,
+        principal,
+      });
+    const grantId = await grant();
+    // property-access.revoke is a homeowner-route key the staff role shares: never withheld now,
+    // and never single-factor
+    expect((await revoke(sessionAs(admin, 'one-factor'), grantId)).code).toBe(
+      'AUTH_MULTI_FACTOR_REQUIRED',
+    );
+    expect((await revoke(sessionAs(admin, 'too-old'), grantId)).code).toBe('AUTH_SESSION_TOO_OLD');
+    const revoked = await revoke(admin, grantId);
+    expect([revoked.status, (revoked.body as { data: { state: string } }).data.state]).toEqual([
+      200,
+      'revoked',
+    ]);
+    // the household owner revokes with one factor and a 29-day session: no staff rule lands on it
+    const second = await grant();
+    const byOwner = await revoke(sessionAs(owner.principal, 'homeowner-29-days'), second);
+    expect(byOwner.status, JSON.stringify(byOwner.body)).toBe(200);
+    // /me/permissions lists the key again (the withholding is retired)
+    const listed = await a().call({
+      operationId: 'getPermissions',
+      method: 'GET',
+      path: '/api/v1/me/permissions',
+      principal: admin,
+    });
+    expect((listed.body as { data: { permissions: string[] } }).data.permissions).toContain(
+      'property-access.revoke',
+    );
   });
 });

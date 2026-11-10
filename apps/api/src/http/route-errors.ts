@@ -45,10 +45,12 @@ import type { RouteDefinition } from './router.js';
  *   for example a statement timeout, `DATABASE_SERIALIZATION_FAILURE` and
  *   `DATABASE_COMMIT_UNKNOWN`, which a read transaction's COMMIT can also answer), and
  *   `API_ACTOR_NOT_REGISTERED` unless `access.allowUnregistered`;
- * - `access` (ADR-0011 S5) or a stream: the authorisation codes; `access.recentAuthentication`
- *   (ADR-0014 decision 2) adds `AUTH_RECENT_SIGN_IN_REQUIRED`, `access.requiredFactors` (decision 3)
- *   adds `AUTH_MULTI_FACTOR_REQUIRED`, `access.sessionAge` (its amendment of 2026-11-07)
- *   `AUTH_SESSION_TOO_OLD`;
+ * - `access` (ADR-0011 S5) or a stream: the authorisation codes, which include
+ *   `AUTH_MULTI_FACTOR_REQUIRED` and `AUTH_SESSION_TOO_OLD` since the staff strength follows the
+ *   allowing grant on every route (ADR-0014 note of 2026-11-09, FIX-SEC-004 H-S1);
+ *   `access.recentAuthentication` (ADR-0014 decision 2) adds `AUTH_RECENT_SIGN_IN_REQUIRED`,
+ *   `access.requiredFactors` (decision 3) and `access.sessionAge` (its amendment of 2026-11-07)
+ *   keep those two for the route's own rule;
  * - a JSON body: its media type, size and syntax codes;
  * - `idempotency: 'required'` (FIX-API-003): the key codes and the request transaction's codes;
  * - `concurrency: 'expected-version'` (FIX-API-004): the version field's codes (the conflict itself
@@ -74,7 +76,14 @@ export function pipelineErrors(route: RouteDefinition): readonly ErrorDefinition
     if (route.access?.allowUnregistered !== true) errors.push(API_ACTOR_NOT_REGISTERED);
   }
   if (route.access !== undefined || route.stream !== undefined) {
-    errors.push(AUTH_FORBIDDEN, AUTH_AUTHORIZER_UNAVAILABLE);
+    // AUTH_MULTI_FACTOR_REQUIRED and AUTH_SESSION_TOO_OLD: whatever the route declares, an allow made
+    // through a staff grant is held to the staff factors and session (ADR-0014 note of 2026-11-09)
+    errors.push(
+      AUTH_FORBIDDEN,
+      AUTH_AUTHORIZER_UNAVAILABLE,
+      AUTH_MULTI_FACTOR_REQUIRED,
+      AUTH_SESSION_TOO_OLD,
+    );
   }
   if (route.access?.recentAuthentication === true) errors.push(AUTH_RECENT_SIGN_IN_REQUIRED);
   if (route.access?.requiredFactors !== undefined) errors.push(AUTH_MULTI_FACTOR_REQUIRED);

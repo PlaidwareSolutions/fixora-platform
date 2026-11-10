@@ -1,6 +1,10 @@
-import { STAFF_WITHHELD_PERMISSION_KEYS } from '@fixora/domain-customer-identity';
 import type { Database } from '@fixora/platform-database';
-import { DENY_ALL_AUTHORIZER, RECENT_AUTHENTICATION_WINDOW_MS } from '@fixora/platform-auth';
+import {
+  type AllowingGrant,
+  type Authorizer,
+  DENY_ALL_AUTHORIZER,
+  RECENT_AUTHENTICATION_WINDOW_MS,
+} from '@fixora/platform-auth';
 import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -145,16 +149,6 @@ describe('the staff-route declaration (AC-01)', () => {
       handle: () => Promise.resolve({ data: { ok: true } }),
     });
     expect(technicianKeyViolations([...ROUTES, unflagged])).toEqual(['probeTechnicianEligibility']);
-  });
-
-  test('no staff route declares a key the Authorizer withholds from platform staff (HIGH review M-C)', () => {
-    expect(STAFF_WITHHELD_PERMISSION_KEYS.size).toBe(7);
-    for (const route of staff) {
-      const key = route.access?.permission.key ?? '';
-      expect(STAFF_WITHHELD_PERMISSION_KEYS.has(key), `${route.operationId} declares ${key}`).toBe(
-        false,
-      );
-    }
   });
 
   test('no stream route sits under /manage: a stream cannot declare the staff rules yet (D10)', () => {
@@ -346,4 +340,164 @@ describe('every other authenticated route is unchanged (AC-06)', () => {
   test('the recent-sign-in window is untouched by this requirement', () => {
     expect(RECENT_AUTHENTICATION_WINDOW_MS).toBe(15 * 60 * 1000);
   });
+});
+
+/**
+ * Grant-aware authorisation (FIX-SEC-004 hand-off H-S1; ADR-0014 note of 2026-11-09): staff strength
+ * follows the grant that allowed, not the route. The same composed table, served by an authoriser that
+ * allows every request, once through a staff grant and once through each non-staff grant. Nothing here
+ * is per route: a staff-granted allow on ANY route, today's or a future one, needs the staff factors
+ * and age; a homeowner, household or partner grant needs none.
+ */
+const GRANTS = {
+  staff: { role: 'platform_admin', roleKind: 'staff', scopeType: 'platform' },
+  homeowner: { role: 'homeowner', roleKind: 'customer', scopeType: 'platform' },
+  householdOwner: { role: 'owner', roleKind: 'customer', scopeType: 'household' },
+  contractorAdmin: { role: 'contractor_admin', roleKind: 'partner', scopeType: 'organization' },
+} as const satisfies Record<string, AllowingGrant>;
+
+const allowingThrough = (grant: AllowingGrant | undefined): Authorizer => ({
+  name: 'allow-through-grant',
+  decide: () =>
+    Promise.resolve(grant === undefined ? { kind: 'allow' } : { kind: 'allow', allowedBy: grant }),
+});
+
+/** A route on a key the staff role shares with the homeowner, mounted outside /manage, as a future route would be. */
+const SHARED_KEY_PROBE = defineRoute({
+  method: 'GET',
+  path: '/api/v1/probe/shared-key',
+  operationId: 'probeSharedKey',
+  auth: 'authenticated',
+  access: {
+    permission: (() => {
+      const permission = ROUTES.find((route) => route.operationId === 'getMyTechnician')?.access
+        ?.permission;
+      if (permission === undefined) throw new Error('getMyTechnician is not composed');
+      return permission;
+    })(),
+  },
+  handle: () => Promise.resolve({ data: { reached: true } }),
+});
+
+function serverFor(authorizer: Authorizer, routes: typeof ROUTES): ApiServer {
+  return createApiServer({
+    router: createRouter(routes),
+    logger: createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+      level: 'error',
+    }),
+    provider: createFakeAuthenticationProvider({
+      credentials: Object.fromEntries(
+        Object.entries(PRINCIPALS).map(([token, record]) => [`token-${token}`, record]),
+      ),
+    }),
+    authorizer,
+    actorResolver: createStubActorResolver(),
+    database: UNREACHABLE_DATABASE,
+    wallClock: () => NOW,
+    settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+  });
+}
+
+describe('staff strength follows the allowing grant, whatever the route (H-S1)', () => {
+  const servers: ApiServer[] = [];
+  const bases = new Map<string, string>();
+  beforeAll(async () => {
+    for (const [name, grant] of [
+      ['staff', GRANTS.staff],
+      ['homeowner', GRANTS.homeowner],
+      ['householdOwner', GRANTS.householdOwner],
+      ['contractorAdmin', GRANTS.contractorAdmin],
+      ['none', undefined],
+    ] as const) {
+      const started = serverFor(allowingThrough(grant), [...ROUTES, SHARED_KEY_PROBE]);
+      servers.push(started);
+      const address = await started.listen(0);
+      bases.set(name, `http://127.0.0.1:${String(address.port)}`);
+    }
+  });
+  afterAll(async () => {
+    await Promise.all(servers.map((started) => started.close(500)));
+  });
+
+  async function ask(through: string, route: (typeof ROUTES)[number], who: Who): Promise<string> {
+    const path = route.path.replace(/:([A-Za-z0-9_]+)/g, ID);
+    const response = await fetch(`${bases.get(through) ?? ''}${path}`, {
+      method: route.method,
+      headers: {
+        authorization: `Bearer token-${who}`,
+        'idempotency-key': 'staff-grant-probe-0001',
+        ...(route.body === 'json' ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(route.body === 'json' ? { body: '{"expected_version":1}' } : {}),
+    });
+    if (response.status < 400) return `HTTP_${String(response.status)}`;
+    const body = (await response.json()) as { error?: { code?: string } };
+    return body.error?.code ?? `HTTP_${String(response.status)}`;
+  }
+
+  test('negative probe: a shared key mounted outside /manage refuses a staff grant with one factor, and passes two', async () => {
+    expect(await ask('staff', SHARED_KEY_PROBE, 'one-factor')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+    expect(await ask('staff', SHARED_KEY_PROBE, 'passkey')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+    expect(await ask('staff', SHARED_KEY_PROBE, 'email-password')).toBe(
+      'AUTH_MULTI_FACTOR_REQUIRED',
+    );
+    expect(await ask('staff', SHARED_KEY_PROBE, 'too-old')).toBe('AUTH_SESSION_TOO_OLD');
+    expect(await ask('staff', SHARED_KEY_PROBE, 'homeowner')).toBe('AUTH_SESSION_TOO_OLD');
+    expect(await ask('staff', SHARED_KEY_PROBE, 'staff')).toBe('HTTP_200');
+    expect(await ask('staff', SHARED_KEY_PROBE, 'passkey-email')).toBe('HTTP_200');
+  });
+
+  test('the same key for a homeowner, household owner or contractor_admin grant is untouched', async () => {
+    for (const through of ['homeowner', 'householdOwner', 'contractorAdmin', 'none']) {
+      for (const who of ['homeowner', 'one-factor', 'no-facts', 'no-start'] as const) {
+        expect(await ask(through, SHARED_KEY_PROBE, who), `${through} / ${who}`).toBe('HTTP_200');
+      }
+    }
+  });
+
+  const authenticated = authenticatedRoutes.map((route) => [route.operationId, route] as const);
+
+  test.each(authenticated)(
+    '%s: a staff-granted allow never reaches the handler on one factor or an old session',
+    async (_operationId, route) => {
+      for (const who of ['one-factor', 'passkey', 'email-password', 'homeowner'] as const) {
+        const code = await ask('staff', route, who);
+        expect(code.startsWith('HTTP_2'), `${route.operationId} answered ${code} to ${who}`).toBe(
+          false,
+        );
+      }
+    },
+  );
+
+  test('the table reaches authorisation: most routes answer the grant rule, not an earlier refusal', async () => {
+    const counts: Record<string, number> = {};
+    for (const route of authenticatedRoutes.filter((candidate) => !isStaff(candidate.path))) {
+      const code = await ask('staff', route, 'one-factor');
+      counts[code] = (counts[code] ?? 0) + 1;
+    }
+    // the rest stop earlier (a body or resource check, or the supply routes' organization resolver,
+    // which the stub domains cannot answer); the real-stack suites (supply-routes and the home and
+    // diagnosis matrices) reach authorisation on those
+    expect(counts.AUTH_MULTI_FACTOR_REQUIRED ?? 0).toBeGreaterThan(30);
+    expect(Object.keys(counts).some((code) => code.startsWith('HTTP_'))).toBe(false);
+  });
+
+  test.each(authenticated.filter(([, route]) => !isStaff(route.path)))(
+    '%s: through a homeowner, household or partner grant, no staff rule lands on a one-factor 29-day session',
+    async (_operationId, route) => {
+      for (const through of ['homeowner', 'householdOwner', 'contractorAdmin']) {
+        const code = await ask(through, route, 'homeowner');
+        const own =
+          (HOMEOWNER_RECENT_ROUTES.includes(route.operationId) &&
+            code === 'AUTH_RECENT_SIGN_IN_REQUIRED') ||
+          (TECHNICIAN_SELF_ROUTES.includes(route.operationId) && code === 'AUTH_SESSION_TOO_OLD');
+        expect(
+          STAFF_REFUSALS.has(code) && !own,
+          `${route.operationId} answered ${code} through ${through}`,
+        ).toBe(false);
+      }
+    },
+  );
 });
