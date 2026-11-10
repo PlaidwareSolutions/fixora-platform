@@ -14,10 +14,13 @@ import { isRecord } from '@fixora/shared-types';
 import { AUTH_AUTHORIZER_UNAVAILABLE, AUTH_FORBIDDEN } from './authorization-errors.js';
 import { authorize } from './authorize.js';
 import {
+  type AllowingGrant,
   type AuthorizationDecision,
   type AuthorizationRequest,
   type AuthorizationResource,
   type Authorizer,
+  readAllowingGrant,
+  readDecision,
   readResource,
 } from './authorizer.js';
 import { AUTH_REQUIRED } from './errors.js';
@@ -140,6 +143,8 @@ export interface FakeAuthorizationGrant {
   /** A permission key, as declared with `definePermission`. */
   readonly permission: string;
   readonly resource?: { readonly type: string; readonly id: string };
+  /** The grant the allow names (ADR-0012 note of 2026-11-09); omitted: an allow that names none. */
+  readonly allowedBy?: AllowingGrant;
 }
 
 export interface FakeAuthorizerOptions {
@@ -191,21 +196,27 @@ export function createFakeAuthorizer(options: FakeAuthorizerOptions): FakeAuthor
       'createFakeAuthorizer: options.name must be letters, digits, ".", "_" or "-"',
     );
   }
-  const grants = new Set<string>();
+  const grants = new Map<string, AuthorizationDecision>();
   options.grants.forEach((grant: unknown, index) => {
     const fields: Record<string, unknown> = isRecord(grant) ? grant : {};
     const resource = fields.resource === undefined ? undefined : readResource(fields.resource);
+    const allowedBy =
+      fields.allowedBy === undefined ? undefined : readAllowingGrant(fields.allowedBy);
     if (
+      (fields.allowedBy !== undefined && allowedBy === undefined) ||
       !isProviderName(fields.provider) ||
       !isSubject(fields.subject) ||
       !isPermissionKey(fields.permission) ||
       (fields.resource !== undefined && resource === undefined)
     ) {
       throw new TypeError(
-        `createFakeAuthorizer: grant ${String(index + 1)} must be { provider, subject, permission, resource? } within the bounds`,
+        `createFakeAuthorizer: grant ${String(index + 1)} must be { provider, subject, permission, resource?, allowedBy? } within the bounds`,
       );
     }
-    grants.add(grantKey(fields.provider, fields.subject, fields.permission, resource));
+    grants.set(
+      grantKey(fields.provider, fields.subject, fields.permission, resource),
+      allowedBy === undefined ? ALLOW : Object.freeze({ kind: 'allow', allowedBy }),
+    );
   });
 
   let unavailable: Error | undefined;
@@ -220,7 +231,7 @@ export function createFakeAuthorizer(options: FakeAuthorizerOptions): FakeAuthor
       if (unavailable !== undefined) return Promise.reject(unavailable);
       const { provider, subject } = request.principal.identity;
       const key = grantKey(provider, subject, request.permission.key, request.resource);
-      return Promise.resolve(grants.has(key) ? ALLOW : DENY);
+      return Promise.resolve(grants.get(key) ?? DENY);
     },
     setUnavailable(error: Error) {
       unavailable = error;
@@ -277,8 +288,10 @@ function fail(message: string): never {
 }
 
 function assertDecision(value: unknown, kind: 'allow' | 'deny', what: string): void {
-  if (!isRecord(value) || Object.keys(value).length !== 1 || value.kind !== kind) {
-    fail(`${what} must be exactly { kind: '${kind}' }`);
+  // an allow may also name the grant that allowed it (ADR-0012 note of 2026-11-09); nothing else
+  const read = readDecision(value);
+  if (read?.kind !== kind) {
+    fail(`${what} must be exactly { kind: '${kind}' }, plus a well-formed allowedBy on an allow`);
   }
 }
 
@@ -300,7 +313,7 @@ export function authorizerPortContractCases(
       },
     },
     {
-      name: 'answers an allowed request with exactly { kind: allow } and nothing else',
+      name: 'answers an allowed request with { kind: allow } (and at most a well-formed allowedBy) and nothing else',
       run: async () => {
         assertDecision(await authorizer.decide(allowed), 'allow', 'the allowed decision');
       },

@@ -103,29 +103,101 @@ export interface AuthorizationRequest {
 }
 
 /**
- * The closed answer of an `Authorizer`: allow or deny, nothing else. Operational failure is not a
- * decision: an implementation that cannot reach or trust its data throws, and `authorize` fails
- * closed.
+ * The kind of the role that allowed (ADR-0012 R6 vocabulary: `customer`, `partner`, `staff`). Only
+ * `staff` is read by the primitive: it is what makes a decision a staff decision (ADR-0014 note of
+ * 2026-11-09).
  */
-export type AuthorizationDecision = { readonly kind: 'allow' } | { readonly kind: 'deny' };
+export type AllowingRoleKind = 'customer' | 'partner' | 'staff';
+const ROLE_KINDS: readonly string[] = ['customer', 'partner', 'staff'];
+
+/** A role or scope label as the Customer & Identity vocabulary writes it (`platform_admin`, `platform`). */
+const GRANT_LABEL = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * The grant that allowed a permission (FIX-SEC-004 hand-off H-S1; ADR-0012 note of 2026-11-09): the
+ * role key, the role's kind and the scope type of the assignment or relationship that made the
+ * decision `allow`. A fact for the caller's rules, never a credential: it grants nothing by being
+ * present and is read fresh from the decision on every call.
+ */
+export interface AllowingGrant {
+  readonly role: string;
+  readonly roleKind: AllowingRoleKind;
+  readonly scopeType: string;
+}
+
+/** True when the grant that allowed is a staff grant: the staff factor and session rules then apply. */
+export function isStaffGrant(grant: AllowingGrant | undefined): boolean {
+  return grant?.roleKind === 'staff';
+}
+
+/** Reads a grant into a frozen copy of its three fields, or `undefined` when it is not one. Never throws. */
+export function readAllowingGrant(value: unknown): AllowingGrant | undefined {
+  try {
+    if (!isRecord(value)) return undefined;
+    const keys = Object.keys(value);
+    if (
+      keys.length !== 3 ||
+      !['role', 'roleKind', 'scopeType'].every((key) => keys.includes(key))
+    ) {
+      return undefined;
+    }
+    const role: unknown = value.role;
+    const roleKind: unknown = value.roleKind;
+    const scopeType: unknown = value.scopeType;
+    if (
+      typeof role !== 'string' ||
+      !GRANT_LABEL.test(role) ||
+      typeof roleKind !== 'string' ||
+      !ROLE_KINDS.includes(roleKind) ||
+      typeof scopeType !== 'string' ||
+      !GRANT_LABEL.test(scopeType)
+    ) {
+      return undefined;
+    }
+    return Object.freeze({ role, roleKind: roleKind as AllowingRoleKind, scopeType });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The closed answer of an `Authorizer`: allow or deny, nothing else. An `allow` may name the grant
+ * that allowed it (`allowedBy`); an own-context allow (a key every signed-in person holds) names
+ * none. Operational failure is not a decision: an implementation that cannot reach or trust its
+ * data throws, and `authorize` fails closed.
+ */
+export type AuthorizationDecision =
+  { readonly kind: 'allow'; readonly allowedBy?: AllowingGrant } | { readonly kind: 'deny' };
 
 const ALLOW: AuthorizationDecision = Object.freeze({ kind: 'allow' });
 const DENY: AuthorizationDecision = Object.freeze({ kind: 'deny' });
 
 /**
  * Reads a value an `Authorizer` returned as a decision, or `undefined` when it is not exactly one:
- * a plain object whose only own key is `kind`, with the value `allow` or `deny`, read once. A
- * fresh frozen decision is returned, so nothing else the implementation attached survives. Never
- * throws: a hostile value counts as "not a decision".
+ * a plain object whose only own keys are `kind` (`allow` or `deny`) and, on an `allow` only, a
+ * well-formed `allowedBy`, each read once. A fresh frozen decision is returned, so nothing else the
+ * implementation attached survives. A malformed `allowedBy` makes the value no decision (so the
+ * caller fails closed), never a plain allow. Never throws: a hostile value counts as "not a decision".
  */
 export function readDecision(value: unknown): AuthorizationDecision | undefined {
   try {
     if (!isRecord(value)) return undefined;
     const keys = Object.keys(value);
-    if (keys.length !== 1 || keys[0] !== 'kind') return undefined;
     const kind: unknown = value.kind;
-    if (kind === 'allow') return ALLOW;
-    if (kind === 'deny') return DENY;
+    if (keys.length === 1 && keys[0] === 'kind') {
+      if (kind === 'allow') return ALLOW;
+      if (kind === 'deny') return DENY;
+      return undefined;
+    }
+    if (
+      kind === 'allow' &&
+      keys.length === 2 &&
+      keys.includes('kind') &&
+      keys.includes('allowedBy')
+    ) {
+      const allowedBy = readAllowingGrant(value.allowedBy);
+      return allowedBy === undefined ? undefined : Object.freeze({ kind: 'allow', allowedBy });
+    }
     return undefined;
   } catch {
     return undefined;
