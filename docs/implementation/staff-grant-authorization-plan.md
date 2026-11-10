@@ -107,6 +107,14 @@ whatever session strength. Proven on the real stack, two ways:
   themselves. Founder register row OD-SEC-H-S1-01 (`docs/execution/wave-3/founder-decisions-needed.md`
   section 6e), recommendation: refuse self-acceptance. An audit marker (record when a staff-created
   relationship is accepted by its creator) belongs to that future requirement, not to this one.
+- *Household, joined after the grant (recorded; reopens with household invitations).* The guard checks
+  membership at the moment of the grant, and today nobody can join a household afterwards (household
+  invitations answer `IDENTITY_INVITATIONS_UNAVAILABLE`, and a membership ends only with account
+  closure — both verified in the fix-range security check). When household invitations ship, the
+  sequence "staff grants a victim's property to an accomplice's household, is invited, accepts, then
+  acts with one factor" reopens this path. The invitations requirement carries the matching check
+  (for example: refuse an acceptance into a household holding grants the accepting staff user
+  issued), alongside OD-SEC-H-S1-01's self-acceptance question.
 
 **Hardening from the reviews.** The wrapper reads the decision once and hands on the frozen read value
 (an unreadable value is the 503 path at the wrapper), snapshots the authentication facts before the
@@ -150,3 +158,11 @@ Not pushed. Test database `fixora_test_hs1`, Redis db 4.
 - **Review focus for the reviewer:** (1) `authorize` now passes the provider's authentication facts to
   the request an authoriser decides (D2), which every `Authorizer` implementation can now see;
   (2) D4's order (relationship before staff grant); (3) the error catalog change on 85 operations (D6a).
+
+## Review chain and completion (2026-11-10)
+
+Independent HIGH review (read-only, detached at `cf897a89`): **ACCEPTED WITH NOTES** — no bypass found across routes, streams, probes, resource functions and handler calls; `roleKind` proven mechanical by seeding a brand-new staff role with no code change; 12 of 12 malformed-decision shapes failed closed; the four uncovered stub-table routes proven refused on the real stack. Its one Major was the pre-existing relationship bootstrap, fixed and recorded as above. Independent security review (detached at the same head): **no High or Medium**; a 132-route sweep showed a weak staff session never succeeding where a stranger fails, and the restored 7 keys gated everywhere with nothing written on refusal.
+
+Fix round `1387ce85` (lead read passed): the household self-grant guard (the reviewer's exact chain now dies at the grant with 403 and zero rows, replay included; unrelated-household and other-staff grants unaffected), read-once in the wrapper with the facts snapshot (the stateful-getter and mutated-facts probes now 503/401 with nothing written), `strength_refused` counted before `allow`, the bare-allow own-context pin, the new-staff-role case, and exact refusal codes in the whole-table test. The fix range was verified by the security reviewer on the real stack: verdict one Low — the household-join-after-grant reopening, recorded above and in OD-SEC-H-S1-01's row (this commit).
+
+Evidence at `1387ce85`: platform/auth 171, apps/api unit 662, apps/api full integration 488 + 1 todo, customer-identity 201 + 279 (census unchanged), contracts:validate 135 unchanged (this round touched no contracts), architecture 27, lint 85/85, typecheck 83/83.
