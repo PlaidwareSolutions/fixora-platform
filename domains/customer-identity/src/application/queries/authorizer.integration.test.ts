@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   AUTH_AUTHORIZER_UNAVAILABLE,
   type AuthIdentity,
+  type AuthorizationDecision,
   type AuthorizationRequest,
   type AuthorizationResource,
   type Authorizer,
@@ -91,6 +92,18 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
         : { principal: authenticatedPrincipal(identity), permission: perm(key), resource };
     return (await az().decide(request)).kind;
   };
+
+  /** The whole decision, to read the grant it names. */
+  const decision = async (
+    identity: AuthIdentity,
+    key: string,
+    resource?: AuthorizationResource,
+  ): Promise<AuthorizationDecision> =>
+    az().decide(
+      resource === undefined
+        ? { principal: authenticatedPrincipal(identity), permission: perm(key) }
+        : { principal: authenticatedPrincipal(identity), permission: perm(key), resource },
+    );
 
   /** The platform-scope role that holds `key`, assigned to `userId` by a direct insert. */
   const assignPlatformRoleHolding = async (userId: string, key: string): Promise<string> => {
@@ -403,8 +416,9 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await decide(adminIdentity, 'property-access.grant', property(randomUUID()))).toBe(
       'allow',
     );
-    // FIX-SEC-004 HIGH review M-C (interim, ADR-0012 note of 2026-11-07): R17 (b) no longer reaches
-    // the property write keys; the property reads still do
+    // the interim withholding of the property write keys (FIX-SEC-004 HIGH review M-C, 2026-11-07) is
+    // retired (ADR-0012 note of 2026-11-09): R17 (b) reaches them again, and every such allow names
+    // the staff grant, so the pipeline asks for the staff factors and session whatever the route
     expect(await decide(adminIdentity, 'property.read', property(propertyId))).toBe('allow');
     for (const key of [
       'property.update',
@@ -413,10 +427,10 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
       'equipment.write',
       'fact.dispute',
     ]) {
-      expect(await decide(adminIdentity, key, property(propertyId)), key).toBe('deny');
+      expect(await decide(adminIdentity, key, property(propertyId)), key).toBe('allow');
     }
     for (const key of ['property.create', 'property-access.revoke']) {
-      expect(await decide(adminIdentity, key, household(householdId)), key).toBe('deny');
+      expect(await decide(adminIdentity, key, household(householdId)), key).toBe('allow');
     }
     // the owner keeps every write through R17 (a)
     expect(await decide(owner.identity, 'property.archive', property(propertyId))).toBe('allow');
@@ -466,6 +480,63 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     });
     expect(await decide(ann.identity, 'user.suspend', user(owner.userId))).toBe('deny');
     expect(await decide(ann.identity, 'household.read', household(householdId))).toBe('deny');
+  });
+
+  test('H-S1: every allow names the grant that allowed it; a staff grant is named only when it is what allowed', async () => {
+    const adminIdentity = (
+      await sql<{ provider: string; subject: string }>(
+        'SELECT provider, subject FROM identity.auth_identity_references WHERE user_id = $1',
+        [administrator],
+      )
+    )[0];
+    if (adminIdentity === undefined) throw new Error('administrator has no identity');
+    const { owner, householdId, propertyId } = await householdWithProperty();
+    const staff = { role: 'platform_admin', roleKind: 'staff', scopeType: 'platform' };
+    // staff through R17 (b), on a key the staff role shares with the household owner
+    for (const [key, resource] of [
+      ['property.read', property(propertyId)],
+      ['property.update', property(propertyId)],
+      ['property-access.revoke', household(householdId)],
+      ['user.suspend', user(owner.userId)],
+    ] as const) {
+      expect(await decision(adminIdentity, key, resource), key).toEqual({
+        kind: 'allow',
+        allowedBy: staff,
+      });
+    }
+    // the household owner through the relationship: a customer grant at household scope
+    for (const [key, resource] of [
+      ['property.read', property(propertyId)],
+      ['property.update', property(propertyId)],
+      ['property-access.revoke', household(householdId)],
+    ] as const) {
+      expect(await decision(owner.identity, key, resource), key).toEqual({
+        kind: 'allow',
+        allowedBy: { role: 'owner', roleKind: 'customer', scopeType: 'household' },
+      });
+    }
+    // a staff member who is also a member of the household acts as a member there (not as staff),
+    // and as staff on every other household
+    const own = await householdWithProperty();
+    await sql(
+      'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+      [own.householdId, administrator, 'owner'],
+    );
+    expect(await decision(adminIdentity, 'property.update', property(own.propertyId))).toEqual({
+      kind: 'allow',
+      allowedBy: { role: 'owner', roleKind: 'customer', scopeType: 'household' },
+    });
+    expect(await decision(adminIdentity, 'property.update', property(propertyId))).toEqual({
+      kind: 'allow',
+      allowedBy: staff,
+    });
+    // own context names none; a deny names none
+    expect(await decision(owner.identity, 'account.read', user(owner.userId))).toEqual({
+      kind: 'allow',
+    });
+    expect(await decision(owner.identity, 'user.suspend', user(owner.userId))).toEqual({
+      kind: 'deny',
+    });
   });
 
   test('D2, R2: a revocation applies on the next decision; nothing is cached (AC-05, AC-19)', async () => {
