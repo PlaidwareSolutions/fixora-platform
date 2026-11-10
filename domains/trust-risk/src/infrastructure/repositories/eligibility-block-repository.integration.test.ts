@@ -296,11 +296,8 @@ describe('FIX-RISK-010 the eligibility block table and repository against a real
       // created_at is the database's clock: two quick inserts can share a tick, and the id
       // tiebreak is a random UUID, so creation order is not observable on a tie
       expect(new Set(listed.map((b) => b.id))).toEqual(new Set([one.block.id, two.block.id]));
-      for (let i = 1; i < listed.length; i += 1) {
-        expect(listed[i - 1].createdAt.getTime()).toBeGreaterThanOrEqual(
-          listed[i].createdAt.getTime(),
-        );
-      }
+      const times = listed.map((b) => b.createdAt.getTime());
+      expect([...times].sort((a, b) => b - a)).toEqual(times);
       expect(await db().transaction((tx) => blocks.listForSubject(tx, subject, 1))).toHaveLength(1);
       await expect(
         db().transaction((tx) => blocks.listForSubject(tx, subject, 0)),
