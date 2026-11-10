@@ -19,6 +19,7 @@ import {
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
+import { FULFILLMENT_ADMISSION_WITHDRAWN } from '../../domain/errors/fulfillment-rule-errors.js';
 import { assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
@@ -86,12 +87,24 @@ export function createAssignmentRepository(): AssignmentRepository {
         `INSERT INTO fulfillment.assignments
            (id, match_candidate_id, service_request_id, technician_id, job_offer_id, assigned_at)
          SELECT $1::uuid, c.id, c.service_request_id, c.technician_id, $3::uuid, $4
-         FROM fulfillment.match_candidates c WHERE c.id = $2::uuid
+         FROM fulfillment.match_candidates c
+         WHERE c.id = $2::uuid AND c.withdrawn_at IS NULL FOR SHARE OF c
          RETURNING ${COLUMNS}`,
         [id, input.matchCandidateId, jobOfferId, input.assignedAt],
       );
       const row = rows[0];
-      if (row === undefined) throw new AppError(FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND);
+      if (row === undefined) {
+        // FIX-FUL-003 F-2: the write-time backstop. A withdrawn admission yields no row; say which.
+        const known = await tx.query(
+          'SELECT 1 FROM fulfillment.match_candidates WHERE id = $1::uuid',
+          [input.matchCandidateId],
+        );
+        throw new AppError(
+          known.rows.length > 0
+            ? FULFILLMENT_ADMISSION_WITHDRAWN
+            : FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND,
+        );
+      }
       return toAssignment(row);
     },
 

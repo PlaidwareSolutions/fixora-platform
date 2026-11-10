@@ -198,6 +198,15 @@ export function createMatchCandidateRepository(): MatchCandidateRepository {
       );
       const row = rows[0];
       if (row === undefined) throw new AppError(FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND);
+      // FIX-FUL-003 F-2: the request version moves with the admission, so any command that read the
+      // request (and the admission as current) before this commit fails its compare-and-set. The
+      // admission row is locked first (above) and the request second: the order every writer uses.
+      await write(
+        tx,
+        `UPDATE fulfillment.service_requests SET updated_at = now(), version = version + 1
+         WHERE id = $1`,
+        [row.service_request_id],
+      );
       return toCandidate(row);
     },
   });

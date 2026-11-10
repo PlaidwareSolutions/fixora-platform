@@ -11,19 +11,21 @@ Skeleton created by FIX-REPO-004; schema foundation added by FIX-FUL-001
 ([plan](../../docs/implementation/FIX-FUL-001-plan.md)). The package now holds migration `0041`
 (the nine entities of specification section 3 and the idempotency key, in the `fulfillment`
 schema), the aggregates and the domain-private repositories over it, the closed vocabularies, the
-stable errors and the type-only public contract. It holds no state machine (FIX-FUL-003), no command
-or query (FIX-FUL-002), no HTTP route, no event (FIX-FUL-004) and no policy: those arrive with their
-own requirements.
+stable errors and the type-only public contract. FIX-FUL-003
+([plan](../../docs/implementation/FIX-FUL-003-plan.md)) adds the state machines and the invariant
+rules as pure functions in `src/domain/state-machines`. It holds no command or query (FIX-FUL-002),
+no HTTP route, no event (FIX-FUL-004) and no policy: those arrive with their own requirements.
 
 ## Layout
 
-| Path                              | Holds                                                                                         |
-| --------------------------------- | --------------------------------------------------------------------------------------------- |
-| `src/domain/value-objects`        | closed vocabularies (specification section 5), input checks, log context                      |
-| `src/domain/aggregates`           | aggregate types, repository interfaces, the DTOs of the public contract                       |
-| `src/domain/errors`               | the stable `FULFILLMENT_*` errors                                                             |
-| `src/infrastructure/repositories` | PostgreSQL repositories, one per aggregate part, every call inside the caller's `Transaction` |
-| `src/contracts/public.ts`         | vocabularies and DTO types only; `events.ts` stays empty until FIX-FUL-004                    |
+| Path                              | Holds                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/domain/value-objects`        | closed vocabularies (specification section 5), input checks, log context                       |
+| `src/domain/aggregates`           | aggregate types, repository interfaces, the DTOs of the public contract                        |
+| `src/domain/errors`               | the stable `FULFILLMENT_*` errors (repositories) and `FULFILLMENT_*` rule refusals             |
+| `src/domain/state-machines`       | transition tables and the pure operations of ServiceRequest, JobOffer, Assignment, Appointment |
+| `src/infrastructure/repositories` | PostgreSQL repositories, one per aggregate part, every call inside the caller's `Transaction`  |
+| `src/contracts/public.ts`         | vocabularies and DTO types only; `events.ts` stays empty until FIX-FUL-004                     |
 
 Admissions (plan D-3): a `MatchCandidate` is an _admission_ of a technician to a request, with its
 own id and a write-once `withdrawn_at`. The database guarantees **admission-binding integrity**: a
@@ -31,7 +33,7 @@ technician has at most one current admission per request, an offer or an assignm
 admission id and holds the same request and technician as it (composite foreign key), an assignment
 that rests on an offer rests on an offer made under the same admission, and re-admitting a
 technician after a withdrawal is a new row. Whether an offer or assignment may _proceed_ against a
-withdrawn admission is FIX-FUL-003's state logic, not a database fact.
+withdrawn admission is decided by the FIX-FUL-003 rules (`FULFILLMENT_ADMISSION_WITHDRAWN`), not by the database.
 
 Aggregates (plan D-1): the **ServiceRequest** (request, match candidates, dispatch attempts,
 fulfillment decisions), the **JobOffer**, the **Assignment**, the **Appointment**, and the two

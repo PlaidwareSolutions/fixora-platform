@@ -17,6 +17,21 @@ import {
   useTestDatabase,
 } from './fulfillment.test-support.js';
 import { write } from './sql.js';
+import {
+  acceptThroughRules,
+  loadCandidate,
+  loadOffer,
+  loadRequest,
+  makeOffer,
+  toOffering,
+} from './rules.test-support.js';
+import { assignTechnician } from '../../domain/state-machines/assignment-operations.js';
+import { codeOf, eligible } from '../../domain/state-machines/fixtures.test-support.js';
+import {
+  createJobOffer,
+  offersToWithdrawForAdmission,
+  withdrawOffer,
+} from '../../domain/state-machines/job-offer-operations.js';
 
 /**
  * The JobOffer and Assignment aggregates of FIX-FUL-001 against a real PostgreSQL (decisions D-3,
@@ -406,46 +421,124 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
     });
 
     /**
-     * CHARACTERIZATION of today's behaviour (review n-1), not a promise: the database binds an offer
-     * or an assignment to an admission of its own request and technician, but does NOT require that
-     * admission to be current. FIX-FUL-003 (state logic) decides this; the requirement that changes
-     * it flips these expectations deliberately. Related side effect: the open-offer key is per
-     * (request, technician), so an open offer left under a withdrawn admission blocks an offer under
-     * the re-admission until it is closed.
+     * FLIPPED DELIBERATELY by FIX-FUL-003 (plan section 7, the FIX-FUL-001 hand-off, item 8): these
+     * two tests used to pin that the DATABASE accepts an offer and an assignment under a WITHDRAWN
+     * admission. The refusal lives in the domain rule layer (invariant 1 needs the request state and
+     * a fresh eligibility finding, which no constraint can see; the repositories are domain-private,
+     * so the rules are the only writer path). The schema is unchanged, so no migration was added.
      */
-    test('characterization: an offer and an assignment under a WITHDRAWN admission are accepted at the database', async () => {
+    test('FIX-FUL-003: the rules refuse an offer and an assignment under a WITHDRAWN admission, and write nothing', async () => {
       const [a, b] = [newId(), newId()] as const;
-      const request = await inTx((tx) => createRequestWithCandidates(tx, [a, b]));
-      const first = await inTx((tx) => currentCandidate(tx, request, a));
+      const created = await inTx((tx) => createRequestWithCandidates(tx, [a, b]));
+      const request = await inTx((tx) => toOffering(tx, created.id));
+      const first = await inTx((tx) => currentCandidate(tx, created, a));
+      const second = await inTx((tx) => currentCandidate(tx, created, b));
+
+      // an offer: the admission is withdrawn before the offer is made
       await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
-      const offer = await inTx((tx) =>
-        jobOfferRepository.createJobOffer(tx, { matchCandidateId: first.id }),
+      const withdrawnFirst = await inTx((tx) => loadCandidate(tx, first.id));
+      expect(
+        codeOf(() =>
+          createJobOffer({
+            request,
+            candidate: withdrawnFirst,
+            finding: eligible(a, created.id),
+            existingOffers: [],
+            now: evaluatedAt,
+          }),
+        ).code,
+      ).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
+      expect(await inTx((tx) => jobOfferRepository.listOffersForRequest(tx, created.id))).toEqual(
+        [],
       );
-      expect(offer.matchCandidateId).toBe(first.id);
-      const secondCandidate = await inTx((tx) => currentCandidate(tx, request, b));
-      await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, secondCandidate.id, later));
-      const assignment = await inTx((tx) =>
-        assignmentRepository.createAssignment(tx, {
-          matchCandidateId: secondCandidate.id,
+
+      // an assignment: the offer was accepted, then the admission was withdrawn
+      const offer = await inTx((tx) => makeOffer(tx, created.id, second.id, later));
+      const accepted = await inTx((tx) => acceptThroughRules(tx, offer.id, evaluatedAt));
+      await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, second.id, later));
+      const reloaded = await inTx(async (tx) => ({
+        request: await loadRequest(tx, created.id),
+        candidate: await loadCandidate(tx, second.id),
+        offer: await loadOffer(tx, accepted.id),
+      }));
+      const refusal = codeOf(() =>
+        assignTechnician({
+          ...reloaded,
+          finding: eligible(b, created.id),
+          activeAssignment: undefined,
           assignedAt: later,
         }),
       );
-      expect(assignment.matchCandidateId).toBe(secondCandidate.id);
+      expect(refusal.code).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
+      // the write-time backstop (FIX-FUL-003 F-2): a writer that bypasses the rules is refused too
+      const backstopAssignment = await appRejection(
+        inTx((tx) =>
+          assignmentRepository.createAssignment(tx, {
+            matchCandidateId: second.id,
+            assignedAt: later,
+          }),
+        ),
+      );
+      expect(backstopAssignment.code).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
+      const backstopOffer = await appRejection(
+        inTx((tx) => jobOfferRepository.createJobOffer(tx, { matchCandidateId: first.id })),
+      );
+      expect(backstopOffer.code).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
+      expect(
+        await inTx((tx) => assignmentRepository.loadActiveAssignment(tx, created.id)),
+      ).toBeUndefined();
     });
 
-    test('characterization: an open offer under a withdrawn admission blocks an offer under the re-admission', async () => {
+    test('FIX-FUL-003: an open offer under a withdrawn admission is closed by a legal move, which frees the re-admission; the index is not weakened', async () => {
       const a = newId();
-      const request = await inTx((tx) => createRequestWithCandidates(tx, [a]));
-      const first = await inTx((tx) => currentCandidate(tx, request, a));
-      await inTx((tx) => createOffer(tx, request, a));
+      const created = await inTx((tx) => createRequestWithCandidates(tx, [a]));
+      await inTx((tx) => toOffering(tx, created.id));
+      const first = await inTx((tx) => currentCandidate(tx, created, a));
+      const open = await inTx((tx) => makeOffer(tx, created.id, first.id, later));
       await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
+      const current = await inTx((tx) => loadRequest(tx, created.id));
       await inTx((tx) =>
-        matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+        matchCandidateRepository.addCandidates(tx, created.id, current.version, [
           { technicianId: a, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: later },
         ]),
       );
-      const blocked = await appRejection(inTx((tx) => createOffer(tx, request, a)));
+      const request = await inTx((tx) => loadRequest(tx, created.id));
+      const readmission = await inTx((tx) => currentCandidate(tx, created, a));
+      const offers = await inTx((tx) => jobOfferRepository.listOffersForRequest(tx, created.id));
+
+      // the rules name the obstacle ...
+      expect(
+        codeOf(() =>
+          createJobOffer({
+            request,
+            candidate: readmission,
+            finding: { ...eligible(a, created.id), evaluatedAt: later },
+            existingOffers: offers,
+            now: later,
+          }),
+        ),
+      ).toEqual({ code: 'FULFILLMENT_OPEN_OFFER_EXISTS', details: { other_admission: true } });
+      // ... and the database index still blocks a writer that bypasses them
+      const blocked = await appRejection(
+        inTx((tx) => jobOfferRepository.createJobOffer(tx, { matchCandidateId: readmission.id })),
+      );
       expect(constraintOf(blocked)).toBe('job_offers_one_open_per_technician_key');
+
+      // closing the old offer is a legal move; then the re-admission can be offered
+      const toClose = offersToWithdrawForAdmission(offers, first.id);
+      expect(toClose.map((o) => o.id)).toEqual([open.id]);
+      for (const stale of toClose) {
+        await inTx((tx) =>
+          jobOfferRepository.saveJobOffer(
+            tx,
+            withdrawOffer(stale, { reasonCode: 'ADMISSION_WITHDRAWN' }).change,
+          ),
+        );
+      }
+      const next = await inTx((tx) =>
+        makeOffer(tx, created.id, readmission.id, new Date(later.getTime() + 3_600_000)),
+      );
+      expect(next).toMatchObject({ state: 'OFFERED', matchCandidateId: readmission.id });
     });
 
     test('an assignment rests on an offer made under its own admission, even after a re-admission', async () => {
@@ -455,11 +548,11 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       const offer = await inTx((tx) => createOffer(tx, request, a));
       await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
       const version = await inTx((tx) =>
-        matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+        matchCandidateRepository.addCandidates(tx, request.id, request.version + 1, [
           { technicianId: a, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: later },
         ]),
       );
-      expect(version).toBe(request.version + 1);
+      expect(version).toBe(request.version + 2);
       const second = await inTx((tx) => currentCandidate(tx, request, a));
       expect(second.id).not.toBe(first.id);
       const wrong = await appRejection(
