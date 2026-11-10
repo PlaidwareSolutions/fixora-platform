@@ -127,10 +127,15 @@ export function parseCatalog(text) {
   return entries;
 }
 
-/** Extracts the status token from a requirement file (`**Status:** DONE`, `**Status:** IN_PROGRESS (...)`). */
+/**
+ * Extracts the status token from a requirement file (`**Status:** DONE`, `**Status:** IN_PROGRESS
+ * (...)`). The catalog and human writing both spell multi-word statuses with a space
+ * (`IN PROGRESS`), so inner spaces are accepted and normalised to underscores; a trailing
+ * space (markdown line break) never joins the token because it must end on a letter.
+ */
 export function parseRequirementStatus(text) {
-  const match = /^\*\*Status:\*\*\s*([A-Z][A-Z_]*)/m.exec(text);
-  return match ? match[1] : null;
+  const match = /^\*\*Status:\*\*\s*([A-Z][A-Z_ ]*[A-Z]|[A-Z])/m.exec(text);
+  return match ? match[1].replace(/ /g, '_') : null;
 }
 
 /** The execution sequence of a wave. */
