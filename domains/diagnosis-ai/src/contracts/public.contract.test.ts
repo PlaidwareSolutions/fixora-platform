@@ -26,13 +26,15 @@ describe('FIX-DIAG-001 public contract surface (AC-8, D-20)', () => {
     );
   });
 
-  test('the events entry holds the fifteen event identities and nothing persistent (FIX-DIAG-004)', async () => {
+  test('the events entry holds the seventeen event identities and nothing persistent (FIX-DIAG-004)', async () => {
     // FIX-DIAG-001 kept the entry empty "until FIX-DIAG-004 registers the events"; Part A did
     const events = await import('./events.js');
     expect(Object.keys(events).sort()).toEqual([
       'AI_ANALYSIS_COMPLETED',
       'AI_ANALYSIS_STARTED',
       'DIAGNOSIS_EVENTS',
+      'DIAGNOSIS_MEDIA_DELETED',
+      'DIAGNOSIS_MEDIA_DELETION_REQUESTED',
       'DIAGNOSIS_PRODUCER',
       'DIAGNOSTIC_CASE_AGGREGATE',
       'DIAGNOSTIC_CASE_CREATED',

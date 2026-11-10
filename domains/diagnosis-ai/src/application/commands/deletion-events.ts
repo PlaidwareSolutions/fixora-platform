@@ -1,6 +1,12 @@
 import type { OutboxEventInput } from '@fixora/platform-outbox';
 
-import { DIAGNOSIS_PRODUCER } from '../../contracts/events.js';
+import {
+  DIAGNOSIS_MEDIA_DELETED,
+  DIAGNOSIS_MEDIA_DELETION_REQUESTED,
+  DIAGNOSIS_PRODUCER,
+} from '../../contracts/events.js';
+
+export { DIAGNOSIS_MEDIA_DELETED, DIAGNOSIS_MEDIA_DELETION_REQUESTED };
 import type { DeletionIntent } from '../../infrastructure/repositories/deletion-repository.js';
 
 /**
@@ -10,17 +16,6 @@ import type { DeletionIntent } from '../../infrastructure/repositories/deletion-
  * Trust & Risk hold check is keyed by subject; the completed event carries none.
  */
 export const DELETION_INTENT_AGGREGATE = 'DeletionIntent';
-
-export const DIAGNOSIS_MEDIA_DELETION_REQUESTED = Object.freeze({
-  constant: 'DIAGNOSIS_MEDIA_DELETION_REQUESTED',
-  eventType: 'fixora.diagnosis_ai.diagnosis_media_deletion_requested',
-  version: 1,
-} as const);
-export const DIAGNOSIS_MEDIA_DELETED = Object.freeze({
-  constant: 'DIAGNOSIS_MEDIA_DELETED',
-  eventType: 'fixora.diagnosis_ai.diagnosis_media_deleted',
-  version: 1,
-} as const);
 
 export interface DeletionEventActor {
   readonly type: 'system';

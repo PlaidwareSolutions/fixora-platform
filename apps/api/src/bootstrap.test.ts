@@ -110,6 +110,8 @@ describe('startApi', () => {
     // FIX-DIAG-002 D-8: the submit-time safety check; FIX-RISK-013 D-2: the technician compliance policy
     expect(POLICY_DEFINITIONS.map((entry) => (entry.definition as { name: string }).name)).toEqual([
       'diagnosis.safety-check',
+      // FIX-DIAG-008: the veto window of the deletion protocol (structure only; no version)
+      'trust-risk.deletion-veto-window',
       'trust-risk.technician-compliance',
     ]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);

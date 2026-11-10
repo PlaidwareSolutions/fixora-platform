@@ -120,7 +120,10 @@ export interface DeletionRepository {
     input: { readonly id: string; readonly deletedAt: Date },
   ): Promise<DeletionIntent>;
   /** DELETION_PENDING to DELETED on the asset, erasing the uploader link. */
-  markAssetDeleted(tx: Transaction, input: { readonly id: string; readonly anonymisedUserId: string }): Promise<void>;
+  markAssetDeleted(
+    tx: Transaction,
+    input: { readonly id: string; readonly anonymisedUserId: string },
+  ): Promise<void>;
   /**
    * The personal-data scope of an account deletion (FD-14 statement 2): the user's intake answers
    * and transcripts are deleted, reviewer notes of their cases are removed, and the case shell
@@ -130,7 +133,12 @@ export interface DeletionRepository {
   deletePersonalData(
     tx: Transaction,
     input: { readonly userId: string; readonly anonymisedUserId: string },
-  ): Promise<{ readonly answers: number; readonly transcripts: number; readonly notes: number; readonly cases: number }>;
+  ): Promise<{
+    readonly answers: number;
+    readonly transcripts: number;
+    readonly notes: number;
+    readonly cases: number;
+  }>;
   /** A withdrawn media consent: new use is blocked, stored data is kept. Idempotent. */
   recordMediaUseBlock(
     tx: Transaction,
@@ -204,7 +212,7 @@ SELECT $1, 'PERSONAL_DATA', 'ACCOUNT_DELETION', $2
 ON CONFLICT (user_id) WHERE scope = 'PERSONAL_DATA' AND state <> 'DELETED' DO NOTHING
 RETURNING ${INTENT_COLUMNS}`;
 
-export const deletionRepository: DeletionRepository = Object.freeze({
+const implementation: DeletionRepository = {
   async recordRetentionIntents(tx, input) {
     assertTransaction(tx, 'DeletionRepository.recordRetentionIntents');
     const result = await write<IntentRow>(tx, RETENTION_INTENTS_SQL, [
@@ -394,8 +402,15 @@ export const deletionRepository: DeletionRepository = Object.freeze({
     const result = await tx.query<QueryRow & { state: DeletionState; n: string | number }>(
       'SELECT state, count(*) AS n FROM diagnosis.deletion_intents GROUP BY state',
     );
-    const counts: Record<DeletionState, number> = { REQUESTED: 0, CLEARED: 0, VETOED: 0, DELETED: 0 };
+    const counts: Record<DeletionState, number> = {
+      REQUESTED: 0,
+      CLEARED: 0,
+      VETOED: 0,
+      DELETED: 0,
+    };
     for (const row of result.rows) counts[row.state] = requireNumber(row.n);
     return Object.freeze(counts);
   },
-});
+};
+
+export const deletionRepository: DeletionRepository = Object.freeze(implementation);

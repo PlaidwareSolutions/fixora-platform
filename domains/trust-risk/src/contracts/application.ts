@@ -584,3 +584,18 @@ export function createTrustRiskWorker(options: TrustRiskWorkerOptions): TrustRis
     ]),
   });
 }
+
+// FIX-DIAG-008 (ADR-0017 phase 2): the Trust & Risk deletion consumer and sweep. Composable units,
+// not added to `createTrustRiskWorker` and not switched on by any deployable: see the README
+// ("Deletion veto and clearance").
+export {
+  DELETION_REQUESTED_CONSUMER,
+  DELETION_SWEEP_ACTOR_KEY,
+  type DeletionDeps,
+  type DeletionSweepSummary,
+  type VetoWindow,
+  createDeletionRequestedConsumer,
+  readVetoWindow,
+  recordDeletionRequest,
+  runDeletionSweep,
+} from '../application/commands/deletion-protocol.js';

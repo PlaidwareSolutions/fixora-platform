@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { type ProviderCallContext, NEVER_CANCELLED } from '@fixora/platform-adapters';
+import type { ProviderCallContext } from '@fixora/platform-adapters';
 import { recordAuditEvent } from '@fixora/platform-audit';
 import type { Transaction } from '@fixora/platform-database';
 import {
@@ -29,7 +29,7 @@ import {
   type DeletionRepository,
   deletionRepository,
 } from '../../infrastructure/repositories/deletion-repository.js';
-import { deletionCompletedEvent, deletionRequestedEvent } from './events.js';
+import { deletionCompletedEvent, deletionRequestedEvent } from './deletion-events.js';
 
 /**
  * The operations of the Diagnosis side of the two-phase deletion protocol (FIX-DIAG-008; ADR-0017):
@@ -54,6 +54,8 @@ import { deletionCompletedEvent, deletionRequestedEvent } from './events.js';
 export interface DeletionDeps {
   readonly outbox: Outbox;
   readonly logger?: Logger;
+  /** The clock of consumers that stamp a requested-at; the system clock by default. */
+  readonly clock?: () => Date;
   /** Test-only: a registry replacing `SYSTEM_ACTORS`. */
   readonly registry?: SystemActorRegistry;
   /** Test-only: a repository double. */
@@ -251,7 +253,8 @@ export async function recordMediaConsentWithdrawal(
 ): Promise<DecisionOutcome> {
   actorOf(deps, CONSENT_WITHDRAWN_CONSUMER, input.actor, 'recordMediaConsentWithdrawal');
   if (!(MEDIA_CONSENT_TYPES as readonly string[]).includes(input.consentType)) return 'skipped';
-  if (!isUuid(input.userId)) throw new TypeError('recordMediaConsentWithdrawal: userId must be a uuid');
+  if (!isUuid(input.userId))
+    throw new TypeError('recordMediaConsentWithdrawal: userId must be a uuid');
   const recorded = await repositoryOf(deps).recordMediaUseBlock(tx, {
     userId: input.userId.toLowerCase(),
     consentType: input.consentType,
@@ -368,7 +371,7 @@ async function deleteOne(
       if (asset === undefined) throw new TypeError('the asset of a media intent is missing');
       const context: ProviderCallContext = {
         correlationId: randomUUID(),
-        cancellation: AbortSignal.timeout(options.storageTimeoutMs) ?? NEVER_CANCELLED,
+        cancellation: AbortSignal.timeout(options.storageTimeoutMs),
       };
       // the object is gone (a 2xx or a 404) before the row says so; a failure throws and rolls back
       await options.store.delete(asset.objectKey, context);

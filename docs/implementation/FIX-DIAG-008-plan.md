@@ -150,3 +150,33 @@ Migration(s) `0045` (renumber at merge); `domains/diagnosis-ai/src/{application,
 4. FIX-DIAG-004 said Diagnosis "asks the hold query first and treats a failed query as held (ADR-0011 S6)". ADR-0017 moves the hold check into a Trust & Risk consumer, so the Diagnosis `RetentionHoldPort` stays uncalled; the static scan test (`retention-hold-scan.test.ts`) will be rewritten, not satisfied, and DIAG-004's Part D text is replaced by the pointer.
 5. The execution sequence says migration `0044` is provisionally claimed by FUL-002 Part B; `main` is at `0041`. `0045` is therefore provisional twice over; renumber at merge.
 6. FD-14 statement 5 names raw video and audio; the extracted track is unnamed (D-10).
+
+## 10. Lead rulings on Q-1 to Q-10 (received after Phase 1; all adopted)
+
+| Q | Ruling | Effect on the build |
+| --- | --- | --- |
+| Q-1 | (a) The Trust & Risk sweep is the authoritative late check: it re-checks the hold at `window_ends_at` and only then publishes CLEARED. No FIX-RISK-002 command changes. | `runDeletionSweep`; the hold commands are untouched; the residual (a hold placed after the late check and before the delete) is the tolerance ADR-0017 accepts. |
+| Q-2 | (a) Reuse the retention registry; `expire` records intents. The audit wording per class is honest ("intents recorded", not "deleted"); README updated; no second scheduler, no registry type change. | `createDiagnosisRawMediaRetention`; the registry README documents the class; the job's audit record carries the class id as resource type. |
+| Q-3 | (a) A re-opened intent gets a fresh veto window (lead ruling under ADR-0017's protocol; no founder question). | `reopen` sets generation + 1 and a fresh requested-at; the decision row is per (intent, generation). |
+| Q-4 | (a), permanently: Trust & Risk reads its own decided values through its own repositories; `readDecidedPolicyValues` is the facade read for foreign domains. The swap note is dropped. | `readVetoWindow` over `createTrustRiskPolicySource` and `policyVersionReadRepository`. |
+| Q-5 | (a) The hard-delete pass is a composable unit, not switched on (DIAG-006 D-14 precedent); the intent operation is in `fixora-worker`'s retention job. Yes to an additive `ObjectStore.delete`. No new worker variables. | `runHardDeletePass`; `ObjectStore.delete` in `@fixora/platform-storage` (R2 adapter, memory fake, its own tests); no variable added. |
+| Q-6 | (a) Null personal free text, keep the case shell and confirmed findings, anonymise the user id. | `deletePersonalData`: intake answers and transcripts deleted, reviewer notes emptied, `diagnostic_cases.user_id` replaced by `ANONYMISED_USER_ID`. |
+| Q-7 | (a) The block-new-use flag, no deletion. | `diagnosis.media_use_blocks` and `diagnosis.consent-withdrawn`; nothing consults the flag yet (uploads are gated by the effective consent; there is no training pipeline). |
+| Q-8 | (b) RULED EXPLICITLY: ship the class DEFERRED with `blockedBy` OD-0011-2; it flips with the first veto-window policy activation. No real environment moves an asset to `DELETION_PENDING` before counsel's OD-0011-2 answer. **Activating the policy version is an owner action.** | Registry entry `diagnosis-raw-media`, `deferred`; no binding in `apps/worker/src/retention.ts`; the flip is one reviewed registry change plus the binding (runbook "Switching it on"). Because the class has no window while deferred, the one-year window is entered in the registry at the flip (source FD-14 statement 5), not as a literal in code. |
+| Q-9 | Adopted: the same `delivered-outbox-event` retention class, no new class; the five event names stand. | Registry entries as proposed. |
+| Q-10 | CANCELLED counts as closed for retention purposes. | The retention statement selects `CLOSED` and `CANCELLED` cases. |
+| Contradiction 4 | Rewrite `retention-hold-scan.test.ts` to pin the new truth; retire the port if cheap. | Rewritten. Retiring the port touches the API and worker compositions and six test files: not cheap, so the port stays declared, marked retired-unused. |
+| Contradiction 5 | Keep the migration number provisional, renumber at merge. | See section 11. |
+
+## 11. Build record (Phase 2)
+
+Deviations from the Phase 1 text, each forced by the code:
+
+- **Migrations are `0042` and `0043`, not `0045`.** `db:validate` requires contiguous versions and `main` ends at `0041`; the owner rule also forbids one file naming two schemas, so the Diagnosis tables are `0042_diagnosis-deletion-intents.sql` (owner `diagnosis-ai`) and the Trust & Risk table is `0043_risk-deletion-decisions.sql` (owner `trust-risk`). Both are provisional: FIX-FUL-002 Part B claims the next number, so renumber at merge (and the system-actor registry `version` 14 and the `since` of its six new entries move the same way if another lane lands first).
+- **The veto window is policy parameter `vetoWindowHours` (integer, at least one).** ADR-0017 states the value in hours; the unit is the parameter's name, the length is the version's. The policy definition, its context schema, the snapshot entry and both deployables' declared lists are added.
+- **The audit record of a hard delete names the run, not the intent.** One record per intent transaction: action `diagnosis.deletion.completed`, resource `{ diagnosis-deletion-intent, <run id> }`, after-summary `{ scope, reason, deleted: 1 }`; no object key and no user id (the Phase 1 AC-05 wording "no key or identifier" means exactly that). An account-deletion consumer run writes `diagnosis.account_deletion.intents_recorded` with counts.
+- **The pass holds the intent's row lock across the storage call** (one transaction per intent, a caller-supplied storage timeout): a veto recorded before the delete is seen, and one that arrives during it waits, so a hold never interleaves with a delete.
+- **Six system actors** (registry v14): `diagnosis.user-deletion-due`, `diagnosis.consent-withdrawn`, `diagnosis.deletion-reopened`, `diagnosis.hard-delete`, `trust-risk.deletion-requested`, `trust-risk.deletion-sweep`; the intent events of the retention operation use the existing `retention-expiry` actor.
+- **Not composed anywhere:** the consumers, the sweep and the hard-delete pass. Composing them needs event routes and scheduled jobs (runbook "Switching it on", step 4), an owner-cued deployment change.
+
+Decision register additions: D-11 migrations 0042/0043 (above); D-12 policy parameter in whole hours; D-13 audit by run id; D-14 lock across the storage call; D-15 six actors; D-16 the registry class ships deferred (Q-8); D-17 consumers, sweep and pass not composed (Q-5); D-18 the hold port retired-unused (contradiction 4). Decisions D-2, D-7 and D-8 of section 7 are as ruled (D-7 acknowledged by the lead; D-8 superseded by D-11).

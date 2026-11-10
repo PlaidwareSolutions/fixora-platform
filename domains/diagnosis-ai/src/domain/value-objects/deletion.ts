@@ -10,7 +10,12 @@ export type DeletionScope = (typeof DELETION_SCOPES)[number];
 export const DELETION_REASONS = Object.freeze(['RETENTION_EXPIRY', 'ACCOUNT_DELETION'] as const);
 export type DeletionReason = (typeof DELETION_REASONS)[number];
 
-export const DELETION_STATES = Object.freeze(['REQUESTED', 'CLEARED', 'VETOED', 'DELETED'] as const);
+export const DELETION_STATES = Object.freeze([
+  'REQUESTED',
+  'CLEARED',
+  'VETOED',
+  'DELETED',
+] as const);
 export type DeletionState = (typeof DELETION_STATES)[number];
 
 /** The retention registry class whose operation records the intents of expired raw media. */

@@ -1,6 +1,6 @@
 # FIX-DIAG-008 - Diagnosis & AI: raw-media retention and deletion (Part D)
 
-**Status:** READY  
+**Status:** IN BUILD (plan: `docs/implementation/FIX-DIAG-008-plan.md`)  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 14 of 20  
 **Priority:** P0  
@@ -32,7 +32,7 @@ No end-user actor. System actors: the retention intent operation, the deletion c
 
 ## Primary Flow
 
-1. **Retention class.** Add the raw diagnosis media class (one year after the case closes, FD-14 statement 5) to `@fixora/platform-retention` as a reviewed registry change. Its operation lives in Diagnosis and performs phase 1 only (below) for expired raw rows.
+1. **Retention class.** Register the raw diagnosis media class (one year after the case closes or is cancelled, FD-14 statement 5) in `@fixora/platform-retention` as a reviewed registry change, **deferred** with `blockedBy` OD-0011-2 (lead ruling Q-8): it flips to active, with its window entered from FD-14 statement 5 and its operation bound, together with the owner's first activation of a veto-window policy version. Its operation lives in Diagnosis and performs phase 1 only (below) for expired raw rows, and its audit wording says "intents recorded".
 2. **Phase 1, intent (Diagnosis).** Record a deletion intent (tombstone row in the `diagnosis` schema: subject user, data class, asset or case scope, reason `RETENTION_EXPIRY` or `ACCOUNT_DELETION`, requested-at) through Diagnosis's own operation and append the intent event through the transactional outbox in the same transaction. Bytes and rows are untouched; the asset moves to `DELETION_PENDING`.
 3. **Phase 2, veto window (Trust & Risk).** A Trust & Risk consumer (idempotent, under `consumeOnce`) reads each intent, checks the subject's holds in its own schema and records a veto or a clearance in its own schema, published back as an event. The window length is the policy value `trust-risk.deletion-veto-window` (initial 24 hours, founder, ADR-0017). With no ACTIVE version the consumer records nothing and retries: fail closed.
 4. **Phase 3, hard delete (Diagnosis).** A pass deletes only intents that carry a recorded clearance, are past the window and carry no veto: R2 object deletion through the FIX-DATA-004 adapter, then the row marked `DELETED`, one audit record (FIX-DATA-007 D16). A veto freezes the intent until the hold is released; release re-opens it.
@@ -78,7 +78,7 @@ The retention class operation (phase 1 for expiry) in `fixora-worker`'s retentio
 
 ## Data Changes
 
-Migration for the intent table (provisionally `0045`; renumber at merge), Trust & Risk veto/clearance table, registry and contract files, retention registry entry, policy definition.
+Migration for the intent table (provisionally `0042` and `0043`, one per owning schema; renumber at merge), Trust & Risk veto/clearance table, registry and contract files, retention registry entry, policy definition.
 
 ## R2 Objects
 
@@ -106,11 +106,11 @@ No media, key or signed link in logs or events. Sensitive R2 objects stay privat
 
 ## Acceptance Criteria
 
-- AC-01 The raw-media class creates intents one year after close in integration tests (date supplied by the test clock, window read from the registry), and not before.
+- AC-01 The retention operation creates intents for raw media of a case closed or cancelled before the cutoff the job passes (the registry window applied by the caller), and not for a younger case, a draft or derived media; the class is registered deferred and never bound before OD-0011-2.
 - AC-02 No hard delete happens while a hold is active (veto recorded), while the hold query fails, or while no veto-window policy version is ACTIVE.
 - AC-03 A hold placed during the window produces a veto and the object survives; releasing the hold re-opens the intent.
 - AC-04 R2 delete failure leaves `DELETION_PENDING`; a retry completes; never `DELETED` without confirmation.
-- AC-05 The audit row of a media deletion exists and holds no key or identifier.
+- AC-05 The audit row of a media deletion exists and holds no object key and no user id.
 - AC-06 `USER_DELETION_DUE` records intents for personal media and personal data and keeps anonymised property facts; a duplicate delivery is processed once.
 - AC-07 Photos, key frames, transcripts and confirmed findings survive retention expiry and go only on account deletion; raw video and extracted audio go at one year.
 - AC-08 Nothing is deleted in a real environment while OD-0011-2 is open (no ACTIVE veto-window version; proven by a test that the fail-closed path leaves bytes and rows untouched).

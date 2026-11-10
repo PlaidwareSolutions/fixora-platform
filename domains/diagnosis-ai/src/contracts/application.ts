@@ -279,6 +279,34 @@ export {
   type MediaRejectionCode,
 } from '../domain/value-objects/vocabulary.js';
 export { AI_WORKER_KEY } from '../application/commands/runtime.js';
+
+// FIX-DIAG-008 (ADR-0017): the Diagnosis side of the two-phase deletion protocol. Composable units,
+// not switched on by any deployable: see the README ("Deletion and retention").
+export {
+  type DeletionDeps,
+  type HardDeleteOptions,
+  type HardDeleteRuntime,
+  type HardDeleteSummary,
+  applyClearance,
+  applyVeto,
+  recordAccountDeletionIntents,
+  recordMediaConsentWithdrawal,
+  recordRetentionIntents,
+  reopenIntent,
+  runHardDeletePass,
+} from '../application/commands/deletion-operations.js';
+export { createDeletionConsumers } from '../application/commands/deletion-consumers.js';
+export { createDiagnosisRawMediaRetention } from '../application/commands/deletion-retention.js';
+export {
+  DIAGNOSIS_MEDIA_DELETED,
+  DIAGNOSIS_MEDIA_DELETION_REQUESTED,
+} from '../application/commands/deletion-events.js';
+export {
+  ANONYMISED_USER_ID,
+  DIAGNOSIS_RAW_MEDIA_CLASS_ID,
+  HARD_DELETE_ACTOR_KEY,
+  USER_DELETION_DUE_CONSUMER,
+} from '../domain/value-objects/deletion.js';
 export type {
   OrchestrationPlan,
   OrchestrationPlanInput,

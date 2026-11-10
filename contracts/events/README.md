@@ -73,6 +73,10 @@ commands of FIX-DIAG-006 (its v1 schema fit the model and is unchanged); the oth
 by the commands of FIX-DIAG-002. Events of one
 transition share a `case_version` and are not ordered among themselves.
 
+## Deletion protocol events (FIX-DIAG-008, ADR-0017)
+
+Five v1 events, identifiers and closed values only, `INTERNAL`, `retention_class` `delivered-outbox-event`: `DIAGNOSIS_MEDIA_DELETION_REQUESTED` (aggregate `DeletionIntent`; the intent, its generation, the user, the scope and reason, the requested-at) and `DIAGNOSIS_MEDIA_DELETED` (no user) from `diagnosis-ai`; `TRUST_RISK_DELETION_VETOED`, `TRUST_RISK_DELETION_CLEARED` (with `window_ends_at`) and `TRUST_RISK_DELETION_REOPENED` from `trust-risk` (aggregate `DeletionDecision`; `source_domain` names the deleting domain). Their constants are the catalog's; the type follows the naming rule, so the Trust & Risk types read `fixora.trust_risk.trust_risk_deletion_*`. Payload types are in `@fixora/event-types`.
+
 ## Marketplace Supply events (FIX-SUP-004)
 
 Fourteen v1 events under `marketplace-supply/` (producer `marketplace-supply`; aggregates `Contractor`,

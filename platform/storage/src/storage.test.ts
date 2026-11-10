@@ -508,7 +508,8 @@ describe('delete (FIX-DIAG-008, ADR-0017 phase 3)', () => {
     createR2ObjectStore({
       settings: settings(),
       now: () => NOW,
-      fetch: (url, init) => handler(String(url), init),
+      fetch: (url, init) =>
+        handler(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url, init),
     });
   const codeOf = async (promise: Promise<unknown>): Promise<string> => {
     try {

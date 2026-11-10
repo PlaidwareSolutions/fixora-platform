@@ -113,6 +113,13 @@ export {
   technicianCompliancePolicy,
 } from '../policies/technician-compliance.js';
 
+/** The deletion veto window policy (FIX-DIAG-008; ADR-0017), declared in code like every policy. */
+export {
+  DELETION_VETO_WINDOW_POLICY_NAME,
+  contextSchema as deletionVetoWindowContextSchema,
+  deletionVetoWindowPolicy,
+} from '../policies/deletion-veto-window.js';
+
 export {
   createDeclaredPolicies,
   isDeclaredPolicies,

@@ -51,6 +51,7 @@
     "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
     "@fixora/platform-storage": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }

@@ -303,8 +303,9 @@ describe('FIX-DIAG-004 Part A: the registered Diagnosis & AI event contracts', (
       expect(entry.retention_class).toBe('delivered-outbox-event');
       expect(entry.payload_schema).toMatch(/^diagnosis-ai\/[a-z_]+\.v1\.schema\.json$/);
     }
-    // the fourteen of section 9 and the safety close of amendment A-12 (FIX-DIAG-005)
-    expect(DIAGNOSIS_EVENTS).toHaveLength(15);
+    // the fourteen of section 9, the safety close of amendment A-12 (FIX-DIAG-005) and the two
+    // deletion events of amendment A-30 (FIX-DIAG-008)
+    expect(DIAGNOSIS_EVENTS).toHaveLength(17);
   });
 
   test('every example validates, and a required field removed or an extra field is refused', () => {
@@ -327,8 +328,10 @@ describe('FIX-DIAG-004 Part A: the registered Diagnosis & AI event contracts', (
 
   test('AC-01: the fourteen builders pass the real outbox validation and append once each', async () => {
     const events = producerEvents();
+    // the case events only: the two deletion events of A-30 (FIX-DIAG-008) are intent events with
+    // their own aggregate, built and proven in deletion-events.test.ts and the worker suite
     expect(events.map((event) => event.event_type)).toEqual(
-      DIAGNOSIS_EVENTS.map((event) => event.eventType),
+      DIAGNOSIS_EVENTS.slice(0, 15).map((event) => event.eventType),
     );
     const outbox = createOutbox({ contracts });
     for (const event of events) {
