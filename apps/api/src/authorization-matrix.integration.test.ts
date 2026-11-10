@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { DIAGNOSIS_PERMISSIONS } from '@fixora/domain-diagnosis-ai/application';
+import { FULFILLMENT_PERMISSIONS } from '@fixora/domain-marketplace-fulfillment/application';
 import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/application';
 import {
   HOME_GEOGRAPHY_PERMISSIONS,
@@ -135,6 +136,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'diagnostic.review.read',
     'diagnostic.review.complete',
     'diagnostic.evidence.read',
+    // FIX-FUL-002 (0043): the three dispatch keys, platform_admin only
+    'dispatch.match',
+    'dispatch.escalate',
+    'dispatch.exception.read',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',
@@ -188,6 +193,10 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'diagnostic.read',
     'diagnostic.submit',
     'diagnostic.media.upload',
+    // FIX-FUL-002 (0043): an owner books, reads and cancels
+    'service-request.create',
+    'service-request.read',
+    'service-request.cancel',
   ],
   // OD-ID-005-01; OD-HOME-002-01 keeps create, activate and archive denied
   member: [
@@ -202,6 +211,8 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'diagnostic.read',
     'diagnostic.submit',
     'diagnostic.media.upload',
+    // FIX-FUL-002 (0043): a member reads
+    'service-request.read',
   ],
 });
 
@@ -219,6 +230,7 @@ const DECLARED = new Map<string, string | null>(
     ...TRUST_RISK_PERMISSIONS,
     ...DIAGNOSIS_PERMISSIONS,
     ...SUPPLY_PERMISSIONS,
+    ...FULFILLMENT_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 
