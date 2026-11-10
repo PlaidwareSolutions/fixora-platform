@@ -190,12 +190,11 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - Both are scheduled by their own records; they are listed here so the beta checklist has one place.
 - **Recommendation.** Ask them in the same round as the beta checklist, after Wave 2 is built, not now.
 
-### OD-W2-11 Hold check for raw-media deletion and account deletion (engineering proposes; ADR-level)
+### OD-W2-11 Hold check for raw-media deletion and account deletion — DECIDED 2026-11-10 (round 13)
 
 - **Question.** The protocol by which a deletion job asks the Trust & Risk hold query and then deletes without a race (OD-RISK-002-04, "check-then-act").
-- **Blocks.** FIX-HOME-005 part B, the raw-media retention class in FIX-DIAG-004, the Diagnosis deletion consumer.
-- **Who.** Founder on an engineering ADR amendment (an ADR rule change, not delegated).
-- **Recommendation.** Settle it once for Home, Identity and Diagnosis in a single amendment.
+- **Decision.** Two-phase tombstone with a veto window: deletion intent + outbox event, Trust & Risk veto or clearance within the window, hard delete only past the window with no veto. The window is the policy value `trust-risk.deletion-veto-window`, initial value 24 hours. Recorded as `docs/adr/ADR-0017-deletion-with-legal-holds.md`; settled once for Home, Diagnosis and Identity, as recommended.
+- **Unblocks.** FIX-HOME-005 part B, the raw-media retention class in FIX-DIAG-004, FIX-DIAG-008 and, after it, FIX-ID-006.
 
 ### OD-OPSW-001-01 to OD-OPSW-001-06 Operations shell: hosting, access and staff sign-in (founder; owner actions)
 
