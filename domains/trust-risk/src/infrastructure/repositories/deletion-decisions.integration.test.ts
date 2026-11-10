@@ -111,6 +111,12 @@ describe('FIX-DIAG-008 the deletion decision table and repository', () => {
     ).toBe('deletion_decisions_no_delete');
   });
 
+  test('truncating the table is refused', async () => {
+    expect(constraintOf(await rejection(sql('TRUNCATE risk.deletion_decisions')))).toBe(
+      'deletion_decisions_no_delete',
+    );
+  });
+
   test('the sweep reads: pending decisions whose window ended, and vetoes, each locked once', async () => {
     const due = await record(input({ windowEndsAt: new Date('2027-02-01T00:00:00Z') }));
     const later = await record(input({ windowEndsAt: new Date('2027-03-01T00:00:00Z') }));

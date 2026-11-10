@@ -68,4 +68,16 @@ describe('the retention-hold port is referenced by no command or query', () => {
       expect(text, file).not.toMatch(/domain-trust-risk|getRetentionHolds|\bisHeld\b/);
     }
   });
+
+  test('no source of this domain names a table of the risk schema: not an identifier, an SQL statement or a string', () => {
+    const strip = (source: string): string =>
+      source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const offenders = files
+      .filter((file) => /\brisk\.[a-z_]+/i.test(strip(readFileSync(file, 'utf8'))))
+      .map((file) => file.slice(SRC.length));
+    expect(offenders).toEqual([]);
+    // the pattern can fail: it flags a statement and not an event type
+    expect(/\brisk\.[a-z_]+/i.test('SELECT 1 FROM risk.retention_holds')).toBe(true);
+    expect(/\brisk\.[a-z_]+/i.test("'fixora.trust_risk.trust_risk_deletion_vetoed'")).toBe(false);
+  });
 });

@@ -15,6 +15,25 @@ Status: built, **switched off**. Nothing in any real environment marks, vetoes, 
 3. A reviewed registry change flips `diagnosis-raw-media` to `active` (window `{ years: 1 }`, source FD-14 statement 5, operation `DIAGNOSIS_RAW_MEDIA_RETENTION`) and adds its binding in `apps/worker/src/retention.ts` from `createDiagnosisRawMediaRetention`.
 4. A deployment change composes, in `fixora-worker`: the five Diagnosis consumers (`createDeletionConsumers`) and the Trust & Risk consumer (`createDeletionRequestedConsumer`) with their event routes, a scheduled job for `runDeletionSweep`, and a scheduled job for `runHardDeletePass` in the process that holds the `storage` variables (the AI worker, FIX-DIAG-006 D-14, or the worker once given them).
 
+## The exposure window (what the protocol does and does not promise)
+
+Trust & Risk only ever vetoes a decision that is still `PENDING`. Once an intent is `CLEARED` no veto will arrive for it, and the row lock the hard-delete pass holds over the intent has nothing to order. From the clearance until a delete succeeds, a hold placed on the subject is **not noticed**: that is the tolerance ADR-0017 accepts (lead ruling Q-1: the sweep is the authoritative late check, and no hold command changed). The window is normally one pass wide, but it is **unbounded while the storage call keeps failing** (the intent stays `CLEARED` and the object stays). An operator who sees a `CLEARED` intent that does not complete should treat it as a deletion that has not been re-checked against holds: place the hold through Trust & Risk, and note that it will not stop the delete; if a delete must be stopped, stop the pass (do not schedule it) until the storage fault is fixed and the case is reviewed.
+
+## Recovering a stuck delivery (operator steps)
+
+Every hop is an outbox event consumed under `consumeOnce`, so every step is safe to retry. Two mechanisms put a stuck delivery back, and which one applies depends on where it stopped (never edit the outbox or the protocol tables by hand):
+
+- **The outbox row never reached the queue** (parked after its last dispatch attempt: `platform.outbox_events.parked_at` set, one open `platform.job_failures` row for the dispatcher). The parked-row retry mechanism is `retryParked(tx, eventId)` of `@fixora/platform-outbox` (`platform/outbox/README.md`, "parked"): it makes the row due at once with a fresh set of attempts and resolves its failure record.
+- **The row was published but a consumer exhausted its attempts** (an open `platform.job_failures` row `event-consumer:<name>` for the event id). The redispatch sweep of FIX-EVT-003B (`apps/worker/src/redispatch.ts`) skips a consumer that has an open failure record ("an operator owns it"), so the operator fixes the cause and resolves that record (`resolveJobFailure`); the next sweep then republishes the stored envelope to every consumer still owed it, and the consumer applies it under `consumeOnce`.
+
+| Symptom | Likely cause | Recovery |
+| --- | --- | --- |
+| An intent stays `REQUESTED` with no row in `risk.deletion_decisions` | The `DIAGNOSIS_MEDIA_DELETION_REQUESTED` delivery is retrying or parked: no ACTIVE veto-window version, a placeholder or invalid value (`RISK_INPUT_SOURCE_UNAVAILABLE`), or an unreadable hold | Fix the policy (an owner action: activate a valid version), then let the retry run, or retry the delivery as above. Nothing was written; replay is a no-op if a decision already exists. |
+| A decision is `CLEARED` or `VETOED` but the intent is still `REQUESTED` | The decision event (`TRUST_RISK_DELETION_CLEARED` or `_VETOED`) is retrying or parked on the Diagnosis consumer | Read the open `job_failures` row (`event-consumer:diagnosis.deletion-cleared` or `diagnosis.deletion-vetoed`), fix the cause, retry the delivery as above. A decision of another generation is consumed and changes nothing. |
+| A decision is `REOPENED` but the intent is `VETOED` or `REQUESTED` at the old generation | The re-open overtook its veto: the consumer refuses it with the retryable `DIAGNOSIS_DELETION_OUT_OF_ORDER` until the veto applied | Nothing to do if the veto delivery is merely late: the retry lands after it. If the veto event is parked, retry it first, then the re-open. |
+| An intent is `CLEARED` and past its window but the object remains | The hard-delete pass is not running, or the storage call fails (`PROVIDER_*`), or the asset's bucket differs from the configured store | Start or fix the pass and the storage fault; the next pass deletes (an absent object counts as success). A bucket mismatch is refused by design: correct the store configuration. |
+| An intent is `CLEARED` but never reached Diagnosis as such | The clearance event is parked | retry the delivery as above. |
+
 ## Watching it
 
 - Intents by state (`diagnosis.deletion_intents`), decisions by state (`risk.deletion_decisions`), the retention job's `retention.overdue.oldest_age` for `diagnosis-raw-media`, and `platform.job_failures` for the consumers (`event-consumer:<name>`).

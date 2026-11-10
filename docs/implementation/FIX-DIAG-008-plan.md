@@ -182,3 +182,18 @@ Deviations from the Phase 1 text, each forced by the code:
 Decision register additions: D-11 migrations 0042/0043 (above); D-12 policy parameter in whole hours; D-13 audit by run id; D-14 lock across the storage call; D-15 six actors; D-16 the registry class ships deferred (Q-8); D-17 consumers, sweep and pass not composed (Q-5); D-18 the hold port retired-unused (contradiction 4). Decisions D-2, D-7 and D-8 of section 7 are as ruled (D-7 acknowledged by the lead; D-8 superseded by D-11).
 
 - **Renumbered at the merge of `main` (FIX-FUL-002 Part A, #306):** the migrations are now `0044_diagnosis-deletion-intents.sql` and `0045_risk-deletion-decisions.sql`, and the six system-actor entries are registry version 15 (FIX-FUL-002 took 0042, 0043 and version 14).
+
+## 12. Fix round after review (security CLEAN; HIGH review: 0 blocker, 2 major, 7 minor)
+
+| Finding | Fix |
+| --- | --- |
+| M1 a REOPENED overtaking its VETOED strands the intent | `reopenIntent` throws the retryable `DIAGNOSIS_DELETION_OUT_OF_ORDER` when the intent is still REQUESTED or CLEARED at that generation (a replay of an applied re-open, a deleted or unknown intent is consumed). End-to-end test of exactly that interleaving. |
+| M2 sweep starvation | Option taken: **the same-domain join** (`NOT EXISTS` against `risk.retention_holds` for the subject), no rotation column, no migration change. Held rows are never selected. Test: two still-held vetoes ahead of a released user, batch size 1. |
+| Minor 1 bucket guard | `deleteOne` throws when the asset's bucket differs from `store.bucket`. |
+| Minor 2 same-state update weakness | Guard of 0044 now fixes generation and requested-at outside a re-open, and the window and decision instant outside a clearance or re-open; a REQUESTED intent carries neither. Tests and break-by-hand. |
+| Minor 3 truncate | `deletion_decisions_reject_truncate` in 0045; catalogue 31 triggers; test. |
+| Minor 4 comments | The lock comment states the real tolerance; runbook paragraph "The exposure window". |
+| Minor 5 | `markAssetDeleted` requires exactly one row, else throws and rolls back. |
+| Minor 6 | "database clock" comments now say the injected application clock. |
+| Minor 7 | Runbook "Recovering a stuck delivery": `retryParked` for a dispatch-parked row; resolve the `event-consumer:<name>` failure record so the FIX-EVT-003B redispatch sweep republishes for a consumer that exhausted its attempts. |
+| Test honesty | Fail-closed tests assert `RISK_INPUT_SOURCE_UNAVAILABLE` (retryable); a stale generation is sent end to end; duplicate delivery of REQUESTED, CLEARED and VETOED; crash after the storage delete (`deletion-pass.integration.test.ts`); the AC-09 architecture test of the Trust & Risk deletion files; the Diagnosis scan rejects `risk.` table references in code; the loose `>=` counts in the worker suite are exact where the scenario owns them (the remaining `>=` are marked as lower bounds of a shared run). |

@@ -13,7 +13,10 @@ import type { Logger } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 import { RETENTION_EXPIRY_ACTOR_KEY } from '@fixora/platform-retention';
 import type { ObjectStore } from '@fixora/platform-storage';
+import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
+
+import { DIAGNOSIS_DELETION_OUT_OF_ORDER } from '../../domain/errors/diagnosis-errors.js';
 
 import {
   ANONYMISED_USER_ID,
@@ -229,7 +232,20 @@ export async function reopenIntent(
     generation: input.generation,
     requestedAt: input.requestedAt,
   });
-  if (intent === undefined) return 'skipped';
+  if (intent === undefined) {
+    // a re-open that reached the intent before the veto it follows is never consumed silently: it
+    // would strand the intent in VETOED. A retryable refusal makes the delivery back off and land
+    // after the veto applied; any other state (already re-opened, deleted, unknown) is a replay.
+    const current = await repositoryOf(deps).findIntent(tx, input.intentId);
+    if (
+      current !== undefined &&
+      current.generation === input.generation &&
+      (current.state === 'REQUESTED' || current.state === 'CLEARED')
+    ) {
+      throw new AppError(DIAGNOSIS_DELETION_OUT_OF_ORDER);
+    }
+    return 'skipped';
+  }
   await publishRequested(deps, tx, actor, [intent]);
   return 'applied';
 }
@@ -283,23 +299,29 @@ export interface HardDeleteSummary {
 }
 
 export interface HardDeleteRuntime extends DeletionDeps {
-  /** One transaction per intent: the pass holds the intent's row lock across the storage call. */
+  /** One transaction per intent; the intent's row lock is held across the storage call. */
   readonly database: { transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> };
   readonly clock?: () => Date;
 }
 
 /**
- * Phase 3 (ADR-0017): hard-deletes intents that are CLEARED and past their window on the database
- * clock. Each intent runs in a transaction of its own that first locks the intent row `FOR UPDATE`
- * and re-reads it: a veto recorded before this point is seen and the intent is skipped, and a veto
- * that arrives while the storage call runs waits for the lock, so a recorded hold always precedes
- * or follows a delete, never interleaves with it. For a media intent the object is deleted through
- * the storage adapter first (absent is success) and the row is marked DELETED only after the
- * adapter confirmed; a failed or unconfirmed call rolls the transaction back and the intent stays
- * for the next pass. For the personal-data intent the user's answers, transcripts and reviewer notes
- * are removed and the case shell keeps the home record with the person link anonymised. Each
- * deletion writes one audit record (counts and closed values only) and appends
- * `DIAGNOSIS_MEDIA_DELETED`.
+ * Phase 3 (ADR-0017): hard-deletes intents that are CLEARED and past their window on the injected
+ * application clock (`clock`, the system clock in production). Each intent runs in a transaction
+ * of its own that first locks the intent row `FOR UPDATE` and re-reads it: a veto already applied
+ * to the intent is seen and the intent is skipped. For a media intent the asset's bucket must be the
+ * store's bucket (a misconfigured store would otherwise answer "absent" for an object it never held),
+ * the object is deleted through the storage adapter (absent is success) and the row is marked
+ * DELETED only after the adapter confirmed and exactly one row changed; any failure rolls the
+ * transaction back and the intent stays for the next pass. For the personal-data intent the user's
+ * answers, transcripts and reviewer notes are removed and the case shell keeps the home record with
+ * the person link anonymised. Each deletion writes one audit record (counts and closed values only)
+ * and appends `DIAGNOSIS_MEDIA_DELETED`.
+ *
+ * What the lock does NOT promise (stated so nobody leans on it): Trust & Risk only ever vetoes a
+ * decision that is still PENDING, so once an intent is CLEARED no veto will arrive for it, and the
+ * lock has nothing to order. From the clearance until a delete succeeds, a hold placed on the
+ * subject is not noticed: that exposure is the tolerance ADR-0017 accepts (lead ruling Q-1), and it
+ * is unbounded while the storage call keeps failing (runbook, "The exposure window").
  */
 export async function runHardDeletePass(
   runtime: HardDeleteRuntime,
@@ -369,6 +391,10 @@ async function deleteOne(
       if (intent.mediaAssetId === null) throw new TypeError('a media intent has no asset');
       const asset = await repository.findAsset(tx, intent.mediaAssetId);
       if (asset === undefined) throw new TypeError('the asset of a media intent is missing');
+      // a store for another bucket would answer "absent" for an object it never held
+      if (asset.bucket !== options.store.bucket) {
+        throw new TypeError('the asset is in another bucket than the configured store');
+      }
       const context: ProviderCallContext = {
         correlationId: randomUUID(),
         cancellation: AbortSignal.timeout(options.storageTimeoutMs),

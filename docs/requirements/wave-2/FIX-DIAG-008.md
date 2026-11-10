@@ -1,6 +1,6 @@
 # FIX-DIAG-008 - Diagnosis & AI: raw-media retention and deletion (Part D)
 
-**Status:** IN BUILD (plan: `docs/implementation/FIX-DIAG-008-plan.md`)  
+**Status:** DONE
 **Wave:** 2 - Diagnosis  
 **Sequence:** 14 of 20  
 **Priority:** P0  
@@ -106,16 +106,16 @@ No media, key or signed link in logs or events. Sensitive R2 objects stay privat
 
 ## Acceptance Criteria
 
-- AC-01 The retention operation creates intents for raw media of a case closed or cancelled before the cutoff the job passes (the registry window applied by the caller), and not for a younger case, a draft or derived media; the class is registered deferred and never bound before OD-0011-2.
-- AC-02 No hard delete happens while a hold is active (veto recorded), while the hold query fails, or while no veto-window policy version is ACTIVE.
-- AC-03 A hold placed during the window produces a veto and the object survives; releasing the hold re-opens the intent.
-- AC-04 R2 delete failure leaves `DELETION_PENDING`; a retry completes; never `DELETED` without confirmation.
-- AC-05 The audit row of a media deletion exists and holds no object key and no user id.
-- AC-06 `USER_DELETION_DUE` records intents for personal media and personal data and keeps anonymised property facts; a duplicate delivery is processed once.
-- AC-07 Photos, key frames, transcripts and confirmed findings survive retention expiry and go only on account deletion; raw video and extracted audio go at one year.
-- AC-08 Nothing is deleted in a real environment while OD-0011-2 is open (no ACTIVE veto-window version; proven by a test that the fail-closed path leaves bytes and rows untouched).
-- AC-09 The Trust & Risk consumer is idempotent, writes only its own schema and publishes its decision through the outbox.
-- AC-10 `pnpm events:validate` passes with the new registered events.
+- [x] AC-01 The retention operation creates intents for raw media of a case closed or cancelled before the cutoff the job passes (the registry window applied by the caller), and not for a younger case, a draft or derived media; the class is registered deferred and never bound before OD-0011-2.
+- [x] AC-02 No hard delete happens while a hold is active (veto recorded), while the hold query fails, or while no veto-window policy version is ACTIVE.
+- [x] AC-03 A hold placed during the window produces a veto and the object survives; releasing the hold re-opens the intent.
+- [x] AC-04 R2 delete failure leaves `DELETION_PENDING`; a retry completes; never `DELETED` without confirmation.
+- [x] AC-05 The audit row of a media deletion exists and holds no object key and no user id.
+- [x] AC-06 `USER_DELETION_DUE` records intents for personal media and personal data and keeps anonymised property facts; a duplicate delivery is processed once.
+- [x] AC-07 Photos, key frames, transcripts and confirmed findings survive retention expiry and go only on account deletion; raw video and extracted audio go at one year.
+- [x] AC-08 Nothing is deleted in a real environment while OD-0011-2 is open (no ACTIVE veto-window version; proven by a test that the fail-closed path leaves bytes and rows untouched).
+- [x] AC-09 The Trust & Risk consumer is idempotent, writes only its own schema and publishes its decision through the outbox.
+- [x] AC-10 `pnpm events:validate` passes with the new registered events.
 
 ## Unit Tests
 
@@ -149,11 +149,37 @@ Hold query failure, veto read failure, R2 delete failure, crash between R2 delet
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
-- [ ] Migrations tested
-- [ ] Contracts updated: event schemas and registry, retention registry
-- [ ] Tests pass: unit, integration, contract and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Docs updated: package and app READMEs, runbook
-- [ ] Independent review recorded at tier HIGH; `/security-review` run
-- [ ] Progress report updated on the branch; DONE only by the reconciliation after merge
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
+- [x] Migrations tested
+- [x] Contracts updated: event schemas and registry, retention registry
+- [x] Tests pass: unit, integration, contract and failure tests listed above
+- [x] Observability added; no sensitive content in logs, events or analytics
+- [x] Docs updated: package and app READMEs, runbook
+- [x] Independent review recorded at tier HIGH; `/security-review` run
+- [x] Progress report updated on the branch; DONE only by the reconciliation after merge
+
+## Completion Record (Operating Manual section 20)
+
+Requirement: FIX-DIAG-008, raw-media retention and deletion (Part D of FIX-DIAG-004), under ADR-0017 and the lead rulings Q-1 to Q-10 and the fix-round rulings M1, M2 and minors 1 to 7 (`docs/implementation/FIX-DIAG-008-plan.md`, sections 10 to 12). The requirement is single-part: DONE ships in its pull request.
+
+Implemented: the two-phase tombstone protocol. Diagnosis records intents (`diagnosis.deletion_intents`), publishes `DIAGNOSIS_MEDIA_DELETION_REQUESTED`, stores Trust & Risk's answers and hard-deletes only cleared intents past their window (object through the private-bucket adapter, then the row, one audit record and `DIAGNOSIS_MEDIA_DELETED`). Trust & Risk reads the decided `trust-risk.deletion-veto-window`, vetoes on a hold, and its sweep is the authoritative late check and the re-open. Account deletion (media, photos, personal data with the case shell kept) and consent withdrawal (block-new-use flag only) are consumers. The retention class `diagnosis-raw-media` is registered deferred. **Everything is built switched off:** no deployable composes the consumers, the sweep or the pass, and with no ACTIVE veto-window version no intent can clear (OD-0011-2 stays honoured). Activation is an owner action (`docs/runbooks/diagnosis-media-deletion.md`).
+
+Files changed: `domains/diagnosis-ai` (deletion operations, consumers, events, retention operation, repository, vocabulary, one retryable error), `domains/trust-risk` (protocol, decision repository, veto-window policy), `platform/storage` (additive `ObjectStore.delete`), `platform/retention` (registry class, README), `platform/events` (six system actors, registry v15), `packages/event-types`, contracts and registry, both deployables' declared-policy lists, test doubles, specs, READMEs, runbook.
+
+Migrations: `0044_diagnosis-deletion-intents.sql` (owner `diagnosis-ai`; guard keeps identity and protocol fields fixed outside their transitions, final once `DELETED`, no delete, no truncate) and `0045_risk-deletion-decisions.sql` (owner `trust-risk`; one-way moves, no delete, no truncate). Expand only. Provisional numbers, renumbered from 0042 and 0043 at the merge of FIX-FUL-002 Part A; renumber again if another lane lands first.
+
+Contracts/events: five registered v1 events (`DIAGNOSIS_MEDIA_DELETION_REQUESTED`, `DIAGNOSIS_MEDIA_DELETED`, `TRUST_RISK_DELETION_VETOED`, `_CLEARED`, `_REOPENED`), payload types, six system actors (registry v15), policy `trust-risk.deletion-veto-window` (snapshot and context schema), no API route.
+
+Tests run/results: the complete lane battery at the final head, all steps green (lint, format, typecheck, architecture, unit, build, bundles, contracts:validate, test:contract, events:validate, db:validate, integration on PostgreSQL 16 and 18, recovery, planning, e2e). New suites: the worker end-to-end protocol suite (fail-closed on no version, placeholder and invalid values asserting `RISK_INPUT_SOURCE_UNAVAILABLE`; the full protocol; a mid-window hold; re-open with a fresh window; out-of-order re-open; sweep starvation; duplicate delivery of every event; a stale generation sent end to end; failed storage; account deletion; consent), the crash-after-delete suite, the guard suites of both migrations, the architecture test of the Trust & Risk consumer, and the strengthened hold-port scan. Mutation (break-by-hand) of every guard added: caught.
+
+Deployment/config changes: none. No Railway variable, no service, no environment; nothing composed.
+
+Security/observability: security review CLEAN; HIGH review findings fixed (M1, M2, minors). Private R2 only, no object key, link or person in any log, event or audit record; the hard delete re-checks the bucket and the confirmed row count. Counts and codes only; no new metric names beyond the retention job's (the class is deferred).
+
+Open decisions: OD-0011-2 (erasure timing and semantics, founder with counsel) blocks activation; OD-DIAG-001-02 (extracted audio track, default deleted at one year); OD-DIAG-004-01 (what withdrawal does to stored media, default keeps data and blocks new use).
+
+ADRs created/needed: none created; ADR-0017 applied. No new ADR needed.
+
+Known follow-ups: composing the consumers, sweep and pass (owner-cued deployment change); the `RetentionHoldPort` of FIX-DIAG-002 is retired but not removed; nothing reads the block-new-use flag; the hold tolerance from clearance to a successful delete is ADR-0017's accepted residual and is unbounded while storage fails (runbook). Property media (FIX-HOME-005 part B) and account deletion (FIX-ID-006) use the same protocol.
+
+Progress report: updated (the Next-requirement cell names the branch; DONE is set by the reconciliation after merge).

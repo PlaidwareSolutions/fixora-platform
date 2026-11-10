@@ -195,6 +195,73 @@ describe('FIX-DIAG-008 deletion intents (migration 0044)', () => {
     expect(reopened?.requestedAt.getTime()).toBe(at.getTime());
   });
 
+  test('the protocol fields move only on the transitions that move them (generation, requested_at, window, decision instant)', async () => {
+    const a = await seedAsset();
+    const id = await insertIntent(a.assetId, a.userId);
+    const fields = (change: string) =>
+      sql(`UPDATE diagnosis.deletion_intents SET ${change} WHERE id = $1`, [id]);
+    // within REQUESTED nothing of the protocol moves
+    for (const change of [
+      'generation = 2',
+      "requested_at = now() + interval '1 day'",
+      "window_ends_at = now() + interval '1 day'",
+      'decided_at = now()',
+    ]) {
+      expect(constraintOf(await rejection(fields(change))), change).toBe(
+        'deletion_intents_fields_fixed',
+      );
+    }
+    // a clearance may set the window and the instant, not the generation or the requested-at
+    expect(
+      constraintOf(
+        await rejection(
+          fields("state = 'CLEARED', window_ends_at = now(), decided_at = now(), generation = 2"),
+        ),
+      ),
+    ).toBe('deletion_intents_fields_fixed');
+    await db().transaction((tx) =>
+      deletionRepository.applyClearance(tx, {
+        id,
+        generation: 1,
+        windowEndsAt: new Date(),
+        decidedAt: new Date(),
+      }),
+    );
+    // within CLEARED, and on a veto, none moves
+    expect(
+      constraintOf(await rejection(fields("window_ends_at = now() + interval '1 year'"))),
+    ).toBe('deletion_intents_fields_fixed');
+    expect(constraintOf(await rejection(fields("decided_at = now() + interval '1 year'")))).toBe(
+      'deletion_intents_fields_fixed',
+    );
+    expect(constraintOf(await rejection(fields("state = 'VETOED', window_ends_at = NULL")))).toBe(
+      'deletion_intents_fields_fixed',
+    );
+    expect(constraintOf(await rejection(fields("state = 'VETOED', generation = 2")))).toBe(
+      'deletion_intents_fields_fixed',
+    );
+    // the veto itself, which changes none of them, is allowed; so is the re-open that moves them all
+    await db().transaction((tx) => deletionRepository.applyVeto(tx, { id, generation: 1 }));
+    expect(constraintOf(await rejection(fields('generation = 2')))).toBe(
+      'deletion_intents_fields_fixed',
+    );
+    expect(
+      constraintOf(
+        await rejection(fields("state = 'REQUESTED', generation = 2, window_ends_at = now()")),
+      ),
+    ).toBe('deletion_intents_fields_fixed');
+    const reopened = await db().transaction((tx) =>
+      deletionRepository.reopen(tx, { id, generation: 1, requestedAt: new Date() }),
+    );
+    expect(reopened).toMatchObject({ generation: 2, state: 'REQUESTED', windowEndsAt: null });
+  });
+
+  test('truncating the table is refused', async () => {
+    expect(constraintOf(await rejection(sql('TRUNCATE diagnosis.deletion_intents')))).toBe(
+      'deletion_intents_no_delete',
+    );
+  });
+
   test('the media guard keeps the uploader fixed except when the asset is marked DELETED', async () => {
     const a = await seedAsset();
     expect(
@@ -249,6 +316,27 @@ describe('FIX-DIAG-008 deletion intents (migration 0044)', () => {
       }),
     );
     expect(again.map((i) => i.mediaAssetId)).not.toContain(raw.assetId);
+  });
+
+  test('marking an asset deleted changes exactly one row, or throws so the transaction rolls back', async () => {
+    const a = await seedAsset();
+    // not DELETION_PENDING: nothing to mark
+    await expect(
+      db().transaction((tx) =>
+        deletionRepository.markAssetDeleted(tx, {
+          id: a.assetId,
+          anonymisedUserId: ANONYMISED_USER_ID,
+        }),
+      ),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      db().transaction((tx) =>
+        deletionRepository.markAssetDeleted(tx, {
+          id: randomUUID(),
+          anonymisedUserId: ANONYMISED_USER_ID,
+        }),
+      ),
+    ).rejects.toThrow(TypeError);
   });
 
   test('the media-use flag is recorded once per user and consent type', async () => {

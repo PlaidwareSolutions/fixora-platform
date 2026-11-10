@@ -73,4 +73,8 @@ CREATE TRIGGER deletion_decisions_reject_delete
   BEFORE DELETE ON risk.deletion_decisions
   FOR EACH ROW EXECUTE FUNCTION risk.reject_delete();
 
+CREATE TRIGGER deletion_decisions_reject_truncate
+  BEFORE TRUNCATE ON risk.deletion_decisions
+  FOR EACH STATEMENT EXECUTE FUNCTION risk.reject_delete();
+
 COMMENT ON TABLE risk.deletion_decisions IS 'CONFIDENTIAL. Veto and clearance decisions on deletion intents of a deleting domain (ADR-0017): the intent as a plain reference, the subject user, the end of the veto window and the policy version that supplied it; no content; rows are never deleted.';

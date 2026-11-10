@@ -79,6 +79,25 @@ BEGIN
     RAISE EXCEPTION 'diagnosis.deletion_intents rows are final once DELETED'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'deletion_intents_final';
   END IF;
+  -- the protocol's own fields move only on the transitions that legitimately move them: the
+  -- generation and the requested-at only on a re-open (VETOED to REQUESTED, which also clears the
+  -- window and the decision instant), the window and the decision instant only on a clearance
+  -- (REQUESTED to CLEARED) or that re-open. Within one state, and on a veto or a delete, none moves.
+  IF (NEW.generation IS DISTINCT FROM OLD.generation OR NEW.requested_at IS DISTINCT FROM OLD.requested_at)
+    AND NOT (OLD.state = 'VETOED' AND NEW.state = 'REQUESTED') THEN
+    RAISE EXCEPTION 'diagnosis.deletion_intents generation and requested_at move only on a re-open'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'deletion_intents_fields_fixed';
+  END IF;
+  IF (NEW.window_ends_at IS DISTINCT FROM OLD.window_ends_at OR NEW.decided_at IS DISTINCT FROM OLD.decided_at)
+    AND NOT ((OLD.state = 'REQUESTED' AND NEW.state = 'CLEARED') OR (OLD.state = 'VETOED' AND NEW.state = 'REQUESTED')) THEN
+    RAISE EXCEPTION 'diagnosis.deletion_intents window and decision instant move only on a clearance or a re-open'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'deletion_intents_fields_fixed';
+  END IF;
+  -- a REQUESTED intent has no decision yet: a re-open clears the window and the decision instant
+  IF NEW.state = 'REQUESTED' AND (NEW.window_ends_at IS NOT NULL OR NEW.decided_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'diagnosis.deletion_intents a REQUESTED intent carries no window and no decision instant'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'deletion_intents_fields_fixed';
+  END IF;
   RETURN NEW;
 END;
 $$;

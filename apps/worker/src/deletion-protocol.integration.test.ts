@@ -150,7 +150,11 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
 
   /** The registered events of a type that no earlier `deliver` consumed, as dispatched jobs. */
   const delivered = new Set<string>();
-  async function deliver(eventType: string, router_ = router()): Promise<number> {
+  async function deliver(
+    eventType: string,
+    options: { twice?: boolean } = {},
+    router_ = router(),
+  ): Promise<number> {
     const rows = await ta().rows<{
       id: string;
       event_type: string;
@@ -196,6 +200,8 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
         final: false,
       };
       await router_.process(job);
+      // a duplicate delivery of the same event (the queue's at-least-once): a no-op end to end
+      if (options.twice === true) await router_.process({ ...job, attempt: 2 });
       delivered.add(row.id);
       count += 1;
     }
@@ -205,6 +211,47 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
   const CLEARED = 'fixora.trust_risk.trust_risk_deletion_cleared';
   const VETOED = 'fixora.trust_risk.trust_risk_deletion_vetoed';
   const REOPENED = 'fixora.trust_risk.trust_risk_deletion_reopened';
+
+  /** The stable, retryable refusal of a window that cannot be read (fail closed). */
+  const unavailable = async (promise: Promise<unknown>): Promise<void> => {
+    const failure = await promise.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({ code: 'RISK_INPUT_SOURCE_UNAVAILABLE', retryable: true });
+  };
+  const count = async (text: string, params: readonly (string | number | Date)[] = []) =>
+    Number((await ta().rows<{ n: string }>(text, params))[0]?.n);
+  /** A decision event as Trust & Risk would publish it, for an interleaving the sweep does not produce. */
+  const appendDecision = (
+    eventType: string,
+    intentId: string,
+    generation: number,
+    extra: Record<string, unknown> = {},
+  ) =>
+    unit(() =>
+      db().transaction((tx) =>
+        outbox.append(tx, {
+          event_type: eventType,
+          event_version: 1,
+          producer: 'trust-risk',
+          aggregate_type: 'DeletionDecision',
+          aggregate_id: randomUUID(),
+          occurred_at: now,
+          actor_type: 'system',
+          actor_id: SWEEP_ACTOR.id,
+          market_id: null,
+          causation_id: null,
+          payload: {
+            intent_id: intentId,
+            generation,
+            source_domain: 'diagnosis-ai',
+            decided_at: now.toISOString(),
+            ...extra,
+          },
+        }),
+      ),
+    );
 
   const sweep = (asOf: Date) =>
     inTx((tx) => runDeletionSweep(trDeps(), tx, { actor: SWEEP_ACTOR, asOf, batchSize: 50 }));
@@ -426,7 +473,7 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     const seeded = await seed();
     await expire(T0, at(-24 * 365));
     const intent = await intentOf(seeded.video);
-    await expect(deliver(REQUESTED)).rejects.toBeDefined(); // retryable: no ACTIVE version
+    await unavailable(deliver(REQUESTED)); // retryable: no ACTIVE version
     expect(await decisions(intent?.id ?? '')).toEqual([]);
     expect(await sweep(at(100))).toEqual({ cleared: 0, vetoed: 0, reopened: 0 });
     expect(await hardDelete(at(100))).toMatchObject({ deleted: 0 });
@@ -441,7 +488,7 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     const intent = await intentOf(seeded.video);
     for (const value of [{ kind: 'unresolved', decision: 'OD-0011-2' }, 0, -5]) {
       const version = await activateWindow(value);
-      await expect(deliver(REQUESTED)).rejects.toBeDefined();
+      await unavailable(deliver(REQUESTED));
       expect(await decisions(intent?.id ?? '')).toEqual([]);
       await retireWindow(version);
     }
@@ -471,15 +518,25 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
 
     // at the end of the window the late check clears; Diagnosis stores the clearance
     now = at(WINDOW_HOURS);
-    expect((await sweep(at(WINDOW_HOURS))).cleared).toBeGreaterThanOrEqual(2);
+    const dueDecisions = await count(
+      "SELECT count(*)::text AS n FROM risk.deletion_decisions WHERE decision = 'PENDING' AND window_ends_at <= $1",
+      [at(WINDOW_HOURS)],
+    );
+    expect((await sweep(at(WINDOW_HOURS))).cleared).toBe(dueDecisions);
+    expect(dueDecisions).toBeGreaterThanOrEqual(2); // this scenario's two raw assets are among them
     await deliver(CLEARED);
     expect((await intentOf(seeded.video))?.state).toBe('CLEARED');
     expect(await exists(seeded.keys.video)).toBe(true);
 
     // the clock still before the window: nothing; after: deleted, row marked, link erased, audited
     expect(await hardDelete(at(WINDOW_HOURS - 1))).toMatchObject({ deleted: 0 });
+    const clearedIntents = await count(
+      "SELECT count(*)::text AS n FROM diagnosis.deletion_intents WHERE state = 'CLEARED' AND window_ends_at <= $1",
+      [at(WINDOW_HOURS + 1)],
+    );
     const summary = await hardDelete(at(WINDOW_HOURS + 1));
-    expect(summary.deleted).toBeGreaterThanOrEqual(2);
+    expect(summary.deleted).toBe(clearedIntents);
+    expect(summary.retained).toBe(0);
     expect(await exists(seeded.keys.video)).toBe(false);
     expect(await exists(seeded.keys.audio)).toBe(false);
     expect(await exists(seeded.keys.photo)).toBe(true); // derived media is not in the retention class
@@ -500,7 +557,11 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     }>(
       "SELECT after_summary, resource_id, actor_id FROM platform.audit_events WHERE action = 'diagnosis.deletion.completed'",
     );
-    expect(audits.length).toBeGreaterThanOrEqual(2);
+    expect(audits.length).toBe(
+      await count(
+        "SELECT count(*)::text AS n FROM diagnosis.deletion_intents WHERE state = 'DELETED'",
+      ),
+    );
     const text = JSON.stringify(audits);
     expect(text).not.toContain(seeded.keys.video);
     expect(text).not.toContain(seeded.userId);
@@ -527,7 +588,7 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     const hold = await placeHold(seeded.userId); // during the window
     const end = new Date(now.getTime() + WINDOW_HOURS * HOUR);
     now = end;
-    expect((await sweep(end)).vetoed).toBeGreaterThanOrEqual(1);
+    expect((await sweep(end)).vetoed).toBe(2); // the video and the audio track of this user
     await deliver(VETOED);
     expect((await intentOf(seeded.video))?.state).toBe('VETOED');
     expect(await hardDelete(at(5000))).toMatchObject({ deleted: 0 });
@@ -538,7 +599,7 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     await releaseHold(hold);
     const reopenAt = new Date(end.getTime() + HOUR);
     now = reopenAt;
-    expect((await sweep(reopenAt)).reopened).toBeGreaterThanOrEqual(1);
+    expect((await sweep(reopenAt)).reopened).toBe(2);
     await deliver(REOPENED);
     const reopened = await intentOf(seeded.video);
     expect(reopened?.state).toBe('REQUESTED');
@@ -552,9 +613,25 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     ]);
     expect(rows[1]?.window_ends_at.getTime()).toBe(reopenAt.getTime() + WINDOW_HOURS * HOUR);
     expect(await exists(seeded.keys.video)).toBe(true);
+
+    // a STALE generation, sent end to end: a veto and a clearance of generation 1 reach the intent
+    // that is now at generation 2; both are consumed and change nothing
+    const stale = new Date(reopenAt.getTime() + 1);
+    await appendDecision('fixora.trust_risk.trust_risk_deletion_vetoed', intent?.id ?? '', 1);
+    await appendDecision('fixora.trust_risk.trust_risk_deletion_cleared', intent?.id ?? '', 1, {
+      window_ends_at: stale.toISOString(),
+    });
+    expect(await deliver(VETOED)).toBe(1);
+    expect(await deliver(CLEARED)).toBe(1);
+    const after = await intentOf(seeded.video);
+    expect([after?.state, after?.generation, after?.window_ends_at]).toEqual([
+      'REQUESTED',
+      2,
+      null,
+    ]);
   });
 
-  test('a hold already in place at the first check is a veto at once, and a stale generation changes nothing', async () => {
+  test('a hold already in place at the first check is a veto at once', async () => {
     now = at(2000);
     const seeded = await seed();
     await placeHold(seeded.userId);
@@ -577,16 +654,140 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     now = end;
     await sweep(end);
     await deliver(CLEARED);
+    // the cleared intents of the whole run (this scenario's two, and the re-opened ones that aged out)
+    const clearedNow = await count(
+      "SELECT count(*)::text AS n FROM diagnosis.deletion_intents WHERE state = 'CLEARED'",
+    );
+    expect(clearedNow).toBeGreaterThanOrEqual(2);
     const failing = await hardDelete(new Date(end.getTime() + HOUR), true);
     expect(failing.deleted).toBe(0);
-    expect(failing.retained).toBeGreaterThanOrEqual(2);
+    expect(failing.retained).toBe(clearedNow);
     expect((await intentOf(seeded.video))?.state).toBe('CLEARED');
     expect(await assetStatus(seeded.video)).toBe('DELETION_PENDING');
     expect(await exists(seeded.keys.video)).toBe(true);
     const retry = await hardDelete(new Date(end.getTime() + 2 * HOUR));
-    expect(retry.deleted).toBeGreaterThanOrEqual(2);
+    expect(retry.deleted).toBe(clearedNow);
     expect(await assetStatus(seeded.video)).toBe('DELETED');
     expect(await exists(seeded.keys.video)).toBe(false);
+  });
+
+  test('M1: a REOPENED that arrives before its VETOED backs off (retryable) and lands after the veto applied; the intent ends REQUESTED at the next generation with a fresh window', async () => {
+    now = at(3500);
+    const seeded = await seed();
+    await expire(now, new Date(now.getTime() - 365 * 24 * HOUR));
+    await deliver(REQUESTED);
+    const hold = await placeHold(seeded.userId);
+    const end = new Date(now.getTime() + WINDOW_HOURS * HOUR);
+    now = end;
+    await sweep(end); // vetoes both decisions: the VETOED events are published but NOT yet delivered
+    await releaseHold(hold);
+    const reopenAt = new Date(end.getTime() + HOUR);
+    now = reopenAt;
+    expect((await sweep(reopenAt)).reopened).toBe(2);
+    // the re-open overtakes the veto
+    const early = await deliver(REOPENED).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(early).toMatchObject({ code: 'DIAGNOSIS_DELETION_OUT_OF_ORDER', retryable: true });
+    const stuck = await intentOf(seeded.video);
+    expect([stuck?.state, stuck?.generation]).toEqual(['REQUESTED', 1]); // nothing was consumed or skipped
+    // the delayed veto lands, then the re-open is retried and settles
+    expect(await deliver(VETOED)).toBeGreaterThanOrEqual(2);
+    expect((await intentOf(seeded.video))?.state).toBe('VETOED');
+    expect(await deliver(REOPENED)).toBeGreaterThanOrEqual(2);
+    const settled = await intentOf(seeded.video);
+    expect([settled?.state, settled?.generation]).toEqual(['REQUESTED', 2]);
+    expect(settled?.requested_at.getTime()).toBe(reopenAt.getTime());
+    expect(settled?.window_ends_at).toBeNull();
+    await deliver(REQUESTED);
+    const rows = await decisions(settled?.id ?? '');
+    expect(rows.map((r) => [r.generation, r.decision])).toEqual([
+      [1, 'REOPENED'],
+      [2, 'PENDING'],
+    ]);
+  });
+
+  test('M2: still-held vetoes of one user beyond the batch size never starve another user whose hold was released', async () => {
+    now = at(3600);
+    const held = await seed();
+    const released = await seed();
+    await expire(now, new Date(now.getTime() - 365 * 24 * HOUR));
+    await deliver(REQUESTED);
+    await placeHold(held.userId); // stays held
+    const hold = await placeHold(released.userId);
+    const end = new Date(now.getTime() + WINDOW_HOURS * HOUR);
+    now = end;
+    await sweep(end);
+    await deliver(VETOED);
+    await releaseHold(hold);
+    // batch size 1 with two still-held vetoes (older) ahead of the released user's: the held rows
+    // are not selected at all, so the released user's re-open is reached
+    const batch = (asOf: Date) =>
+      inTx((tx) => runDeletionSweep(trDeps(), tx, { actor: SWEEP_ACTOR, asOf, batchSize: 1 }));
+    const first = await batch(new Date(end.getTime() + HOUR));
+    expect(first.reopened).toBe(1);
+    const second = await batch(new Date(end.getTime() + HOUR));
+    expect(second.reopened).toBe(1);
+    expect(await batch(new Date(end.getTime() + HOUR))).toEqual({
+      cleared: 0,
+      vetoed: 0,
+      reopened: 0,
+    });
+    await deliver(REOPENED);
+    expect((await intentOf(released.video))?.generation).toBe(2);
+    expect((await intentOf(released.audio))?.generation).toBe(2);
+    expect((await intentOf(held.video))?.state).toBe('VETOED'); // still held: untouched
+    expect((await intentOf(held.audio))?.state).toBe('VETOED');
+  });
+
+  test('a duplicate delivery of REQUESTED, CLEARED and VETOED is a no-op end to end', async () => {
+    now = at(3700);
+    const clean = await seed();
+    const heldUser = await seed();
+    await placeHold(heldUser.userId);
+    await expire(now, new Date(now.getTime() - 365 * 24 * HOUR));
+    const requestedEvents = await count(
+      "SELECT count(*)::text AS n FROM platform.outbox_events WHERE event_type = 'fixora.diagnosis_ai.diagnosis_media_deletion_requested'",
+    );
+    const clearedEvents = () =>
+      count(
+        "SELECT count(*)::text AS n FROM platform.outbox_events WHERE event_type = 'fixora.trust_risk.trust_risk_deletion_cleared'",
+      );
+    const vetoedEvents = () =>
+      count(
+        "SELECT count(*)::text AS n FROM platform.outbox_events WHERE event_type = 'fixora.trust_risk.trust_risk_deletion_vetoed'",
+      );
+    await deliver(REQUESTED, { twice: true });
+    const vetoedAfterRequest = await vetoedEvents(); // the held user's first-check vetoes, once each
+    // exactly one decision per intent, whatever the delivery count
+    expect(
+      await count(
+        'SELECT count(*)::text AS n FROM (SELECT intent_id FROM risk.deletion_decisions GROUP BY intent_id, generation HAVING count(*) > 1) d',
+      ),
+    ).toBe(0);
+    expect(
+      await count(
+        "SELECT count(*)::text AS n FROM platform.outbox_events WHERE event_type = 'fixora.diagnosis_ai.diagnosis_media_deletion_requested'",
+      ),
+    ).toBe(requestedEvents);
+    await deliver(VETOED, { twice: true });
+    expect((await intentOf(heldUser.video))?.state).toBe('VETOED');
+    const vetoedIntent = await intentOf(heldUser.video);
+    expect(vetoedIntent?.generation).toBe(1);
+    expect(await vetoedEvents()).toBe(vetoedAfterRequest);
+    const end = new Date(now.getTime() + WINDOW_HOURS * HOUR);
+    now = end;
+    await sweep(end);
+    const clearedBefore = await clearedEvents();
+    await deliver(CLEARED, { twice: true });
+    const cleared = await intentOf(clean.video);
+    expect(cleared?.state).toBe('CLEARED');
+    expect(cleared?.window_ends_at?.getTime()).toBe(end.getTime());
+    expect(await clearedEvents()).toBe(clearedBefore);
+    expect(await hardDelete(new Date(end.getTime() + HOUR))).toMatchObject({ retained: 0 });
+    expect(await assetStatus(clean.video)).toBe('DELETED');
+    expect(await assetStatus(heldUser.video)).toBe('DELETION_PENDING');
   });
 
   test('account deletion (AC-06): personal media, photos and frames go with the personal data; the case shell stays anonymised; a duplicate delivery is processed once', async () => {
@@ -643,7 +844,7 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
     await sweep(end);
     await deliver(CLEARED);
     const summary = await hardDelete(new Date(end.getTime() + HOUR));
-    expect(summary.deleted).toBeGreaterThanOrEqual(5);
+    expect(summary.deleted).toBe(5); // four assets and the personal data
     for (const key of Object.values(seeded.keys)) expect(await exists(key)).toBe(false);
     const left = await ta().rows<{ n: string }>(
       'SELECT (SELECT count(*) FROM diagnosis.intake_answers WHERE diagnostic_case_id = $1)::text AS n',

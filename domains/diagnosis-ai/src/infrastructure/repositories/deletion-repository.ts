@@ -334,13 +334,16 @@ const implementation: DeletionRepository = {
 
   async markAssetDeleted(tx, input) {
     assertTransaction(tx, 'DeletionRepository.markAssetDeleted');
-    await write(
+    const result = await write(
       tx,
       `UPDATE diagnosis.media_assets
           SET deletion_status = 'DELETED', uploaded_by = $2, updated_at = now()
         WHERE id = $1 AND deletion_status = 'DELETION_PENDING'`,
       [input.id, input.anonymisedUserId],
     );
+    // exactly one row, or the transaction rolls back and the intent stays for the next pass
+    if (result.rowCount !== 1)
+      throw new TypeError('markAssetDeleted: the asset is not DELETION_PENDING');
   },
 
   async deletePersonalData(tx, input) {

@@ -74,7 +74,11 @@ export interface DeletionDecisionRepository {
   ): Promise<DeletionDecision | undefined>;
   /** PENDING decisions whose window ended at or before `asOf`, locked, oldest window first. */
   lockPendingDue(tx: Transaction, asOf: Date, limit: number): Promise<readonly DeletionDecision[]>;
-  /** VETOED decisions, locked, oldest first: the sweep re-checks whether the hold is gone. */
+  /**
+   * VETOED decisions whose subject has NO active hold (a join on this domain's own hold table),
+   * locked, oldest first. Only rows that can progress are selected, so a pile of still-held vetoes
+   * of one user costs nothing and can never starve another user's released hold of a batch slot.
+   */
   lockVetoed(tx: Transaction, limit: number): Promise<readonly DeletionDecision[]>;
 }
 
@@ -141,9 +145,12 @@ const implementation: DeletionDecisionRepository = {
   async lockVetoed(tx, limit) {
     assertTransaction(tx, 'DeletionDecisionRepository.lockVetoed');
     const result = await tx.query<Row>(
-      `SELECT ${COLUMNS} FROM risk.deletion_decisions
-        WHERE decision = 'VETOED'
-        ORDER BY created_at, id LIMIT $1 FOR UPDATE SKIP LOCKED`,
+      `SELECT ${COLUMNS} FROM risk.deletion_decisions AS d
+        WHERE d.decision = 'VETOED'
+          AND NOT EXISTS (
+            SELECT 1 FROM risk.retention_holds AS h
+             WHERE h.state = 'ACTIVE' AND h.subject_type = 'user' AND h.subject_id = d.subject_user_id::text)
+        ORDER BY d.created_at, d.id LIMIT $1 FOR UPDATE OF d SKIP LOCKED`,
       [limit],
     );
     return Object.freeze(result.rows.map(toDecision));

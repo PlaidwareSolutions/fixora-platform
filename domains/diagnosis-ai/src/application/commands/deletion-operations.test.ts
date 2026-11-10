@@ -23,6 +23,7 @@ import {
   recordAccountDeletionIntents,
   recordMediaConsentWithdrawal,
   recordRetentionIntents,
+  reopenIntent,
   runHardDeletePass,
 } from './deletion-operations.js';
 import { createDiagnosisRawMediaRetention } from './deletion-retention.js';
@@ -283,6 +284,19 @@ describe('the hard-delete pass fails closed', () => {
     expect(calls).not.toContain('markIntentDeleted');
   });
 
+  test('an asset in another bucket than the store is never deleted or marked: a misconfigured store would answer "absent" for an object it never held', async () => {
+    const store = createMemoryObjectStore({ bucket: 'some-other-bucket' });
+    const mine = intent();
+    const { repo, calls } = repository({
+      listDue: () => Promise.resolve([mine.id]),
+      findIntent: () => Promise.resolve(mine),
+    });
+    expect(await run(repo, store)).toEqual({ examined: 1, deleted: 0, retained: 1 });
+    expect(deleted(store)).toEqual([]);
+    expect(calls).not.toContain('markAssetDeleted');
+    expect(calls).not.toContain('markIntentDeleted');
+  });
+
   test('an aborted pass examines nothing further and a missing intent is retained', async () => {
     const controller = new AbortController();
     controller.abort();
@@ -358,6 +372,36 @@ describe('the decision consumers', () => {
     await expect(
       byName('diagnosis.consent-withdrawn').handle(tx, event({ user_id: USER })),
     ).rejects.toThrow(TypeError);
+  });
+
+  test('a re-open that reaches the intent before its veto is a retryable refusal, never a silent skip; a replay is skipped', async () => {
+    const same = intent({ state: 'REQUESTED', windowEndsAt: null });
+    const early = repository({ findIntent: () => Promise.resolve(same) });
+    const input = {
+      actor: actor('diagnosis.deletion-reopened'),
+      intentId: same.id,
+      generation: 1,
+      requestedAt: NOW,
+    };
+    const refusal = await reopenIntent({ outbox, repository: early.repo }, tx, input).catch(
+      (e: unknown) => e,
+    );
+    expect(refusal).toMatchObject({ code: 'DIAGNOSIS_DELETION_OUT_OF_ORDER', retryable: true });
+    const cleared = repository({ findIntent: () => Promise.resolve(intent({ state: 'CLEARED' })) });
+    await expect(
+      reopenIntent({ outbox, repository: cleared.repo }, tx, input),
+    ).rejects.toMatchObject({
+      code: 'DIAGNOSIS_DELETION_OUT_OF_ORDER',
+    });
+    // already re-opened (generation moved on), deleted or unknown: a replay, consumed
+    for (const current of [
+      intent({ state: 'REQUESTED', generation: 2 }),
+      intent({ state: 'DELETED' }),
+      undefined,
+    ]) {
+      const replay = repository({ findIntent: () => Promise.resolve(current) });
+      expect(await reopenIntent({ outbox, repository: replay.repo }, tx, input)).toBe('skipped');
+    }
   });
 
   test('a veto of the wrong generation is skipped by the repository answer', async () => {
