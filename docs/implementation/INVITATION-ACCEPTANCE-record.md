@@ -15,7 +15,7 @@ Lead-sequenced supporting work (FIX-ID-007 hand-off H-5; FIX-CON-004 "the accept
 
 ## Hand-offs
 
-- **H-A (lead / a later CON-004 follow-up):** change FIX-CON-004's link builder to the technician origin. The builder is client-side (`invite-technician.tsx` uses `window.location.origin`), so no API-side setting is needed: it can read the same `PUBLIC_TECHNICIAN_APP_ORIGIN` contractor setting. Then the contractor bounce (D7) can be deleted. Until then both origins work.
+- **H-A (done in a CON-004 follow-up):** FIX-CON-004's link builder now prefers the technician origin: when the contractor setting `PUBLIC_TECHNICIAN_APP_ORIGIN` (`technicianAppOrigin`) is configured, the link is `<technician origin>/organization-invitations/accept#token=<token>`; when unset it falls back to `window.location.origin` as before. The contractor bounce (D7) remains for links issued before the setting existed and can be retired with the FIX-VS-003 browser proof.
 - **H-B (deployment, FIX-DEP-001 follow-up):** set `PUBLIC_TECHNICIAN_APP_ORIGIN` on the contractor service in each environment; without it the bounce shows the "open it in the technician app" message. The receiving side is `deploy/railway/*.json`. H-A to H-D remain recorded hand-offs with their owners unchanged.
 - **H-C (technician sign-up lane):** when password/passkey sign-up or a registration screen exists for technicians, the no-account state (D6) can register the person on this page with the secret still in memory, then accept.
 - **H-D (FIX-VS-003 browser half):** the real acceptance path (seeded invitation, real API) in the browser; this lane mocks the one POST (ID-007 server-tests the real path).
