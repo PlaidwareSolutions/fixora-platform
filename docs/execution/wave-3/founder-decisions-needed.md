@@ -208,6 +208,15 @@ Nothing below is a founder answer; each item fails closed. Decided and built bef
 - **Blocks.** Nothing now; it fails safe toward staff recovery.
 - **Recommendation.** Stay assignment-based with staff recovery for the pilot; revisit if it happens. Decision pending; it joins the next round.
 
+## 6e. H-S1 review finding (2026-11-09)
+
+### New: OD-SEC-H-S1-01 May staff accept an organization invitation they issued, and should staff-created relationships be marked staff-kind? (founder; raised by the H-S1 reviews)
+
+- **Question.** A platform staff member can issue an organization invitation through a management route and accept it themselves, becoming a member and administrator of that organization through the organization membership. That relationship is then a partner grant, so the staff strength rule (which follows the allowing grant) does not apply to what it allows. Should staff be refused the acceptance of an invitation they issued (or any relationship they created for themselves), and should relationships a staff member creates be marked staff-kind so their later use is held to staff strength?
+- **Why.** The household path of the same bootstrap is closed in code (a staff member cannot grant a household they belong to access to a property). The invitation path was proven end to end by the security review and is recorded as a residual, not fixed here, because it changes the invitation state machine and what a founder may expect staff to do for a customer organization.
+- **Blocks.** Nothing now. Interim: only a staff member with the staff factors and session can issue the invitation; the later acceptance and use are not held to staff strength.
+- **Recommendation.** Refuse self-acceptance (the accepting user may not be the issuing staff user), enforced in the invitation command like the household check. Include an audit marker as part of that future requirement (record when a staff-created relationship is accepted by its creator); the marker is not part of this change. Decision pending; it joins the next round.
+
 ## 7. Founder round 9 (2026-11-08, evening)
 
 Asked by the lead in two batches; the founder took the recommended option in each. Items marked "lead-adopted" follow the owner's standing auto-adopt rule and the founder may overrule them.

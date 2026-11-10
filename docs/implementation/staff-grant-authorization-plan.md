@@ -91,6 +91,38 @@ shared-key route, with the same refusal codes it already handles). The apps/work
 adapter yet (only the API composes `createIdentityAuthorizer`); when one is added it gets the wrapper
 from `platform/auth` the same way.
 
+**Relationship bootstrap (H-S1 HIGH review M-1, security L-2).** The rule follows the allowing grant,
+and the Authorizer names a relationship before a staff grant (D4). So a staff member who obtains a
+customer or partner relationship for themselves is thereafter allowed through that relationship at
+whatever session strength. Proven on the real stack, two ways:
+- *Household (fixed in this change).* Staff with a strong session granted a victim's property to a
+  household the staff member had created and belonged to, then used it with one factor. The privileged
+  grant (`GrantPropertyAccess`, the `/manage` route) now refuses, fail-closed and before any write, a
+  grantee household the acting user is an active member of (`AUTH_FORBIDDEN`, 403, nothing written).
+  There is no legitimate use of staff granting their own household access; staff act through `/manage`
+  with staff authority. The check keys on the acting user of the privileged command, not on the
+  household: another staff member can grant to a household the first one belongs to, and an unrelated
+  household is unaffected. Tests: `staff-routes.integration.test.ts`.
+- *Organization invitation (recorded, not fixed).* Staff issues an invitation and accepts it
+  themselves. Founder register row OD-SEC-H-S1-01 (`docs/execution/wave-3/founder-decisions-needed.md`
+  section 6e), recommendation: refuse self-acceptance. An audit marker (record when a staff-created
+  relationship is accepted by its creator) belongs to that future requirement, not to this one.
+
+**Hardening from the reviews.** The wrapper reads the decision once and hands on the frozen read value
+(an unreadable value is the 503 path at the wrapper), snapshots the authentication facts before the
+inner authoriser runs, and `authorize` snapshots them through `readAuthenticationFacts`. The Customer &
+Identity Authorizer applies the staff rule before it counts, so a refused allow is counted as
+`strength_refused` (decisions and visibility counters), never `allow`; the pipeline wrapper stays as
+the floor. `authorizer.integration.test.ts` pins that a bare allow (no `allowedBy`) occurs only for the
+two own-context keys across every permission key; `staff-routes.integration.test.ts` proves a newly
+seeded staff role is covered with no code change; `staff-routes.test.ts` asserts the exact refusal code
+wherever a route reaches authorisation.
+
+**Notes.** Both refusal codes answer 401 (pre-existing, consistent with the `/manage` rules). The first
+`platform/database` `migrations.integration` run during this work showed 13 failures that did not
+reproduce on rerun (the HIGH reviewer reproduced it only as two suites sharing one database, or stale
+`dist`); environmental, not a code defect.
+
 **Residual.** The rule is applied to what the provider reported at the request; a staff session that
 downgrades mid-session is not re-evaluated until the next request (same as `/manage`).
 
@@ -100,10 +132,12 @@ Branch `security/staff-grant-authorization`, stacked on `security/technician-ses
 Not pushed. Test database `fixora_test_hs1`, Redis db 4.
 
 - **Closes** FIX-SEC-004 hand-off H-S1, finding F-1 (HIGH review M-C) and the `/me/permissions`
-  record. The F-1 gap class is closed for every current and **future** shared key: the staff rule is
-  derived from the allowing grant in the one authoriser every request passes, so a new key a staff
-  role shares with a homeowner or partner role needs no per-route declaration, no key list and no
-  review memory to be covered.
+  record. The F-1 gap class (a shared key reached through a staff grant) is closed for every current and
+  **future** shared key: the staff rule is derived from the allowing grant in the one authoriser every
+  request passes, so a new key a staff role shares with a homeowner or partner role needs no per-route
+  declaration, no key list and no review memory to be covered. **Not closed:** a staff member who
+  creates a customer or partner relationship for themselves (see "Relationship bootstrap" below). The
+  household path is guarded; the organization-invitation path is a recorded residual.
 - **Withheld keys:** retired (D5). No migration (0041 not created; ledger still ends at 0040); no
   seed, role-permission or household-permission count changes, so the identity census
   (`seeds.integration.test.ts`) needs no edit and passes unchanged.
