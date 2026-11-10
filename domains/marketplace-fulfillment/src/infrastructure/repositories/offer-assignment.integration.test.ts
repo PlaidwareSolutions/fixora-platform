@@ -20,6 +20,7 @@ import { write } from './sql.js';
 import {
   acceptThroughRules,
   loadCandidate,
+  loadOffer,
   loadRequest,
   makeOffer,
   toOffering,
@@ -441,8 +442,9 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
           createJobOffer({
             request,
             candidate: withdrawnFirst,
-            finding: eligible(a),
+            finding: eligible(a, created.id),
             existingOffers: [],
+            now: evaluatedAt,
           }),
         ).code,
       ).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
@@ -454,17 +456,34 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       const offer = await inTx((tx) => makeOffer(tx, created.id, second.id, later));
       const accepted = await inTx((tx) => acceptThroughRules(tx, offer.id, evaluatedAt));
       await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, second.id, later));
+      const reloaded = await inTx(async (tx) => ({
+        request: await loadRequest(tx, created.id),
+        candidate: await loadCandidate(tx, second.id),
+        offer: await loadOffer(tx, accepted.id),
+      }));
       const refusal = codeOf(() =>
         assignTechnician({
-          request: { ...request, version: request.version + 1 },
-          candidate: { ...second, withdrawnAt: later },
-          offer: accepted,
-          finding: eligible(b),
+          ...reloaded,
+          finding: eligible(b, created.id),
           activeAssignment: undefined,
           assignedAt: later,
         }),
       );
       expect(refusal.code).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
+      // the write-time backstop (FIX-FUL-003 F-2): a writer that bypasses the rules is refused too
+      const backstopAssignment = await appRejection(
+        inTx((tx) =>
+          assignmentRepository.createAssignment(tx, {
+            matchCandidateId: second.id,
+            assignedAt: later,
+          }),
+        ),
+      );
+      expect(backstopAssignment.code).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
+      const backstopOffer = await appRejection(
+        inTx((tx) => jobOfferRepository.createJobOffer(tx, { matchCandidateId: first.id })),
+      );
+      expect(backstopOffer.code).toBe('FULFILLMENT_ADMISSION_WITHDRAWN');
       expect(
         await inTx((tx) => assignmentRepository.loadActiveAssignment(tx, created.id)),
       ).toBeUndefined();
@@ -477,8 +496,9 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       const first = await inTx((tx) => currentCandidate(tx, created, a));
       const open = await inTx((tx) => makeOffer(tx, created.id, first.id, later));
       await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
+      const current = await inTx((tx) => loadRequest(tx, created.id));
       await inTx((tx) =>
-        matchCandidateRepository.addCandidates(tx, created.id, created.version + 2, [
+        matchCandidateRepository.addCandidates(tx, created.id, current.version, [
           { technicianId: a, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: later },
         ]),
       );
@@ -492,8 +512,9 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
           createJobOffer({
             request,
             candidate: readmission,
-            finding: eligible(a),
+            finding: { ...eligible(a, created.id), evaluatedAt: later },
             existingOffers: offers,
+            now: later,
           }),
         ),
       ).toEqual({ code: 'FULFILLMENT_OPEN_OFFER_EXISTS', details: { other_admission: true } });
@@ -514,7 +535,9 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
           ),
         );
       }
-      const next = await inTx((tx) => makeOffer(tx, created.id, readmission.id, later));
+      const next = await inTx((tx) =>
+        makeOffer(tx, created.id, readmission.id, new Date(later.getTime() + 3_600_000)),
+      );
       expect(next).toMatchObject({ state: 'OFFERED', matchCandidateId: readmission.id });
     });
 
@@ -525,11 +548,11 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       const offer = await inTx((tx) => createOffer(tx, request, a));
       await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
       const version = await inTx((tx) =>
-        matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+        matchCandidateRepository.addCandidates(tx, request.id, request.version + 1, [
           { technicianId: a, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: later },
         ]),
       );
-      expect(version).toBe(request.version + 1);
+      expect(version).toBe(request.version + 2);
       const second = await inTx((tx) => currentCandidate(tx, request, a));
       expect(second.id).not.toBe(first.id);
       const wrong = await appRejection(

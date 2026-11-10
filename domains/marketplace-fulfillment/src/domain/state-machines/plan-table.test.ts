@@ -11,7 +11,8 @@ import {
 
 /**
  * The transition tables in the plan match the code (a test reads both), as FIX-SUP-003 AC-8. The plan
- * is outside this package, so Turbo replays this test from its cache unless the package changes.
+ * is outside this package, so `turbo.json` lists it as an input of this package's test task: a change
+ * to the plan re-runs the test instead of replaying it from the cache.
  */
 const PLAN = new URL('../../../../../docs/implementation/FIX-FUL-003-plan.md', import.meta.url);
 

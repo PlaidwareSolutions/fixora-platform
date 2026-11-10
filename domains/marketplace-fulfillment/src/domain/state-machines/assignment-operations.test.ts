@@ -75,6 +75,19 @@ describe('assignTechnician: an assignment rests on an ACCEPTED offer (review not
     ).not.toThrow();
   });
 
+  test('invariant 2 (security F-): a record with no usable endedAt counts as active, never as ended', () => {
+    for (const endedAt of [undefined, 'x', 0]) {
+      expect(
+        codeOf(() =>
+          assignTechnician({
+            ...offerPath,
+            activeAssignment: assignment({ endedAt: endedAt as never }),
+          }),
+        ).code,
+      ).toBe('FULFILLMENT_ACTIVE_ASSIGNMENT_EXISTS');
+    }
+  });
+
   test('invariant 1: a withdrawn admission is refused (the FIX-FUL-001 characterization, flipped)', () => {
     expect(
       codeOf(() =>

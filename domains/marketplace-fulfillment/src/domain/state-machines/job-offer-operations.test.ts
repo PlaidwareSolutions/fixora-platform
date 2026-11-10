@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
+import type { JobOffer } from '../aggregates/model.js';
+
 import {
   CANDIDATE_A,
   CANDIDATE_B,
@@ -37,10 +39,16 @@ describe('createJobOffer (invariant 1)', () => {
     candidate: candidate(),
     finding: eligible(),
     existingOffers: [],
+    now: NOW,
   };
 
   test('an eligible, current admission under an OFFERING request yields a new offer', () => {
-    expect(createJobOffer(base)).toEqual({ matchCandidateId: CANDIDATE_A });
+    expect(createJobOffer(base).offer).toEqual({ matchCandidateId: CANDIDATE_A });
+    expect(createJobOffer(base).requestClaim).toEqual({
+      id: offering.id,
+      state: 'OFFERING',
+      version: offering.version,
+    });
   });
 
   test.each([
@@ -83,17 +91,35 @@ describe('createJobOffer (invariant 1)', () => {
       createJobOffer({
         ...input,
         existingOffers: [offer('WITHDRAWN', { matchCandidateId: CANDIDATE_B })],
-      }),
+      }).offer,
     ).toEqual({
       matchCandidateId: CANDIDATE_A,
     });
+  });
+
+  test('F-1: an ACCEPTED offer on the request closes it to every new offer, send and acceptance', () => {
+    const accepted = offer('ACCEPTED', {
+      id: OFFER_B,
+      technicianId: TECH_B,
+      matchCandidateId: CANDIDATE_B,
+    });
+    expect(codeOf(() => createJobOffer({ ...base, existingOffers: [accepted] })).code).toBe(
+      'FULFILLMENT_OFFER_ALREADY_ACCEPTED',
+    );
+    // an accepted offer of another request is no obstacle
+    expect(() =>
+      createJobOffer({
+        ...base,
+        existingOffers: [{ ...accepted, serviceRequestId: OTHER_REQUEST_ID }],
+      }),
+    ).not.toThrow();
   });
 
   test('a second open offer under the same admission is refused, a closed or other technician’s is not', () => {
     expect(
       codeOf(() => createJobOffer({ ...base, existingOffers: [offer('CREATED')] })).details,
     ).toEqual({ other_admission: false });
-    for (const closed of ['ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN'] as const) {
+    for (const closed of ['DECLINED', 'EXPIRED', 'WITHDRAWN'] as const) {
       expect(() => createJobOffer({ ...base, existingOffers: [offer(closed)] })).not.toThrow();
     }
     expect(() =>
@@ -123,6 +149,7 @@ describe('sendOffer', () => {
     request: offering,
     candidate: candidate(),
     finding: eligible(),
+    siblingOffers: [],
     offeredAt: NOW,
     expiresAt: LATER,
   };
@@ -178,6 +205,33 @@ describe('sendOffer', () => {
   });
 });
 
+describe('sendOffer with an accepted offer on the request (F-1)', () => {
+  const input = {
+    request: offering,
+    candidate: candidate(),
+    finding: eligible(),
+    siblingOffers: [] as JobOffer[],
+    offeredAt: NOW,
+    expiresAt: LATER,
+  };
+
+  test('is refused, and otherwise returns the request claim', () => {
+    const accepted = offer('ACCEPTED', {
+      id: OFFER_B,
+      technicianId: TECH_B,
+      matchCandidateId: CANDIDATE_B,
+    });
+    expect(
+      codeOf(() => sendOffer(offer('CREATED'), { ...input, siblingOffers: [accepted] })).code,
+    ).toBe('FULFILLMENT_OFFER_ALREADY_ACCEPTED');
+    expect(sendOffer(offer('CREATED'), input).requestClaim).toEqual({
+      id: offering.id,
+      state: 'OFFERING',
+      version: offering.version,
+    });
+  });
+});
+
 describe('acceptOffer (invariants 1, 3 and 4)', () => {
   const input = {
     actor: technician,
@@ -217,6 +271,24 @@ describe('acceptOffer (invariants 1, 3 and 4)', () => {
       [OFFER_B, 'WITHDRAWN'],
       ['45454545-4545-4545-8545-454545454546', 'WITHDRAWN'],
     ]);
+  });
+
+  test('F-1 (reviewer P1): a second technician cannot accept after the first; nothing is returned', () => {
+    const first = offer('ACCEPTED', {
+      id: OFFER_B,
+      technicianId: TECH_B,
+      matchCandidateId: CANDIDATE_B,
+    });
+    expect(
+      codeOf(() => acceptOffer(offer('OFFERED'), { ...input, siblingOffers: [first] })).code,
+    ).toBe('FULFILLMENT_OFFER_ALREADY_ACCEPTED');
+    // an accepted offer of another request does not count
+    expect(() =>
+      acceptOffer(offer('OFFERED'), {
+        ...input,
+        siblingOffers: [{ ...first, serviceRequestId: OTHER_REQUEST_ID }],
+      }),
+    ).not.toThrow();
   });
 
   test('only the offer’s own technician may accept', () => {

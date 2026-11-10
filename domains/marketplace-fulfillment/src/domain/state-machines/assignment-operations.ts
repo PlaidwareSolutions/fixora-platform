@@ -21,7 +21,12 @@ import {
   precondition,
   record,
 } from './common.js';
-import { type PolicyOverride, requireDispatchEligibility, requireEligible } from './eligibility.js';
+import {
+  type PolicyOverride,
+  findingContextOf,
+  requireDispatchEligibility,
+  requireEligible,
+} from './eligibility.js';
 import { requestMove } from './service-request-operations.js';
 import { ASSIGNMENT_MACHINE, SERVICE_REQUEST_MACHINE } from './transitions.js';
 
@@ -51,9 +56,12 @@ function requireCurrentAdmission(candidate: MatchCandidate, request: ServiceRequ
   if (candidate.withdrawnAt !== null) throw new AppError(FULFILLMENT_ADMISSION_WITHDRAWN);
 }
 
-/** Invariant 2, from what the caller loaded. A record that is not an ended one counts as active. */
+/**
+ * Invariant 2, from what the caller loaded. Only a record whose `endedAt` is a Date is an ended one;
+ * anything else that is present (an `undefined` or malformed `endedAt` included) counts as active.
+ */
 function requireNoActiveAssignment(active: Assignment | undefined | null): void {
-  if (active?.endedAt === null) {
+  if (active !== undefined && active !== null && !(active.endedAt instanceof Date)) {
     throw new AppError(FULFILLMENT_ACTIVE_ASSIGNMENT_EXISTS);
   }
 }
@@ -106,7 +114,7 @@ export function assignTechnician(input: {
   if (candidate.eligibilityResult !== 'ELIGIBLE') {
     throw precondition('OVERRIDDEN_ADMISSION_CANNOT_BE_OFFERED');
   }
-  requireEligible(input.finding, candidate.technicianId);
+  requireEligible(input.finding, findingContextOf(candidate, input.assignedAt));
   return result(request, candidate, offer.id, input.assignedAt);
 }
 
@@ -151,6 +159,7 @@ export function dispatchTechnicianManually(input: {
     candidate,
     finding: input.finding,
     override: input.override ?? null,
+    now: input.assignedAt,
   });
   return result(request, candidate, null, input.assignedAt);
 }

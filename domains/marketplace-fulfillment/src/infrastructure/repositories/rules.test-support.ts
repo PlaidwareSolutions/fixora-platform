@@ -49,35 +49,75 @@ export async function toOffering(tx: Transaction, requestId: string): Promise<Se
   return loadRequest(tx, requestId);
 }
 
-/** Makes and sends an offer to the technician's current admission, through the rules. */
+/** The moment the glue evaluates a candidate at: never before the admission's own evaluation. */
+const evaluationTime = (candidate: MatchCandidate): Date =>
+  candidate.eligibilityEvaluatedAt.getTime() > evaluatedAt.getTime()
+    ? candidate.eligibilityEvaluatedAt
+    : evaluatedAt;
+
+const findingFor = (candidate: MatchCandidate) => ({
+  ...eligible(candidate.technicianId, candidate.serviceRequestId),
+  evaluatedAt: evaluationTime(candidate),
+});
+
+/**
+ * Makes an offer (`CREATED`) through the rules: the request claim FIRST (invariant 3: it serialises
+ * creation against a concurrent acceptance), then the row.
+ */
+export async function createOfferThroughRules(
+  tx: Transaction,
+  requestId: string,
+  candidateId: string,
+  pause?: () => Promise<void>,
+): Promise<JobOffer> {
+  const request = await loadRequest(tx, requestId);
+  const candidate = await loadCandidate(tx, candidateId);
+  const existingOffers = await jobOfferRepository.listOffersForRequest(tx, requestId);
+  await pause?.();
+  const made = createJobOffer({
+    request,
+    candidate,
+    finding: findingFor(candidate),
+    existingOffers,
+    now: evaluationTime(candidate),
+  });
+  await serviceRequestRepository.saveServiceRequest(tx, made.requestClaim);
+  return jobOfferRepository.createJobOffer(tx, made.offer);
+}
+
+/** Sends an offer (`CREATED -> OFFERED`) through the rules, claim first. */
+export async function sendOfferThroughRules(
+  tx: Transaction,
+  offerId: string,
+  expiresAt: Date,
+  pause?: () => Promise<void>,
+): Promise<JobOffer> {
+  const created = await loadOffer(tx, offerId);
+  const request = await loadRequest(tx, created.serviceRequestId);
+  const candidate = await loadCandidate(tx, created.matchCandidateId);
+  const siblingOffers = await jobOfferRepository.listOffersForRequest(tx, created.serviceRequestId);
+  await pause?.();
+  const sent = sendOffer(created, {
+    request,
+    candidate,
+    finding: findingFor(candidate),
+    siblingOffers,
+    offeredAt: evaluationTime(candidate),
+    expiresAt,
+  });
+  await serviceRequestRepository.saveServiceRequest(tx, sent.requestClaim);
+  return jobOfferRepository.saveJobOffer(tx, sent.change);
+}
+
+/** Makes and sends an offer in one transaction (the claim is re-read between the two steps). */
 export async function makeOffer(
   tx: Transaction,
   requestId: string,
   candidateId: string,
   expiresAt: Date,
 ): Promise<JobOffer> {
-  const request = await loadRequest(tx, requestId);
-  const candidate = await loadCandidate(tx, candidateId);
-  const existingOffers = await jobOfferRepository.listOffersForRequest(tx, requestId);
-  const created = await jobOfferRepository.createJobOffer(
-    tx,
-    createJobOffer({
-      request,
-      candidate,
-      finding: eligible(candidate.technicianId),
-      existingOffers,
-    }),
-  );
-  return jobOfferRepository.saveJobOffer(
-    tx,
-    sendOffer(created, {
-      request,
-      candidate,
-      finding: eligible(candidate.technicianId),
-      offeredAt: evaluatedAt,
-      expiresAt,
-    }).change,
-  );
+  const created = await createOfferThroughRules(tx, requestId, candidateId);
+  return sendOfferThroughRules(tx, created.id, expiresAt);
 }
 
 /**
@@ -88,16 +128,18 @@ export async function acceptThroughRules(
   tx: Transaction,
   offerId: string,
   now: Date,
+  pause?: () => Promise<void>,
 ): Promise<JobOffer> {
   const offer = await loadOffer(tx, offerId);
   const request = await loadRequest(tx, offer.serviceRequestId);
   const candidate = await loadCandidate(tx, offer.matchCandidateId);
   const siblingOffers = await jobOfferRepository.listOffersForRequest(tx, offer.serviceRequestId);
+  await pause?.();
   const result = acceptOffer(offer, {
     actor: { kind: 'TECHNICIAN', technicianId: offer.technicianId },
     request,
     candidate,
-    finding: eligible(offer.technicianId),
+    finding: findingFor(candidate),
     siblingOffers,
     now,
   });

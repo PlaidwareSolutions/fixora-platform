@@ -11,6 +11,7 @@ import type {
 import {
   FULFILLMENT_ACTOR_NOT_PERMITTED,
   FULFILLMENT_ADMISSION_WITHDRAWN,
+  FULFILLMENT_OFFER_ALREADY_ACCEPTED,
   FULFILLMENT_OFFER_EXPIRED,
   FULFILLMENT_OFFER_NOT_EXPIRED,
   FULFILLMENT_OPEN_OFFER_EXISTS,
@@ -23,7 +24,7 @@ import {
   precondition,
   record,
 } from './common.js';
-import { requireEligible } from './eligibility.js';
+import { findingContextOf, requireEligible } from './eligibility.js';
 import { JOB_OFFER_MACHINE, type JobOfferOperation } from './transitions.js';
 
 /**
@@ -49,6 +50,28 @@ export interface TechnicianActor {
 /** Open means the open-offer index counts it: `CREATED` or `OFFERED` (FIX-FUL-001 D-7). */
 export const isOpenOffer = (offer: JobOffer): boolean =>
   offer.state === 'CREATED' || offer.state === 'OFFERED';
+
+/** Invariant 3: once an offer is ACCEPTED the request takes no other offer (made, sent or accepted). */
+function requireNoAcceptedOffer(offers: readonly JobOffer[], requestId: string, exceptId?: string) {
+  assertThat(Array.isArray(offers), 'jobOffer', 'offers', 'an array');
+  if (
+    offers.some(
+      (o) => o.serviceRequestId === requestId && o.id !== exceptId && o.state === 'ACCEPTED',
+    )
+  ) {
+    throw new AppError(FULFILLMENT_OFFER_ALREADY_ACCEPTED);
+  }
+}
+
+/**
+ * The claim that serialises offer creation, sending and acceptance (invariant 3): the request,
+ * unchanged in state, saved FIRST under the version the caller read. Whichever of an acceptance and
+ * a creation or send commits first moves the version, and the other fails its compare-and-set with
+ * `VERSION_CONFLICT`. No new request state is involved.
+ */
+function claimOf(request: ServiceRequest): ServiceRequestChange {
+  return Object.freeze({ id: request.id, state: request.state, version: request.version });
+}
 
 function requireOfferingRequest(request: ServiceRequest): void {
   assertAggregate(request, 'jobOffer', 'request');
@@ -79,6 +102,12 @@ function requireOfferableAdmission(
   }
 }
 
+export interface CreateOfferResult {
+  readonly offer: NewJobOffer;
+  /** Save first, under the version read (see `claimOf`). */
+  readonly requestClaim: ServiceRequestChange;
+}
+
 /**
  * Making an offer (the row, `CREATED`): the request is `OFFERING`, the admission is current and
  * eligible, a fresh eligibility finding agrees, and the technician has no open offer on the request.
@@ -90,12 +119,15 @@ export function createJobOffer(input: {
   readonly candidate: MatchCandidate;
   readonly finding: unknown;
   readonly existingOffers: readonly JobOffer[];
-}): NewJobOffer {
+  readonly now: Date;
+}): CreateOfferResult {
   const { request, candidate } = input;
   requireOfferingRequest(request);
   requireOfferableAdmission(candidate, request, null);
-  requireEligible(input.finding, candidate.technicianId);
+  assertThat(isDate(input.now), 'createJobOffer', 'now', 'a valid date');
+  requireEligible(input.finding, findingContextOf(candidate, input.now));
   assertThat(Array.isArray(input.existingOffers), 'createJobOffer', 'existingOffers', 'an array');
+  requireNoAcceptedOffer(input.existingOffers, request.id);
   const open = input.existingOffers.find(
     (offer) =>
       offer.serviceRequestId === request.id &&
@@ -107,7 +139,10 @@ export function createJobOffer(input: {
       details: { other_admission: open.matchCandidateId !== candidate.id },
     });
   }
-  return Object.freeze({ matchCandidateId: candidate.id });
+  return Object.freeze({
+    offer: Object.freeze({ matchCandidateId: candidate.id }),
+    requestClaim: claimOf(request),
+  });
 }
 
 /**
@@ -139,29 +174,38 @@ function changeOf(
  * `CREATED -> OFFERED`. The expiry is a versioned-policy value (OD-W4-02) supplied by the caller;
  * no default and no length exist here.
  */
+export interface SendOfferResult extends JobOfferResult {
+  readonly requestClaim: ServiceRequestChange;
+}
+
 export function sendOffer(
   offer: JobOffer,
   input: {
     readonly request: ServiceRequest;
     readonly candidate: MatchCandidate;
     readonly finding: unknown;
+    readonly siblingOffers: readonly JobOffer[];
     readonly offeredAt: Date;
     readonly expiresAt: Date;
   },
-): JobOfferResult {
+): SendOfferResult {
   assertAggregate(offer, 'sendOffer', 'offer');
   const to = moveTarget(JOB_OFFER_MACHINE, offer.state, 'sendOffer');
   assertThat(isDate(input.offeredAt), 'sendOffer', 'offeredAt', 'a valid date');
   assertThat(isDate(input.expiresAt), 'sendOffer', 'expiresAt', 'a valid date');
   requireOfferingRequest(input.request);
   requireOfferableAdmission(input.candidate, input.request, offer.matchCandidateId);
-  requireEligible(input.finding, offer.technicianId);
+  requireNoAcceptedOffer(input.siblingOffers, offer.serviceRequestId, offer.id);
+  requireEligible(input.finding, findingContextOf(input.candidate, input.offeredAt));
   if (input.expiresAt.getTime() <= input.offeredAt.getTime()) {
     throw precondition('EXPIRY_NOT_AFTER_OFFER');
   }
-  return changeOf(offer, 'sendOffer', to, {
-    offeredAt: input.offeredAt,
-    expiresAt: input.expiresAt,
+  return Object.freeze({
+    ...changeOf(offer, 'sendOffer', to, {
+      offeredAt: input.offeredAt,
+      expiresAt: input.expiresAt,
+    }),
+    requestClaim: claimOf(input.request),
   });
 }
 
@@ -217,8 +261,8 @@ export function acceptOffer(
   }
   requireOfferingRequest(input.request);
   requireOfferableAdmission(input.candidate, input.request, offer.matchCandidateId);
-  requireEligible(input.finding, offer.technicianId);
-  assertThat(Array.isArray(input.siblingOffers), 'acceptOffer', 'siblingOffers', 'an array');
+  requireEligible(input.finding, findingContextOf(input.candidate, input.now));
+  requireNoAcceptedOffer(input.siblingOffers, offer.serviceRequestId, offer.id);
   const withdrawals = input.siblingOffers
     .filter(
       (o) => o.id !== offer.id && o.serviceRequestId === offer.serviceRequestId && isOpenOffer(o),
@@ -226,11 +270,7 @@ export function acceptOffer(
     .map((o) => withdrawOffer(o, { reasonCode: SIBLING_ACCEPTED_REASON }));
   return Object.freeze({
     ...changeOf(offer, 'acceptOffer', to, { respondedAt: input.now }),
-    requestClaim: Object.freeze({
-      id: input.request.id,
-      state: input.request.state,
-      version: input.request.version,
-    }),
+    requestClaim: claimOf(input.request),
     withdrawals: Object.freeze(withdrawals),
   });
 }

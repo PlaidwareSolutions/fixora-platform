@@ -96,6 +96,19 @@ export const FULFILLMENT_ACTIVE_ASSIGNMENT_EXISTS = defineError({
   owner: OWNER,
 });
 
+/**
+ * Invariant 3: the request already has an ACCEPTED offer, so no second offer can be made, sent or
+ * accepted on it. A late acceptance by another technician is refused with this code.
+ */
+export const FULFILLMENT_OFFER_ALREADY_ACCEPTED = defineError({
+  code: 'FULFILLMENT_OFFER_ALREADY_ACCEPTED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The request already has an accepted offer.',
+  owner: OWNER,
+});
+
 export const FULFILLMENT_OFFER_EXPIRED = defineError({
   code: 'FULFILLMENT_OFFER_EXPIRED',
   category: 'CONFLICT',
@@ -147,6 +160,7 @@ export const FULFILLMENT_RULE_ERRORS = Object.freeze([
   FULFILLMENT_OVERRIDE_NOT_AUTHORIZED,
   FULFILLMENT_OFFER_NOT_ACCEPTED,
   FULFILLMENT_ACTIVE_ASSIGNMENT_EXISTS,
+  FULFILLMENT_OFFER_ALREADY_ACCEPTED,
   FULFILLMENT_OFFER_EXPIRED,
   FULFILLMENT_OFFER_NOT_EXPIRED,
   FULFILLMENT_OPEN_OFFER_EXISTS,

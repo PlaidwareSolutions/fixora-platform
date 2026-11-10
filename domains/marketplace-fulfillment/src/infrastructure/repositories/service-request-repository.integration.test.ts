@@ -392,11 +392,12 @@ describe('FIX-FUL-001: the ServiceRequest aggregate', () => {
       expect(unknown.code).toBe('FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND');
       // re-admission after a withdrawal succeeds, as a new row
       const bumped = await inTx((tx) =>
-        matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+        // a withdrawal moves the request version too (FIX-FUL-003 F-2), so the read is one ahead
+        matchCandidateRepository.addCandidates(tx, request.id, request.version + 1, [
           { technicianId, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: withdrawnAt },
         ]),
       );
-      expect(bumped).toBe(request.version + 1);
+      expect(bumped).toBe(request.version + 2);
       const all = await inTx((tx) => matchCandidateRepository.listCandidates(tx, request.id));
       expect(all).toHaveLength(2);
       expect(all.filter((c) => c.withdrawnAt === null)).toHaveLength(1);
@@ -408,7 +409,7 @@ describe('FIX-FUL-001: the ServiceRequest aggregate', () => {
       const withdrawnSecond = await inTx((tx) => currentCandidate(tx, request, technicianId));
       await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, withdrawnSecond.id, later));
       await inTx((tx) =>
-        matchCandidateRepository.addCandidates(tx, request.id, request.version + 1, [
+        matchCandidateRepository.addCandidates(tx, request.id, request.version + 3, [
           {
             technicianId,
             eligibilityResult: 'OVERRIDDEN',

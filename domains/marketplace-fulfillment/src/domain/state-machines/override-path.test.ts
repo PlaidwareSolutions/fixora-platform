@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { stripComments } from './strip-comments.test-support.js';
 import {
   CANDIDATE_A,
+  NOW,
   OVERRIDE_ID,
   candidate,
   codeOf,
@@ -35,17 +37,14 @@ describe('the override path is closed (invariant 6)', () => {
         name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.includes('test-support'),
     );
     for (const name of sources) {
-      const text = readFileSync(`${directory}/${name}`, 'utf8');
-      expect(text, name).not.toMatch(/process\.env/);
+      const text = stripComments(readFileSync(`${directory}/${name}`, 'utf8'));
+      expect(text, name).not.toMatch(/process\s*(\.|\[)|globalThis|\bglobal\b/);
       if (name !== 'eligibility.ts' && name !== 'override-path.ts') {
         expect(text, name).not.toMatch(/OVERRIDE_PATH_AUTHORIZED/);
       }
     }
     const eligibility = readFileSync(`${directory}/eligibility.ts`, 'utf8');
-    const code = eligibility
-      .split('\n')
-      .filter((line) => !/^\s*(\*|\/\*|\/\/)/.test(line))
-      .join('\n');
+    const code = stripComments(eligibility);
     // The import and the single check: nothing else reads or derives the switch.
     expect(code.match(/OVERRIDE_PATH_AUTHORIZED/g)).toHaveLength(2);
   });
@@ -62,6 +61,7 @@ describe('the override path is closed (invariant 6)', () => {
       requireDispatchEligibility({
         candidate: overridden,
         finding: ineligible(),
+        now: NOW,
         override: { overrideId: OVERRIDE_ID },
       });
     }).not.toThrow();
@@ -72,7 +72,12 @@ describe('the override path is closed (invariant 6)', () => {
     ]) {
       expect(
         codeOf(() => {
-          requireDispatchEligibility({ candidate: overridden, finding: ineligible(), override });
+          requireDispatchEligibility({
+            candidate: overridden,
+            finding: ineligible(),
+            override,
+            now: NOW,
+          });
         }).code,
       ).toBe('FULFILLMENT_OVERRIDE_NOT_AUTHORIZED');
     }

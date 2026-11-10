@@ -35,6 +35,7 @@ const schedule = {
   assignment: assignment(),
   otherAppointments: [],
 };
+const open = request('SCHEDULED');
 const tech = { kind: 'TECHNICIAN', technicianId: TECH_A } as const;
 
 describe('openAppointment', () => {
@@ -193,8 +194,11 @@ describe('scheduleAppointment', () => {
 
 describe('the progress of a visit', () => {
   test('SCHEDULED -> CONFIRMED -> EN_ROUTE -> ARRIVED, EN_ROUTE only from CONFIRMED', () => {
-    expect(confirmAppointment(appointment('SCHEDULED')).change.state).toBe('CONFIRMED');
+    expect(confirmAppointment(appointment('SCHEDULED'), { request: open }).change.state).toBe(
+      'CONFIRMED',
+    );
     const en = markTechnicianEnRoute(appointment('CONFIRMED'), {
+      request: open,
       actor: tech,
       assignment: assignment(),
       now: NOW,
@@ -203,6 +207,7 @@ describe('the progress of a visit', () => {
     expect(
       codeOf(() =>
         markTechnicianEnRoute(appointment('SCHEDULED'), {
+          request: open,
           actor: tech,
           assignment: assignment(),
           now: NOW,
@@ -210,6 +215,7 @@ describe('the progress of a visit', () => {
       ).code,
     ).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
     const arrived = markTechnicianArrived(appointment('EN_ROUTE'), {
+      request: open,
       actor: tech,
       assignment: assignment(),
       now: LATER,
@@ -223,15 +229,20 @@ describe('the progress of a visit', () => {
       { actor: { kind: 'OPERATIONS', technicianId: TECH_A } as never, assignment: assignment() },
     ]) {
       expect(
-        codeOf(() => markTechnicianEnRoute(appointment('CONFIRMED'), { ...bad, now: NOW })).code,
+        codeOf(() =>
+          markTechnicianEnRoute(appointment('CONFIRMED'), { request: open, ...bad, now: NOW }),
+        ).code,
       ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
       expect(
-        codeOf(() => markTechnicianArrived(appointment('EN_ROUTE'), { ...bad, now: NOW })).code,
+        codeOf(() =>
+          markTechnicianArrived(appointment('EN_ROUTE'), { request: open, ...bad, now: NOW }),
+        ).code,
       ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
     }
     expect(
       codeOf(() =>
         markTechnicianEnRoute(appointment('CONFIRMED'), {
+          request: open,
           actor: tech,
           assignment: assignment({ endedAt: NOW }),
           now: NOW,
@@ -241,6 +252,7 @@ describe('the progress of a visit', () => {
     expect(
       codeOf(() =>
         markTechnicianEnRoute(appointment('CONFIRMED'), {
+          request: open,
           actor: tech,
           assignment: assignment({ id: '55555555-5555-4555-8555-555555555556' }),
           now: NOW,
@@ -289,25 +301,89 @@ describe('rescheduleAppointment, cancelAppointment and markNoShow', () => {
   });
 
   test('cancellation stamps the time and applies no consequence', () => {
-    const result = cancelAppointment(appointment('SCHEDULED'), { now: NOW });
+    const result = cancelAppointment(appointment('SCHEDULED'), { request: open, now: NOW });
     expect(result.change).toEqual({
       id: APPOINTMENT_ID,
       state: 'CANCELLED',
       version: 4,
       cancelledAt: NOW,
     });
-    expect(codeOf(() => cancelAppointment(appointment('EN_ROUTE'), { now: NOW })).code).toBe(
-      'FULFILLMENT_INVALID_STATE_TRANSITION',
-    );
+    expect(
+      codeOf(() => cancelAppointment(appointment('EN_ROUTE'), { request: open, now: NOW })).code,
+    ).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
   });
 
   test('a no-show is refused before the window starts and allowed at it', () => {
-    expect(codeOf(() => markNoShow(appointment('CONFIRMED'), { now: NOW })).code).toBe(
-      'FULFILLMENT_PRECONDITION_NOT_MET',
+    expect(
+      codeOf(() => markNoShow(appointment('CONFIRMED'), { request: open, now: NOW })).code,
+    ).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
+    expect(markNoShow(appointment('CONFIRMED'), { request: open, now: LATER }).change.state).toBe(
+      'NO_SHOW',
     );
-    expect(markNoShow(appointment('CONFIRMED'), { now: LATER }).change.state).toBe('NO_SHOW');
-    expect(codeOf(() => markNoShow(appointment('UNSCHEDULED'), { now: LATER })).code).toBe(
-      'FULFILLMENT_INVALID_STATE_TRANSITION',
-    );
+    expect(
+      codeOf(() => markNoShow(appointment('UNSCHEDULED'), { request: open, now: LATER })).code,
+    ).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
   });
+});
+
+describe('F5: no appointment operation proceeds on a closed request', () => {
+  const closed = [request('CANCELLED'), request('UNFULFILLED')];
+
+  test.each(closed)(
+    '%#: every operation is refused while the request is closed',
+    (closedRequest) => {
+      const refused = (work: () => unknown) => {
+        expect(codeOf(work)).toMatchObject({ code: 'FULFILLMENT_PRECONDITION_NOT_MET' });
+      };
+      const refusedTransition = (work: () => unknown) => {
+        expect(codeOf(work).code).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
+      };
+      // confirm, en route, arrived, reschedule, cancel, no-show: the closed-request precondition
+      refused(() => confirmAppointment(appointment('SCHEDULED'), { request: closedRequest }));
+      refused(() =>
+        markTechnicianEnRoute(appointment('CONFIRMED'), {
+          request: closedRequest,
+          actor: tech,
+          assignment: assignment(),
+          now: NOW,
+        }),
+      );
+      refused(() =>
+        markTechnicianArrived(appointment('EN_ROUTE'), {
+          request: closedRequest,
+          actor: tech,
+          assignment: assignment(),
+          now: NOW,
+        }),
+      );
+      refused(() =>
+        rescheduleAppointment(appointment('SCHEDULED'), {
+          ...window,
+          request: closedRequest,
+          assignment: assignment(),
+        }),
+      );
+      refused(() =>
+        cancelAppointment(appointment('SCHEDULED'), { request: closedRequest, now: NOW }),
+      );
+      refused(() => markNoShow(appointment('CONFIRMED'), { request: closedRequest, now: LATER }));
+      // scheduling: the request machine has no scheduleRequest row from a closed state
+      refusedTransition(() =>
+        scheduleAppointment(appointment('UNSCHEDULED'), {
+          ...window,
+          request: closedRequest,
+          assignment: assignment(),
+          otherAppointments: [],
+        }),
+      );
+      // and no new row is opened for it
+      refused(() =>
+        openAppointment({
+          request: closedRequest,
+          assignment: assignment(),
+          otherAppointments: [],
+        }),
+      );
+    },
+  );
 });

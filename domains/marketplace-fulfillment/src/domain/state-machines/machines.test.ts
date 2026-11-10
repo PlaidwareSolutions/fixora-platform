@@ -180,8 +180,9 @@ const driveRequest: Record<ServiceRequestOperation, (s: ServiceRequestState) => 
         assignment: assignment(),
         otherAppointments: [],
       });
-      // A SCHEDULED request (a replacement appointment) makes no request move: the pair has no row.
-      return result.request ?? { state: 'FULFILLMENT_INVALID_STATE_TRANSITION' };
+      // A SCHEDULED request (a replacement appointment) makes no request move. The matrix reports
+      // that as NO_MOVE, which it accepts only where the table really has no row (below).
+      return result.request ?? { state: NO_MOVE };
     },
     escalateToManualDispatch: (s) => escalateToManualDispatch(ctxRequest(s)).change,
     cancelRequest: (s) => cancelRequest(ctxRequest(s)).change,
@@ -199,6 +200,7 @@ const driveOffer: Record<JobOfferOperation, (s: JobOfferState) => { state: strin
       request: request('OFFERING'),
       candidate: candidate(),
       finding: eligible(),
+      siblingOffers: [],
       offeredAt: NOW,
       expiresAt: LATER,
     }).change,
@@ -227,15 +229,18 @@ const driveAppointment: Record<AppointmentOperation, (s: AppointmentState) => { 
       assignment: assignment(),
       otherAppointments: [],
     }).change,
-  confirmAppointment: (s) => confirmAppointment(appointment(s)).change,
+  confirmAppointment: (s) =>
+    confirmAppointment(appointment(s), { request: request('SCHEDULED') }).change,
   markTechnicianEnRoute: (s) =>
     markTechnicianEnRoute(appointment(s), {
+      request: request('SCHEDULED'),
       actor: { kind: 'TECHNICIAN', technicianId: TECH_A },
       assignment: assignment(),
       now: NOW,
     }).change,
   markTechnicianArrived: (s) =>
     markTechnicianArrived(appointment(s), {
+      request: request('SCHEDULED'),
       actor: { kind: 'TECHNICIAN', technicianId: TECH_A },
       assignment: assignment(),
       now: NOW,
@@ -246,9 +251,15 @@ const driveAppointment: Record<AppointmentOperation, (s: AppointmentState) => { 
       request: request('SCHEDULED'),
       assignment: assignment(),
     }).superseded.change,
-  cancelAppointment: (s) => cancelAppointment(appointment(s), { now: NOW }).change,
-  markNoShow: (s) => markNoShow(appointment(s), { now: MUCH_LATER }).change,
+  cancelAppointment: (s) =>
+    cancelAppointment(appointment(s), { request: request('SCHEDULED'), now: NOW }).change,
+  markNoShow: (s) =>
+    markNoShow(appointment(s), { request: request('SCHEDULED'), now: MUCH_LATER }).change,
 };
+
+/** The one reported outcome that is not a refusal and not a move: allowed only for the pairs listed in `NO_MOVE_PAIRS`. */
+const NO_MOVE = 'NO_MOVE';
+const NO_MOVE_PAIRS = new Set(['ServiceRequest|SCHEDULED|scheduleRequest']);
 
 function outcome(work: () => { state: string }): string {
   try {
@@ -294,9 +305,10 @@ describe('every (state, operation) pair is driven through the real operation', (
           if (drive === undefined) throw new Error(`no driver for ${operation}`);
           const result = outcome(() => drive(state));
           if (row === undefined) {
-            expect(result, `${state} x ${operation} must be refused`).toBe(
-              'FULFILLMENT_INVALID_STATE_TRANSITION',
-            );
+            const expected = NO_MOVE_PAIRS.has(`${machine.aggregate}|${state}|${operation}`)
+              ? NO_MOVE
+              : 'FULFILLMENT_INVALID_STATE_TRANSITION';
+            expect(result, `${state} x ${operation} must be refused`).toBe(expected);
             refused += 1;
           } else {
             expect(result, `${state} x ${operation} must move to ${row.to}`).toBe(row.to);

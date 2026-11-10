@@ -11,6 +11,7 @@ import {
   openAppointment,
 } from '../../domain/state-machines/appointment-operations.js';
 import { escalateToManualDispatch } from '../../domain/state-machines/service-request-operations.js';
+import { matchCandidateRepository } from './match-candidate-repository.js';
 import { appointmentRepository } from './appointment-repository.js';
 import { assignmentRepository } from './assignment-repository.js';
 import {
@@ -24,10 +25,12 @@ import {
 import { jobOfferRepository } from './job-offer-repository.js';
 import {
   acceptThroughRules,
+  createOfferThroughRules,
   loadCandidate,
   loadOffer,
   loadRequest,
   makeOffer,
+  sendOfferThroughRules,
   toOffering,
 } from './rules.test-support.js';
 import { serviceRequestRepository } from './service-request-repository.js';
@@ -67,7 +70,7 @@ describe('FIX-FUL-003: the rules over real rows', () => {
         request,
         candidate: await loadCandidate(tx, accepted.matchCandidateId),
         offer: await loadOffer(tx, accepted.id),
-        finding: eligible(a),
+        finding: eligible(a, requestId),
         activeAssignment: await assignmentRepository.loadActiveAssignment(tx, requestId),
         assignedAt: now,
       });
@@ -112,7 +115,7 @@ describe('FIX-FUL-003: the rules over real rows', () => {
           request,
           candidate,
           offer: o,
-          finding: eligible(a),
+          finding: eligible(a, requestId),
           activeAssignment: undefined,
           assignedAt: now,
         }),
@@ -202,7 +205,7 @@ describe('FIX-FUL-003: the rules over real rows', () => {
     const created = await manualDispatchRequest([a]);
     const candidate = await inTx((tx) => currentCandidate(tx, created, a));
     await expect(
-      dispatch(created.id, a, candidate.id, ineligible(a, ['INSURANCE'])),
+      dispatch(created.id, a, candidate.id, ineligible(a, ['INSURANCE'], created.id)),
     ).rejects.toMatchObject({
       code: 'FULFILLMENT_NOT_ELIGIBLE',
     });
@@ -210,7 +213,7 @@ describe('FIX-FUL-003: the rules over real rows', () => {
       await inTx((tx) => assignmentRepository.loadActiveAssignment(tx, created.id)),
     ).toBeUndefined();
     expect((await inTx((tx) => loadRequest(tx, created.id))).state).toBe('MANUAL_DISPATCH');
-    const ok = await dispatch(created.id, a, candidate.id, eligible(a));
+    const ok = await dispatch(created.id, a, candidate.id, eligible(a, created.id));
     expect(ok.assignment.jobOfferId).toBeNull();
     expect((await inTx((tx) => loadRequest(tx, created.id))).state).toBe('ASSIGNED');
   });
@@ -224,8 +227,8 @@ describe('FIX-FUL-003: the rules over real rows', () => {
         inTx((tx) => currentCandidate(tx, created, b)),
       ]);
       const results = await Promise.allSettled([
-        dispatch(created.id, a, ca.id, eligible(a)),
-        dispatch(created.id, b, cb.id, eligible(b)),
+        dispatch(created.id, a, ca.id, eligible(a, created.id)),
+        dispatch(created.id, b, cb.id, eligible(b, created.id)),
       ]);
       expect(
         results.filter((r) => r.status === 'fulfilled'),
@@ -235,5 +238,254 @@ describe('FIX-FUL-003: the rules over real rows', () => {
       expect(active).toBeDefined();
       expect((await inTx((tx) => loadRequest(tx, created.id))).state).toBe('ASSIGNED');
     }
+  });
+
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const states = (offers: readonly { state: string }[]) => offers.map((o) => o.state).sort();
+  const open = (offers: readonly { state: string }[]) =>
+    offers.filter((o) => o.state === 'CREATED' || o.state === 'OFFERED');
+
+  describe('F-1: acceptance is exclusive (reviewer probes P1 and P2)', () => {
+    test('P1 sequential: a second offer cannot be made after an acceptance, and one forced in cannot be accepted', async () => {
+      const [a, c] = [newId(), newId()] as const;
+      const created = await inTx((tx) => createRequestWithCandidates(tx, [a, c]));
+      await inTx((tx) => toOffering(tx, created.id));
+      const ca = await inTx((tx) => currentCandidate(tx, created, a));
+      const cc = await inTx((tx) => currentCandidate(tx, created, c));
+      const oa = await inTx((tx) => makeOffer(tx, created.id, ca.id, expiry));
+      await inTx((tx) => acceptThroughRules(tx, oa.id, now));
+      // the rule refuses to make or send the second offer
+      await expect(inTx((tx) => makeOffer(tx, created.id, cc.id, expiry))).rejects.toMatchObject({
+        code: 'FULFILLMENT_OFFER_ALREADY_ACCEPTED',
+      });
+      // a writer that bypasses the creation rule still cannot get it accepted
+      const forced = await inTx(async (tx) => {
+        const row = await jobOfferRepository.createJobOffer(tx, { matchCandidateId: cc.id });
+        return jobOfferRepository.saveJobOffer(tx, {
+          id: row.id,
+          state: 'OFFERED',
+          offeredAt: evaluatedAt,
+          expiresAt: expiry,
+          version: row.version,
+        });
+      });
+      await expect(inTx((tx) => acceptThroughRules(tx, forced.id, now))).rejects.toMatchObject({
+        code: 'FULFILLMENT_OFFER_ALREADY_ACCEPTED',
+      });
+      const final = await inTx((tx) => jobOfferRepository.listOffersForRequest(tx, created.id));
+      expect(final.filter((o) => o.state === 'ACCEPTED')).toHaveLength(1);
+    });
+
+    test('P2 race: an acceptance and the creation of an offer for another technician never leave an open offer beside an accepted one', async () => {
+      const outcomes = new Set<string>();
+      for (let round = 0; round < 12; round += 1) {
+        const [a, c] = [newId(), newId()] as const;
+        const created = await inTx((tx) => createRequestWithCandidates(tx, [a, c]));
+        await inTx((tx) => toOffering(tx, created.id));
+        const ca = await inTx((tx) => currentCandidate(tx, created, a));
+        const cc = await inTx((tx) => currentCandidate(tx, created, c));
+        const oa = await inTx((tx) => makeOffer(tx, created.id, ca.id, expiry));
+        // alternate which side reads first and which commits first
+        const acceptPause = round % 2 === 0 ? () => sleep(40) : undefined;
+        const createPause = round % 2 === 0 ? undefined : () => sleep(40);
+        const results = await Promise.allSettled([
+          inTx((tx) => acceptThroughRules(tx, oa.id, now, acceptPause)),
+          inTx((tx) => createOfferThroughRules(tx, created.id, cc.id, createPause)),
+        ]);
+        const final = await inTx((tx) => jobOfferRepository.listOffersForRequest(tx, created.id));
+        const accepted = final.filter((o) => o.state === 'ACCEPTED');
+        expect(accepted.length, `round ${String(round)}`).toBeLessThanOrEqual(1);
+        if (accepted.length === 1) {
+          expect(open(final), `round ${String(round)}: ${states(final).join(',')}`).toEqual([]);
+        }
+        expect(results.some((r) => r.status === 'fulfilled')).toBe(true);
+        outcomes.add(states(final).join(','));
+      }
+      // both orders happened at least once, so the race was real
+      expect(outcomes.size).toBeGreaterThan(1);
+    });
+
+    test('P2b race: an acceptance and the sending of a second offer are serialised the same way', async () => {
+      for (let round = 0; round < 6; round += 1) {
+        const [a, c] = [newId(), newId()] as const;
+        const created = await inTx((tx) => createRequestWithCandidates(tx, [a, c]));
+        await inTx((tx) => toOffering(tx, created.id));
+        const ca = await inTx((tx) => currentCandidate(tx, created, a));
+        const cc = await inTx((tx) => currentCandidate(tx, created, c));
+        const oa = await inTx((tx) => makeOffer(tx, created.id, ca.id, expiry));
+        const oc = await inTx((tx) => createOfferThroughRules(tx, created.id, cc.id));
+        await Promise.allSettled([
+          inTx((tx) =>
+            acceptThroughRules(tx, oa.id, now, round % 2 === 0 ? () => sleep(40) : undefined),
+          ),
+          inTx(async (tx) => {
+            if (round % 2 === 1) await sleep(40);
+            return sendOfferThroughRules(tx, oc.id, expiry);
+          }),
+        ]);
+        const final = await inTx((tx) => jobOfferRepository.listOffersForRequest(tx, created.id));
+        if (final.some((o) => o.state === 'ACCEPTED')) {
+          expect(open(final), `round ${String(round)}: ${states(final).join(',')}`).toEqual([]);
+        }
+      }
+    });
+  });
+
+  describe('F-2: nothing proceeds on a withdrawn admission (reviewer probes P3, P4, P5)', () => {
+    test('P3: manual dispatch that read a current admission, then the admission is withdrawn and committed', async () => {
+      for (let round = 0; round < 4; round += 1) {
+        const a = newId();
+        const created = await manualDispatchRequest([a]);
+        const ca = await inTx((tx) => currentCandidate(tx, created, a));
+        const claimFirst = round % 2 === 1;
+        const settled = await Promise.allSettled([
+          inTx(async (tx) => {
+            const request = await loadRequest(tx, created.id);
+            const candidate = await loadCandidate(tx, ca.id);
+            await sleep(60);
+            const result = dispatchTechnicianManually({
+              actor: { kind: 'OPERATIONS', userId: newId() },
+              request,
+              candidate,
+              finding: eligible(a, created.id),
+              activeAssignment: undefined,
+              assignedAt: now,
+            });
+            // both orders of the two writes must refuse: the request claim and the write-time backstop
+            if (claimFirst) await serviceRequestRepository.saveServiceRequest(tx, result.request);
+            await assignmentRepository.createAssignment(tx, result.assignment);
+            if (!claimFirst) await serviceRequestRepository.saveServiceRequest(tx, result.request);
+          }),
+          (async () => {
+            await sleep(10);
+            await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, ca.id, now));
+          })(),
+        ]);
+        expect(settled[0].status, `round ${String(round)}`).toBe('rejected');
+        expect((settled[0] as PromiseRejectedResult).reason).toMatchObject({
+          code: claimFirst ? 'VERSION_CONFLICT' : 'FULFILLMENT_ADMISSION_WITHDRAWN',
+        });
+        expect(
+          await inTx((tx) => assignmentRepository.loadActiveAssignment(tx, created.id)),
+        ).toBeUndefined();
+        expect((await inTx((tx) => loadRequest(tx, created.id))).state).toBe('MANUAL_DISPATCH');
+      }
+    });
+
+    test('P4: assignTechnician after an acceptance, then the admission is withdrawn and committed', async () => {
+      for (let round = 0; round < 4; round += 1) {
+        const a = newId();
+        const { requestId, offers } = await offeringWithOffers([a]);
+        const [offer] = offers;
+        if (offer === undefined) throw new Error('no offer');
+        await inTx((tx) => acceptThroughRules(tx, offer.id, now));
+        const claimFirst = round % 2 === 1;
+        const settled = await Promise.allSettled([
+          inTx(async (tx) => {
+            const request = await loadRequest(tx, requestId);
+            const candidate = await loadCandidate(tx, offer.matchCandidateId);
+            const accepted = await loadOffer(tx, offer.id);
+            await sleep(60);
+            const result = assignTechnician({
+              request,
+              candidate,
+              offer: accepted,
+              finding: eligible(a, requestId),
+              activeAssignment: undefined,
+              assignedAt: now,
+            });
+            if (claimFirst) await serviceRequestRepository.saveServiceRequest(tx, result.request);
+            await assignmentRepository.createAssignment(tx, result.assignment);
+            if (!claimFirst) await serviceRequestRepository.saveServiceRequest(tx, result.request);
+          }),
+          (async () => {
+            await sleep(10);
+            await inTx((tx) =>
+              matchCandidateRepository.withdrawCandidate(tx, offer.matchCandidateId, now),
+            );
+          })(),
+        ]);
+        expect(settled[0].status, `round ${String(round)}`).toBe('rejected');
+        expect((settled[0] as PromiseRejectedResult).reason).toMatchObject({
+          code: claimFirst ? 'VERSION_CONFLICT' : 'FULFILLMENT_ADMISSION_WITHDRAWN',
+        });
+        expect(
+          await inTx((tx) => assignmentRepository.loadActiveAssignment(tx, requestId)),
+        ).toBeUndefined();
+      }
+    });
+
+    test('P6: the write-time backstop waits for an admission being withdrawn (row lock), then refuses', async () => {
+      const [a, c] = [newId(), newId()] as const;
+      const created = await manualDispatchRequest([a, c]);
+      const ca = await inTx((tx) => currentCandidate(tx, created, a));
+      const cc = await inTx((tx) => currentCandidate(tx, created, c));
+      for (const [candidateId, write] of [
+        [
+          ca.id,
+          (tx: Parameters<typeof loadRequest>[0]) =>
+            assignmentRepository.createAssignment(tx, { matchCandidateId: ca.id, assignedAt: now }),
+        ],
+        [
+          cc.id,
+          (tx: Parameters<typeof loadRequest>[0]) =>
+            jobOfferRepository.createJobOffer(tx, { matchCandidateId: cc.id }),
+        ],
+      ] as const) {
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let withdrawn: () => void = () => undefined;
+        const started = new Promise<void>((resolve) => {
+          withdrawn = resolve;
+        });
+        const holder = inTx(async (tx) => {
+          await matchCandidateRepository.withdrawCandidate(tx, candidateId, now);
+          withdrawn();
+          await gate;
+        });
+        await started;
+        let settled = false;
+        const writer = inTx(
+          write as (tx: Parameters<typeof loadRequest>[0]) => Promise<unknown>,
+        ).finally(() => {
+          settled = true;
+        });
+        writer.catch(() => undefined);
+        await sleep(300);
+        // without the row lock the insert would read the not-yet-committed admission and succeed
+        expect(settled, 'the writer must wait for the withdrawal').toBe(false);
+        release();
+        await holder;
+        await expect(writer).rejects.toMatchObject({ code: 'FULFILLMENT_ADMISSION_WITHDRAWN' });
+      }
+      expect(
+        await inTx((tx) => assignmentRepository.loadActiveAssignment(tx, created.id)),
+      ).toBeUndefined();
+    });
+
+    test('P5: an acceptance that read a current admission fails its claim once the admission is withdrawn', async () => {
+      const a = newId();
+      const { requestId, offers } = await offeringWithOffers([a]);
+      const [offer] = offers;
+      if (offer === undefined) throw new Error('no offer');
+      const settled = await Promise.allSettled([
+        inTx((tx) => acceptThroughRules(tx, offer.id, now, () => sleep(60))),
+        (async () => {
+          await sleep(10);
+          await inTx((tx) =>
+            matchCandidateRepository.withdrawCandidate(tx, offer.matchCandidateId, now),
+          );
+        })(),
+      ]);
+      expect(settled[0].status).toBe('rejected');
+      expect((settled[0] as PromiseRejectedResult).reason).toMatchObject({
+        code: 'VERSION_CONFLICT',
+      });
+      const stored = await inTx((tx) => loadOffer(tx, offer.id));
+      expect(stored.state).toBe('OFFERED');
+      expect((await inTx((tx) => loadRequest(tx, requestId))).state).toBe('OFFERING');
+    });
   });
 });

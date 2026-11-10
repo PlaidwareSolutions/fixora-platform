@@ -37,6 +37,8 @@ export type EligibilityBlock = (typeof ELIGIBILITY_BLOCKS)[number];
 /** One technician's eligibility for one request, evaluated by the application layer. */
 export interface EligibilityFinding {
   readonly technicianId: string;
+  /** The request it was evaluated for: a finding opens nothing else (FIX-FUL-003 F3). */
+  readonly serviceRequestId: string;
   readonly outcome: EligibilityOutcome;
   readonly blocks: readonly EligibilityBlock[];
   readonly evaluatedAt: Date;
@@ -46,15 +48,43 @@ const isBlock = (value: unknown): value is EligibilityBlock =>
   (ELIGIBILITY_BLOCKS as readonly unknown[]).includes(value);
 
 /**
- * The outcome of a finding, read with every doubt resolved against the technician: a finding that is
- * missing, malformed, for another technician, unknown in outcome, or contradicting itself (ELIGIBLE
- * with blocks, INELIGIBLE with none) is `UNDETERMINED`.
+ * What a finding is read against: the technician and request it must be for, the moment of the
+ * operation (`now`: a finding cannot be from the future) and, where an admission exists, the
+ * admission's own evaluation time (`notBefore`: a finding older than the admission is not a re-check).
+ * NO maximum age is decided here: how stale an eligibility answer may be is a policy value for
+ * FIX-FUL-002 or a founder decision row; until one exists only the ordering above is enforced.
  */
-export function outcomeOf(finding: unknown, technicianId: string): EligibilityOutcome {
+export interface FindingContext {
+  readonly technicianId: string;
+  readonly serviceRequestId: string;
+  readonly now: Date;
+  readonly notBefore?: Date | undefined;
+}
+
+/** The context of a re-check against a loaded admission. */
+export const findingContextOf = (candidate: MatchCandidate, now: Date): FindingContext => ({
+  technicianId: candidate.technicianId,
+  serviceRequestId: candidate.serviceRequestId,
+  now,
+  notBefore: candidate.eligibilityEvaluatedAt,
+});
+
+/**
+ * The outcome of a finding, read with every doubt resolved against the technician: a finding that is
+ * missing, malformed, for another technician or request, from the future, older than the admission,
+ * unknown in outcome, or contradicting itself (ELIGIBLE with blocks, INELIGIBLE with none) is
+ * `UNDETERMINED`.
+ */
+export function outcomeOf(finding: unknown, context: FindingContext): EligibilityOutcome {
   if (
     !isRecord(finding) ||
-    finding.technicianId !== technicianId ||
+    finding.technicianId !== context.technicianId ||
+    finding.serviceRequestId !== context.serviceRequestId ||
     !isDate(finding.evaluatedAt) ||
+    !isDate(context.now) ||
+    finding.evaluatedAt.getTime() > context.now.getTime() ||
+    (context.notBefore !== undefined &&
+      finding.evaluatedAt.getTime() < context.notBefore.getTime()) ||
     !Array.isArray(finding.blocks) ||
     !finding.blocks.every(isBlock)
   ) {
@@ -76,9 +106,9 @@ function refusal(outcome: EligibilityOutcome, finding: unknown): AppError {
   return new AppError(FULFILLMENT_ELIGIBILITY_UNDETERMINED, { details: { ops_review: true } });
 }
 
-/** Invariant 1: only a well-formed ELIGIBLE finding for this technician passes. */
-export function requireEligible(finding: unknown, technicianId: string): void {
-  const outcome = outcomeOf(finding, technicianId);
+/** Invariant 1: only a well-formed ELIGIBLE finding for this technician and request passes. */
+export function requireEligible(finding: unknown, context: FindingContext): void {
+  const outcome = outcomeOf(finding, context);
   if (outcome !== 'ELIGIBLE') throw refusal(outcome, finding);
 }
 
@@ -110,7 +140,10 @@ export interface Selection {
  * its rank is read; a refused entry's rank is never read, so no rank can lift a block. Only the
  * eligible are ordered, by rank ascending (a null rank after every number, input order within ties).
  */
-export function selectCandidates(entries: readonly RankedFinding[]): Selection {
+export function selectCandidates(
+  entries: readonly RankedFinding[],
+  scope: { readonly serviceRequestId: string; readonly now: Date },
+): Selection {
   assertThat(Array.isArray(entries), 'selectCandidates', 'entries', 'an array');
   const eligible: { selected: SelectedCandidate; index: number }[] = [];
   const refused: RefusedCandidate[] = [];
@@ -119,7 +152,7 @@ export function selectCandidates(entries: readonly RankedFinding[]): Selection {
     if (!isUuid(technicianId)) {
       throw new TypeError('selectCandidates: finding.technicianId must be a lowercase uuid');
     }
-    const outcome = outcomeOf(entry.finding, technicianId);
+    const outcome = outcomeOf(entry.finding, { technicianId, ...scope });
     if (outcome === 'ELIGIBLE') {
       const rank = entry.rank;
       assertThat(
@@ -169,6 +202,7 @@ export function requireDispatchEligibility(input: {
   readonly candidate: MatchCandidate;
   readonly finding: unknown;
   readonly override?: PolicyOverride | null | undefined;
+  readonly now: Date;
 }): void {
   const { candidate } = input;
   if (candidate.eligibilityResult === 'OVERRIDDEN') {
@@ -183,5 +217,5 @@ export function requireDispatchEligibility(input: {
     }
     return;
   }
-  requireEligible(input.finding, candidate.technicianId);
+  requireEligible(input.finding, findingContextOf(candidate, input.now));
 }

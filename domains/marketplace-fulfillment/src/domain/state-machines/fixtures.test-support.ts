@@ -116,8 +116,12 @@ export const appointment = (
   ...fields,
 });
 
-export const eligible = (technicianId: string = TECH_A): EligibilityFinding => ({
+export const eligible = (
+  technicianId: string = TECH_A,
+  serviceRequestId: string = REQUEST_ID,
+): EligibilityFinding => ({
   technicianId,
+  serviceRequestId,
   outcome: 'ELIGIBLE',
   blocks: [],
   evaluatedAt: NOW,
@@ -126,7 +130,14 @@ export const eligible = (technicianId: string = TECH_A): EligibilityFinding => (
 export const ineligible = (
   technicianId: string = TECH_A,
   blocks: EligibilityFinding['blocks'] = ['CREDENTIAL'],
-): EligibilityFinding => ({ technicianId, outcome: 'INELIGIBLE', blocks, evaluatedAt: NOW });
+  serviceRequestId: string = REQUEST_ID,
+): EligibilityFinding => ({
+  technicianId,
+  serviceRequestId,
+  outcome: 'INELIGIBLE',
+  blocks,
+  evaluatedAt: NOW,
+});
 
 export function codeOf(work: () => unknown): { code: string; details?: unknown } {
   try {

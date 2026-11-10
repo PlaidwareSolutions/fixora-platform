@@ -38,6 +38,7 @@ export function moveTarget<State extends string, Operation extends string>(
 
 export const PRECONDITIONS = Object.freeze([
   'REQUEST_NOT_OFFERING',
+  'REQUEST_CLOSED',
   'REQUEST_NOT_MANUAL_DISPATCH',
   'REQUEST_NOT_CANCELLED',
   'CANDIDATE_OF_ANOTHER_REQUEST',
