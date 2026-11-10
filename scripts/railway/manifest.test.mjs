@@ -2692,6 +2692,11 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       ) {
         service.variables.PUBLIC_API_BASE_URL = `https://${STAGING_HOSTS['fixora-api']}`;
       }
+      // Invitation acceptance D7 (hand-off H-B): the bounce forwards to its own environment's
+      // technician origin.
+      if (service.name === 'contractor-web') {
+        service.variables.PUBLIC_TECHNICIAN_APP_ORIGIN = `https://${STAGING_HOSTS['technician-web']}`;
+      }
     }
     const actual = staging();
     delete expected.description;
