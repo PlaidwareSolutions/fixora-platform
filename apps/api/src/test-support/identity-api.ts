@@ -103,6 +103,7 @@ import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
 import { apiRoutes } from '../routes/index.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
+import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
 import { supplyRoutesForTests } from './supply-api.js';
 
 const IDENTITY = Object.freeze({
@@ -775,6 +776,37 @@ export async function startIdentityApi(
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
         supply,
+        // FIX-FUL-002: the real Fulfillment application over the suite's database, with no policy and no
+        // candidate pool composed (every policy-gated command fails closed); the facts are read through
+        // the Diagnosis and Home Intelligence applications of the same harness (ADR-0011 S4)
+        fulfillment: {
+          application: composeFulfillmentApplication({
+            database: faults,
+            logger,
+            telemetry: riskTelemetry,
+          }),
+          diagnosisCase: async (caseId) => {
+            try {
+              const found = await diagnosis.application.queries.getDiagnosticCase(caseId);
+              return { propertyId: found.property_id, status: found.status };
+            } catch {
+              return undefined;
+            }
+          },
+          propertyArea: async (propertyId) => {
+            try {
+              const property = await home.queries.getProperty(propertyId);
+              return {
+                serviceRegionId: property.geography.service_region_id,
+                postalCode: property.address?.postal_code ?? null,
+                scope: { geography: {} },
+                archived: property.status === 'ARCHIVED',
+              };
+            } catch {
+              return undefined;
+            }
+          },
+        },
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
         organization: { application, organizations },

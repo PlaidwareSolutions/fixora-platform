@@ -8,7 +8,7 @@ import type {
 import { assertTransaction, requireNumber, write } from './sql.js';
 
 /**
- * The records of migration `0042` (FIX-DIAG-008; ADR-0017): the deletion intents and the
+ * The records of migration `0044` (FIX-DIAG-008; ADR-0017): the deletion intents and the
  * block-new-use flags. Domain-private: no consumer outside this domain reads these tables, and
  * `contracts/application.ts` exports operations, not this repository. It opens no transaction,
  * logs nothing and binds every value. It names only `diagnosis.*` tables (T1); the one place a

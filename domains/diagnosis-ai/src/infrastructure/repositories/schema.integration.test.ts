@@ -93,7 +93,7 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
         // 0023 (FIX-DIAG-002)
         'case_openings',
         'safety_checks',
-        // 0042 (FIX-DIAG-008)
+        // 0044 (FIX-DIAG-008)
         'deletion_intents',
         'media_use_blocks',
       ].sort(),

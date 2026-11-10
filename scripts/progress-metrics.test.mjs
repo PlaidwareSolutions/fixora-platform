@@ -88,6 +88,14 @@ describe('progress metrics parsers', () => {
       'IN_PROGRESS',
     );
     assert.equal(parseRequirementStatus('**Status:** READY  '), 'READY');
+    // The catalog's own spelling uses a space; the parser normalises it (seen live on
+    // FIX-FUL-002's Part A merge, where `IN PROGRESS` parsed as `IN` and falsely flagged
+    // MERGED_COMMIT_WITHOUT_DONE_STATUS on a green main).
+    assert.equal(parseRequirementStatus('**Status:** IN PROGRESS  \n**Wave:** 4'), 'IN_PROGRESS');
+    assert.equal(
+      parseRequirementStatus('**Status:** IN PROGRESS (Part A merged; Part B pending)'),
+      'IN_PROGRESS',
+    );
     assert.equal(parseRequirementStatus('no status here'), null);
   });
 

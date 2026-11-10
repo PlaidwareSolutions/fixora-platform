@@ -1,4 +1,4 @@
--- 0042_diagnosis-deletion-intents.sql (FIX-DIAG-008; version provisional, renumbered at merge)
+-- 0044_diagnosis-deletion-intents.sql (FIX-DIAG-008; version provisional, renumbered at merge)
 -- owner: diagnosis-ai
 --
 -- The two-phase deletion protocol of ADR-0017 on the Diagnosis side (FIX-DIAG-008 plan sections 3.2,

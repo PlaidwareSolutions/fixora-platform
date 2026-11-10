@@ -78,7 +78,7 @@ The retention class operation (phase 1 for expiry) in `fixora-worker`'s retentio
 
 ## Data Changes
 
-Migration for the intent table (provisionally `0042` and `0043`, one per owning schema; renumber at merge), Trust & Risk veto/clearance table, registry and contract files, retention registry entry, policy definition.
+Migration for the intent table (`0044` and `0045`, one per owning schema, renumbered from 0042 and 0043 at the merge of FIX-FUL-002 Part A; renumber again if another lane lands first), Trust & Risk veto/clearance table, registry and contract files, retention registry entry, policy definition.
 
 ## R2 Objects
 

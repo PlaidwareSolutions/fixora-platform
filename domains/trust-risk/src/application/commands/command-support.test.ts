@@ -148,8 +148,11 @@ describe('commandRuntime', () => {
     expect(() => runtime.now()).toThrow(TypeError);
   });
 
-  test('lists only the requirement-set read for EvaluatePolicy in production; the test keys by id', () => {
-    expect(EVALUATE_SYSTEM_ACTOR_KEYS).toEqual(['trust-risk.compliance-requirements']);
+  test('lists only the requirement-set read and the matching job for EvaluatePolicy in production; the test keys by id', () => {
+    expect(EVALUATE_SYSTEM_ACTOR_KEYS).toEqual([
+      'trust-risk.compliance-requirements',
+      'fulfillment.matching-job',
+    ]);
     const seen = observed();
     const production = commandRuntime(
       { logger: seen.logger, telemetry: seen.telemetry },
@@ -157,6 +160,7 @@ describe('commandRuntime', () => {
     );
     expect(production.evaluateSystemActors).toEqual([
       systemActorId('trust-risk.compliance-requirements'),
+      systemActorId('fulfillment.matching-job'),
     ]);
     const test = commandRuntime(
       {

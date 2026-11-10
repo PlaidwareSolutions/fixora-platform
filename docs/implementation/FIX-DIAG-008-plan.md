@@ -180,3 +180,5 @@ Deviations from the Phase 1 text, each forced by the code:
 - **Not composed anywhere:** the consumers, the sweep and the hard-delete pass. Composing them needs event routes and scheduled jobs (runbook "Switching it on", step 4), an owner-cued deployment change.
 
 Decision register additions: D-11 migrations 0042/0043 (above); D-12 policy parameter in whole hours; D-13 audit by run id; D-14 lock across the storage call; D-15 six actors; D-16 the registry class ships deferred (Q-8); D-17 consumers, sweep and pass not composed (Q-5); D-18 the hold port retired-unused (contradiction 4). Decisions D-2, D-7 and D-8 of section 7 are as ruled (D-7 acknowledged by the lead; D-8 superseded by D-11).
+
+- **Renumbered at the merge of `main` (FIX-FUL-002 Part A, #306):** the migrations are now `0044_diagnosis-deletion-intents.sql` and `0045_risk-deletion-decisions.sql`, and the six system-actor entries are registry version 15 (FIX-FUL-002 took 0042, 0043 and version 14).

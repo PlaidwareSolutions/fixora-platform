@@ -146,6 +146,22 @@ function isComplianceActor(id: string, registry: Parameters<typeof systemActorId
   }
 }
 
+/** FIX-FUL-002: the matching job's actor may evaluate Fulfillment's three policies only. */
+const FULFILLMENT_MATCHING_JOB_KEY = 'fulfillment.matching-job';
+export const FULFILLMENT_MATCHING_JOB_POLICIES: readonly string[] = Object.freeze([
+  'fulfillment.matching',
+  'fulfillment.scheduling',
+  'fulfillment.eligibility-freshness',
+]);
+
+function isMatchingJob(id: string, registry: Parameters<typeof systemActorId>[1]): boolean {
+  try {
+    return systemActorId(FULFILLMENT_MATCHING_JOB_KEY, registry) === id;
+  } catch {
+    return false; // a test registry without the production actor
+  }
+}
+
 export function createEvaluatePolicy(deps: EvaluatePolicyDeps): EvaluatePolicy {
   const runtime = commandRuntime(deps, NAME, POLICY_EVALUATION_FAILED);
   const declared = declaredOf(deps, NAME);
@@ -266,6 +282,15 @@ export function createEvaluatePolicy(deps: EvaluatePolicyDeps): EvaluatePolicy {
         if (actor.type === 'system' && isComplianceActor(actor.id, runtime.registry)) {
           // FIX-RISK-013 m-3: the requirement-set read's actor may evaluate its own policy only
           if (request.declared.definition.name !== TECHNICIAN_COMPLIANCE_POLICY_NAME) {
+            throw new AppError(RISK_ACTOR_NOT_PERMITTED, {
+              details: { operation: 'evaluate', actorType: 'system' },
+            });
+          }
+        }
+        if (actor.type === 'system' && isMatchingJob(actor.id, runtime.registry)) {
+          // FIX-FUL-002 F6 (the FIX-RISK-013 m-3 precedent): Fulfillment's matching job may evaluate
+          // Fulfillment's own policies only, never another domain's
+          if (!FULFILLMENT_MATCHING_JOB_POLICIES.includes(request.declared.definition.name)) {
             throw new AppError(RISK_ACTOR_NOT_PERMITTED, {
               details: { operation: 'evaluate', actorType: 'system' },
             });

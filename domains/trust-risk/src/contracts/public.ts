@@ -63,6 +63,7 @@ import {
   isRequirementSet,
 } from '../application/queries/compliance-requirements.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
+import { readDecidedPolicyValues } from '../application/queries/decided-policy-values.js';
 import { createPolicyHealthSampler } from '../application/queries/policy-health.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
 
@@ -178,8 +179,31 @@ export interface RetentionHoldsFacadeResult {
   }[];
 }
 
+/** A read of the values of a version a decision named (FIX-FUL-002; lead ruling 2026-11-10). */
+export interface DecidedPolicyValuesFacadeRequest {
+  readonly policyName: string;
+  /** The `v<n>` label a recorded decision carries. */
+  readonly policyVersion: string;
+}
+
+/** Parameter values by name: numbers, booleans, strings and string lists only. */
+export interface DecidedPolicyValuesFacadeResult {
+  readonly policyName: string;
+  readonly policyVersion: string;
+  readonly values: Readonly<Record<string, number | boolean | string | readonly string[]>>;
+}
+
 /** The Trust & Risk operations other domains call (ADR-0011). */
 export interface TrustRiskFacade {
+  /**
+   * The parameter values of the exact version a recorded decision named, for an allowlisted policy
+   * only. Read only; fails closed (a rejection, never a default): an unlisted policy, an unknown or
+   * never-active version, or any value still a governed placeholder (`unresolved`). A version's
+   * content is fixed once it leaves DRAFT (ADR-0010 PE-13), so the read cannot see another version.
+   */
+  readDecidedPolicyValues(
+    request: DecidedPolicyValuesFacadeRequest,
+  ): Promise<DecidedPolicyValuesFacadeResult>;
   evaluatePolicy(request: EvaluatePolicyFacadeRequest): Promise<PolicyDecisionFacadeResult>;
   /**
    * Is the subject held, as a snapshot at the read: no check-then-act guarantee against a hold
@@ -199,6 +223,8 @@ export interface TrustRiskFacadeDeps {
   readonly serviceVersion: string;
   /** The evaluation clock; the system clock by default. */
   readonly clock?: () => Date;
+  /** The policy names `readDecidedPolicyValues` may read; none by default (every read is refused). */
+  readonly decidedValuesPolicies?: readonly string[];
   /** Test-only: a registry replacing `SYSTEM_ACTORS`. Production compositions pass none. */
   readonly systemActors?: {
     readonly registry: SystemActorRegistry;
@@ -231,7 +257,10 @@ export function createTrustRiskFacade(deps: TrustRiskFacadeDeps): TrustRiskFacad
   });
   const holds = createGetRetentionHolds(shared);
 
+  const decidedValuesPolicies = Object.freeze([...(deps.decidedValuesPolicies ?? [])]);
   return Object.freeze({
+    readDecidedPolicyValues: (request: DecidedPolicyValuesFacadeRequest) =>
+      database.transaction((tx) => readDecidedPolicyValues(tx, request, decidedValuesPolicies)),
     evaluatePolicy: (request: EvaluatePolicyFacadeRequest) => evaluate.evaluate(database, request),
     getRetentionHolds: (request: RetentionHoldsFacadeRequest) =>
       database.transaction((tx) => holds.handle(tx, request)),

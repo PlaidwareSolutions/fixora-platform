@@ -393,7 +393,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // (0026, FIX-RISK-006: content guard, no delete, no truncate) and the three of eligibility_blocks
     // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard, and the three of
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
-    // and the two of deletion_decisions (0043, FIX-DIAG-008: update guard, no delete)
+    // and the two of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete)
     expect(triggers.length).toBe(30);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });

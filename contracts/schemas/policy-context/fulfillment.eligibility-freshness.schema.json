@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findingAgeSeconds"],
+  "properties": {
+    "findingAgeSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 31536000
+    }
+  }
+}

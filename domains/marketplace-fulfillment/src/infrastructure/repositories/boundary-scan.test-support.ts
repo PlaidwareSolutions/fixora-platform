@@ -43,8 +43,13 @@ export function boundaryFindings(source: string): string[] {
 }
 
 /** Import specifiers that are not an own module, node:crypto or an allowed platform package. */
-export function importFindings(source: string): string[] {
-  const allowed = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
+export function importFindings(source: string, layer: 'inner' | 'application' = 'inner'): string[] {
+  // the domain and the repositories stay narrow; the application layer (commands, queries, policy
+  // definitions, the composition entry) may also use the platform packages commands need
+  const allowed =
+    layer === 'inner'
+      ? /^@fixora\/(platform-database|platform-errors|shared-types)$/
+      : /^@fixora\/(platform-database|platform-errors|shared-types|platform-audit|platform-auth|platform-events|platform-observability|platform-policy)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

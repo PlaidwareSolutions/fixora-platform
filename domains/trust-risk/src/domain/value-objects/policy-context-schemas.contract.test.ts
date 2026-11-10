@@ -112,6 +112,9 @@ describe('the PE-25 policy-context schema contract', () => {
     expect(readdirSync(join(repoRoot, CONTEXT_DIRECTORY)).sort()).toEqual([
       'README.md',
       'diagnosis.safety-check.schema.json',
+      'fulfillment.eligibility-freshness.schema.json',
+      'fulfillment.matching.schema.json',
+      'fulfillment.scheduling.schema.json',
       'trust-risk.deletion-veto-window.schema.json',
       'trust-risk.technician-compliance.schema.json',
     ]);

@@ -15,11 +15,11 @@ import {
 } from './diagnosis.test-support.js';
 
 /**
- * Migration `0042` (FIX-DIAG-008, ADR-0017) on a real PostgreSQL: the intent table's guard (identity
+ * Migration `0044` (FIX-DIAG-008, ADR-0017) on a real PostgreSQL: the intent table's guard (identity
  * fixed, one-way state moves, final once DELETED, one open intent per asset and per user), the relaxed
  * media guard (the uploader link is erased only by the delete) and the repository statements.
  */
-describe('FIX-DIAG-008 deletion intents (migration 0042)', () => {
+describe('FIX-DIAG-008 deletion intents (migration 0044)', () => {
   let handle: TestHandle | undefined;
   const db = () => {
     if (handle === undefined) throw new Error('database not initialised');

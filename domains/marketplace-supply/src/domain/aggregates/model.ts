@@ -203,6 +203,15 @@ export interface TechnicianRepository {
     afterId?: string,
   ): Promise<readonly Technician[]>;
   saveTechnician(tx: Transaction, next: TechnicianState): Promise<Technician>;
+  /**
+   * The ids of `ACTIVE` technicians holding any of the skills, oldest first, at most `limit`
+   * (FIX-FUL-002: the candidate list of a trade; a superset source, never the eligibility decision).
+   */
+  listActiveTechnicianIdsWithSkills(
+    tx: Transaction,
+    skillIds: readonly string[],
+    limit: number,
+  ): Promise<readonly string[]>;
   /** True when the user is a technician of the contractor, in any status (FIX-SUP-003 G-3). */
   isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean>;
   ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile>;

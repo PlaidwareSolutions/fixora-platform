@@ -22,6 +22,7 @@ import {
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
 import type { ResolvedActor } from './actor.js';
+import { MAX_SERIALIZATION_RETRIES } from './serialization-retry.js';
 import type { HeaderGetter } from './headers.js';
 
 /** The methods a route may declare (API & Contract Specification section 7). */
@@ -272,6 +273,12 @@ export interface RouteInput {
   readonly idempotency?: RouteIdempotency;
   /** `expected-version` makes the route a versioned command (FIX-API-004); `none` by default. */
   readonly concurrency?: RouteConcurrency;
+  /**
+   * How many times the whole unit of work is retried in a FRESH transaction after
+   * `DATABASE_SERIALIZATION_FAILURE` (and only after that code); 0 by default, at most
+   * `MAX_SERIALIZATION_RETRIES`. Only on an idempotent route, where a retry is safe.
+   */
+  readonly serializationRetries?: number;
   /** Required exactly when `auth` is `signature` (FIX-API-005). */
   readonly webhook?: RouteWebhook;
   /** Makes the route a status stream (FIX-API-006); such a route has no `handle`. */
@@ -306,6 +313,8 @@ export interface RouteDefinition {
   readonly body: RouteBody;
   readonly idempotency: RouteIdempotency;
   readonly concurrency: RouteConcurrency;
+  /** Retries of the whole unit of work after a serialization failure; 0 unless the route opts in. */
+  readonly serializationRetries: number;
   /** Present exactly on a `signature` route. */
   readonly webhook: RouteWebhookDefinition | undefined;
   /** Present exactly on a status-stream route. */
@@ -391,6 +400,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     body,
     idempotency,
     concurrency,
+    serializationRetries,
     webhook,
     stream,
     probe,
@@ -427,6 +437,22 @@ export function defineRoute(input: RouteInput): RouteDefinition {
   if (idempotencyKind === 'required' && (auth !== 'authenticated' || method === 'GET')) {
     throw new TypeError(
       'defineRoute: idempotency "required" needs an authenticated POST, PUT, PATCH or DELETE route; keys are scoped by verified identity',
+    );
+  }
+  const retries: unknown = serializationRetries ?? 0;
+  if (
+    typeof retries !== 'number' ||
+    !Number.isInteger(retries) ||
+    retries < 0 ||
+    retries > MAX_SERIALIZATION_RETRIES
+  ) {
+    throw new TypeError(
+      `defineRoute: serializationRetries must be an integer from 0 to ${String(MAX_SERIALIZATION_RETRIES)}`,
+    );
+  }
+  if (retries > 0 && idempotencyKind !== 'required') {
+    throw new TypeError(
+      'defineRoute: serializationRetries needs an idempotent route: only there is re-running the unit of work safe',
     );
   }
   const concurrencyKind: unknown = concurrency ?? 'none';
@@ -479,6 +505,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     body: bodyKind,
     idempotency: idempotencyKind,
     concurrency: concurrencyKind,
+    serializationRetries: retries,
     webhook: webhookRoute,
     stream: streamRoute,
     probe: probe === true,

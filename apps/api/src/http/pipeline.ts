@@ -81,6 +81,7 @@ import {
   requestLabels,
 } from './telemetry.js';
 import { writeFailure, writeSuccess } from './respond.js';
+import { retryOnSerializationFailure } from './serialization-retry.js';
 import type { ApiRequest, ApiResponse, RouteDefinition, Router } from './router.js';
 import {
   type StreamEndReason,
@@ -869,16 +870,22 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         // FIX-ID-007: a one-time field the handler returned beside the stored data (never stored)
         let once: Readonly<Record<string, JsonValue>> | undefined;
         // The transaction outlives a deadline: a late success still commits and a retry replays it.
+        // FIX-FUL-002: an opted-in route re-runs the WHOLE unit of work in a fresh transaction after a
+        // serialization failure and after that code only; whatever a rolled-back attempt gathered is reset
         const outcome = await underDeadline(
-          database.transaction((transaction) =>
-            runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () => {
-              const answered = await handle(
-                Object.freeze({ ...apiRequest, transaction, afterCommit }),
-              );
-              once = onceOf(answered);
-              return asStored(answered);
-            }),
-          ),
+          retryOnSerializationFailure(route.serializationRetries, () => {
+            afterCommitHooks.length = 0;
+            once = undefined;
+            return database.transaction((transaction) =>
+              runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () => {
+                const answered = await handle(
+                  Object.freeze({ ...apiRequest, transaction, afterCommit }),
+                );
+                once = onceOf(answered);
+                return asStored(answered);
+              }),
+            );
+          }),
           controller.signal,
         );
         idempotency = outcome.outcome;

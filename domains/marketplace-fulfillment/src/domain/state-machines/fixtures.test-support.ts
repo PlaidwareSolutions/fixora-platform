@@ -47,6 +47,7 @@ export const request = (
   tradeCode: 'PLUMBING',
   serviceRegionId: null,
   postalCode: '77406',
+  geographyScope: { geography: {} },
   version: 3,
   createdAt: EARLIER,
   updatedAt: EARLIER,

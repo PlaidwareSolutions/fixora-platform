@@ -34,6 +34,8 @@ export interface ServiceRequest {
   readonly tradeCode: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
+  /** The PE-3 policy subject path the booking was evaluated under; `null` fails closed (F1). */
+  readonly geographyScope: Readonly<Record<string, unknown>> | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -49,6 +51,8 @@ export interface NewServiceRequest {
   /** At least one of `serviceRegionId` and `postalCode` (area level only, OD-W4-09). */
   readonly serviceRegionId?: string | null;
   readonly postalCode?: string | null;
+  /** The policy scope of the booking, fixed with the request and reused by every later evaluation. */
+  readonly geographyScope?: Readonly<Record<string, unknown>> | null;
 }
 
 /** A save compares `version` and bumps it. Only the state moves; what the request is about is fixed. */
@@ -62,6 +66,44 @@ export interface ServiceRequestRepository {
   createServiceRequest(tx: Transaction, input: NewServiceRequest): Promise<ServiceRequest>;
   loadServiceRequest(tx: Transaction, id: string): Promise<ServiceRequest | undefined>;
   saveServiceRequest(tx: Transaction, next: ServiceRequestChange): Promise<ServiceRequest>;
+  /** The requester's own requests, newest first (FIX-FUL-002 `ListMyServiceRequests`). */
+  listServiceRequestsForRequester(
+    tx: Transaction,
+    requesterUserId: string,
+    limit: number,
+  ): Promise<readonly ServiceRequest[]>;
+  /**
+   * Requests that need a person, oldest state change first: every `MANUAL_DISPATCH` request, and every
+   * `OFFERING` request with no live offer. A live offer is a `CREATED` one, or an `OFFERED` one whose
+   * expiry is after `now` (an expired offer no longer blocks: the request needs attention). The filter
+   * is in SQL, so rows of one kind can never crowd the other out of the page.
+   */
+  listServiceRequestsNeedingDispatch(
+    tx: Transaction,
+    now: Date,
+    limit: number,
+  ): Promise<readonly ServiceRequest[]>;
+}
+
+/** A window in which the homeowner is available for a request (OD-W4-04 A): written once. */
+export interface AvailabilityWindowRecord {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+}
+
+export interface RequestAvailabilityRepository {
+  /** Records the windows of a request, once, in the request's own transaction. */
+  addWindows(
+    tx: Transaction,
+    serviceRequestId: string,
+    windows: readonly { readonly startsAt: Date; readonly endsAt: Date }[],
+  ): Promise<readonly AvailabilityWindowRecord[]>;
+  listWindows(
+    tx: Transaction,
+    serviceRequestId: string,
+  ): Promise<readonly AvailabilityWindowRecord[]>;
 }
 
 export interface MatchCandidate {
@@ -204,6 +246,11 @@ export interface JobOfferRepository {
   loadJobOffer(tx: Transaction, id: string): Promise<JobOffer | undefined>;
   saveJobOffer(tx: Transaction, next: JobOfferChange): Promise<JobOffer>;
   listOffersForRequest(tx: Transaction, serviceRequestId: string): Promise<readonly JobOffer[]>;
+  /** The latest `offered_at` per technician, for the rotation tie-break; absent means never offered. */
+  lastOfferedAt(
+    tx: Transaction,
+    technicianIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>>;
   /** A technician's offers in the given states, soonest expiry first. */
   listOffersForTechnician(
     tx: Transaction,
@@ -293,6 +340,15 @@ export interface AppointmentRepository {
     tx: Transaction,
     serviceRequestId: string,
   ): Promise<readonly Appointment[]>;
+  /**
+   * The windows of the technicians' live appointments (`SCHEDULED`, `CONFIRMED`, `EN_ROUTE`,
+   * `ARRIVED`), across requests, for the ranking and the overlap check. A technician is the
+   * technician of the appointment's assignment.
+   */
+  liveWindowsForTechnicians(
+    tx: Transaction,
+    technicianIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly { readonly startsAt: Date; readonly endsAt: Date }[]>>;
 }
 
 // ephemeral projections -------------------------------------------------------------------------

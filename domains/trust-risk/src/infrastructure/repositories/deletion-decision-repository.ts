@@ -1,7 +1,7 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 /**
- * The records of migration `0043` (FIX-DIAG-008; ADR-0017): one decision per (intent, generation) of
+ * The records of migration `0045` (FIX-DIAG-008; ADR-0017): one decision per (intent, generation) of
  * a deleting domain, in the `risk` schema. The intent is a plain reference (no cross-schema key) and
  * nothing of the deleting domain is read or written here. Domain-private; no method deletes a row.
  */

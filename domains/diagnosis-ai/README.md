@@ -257,7 +257,7 @@ state they change. Per uploaded asset: `UPLOADED` to `PROCESSING` to `PROCESSED`
 
 ## Deletion and retention (FIX-DIAG-008, ADR-0017)
 
-The Diagnosis side of the two-phase deletion protocol, built and **not switched on** (`docs/runbooks/diagnosis-media-deletion.md`). Migration `0042` (provisional number; renumbered at merge) adds `diagnosis.deletion_intents` (the tombstone: scope, reason, generation, state `REQUESTED`/`CLEARED`/`VETOED`/`DELETED`, the end of the veto window; a guard keeps identity fixed, state moves one-way, `DELETED` final and no row deletable) and `diagnosis.media_use_blocks`, and relaxes the media guard so only the delete erases the uploader link.
+The Diagnosis side of the two-phase deletion protocol, built and **not switched on** (`docs/runbooks/diagnosis-media-deletion.md`). Migration `0044` (provisional number; renumbered at merge) adds `diagnosis.deletion_intents` (the tombstone: scope, reason, generation, state `REQUESTED`/`CLEARED`/`VETOED`/`DELETED`, the end of the veto window; a guard keeps identity fixed, state moves one-way, `DELETED` final and no row deletable) and `diagnosis.media_use_blocks`, and relaxes the media guard so only the delete erases the uploader link.
 
 | Export of `./application`                     | What it does                                                                                                                                                                                               |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

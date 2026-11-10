@@ -8,6 +8,7 @@ import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type PropertyAccessLookup, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
 import { identityRoutes } from './identity.js';
+import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.js';
 import { type SupplyRoutesOptions, supplyRoutes } from './supply.js';
 import { type OrganizationRoutesOptions, organizationRoutes } from './organization.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
@@ -34,6 +35,8 @@ export interface ApiDomains {
   readonly diagnosis: DiagnosisRoutesOptions;
   /** FIX-SUP-002: the Marketplace Supply routes; their ports and the region lookup are composed by the bootstrap. */
   readonly supply: SupplyRoutesOptions;
+  /** FIX-FUL-002 Part A: the Marketplace Fulfillment routes; the facts they read are composed by the bootstrap. */
+  readonly fulfillment: FulfillmentRoutesOptions;
 }
 
 /**
@@ -56,5 +59,6 @@ export function apiRoutes(
     ...trustRiskRoutes(domains.trustRisk),
     ...diagnosisRoutes(domains.diagnosis),
     ...supplyRoutes(domains.supply),
+    ...fulfillmentRoutes(domains.fulfillment),
   ];
 }

@@ -14,7 +14,7 @@ import { createDraft, registerPolicy } from './policy-fixtures.test-support.js';
 import { connectTestDatabase, constraintOf, newId, rejection } from './risk.test-support.js';
 
 /**
- * Migration `0043` (FIX-DIAG-008, ADR-0017) against a real PostgreSQL: one decision per intent and
+ * Migration `0045` (FIX-DIAG-008, ADR-0017) against a real PostgreSQL: one decision per intent and
  * generation, one-way decision moves, fixed identity, no row ever deleted, and the sweep's locking
  * reads.
  */

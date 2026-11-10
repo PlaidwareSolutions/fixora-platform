@@ -1,4 +1,4 @@
--- 0043_risk-deletion-decisions.sql (FIX-DIAG-008; version provisional, renumbered at merge)
+-- 0045_risk-deletion-decisions.sql (FIX-DIAG-008; version provisional, renumbered at merge)
 -- owner: trust-risk
 --
 -- The Trust & Risk side of the ADR-0017 deletion protocol (FIX-DIAG-008 plan sections 3.3 to 3.5):
