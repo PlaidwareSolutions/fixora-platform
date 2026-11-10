@@ -55,8 +55,15 @@ property write keys from platform staff; the reads and every later shared key (f
   are unchanged).
 - **D6. `/me/permissions`.** It lists the effective permission keys of the user's role links, which
   after D5 are exactly the keys the roles can use; the withheld keys are listed truthfully again. It is
-  non-authoritative and does not apply the session-strength rule (that is per request). No contract
-  shape change; no openapi or `contracts:validate` count change.
+  non-authoritative and does not apply the session-strength rule (that is per request). Its response
+  shape is unchanged.
+- **D6a. Contract (the one unavoidable change).** Because the rule holds on every route, every operation
+  that authorises can now answer `AUTH_MULTI_FACTOR_REQUIRED` and `AUTH_SESSION_TOO_OLD`.
+  `pipelineErrors` (`apps/api/src/http/route-errors.ts`) adds both to every route with `access` or a
+  stream, and `contracts/api/openapi.yaml` (`x-fixora-error-codes`, 85 operations) plus the two
+  generated files are regenerated. These are error-catalog descriptions only: no operation, schema,
+  status or path changed, and the `contracts:validate` operation counts are unchanged. The generated
+  client table is unaffected.
 - **D7. Docs.** ADR-0012 note of 2026-11-09 (the decision names the grant; the 2026-11-07 note marked
   retired) and ADR-0014 note of 2026-11-09 (staff strength follows the allowing grant); FIX-SEC-004 plan
   F-1 and H-S1 rows updated; `domains/customer-identity/README.md`.
@@ -89,4 +96,23 @@ downgrades mid-session is not re-evaluated until the next request (same as `/man
 
 ## Completion log
 
-(Filled in with the delivery: head SHA, commands and counts.)
+Branch `security/staff-grant-authorization`, stacked on `security/technician-session-age` (5412ba36).
+Not pushed. Test database `fixora_test_hs1`, Redis db 4.
+
+- **Closes** FIX-SEC-004 hand-off H-S1, finding F-1 (HIGH review M-C) and the `/me/permissions`
+  record. The F-1 gap class is closed for every current and **future** shared key: the staff rule is
+  derived from the allowing grant in the one authoriser every request passes, so a new key a staff
+  role shares with a homeowner or partner role needs no per-route declaration, no key list and no
+  review memory to be covered.
+- **Withheld keys:** retired (D5). No migration (0041 not created; ledger still ends at 0040); no
+  seed, role-permission or household-permission count changes, so the identity census
+  (`seeds.integration.test.ts`) needs no edit and passes unchanged.
+- **Checks (real numbers):** `platform/auth` 168 tests (13 files); `apps/api` unit 662 (39 files);
+  `domains/customer-identity` unit 201 (19 files) and integration 277 (23 files, includes the grant
+  naming test and the seeds census); `apps/api` full integration 485 passed + 1 todo (58 files);
+  `platform/database` integration 54 (6 files, migration gate); `pnpm test` all 70 tasks;
+  `pnpm lint` and `pnpm typecheck` all tasks green; `pnpm test:architecture` 27; `contracts:validate`,
+  `db:validate`, `workspace:validate`, `bundles:check` OK.
+- **Review focus for the reviewer:** (1) `authorize` now passes the provider's authentication facts to
+  the request an authoriser decides (D2), which every `Authorizer` implementation can now see;
+  (2) D4's order (relationship before staff grant); (3) the error catalog change on 85 operations (D6a).
