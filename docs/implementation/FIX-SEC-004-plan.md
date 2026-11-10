@@ -357,7 +357,9 @@ fixed on top of `46a88ee`; see sections 2 (D9a, D13a), 4 and 8.
   its grant migration lands would pass until the grant exists. The prefix half of the guard does not
   help there either. Acceptable for now: an unseeded key is denied to everyone by the Authorizer.
 - **F-1 is only partly closed.** The interim hardening removes the staff writes; the platform-wide
-  reads with one factor stay until H-S1.
+  reads with one factor stay until H-S1. **Update 2026-11-09: closed.** H-S1 is built
+  (`docs/implementation/staff-grant-authorization-plan.md`): the decision names the allowing grant,
+  the staff factor and session rules follow it on every route, and the withholding is retired.
 - **F-1 was a real gap that this plan first did not close.** It is reported rather than worked round,
   because the fix changes the authorisation port and belongs to the lead.
 - **The vendor behaviour is unverified.** The TOTP calls, the login-only send's answer for an
@@ -403,6 +405,6 @@ fixed on top of `46a88ee`; see sections 2 (D9a, D13a), 4 and 8.
   battery was at `41bdbd6`.
 - **Not done:** Part 2 in any environment (the owner's cue for Development is given at merge);
   AC-14 live proof; Part 4 (its own pull request). **Rule R-1 stands.**
-- **Open hand-offs:** H-S1 (grant-aware authorisation; the platform-wide staff reads, the staff
+- **Open hand-offs:** H-S1 (**closed 2026-11-09**, see the staff-grant authorization plan; was: grant-aware authorisation; the platform-wide staff reads, the staff
   revoke gap and the `GET /me/permissions` listing), H-S2 (founder: more power actions), H-S3, H-S4,
   H-S5.
