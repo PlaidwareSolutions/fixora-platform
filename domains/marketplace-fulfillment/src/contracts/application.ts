@@ -66,8 +66,8 @@ export {
 export { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../policies/eligibility-freshness.js';
 export { MATCHING_POLICY_NAME } from '../policies/matching.js';
 export { SCHEDULING_POLICY_NAME } from '../policies/scheduling.js';
-export { FULFILLMENT_APPLICATION_ERRORS } from '../application/errors.js';
-export * from '../application/errors.js';
+export { FULFILLMENT_APPLICATION_ERRORS } from '../domain/errors/fulfillment-application-errors.js';
+export * from '../domain/errors/fulfillment-application-errors.js';
 export { FULFILLMENT_ERRORS } from '../domain/errors/fulfillment-errors.js';
 export { FULFILLMENT_RULE_ERRORS } from '../domain/errors/fulfillment-rule-errors.js';
 export * from '../application/commands/permissions.js';

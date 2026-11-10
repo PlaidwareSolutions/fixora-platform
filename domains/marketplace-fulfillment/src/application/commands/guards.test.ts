@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
-import { composeFulfillmentApplication } from '../contracts/application.js';
+import { composeFulfillmentApplication } from '../../contracts/application.js';
 
 /**
  * Mechanical guards of FIX-FUL-002 Part A (plan section 15): rules later changes must keep, held by
  * a scan of the source rather than by convention. Lexical, like the FIX-FUL-001 boundary scan:
  * comments are stripped first.
  */
-const srcRoot = fileURLToPath(new URL('../', import.meta.url));
+const srcRoot = fileURLToPath(new URL('../../', import.meta.url));
 const files = (dir: string): { name: string; text: string }[] =>
   readdirSync(`${srcRoot}${dir}`, { recursive: true, encoding: 'utf8' })
     .filter((name) => name.endsWith('.ts') && !/\.(test|test-support)\.ts$/.test(name))

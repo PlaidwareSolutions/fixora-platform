@@ -31,7 +31,7 @@ import {
   FULFILLMENT_IDEMPOTENCY_MISMATCH,
   FULFILLMENT_POLICY_UNAVAILABLE,
   FULFILLMENT_REQUEST_INVALID,
-} from '../errors.js';
+} from '../../domain/errors/fulfillment-application-errors.js';
 import type { CandidatePoolPort } from '../ports/candidate-pool.js';
 import type { FulfillmentPolicyPort, PolicyDecision, PolicyValues } from '../ports/policy.js';
 import type { TransitionSink } from '../ports/transition-sink.js';

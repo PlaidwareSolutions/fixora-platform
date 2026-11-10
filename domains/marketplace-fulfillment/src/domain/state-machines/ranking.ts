@@ -1,4 +1,4 @@
-import type { EligibilityFinding, RankedFinding } from '../state-machines/eligibility.js';
+import type { EligibilityFinding, RankedFinding } from './eligibility.js';
 
 /**
  * The ordering of ELIGIBLE candidates (founder round 12, OD-W4-03 A): soonest arrival first, ties

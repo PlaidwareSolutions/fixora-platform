@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { selectCandidates } from '../state-machines/eligibility.js';
-import type { EligibilityFinding } from '../state-machines/eligibility.js';
+import { selectCandidates } from './eligibility.js';
+import type { EligibilityFinding } from './eligibility.js';
 import { rankFindings } from './ranking.js';
 import { earliestArrival, windowStats } from './windows.js';
 

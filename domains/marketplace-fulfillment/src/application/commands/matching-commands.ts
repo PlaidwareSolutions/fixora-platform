@@ -7,8 +7,8 @@ import {
   toServiceRequestDto,
 } from '../../domain/aggregates/dto.js';
 import type { MatchCandidate, ServiceRequest } from '../../domain/aggregates/model.js';
-import { rankFindings } from '../../domain/booking/ranking.js';
-import { earliestArrival, windowStats } from '../../domain/booking/windows.js';
+import { rankFindings } from '../../domain/state-machines/ranking.js';
+import { earliestArrival, windowStats } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';

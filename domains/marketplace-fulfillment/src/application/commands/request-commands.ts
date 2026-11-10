@@ -3,7 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import type { ServiceRequest } from '../../domain/aggregates/model.js';
 import { type ServiceRequestDto, toServiceRequestDto } from '../../domain/aggregates/dto.js';
-import { windowStats, type TimeWindow } from '../../domain/booking/windows.js';
+import { windowStats, type TimeWindow } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
@@ -20,7 +20,7 @@ import {
   FULFILLMENT_TRADE_NOT_BOOKABLE,
   FULFILLMENT_URGENCY_NOT_SUPPORTED,
   FULFILLMENT_WINDOWS_INVALID,
-} from '../errors.js';
+} from '../../domain/errors/fulfillment-application-errors.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import { escalateRequest } from './escalation.js';
 import {
