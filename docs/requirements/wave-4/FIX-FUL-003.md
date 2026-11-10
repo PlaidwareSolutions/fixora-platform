@@ -1,6 +1,6 @@
 # FIX-FUL-003 - Marketplace Fulfillment: state-machine and invariant enforcement
 
-**Status:** READY  
+**Status:** DONE (merged with its pull request; see the plan's review chain)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 02 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P0  
