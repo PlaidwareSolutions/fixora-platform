@@ -3,6 +3,7 @@ import { isRecord } from '@fixora/shared-types';
 
 import { AUTH_AUTHORIZER_UNAVAILABLE, AUTH_FORBIDDEN } from './authorization-errors.js';
 import {
+  type AllowingGrant,
   type AuthorizationPurpose,
   type AuthorizationRequest,
   type AuthorizationResource,
@@ -13,6 +14,7 @@ import {
   readResource,
 } from './authorizer.js';
 import { AUTH_REQUIRED } from './errors.js';
+import { readAuthenticationFacts } from './provider.js';
 import { type PermissionDefinition, isPermissionDefinition } from './permission.js';
 import {
   type AuthenticatedPrincipal,
@@ -55,6 +57,8 @@ export interface AuthorizedAction {
   readonly permission: PermissionDefinition;
   readonly resource?: AuthorizationResource;
   readonly organizationId?: string;
+  /** The grant that allowed it, when the authoriser named one (ADR-0012 note of 2026-11-09). */
+  readonly allowedBy?: AllowingGrant;
 }
 
 /** A JavaScript identifier-like class name, or the plain type; never a message or a value. */
@@ -157,7 +161,12 @@ export async function authorize(
   }
 
   if (principal.kind === 'anonymous') throw new AppError(AUTH_REQUIRED);
-  const authenticated = authenticatedPrincipal(principal.identity);
+  // the provider's authentication facts travel with the request (ADR-0014 note of 2026-11-09): the
+  // staff strength rule reads them from the request an authoriser decided, whoever called `authorize`
+  const authenticated = authenticatedPrincipal(
+    principal.identity,
+    readAuthenticationFacts(principal.authentication),
+  );
   const request: AuthorizationRequest = Object.freeze({
     principal: authenticated,
     permission,
@@ -184,12 +193,14 @@ export async function authorize(
     );
   }
   if (decision.kind === 'deny') throw new AppError(AUTH_FORBIDDEN);
-  if (purpose === undefined) return request;
-  // the purpose hint is not part of the authority an audit record names
+  const allowedBy = decision.allowedBy;
+  if (purpose === undefined && allowedBy === undefined) return request;
+  // the purpose hint is not part of the authority an audit record names; the grant is
   return Object.freeze({
     principal: authenticated,
     permission,
     ...(resource === undefined ? {} : { resource }),
     ...(organizationId === undefined ? {} : { organizationId }),
+    ...(allowedBy === undefined ? {} : { allowedBy }),
   });
 }

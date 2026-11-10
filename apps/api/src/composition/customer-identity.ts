@@ -1,4 +1,8 @@
-import type { AuthIdentity, Authorizer } from '@fixora/platform-auth';
+import {
+  type AuthIdentity,
+  type Authorizer,
+  requireStaffGrantStrength,
+} from '@fixora/platform-auth';
 import { systemActorId } from '@fixora/platform-events';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
@@ -105,6 +109,11 @@ export function composeCustomerIdentity(
   const authorizer = createCustomerIdentityAuthorizer({
     database: deps.database,
     telemetry: deps.telemetry,
+    // counted before the pipeline's own floor (enforceStaffGrantStrength) refuses it, so a strength
+    // refusal is recorded as such and never as an allow
+    staffStrength: (principal, decision) => {
+      requireStaffGrantStrength(principal, decision, new Date());
+    },
   });
   const verificationActor = Object.freeze({
     type: 'system' as const,

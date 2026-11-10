@@ -200,9 +200,8 @@ async function allows(
  * The 404 rule of the household routes (FIX-ID-005 decision D7; specification invariant 2, the
  * ADR-0011 rule that a denied resource answers as unknown): the household is visible when the
  * actor may read it (`household.read`) or may perform the route's own permission on it (today
- * only a household role can; a `platform`-scope staff role reached `property-access.revoke` through
- * R17 (b) until FIX-SEC-004 HIGH review M-C withheld it, and grant-aware authorisation, hand-off
- * H-S1, decides whether it returns). Otherwise `notFound`, the body of an unknown id,
+ * a household role, or a `platform`-scope staff role through R17 (b), which the staff factor rule then
+ * holds to the staff factors and session, FIX-SEC-004 H-S1). Otherwise `notFound`, the body of an unknown id,
  * so possessing an id reveals nothing; the pipeline then authorises the route's own key, so a
  * member who may see the household but not invite gets 403. An authoriser outage throws through
  * unchanged (503).

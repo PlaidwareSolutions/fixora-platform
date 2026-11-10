@@ -83,8 +83,14 @@ export {
   MAX_RESOURCE_TYPE_LENGTH,
   isAuthorizationDecision,
   isAuthorizationPurpose,
+  isStaffGrant,
+  readAllowingGrant,
 } from './authorizer.js';
+export { enforceStaffGrantStrength, requireStaffGrantStrength } from './staff-grant.js';
+export type { StaffGrantStrengthOptions } from './staff-grant.js';
 export type {
+  AllowingGrant,
+  AllowingRoleKind,
   AuthorizationDecision,
   AuthorizationPurpose,
   AuthorizationRequest,

@@ -603,9 +603,10 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     expect(currentVersion).toBe(version + 2);
   });
 
-  // FIX-SEC-004 HIGH review M-C (interim): a platform_admin no longer revokes a household's grant
-  // through R17 (b). The 404 comes from the visibility probes, so no decision is counted at all
-  test('FIX-SEC-004 M-C: an admin revocation is refused by the visibility probes, with no decision counted', async () => {
+  // FIX-SEC-004 HIGH review M-C (interim) is retired by H-S1: a platform_admin revokes a household's
+  // grant through R17 (b) again, with the staff factors the pool signs in with (the refusal for a
+  // weak session is `staff-routes.integration.test.ts`)
+  test('H-S1: an admin revocation is allowed through the staff grant; the probes are counted apart', async () => {
     const owner = await activeUser(a());
     const householdId = await householdOf(owner);
     const grantId = await grantToHousehold(householdId);
@@ -614,24 +615,20 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
         (record) => record.kind === 'metric' && record.name === 'identity.authorization.decisions',
       ) as unknown as { labels: Record<string, string> }[];
     const from = decisionsOf().length;
-    const refused = await post(
+    const revoked = await post(
       root().principal,
       `/api/v1/property-access-grants/${grantId}/revoke`,
       'revokePropertyAccess',
     );
-    // the 404 rule: the admin may no longer act on the grant, so it is not found to them
-    expect([refused.status, refused.code]).toEqual([
-      404,
-      'IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND',
-    ]);
+    expect([revoked.status, revoked.data.state]).toEqual([200, 'revoked']);
     expect(
       decisionsOf()
         .slice(from)
         .map((record) => record.labels),
-    ).toEqual([]); // only visibility probes ran, and they are counted apart
+    ).toEqual([{ permission: 'property-access.revoke', result: 'allow' }]);
   });
 
-  test('review R2, D14: the 404-rule visibility probes are not counted as decisions; a successful owner revocation (an admin one before FIX-SEC-004 M-C) adds no deny', async () => {
+  test('review R2, D14: the 404-rule visibility probes are not counted as decisions; a successful owner revocation adds no deny', async () => {
     const owner = await activeUser(a());
     const householdId = await householdOf(owner);
     const grantId = await grantToHousehold(householdId);

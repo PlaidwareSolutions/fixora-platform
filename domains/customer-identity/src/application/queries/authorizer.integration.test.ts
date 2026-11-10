@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import {
   AUTH_AUTHORIZER_UNAVAILABLE,
   type AuthIdentity,
+  type AuthorizationDecision,
   type AuthorizationRequest,
   type AuthorizationResource,
   type Authorizer,
   authenticatedPrincipal,
   definePermission,
+  requireStaffGrantStrength,
 } from '@fixora/platform-auth';
 import { authorizerPortContractCases } from '@fixora/platform-auth/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
@@ -24,7 +26,11 @@ import { createTelemetry } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { AUTHORIZER_NAME, createIdentityAuthorizer } from './authorizer.js';
+import {
+  AUTHORIZER_NAME,
+  OWN_CONTEXT_PERMISSION_KEYS,
+  createIdentityAuthorizer,
+} from './authorizer.js';
 import {
   type Harness,
   TEST_SYSTEM,
@@ -91,6 +97,18 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
         : { principal: authenticatedPrincipal(identity), permission: perm(key), resource };
     return (await az().decide(request)).kind;
   };
+
+  /** The whole decision, to read the grant it names. */
+  const decision = async (
+    identity: AuthIdentity,
+    key: string,
+    resource?: AuthorizationResource,
+  ): Promise<AuthorizationDecision> =>
+    az().decide(
+      resource === undefined
+        ? { principal: authenticatedPrincipal(identity), permission: perm(key) }
+        : { principal: authenticatedPrincipal(identity), permission: perm(key), resource },
+    );
 
   /** The platform-scope role that holds `key`, assigned to `userId` by a direct insert. */
   const assignPlatformRoleHolding = async (userId: string, key: string): Promise<string> => {
@@ -403,8 +421,9 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await decide(adminIdentity, 'property-access.grant', property(randomUUID()))).toBe(
       'allow',
     );
-    // FIX-SEC-004 HIGH review M-C (interim, ADR-0012 note of 2026-11-07): R17 (b) no longer reaches
-    // the property write keys; the property reads still do
+    // the interim withholding of the property write keys (FIX-SEC-004 HIGH review M-C, 2026-11-07) is
+    // retired (ADR-0012 note of 2026-11-09): R17 (b) reaches them again, and every such allow names
+    // the staff grant, so the pipeline asks for the staff factors and session whatever the route
     expect(await decide(adminIdentity, 'property.read', property(propertyId))).toBe('allow');
     for (const key of [
       'property.update',
@@ -413,10 +432,10 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
       'equipment.write',
       'fact.dispute',
     ]) {
-      expect(await decide(adminIdentity, key, property(propertyId)), key).toBe('deny');
+      expect(await decide(adminIdentity, key, property(propertyId)), key).toBe('allow');
     }
     for (const key of ['property.create', 'property-access.revoke']) {
-      expect(await decide(adminIdentity, key, household(householdId)), key).toBe('deny');
+      expect(await decide(adminIdentity, key, household(householdId)), key).toBe('allow');
     }
     // the owner keeps every write through R17 (a)
     expect(await decide(owner.identity, 'property.archive', property(propertyId))).toBe('allow');
@@ -466,6 +485,163 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     });
     expect(await decide(ann.identity, 'user.suspend', user(owner.userId))).toBe('deny');
     expect(await decide(ann.identity, 'household.read', household(householdId))).toBe('deny');
+  });
+
+  test('H-S1: every allow names the grant that allowed it; a staff grant is named only when it is what allowed', async () => {
+    const adminIdentity = (
+      await sql<{ provider: string; subject: string }>(
+        'SELECT provider, subject FROM identity.auth_identity_references WHERE user_id = $1',
+        [administrator],
+      )
+    )[0];
+    if (adminIdentity === undefined) throw new Error('administrator has no identity');
+    const { owner, householdId, propertyId } = await householdWithProperty();
+    const staff = { role: 'platform_admin', roleKind: 'staff', scopeType: 'platform' };
+    // staff through R17 (b), on a key the staff role shares with the household owner
+    for (const [key, resource] of [
+      ['property.read', property(propertyId)],
+      ['property.update', property(propertyId)],
+      ['property-access.revoke', household(householdId)],
+      ['user.suspend', user(owner.userId)],
+    ] as const) {
+      expect(await decision(adminIdentity, key, resource), key).toEqual({
+        kind: 'allow',
+        allowedBy: staff,
+      });
+    }
+    // the household owner through the relationship: a customer grant at household scope
+    for (const [key, resource] of [
+      ['property.read', property(propertyId)],
+      ['property.update', property(propertyId)],
+      ['property-access.revoke', household(householdId)],
+    ] as const) {
+      expect(await decision(owner.identity, key, resource), key).toEqual({
+        kind: 'allow',
+        allowedBy: { role: 'owner', roleKind: 'customer', scopeType: 'household' },
+      });
+    }
+    // a staff member who is also a member of the household acts as a member there (not as staff),
+    // and as staff on every other household
+    const own = await householdWithProperty();
+    await sql(
+      'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+      [own.householdId, administrator, 'owner'],
+    );
+    expect(await decision(adminIdentity, 'property.update', property(own.propertyId))).toEqual({
+      kind: 'allow',
+      allowedBy: { role: 'owner', roleKind: 'customer', scopeType: 'household' },
+    });
+    expect(await decision(adminIdentity, 'property.update', property(propertyId))).toEqual({
+      kind: 'allow',
+      allowedBy: staff,
+    });
+    // own context names none; a deny names none
+    expect(await decision(owner.identity, 'account.read', user(owner.userId))).toEqual({
+      kind: 'allow',
+    });
+    expect(await decision(owner.identity, 'user.suspend', user(owner.userId))).toEqual({
+      kind: 'deny',
+    });
+  });
+
+  test('H-S1 review n-2: a bare allow (no allowedBy) is produced only for the own-context keys, whatever the key, actor or resource', async () => {
+    const adminIdentity = (
+      await sql<{ provider: string; subject: string }>(
+        'SELECT provider, subject FROM identity.auth_identity_references WHERE user_id = $1',
+        [administrator],
+      )
+    )[0];
+    if (adminIdentity === undefined) throw new Error('administrator has no identity');
+    const { owner, householdId, propertyId } = await householdWithProperty();
+    const keys = await sql<{ key: string; resource_type: string | null }>(
+      'SELECT key, resource_type FROM identity.permissions ORDER BY key',
+    );
+    expect(keys.length).toBeGreaterThan(80);
+    const bare = new Set<string>();
+    let allowed = 0;
+    for (const who of [adminIdentity, owner.identity]) {
+      for (const { key, resource_type: type } of keys) {
+        const resource: AuthorizationResource | undefined =
+          type === null
+            ? undefined
+            : type === 'household'
+              ? household(householdId)
+              : type === 'property'
+                ? property(propertyId)
+                : type === 'user'
+                  ? user(owner.userId)
+                  : { type, id: randomUUID() };
+        const decided = await az().decide({
+          principal: authenticatedPrincipal(who),
+          permission: perm(key),
+          ...(resource === undefined ? {} : { resource }),
+          ...(type === 'organization' ? { organizationId: randomUUID() } : {}),
+        });
+        if (decided.kind !== 'allow') continue;
+        allowed += 1;
+        if (decided.allowedBy === undefined) bare.add(key);
+      }
+    }
+    expect(allowed).toBeGreaterThan(30);
+    // the full set: any future bare allow for another key fails here
+    expect([...bare].sort()).toEqual([...OWN_CONTEXT_PERMISSION_KEYS].sort());
+  });
+
+  test('H-S1 review m-1: an allow the strength rule refuses is counted strength_refused, never allow', async () => {
+    const adminIdentity = (
+      await sql<{ provider: string; subject: string }>(
+        'SELECT provider, subject FROM identity.auth_identity_references WHERE user_id = $1',
+        [administrator],
+      )
+    )[0];
+    if (adminIdentity === undefined) throw new Error('administrator has no identity');
+    const { propertyId } = await householdWithProperty();
+    const guarded = createIdentityAuthorizer({
+      database: db(),
+      telemetry: createTelemetry({ identity: IDENTITY, exporter }),
+      staffStrength: (principal, decision) => {
+        requireStaffGrantStrength(principal, decision, new Date());
+      },
+    });
+    exporter.clear();
+    const weak = authenticatedPrincipal(adminIdentity, {
+      authenticatedAt: new Date().toISOString(),
+      factors: ['email_code'],
+      emailVerified: true,
+      sessionStartedAt: new Date().toISOString(),
+    });
+    const refusal = await guarded
+      .decide({
+        principal: weak,
+        permission: perm('property.update'),
+        resource: property(propertyId),
+      })
+      .catch((error: unknown) => error);
+    expect(isAppError(refusal) && refusal.code).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+    const strong = authenticatedPrincipal(adminIdentity, {
+      authenticatedAt: new Date().toISOString(),
+      factors: ['email_code', 'totp'],
+      emailVerified: true,
+      sessionStartedAt: new Date().toISOString(),
+    });
+    expect(
+      (
+        await guarded.decide({
+          principal: strong,
+          permission: perm('property.update'),
+          resource: property(propertyId),
+        })
+      ).kind,
+    ).toBe('allow');
+    const counted = exporter.records
+      .filter(
+        (record) => record.kind === 'metric' && record.name === 'identity.authorization.decisions',
+      )
+      .map((record) => (record as { labels?: Record<string, string> }).labels);
+    expect(counted).toEqual([
+      { permission: 'property.update', result: 'strength_refused' },
+      { permission: 'property.update', result: 'allow' },
+    ]);
   });
 
   test('D2, R2: a revocation applies on the next decision; nothing is cached (AC-05, AC-19)', async () => {

@@ -50,6 +50,7 @@ describe('the entry points', () => {
       'authenticatedPrincipal',
       'authorize',
       'definePermission',
+      'enforceStaffGrantStrength',
       'isAuthIdentity',
       'isAuthenticatedPrincipal',
       'isAuthenticationVerdict',
@@ -57,13 +58,16 @@ describe('the entry points', () => {
       'isAuthorizationPurpose',
       'isPermissionDefinition',
       'isPrincipal',
+      'isStaffGrant',
       'parseAuthorizationHeader',
+      'readAllowingGrant',
       'readAuthenticationFacts',
       'requireAuthenticated',
       'requireMultiFactor',
       'requireRecentAuthentication',
       'requireRecentAuthenticationAt',
       'requireSessionWithin',
+      'requireStaffGrantStrength',
     ]);
   });
 

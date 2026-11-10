@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { STAFF_WITHHELD_PERMISSION_KEYS } from '@fixora/domain-customer-identity';
 
 import { AUTH_AUTHORIZER_UNAVAILABLE } from '@fixora/platform-auth';
 import type { Authorizer } from '@fixora/platform-auth';
@@ -350,8 +349,6 @@ interface Cell {
 const UNAUTHENTICATED: Cell = { status: 401, code: 'AUTH_REQUIRED' };
 const FORBIDDEN: Cell = { status: 403, code: 'AUTH_FORBIDDEN' };
 const HIDDEN: Cell = { status: 404, code: 'HOME_PROPERTY_NOT_FOUND' };
-/** FIX-SEC-004 M-C: what the admin is answered when it may no longer create a property. */
-const ADMIN_CREATE_REFUSED: Cell = FORBIDDEN;
 
 /** OD-HOME-002-01 (open; deny kept): what a household member is refused. */
 const MEMBER_REFUSED: ReadonlySet<string> = new Set([
@@ -368,10 +365,6 @@ const MEMBER_REFUSED: ReadonlySet<string> = new Set([
  */
 function expectedCell(route: MatrixRoute, kind: ActorKind): Cell {
   if (kind === 'anonymous') return UNAUTHENTICATED;
-  // FIX-SEC-004 HIGH review M-C (interim): platform staff are refused the property write keys
-  if (kind === 'admin' && STAFF_WITHHELD_PERMISSION_KEYS.has(route.permission)) {
-    return route.group === 'create' ? ADMIN_CREATE_REFUSED : FORBIDDEN;
-  }
   const allowed: Cell = { status: route.success };
   switch (route.group) {
     case 'list':
@@ -760,26 +753,14 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         expect([missing.status, missing.body.error]).toEqual([hidden.status, hidden.body.error]);
         expect(Object.keys(missing.body).sort()).toEqual(Object.keys(hidden.body).sort());
       }
-      // the admin may reach any property: an id with no row is the same 404 (failure inventory);
-      // FIX-SEC-004 M-C: a property write key the admin is refused answers 403 for every id, so the
-      // refusal says nothing about whether the property exists
+      // the admin may reach any property: an id with no row is the same 404 (failure inventory)
       const hidden = await send(route, principalOf('stranger'), context(fixture));
       const absent = await send(route, principalOf('admin'), context(unknown));
-      if (STAFF_WITHHELD_PERMISSION_KEYS.has(route.permission)) {
-        const present = await send(route, principalOf('admin'), context(fixture));
-        expect([route.operationId, absent.status, absent.code]).toEqual([
-          route.operationId,
-          403,
-          'AUTH_FORBIDDEN',
-        ]);
-        expect([present.status, present.body.error]).toEqual([absent.status, absent.body.error]);
-      } else {
-        expect([route.operationId, absent.status, absent.body.error]).toEqual([
-          route.operationId,
-          hidden.status,
-          hidden.body.error,
-        ]);
-      }
+      expect([route.operationId, absent.status, absent.body.error]).toEqual([
+        route.operationId,
+        hidden.status,
+        hidden.body.error,
+      ]);
     }
     expect(await homeRowCounts(a().admin)).toEqual(before);
   });

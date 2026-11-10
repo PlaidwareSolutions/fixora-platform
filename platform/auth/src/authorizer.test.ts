@@ -7,6 +7,8 @@ import {
   MAX_RESOURCE_ID_LENGTH,
   MAX_RESOURCE_TYPE_LENGTH,
   isAuthorizationDecision,
+  isStaffGrant,
+  readAllowingGrant,
   readDecision,
   readResource,
 } from './authorizer.js';
@@ -80,6 +82,47 @@ describe('the decision', () => {
     };
     expect(readDecision(changing)).toEqual({ kind: 'deny' });
     expect(reads).toBe(1);
+  });
+});
+
+describe('the allowing grant (FIX-SEC-004 H-S1)', () => {
+  const staff = { role: 'platform_admin', roleKind: 'staff', scopeType: 'platform' } as const;
+
+  test('an allow may name the grant that allowed it, read as a fresh frozen copy', () => {
+    const input = { kind: 'allow', allowedBy: { ...staff } };
+    const decision = readDecision(input);
+    expect(decision).toEqual({ kind: 'allow', allowedBy: staff });
+    expect(decision).not.toBe(input);
+    expect(Object.isFrozen(decision)).toBe(true);
+    expect(Object.isFrozen((decision as { allowedBy: object }).allowedBy)).toBe(true);
+    expect(isAuthorizationDecision(input)).toBe(true);
+  });
+
+  test('a malformed grant makes the value no decision, never a plain allow', () => {
+    const cases: unknown[] = [
+      { kind: 'allow', allowedBy: undefined },
+      { kind: 'allow', allowedBy: null },
+      { kind: 'allow', allowedBy: 'staff' },
+      { kind: 'allow', allowedBy: { role: 'platform_admin', scopeType: 'platform' } },
+      { kind: 'allow', allowedBy: { ...staff, roleKind: 'admin' } },
+      { kind: 'allow', allowedBy: { ...staff, role: 'Platform Admin' } },
+      { kind: 'allow', allowedBy: { ...staff, scopeType: '' } },
+      { kind: 'allow', allowedBy: { ...staff, extra: 1 } },
+      { kind: 'deny', allowedBy: staff },
+      { kind: 'allow', allowedBy: staff, reason: 'extra' },
+    ];
+    for (const value of cases) expect(readDecision(value)).toBeUndefined();
+  });
+
+  test('only a staff role kind is a staff grant', () => {
+    expect(isStaffGrant(readAllowingGrant(staff))).toBe(true);
+    expect(isStaffGrant({ role: 'homeowner', roleKind: 'customer', scopeType: 'platform' })).toBe(
+      false,
+    );
+    expect(
+      isStaffGrant({ role: 'contractor_admin', roleKind: 'partner', scopeType: 'organization' }),
+    ).toBe(false);
+    expect(isStaffGrant(undefined)).toBe(false);
   });
 });
 

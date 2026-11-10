@@ -1,5 +1,7 @@
 import {
   AUTH_AUTHORIZER_UNAVAILABLE,
+  type AllowingGrant,
+  type AuthenticatedPrincipal,
   type AuthorizationDecision,
   type AuthorizationRequest,
   type AuthorizationResource,
@@ -20,7 +22,10 @@ import { ACCOUNT_READ } from './current-user.js';
 import type { Permission } from '../../domain/aggregates/role-catalog.js';
 import type { UserStatus } from '../../domain/aggregates/user-account.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
-import { authorizationRepository } from '../../infrastructure/repositories/authorization-repository.js';
+import {
+  type GrantRef,
+  authorizationRepository,
+} from '../../infrastructure/repositories/authorization-repository.js';
 import { userAccountRepository } from '../../infrastructure/repositories/user-account-repository.js';
 import { ACCOUNT_REGISTER } from '../commands/register-user.js';
 
@@ -52,6 +57,13 @@ import { ACCOUNT_REGISTER } from '../commands/register-user.js';
  *    grant to a user directly grants nothing in Wave 1 (reading R-D); a `user`-typed key is reached
  *    only through (b).
  *
+ * **The allow names its grant** (FIX-SEC-004 hand-off H-S1; ADR-0012 note of 2026-11-09): every allow
+ * but an own-context one carries `allowedBy` (role key, role kind, scope type) of the grant that
+ * allowed it. Where more than one would, the relationship (household, organization membership, or a
+ * non-staff platform role) is named before the staff grant, so a staff member's own capability never
+ * counts as staff authority and a staff grant is named only when it is what allowed. The pipeline
+ * applies the staff factor and session rules to a staff grant on any route (ADR-0014 note of 2026-11-09).
+ *
  * **Organization** (FIX-ID-007): a key of resource type `organization` is decided from the
  * request's `organizationId`, which the route resolved from the owning domain's facade: absent or
  * malformed denies; platform staff holding the key are allowed (R17 (b)); otherwise the user needs
@@ -71,7 +83,7 @@ export const IDENTITY_AUTHORIZATION_DECISIONS = defineCounter({
   name: 'identity.authorization.decisions',
   unit: '1',
   description:
-    'Customer & Identity Authorizer decisions (FIX-ID-005 D14) by permission key and result: allow, deny or unavailable; the deny rate by permission surfaces a matrix mistake.',
+    'Customer & Identity Authorizer decisions (FIX-ID-005 D14) by permission key and result: allow, deny, strength_refused (an allow through a staff grant that the staff factor and session rule refused, H-S1) or unavailable; the deny rate by permission surfaces a matrix mistake.',
   labels: ['permission', 'result'],
 });
 
@@ -105,27 +117,17 @@ export const OWN_CONTEXT_PERMISSION_KEYS: ReadonlySet<string> = new Set(
     .map((declared) => declared.permission.key),
 );
 
-/**
- * Interim hardening (FIX-SEC-004 HIGH review M-C; lead ruling 2026-11-07, interim, founder visibility
- * next round; ADR-0012 note of 2026-11-07 on R17 (b)): the property write keys a `platform`-scope
- * `staff` role no longer reaches through R17 (b). Their routes are homeowner routes, which do not
- * declare the staff factor and session rules, so a staff grant there would act with one factor and a
- * session of up to 30 days. Reads stay; `property-access.grant` (a `/manage` route under the staff
- * rules) stays. A staff member who is also a household member keeps what (a) gives them. Reversed by
- * grant-aware authorisation (FIX-SEC-004 hand-off H-S1). No `/manage` route may declare one of these
- * keys (`apps/api/src/staff-routes.test.ts`).
- */
-export const PLATFORM_STAFF_WITHHELD_KEYS: ReadonlySet<string> = new Set([
-  'property.create',
-  'property.update',
-  'property.activate',
-  'property.archive',
-  'equipment.write',
-  'fact.dispute',
-  'property-access.revoke',
-]);
-
 const ALLOW: AuthorizationDecision = Object.freeze({ kind: 'allow' });
+
+/** An allow that names the grant behind it (ADR-0012 note of 2026-11-09). */
+function allowedBy(grant: GrantRef): AuthorizationDecision {
+  const named: AllowingGrant = Object.freeze({
+    role: grant.role,
+    roleKind: grant.roleKind,
+    scopeType: grant.scopeType,
+  });
+  return Object.freeze({ kind: 'allow', allowedBy: named });
+}
 const DENY: AuthorizationDecision = Object.freeze({ kind: 'deny' });
 
 type Resolved =
@@ -169,21 +171,20 @@ async function organizationDecision(
   ) {
     return DENY;
   }
-  if (
-    await authorizationRepository.platformRoleHoldsPermission(tx, {
-      userId,
-      permissionId: permission.id,
-      staffOnly: true,
-    })
-  ) {
-    return ALLOW;
-  }
-  const held = await authorizationRepository.organizationRoleHoldsPermission(tx, {
+  // the membership grant is named first, so a staff member who also holds a partner role in this
+  // organization acts as that partner; only when it does not allow does the staff grant (R17 (b))
+  const held = await authorizationRepository.organizationRoleGrant(tx, {
     organizationId,
     userId,
     permissionId: permission.id,
   });
-  return held ? ALLOW : DENY;
+  if (held !== undefined) return allowedBy(held);
+  const staff = await authorizationRepository.platformRoleGrant(tx, {
+    userId,
+    permissionId: permission.id,
+    staffOnly: true,
+  });
+  return staff === undefined ? DENY : allowedBy(staff);
 }
 
 async function resourceDecision(
@@ -199,45 +200,44 @@ async function resourceDecision(
   if (organizationId !== undefined && permission.resourceType !== 'organization') return DENY;
   if (permission.resourceType === null) {
     if (!isOwnOrNoResource(resource, userId)) return DENY; // another user's account, or R9
-    const held = await authorizationRepository.platformRoleHoldsPermission(tx, {
+    const held = await authorizationRepository.platformRoleGrant(tx, {
       userId,
       permissionId: permission.id,
       staffOnly: false,
     });
-    return held ? ALLOW : DENY;
+    return held === undefined ? DENY : allowedBy(held);
   }
   if (permission.resourceType === 'organization') {
     return organizationDecision(tx, userId, permission, resource, organizationId);
   }
   if (resource?.type !== permission.resourceType) return DENY; // R17: a missing or mismatched resource
   if (!isUuid(resource.id)) return DENY; // no identity row has such an id: nothing to relate to
-  if (
-    !PLATFORM_STAFF_WITHHELD_KEYS.has(permission.key) &&
-    (await authorizationRepository.platformRoleHoldsPermission(tx, {
-      userId,
-      permissionId: permission.id,
-      staffOnly: true,
-    }))
-  ) {
-    return ALLOW; // R17 (b): platform scope contains every resource, but the withheld keys (M-C)
-  }
+  // R17 (a) first: the relationship the person holds (household role, or a household's grant on the
+  // property) is named when it allows; only when it does not does R17 (b) allow through a staff grant,
+  // so a staff member's own household is never counted as staff authority
+  let held: GrantRef | undefined;
   if (permission.resourceType === 'household') {
-    const held = await authorizationRepository.householdRoleHoldsPermission(tx, {
+    held = await authorizationRepository.householdRoleGrant(tx, {
       householdId: resource.id,
       userId,
       permissionId: permission.id,
     });
-    return held ? ALLOW : DENY;
-  }
-  if (permission.resourceType === 'property') {
-    const held = await authorizationRepository.householdGrantHoldsPermission(tx, {
+  } else if (permission.resourceType === 'property') {
+    held = await authorizationRepository.householdPropertyGrant(tx, {
       propertyId: resource.id,
       userId,
       permissionId: permission.id,
     });
-    return held ? ALLOW : DENY;
   }
-  return DENY; // a user-typed key, or a type no relationship expresses: (b) only
+  if (held !== undefined) return allowedBy(held);
+  // R17 (b): platform scope contains every resource; the decision names the staff grant, so the staff
+  // factor and session rules apply whatever route asked (ADR-0014 note of 2026-11-09)
+  const staff = await authorizationRepository.platformRoleGrant(tx, {
+    userId,
+    permissionId: permission.id,
+    staffOnly: true,
+  });
+  return staff === undefined ? DENY : allowedBy(staff); // a user-typed key reaches only (b)
 }
 
 /** One decision over current rows, in the given transaction (D2 to D4). */
@@ -264,13 +264,24 @@ export interface IdentityAuthorizerOptions {
   readonly database: Database;
   /** The FIX-OBS-002 telemetry port for the counter and the histogram (D14). */
   readonly telemetry: Telemetry;
+  /**
+   * The staff strength rule (ADR-0014 note of 2026-11-09), applied to the decision before it is
+   * counted: throws the refusal when the decision allows through a staff grant and the session is not
+   * strong enough. The composition passes `requireStaffGrantStrength` bound to its clock; the pipeline
+   * applies the same rule again over every authoriser as the floor. With it, a refused allow is counted
+   * as `strength_refused`, never as `allow` (H-S1 review m-1).
+   */
+  readonly staffStrength?: (
+    principal: AuthenticatedPrincipal,
+    decision: AuthorizationDecision,
+  ) => void;
 }
 
 /** The `Authorizer` the `apps/api` bootstrap composes (D15). */
 export function createIdentityAuthorizer(options: IdentityAuthorizerOptions): Authorizer {
   if (!isRecord(options))
     throw new TypeError('createIdentityAuthorizer: options must be an object');
-  const { database, telemetry } = options;
+  const { database, telemetry, staffStrength } = options;
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError('createIdentityAuthorizer: database must be a Database');
   }
@@ -306,6 +317,12 @@ export function createIdentityAuthorizer(options: IdentityAuthorizerOptions): Au
         observe(key, 'unavailable', startedAt, probe);
         // S6: the Authorizer cannot read its data; authorize answers 503 with this code
         throw new AppError(AUTH_AUTHORIZER_UNAVAILABLE, { cause: error });
+      }
+      try {
+        staffStrength?.(request.principal, decision);
+      } catch (refusal) {
+        observe(key, 'strength_refused', startedAt, probe);
+        throw refusal;
       }
       observe(key, decision.kind, startedAt, probe);
       return decision;

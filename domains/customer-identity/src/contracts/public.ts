@@ -31,7 +31,6 @@ import { isRecord } from '@fixora/shared-types';
 
 import {
   type IdentityAuthorizerOptions,
-  PLATFORM_STAFF_WITHHELD_KEYS,
   createIdentityAuthorizer,
   isSoleActivePlatformHolder,
 } from '../application/queries/authorizer.js';
@@ -130,13 +129,6 @@ export function createCustomerIdentityFacade(
 }
 
 export type CustomerIdentityAuthorizerOptions = IdentityAuthorizerOptions;
-
-/**
- * FIX-SEC-004 HIGH review M-C (interim): the permission keys the Authorizer no longer allows through
- * a `platform`-scope staff role (R17 (b)); exported so the API's staff-route guard can assert that no
- * `/manage` route declares one.
- */
-export const STAFF_WITHHELD_PERMISSION_KEYS: ReadonlySet<string> = PLATFORM_STAFF_WITHHELD_KEYS;
 
 /** The Customer & Identity `Authorizer` (FIX-ID-005 D2), for the composition root. */
 export function createCustomerIdentityAuthorizer(options: CustomerIdentityAuthorizerOptions) {
