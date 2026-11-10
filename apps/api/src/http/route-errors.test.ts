@@ -19,7 +19,10 @@ describe('pipelineErrors', () => {
     };
     const plain = routeErrorCodes(defineRoute({ ...base, access: { permission: PERMISSION } }));
     expect(plain).not.toContain('AUTH_RECENT_SIGN_IN_REQUIRED');
-    expect(plain).not.toContain('AUTH_MULTI_FACTOR_REQUIRED');
+    // the factor and age codes are on every authorising route: a staff grant is held to them whatever
+    // the route declares (ADR-0014 note of 2026-11-09, FIX-SEC-004 H-S1)
+    expect(plain).toContain('AUTH_MULTI_FACTOR_REQUIRED');
+    expect(plain).toContain('AUTH_SESSION_TOO_OLD');
     const strict = routeErrorCodes(
       defineRoute({
         ...base,
@@ -87,8 +90,10 @@ describe('pipelineErrors', () => {
       'AUTH_CREDENTIAL_EXPIRED',
       'AUTH_CREDENTIAL_INVALID',
       'AUTH_FORBIDDEN',
+      'AUTH_MULTI_FACTOR_REQUIRED',
       'AUTH_PROVIDER_UNAVAILABLE',
       'AUTH_REQUIRED',
+      'AUTH_SESSION_TOO_OLD',
       'DATABASE_COMMIT_UNKNOWN',
       'DATABASE_SERIALIZATION_FAILURE',
       'DATABASE_STATEMENT_FAILED',
