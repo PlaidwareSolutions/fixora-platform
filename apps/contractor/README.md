@@ -29,14 +29,20 @@ organization context by **FIX-CON-001** (`docs/implementation/FIX-CON-001-plan.m
 - Invitation links (Invitation acceptance D7): `/organization-invitations/accept` is a one-page bounce that forwards the link, fragment included, to the technician app (`PUBLIC_TECHNICIAN_APP_ORIGIN`, optional); the acceptance screen itself lives there.
 - Funnel events (`src/lib/reporting.ts`; names only, no identifiers): `sign_in_started`,
   `sign_in_completed`, `organization_context_viewed`, `no_organization_viewed`, `profile_viewed`,
-  `profile_saved`, `agreement_accepted`, `service_zones_viewed`, `service_zones_saved`.
+  `profile_saved`, `agreement_accepted`, `service_zones_viewed`, `service_zones_saved`,
+  `technician_invited`, `members_viewed`, `member_removed`, `team_viewed`, `member_roles_changed`.
+- Invite and remove (FIX-CON-004): `/technicians/invite` creates the technician slot and an
+  organization invitation and shows the one-time link exactly once for the administrator to copy and
+  send (OD-W3-14); the link lives only in the screen's state, never in storage, the address bar, a
+  report or a log. `/technicians/members` lists the company's members and removes one after a confirm
+  step (the member's access ends on their next request). The server authorizes both.
 - Team and roles (FIX-CON-011): `/team`. The members come from `listOrganizationMembers`; an administrator sets the complete role set of one member through `changeOrganizationMemberRoles` after a review step that names the consequences. The roles on offer are OD-W3-07's two (administrator and technician, one or both), looked up in the shared label table and sent, never compared (ADR-0012 R10). A member holding a role outside the table has no button (fail closed). The server decides everything, including the last-administrator refusal; funnel names `team_viewed` and `member_roles_changed`.
 - Service areas (FIX-CON-007): `/service-zones`. The regions, their ZIP lists and the trades are read from the server (`getServiceZoneOptions`); the app holds none (a source scan keeps it so). A save sends the whole set at the contractor version, also for a technician's zones.
 - Tests: `pnpm --filter @fixora/contractor-web test` (unit) and `tests/e2e/src/specs/con-001-context.spec.ts`.
 
 ## What is deliberately not here
 
-Owned by later requirements and not to be added ahead of them: roster, invitation,
+Owned by later requirements and not to be added ahead of them:
 credential, insurance, territory, availability, reporting and payout screens (FIX-CON-003 to 012);
 any profile field beyond the legal name (OD-CON-002-01) and any agreement wording (OD-W3-01);
 organization switching; contractor sign-up and password or passkey screens; design tokens and UI

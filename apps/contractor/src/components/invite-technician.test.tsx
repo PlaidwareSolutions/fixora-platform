@@ -1,0 +1,53 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import { LinkLostPanel, LinkPanel } from './invite-technician';
+
+const LINK =
+  'https://contractor.example.test/organization-invitations/accept#token=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
+
+describe('the invitation panels (FIX-CON-004)', () => {
+  it('shows the link in a read-only field with the server expiry and says it is shown once', () => {
+    const markup = renderToStaticMarkup(
+      <LinkPanel
+        link={LINK}
+        expiresAt="2026-11-16T00:00:00.000Z"
+        copied={false}
+        copyFailed={false}
+        onCopy={() => undefined}
+        onDone={() => undefined}
+      />,
+    );
+    expect(markup).toContain('readOnly=""');
+    expect(markup).toContain(`value="${LINK}"`);
+    expect(markup).toContain('only once');
+    expect(markup).toContain('expires on 2026-11-16');
+    expect(markup).toContain('Copy link');
+    expect(markup).toContain('Done, I have copied the link');
+    expect(markup).toContain('do not send this link to anyone yet');
+  });
+
+  it('says so when copying was not possible', () => {
+    const markup = renderToStaticMarkup(
+      <LinkPanel
+        link={LINK}
+        expiresAt="2026-11-16T00:00:00.000Z"
+        copied={false}
+        copyFailed
+        onCopy={() => undefined}
+        onDone={() => undefined}
+      />,
+    );
+    expect(markup).toContain('select the link and copy it');
+  });
+
+  it('offers cancel-and-recreate, with no link, when the link cannot be shown again', () => {
+    const markup = renderToStaticMarkup(
+      <LinkLostPanel pending={false} onRecreate={() => undefined} />,
+    );
+    expect(markup).toContain('cannot be shown again');
+    expect(markup).toContain('Cancel it and create a new link');
+    expect(markup).not.toContain('token=');
+    expect(markup).not.toContain('<input');
+  });
+});
