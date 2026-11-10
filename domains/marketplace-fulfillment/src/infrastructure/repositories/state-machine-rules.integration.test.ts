@@ -140,11 +140,16 @@ describe('FIX-FUL-003: the rules over real rows', () => {
       const lost = results.filter((r) => r.status === 'rejected');
       expect(won, `round ${String(round)}`).toHaveLength(1);
       expect(lost).toHaveLength(1);
-      // Which refusal the loser meets depends on timing: it read before the winner committed (the
-      // claim is a stale compare-and-set), or after (its offer is already WITHDRAWN). Both are refusals.
-      expect(['VERSION_CONFLICT', 'FULFILLMENT_INVALID_STATE_TRANSITION']).toContain(
-        (lost[0]?.reason as { code?: string } | undefined)?.code,
-      );
+      // Which refusal the loser meets depends on where the winner's commit lands among its reads:
+      // every read stale -> the claim's compare-and-set fails (VERSION_CONFLICT); its own offer
+      // read fresh, already WITHDRAWN -> the transition refuses; its own offer read stale but the
+      // sibling list fresh, showing the winner ACCEPTED -> requireNoAcceptedOffer refuses. All
+      // three are refusals of the same doomed acceptance.
+      expect([
+        'VERSION_CONFLICT',
+        'FULFILLMENT_INVALID_STATE_TRANSITION',
+        'FULFILLMENT_OFFER_ALREADY_ACCEPTED',
+      ]).toContain((lost[0]?.reason as { code?: string } | undefined)?.code);
       const final = await inTx((tx) => jobOfferRepository.listOffersForRequest(tx, requestId));
       expect(final.map((o) => o.state).sort()).toEqual(['ACCEPTED', 'WITHDRAWN']);
     }
