@@ -1,0 +1,15 @@
+{
+  "provider": "vertex",
+  "model": "gemini-3-flash-preview",
+  "case": "ac-frozen-line",
+  "dryRun": false,
+  "latencyMs": 6939,
+  "usage": {
+    "inputUnits": 2707,
+    "outputUnits": 1212
+  },
+  "rawText": "{\n  \"schemaVersion\": 1,\n  \"output\": {\n    \"fault_hypothesis\": \"Evaporator coil freeze-up caused by severe airflow restriction from a heavily clogged air filter.\",\n    \"confidence\": \"high\",\n    \"safety_hazard\": \"Potential for water damage or flooding when the ice thaws; risk of permanent compressor failure if the unit continues to run while frozen.\",\n    \"next_step\": \"technician\",\n    \"rationale\": \"The combination of a filter that has not been changed in over a year, weak airflow from vents, and visible frost on both the evaporator coil and the outdoor suction line confirms a system freeze-up. The restricted airflow prevents the refrigerant from absorbing heat, causing temperatures to drop below freezing. A technician is required to verify the refrigerant charge and ensure no mechanical damage occurred during the freeze-up.\"\n  }\n}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

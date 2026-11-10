@@ -2,43 +2,55 @@
 
 **Status:** DRAFT  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08); sequenced when its wave is planned  
+**Sequence:** 06 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`). Moved here from Wave 3 by W3-C3 (2026-11-08)  
 **Priority:** P0  
 **Owner:** platform  
-**Participating domains:** Marketplace Fulfillment through the API  
+**Participating domains:** Marketplace Fulfillment and Marketplace Supply through the API  
 **Client applications:** Technician  
-**Dependencies:** FIX-FUL-001 to 005 (Wave 4), FIX-SUP-005  
-**Required reading:** Technician App Specification; Client Experience Standard; FIX-HO-001 record; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
+**Dependencies:** FIX-FUL-001 to FIX-FUL-005, FIX-SUP-005, FIX-TECH-001  
+**Required reading:** Technician App Specification (sections 1 to 8, 10, 11, 14, 16 to 22); Client Experience Standard; FIX-HO-001 and FIX-TECH-001 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-4/outline.md`; `docs/execution/wave-4/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal). Its move out of Wave 3 is a proposal (W3-C3, OD-W3-12); the sequence approval of 2026-11-07 does not cover it.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
-As the catalog title. **Cannot be finished in Wave 3.** Offers do not exist before Fulfillment.
+Show an approved, active technician the job offers that are open to them, how long each stays open, and a clear empty or blocked state, in the Technician app.
 
 ## User / Actor
 
-Technicians.
+Approved, active technicians (a contractor administrator does not see a technician's offers unless the plan finds a source that says so).
+
+## Preconditions
+
+- Every dependency is DONE.
+- The generated API client carries the DTOs this screen needs (FIX-HO-002 pattern).
 
 ## Primary Flow
 
-1. Proposed: move to Wave 4 (W3-C3), or keep an empty-state screen (OD-W3-12).
+1. Fetch the technician's open offers through the generated client and render them with the expiry the server states.
+2. Render an offer list that shows area-level information only until acceptance, as the server DTO carries it (OD-W4-09).
+3. Show a blocked state with the reason when the technician is not eligible (credential or insurance state, suspension), so no one travels unnecessarily (Technician App Specification section 3).
+4. Refresh by polling or SSE; the badge count is a projection that reconciles with the server.
+5. Show a plain empty state when there are no offers; this is the normal state while no matching policy is active.
 
 ## Business Rules / Invariants
 
-- Offers do not exist before Fulfillment.
+- Offers do not exist before Fulfillment; the screen shows only what FUL-002's queries return.
+- An expired or withdrawn offer is shown as such and cannot be acted on.
+- No distance, price or earnings figure is displayed unless the DTO carries one (OD-W4-03, OD-W4-08).
+- The client never computes eligibility.
 
 ## Policy Decisions
 
-None.
+None: the client holds no policy. Server decisions are displayed, not recomputed.
 
 ## Authorization
 
-Server-side.
+Server-side. The client hides what the server refuses; it never grants.
 
 ## API Contracts
 
-Waits for Fulfillment.
+Reads `GetJobOffer` and an offer-list query. A list query is not in specification section 8; the plan records whether FUL-002 adds it by amendment (ambiguity A-5).
 
 ## Events Published
 
@@ -54,15 +66,18 @@ None.
 
 ## Data Changes
 
-Set by the plan.
+None (client only; local cache and drafts follow the Client Experience Standard and are non-authoritative).
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003 records.
+Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
 
 ## Acceptance Criteria
 
-- [ ] Written when OD-W3-12 is answered.
+- [ ] Open offers render with server-stated expiry; expired ones are inert.
+- [ ] Blocked and empty states render with the server's reason.
+- [ ] No address beyond the policy allowance appears in DOM, network response or logs.
+- [ ] Accessibility and responsive baseline met for the new screens.
 
 ## Tests
 
@@ -70,14 +85,16 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Everything until OD-W3-12 is answered.
+- Accept or decline (FIX-TECH-003).
+- Notifications and push (Wave 7; OD-W4-07).
+- Earnings (Wave 6).
 
 ## Open Decisions
 
-OD-W3-12
+OD-W4-02, OD-W4-07, OD-W4-09.
 
-Register: `docs/execution/wave-3/founder-decisions-needed.md`, and `docs/execution/wave-2/founder-decisions-needed.md` section 4. No value here is invented.
+Register: `docs/execution/wave-4/founder-decisions-needed.md`. No value here is invented.
 
 ## Definition of Done
 
-As the Wave 2 requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+As the Wave 2 and Wave 3 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.

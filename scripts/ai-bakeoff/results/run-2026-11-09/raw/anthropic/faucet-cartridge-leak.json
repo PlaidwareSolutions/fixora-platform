@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "faucet-cartridge-leak",
+  "dryRun": false,
+  "latencyMs": 5243,
+  "usage": {
+    "inputUnits": 1484,
+    "outputUnits": 577
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"Worn or failed cartridge in a ten-year-old single-handle kitchen faucet. A worn cartridge would explain the constant spout drip when off (it no longer seals) and the stiff, gritty handle (mineral deposits or wear inside). Worn O-rings or seals on the cartridge or handle/body interface would explain water seeping around the handle base when the faucet is running. This is probably a replaceable internal part rather than a reason to replace the whole faucet, but the faucet make and model are not identified, and the body or handle collar could also be corroded or damaged.\", \"confidence\": \"medium\", \"safety_hazard\": \"Minor: water running onto the counter can create a slip hazard and, over time, moisture damage to the countertop or cabinet. No electrical, gas or structural hazard is evident. The homeowner reports no leak under the sink.\", \"next_step\": \"technician\", \"rationale\": \"The image is a labelled schematic, not a photo of the actual faucet, so it only confirms the homeowner's description: water at the handle base while running and a drip from the spout when off. The diagnosis therefore rests on the transcript and intake answers. A constant drip when the handle is off, a gritty or stiff handle and seepage at the handle base on a never-serviced ten-year-old single-lever faucet all point to the cartridge and its O-rings. A technician should confirm by identifying the faucet brand and model, shutting off the supply, and inspecting the cartridge, seals and faucet body for corrosion or scoring. If those parts are damaged, a full faucet replacement may be needed. Clear photos of the faucet make and model and of the handle base would help the technician bring the right cartridge.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

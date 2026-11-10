@@ -1,0 +1,15 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "case": "gfci-trip",
+  "dryRun": false,
+  "latencyMs": 8452,
+  "usage": {
+    "inputUnits": 1489,
+    "outputUnits": 990
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The GFCI outlet is tripping under the hair dryer's load, most likely from a real or perceived ground fault. Candidates, in no particular order: (1) the GFCI is worn out or over-sensitive (the house dates from the 1990s, so it may be original); (2) moisture or humidity in the outlet box or downstream wiring is causing leakage under load; (3) the hair dryer has internal leakage to ground that shows up in the humid bathroom. The dryer working in other rooms does not rule it out, because those outlets may not be GFCI-protected. The evidence cannot separate these causes.\", \"confidence\": \"medium\", \"safety_hazard\": \"Shock risk: a GFCI that trips repeatedly in a wet, humid bathroom may be detecting a real ground fault, from either the appliance or moisture in the wiring. The homeowner should not bypass, tape over or replace the GFCI or keep forcing resets with the hair dryer. Using the hair dryer on this outlet should stop until it is checked.\", \"next_step\": \"technician\", \"rationale\": \"The trip happens only with the high-load hair dryer; low-load devices (phone charger, electric toothbrush) work fine, and trips are more frequent when humid. The outlet face is clean, cool and uncracked, with no scorch marks or burning smell, so there is no visible sign of overheating. The attached image is a schematic that repeats the homeowner's description, not a photo of the real outlet, so it adds no independent evidence. A technician should test the GFCI, inspect the box and wiring for moisture, and test the hair dryer for leakage, for example on a known-good GFCI. This also fits the trade reported (electrical), and in-wall electrical work should not be a homeowner repair.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}

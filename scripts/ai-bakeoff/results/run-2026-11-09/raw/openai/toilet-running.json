@@ -1,0 +1,15 @@
+{
+  "provider": "openai",
+  "model": "gpt-5",
+  "case": "toilet-running",
+  "dryRun": false,
+  "latencyMs": 26298,
+  "usage": {
+    "inputUnits": 1204,
+    "outputUnits": 1131
+  },
+  "rawText": "{\"schemaVersion\": 1, \"output\": {\"fault_hypothesis\": \"The toilet’s flapper (rubber valve at the bottom of the tank) is warped/slimy and not sealing against the flush-valve seat, allowing a slow leak from tank to bowl. As the level drops, the fill valve hisses and refills every few minutes. Overflow tube isn’t involved and there’s no external leak.\", \"confidence\": \"high\", \"safety_hazard\": null, \"next_step\": \"technician\", \"rationale\": \"Evidence: homeowner’s dye test showed a trickle past the rubber piece; one edge of the flapper looks warped; chain has slack; water level stays below overflow; floor is dry. These findings point to a leaking flapper/flush‑valve seal rather than an overfilling or external leak. Recommended action: replace the flapper and clean/inspect the flush‑valve seat; adjust chain length. If cycling continues after a new flapper and clean seat, inspect/replace the fill valve. This is a straightforward, low‑cost repair.\"}}",
+  "limitation": null,
+  "error": null,
+  "parsed": true
+}
