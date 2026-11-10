@@ -25,18 +25,37 @@ const code = (file: string): string =>
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
 
+/** The text of every `name(...)` call in `text`, parentheses balanced. */
+function callSpans(text: string, name: string): string[] {
+  const spans: string[] = [];
+  const opener = new RegExp(`\\b${name}\\(`, 'g');
+  for (const match of text.matchAll(opener)) {
+    let depth = 0;
+    let end = match.index + match[0].length - 1;
+    for (; end < text.length; end += 1) {
+      if (text[end] === '(') depth += 1;
+      else if (text[end] === ')' && (depth -= 1) === 0) break;
+    }
+    spans.push(text.slice(match.index, end + 1));
+  }
+  return spans;
+}
+
 describe('FIX-TECH-001 source scans', () => {
   it('finds the modules it is meant to scan', () => {
     expect(files.length).toBeGreaterThanOrEqual(15);
   });
 
-  it('calls no operation outside the three self-scoped reads', () => {
+  it('calls no operation outside the three self-scoped reads and the one invitation acceptance', () => {
     const named = new Set<string>();
     for (const file of files) {
       for (const match of code(file).matchAll(/\.call\(\s*'([A-Za-z]+)'/g))
         named.add(match[1] ?? '');
     }
-    expect([...named].sort()).toEqual([...CONTEXT_OPERATIONS].sort());
+    // the only write: accepting the person's own invitation (the invitation acceptance screen)
+    expect([...named].sort()).toEqual(
+      [...CONTEXT_OPERATIONS, 'acceptOrganizationInvitation'].sort(),
+    );
   });
 
   it('never reads role keys and names no administrator or staff route', () => {
@@ -50,6 +69,25 @@ describe('FIX-TECH-001 source scans', () => {
   it('writes the profile to no storage', () => {
     for (const file of files) {
       expect(code(file), file).not.toMatch(/localStorage|indexedDB|document\.cookie/);
+    }
+  });
+
+  it('keeps the invitation secret out of storage, reports and the router', () => {
+    const screen = code(join(SRC, 'components/invitation-acceptance.tsx'));
+    const lib = code(join(SRC, 'lib/invitation.ts'));
+    for (const text of [screen, lib]) {
+      expect(text).not.toMatch(/sessionStorage|localStorage|indexedDB|document\.cookie/);
+      expect(text).not.toMatch(/router\.(push|replace)|searchParams|useSearchParams/);
+    }
+    for (const text of [screen, lib]) {
+      expect(text).not.toMatch(/console\./);
+      expect(text).not.toMatch(/destinations\./);
+      expect(text).not.toMatch(/pushState/);
+    }
+    // no report call carries the secret: scan each whole call span (balanced parentheses), so a
+    // nested call such as report({ x: f(), token }) cannot slip past
+    for (const span of callSpans(screen, 'report')) {
+      expect(span).not.toMatch(/\b(token|secret)\b/);
     }
   });
 });
