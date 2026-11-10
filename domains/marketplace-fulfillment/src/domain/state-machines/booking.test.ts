@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { selectCandidates } from './eligibility.js';
 import type { EligibilityFinding } from './eligibility.js';
-import { rankFindings } from './ranking.js';
+import { compareFacts, rankFindings } from './ranking.js';
 import { earliestArrival, windowStats } from './windows.js';
 
 const at = (iso: string) => new Date(iso);
@@ -82,6 +82,30 @@ describe('earliestArrival', () => {
       arrivalMinutes: 120,
     });
     expect(s).toBeNull();
+  });
+});
+
+describe('compareFacts: ties with no history never produce NaN (F2)', () => {
+  const a = {
+    technicianId: tech(1),
+    earliestArrival: at('2026-11-12T10:00:00Z'),
+    lastOfferedAt: null,
+  };
+  const b = {
+    technicianId: tech(2),
+    earliestArrival: at('2026-11-12T10:00:00Z'),
+    lastOfferedAt: null,
+  };
+  test('equal arrival and no offer history: the id decides, in both input orders', () => {
+    expect(Number.isNaN(compareFacts(a, b))).toBe(false);
+    expect([a, b].sort(compareFacts).map((f) => f.technicianId)).toEqual([tech(1), tech(2)]);
+    expect([b, a].sort(compareFacts).map((f) => f.technicianId)).toEqual([tech(1), tech(2)]);
+  });
+  test('two technicians with no feasible window tie without NaN, then the id decides', () => {
+    const x = { ...a, earliestArrival: null };
+    const y = { ...b, earliestArrival: null };
+    expect(Number.isNaN(compareFacts(x, y))).toBe(false);
+    expect([y, x].sort(compareFacts).map((f) => f.technicianId)).toEqual([tech(1), tech(2)]);
   });
 });
 

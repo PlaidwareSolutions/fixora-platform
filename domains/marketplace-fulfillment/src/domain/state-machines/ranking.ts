@@ -18,16 +18,23 @@ export interface RankFacts {
   readonly lastOfferedAt: Date | null;
 }
 
-const time = (d: Date | null): number => (d === null ? Number.NEGATIVE_INFINITY : d.getTime());
-
 export function compareFacts(a: RankFacts, b: RankFacts): number {
   // no feasible window sorts last
   if (a.earliestArrival === null && b.earliestArrival !== null) return 1;
   if (a.earliestArrival !== null && b.earliestArrival === null) return -1;
-  const byArrival = time(a.earliestArrival) - time(b.earliestArrival);
+  const byArrival =
+    a.earliestArrival === null || b.earliestArrival === null
+      ? 0
+      : a.earliestArrival.getTime() - b.earliestArrival.getTime();
   if (byArrival !== 0) return byArrival;
-  const byRotation = time(a.lastOfferedAt) - time(b.lastOfferedAt);
-  if (byRotation !== 0) return byRotation > 0 ? 1 : -1;
+  // never offered (null) sorts first; two never-offered technicians tie here, so the id decides
+  // (time(null) - time(null) would be NaN, which a sort comparator must never return)
+  if (a.lastOfferedAt === null && b.lastOfferedAt !== null) return -1;
+  if (a.lastOfferedAt !== null && b.lastOfferedAt === null) return 1;
+  if (a.lastOfferedAt !== null && b.lastOfferedAt !== null) {
+    const byRotation = a.lastOfferedAt.getTime() - b.lastOfferedAt.getTime();
+    if (byRotation !== 0) return byRotation > 0 ? 1 : -1;
+  }
   return a.technicianId < b.technicianId ? -1 : a.technicianId > b.technicianId ? 1 : 0;
 }
 
