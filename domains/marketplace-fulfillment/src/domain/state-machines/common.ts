@@ -1,0 +1,91 @@
+import { AppError } from '@fixora/platform-errors';
+
+import {
+  FULFILLMENT_INVALID_STATE_TRANSITION,
+  FULFILLMENT_PRECONDITION_NOT_MET,
+} from '../errors/fulfillment-rule-errors.js';
+import { isRecord } from '../value-objects/checks.js';
+import { type MachineDefinition, targetOf } from './transitions.js';
+
+/**
+ * Helpers shared by the operations (FIX-FUL-003 plan section 4). Pure: no clock, no database.
+ */
+
+/** What an operation did, for FIX-FUL-002's audit and FIX-FUL-004's events: closed values and ids only. */
+export interface TransitionRecord {
+  readonly aggregate: string;
+  readonly operation: string;
+  readonly aggregateId: string;
+  readonly versionRead: number;
+  readonly from: string;
+  readonly to: string;
+}
+
+/** The first check of every operation: a pair the table does not hold is refused, nothing is written. */
+export function moveTarget<State extends string, Operation extends string>(
+  machine: MachineDefinition<State, Operation>,
+  from: State,
+  operation: Operation,
+): State {
+  const to = targetOf(machine, from, operation);
+  if (to === undefined) {
+    throw new AppError(FULFILLMENT_INVALID_STATE_TRANSITION, {
+      details: { aggregate: machine.aggregate, from, operation },
+    });
+  }
+  return to;
+}
+
+export const PRECONDITIONS = Object.freeze([
+  'REQUEST_NOT_OFFERING',
+  'REQUEST_NOT_MANUAL_DISPATCH',
+  'REQUEST_NOT_CANCELLED',
+  'CANDIDATE_OF_ANOTHER_REQUEST',
+  'CANDIDATE_OF_ANOTHER_OFFER',
+  'CANDIDATE_OF_ANOTHER_TECHNICIAN',
+  'OVERRIDDEN_ADMISSION_CANNOT_BE_OFFERED',
+  'MANUAL_DISPATCH_TAKES_NO_OFFER',
+  'OFFER_OF_ANOTHER_REQUEST',
+  'ASSIGNMENT_ENDED',
+  'END_BEFORE_ASSIGNMENT',
+  'REQUEST_NOT_OPEN_FOR_APPOINTMENT',
+  'ASSIGNMENT_OF_ANOTHER_REQUEST',
+  'APPOINTMENT_OF_ANOTHER_ASSIGNMENT',
+  'LIVE_APPOINTMENT_EXISTS',
+  'WINDOW_NOT_ORDERED',
+  'WINDOW_NOT_STARTED',
+  'EXPIRY_NOT_AFTER_OFFER',
+] as const);
+export type Precondition = (typeof PRECONDITIONS)[number];
+
+export function precondition(name: Precondition): AppError {
+  return new AppError(FULFILLMENT_PRECONDITION_NOT_MET, { details: { precondition: name } });
+}
+
+/** Callers pass loaded aggregates; anything else is a programming error (the `TypeError` pattern). */
+export function assertAggregate(
+  value: unknown,
+  operation: string,
+  field: string,
+): asserts value is { readonly id: string; readonly version: number } {
+  if (!isRecord(value) || typeof value.id !== 'string' || !Number.isSafeInteger(value.version)) {
+    throw new TypeError(`${operation}: ${field} must be a loaded aggregate`);
+  }
+}
+
+export function record(
+  machine: MachineDefinition<string, string>,
+  operation: string,
+  subject: { readonly id: string; readonly version: number },
+  from: string,
+  to: string,
+): TransitionRecord {
+  return Object.freeze({
+    aggregate: machine.aggregate,
+    operation,
+    aggregateId: subject.id,
+    versionRead: subject.version,
+    from,
+    to,
+  });
+}
