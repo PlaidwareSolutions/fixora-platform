@@ -335,6 +335,9 @@ importers:
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
+      '@fixora/domain-marketplace-fulfillment':
+        specifier: workspace:*
+        version: link:../../domains/marketplace-fulfillment
       '@fixora/domain-marketplace-supply':
         specifier: workspace:*
         version: link:../../domains/marketplace-supply
@@ -650,6 +653,9 @@ importers:
       '@fixora/domain-diagnosis-ai':
         specifier: workspace:*
         version: link:../../domains/diagnosis-ai
+      '@fixora/domain-marketplace-fulfillment':
+        specifier: workspace:*
+        version: link:../../domains/marketplace-fulfillment
       '@fixora/domain-marketplace-supply':
         specifier: workspace:*
         version: link:../../domains/marketplace-supply
