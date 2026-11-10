@@ -2,14 +2,7 @@ import {
   safetyCheckContextSchema,
   safetyCheckPolicy,
 } from '@fixora/domain-diagnosis-ai/application';
-import {
-  eligibilityFreshnessContextSchema,
-  eligibilityFreshnessPolicy,
-  matchingContextSchema,
-  matchingPolicy,
-  schedulingContextSchema,
-  schedulingPolicy,
-} from '@fixora/domain-marketplace-fulfillment/application';
+import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import {
   type DeclaredPolicyEntry,
   technicianComplianceContextSchema,
@@ -34,11 +27,7 @@ export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze(
   { definition: safetyCheckPolicy, contextSchema: safetyCheckContextSchema },
   // FIX-RISK-013 D-2: the requirement set of Supply's eligibility, as data of a versioned policy
   { definition: technicianCompliancePolicy, contextSchema: technicianComplianceContextSchema },
-  // FIX-FUL-002: the offer rules, the booking rules and the eligibility freshness, as data of versioned policies
-  { definition: matchingPolicy, contextSchema: matchingContextSchema },
-  { definition: schedulingPolicy, contextSchema: schedulingContextSchema },
-  {
-    definition: eligibilityFreshnessPolicy,
-    contextSchema: eligibilityFreshnessContextSchema,
-  },
+  // FIX-FUL-002: the offer rules, the booking rules and the eligibility freshness (own module: a
+  // module imports at most one domain's application entry, ARCH_ROUTE_SINGLE_APPLICATION)
+  ...FULFILLMENT_POLICY_DEFINITIONS,
 ]);

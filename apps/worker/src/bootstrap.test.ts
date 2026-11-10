@@ -217,11 +217,15 @@ describe('startWorker', () => {
     expect(calls).toEqual(['assertSchemas', 'awaitMigrations', 'close']);
   });
 
-  test('FIX-RISK-002 D7: the declared policies are the two code policies, and an invalid entry is refused before anything opens', async () => {
+  test('FIX-RISK-002 D7: the declared policies are the five code policies, and an invalid entry is refused before anything opens', async () => {
     // FIX-DIAG-002 D-8: the submit-time safety check; FIX-RISK-013 D-2: the technician compliance policy
     expect(POLICY_DEFINITIONS.map((entry) => (entry.definition as { name: string }).name)).toEqual([
       'diagnosis.safety-check',
       'trust-risk.technician-compliance',
+      // FIX-FUL-002: the offer rules, the booking rules and the eligibility freshness
+      'fulfillment.matching',
+      'fulfillment.scheduling',
+      'fulfillment.eligibility-freshness',
     ]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
     const database = countingCreate();
