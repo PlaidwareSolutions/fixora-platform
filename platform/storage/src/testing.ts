@@ -19,6 +19,10 @@ import type {
 export interface MemoryObjectStore extends ObjectStore {
   put(key: string, object: { readonly contentType: string; readonly sizeBytes: number }): void;
   remove(key: string): void;
+  /** The keys `delete` was asked to remove, in order, for assertions. */
+  readonly deleted: () => readonly string[];
+  /** Makes every later `delete` reject with `error`, or work again when `undefined`. */
+  failDeletes(error: Error | undefined): void;
   /** The signed links issued, for assertions. */
   readonly issued: () => readonly { readonly method: 'PUT' | 'GET'; readonly key: string }[];
 }
@@ -35,6 +39,8 @@ export function createMemoryObjectStore(
   const now = options.now ?? ((): Date => new Date());
   const objects = new Map<string, { contentType: string; sizeBytes: number }>();
   const issued: { method: 'PUT' | 'GET'; key: string }[] = [];
+  const deleted: string[] = [];
+  let deleteFailure: Error | undefined;
   const expiry = (requested: number | undefined): Date => {
     const ttl = requested ?? ttlSeconds;
     if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > ttlSeconds) {
@@ -45,6 +51,18 @@ export function createMemoryObjectStore(
   return Object.freeze({
     bucket,
     issued: () => [...issued],
+    deleted: () => [...deleted],
+    failDeletes(error: Error | undefined): void {
+      deleteFailure = error;
+    },
+    delete(key: string): Promise<void> {
+      if (!isObjectKey(key)) return Promise.reject(new TypeError('delete: needs a valid key'));
+      if (deleteFailure !== undefined) return Promise.reject(deleteFailure);
+      // idempotent, as R2 is: an absent object is success
+      objects.delete(key);
+      deleted.push(key);
+      return Promise.resolve();
+    },
     put(key: string, object: { readonly contentType: string; readonly sizeBytes: number }): void {
       if (!isObjectKey(key)) throw new TypeError('put: needs a valid key');
       // as R2 does under the signed if-none-match: an existing object is never overwritten

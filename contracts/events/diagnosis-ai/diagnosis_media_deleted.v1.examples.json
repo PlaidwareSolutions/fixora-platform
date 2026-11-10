@@ -1,0 +1,27 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000008003",
+    "event_type": "fixora.diagnosis_ai.diagnosis_media_deleted",
+    "event_version": 1,
+    "aggregate_type": "DeletionIntent",
+    "aggregate_id": "6b1d3e5f-2a4b-4c6d-8e0f-000000008001",
+    "occurred_at": "2026-11-11T09:00:00.000Z",
+    "recorded_at": "2026-11-11T09:00:00.045Z",
+    "actor_type": "system",
+    "actor_id": "20aae6cd-8203-451a-b61c-3013f730bf4f",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000008004",
+    "causation_id": null,
+    "payload": {
+      "intent_id": "6b1d3e5f-2a4b-4c6d-8e0f-000000008001",
+      "generation": 1,
+      "scope": "MEDIA_ASSET",
+      "reason": "RETENTION_EXPIRY",
+      "deleted_at": "2026-11-11T10:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "diagnosis-ai",
+      "schema": "fixora.diagnosis_ai.diagnosis_media_deleted.v1"
+    }
+  }
+]

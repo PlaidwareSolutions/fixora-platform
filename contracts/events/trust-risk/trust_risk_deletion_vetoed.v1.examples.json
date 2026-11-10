@@ -1,0 +1,26 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000008003",
+    "event_type": "fixora.trust_risk.trust_risk_deletion_vetoed",
+    "event_version": 1,
+    "aggregate_type": "DeletionDecision",
+    "aggregate_id": "6b1d3e5f-2a4b-4c6d-8e0f-000000008001",
+    "occurred_at": "2026-11-11T09:00:00.000Z",
+    "recorded_at": "2026-11-11T09:00:00.045Z",
+    "actor_type": "system",
+    "actor_id": "6d3e5345-21b9-4ef5-a1b5-08f271b0211a",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000008004",
+    "causation_id": null,
+    "payload": {
+      "intent_id": "6b1d3e5f-2a4b-4c6d-8e0f-000000008001",
+      "generation": 1,
+      "source_domain": "diagnosis-ai",
+      "decided_at": "2026-11-11T09:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "trust-risk",
+      "schema": "fixora.trust_risk.trust_risk_deletion_vetoed.v1"
+    }
+  }
+]

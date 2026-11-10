@@ -57,4 +57,11 @@ export interface ObjectStore {
   signRead(input: SignReadInput): SignedRead;
   /** What is stored under a key; a `PROVIDER_*` failure when the provider cannot say. */
   inspect(key: string, context: ProviderCallContext): Promise<StoredObject>;
+  /**
+   * Deletes the object under a key (FIX-DIAG-008, ADR-0017 phase 3). Idempotent: an object that is
+   * already absent is success. Resolves only once the provider confirmed (a 2xx or a 404); any other
+   * answer, a cancellation or a failed call is a `PROVIDER_*` failure and the caller must treat the
+   * object as still present. A write: an unconfirmed attempt is `PROVIDER_OUTCOME_UNKNOWN`.
+   */
+  delete(key: string, context: ProviderCallContext): Promise<void>;
 }

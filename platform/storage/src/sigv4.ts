@@ -7,7 +7,7 @@ import { createHash, createHmac } from 'node:crypto';
  * only caller; it is exported for the AWS test vector.
  */
 export interface PresignInput {
-  readonly method: 'GET' | 'PUT' | 'HEAD';
+  readonly method: 'GET' | 'PUT' | 'HEAD' | 'DELETE';
   /** The host header, for example `<account>.r2.cloudflarestorage.com`. */
   readonly host: string;
   /** The path, unencoded, starting with `/` (for example `/<bucket>/<key>`); each segment is encoded here. */

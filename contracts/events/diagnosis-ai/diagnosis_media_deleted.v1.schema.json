@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:diagnosis_media_deleted:v1",
+  "title": "fixora.diagnosis_ai.diagnosis_media_deleted payload, version 1",
+  "description": "Diagnosis completed the hard delete of a deletion intent (ADR-0017 phase 3): the object left the private bucket and the row was marked deleted. The person link is already erased from the record. Registered by FIX-DIAG-008. Identifiers and closed values only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intent_id", "generation", "scope", "reason", "deleted_at"],
+  "properties": {
+    "intent_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["MEDIA_ASSET", "PERSONAL_DATA"]
+    },
+    "reason": {
+      "type": "string",
+      "enum": ["RETENTION_EXPIRY", "ACCOUNT_DELETION"]
+    },
+    "deleted_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
