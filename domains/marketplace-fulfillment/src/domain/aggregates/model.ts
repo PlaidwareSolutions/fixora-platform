@@ -331,6 +331,15 @@ export interface AppointmentRepository {
     tx: Transaction,
     serviceRequestId: string,
   ): Promise<readonly Appointment[]>;
+  /**
+   * The windows of the technicians' live appointments (`SCHEDULED`, `CONFIRMED`, `EN_ROUTE`,
+   * `ARRIVED`), across requests, for the ranking and the overlap check. A technician is the
+   * technician of the appointment's assignment.
+   */
+  liveWindowsForTechnicians(
+    tx: Transaction,
+    technicianIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly { readonly startsAt: Date; readonly endsAt: Date }[]>>;
 }
 
 // ephemeral projections -------------------------------------------------------------------------

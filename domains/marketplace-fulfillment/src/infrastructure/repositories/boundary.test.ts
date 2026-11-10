@@ -34,7 +34,10 @@ describe('FIX-FUL-001 D-11: the source touches only the fulfillment schema', () 
   });
 
   test('the sources import only own modules, the platform and node:crypto', () => {
-    for (const { name, text } of sources) expect(importFindings(text), name).toEqual([]);
+    for (const { name, text } of sources) {
+      const layer = /^(application|contracts|policies)\//.test(name) ? 'application' : 'inner';
+      expect(importFindings(text, layer), name).toEqual([]);
+    }
   });
 
   test('the scan sees what it must: probes with a quoted identifier, a search_path change and a plain foreign table', () => {

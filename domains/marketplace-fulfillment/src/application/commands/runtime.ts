@@ -1,0 +1,318 @@
+import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import type { Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  actorViolation,
+  systemActorId,
+} from '@fixora/platform-events';
+import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
+import { isNoActiveVersion } from '@fixora/platform-policy';
+import { isRecord } from '@fixora/shared-types';
+
+import type {
+  AppointmentRepository,
+  AssignmentRepository,
+  DispatchAttemptRepository,
+  FulfillmentDecisionRepository,
+  JobOfferRepository,
+  MatchCandidateRepository,
+  OperationRepository,
+  RequestAvailabilityRepository,
+  ServiceRequest,
+  ServiceRequestRepository,
+} from '../../domain/aggregates/model.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { isUuid } from '../../domain/value-objects/checks.js';
+import { FULFILLMENT_ACTOR_NOT_PERMITTED } from '../../domain/errors/fulfillment-rule-errors.js';
+import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
+import {
+  FULFILLMENT_IDEMPOTENCY_MISMATCH,
+  FULFILLMENT_POLICY_UNAVAILABLE,
+  FULFILLMENT_REQUEST_INVALID,
+} from '../errors.js';
+import type { CandidatePoolPort } from '../ports/candidate-pool.js';
+import type { FulfillmentPolicyPort, PolicyDecision, PolicyValues } from '../ports/policy.js';
+import type { TransitionSink } from '../ports/transition-sink.js';
+
+/**
+ * What every Fulfillment command shares (FIX-FUL-002 plan sections 3 and 5; the FIX-DIAG-002 and
+ * FIX-SUP-002 pattern). A command never opens or commits a transaction, never authorises (the
+ * route's `access` declaration did, ADR-0011 S5), takes its actor from the authenticated context
+ * and never from a body, lets every refusal propagate so the caller's unit of work rolls back, and
+ * ends by handing its transition records to the sink inside the same transaction. The one thing a
+ * command does NOT roll back is a fail-closed routing to manual dispatch, which is a committed
+ * outcome (specification section 17).
+ */
+export const DOMAIN = 'marketplace-fulfillment';
+/** The registered system actor of the matching job (ADR-0012 R4; the job itself is FIX-FUL-004's). */
+export const MATCHING_JOB_KEY = 'fulfillment.matching-job';
+
+export const FULFILLMENT_COMMANDS_COUNTER = defineCounter({
+  name: 'fulfillment.commands',
+  unit: '1',
+  description: 'Fulfillment command outcomes by operation, result and error code.',
+  labels: ['operation', 'result', 'error_code'],
+});
+
+export interface UserActor {
+  readonly type: 'user';
+  readonly userId: string;
+}
+export interface SystemActor {
+  readonly type: 'system';
+  readonly id: string;
+}
+export type Actor = UserActor | SystemActor;
+
+export interface FulfillmentRuntime {
+  readonly requests: ServiceRequestRepository;
+  readonly candidates: MatchCandidateRepository;
+  readonly offers: JobOfferRepository;
+  readonly assignments: AssignmentRepository;
+  readonly appointments: AppointmentRepository;
+  readonly attempts: DispatchAttemptRepository;
+  readonly decisions: FulfillmentDecisionRepository;
+  readonly operations: OperationRepository;
+  readonly availability: RequestAvailabilityRepository;
+  readonly policy: FulfillmentPolicyPort | undefined;
+  readonly pool: CandidatePoolPort | undefined;
+  readonly transitions: TransitionSink;
+  readonly systemActors: SystemActorRegistry | undefined;
+  readonly logger: Logger;
+  readonly counter: Counter;
+  readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+  readonly clock: () => Date;
+  readonly newId: () => string;
+}
+
+export interface CommandResult<D> {
+  readonly outcome: 'created' | 'changed' | 'unchanged';
+  readonly aggregateId: string;
+  readonly data: D;
+}
+
+export function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(FULFILLMENT_REQUEST_INVALID, {
+    details: { fields: [...new Set(fields)].sort() },
+  });
+}
+
+export function readId(value: unknown, field: string): string {
+  if (!isUuid(value)) throw requestInvalid([field]);
+  return value;
+}
+
+export function userActor(value: unknown, operation: string): UserActor {
+  if (isRecord(value) && value.type === 'user' && isUuid(value.userId)) {
+    return Object.freeze({ type: 'user', userId: value.userId });
+  }
+  throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
+}
+
+/** The matching job, by registry: the only system actor the system-driven commands accept. */
+export function matchingJob(
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): SystemActor {
+  const registry = runtime.systemActors ?? SYSTEM_ACTORS;
+  const candidate = isRecord(value) ? value : {};
+  const id = candidate.id;
+  if (
+    candidate.type !== 'system' ||
+    typeof id !== 'string' ||
+    actorViolation(candidate.type, id, registry) !== undefined ||
+    systemActorId(MATCHING_JOB_KEY, registry).toLowerCase() !== id.toLowerCase()
+  ) {
+    throw new TypeError(
+      `${operation}: actor must be the registered fulfillment.matching-job system actor (FIX-FUL-002)`,
+    );
+  }
+  return Object.freeze({ type: 'system', id: id.toLowerCase() });
+}
+
+/** A user, or the matching job: the shape of the commands the jobs and the audited script share. */
+export function userOrMatchingJob(
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): Actor {
+  return isRecord(value) && value.type === 'system'
+    ? matchingJob(runtime, operation, value)
+    : userActor(value, operation);
+}
+
+export const actorNotPermitted = (): AppError => new AppError(FULFILLMENT_ACTOR_NOT_PERMITTED);
+
+export const auditActor = (actor: Actor): { type: 'user' | 'system'; id: string } =>
+  actor.type === 'user' ? { type: 'user', id: actor.userId } : { type: 'system', id: actor.id };
+
+export async function audit(tx: Transaction, input: AuditEventInput): Promise<void> {
+  await recordAuditEvent(tx, input);
+}
+
+/** Counts and logs the outcome of a command, whatever it was; telemetry never fails the work. */
+export async function observed<T>(
+  runtime: FulfillmentRuntime,
+  operation: string,
+  aggregateId: string | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    const result = await work();
+    try {
+      runtime.counter.add(1, { operation, result: 'ok' });
+      runtime.logger.info('fulfillment command', {
+        operation,
+        result: 'ok',
+        ...(aggregateId === undefined ? {} : { aggregate_id: aggregateId }),
+      });
+    } catch {
+      // never fails the work it observes
+    }
+    return result;
+  } catch (error) {
+    try {
+      runtime.counter.add(1, {
+        operation,
+        result: 'refused',
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    } catch {
+      // never fails the work it observes
+    }
+    throw error;
+  }
+}
+
+/**
+ * Records `(aggregate, operationId)` once. `false` means this operation id already ran for this
+ * command: the caller returns the aggregate as it now is and applies nothing. The same id for another
+ * command is `FULFILLMENT_IDEMPOTENCY_MISMATCH`.
+ */
+export async function claimOperation(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  aggregate: { readonly type: OperationAggregate; readonly id: string },
+  operationId: string,
+  command: string,
+): Promise<boolean> {
+  const { recorded } = await runtime.operations.recordOperation(
+    tx,
+    aggregate,
+    operationId,
+    command,
+  );
+  if (recorded) return true;
+  const earlier = await runtime.operations.commandOf(tx, aggregate, operationId);
+  if (earlier !== command) throw new AppError(FULFILLMENT_IDEMPOTENCY_MISMATCH);
+  return false;
+}
+
+export async function handOver(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  operation: string,
+  records: readonly (TransitionRecord | undefined)[],
+): Promise<void> {
+  const present = records.filter((r): r is TransitionRecord => r !== undefined);
+  if (present.length > 0) await runtime.transitions.record(tx, present, { operation });
+}
+
+// policy ----------------------------------------------------------------------------------------
+
+export type PolicyAnswer =
+  | { readonly kind: 'DECIDED'; readonly decision: PolicyDecision }
+  | { readonly kind: 'NO_ACTIVE_POLICY' }
+  | { readonly kind: 'UNAVAILABLE' };
+
+/**
+ * Evaluates one policy through the port. No port, no active version or any failure is a closed
+ * answer, never an allow (ADR-0011 S6; ADR-0010 PE-11: the caller acts on the most restrictive).
+ */
+export async function evaluatePolicy(
+  runtime: FulfillmentRuntime,
+  input: {
+    readonly policyName: string;
+    readonly request: Pick<ServiceRequest, 'id'>;
+    readonly scope: unknown;
+    readonly context: unknown;
+    readonly actor: Actor;
+  },
+): Promise<PolicyAnswer> {
+  if (runtime.policy === undefined) return { kind: 'UNAVAILABLE' };
+  try {
+    const decision = await runtime.policy.evaluate({
+      policyName: input.policyName,
+      subject: { type: 'service_request', id: input.request.id },
+      scope: input.scope,
+      context: input.context,
+      operationId: runtime.newId(),
+      actor: auditActor(input.actor),
+    });
+    return { kind: 'DECIDED', decision };
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      return { kind: 'NO_ACTIVE_POLICY' };
+    }
+    return { kind: 'UNAVAILABLE' };
+  }
+}
+
+/** The values of a decided version; any failure is unavailable (never a default). */
+export async function valuesOfDecision(
+  runtime: FulfillmentRuntime,
+  decision: PolicyDecision,
+): Promise<PolicyValues> {
+  if (runtime.policy === undefined) throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
+  try {
+    return await runtime.policy.valuesOf(decision);
+  } catch {
+    throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
+  }
+}
+
+export const versionNumberOf = (label: string): number => {
+  const parsed = /^v([1-9][0-9]*)$/.exec(label);
+  if (parsed?.[1] === undefined) throw new TypeError('a policy version label is v<n>');
+  return Number(parsed[1]);
+};
+
+/** `ALLOW`, `DENY` or `REVIEW`: the recorded decision code of a policy outcome. */
+export const decisionCodeOf = (outcome: PolicyDecision['outcome']): string => outcome.toUpperCase();
+
+export async function recordPolicyDecision(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  requestId: string,
+  decision: PolicyDecision,
+  at: Date,
+): Promise<void> {
+  await runtime.decisions.appendDecision(tx, {
+    serviceRequestId: requestId,
+    policyName: decision.policyName,
+    policyVersion: versionNumberOf(decision.policyVersion),
+    decisionCode: decisionCodeOf(decision.outcome),
+    reasonCodes: decision.reasonCodes,
+    evaluatedAt: at,
+  });
+}
+
+/** A decision with no active policy names none (OD-W4-02: fail closed). */
+export async function recordUnpolicied(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  requestId: string,
+  decisionCode: string,
+  reasonCodes: readonly string[],
+  at: Date,
+): Promise<void> {
+  await runtime.decisions.appendDecision(tx, {
+    serviceRequestId: requestId,
+    decisionCode,
+    reasonCodes,
+    evaluatedAt: at,
+  });
+}

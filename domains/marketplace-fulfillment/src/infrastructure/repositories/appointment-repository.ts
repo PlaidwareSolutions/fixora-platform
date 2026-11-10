@@ -143,6 +143,34 @@ export function createAppointmentRepository(): AppointmentRepository {
       return toAppointment(row);
     },
 
+    async liveWindowsForTechnicians(tx: Transaction, technicianIds) {
+      const operation = 'liveWindowsForTechnicians';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(technicianIds) && technicianIds.every(isUuid),
+        operation,
+        'technicianIds',
+        'an array of lowercase uuids',
+      );
+      const result = new Map<string, { startsAt: Date; endsAt: Date }[]>();
+      if (technicianIds.length === 0) return result;
+      const { rows } = await tx.query<{ technician_id: string; starts_at: Date; ends_at: Date }>(
+        `SELECT a.technician_id, ap.window_starts_at AS starts_at, ap.window_ends_at AS ends_at
+         FROM fulfillment.appointments ap
+         JOIN fulfillment.assignments a ON a.id = ap.assignment_id
+         WHERE a.technician_id = ANY($1::uuid[])
+           AND ap.state IN ('SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED')
+           AND ap.window_starts_at IS NOT NULL AND ap.window_ends_at IS NOT NULL`,
+        [[...technicianIds]],
+      );
+      for (const row of rows) {
+        const list = result.get(row.technician_id) ?? [];
+        list.push({ startsAt: row.starts_at, endsAt: row.ends_at });
+        result.set(row.technician_id, list);
+      }
+      return result;
+    },
+
     async listAppointmentsForRequest(tx: Transaction, serviceRequestId) {
       assertTransaction(tx, 'listAppointmentsForRequest');
       assertThat(

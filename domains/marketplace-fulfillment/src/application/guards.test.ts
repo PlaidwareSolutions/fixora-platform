@@ -1,0 +1,156 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { describe, expect, test } from 'vitest';
+
+import { composeFulfillmentApplication } from '../contracts/application.js';
+
+/**
+ * Mechanical guards of FIX-FUL-002 Part A (plan section 15): rules later changes must keep, held by
+ * a scan of the source rather than by convention. Lexical, like the FIX-FUL-001 boundary scan:
+ * comments are stripped first.
+ */
+const srcRoot = fileURLToPath(new URL('../', import.meta.url));
+const files = (dir: string): { name: string; text: string }[] =>
+  readdirSync(`${srcRoot}${dir}`, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.ts') && !/\.(test|test-support)\.ts$/.test(name))
+    .map((name) => ({
+      name: `${dir}/${name}`,
+      text: readFileSync(`${srcRoot}${dir}/${name}`, 'utf8'),
+    }));
+const code = (text: string): string =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+const commandFiles = ['request-commands.ts', 'matching-commands.ts'].map((f) => ({
+  name: f,
+  text: code(readFileSync(`${srcRoot}application/commands/${f}`, 'utf8')),
+}));
+
+function bodyOf(text: string, fn: string): string {
+  const start = text.indexOf(`export async function ${fn}(`);
+  if (start < 0) throw new Error(`no function ${fn}`);
+  const next = text.indexOf('\nexport ', start + 10);
+  return text.slice(start, next < 0 ? undefined : next);
+}
+const textOf = (f: string) => commandFiles.find((c) => c.name === f)?.text ?? '';
+
+describe('G-6: no number of a founder decision is written in the application or the policies', () => {
+  // structural numbers only: 0, 1, a minute and a day in minutes, millisecond conversions, a page bound,
+  // a code-length slice. 120 (expiry, window), 14 (horizon), 3 (candidates), 2 (reschedules) and 300
+  // (freshness) must come from a policy version.
+  const ALLOWED = new Set([
+    '0',
+    '1',
+    '60',
+    '60000',
+    '1000',
+    '1440',
+    '50',
+    '64',
+    '100',
+    '31536000',
+    '1000000',
+    '20',
+  ]);
+  test('every numeric literal is a structural one', () => {
+    for (const { name, text } of [...files('application'), ...files('policies')]) {
+      if (name.endsWith('/errors.ts')) continue; // HTTP statuses of the error definitions
+      const literals = [...code(text).matchAll(/(?<![\w.'"-])(\d[\d_]*)(?![\w'"])/g)].map((m) =>
+        (m[1] ?? '').replaceAll('_', ''),
+      );
+      for (const literal of literals)
+        expect(ALLOWED.has(literal), `${name}: ${literal}`).toBe(true);
+    }
+  });
+});
+
+describe('G-1: every state-changing command hands its transitions to the sink', () => {
+  test.each([
+    ['request-commands.ts', 'createServiceRequest'],
+    ['request-commands.ts', 'startMatching'],
+    ['request-commands.ts', 'escalateManualDispatch'],
+    ['request-commands.ts', 'cancelServiceRequest'],
+    ['matching-commands.ts', 'generateMatchCandidates'],
+    ['matching-commands.ts', 'offerJob'],
+  ])('%s %s', (file, fn) => {
+    expect(bodyOf(textOf(file), fn)).toMatch(/handOver\(/);
+  });
+
+  test('every exported command of the commands files is in this list', () => {
+    const exported = commandFiles.flatMap(({ text }) =>
+      [...text.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]),
+    );
+    expect(exported.sort()).toEqual(
+      [
+        'cancelServiceRequest',
+        'createServiceRequest',
+        'escalateManualDispatch',
+        'generateMatchCandidates',
+        'offerJob',
+        'startMatching',
+      ].sort(),
+    );
+  });
+});
+
+describe('G-2: the transition sink is pending until FIX-FUL-004 composes the outbox writer', () => {
+  test('the default composition uses the pending sink (FIX-FUL-004 flips this assertion)', () => {
+    const logger = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 't', environment: 'development' },
+      sink: createMemorySink(),
+      level: 'debug',
+    });
+    expect(composeFulfillmentApplication({ logger }).transitionSink.kind).toBe('PENDING');
+  });
+});
+
+describe('G-3, G-4: request first, claim before any write (plan sections 5.1, 5.2)', () => {
+  test('OfferJob reads the request before the offers and the admissions', () => {
+    const body = bodyOf(textOf('matching-commands.ts'), 'offerJob');
+    const request = body.indexOf('loadRequest(runtime, tx, requestId)');
+    expect(request).toBeGreaterThan(0);
+    expect(request).toBeLessThan(body.indexOf('listOffersForRequest'));
+    expect(request).toBeLessThan(body.indexOf('listCandidates'));
+  });
+
+  test('OfferJob saves its request claim before it creates or saves an offer row', () => {
+    const body = bodyOf(textOf('matching-commands.ts'), 'offerJob');
+    const create = body.indexOf('createJobOffer(tx');
+    expect(body.slice(0, create)).toMatch(/saveServiceRequest\(tx, made\.requestClaim\)/);
+    const send = body.indexOf('saveJobOffer(tx');
+    expect(body.slice(0, send)).toMatch(/saveServiceRequest\(tx, sent\.requestClaim\)/);
+  });
+
+  test('CancelServiceRequest saves the request first, then offers, assignment, appointments', () => {
+    const body = bodyOf(textOf('request-commands.ts'), 'cancelServiceRequest');
+    const order = [
+      'saveServiceRequest(tx, move.change)',
+      'saveJobOffer',
+      'endAssignment(tx',
+      'saveAppointment',
+    ].map((needle) => body.indexOf(needle));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  test('withdrawCandidate is called by no application command (only the request-first operation of Part B may)', () => {
+    for (const { name, text } of files('application')) {
+      expect(code(text), name).not.toMatch(/withdrawCandidate/);
+    }
+  });
+});
+
+describe('the actor never comes from a body; no policy default allows', () => {
+  test('no command reads a requester, technician or user id from its input', () => {
+    for (const { name, text } of commandFiles) {
+      expect(text, name).not.toMatch(/input\.(requesterUserId|userId|technicianId|actorUserId)/);
+    }
+  });
+  test('the policy helper answers unavailable, never allow, without a port', () => {
+    const runtime = readFileSync(`${srcRoot}application/commands/runtime.ts`, 'utf8');
+    expect(code(runtime)).toMatch(
+      /runtime\.policy === undefined\) return \{ kind: 'UNAVAILABLE' \}/,
+    );
+  });
+});

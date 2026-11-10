@@ -1,0 +1,397 @@
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import type { ServiceRequest } from '../../domain/aggregates/model.js';
+import { type ServiceRequestDto, toServiceRequestDto } from '../../domain/aggregates/dto.js';
+import { windowStats, type TimeWindow } from '../../domain/booking/windows.js';
+import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
+import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
+import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
+import {
+  cancelRequest,
+  startMatching as startMatchingRule,
+} from '../../domain/state-machines/service-request-operations.js';
+import { isCode, isDate, isRecord, isZip } from '../../domain/value-objects/checks.js';
+import {
+  FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
+  FULFILLMENT_POLICY_UNAVAILABLE,
+  FULFILLMENT_TRADE_NOT_BOOKABLE,
+  FULFILLMENT_URGENCY_NOT_SUPPORTED,
+  FULFILLMENT_WINDOWS_INVALID,
+} from '../errors.js';
+import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
+import { escalateRequest } from './escalation.js';
+import {
+  type CommandResult,
+  type FulfillmentRuntime,
+  actorNotPermitted,
+  audit,
+  claimOperation,
+  evaluatePolicy,
+  handOver,
+  observed,
+  readId,
+  recordPolicyDecision,
+  requestInvalid,
+  userActor,
+  userOrMatchingJob,
+  valuesOfDecision,
+} from './runtime.js';
+
+/**
+ * The request-side commands of FIX-FUL-002 Part A (plan sections 2 and 3): `CreateServiceRequest`,
+ * `StartMatching`, `EscalateManualDispatch` and `CancelServiceRequest` (specification amendment A-1).
+ */
+
+// the facts a route reads from Diagnosis (ADR-0011 S4), passed in typed
+const DIAGNOSIS_READY = 'RESULT_READY';
+
+export interface CreateServiceRequestInput {
+  readonly actor: unknown;
+  readonly operationId: string;
+  readonly propertyId: string;
+  /** What the route read from Diagnosis: the case, its status and its trade (S4). */
+  readonly diagnosis: {
+    readonly caseId: string;
+    readonly status: string;
+    readonly tradeCode: string;
+  };
+  /** `STANDARD` only (OD-W4-12 A); anything else is refused by the scheduling policy. */
+  readonly urgency: string;
+  readonly windows: readonly TimeWindow[];
+  readonly serviceRegionId?: string | null;
+  readonly postalCode?: string | null;
+  /** The PE-3 geography path the route read from Home Intelligence (S4). */
+  readonly scope: unknown;
+}
+
+export interface ServiceRequestResult {
+  readonly request: ServiceRequestDto;
+}
+
+const toResult = (request: ServiceRequest): ServiceRequestResult => ({
+  request: toServiceRequestDto(request),
+});
+
+async function loadOrThrow(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  id: string,
+): Promise<ServiceRequest> {
+  const found = await runtime.requests.loadServiceRequest(tx, id);
+  if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
+  return found;
+}
+
+const SCHEDULING_REFUSALS: Readonly<Record<string, 'WINDOWS' | 'URGENCY' | 'TRADE'>> = {
+  NO_WINDOWS: 'WINDOWS',
+  TOO_SOON: 'WINDOWS',
+  TOO_FAR: 'WINDOWS',
+  WINDOW_TOO_SHORT: 'WINDOWS',
+  VALUES_INVALID: 'WINDOWS',
+  URGENCY_NOT_SUPPORTED: 'URGENCY',
+  TRADE_NOT_BOOKABLE: 'TRADE',
+};
+
+export async function createServiceRequest(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: CreateServiceRequestInput,
+): Promise<CommandResult<ServiceRequestResult>> {
+  const operation = 'CreateServiceRequest';
+  const actor = userActor(input.actor, operation);
+  const id = readId(input.operationId, 'operationId');
+  return observed(runtime, operation, id, async () => {
+    const fields: string[] = [];
+    if (!isRecord(input.diagnosis)) fields.push('diagnosis');
+    else {
+      if (!isCode(input.diagnosis.tradeCode)) fields.push('diagnosis.tradeCode');
+      if (typeof input.diagnosis.status !== 'string') fields.push('diagnosis.status');
+    }
+    readId(input.propertyId, 'propertyId');
+    readId(input.diagnosis.caseId, 'diagnosis.caseId');
+    if (typeof input.urgency !== 'string') fields.push('urgency');
+    const regionId = input.serviceRegionId ?? null;
+    const zip = input.postalCode ?? null;
+    if (regionId !== null) readId(regionId, 'serviceRegionId');
+    if (zip !== null && !isZip(zip)) fields.push('postalCode');
+    if (regionId === null && zip === null) fields.push('area');
+    if (
+      !Array.isArray(input.windows) ||
+      !input.windows.every((w: TimeWindow) => isDate(w.startsAt) && isDate(w.endsAt))
+    ) {
+      fields.push('windows');
+    }
+    if (fields.length > 0) throw requestInvalid(fields);
+
+    if (
+      !(await claimOperation(
+        runtime,
+        tx,
+        { type: 'ServiceRequest', id },
+        input.operationId,
+        operation,
+      ))
+    ) {
+      const existing = await loadOrThrow(runtime, tx, id);
+      if (existing.requesterUserId !== actor.userId) throw actorNotPermitted();
+      return { outcome: 'unchanged', aggregateId: id, data: toResult(existing) };
+    }
+
+    // a case that is not ready, or whose trade the route read differently, is not bookable
+    if (input.diagnosis.status !== DIAGNOSIS_READY) {
+      throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
+    }
+    const now = runtime.clock();
+    let stats;
+    try {
+      stats = windowStats(now, input.windows);
+    } catch {
+      throw new AppError(FULFILLMENT_WINDOWS_INVALID, { details: { reason: 'NO_WINDOWS' } });
+    }
+    // a stand-in subject: the request does not exist yet, so the decision names its future id
+    const answer = await evaluatePolicy(runtime, {
+      policyName: SCHEDULING_POLICY_NAME,
+      request: { id },
+      scope: input.scope,
+      context: { urgency: input.urgency, ...stats },
+      actor,
+    });
+    if (answer.kind === 'NO_ACTIVE_POLICY') {
+      throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
+    }
+    if (answer.kind === 'UNAVAILABLE') throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
+    const { decision } = answer;
+    if (decision.outcome !== 'allow') {
+      const reason = decision.reasonCodes[0] ?? 'VALUES_INVALID';
+      const kind = SCHEDULING_REFUSALS[reason] ?? 'WINDOWS';
+      if (kind === 'TRADE') throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
+      if (kind === 'URGENCY') throw new AppError(FULFILLMENT_URGENCY_NOT_SUPPORTED);
+      throw new AppError(FULFILLMENT_WINDOWS_INVALID, { details: { reason } });
+    }
+    // the trade list is data of the decided version: a trade not on it is not bookable (OD-W4-12 A)
+    const values = await valuesOfDecision(runtime, decision);
+    const bookable = values.bookableTradeCodes;
+    if (!Array.isArray(bookable) || !bookable.includes(input.diagnosis.tradeCode)) {
+      throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
+    }
+
+    const created = await runtime.requests.createServiceRequest(tx, {
+      id,
+      requestedAt: now,
+      requesterUserId: actor.userId,
+      propertyId: input.propertyId,
+      diagnosticCaseId: input.diagnosis.caseId,
+      tradeCode: input.diagnosis.tradeCode,
+      serviceRegionId: regionId,
+      postalCode: zip,
+    });
+    await runtime.availability.addWindows(tx, id, input.windows);
+    await recordPolicyDecision(runtime, tx, id, decision, now);
+    await handOver(runtime, tx, operation, [
+      {
+        aggregate: 'ServiceRequest',
+        operation: 'createServiceRequest',
+        aggregateId: id,
+        versionRead: 0,
+        from: 'NONE',
+        to: created.state,
+      },
+    ]);
+    return { outcome: 'created', aggregateId: id, data: toResult(created) };
+  });
+}
+
+export interface StartMatchingInput {
+  readonly actor: unknown;
+  readonly operationId: string;
+  readonly requestId: string;
+}
+
+export async function startMatching(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: StartMatchingInput,
+): Promise<CommandResult<ServiceRequestResult>> {
+  const operation = 'StartMatching';
+  userOrMatchingJob(runtime, operation, input.actor);
+  const requestId = readId(input.requestId, 'requestId');
+  readId(input.operationId, 'operationId');
+  return observed(runtime, operation, requestId, async () => {
+    if (
+      !(await claimOperation(
+        runtime,
+        tx,
+        { type: 'ServiceRequest', id: requestId },
+        input.operationId,
+        operation,
+      ))
+    ) {
+      return {
+        outcome: 'unchanged',
+        aggregateId: requestId,
+        data: toResult(await loadOrThrow(runtime, tx, requestId)),
+      };
+    }
+    const request = await loadOrThrow(runtime, tx, requestId);
+    const move = startMatchingRule(request);
+    const saved = await runtime.requests.saveServiceRequest(tx, move.change);
+    await handOver(runtime, tx, operation, [move.transition]);
+    return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
+  });
+}
+
+export interface EscalateManualDispatchInput {
+  readonly actor: unknown;
+  readonly operationId: string;
+  readonly requestId: string;
+  /** A closed, upper-case reason code (recorded; never free text). */
+  readonly reasonCode: string;
+}
+
+export async function escalateManualDispatch(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: EscalateManualDispatchInput,
+): Promise<CommandResult<ServiceRequestResult>> {
+  const operation = 'EscalateManualDispatch';
+  const actor = userOrMatchingJob(runtime, operation, input.actor);
+  const requestId = readId(input.requestId, 'requestId');
+  readId(input.operationId, 'operationId');
+  if (!isCode(input.reasonCode)) throw requestInvalid(['reasonCode']);
+  return observed(runtime, operation, requestId, async () => {
+    if (
+      !(await claimOperation(
+        runtime,
+        tx,
+        { type: 'ServiceRequest', id: requestId },
+        input.operationId,
+        operation,
+      ))
+    ) {
+      return {
+        outcome: 'unchanged',
+        aggregateId: requestId,
+        data: toResult(await loadOrThrow(runtime, tx, requestId)),
+      };
+    }
+    const request = await loadOrThrow(runtime, tx, requestId);
+    const records = await escalateRequest(runtime, tx, request, {
+      reasonCode: input.reasonCode,
+      actor,
+      at: runtime.clock(),
+    });
+    if (actor.type === 'user') {
+      await audit(tx, {
+        actor: { type: 'user', id: actor.userId },
+        action: 'service_request.escalate',
+        resource: { type: 'service_request', id: requestId },
+        reason: input.reasonCode,
+      });
+    }
+    await handOver(runtime, tx, operation, records);
+    return {
+      outcome: 'changed',
+      aggregateId: requestId,
+      data: toResult(await loadOrThrow(runtime, tx, requestId)),
+    };
+  });
+}
+
+/**
+ * PROVISIONAL closed reason list for a homeowner cancellation: provisional pending OD-W4-10 and
+ * counsel (lead ruling 2026-11-10). The founder or counsel may replace it; nothing keys behaviour on
+ * a reason, and no consequence follows from any of them.
+ */
+export const CANCEL_REASONS_PROVISIONAL = Object.freeze([
+  'NO_LONGER_NEEDED',
+  'FOUND_ANOTHER_PROVIDER',
+  'SCHEDULING_CONFLICT',
+  'OTHER',
+] as const);
+
+export interface CancelServiceRequestInput {
+  readonly actor: unknown;
+  readonly operationId: string;
+  readonly requestId: string;
+  readonly reasonCode: string;
+}
+
+export async function cancelServiceRequest(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: CancelServiceRequestInput,
+): Promise<CommandResult<ServiceRequestResult>> {
+  const operation = 'CancelServiceRequest';
+  const actor = userActor(input.actor, operation);
+  const requestId = readId(input.requestId, 'requestId');
+  readId(input.operationId, 'operationId');
+  if (!(CANCEL_REASONS_PROVISIONAL as readonly string[]).includes(input.reasonCode)) {
+    throw requestInvalid(['reasonCode']);
+  }
+  return observed(runtime, operation, requestId, async () => {
+    const request = await loadOrThrow(runtime, tx, requestId);
+    // the homeowner cancels their OWN request (lead ruling 9); never another person's
+    if (request.requesterUserId !== actor.userId) throw actorNotPermitted();
+    if (
+      !(await claimOperation(
+        runtime,
+        tx,
+        { type: 'ServiceRequest', id: requestId },
+        input.operationId,
+        operation,
+      ))
+    ) {
+      return { outcome: 'unchanged', aggregateId: requestId, data: toResult(request) };
+    }
+    const now = runtime.clock();
+    const move = cancelRequest(request);
+    // the claim: the request first, under the version read (plan section 5.2)
+    const saved = await runtime.requests.saveServiceRequest(tx, move.change);
+    const records: TransitionRecord[] = [move.transition];
+    for (const offer of await runtime.offers.listOffersForRequest(tx, requestId)) {
+      if (!isOpenOffer(offer)) continue;
+      const withdrawal = withdrawOffer(offer, { reasonCode: 'REQUEST_CANCELLED' });
+      await runtime.offers.saveJobOffer(tx, withdrawal.change);
+      records.push(withdrawal.transition);
+    }
+    const active = await runtime.assignments.loadActiveAssignment(tx, requestId);
+    if (active !== undefined) {
+      const ended = endAssignment(active, { request: saved, endedAt: now });
+      await runtime.assignments.endAssignment(tx, ended.end);
+      records.push(ended.transition);
+    }
+    for (const appointment of await runtime.appointments.listAppointmentsForRequest(
+      tx,
+      requestId,
+    )) {
+      if (
+        appointment.state !== 'UNSCHEDULED' &&
+        appointment.state !== 'SCHEDULED' &&
+        appointment.state !== 'CONFIRMED'
+      ) {
+        continue;
+      }
+      const cancelled = cancelAppointment(appointment, { request: saved, now });
+      await runtime.appointments.saveAppointment(tx, cancelled.change);
+      records.push(cancelled.transition);
+    }
+    // OD-W4-10 A: the outcome is recorded; no fee, penalty or suspension follows
+    await runtime.decisions.appendDecision(tx, {
+      serviceRequestId: requestId,
+      decisionCode: 'REQUEST_CANCELLED',
+      reasonCodes: [input.reasonCode],
+      evaluatedAt: now,
+    });
+    await audit(tx, {
+      actor: { type: 'user', id: actor.userId },
+      action: 'service_request.cancel',
+      resource: { type: 'service_request', id: requestId },
+      reason: input.reasonCode,
+    });
+    await handOver(runtime, tx, operation, records);
+    return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
+  });
+}

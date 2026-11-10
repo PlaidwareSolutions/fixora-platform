@@ -58,7 +58,14 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'fulfillment'`,
       )
     ).map((r) => r.table_name);
-    expect(tables.sort()).toEqual([...Object.values(ENTITY_TABLES), 'aggregate_operations'].sort());
+    expect(tables.sort()).toEqual(
+      [
+        ...Object.values(ENTITY_TABLES),
+        'aggregate_operations',
+        // FIX-FUL-002 (0042): the homeowner availability windows of a request
+        'request_availability_windows',
+      ].sort(),
+    );
   });
 
   test('no foreign key leaves the fulfillment schema, and no other schema points into it', async () => {
@@ -135,7 +142,7 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'fulfillment'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(10);
+    expect(comments).toHaveLength(11);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
     }
@@ -252,6 +259,14 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
         'expected_arrival_at',
         'source_code',
         'computed_at',
+        'created_at',
+      ],
+      // FIX-FUL-002 (0042): no length, lead time or horizon is a column (the scheduling policy's)
+      request_availability_windows: [
+        'id',
+        'service_request_id',
+        'starts_at',
+        'ends_at',
         'created_at',
       ],
       aggregate_operations: [

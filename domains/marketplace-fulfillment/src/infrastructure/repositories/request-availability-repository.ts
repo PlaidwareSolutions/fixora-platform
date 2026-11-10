@@ -37,7 +37,7 @@ export function createRequestAvailabilityRepository(): RequestAvailabilityReposi
       assertThat(
         Array.isArray(windows) &&
           windows.every(
-            (w) =>
+            (w: { readonly startsAt: Date; readonly endsAt: Date }) =>
               isDate(w.startsAt) && isDate(w.endsAt) && w.endsAt.getTime() > w.startsAt.getTime(),
           ),
         operation,
