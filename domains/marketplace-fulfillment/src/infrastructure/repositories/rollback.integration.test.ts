@@ -3,7 +3,10 @@ import { createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { assignmentRepository } from './assignment-repository.js';
-import { operationalLocationRepository } from './operational-location-repository.js';
+import {
+  createOperationalLocationRepository,
+  operationalLocationRepository,
+} from './operational-location-repository.js';
 import { serviceRequestRepository } from './service-request-repository.js';
 import {
   NEEDLE_LATITUDE,
@@ -22,6 +25,8 @@ import {
  * The failure tests of FIX-FUL-001: a rolled-back write leaves nothing, and no log line of the handle
  * carries a technician position or a postal code (requirement "Observability", decision D-20).
  */
+const enabledLocations = createOperationalLocationRepository({ captureDecided: true });
+
 describe('FIX-FUL-001: rollback and logging', () => {
   const sink = createMemorySink();
   const { inTx } = useTestDatabase(testing, { beforeAll, afterAll }, sink);
@@ -35,7 +40,7 @@ describe('FIX-FUL-001: rollback and logging', () => {
         const request = await createRequestWithCandidates(tx, [technicianId]);
         requestId = request.id;
         await createAssignment(tx, request, technicianId);
-        await operationalLocationRepository.upsertLocation(tx, {
+        await enabledLocations.upsertLocation(tx, {
           technicianId,
           latitude: 1,
           longitude: 1,
@@ -83,7 +88,7 @@ describe('FIX-FUL-001: rollback and logging', () => {
     const technicianId = newId();
     await inTx(async (tx) => {
       await createServiceRequest(tx, { postalCode: NEEDLE_POSTAL });
-      await operationalLocationRepository.upsertLocation(tx, {
+      await enabledLocations.upsertLocation(tx, {
         technicianId,
         latitude: NEEDLE_LATITUDE,
         longitude: -NEEDLE_LATITUDE,
@@ -93,7 +98,7 @@ describe('FIX-FUL-001: rollback and logging', () => {
     });
     await rejection(
       inTx((tx) =>
-        operationalLocationRepository.upsertLocation(tx, {
+        enabledLocations.upsertLocation(tx, {
           technicianId: newId(),
           latitude: NEEDLE_LATITUDE,
           longitude: NEEDLE_LATITUDE,

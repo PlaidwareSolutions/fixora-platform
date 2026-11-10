@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 
 import type {
   Assignment,
   AssignmentRepository,
   NewAssignment,
 } from '../../domain/aggregates/model.js';
-import { FULFILLMENT_ASSIGNMENT_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
+import {
+  FULFILLMENT_ASSIGNMENT_NOT_FOUND,
+  FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND,
+} from '../../domain/errors/fulfillment-errors.js';
 import {
   assertThat,
   isDate,
@@ -25,11 +29,12 @@ import { assertTransaction, saveVersioned, write } from './sql.js';
  * (unique offer), so a retried acceptance adds nothing (invariant 3).
  */
 
-const COLUMNS = `id, service_request_id, technician_id, job_offer_id, assigned_at, ended_at, version,
+const COLUMNS = `id, match_candidate_id, service_request_id, technician_id, job_offer_id, assigned_at, ended_at, version,
   created_at, updated_at`;
 
 interface AssignmentRow extends QueryRow {
   readonly id: string;
+  readonly match_candidate_id: string;
   readonly service_request_id: string;
   readonly technician_id: string;
   readonly job_offer_id: string | null;
@@ -43,6 +48,7 @@ interface AssignmentRow extends QueryRow {
 const toAssignment = (row: AssignmentRow): Assignment =>
   Object.freeze({
     id: row.id,
+    matchCandidateId: row.match_candidate_id,
     serviceRequestId: row.service_request_id,
     technicianId: row.technician_id,
     jobOfferId: row.job_offer_id,
@@ -67,8 +73,7 @@ export function createAssignmentRepository(): AssignmentRepository {
       const id = input.id ?? randomUUID();
       const jobOfferId = input.jobOfferId ?? null;
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
-      assertThat(isUuid(input.serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
-      assertThat(isUuid(input.technicianId), operation, 'technicianId', 'a lowercase uuid');
+      assertThat(isUuid(input.matchCandidateId), operation, 'matchCandidateId', 'a lowercase uuid');
       assertThat(
         jobOfferId === null || isUuid(jobOfferId),
         operation,
@@ -79,12 +84,14 @@ export function createAssignmentRepository(): AssignmentRepository {
       const { rows } = await write<AssignmentRow>(
         tx,
         `INSERT INTO fulfillment.assignments
-           (id, service_request_id, technician_id, job_offer_id, assigned_at)
-         VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}`,
-        [id, input.serviceRequestId, input.technicianId, jobOfferId, input.assignedAt],
+           (id, match_candidate_id, service_request_id, technician_id, job_offer_id, assigned_at)
+         SELECT $1::uuid, c.id, c.service_request_id, c.technician_id, $3::uuid, $4
+         FROM fulfillment.match_candidates c WHERE c.id = $2::uuid
+         RETURNING ${COLUMNS}`,
+        [id, input.matchCandidateId, jobOfferId, input.assignedAt],
       );
       const row = rows[0];
-      if (row === undefined) throw new Error(`${operation}: the inserted row cannot be read`);
+      if (row === undefined) throw new AppError(FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND);
       return toAssignment(row);
     },
 

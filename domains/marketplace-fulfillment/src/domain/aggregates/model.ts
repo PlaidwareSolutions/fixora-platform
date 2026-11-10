@@ -72,6 +72,8 @@ export interface MatchCandidate {
   readonly eligibilityEvaluatedAt: Date;
   readonly overrideId: string | null;
   readonly rank: number | null;
+  /** Null while the admission is current; written once (decision D-3). */
+  readonly withdrawnAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -96,7 +98,14 @@ export interface MatchCandidateRepository {
     expectedVersion: number,
     candidates: readonly NewMatchCandidate[],
   ): Promise<number>;
+  /** Every admission of the request, withdrawn ones included, in rank then admission order. */
   listCandidates(tx: Transaction, serviceRequestId: string): Promise<readonly MatchCandidate[]>;
+  loadCandidate(tx: Transaction, id: string): Promise<MatchCandidate | undefined>;
+  /**
+   * Withdraws an admission, once: the database refuses any later change to it. The technician can
+   * then be admitted again as a new row. `FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND` for an unknown id.
+   */
+  withdrawCandidate(tx: Transaction, id: string, withdrawnAt: Date): Promise<MatchCandidate>;
 }
 
 export interface DispatchAttempt {
@@ -157,6 +166,7 @@ export interface FulfillmentDecisionRepository {
 
 export interface JobOffer {
   readonly id: string;
+  readonly matchCandidateId: string;
   readonly serviceRequestId: string;
   readonly technicianId: string;
   readonly state: JobOfferState;
@@ -169,11 +179,14 @@ export interface JobOffer {
   readonly updatedAt: Date;
 }
 
-/** The technician must already be a candidate of the request (invariant 1): the database refuses otherwise. */
+/**
+ * An offer is made under an admission (invariant 1): request and technician are those of the
+ * candidate, and the database holds them equal. Whether an offer may proceed against a withdrawn
+ * admission is FIX-FUL-003's.
+ */
 export interface NewJobOffer {
   readonly id?: string;
-  readonly serviceRequestId: string;
-  readonly technicianId: string;
+  readonly matchCandidateId: string;
 }
 
 /** A save compares `version` and bumps it. The times are set once; the database fixes them after. */
@@ -204,6 +217,7 @@ export interface JobOfferRepository {
 
 export interface Assignment {
   readonly id: string;
+  readonly matchCandidateId: string;
   readonly serviceRequestId: string;
   readonly technicianId: string;
   readonly jobOfferId: string | null;
@@ -216,8 +230,8 @@ export interface Assignment {
 
 export interface NewAssignment {
   readonly id?: string;
-  readonly serviceRequestId: string;
-  readonly technicianId: string;
+  /** The admission the technician is assigned under; request and technician are its own. */
+  readonly matchCandidateId: string;
   /** Null for a manual dispatch that made no offer (invariant 6). */
   readonly jobOfferId?: string | null;
   readonly assignedAt: Date;

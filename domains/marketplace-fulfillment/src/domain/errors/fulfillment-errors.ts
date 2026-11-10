@@ -18,6 +18,15 @@ export const FULFILLMENT_SERVICE_REQUEST_NOT_FOUND = defineError({
   owner: OWNER,
 });
 
+export const FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND = defineError({
+  code: 'FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The match candidate was not found.',
+  owner: OWNER,
+});
+
 export const FULFILLMENT_JOB_OFFER_NOT_FOUND = defineError({
   code: 'FULFILLMENT_JOB_OFFER_NOT_FOUND',
   category: 'NOT_FOUND',
@@ -74,8 +83,23 @@ export const FULFILLMENT_WRITE_REJECTED = defineError({
   owner: OWNER,
 });
 
+/**
+ * Technician location is not captured until the founder decides OD-W4-05 (consent, form, retention).
+ * The deciding requirement flips `LOCATION_CAPTURE_DECIDED` and replaces the test that pins this.
+ */
+export const FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED = defineError({
+  code: 'FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'Technician location is not captured.',
+  owner: OWNER,
+});
+
 export const FULFILLMENT_ERRORS = Object.freeze([
   FULFILLMENT_SERVICE_REQUEST_NOT_FOUND,
+  FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND,
+  FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED,
   FULFILLMENT_JOB_OFFER_NOT_FOUND,
   FULFILLMENT_ASSIGNMENT_NOT_FOUND,
   FULFILLMENT_APPOINTMENT_NOT_FOUND,

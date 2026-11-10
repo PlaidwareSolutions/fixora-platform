@@ -1,6 +1,7 @@
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { appointmentRepository } from './appointment-repository.js';
 import { dispatchAttemptRepository } from './dispatch-attempt-repository.js';
 import { fulfillmentDecisionRepository } from './fulfillment-decision-repository.js';
 import { matchCandidateRepository } from './match-candidate-repository.js';
@@ -8,8 +9,11 @@ import { serviceRequestRepository } from './service-request-repository.js';
 import {
   appRejection,
   constraintOf,
+  createAssignment,
+  createOffer,
   createRequestWithCandidates,
   createServiceRequest,
+  currentCandidate,
   evaluatedAt,
   newId,
   rejection,
@@ -21,6 +25,8 @@ import { write } from './sql.js';
  * The ServiceRequest aggregate of FIX-FUL-001 against a real PostgreSQL: the request, its match
  * candidates, its dispatch attempts and its fulfillment decisions (decisions D-1 to D-6).
  */
+const later = new Date(evaluatedAt.getTime() + 600_000);
+
 describe('FIX-FUL-001: the ServiceRequest aggregate', () => {
   const { db, inTx } = useTestDatabase(testing, { beforeAll, afterAll });
 
@@ -215,7 +221,7 @@ describe('FIX-FUL-001: the ServiceRequest aggregate', () => {
       expect(unknown.code).toBe('FULFILLMENT_SERVICE_REQUEST_NOT_FOUND');
     });
 
-    test('a technician is admitted once per request, and the whole add rolls back on a duplicate', async () => {
+    test('a duplicate current admission rolls the whole add back', async () => {
       const technicianId = newId();
       const request = await inTx((tx) => createRequestWithCandidates(tx, [technicianId]));
       const error = await appRejection(
@@ -282,19 +288,133 @@ describe('FIX-FUL-001: the ServiceRequest aggregate', () => {
       await expect(add({ rank: 0 })).rejects.toThrow(TypeError);
     });
 
-    test('candidates are append only: UPDATE, DELETE and TRUNCATE are refused', async () => {
+    test('an admission is fixed except for its one withdrawal; DELETE and TRUNCATE are refused', async () => {
       const request = await inTx((tx) => createRequestWithCandidates(tx, [newId()]));
       for (const sql of [
         'UPDATE fulfillment.match_candidates SET rank = 9 WHERE service_request_id = $1',
-        'DELETE FROM fulfillment.match_candidates WHERE service_request_id = $1',
+        "UPDATE fulfillment.match_candidates SET eligibility_result = 'ELIGIBLE' , technician_id = gen_random_uuid() WHERE service_request_id = $1",
       ]) {
         const error = await rejection(inTx((tx) => write(tx, sql, [request.id])));
-        expect(constraintOf(error)).toBe('match_candidates_append_only');
+        expect(constraintOf(error)).toBe('match_candidates_identity_fixed');
       }
+      const del = await rejection(
+        inTx((tx) =>
+          write(tx, 'DELETE FROM fulfillment.match_candidates WHERE service_request_id = $1', [
+            request.id,
+          ]),
+        ),
+      );
+      expect(constraintOf(del)).toBe('match_candidates_no_delete');
       const truncate = await rejection(
         inTx((tx) => write(tx, 'TRUNCATE fulfillment.match_candidates CASCADE', [])),
       );
-      expect(constraintOf(truncate)).toBe('match_candidates_append_only');
+      expect(constraintOf(truncate)).toBe('match_candidates_no_delete');
+    });
+
+    test('a technician has one current admission per request; withdrawal is write-once; re-admission is a new row', async () => {
+      const technicianId = newId();
+      const request = await inTx((tx) => createRequestWithCandidates(tx, [technicianId]));
+      const first = await inTx((tx) => currentCandidate(tx, request, technicianId));
+      expect(first.withdrawnAt).toBeNull();
+      // a second ACTIVE admission is refused
+      const duplicate = await appRejection(
+        inTx((tx) =>
+          matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+            { technicianId, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: evaluatedAt },
+          ]),
+        ),
+      );
+      expect(duplicate.code).toBe('FULFILLMENT_WRITE_CONFLICT');
+      expect(constraintOf(duplicate)).toBe('match_candidates_one_active_admission_key');
+      const withdrawnAt = new Date(evaluatedAt.getTime() + 1000);
+      const withdrawn = await inTx((tx) =>
+        matchCandidateRepository.withdrawCandidate(tx, first.id, withdrawnAt),
+      );
+      expect(withdrawn).toMatchObject({ id: first.id, withdrawnAt });
+      // write-once: neither a second withdrawal nor a reversal is allowed
+      const again = await appRejection(
+        inTx((tx) =>
+          matchCandidateRepository.withdrawCandidate(
+            tx,
+            first.id,
+            new Date(withdrawnAt.getTime() + 1),
+          ),
+        ),
+      );
+      expect(constraintOf(again)).toBe('match_candidates_withdrawn_fixed');
+      const undone = await rejection(
+        inTx((tx) =>
+          write(tx, 'UPDATE fulfillment.match_candidates SET withdrawn_at = NULL WHERE id = $1', [
+            first.id,
+          ]),
+        ),
+      );
+      expect(constraintOf(undone)).toBe('match_candidates_withdrawn_fixed');
+      const unknown = await appRejection(
+        inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, newId(), withdrawnAt)),
+      );
+      expect(unknown.code).toBe('FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND');
+      // re-admission after a withdrawal succeeds, as a new row
+      const bumped = await inTx((tx) =>
+        matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+          { technicianId, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: withdrawnAt },
+        ]),
+      );
+      expect(bumped).toBe(request.version + 1);
+      const all = await inTx((tx) => matchCandidateRepository.listCandidates(tx, request.id));
+      expect(all).toHaveLength(2);
+      expect(all.filter((c) => c.withdrawnAt === null)).toHaveLength(1);
+      expect(new Set(all.map((c) => c.id)).size).toBe(2);
+      expect(
+        (await inTx((tx) => matchCandidateRepository.loadCandidate(tx, first.id)))?.withdrawnAt,
+      ).toEqual(withdrawnAt);
+      // a late audited override is a new admission and can be recorded
+      const withdrawnSecond = await inTx((tx) => currentCandidate(tx, request, technicianId));
+      await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, withdrawnSecond.id, later));
+      await inTx((tx) =>
+        matchCandidateRepository.addCandidates(tx, request.id, request.version + 1, [
+          {
+            technicianId,
+            eligibilityResult: 'OVERRIDDEN',
+            overrideId: newId(),
+            eligibilityEvaluatedAt: later,
+          },
+        ]),
+      );
+      expect(
+        (await inTx((tx) => currentCandidate(tx, request, technicianId))).eligibilityResult,
+      ).toBe('OVERRIDDEN');
+    });
+  });
+
+  describe('the roots keep their history', () => {
+    test('DELETE and TRUNCATE are refused on the four aggregate roots', async () => {
+      const technicianId = newId();
+      const request = await inTx((tx) => createRequestWithCandidates(tx, [technicianId]));
+      const offer = await inTx((tx) => createOffer(tx, request, technicianId));
+      const assignment = await inTx((tx) => createAssignment(tx, request, technicianId));
+      const appointment = await inTx((tx) =>
+        appointmentRepository.createAppointment(tx, {
+          serviceRequestId: request.id,
+          assignmentId: assignment.id,
+        }),
+      );
+      const rows: readonly (readonly [string, string])[] = [
+        ['service_requests', request.id],
+        ['job_offers', offer.id],
+        ['assignments', assignment.id],
+        ['appointments', appointment.id],
+      ];
+      for (const [table, id] of rows) {
+        const del = await rejection(
+          inTx((tx) => write(tx, `DELETE FROM fulfillment.${table} WHERE id = $1`, [id])),
+        );
+        expect(constraintOf(del), table).toBe(`${table}_no_delete`);
+        const truncate = await rejection(
+          inTx((tx) => write(tx, `TRUNCATE fulfillment.${table} CASCADE`, [])),
+        );
+        expect(constraintOf(truncate), table).toBe(`${table}_no_delete`);
+      }
     });
   });
 
@@ -412,6 +532,44 @@ describe('FIX-FUL-001: the ServiceRequest aggregate', () => {
       for (const [table, sql] of refusals) {
         const error = await rejection(inTx((tx) => write(tx, sql, [request.id, 'CHANGED'])));
         expect(constraintOf(error), sql).toBe(`${table}_append_only`);
+      }
+    });
+
+    test('TRUNCATE is refused on attempts and decisions', async () => {
+      for (const table of ['dispatch_attempts', 'fulfillment_decisions']) {
+        const error = await rejection(
+          inTx((tx) => write(tx, `TRUNCATE fulfillment.${table} CASCADE`, [])),
+        );
+        expect(constraintOf(error), table).toBe(`${table}_append_only`);
+      }
+    });
+
+    test('every reason code is checked at the database: NULL, empty and comma-bearing elements are refused', async () => {
+      const request = await inTx((tx) => createServiceRequest(tx));
+      const insert = (codes: string) =>
+        rejection(
+          inTx((tx) =>
+            write(
+              tx,
+              `INSERT INTO fulfillment.fulfillment_decisions
+                 (service_request_id, decision_code, reason_codes, evaluated_at)
+               VALUES ($1, 'X', ${codes}, now())`,
+              [request.id],
+            ),
+          ),
+        );
+      for (const codes of [
+        "ARRAY['GOOD', NULL]::text[]",
+        'ARRAY[NULL]::text[]',
+        "ARRAY['']::text[]",
+        "ARRAY['GOOD', '']::text[]",
+        "ARRAY['A,B']::text[]",
+        "ARRAY['GOOD', 'A,B']::text[]",
+        "ARRAY['good']::text[]",
+      ]) {
+        expect(constraintOf(await insert(codes)), codes).toBe(
+          'fulfillment_decisions_reason_codes_check',
+        );
       }
     });
 

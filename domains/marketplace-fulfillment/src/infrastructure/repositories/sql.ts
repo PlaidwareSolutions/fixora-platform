@@ -35,7 +35,8 @@ const REJECTED_WRITE_CODES: ReadonlySet<string> = new Set([
 export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'service_requests_pkey',
   'match_candidates_pkey',
-  'match_candidates_request_technician_key',
+  'match_candidates_one_active_admission_key',
+  'match_candidates_withdrawn_fixed',
   'job_offers_pkey',
   'job_offers_one_open_per_technician_key',
   'assignments_pkey',

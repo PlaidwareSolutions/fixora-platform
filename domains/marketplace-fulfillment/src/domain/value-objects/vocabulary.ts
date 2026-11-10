@@ -1,6 +1,6 @@
 /**
  * The closed vocabularies of the `fulfillment` schema (FIX-FUL-001 decisions D-4 to D-9). Each list
- * is held equal to its named CHECK constraint of migration `0042` by the schema suite. The values
+ * is held equal to its named CHECK constraint of migration `0041` by the schema suite. The values
  * are those of Marketplace Fulfillment specification section 5; the moves between them are
  * FIX-FUL-003's. A value no specification defines is not here: trade, outcome, decision, reason and
  * ETA source codes stay opaque (OD-W4-02, OD-W4-03, OD-W4-06, OD-W4-10, OD-W4-12).

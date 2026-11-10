@@ -10,7 +10,12 @@ import {
 import { type AppError, isAppError } from '@fixora/platform-errors';
 import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
 
-import type { Assignment, JobOffer, ServiceRequest } from '../../domain/aggregates/model.js';
+import type {
+  Assignment,
+  JobOffer,
+  MatchCandidate,
+  ServiceRequest,
+} from '../../domain/aggregates/model.js';
 import { assignmentRepository } from './assignment-repository.js';
 import { jobOfferRepository } from './job-offer-repository.js';
 import { matchCandidateRepository } from './match-candidate-repository.js';
@@ -108,23 +113,60 @@ export async function createRequestWithCandidates(
   return { ...request, version };
 }
 
-export const createOffer = (
+/** The current (not withdrawn) admission of a technician to a request. */
+export async function currentCandidate(
   tx: Transaction,
   request: ServiceRequest,
   technicianId: string,
-): Promise<JobOffer> =>
-  jobOfferRepository.createJobOffer(tx, { serviceRequestId: request.id, technicianId });
+): Promise<MatchCandidate> {
+  const found = (await matchCandidateRepository.listCandidates(tx, request.id)).find(
+    (candidate) => candidate.technicianId === technicianId && candidate.withdrawnAt === null,
+  );
+  if (found === undefined) throw new Error('the technician has no current admission');
+  return found;
+}
 
-export const createAssignment = (
+export async function createOffer(
   tx: Transaction,
   request: ServiceRequest,
   technicianId: string,
-): Promise<Assignment> =>
-  assignmentRepository.createAssignment(tx, {
-    serviceRequestId: request.id,
-    technicianId,
+): Promise<JobOffer> {
+  const candidate = await currentCandidate(tx, request, technicianId);
+  return jobOfferRepository.createJobOffer(tx, { matchCandidateId: candidate.id });
+}
+
+export async function createAssignment(
+  tx: Transaction,
+  request: ServiceRequest,
+  technicianId: string,
+): Promise<Assignment> {
+  const candidate = await currentCandidate(tx, request, technicianId);
+  return assignmentRepository.createAssignment(tx, {
+    matchCandidateId: candidate.id,
     assignedAt: evaluatedAt,
   });
+}
+
+/**
+ * Inserts a position by SQL: `upsertLocation` refuses until OD-W4-05 is decided, but the table's own
+ * rules (expiry, retention class, one row per technician) are still tested.
+ */
+export const insertLocation = (
+  tx: Transaction,
+  fields: {
+    readonly technicianId: string;
+    readonly latitude: number;
+    readonly longitude: number;
+    readonly observedAt: Date;
+    readonly expiresAt: Date | string;
+  },
+) =>
+  tx.query(
+    `INSERT INTO fulfillment.technician_operational_locations
+       (technician_id, latitude, longitude, observed_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [fields.technicianId, fields.latitude, fields.longitude, fields.observedAt, fields.expiresAt],
+  );
 
 // suite lifecycle -------------------------------------------------------------------------------
 

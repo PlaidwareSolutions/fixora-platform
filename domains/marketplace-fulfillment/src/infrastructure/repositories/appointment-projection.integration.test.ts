@@ -4,17 +4,22 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { appointmentRepository } from './appointment-repository.js';
 import { etaRecordRepository } from './eta-record-repository.js';
 import { operationRepository } from './operation-repository.js';
-import { operationalLocationRepository } from './operational-location-repository.js';
+import {
+  createOperationalLocationRepository,
+  operationalLocationRepository,
+} from './operational-location-repository.js';
 import {
   appRejection,
   constraintOf,
   createAssignment,
   createRequestWithCandidates,
+  insertLocation,
   evaluatedAt,
   newId,
   rejection,
   useTestDatabase,
 } from './fulfillment.test-support.js';
+import { LOCATION_CAPTURE_DECIDED } from '../../domain/value-objects/decisions.js';
 import { write } from './sql.js';
 
 /**
@@ -23,6 +28,8 @@ import { write } from './sql.js';
  */
 const placeholderCount = (sql: string): number =>
   Math.max(...[...sql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+
+const enabledLocations = createOperationalLocationRepository({ captureDecided: true });
 
 describe('FIX-FUL-001: Appointment, location, ETA and operation keys', () => {
   const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
@@ -221,10 +228,43 @@ describe('FIX-FUL-001: Appointment, location, ETA and operation keys', () => {
   });
 
   describe('operational location (invariant 5; OD-W4-05: nothing writes it yet)', () => {
+    test('the shipped repository refuses to write a position until OD-W4-05 is decided', async () => {
+      expect(LOCATION_CAPTURE_DECIDED).toBe(false);
+      const error = await appRejection(
+        inTx((tx) =>
+          operationalLocationRepository.upsertLocation(tx, {
+            technicianId: newId(),
+            latitude: 1,
+            longitude: 1,
+            observedAt: evaluatedAt,
+            expiresAt: end,
+          }),
+        ),
+      );
+      expect(error.code).toBe('FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED');
+    });
+
+    test('a position must expire: infinity is refused', async () => {
+      for (const expiresAt of ['infinity']) {
+        const error = await rejection(
+          inTx((tx) =>
+            insertLocation(tx, {
+              technicianId: newId(),
+              latitude: 1,
+              longitude: 1,
+              observedAt: evaluatedAt,
+              expiresAt,
+            }),
+          ),
+        );
+        expect(constraintOf(error)).toBe('technician_operational_locations_finite_check');
+      }
+    });
+
     test('one current position per technician, replaced in place, with an expiry and a placeholder class', async () => {
       const technicianId = newId();
       const first = await inTx((tx) =>
-        operationalLocationRepository.upsertLocation(tx, {
+        enabledLocations.upsertLocation(tx, {
           technicianId,
           latitude: 29.5,
           longitude: -95.7,
@@ -234,7 +274,7 @@ describe('FIX-FUL-001: Appointment, location, ETA and operation keys', () => {
       );
       expect(first.retentionClass).toBe('FULFILLMENT_LOCATION_RETENTION_UNDECIDED');
       const replaced = await inTx((tx) =>
-        operationalLocationRepository.upsertLocation(tx, {
+        enabledLocations.upsertLocation(tx, {
           technicianId,
           latitude: 29.6,
           longitude: -95.8,
@@ -251,7 +291,7 @@ describe('FIX-FUL-001: Appointment, location, ETA and operation keys', () => {
       ).toBeUndefined();
       await expect(
         inTx((tx) =>
-          operationalLocationRepository.upsertLocation(tx, {
+          enabledLocations.upsertLocation(tx, {
             technicianId,
             latitude: 91,
             longitude: 0,
@@ -262,7 +302,7 @@ describe('FIX-FUL-001: Appointment, location, ETA and operation keys', () => {
       ).rejects.toThrow(TypeError);
       const expiryBeforeObservation = await rejection(
         inTx((tx) =>
-          operationalLocationRepository.upsertLocation(tx, {
+          enabledLocations.upsertLocation(tx, {
             technicianId: newId(),
             latitude: 1,
             longitude: 1,
@@ -280,14 +320,14 @@ describe('FIX-FUL-001: Appointment, location, ETA and operation keys', () => {
       const [old, live] = [newId(), newId()] as const;
       const past = new Date('2020-01-01T00:00:00.000Z');
       await inTx(async (tx) => {
-        await operationalLocationRepository.upsertLocation(tx, {
+        await enabledLocations.upsertLocation(tx, {
           technicianId: old,
           latitude: 1,
           longitude: 1,
           observedAt: past,
           expiresAt: new Date(past.getTime() + 1000),
         });
-        await operationalLocationRepository.upsertLocation(tx, {
+        await enabledLocations.upsertLocation(tx, {
           technicianId: live,
           latitude: 2,
           longitude: 2,

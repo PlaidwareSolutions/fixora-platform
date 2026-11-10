@@ -23,6 +23,7 @@ export interface ServiceRequestDto {
 
 export interface JobOfferDto {
   readonly id: string;
+  readonly match_candidate_id: string;
   readonly service_request_id: string;
   readonly state: JobOfferState;
   readonly offered_at: string | null;
@@ -32,6 +33,7 @@ export interface JobOfferDto {
 
 export interface AssignmentDto {
   readonly id: string;
+  readonly match_candidate_id: string;
   readonly service_request_id: string;
   readonly assigned_at: string;
   readonly ended_at: string | null;
@@ -62,6 +64,7 @@ export const toServiceRequestDto = (value: ServiceRequest): ServiceRequestDto =>
 export const toJobOfferDto = (value: JobOffer): JobOfferDto =>
   Object.freeze({
     id: value.id,
+    match_candidate_id: value.matchCandidateId,
     service_request_id: value.serviceRequestId,
     state: value.state,
     offered_at: iso(value.offeredAt),
@@ -72,6 +75,7 @@ export const toJobOfferDto = (value: JobOffer): JobOfferDto =>
 export const toAssignmentDto = (value: Assignment): AssignmentDto =>
   Object.freeze({
     id: value.id,
+    match_candidate_id: value.matchCandidateId,
     service_request_id: value.serviceRequestId,
     assigned_at: value.assignedAt.toISOString(),
     ended_at: iso(value.endedAt),

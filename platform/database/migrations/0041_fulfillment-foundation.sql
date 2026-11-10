@@ -1,4 +1,4 @@
--- 0042_fulfillment-foundation.sql (FIX-FUL-001)
+-- 0041_fulfillment-foundation.sql (FIX-FUL-001)
 -- owner: marketplace-fulfillment
 --
 -- The nine entities of Marketplace Fulfillment in the fulfillment schema (Marketplace Fulfillment
@@ -38,6 +38,18 @@ AS $$
 BEGIN
   RAISE EXCEPTION '%.% is append only: % is not permitted', TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
     USING ERRCODE = 'check_violation', CONSTRAINT = TG_TABLE_NAME || '_append_only';
+END;
+$$;
+
+-- DELETE and TRUNCATE are refused on the aggregate roots: history is kept (specification section 12:
+-- no universal soft delete, but no silent loss either). The test harness drops the schema; it never
+-- deletes rows.
+CREATE FUNCTION fulfillment.reject_delete() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION '%.% rows are never deleted: % is not permitted', TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
+    USING ERRCODE = 'check_violation', CONSTRAINT = TG_TABLE_NAME || '_no_delete';
 END;
 $$;
 
@@ -99,13 +111,26 @@ CREATE TRIGGER service_requests_guard_update
   BEFORE UPDATE ON fulfillment.service_requests
   FOR EACH ROW EXECUTE FUNCTION fulfillment.service_requests_guard();
 
+CREATE TRIGGER service_requests_no_delete
+  BEFORE DELETE ON fulfillment.service_requests
+  FOR EACH ROW EXECUTE FUNCTION fulfillment.reject_delete();
+
+CREATE TRIGGER service_requests_no_truncate
+  BEFORE TRUNCATE ON fulfillment.service_requests
+  FOR EACH STATEMENT EXECUTE FUNCTION fulfillment.reject_delete();
+
 COMMENT ON TABLE fulfillment.service_requests IS 'CONFIDENTIAL: a homeowner service request (area-level fields only; the address stays in Home Intelligence, OD-W4-09).';
 
 -- Match candidate (invariants 1 and 4) -----------------------------------------------------------
 
--- One technician admitted to one request, with the eligibility result it was admitted under. The
--- table cannot hold an ineligible technician: eligibility_result is ELIGIBLE, or OVERRIDDEN with the
--- reference of the audited policy override that admitted it (invariant 6). Append only.
+-- One admission of one technician to one request, with the eligibility result it was admitted
+-- under. The table cannot hold an ineligible technician: eligibility_result is ELIGIBLE, or
+-- OVERRIDDEN with the reference of the audited policy override that admitted it (invariant 6).
+-- An admission has an identity and a lifecycle, as an assignment does: it is current while
+-- withdrawn_at is null, and withdrawn_at is written once (null to a value) and nothing else about
+-- the row ever changes. A technician has at most one current admission per request; admitting the
+-- technician again after a withdrawal is a new row with a new id. Whether an offer or an assignment
+-- may proceed against a withdrawn admission is FIX-FUL-003's state logic.
 CREATE TABLE fulfillment.match_candidates (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   service_request_id uuid NOT NULL REFERENCES fulfillment.service_requests (id),
@@ -117,26 +142,54 @@ CREATE TABLE fulfillment.match_candidates (
   override_id uuid,
   -- position among the eligible candidates, null while no ordering rule exists (OD-W4-03)
   rank integer CONSTRAINT match_candidates_rank_check CHECK (rank >= 1),
+  withdrawn_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT match_candidates_request_technician_key UNIQUE (service_request_id, technician_id),
+  CONSTRAINT match_candidates_id_request_technician_key
+    UNIQUE (id, service_request_id, technician_id),
   CONSTRAINT match_candidates_override_check
     CHECK ((eligibility_result = 'OVERRIDDEN') = (override_id IS NOT NULL))
 );
 
-CREATE TRIGGER match_candidates_append_only
-  BEFORE UPDATE OR DELETE ON fulfillment.match_candidates
-  FOR EACH ROW EXECUTE FUNCTION fulfillment.reject_append_only_change();
+CREATE UNIQUE INDEX match_candidates_one_active_admission_key
+  ON fulfillment.match_candidates (service_request_id, technician_id) WHERE withdrawn_at IS NULL;
+CREATE INDEX match_candidates_technician_idx ON fulfillment.match_candidates (technician_id);
+
+CREATE FUNCTION fulfillment.match_candidates_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF (to_jsonb(NEW) - 'withdrawn_at') IS DISTINCT FROM (to_jsonb(OLD) - 'withdrawn_at') THEN
+    RAISE EXCEPTION 'fulfillment.match_candidates admission columns are fixed'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'match_candidates_identity_fixed';
+  END IF;
+  IF OLD.withdrawn_at IS NOT NULL AND NEW.withdrawn_at IS DISTINCT FROM OLD.withdrawn_at THEN
+    RAISE EXCEPTION 'fulfillment.match_candidates a withdrawn admission stays withdrawn'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'match_candidates_withdrawn_fixed';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER match_candidates_guard_update
+  BEFORE UPDATE ON fulfillment.match_candidates
+  FOR EACH ROW EXECUTE FUNCTION fulfillment.match_candidates_guard();
+
+CREATE TRIGGER match_candidates_no_delete
+  BEFORE DELETE ON fulfillment.match_candidates
+  FOR EACH ROW EXECUTE FUNCTION fulfillment.reject_delete();
 
 CREATE TRIGGER match_candidates_no_truncate
   BEFORE TRUNCATE ON fulfillment.match_candidates
-  FOR EACH STATEMENT EXECUTE FUNCTION fulfillment.reject_append_only_change();
+  FOR EACH STATEMENT EXECUTE FUNCTION fulfillment.reject_delete();
 
-COMMENT ON TABLE fulfillment.match_candidates IS 'INTERNAL: a technician admitted to a request under a stored eligibility result. Ranking never overrides a block.';
+COMMENT ON TABLE fulfillment.match_candidates IS 'INTERNAL: an admission of a technician to a request under a stored eligibility result; current while withdrawn_at is null. Ranking never overrides a block.';
 
 -- Job offer (specification section 5; invariant 3) -----------------------------------------------
 
 CREATE TABLE fulfillment.job_offers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  -- the admission this offer is bound to; request and technician repeat it and are held equal to it
+  match_candidate_id uuid NOT NULL,
   service_request_id uuid NOT NULL,
   technician_id uuid NOT NULL,
   state text NOT NULL DEFAULT 'CREATED' CONSTRAINT job_offers_state_check
@@ -150,9 +203,10 @@ CREATE TABLE fulfillment.job_offers (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT job_offers_id_request_technician_key UNIQUE (id, service_request_id, technician_id),
-  -- an offer can only go to a technician admitted as a candidate of this request (invariant 1)
-  CONSTRAINT job_offers_candidate_fkey FOREIGN KEY (service_request_id, technician_id)
-    REFERENCES fulfillment.match_candidates (service_request_id, technician_id),
+  CONSTRAINT job_offers_id_candidate_key UNIQUE (id, match_candidate_id),
+  -- an offer is bound to an admission of THIS technician to THIS request (invariant 1)
+  CONSTRAINT job_offers_candidate_fkey FOREIGN KEY (match_candidate_id, service_request_id, technician_id)
+    REFERENCES fulfillment.match_candidates (id, service_request_id, technician_id),
   CONSTRAINT job_offers_offered_check
     CHECK ((offered_at IS NULL) = (expires_at IS NULL)
       AND (state NOT IN ('OFFERED', 'ACCEPTED', 'DECLINED', 'EXPIRED') OR offered_at IS NOT NULL)),
@@ -173,6 +227,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
   IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.match_candidate_id IS DISTINCT FROM OLD.match_candidate_id
     OR NEW.service_request_id IS DISTINCT FROM OLD.service_request_id
     OR NEW.technician_id IS DISTINCT FROM OLD.technician_id THEN
     RAISE EXCEPTION 'fulfillment.job_offers identity columns are fixed'
@@ -191,7 +246,15 @@ CREATE TRIGGER job_offers_guard_update
   BEFORE UPDATE ON fulfillment.job_offers
   FOR EACH ROW EXECUTE FUNCTION fulfillment.job_offers_guard();
 
-COMMENT ON TABLE fulfillment.job_offers IS 'INTERNAL: an offer of one request to one admitted technician.';
+CREATE TRIGGER job_offers_no_delete
+  BEFORE DELETE ON fulfillment.job_offers
+  FOR EACH ROW EXECUTE FUNCTION fulfillment.reject_delete();
+
+CREATE TRIGGER job_offers_no_truncate
+  BEFORE TRUNCATE ON fulfillment.job_offers
+  FOR EACH STATEMENT EXECUTE FUNCTION fulfillment.reject_delete();
+
+COMMENT ON TABLE fulfillment.job_offers IS 'INTERNAL: an offer of one request to one admitted technician, bound to that admission.';
 
 -- Assignment (invariant 2) -----------------------------------------------------------------------
 
@@ -199,6 +262,7 @@ COMMENT ON TABLE fulfillment.job_offers IS 'INTERNAL: an offer of one request to
 -- (FIX-FUL-003), and a column whose meaning no source defines is omitted.
 CREATE TABLE fulfillment.assignments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  match_candidate_id uuid NOT NULL,
   service_request_id uuid NOT NULL,
   technician_id uuid NOT NULL,
   -- null for a manual dispatch that made no offer (invariant 6)
@@ -209,11 +273,14 @@ CREATE TABLE fulfillment.assignments (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT assignments_id_request_key UNIQUE (id, service_request_id),
-  -- only a technician admitted as a candidate of this request can be assigned (invariants 1 and 4)
-  CONSTRAINT assignments_candidate_fkey FOREIGN KEY (service_request_id, technician_id)
-    REFERENCES fulfillment.match_candidates (service_request_id, technician_id),
+  -- only a technician admitted to THIS request can be assigned, under that admission (invariants 1 and 4)
+  CONSTRAINT assignments_candidate_fkey FOREIGN KEY (match_candidate_id, service_request_id, technician_id)
+    REFERENCES fulfillment.match_candidates (id, service_request_id, technician_id),
   CONSTRAINT assignments_offer_fkey FOREIGN KEY (job_offer_id, service_request_id, technician_id)
     REFERENCES fulfillment.job_offers (id, service_request_id, technician_id),
+  -- an assignment that rests on an offer rests on an offer made under the same admission
+  CONSTRAINT assignments_offer_candidate_fkey FOREIGN KEY (job_offer_id, match_candidate_id)
+    REFERENCES fulfillment.job_offers (id, match_candidate_id),
   -- an offer yields at most one assignment: a retried acceptance cannot add a second (invariant 3)
   CONSTRAINT assignments_job_offer_key UNIQUE (job_offer_id),
   CONSTRAINT assignments_ended_check CHECK (ended_at IS NULL OR ended_at >= assigned_at)
@@ -231,6 +298,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
   IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.match_candidate_id IS DISTINCT FROM OLD.match_candidate_id
     OR NEW.service_request_id IS DISTINCT FROM OLD.service_request_id
     OR NEW.technician_id IS DISTINCT FROM OLD.technician_id
     OR NEW.job_offer_id IS DISTINCT FROM OLD.job_offer_id
@@ -249,6 +317,14 @@ $$;
 CREATE TRIGGER assignments_guard_update
   BEFORE UPDATE ON fulfillment.assignments
   FOR EACH ROW EXECUTE FUNCTION fulfillment.assignments_guard();
+
+CREATE TRIGGER assignments_no_delete
+  BEFORE DELETE ON fulfillment.assignments
+  FOR EACH ROW EXECUTE FUNCTION fulfillment.reject_delete();
+
+CREATE TRIGGER assignments_no_truncate
+  BEFORE TRUNCATE ON fulfillment.assignments
+  FOR EACH STATEMENT EXECUTE FUNCTION fulfillment.reject_delete();
 
 COMMENT ON TABLE fulfillment.assignments IS 'INTERNAL: the technician assigned to a request; one active row per request.';
 
@@ -311,6 +387,14 @@ CREATE TRIGGER appointments_guard_update
   BEFORE UPDATE ON fulfillment.appointments
   FOR EACH ROW EXECUTE FUNCTION fulfillment.appointments_guard();
 
+CREATE TRIGGER appointments_no_delete
+  BEFORE DELETE ON fulfillment.appointments
+  FOR EACH ROW EXECUTE FUNCTION fulfillment.reject_delete();
+
+CREATE TRIGGER appointments_no_truncate
+  BEFORE TRUNCATE ON fulfillment.appointments
+  FOR EACH STATEMENT EXECUTE FUNCTION fulfillment.reject_delete();
+
 COMMENT ON TABLE fulfillment.appointments IS 'CONFIDENTIAL: when the assigned technician is expected at the customer.';
 
 -- Dispatch attempt (append only) -----------------------------------------------------------------
@@ -359,7 +443,10 @@ CREATE TABLE fulfillment.fulfillment_decisions (
   decision_code text NOT NULL CONSTRAINT fulfillment_decisions_decision_code_check
     CHECK (decision_code ~ '^[A-Z][A-Z0-9_]{0,63}$'),
   reason_codes text[] NOT NULL DEFAULT '{}' CONSTRAINT fulfillment_decisions_reason_codes_check
-    CHECK (array_to_string(reason_codes, ',') ~ '^([A-Z][A-Z0-9_]{0,63}(,[A-Z][A-Z0-9_]{0,63})*)?$'),
+    -- every element is a code: a NULL becomes '<NULL>', an empty or comma-bearing element fails the
+    -- pattern, and the separator is a control character no code can hold
+    CHECK (cardinality(reason_codes) = 0 OR
+      array_to_string(reason_codes, chr(31), '<NULL>') ~ '^[A-Z][A-Z0-9_]{0,63}(\x1f[A-Z][A-Z0-9_]{0,63})*$'),
   evaluated_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT fulfillment_decisions_policy_pair_check
@@ -399,7 +486,10 @@ CREATE TABLE fulfillment.technician_operational_locations (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT technician_operational_locations_technician_key UNIQUE (technician_id),
-  CONSTRAINT technician_operational_locations_expiry_check CHECK (expires_at > observed_at)
+  CONSTRAINT technician_operational_locations_expiry_check CHECK (expires_at > observed_at),
+  -- an ephemeral row must expire: 'infinity' would keep a position forever
+  CONSTRAINT technician_operational_locations_finite_check
+    CHECK (isfinite(observed_at) AND isfinite(expires_at))
 );
 
 CREATE INDEX technician_operational_locations_expires_idx

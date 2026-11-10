@@ -14,7 +14,7 @@ describe('the repository helpers', () => {
     for (const name of [
       'assignments_one_active_per_request_key',
       'assignments_job_offer_key',
-      'match_candidates_request_technician_key',
+      'match_candidates_one_active_admission_key',
       'job_offers_one_open_per_technician_key',
     ]) {
       expect((translateWriteFailure(violation(name)) as AppError).code).toBe(

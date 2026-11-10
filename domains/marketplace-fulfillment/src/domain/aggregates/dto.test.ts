@@ -32,6 +32,7 @@ describe('the DTOs (FIX-FUL-001; specification section 8)', () => {
       Object.keys(
         toJobOfferDto({
           id,
+          matchCandidateId: id,
           serviceRequestId: id,
           technicianId: id,
           state: 'OFFERED',
@@ -47,6 +48,7 @@ describe('the DTOs (FIX-FUL-001; specification section 8)', () => {
       Object.keys(
         toAssignmentDto({
           id,
+          matchCandidateId: id,
           serviceRequestId: id,
           technicianId: id,
           jobOfferId: id,

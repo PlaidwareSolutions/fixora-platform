@@ -13,7 +13,7 @@ import {
 import { useTestDatabase } from './fulfillment.test-support.js';
 
 /**
- * AC-1, AC-2, AC-4 and AC-6 of FIX-FUL-001 against a real PostgreSQL: migration `0042` creates the
+ * AC-1, AC-2, AC-4 and AC-6 of FIX-FUL-001 against a real PostgreSQL: migration `0041` creates the
  * nine entities, no foreign key crosses a schema, no column stores what the open decisions forbid,
  * no column can hold a ranking weight, and every vocabulary of the domain equals its named CHECK.
  */
@@ -144,15 +144,97 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
     );
   });
 
-  test('the location table holds a point and a time, never identity truth', async () => {
-    const names = (
-      await rows<{ column_name: string }>(
-        `SELECT column_name FROM information_schema.columns
-         WHERE table_schema = 'fulfillment' AND table_name = 'technician_operational_locations'`,
-      )
-    ).map((r) => r.column_name);
-    expect(names.sort()).toEqual(
-      [
+  test('every table has EXACTLY the columns the plan names: nothing for a price, a rule or an open decision slips in', async () => {
+    const expected: Readonly<Record<string, readonly string[]>> = {
+      service_requests: [
+        'id',
+        'state',
+        'state_changed_at',
+        'requested_at',
+        'requester_user_id',
+        'property_id',
+        'diagnostic_case_id',
+        'trade_code',
+        'service_region_id',
+        'postal_code',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      match_candidates: [
+        'id',
+        'service_request_id',
+        'technician_id',
+        'eligibility_result',
+        'eligibility_evaluated_at',
+        'override_id',
+        'rank',
+        'withdrawn_at',
+        'created_at',
+      ],
+      job_offers: [
+        'id',
+        'match_candidate_id',
+        'service_request_id',
+        'technician_id',
+        'state',
+        'state_changed_at',
+        'offered_at',
+        'expires_at',
+        'responded_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      assignments: [
+        'id',
+        'match_candidate_id',
+        'service_request_id',
+        'technician_id',
+        'job_offer_id',
+        'assigned_at',
+        'ended_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      appointments: [
+        'id',
+        'service_request_id',
+        'assignment_id',
+        'state',
+        'state_changed_at',
+        'window_starts_at',
+        'window_ends_at',
+        'en_route_at',
+        'arrived_at',
+        'cancelled_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      dispatch_attempts: [
+        'id',
+        'service_request_id',
+        'attempt_number',
+        'mode',
+        'outcome_code',
+        'actor_user_id',
+        'attempted_at',
+        'created_at',
+      ],
+      fulfillment_decisions: [
+        'id',
+        'service_request_id',
+        'technician_id',
+        'policy_name',
+        'policy_version',
+        'decision_code',
+        'reason_codes',
+        'evaluated_at',
+        'created_at',
+      ],
+      technician_operational_locations: [
         'id',
         'technician_id',
         'latitude',
@@ -162,7 +244,35 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
         'retention_class',
         'created_at',
         'updated_at',
-      ].sort(),
+      ],
+      eta_records: [
+        'id',
+        'service_request_id',
+        'appointment_id',
+        'expected_arrival_at',
+        'source_code',
+        'computed_at',
+        'created_at',
+      ],
+      aggregate_operations: [
+        'aggregate_type',
+        'aggregate_id',
+        'operation_id',
+        'command',
+        'recorded_at',
+      ],
+    };
+    const actual = await rows<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'fulfillment'`,
     );
+    const byTable = new Map<string, string[]>();
+    for (const { table_name, column_name } of actual) {
+      byTable.set(table_name, [...(byTable.get(table_name) ?? []), column_name]);
+    }
+    expect([...byTable.keys()].sort()).toEqual(Object.keys(expected).sort());
+    for (const [table, columns] of Object.entries(expected)) {
+      expect((byTable.get(table) ?? []).sort(), table).toEqual([...columns].sort());
+    }
   });
 });

@@ -5,6 +5,10 @@ import type {
   OperationalLocationRepository,
   TechnicianOperationalLocation,
 } from '../../domain/aggregates/model.js';
+import { AppError } from '@fixora/platform-errors';
+
+import { LOCATION_CAPTURE_DECIDED } from '../../domain/value-objects/decisions.js';
+import { FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED } from '../../domain/errors/fulfillment-errors.js';
 import {
   assertThat,
   isDate,
@@ -19,8 +23,8 @@ import { assertLimit, assertTransaction, write } from './sql.js';
 /**
  * The TechnicianOperationalLocation repository (FIX-FUL-001 decision D-9; invariant 5): ephemeral
  * projection data, one current position per technician, never identity truth. Whether any position
- * is ever written is OD-W4-05: nothing in this requirement calls `upsertLocation`, and the command
- * that would (`UpdateOperationalLocation`) refuses until the founder decides. A position is never
+ * is ever written is OD-W4-05: `upsertLocation` itself refuses (`LOCATION_CAPTURE_DECIDED`, a code
+ * constant only the deciding requirement flips), and nothing calls it. A position is never
  * logged, and the retention class is a named placeholder with no duration.
  */
 
@@ -52,11 +56,20 @@ const toLocation = (row: LocationRow): TechnicianOperationalLocation =>
     updatedAt: row.updated_at,
   });
 
-export function createOperationalLocationRepository(): OperationalLocationRepository {
+/**
+ * `captureDecided` exists so the suite can exercise the write path before OD-W4-05 is decided; no
+ * non-test source may pass it (a boundary test scans for that).
+ */
+export function createOperationalLocationRepository(
+  options: { readonly captureDecided?: boolean } = {},
+): OperationalLocationRepository {
+  const captureDecided = options.captureDecided ?? LOCATION_CAPTURE_DECIDED;
   return Object.freeze<OperationalLocationRepository>({
     async upsertLocation(tx: Transaction, input: NewOperationalLocation) {
       const operation = 'upsertLocation';
       assertTransaction(tx, operation);
+      // fail closed until OD-W4-05 is decided: nothing writes a technician position (decision D-9)
+      if (!captureDecided) throw new AppError(FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isUuid(input.technicianId), operation, 'technicianId', 'a lowercase uuid');
       assertThat(isLatitude(input.latitude), operation, 'latitude', 'a latitude');

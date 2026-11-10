@@ -6,7 +6,10 @@ import type {
   MatchCandidateRepository,
   NewMatchCandidate,
 } from '../../domain/aggregates/model.js';
-import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
+import {
+  FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND,
+  FULFILLMENT_SERVICE_REQUEST_NOT_FOUND,
+} from '../../domain/errors/fulfillment-errors.js';
 import {
   assertThat,
   isDate,
@@ -30,7 +33,7 @@ import { assertTransaction, translateWriteFailure, write } from './sql.js';
  */
 
 const COLUMNS = `id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at,
-  override_id, rank, created_at`;
+  override_id, rank, withdrawn_at, created_at`;
 
 interface CandidateRow extends QueryRow {
   readonly id: string;
@@ -40,6 +43,7 @@ interface CandidateRow extends QueryRow {
   readonly eligibility_evaluated_at: Date;
   readonly override_id: string | null;
   readonly rank: number | null;
+  readonly withdrawn_at: Date | null;
   readonly created_at: Date;
 }
 
@@ -52,6 +56,7 @@ const toCandidate = (row: CandidateRow): MatchCandidate =>
     eligibilityEvaluatedAt: row.eligibility_evaluated_at,
     overrideId: row.override_id,
     rank: row.rank,
+    withdrawnAt: row.withdrawn_at,
     createdAt: row.created_at,
   });
 
@@ -150,6 +155,35 @@ export function createMatchCandidateRepository(): MatchCandidateRepository {
         [serviceRequestId],
       );
       return Object.freeze(rows.map(toCandidate));
+    },
+
+    async loadCandidate(tx: Transaction, id) {
+      assertTransaction(tx, 'loadCandidate');
+      assertThat(isUuid(id), 'loadCandidate', 'id', 'a lowercase uuid');
+      const row = (
+        await tx.query<CandidateRow>(
+          `SELECT ${COLUMNS} FROM fulfillment.match_candidates WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toCandidate(row);
+    },
+
+    async withdrawCandidate(tx: Transaction, id, withdrawnAt) {
+      const operation = 'withdrawCandidate';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isDate(withdrawnAt), operation, 'withdrawnAt', 'a valid Date');
+      // the guard trigger allows only null to a value; a second withdrawal is refused by the database
+      const { rows } = await write<CandidateRow>(
+        tx,
+        `UPDATE fulfillment.match_candidates SET withdrawn_at = $2 WHERE id = $1
+         RETURNING ${COLUMNS}`,
+        [id, withdrawnAt],
+      );
+      const row = rows[0];
+      if (row === undefined) throw new AppError(FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND);
+      return toCandidate(row);
     },
   });
 }

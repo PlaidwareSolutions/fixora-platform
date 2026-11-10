@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 
 import type {
   JobOffer,
@@ -8,7 +9,10 @@ import type {
   JobOfferRepository,
   NewJobOffer,
 } from '../../domain/aggregates/model.js';
-import { FULFILLMENT_JOB_OFFER_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
+import {
+  FULFILLMENT_JOB_OFFER_NOT_FOUND,
+  FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND,
+} from '../../domain/errors/fulfillment-errors.js';
 import {
   assertThat,
   isDate,
@@ -26,11 +30,12 @@ import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
  * 1). Whether an offer may move from one state to another is FIX-FUL-003's.
  */
 
-const COLUMNS = `id, service_request_id, technician_id, state, state_changed_at, offered_at,
+const COLUMNS = `id, match_candidate_id, service_request_id, technician_id, state, state_changed_at, offered_at,
   expires_at, responded_at, version, created_at, updated_at`;
 
 interface OfferRow extends QueryRow {
   readonly id: string;
+  readonly match_candidate_id: string;
   readonly service_request_id: string;
   readonly technician_id: string;
   readonly state: JobOfferState;
@@ -46,6 +51,7 @@ interface OfferRow extends QueryRow {
 const toOffer = (row: OfferRow): JobOffer =>
   Object.freeze({
     id: row.id,
+    matchCandidateId: row.match_candidate_id,
     serviceRequestId: row.service_request_id,
     technicianId: row.technician_id,
     state: row.state,
@@ -78,16 +84,18 @@ export function createJobOfferRepository(): JobOfferRepository {
       assertThat(isRecord(input), operation, 'input', 'an object');
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
-      assertThat(isUuid(input.serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
-      assertThat(isUuid(input.technicianId), operation, 'technicianId', 'a lowercase uuid');
+      assertThat(isUuid(input.matchCandidateId), operation, 'matchCandidateId', 'a lowercase uuid');
+      // request and technician are copied from the admission; the composite foreign key holds them equal
       const { rows } = await write<OfferRow>(
         tx,
-        `INSERT INTO fulfillment.job_offers (id, service_request_id, technician_id)
-         VALUES ($1, $2, $3) RETURNING ${COLUMNS}`,
-        [id, input.serviceRequestId, input.technicianId],
+        `INSERT INTO fulfillment.job_offers (id, match_candidate_id, service_request_id, technician_id)
+         SELECT $1::uuid, c.id, c.service_request_id, c.technician_id
+         FROM fulfillment.match_candidates c WHERE c.id = $2::uuid
+         RETURNING ${COLUMNS}`,
+        [id, input.matchCandidateId],
       );
       const row = rows[0];
-      if (row === undefined) throw new Error(`${operation}: the inserted row cannot be read`);
+      if (row === undefined) throw new AppError(FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND);
       return toOffer(row);
     },
 

@@ -2,6 +2,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { assignmentRepository } from './assignment-repository.js';
+import { matchCandidateRepository } from './match-candidate-repository.js';
 import { jobOfferRepository } from './job-offer-repository.js';
 import {
   appRejection,
@@ -9,6 +10,7 @@ import {
   createAssignment,
   createOffer,
   createRequestWithCandidates,
+  currentCandidate,
   evaluatedAt,
   newId,
   rejection,
@@ -40,9 +42,41 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
         offeredAt: null,
         expiresAt: null,
       });
-      const error = await appRejection(inTx((tx) => createOffer(tx, request, newId())));
-      expect(error.code).toBe('FULFILLMENT_WRITE_REJECTED');
-      expect(constraintOf(error)).toBe('job_offers_candidate_fkey');
+      const unknown = await appRejection(
+        inTx((tx) => jobOfferRepository.createJobOffer(tx, { matchCandidateId: newId() })),
+      );
+      expect(unknown.code).toBe('FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND');
+    });
+
+    test('the database binds an offer to its admission: request and technician must be those of the candidate', async () => {
+      const [a, b] = [newId(), newId()] as const;
+      const request = await inTx((tx) => createRequestWithCandidates(tx, [a, b]));
+      const other = await inTx((tx) => createRequestWithCandidates(tx, [a]));
+      const candidate = await inTx((tx) => currentCandidate(tx, request, a));
+      const insert = (candidateId: string, requestId: string, technicianId: string) =>
+        rejection(
+          inTx((tx) =>
+            write(
+              tx,
+              `INSERT INTO fulfillment.job_offers (match_candidate_id, service_request_id, technician_id)
+               VALUES ($1, $2, $3)`,
+              [candidateId, requestId, technicianId],
+            ),
+          ),
+        );
+      // another technician under a's admission, another request under a's admission, a stranger
+      expect(constraintOf(await insert(candidate.id, request.id, b))).toBe(
+        'job_offers_candidate_fkey',
+      );
+      expect(constraintOf(await insert(candidate.id, other.id, a))).toBe(
+        'job_offers_candidate_fkey',
+      );
+      expect(constraintOf(await insert(candidate.id, request.id, newId()))).toBe(
+        'job_offers_candidate_fkey',
+      );
+      expect(constraintOf(await insert(newId(), request.id, a))).toBe('job_offers_candidate_fkey');
+      const ok = await inTx((tx) => createOffer(tx, request, a));
+      expect(ok.matchCandidateId).toBe(candidate.id);
     });
 
     test('save moves the state under the version; times are set once and fixed after', async () => {
@@ -84,6 +118,15 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
         ),
       );
       expect(stale.code).toBe('VERSION_CONFLICT');
+      const earlier = await rejection(
+        inTx((tx) =>
+          write(tx, 'UPDATE fulfillment.job_offers SET offered_at = $2 WHERE id = $1', [
+            offer.id,
+            new Date(evaluatedAt.getTime() - 1),
+          ]),
+        ),
+      );
+      expect(constraintOf(earlier)).toBe('job_offers_times_fixed');
       const moved = await rejection(
         inTx((tx) =>
           write(tx, 'UPDATE fulfillment.job_offers SET expires_at = $2 WHERE id = $1', [
@@ -216,10 +259,40 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       ).toBe(first.id);
       // a technician who was never admitted cannot be assigned (invariants 1 and 4), checked on a
       // request with no active assignment so the exclusivity index does not answer first
-      const open = await inTx((tx) => createRequestWithCandidates(tx, [newId()]));
-      const stranger = await appRejection(inTx((tx) => createAssignment(tx, open, newId())));
-      expect(stranger.code).toBe('FULFILLMENT_WRITE_REJECTED');
-      expect(constraintOf(stranger)).toBe('assignments_candidate_fkey');
+      const technicianId = newId();
+      const open = await inTx((tx) => createRequestWithCandidates(tx, [technicianId]));
+      const stranger = await appRejection(
+        inTx((tx) =>
+          assignmentRepository.createAssignment(tx, {
+            matchCandidateId: newId(),
+            assignedAt: evaluatedAt,
+          }),
+        ),
+      );
+      expect(stranger.code).toBe('FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND');
+      // the database holds the same rule against a writer that skips the repository: a's admission
+      // cannot carry another technician or another request
+      // (on requests with no active assignment, so the exclusivity index does not answer first)
+      const probed = await inTx((tx) => createRequestWithCandidates(tx, [a, b]));
+      const candidate = await inTx((tx) => currentCandidate(tx, probed, a));
+      for (const [requestId, technician] of [
+        [probed.id, b],
+        [open.id, a],
+        [open.id, technicianId],
+      ] as const) {
+        const error = await rejection(
+          inTx((tx) =>
+            write(
+              tx,
+              `INSERT INTO fulfillment.assignments
+                 (match_candidate_id, service_request_id, technician_id, assigned_at)
+               VALUES ($1, $2, $3, now())`,
+              [candidate.id, requestId, technician],
+            ),
+          ),
+        );
+        expect(constraintOf(error)).toBe('assignments_candidate_fkey');
+      }
     });
 
     test('two simultaneous assignments of one request produce exactly one', async () => {
@@ -298,8 +371,7 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       const offer = await inTx((tx) => createOffer(tx, request, a));
       const assignment = await inTx((tx) =>
         assignmentRepository.createAssignment(tx, {
-          serviceRequestId: request.id,
-          technicianId: a,
+          matchCandidateId: offer.matchCandidateId,
           jobOfferId: offer.id,
           assignedAt: evaluatedAt,
         }),
@@ -311,8 +383,7 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       const retried = await appRejection(
         inTx((tx) =>
           assignmentRepository.createAssignment(tx, {
-            serviceRequestId: request.id,
-            technicianId: a,
+            matchCandidateId: offer.matchCandidateId,
             jobOfferId: offer.id,
             assignedAt: later,
           }),
@@ -324,8 +395,7 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       const mismatch = await appRejection(
         inTx((tx) =>
           assignmentRepository.createAssignment(tx, {
-            serviceRequestId: request.id,
-            technicianId: a,
+            matchCandidateId: offer.matchCandidateId,
             jobOfferId: otherOffer.id,
             assignedAt: later,
           }),
@@ -333,6 +403,32 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       );
       expect(mismatch.code).toBe('FULFILLMENT_WRITE_REJECTED');
       expect(constraintOf(mismatch)).toBe('assignments_offer_fkey');
+    });
+
+    test('an assignment rests on an offer made under its own admission, even after a re-admission', async () => {
+      const a = newId();
+      const request = await inTx((tx) => createRequestWithCandidates(tx, [a]));
+      const first = await inTx((tx) => currentCandidate(tx, request, a));
+      const offer = await inTx((tx) => createOffer(tx, request, a));
+      await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
+      const version = await inTx((tx) =>
+        matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+          { technicianId: a, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: later },
+        ]),
+      );
+      expect(version).toBe(request.version + 1);
+      const second = await inTx((tx) => currentCandidate(tx, request, a));
+      expect(second.id).not.toBe(first.id);
+      const wrong = await appRejection(
+        inTx((tx) =>
+          assignmentRepository.createAssignment(tx, {
+            matchCandidateId: second.id,
+            jobOfferId: offer.id,
+            assignedAt: later,
+          }),
+        ),
+      );
+      expect(constraintOf(wrong)).toBe('assignments_offer_candidate_fkey');
     });
 
     test('identity columns are fixed after insert', async () => {
