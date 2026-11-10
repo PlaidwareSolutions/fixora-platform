@@ -38,6 +38,7 @@ describe('defineRoute', () => {
       body: 'none',
       idempotency: 'none',
       concurrency: 'none',
+      serializationRetries: 0,
       probe: false,
       errors: [],
     });
@@ -473,5 +474,35 @@ describe('route specificity', () => {
       kind: 'method-not-allowed',
       pattern: '/api/v1/a/b/:y',
     });
+  });
+});
+
+describe('defineRoute serializationRetries (FIX-FUL-002)', () => {
+  const idempotent: RouteInput = {
+    method: 'POST',
+    path: '/api/v1/things',
+    operationId: 'createThing',
+    auth: 'authenticated',
+    idempotency: 'required',
+    body: 'json',
+    access,
+    handle: ok,
+  };
+
+  test('is 0 by default and may be set to 1 or 2 on an idempotent route', () => {
+    expect(defineRoute(idempotent).serializationRetries).toBe(0);
+    expect(defineRoute({ ...idempotent, serializationRetries: 2 }).serializationRetries).toBe(2);
+  });
+
+  test('more than two, a negative or a non-integer count is refused', () => {
+    for (const value of [3, -1, 1.5, Number.NaN, '2' as unknown as number]) {
+      expect(() => defineRoute({ ...idempotent, serializationRetries: value })).toThrow(TypeError);
+    }
+  });
+
+  test('a route that is not idempotent cannot opt in (re-running its work is not known to be safe)', () => {
+    expect(() =>
+      defineRoute({ ...idempotent, idempotency: 'none', serializationRetries: 1 }),
+    ).toThrow(/idempotent/);
   });
 });
