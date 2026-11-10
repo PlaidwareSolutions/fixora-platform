@@ -108,8 +108,11 @@ describe('G-2: the transition sink is pending until FIX-FUL-004 composes the out
 describe('G-3, G-4: request first, claim before any write (plan sections 5.1, 5.2)', () => {
   test('OfferJob reads the request before the offers and the admissions', () => {
     const body = bodyOf(textOf('matching-commands.ts'), 'offerJob');
-    const request = body.indexOf('loadRequest(runtime, tx, requestId)');
+    // the statement that LOADS the request for the command (not a helper that happens to name it)
+    const request = body.indexOf('const request = await loadRequest(runtime, tx, requestId)');
     expect(request).toBeGreaterThan(0);
+    const before = body.slice(0, request);
+    expect(before).not.toMatch(/listOffersForRequest|listCandidates/);
     expect(request).toBeLessThan(body.indexOf('listOffersForRequest'));
     expect(request).toBeLessThan(body.indexOf('listCandidates'));
   });
