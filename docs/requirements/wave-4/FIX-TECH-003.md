@@ -1,8 +1,8 @@
 # FIX-TECH-003 - Job-offer accept/decline
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** 07 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`). Moved here from Wave 3 by W3-C3 (2026-11-08)  
+**Sequence:** 07 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`). Moved here from Wave 3 by W3-C3 (2026-11-08)  
 **Priority:** P0  
 **Owner:** platform  
 **Participating domains:** Marketplace Fulfillment through the API  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-FUL-002, FIX-FUL-004, FIX-TECH-002  
 **Required reading:** Technician App Specification (sections 1 to 8, 10, 11, 14, 16 to 22); Client Experience Standard; FIX-HO-001 and FIX-TECH-001 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-4/outline.md`; `docs/execution/wave-4/founder-decisions-needed.md`
 
-> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`), READY for planning: its place in the sequence was approved by the owner on 2026-11-09 (pull request #291) and OD-W4-13 was decided in founder round 11 on 2026-11-10. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, applied 2026-11-10). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

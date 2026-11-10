@@ -1,7 +1,7 @@
 # FIXORA
 # Wave 4 Outline: Booking / Matching / Dispatch
 
-**Status:** PROPOSAL, drafted 2026-11-09 so that planning can begin the day Wave 3 closes. Nothing here is approved. The founder approves the outline and the sequence (`execution-sequence.md`); this file is not a plan.
+**Status:** Drafted 2026-11-09. Approved by the owner with the sequence (pull request #291, 2026-11-09); OD-W4-13 and OD-W4-01 decided in founder round 11 (2026-11-10). This file is not a plan.
 **Source of the wave:** Master Requirements Catalog (`docs/06-build/master-requirements-catalog.yaml`, 14 rows with `wave: 4`); revised roadmap section 12 (Phase F, "Vertical Slice 3: Book, Match & Dispatch"; exit gate: "Fixora can fulfill a real job with automated matching and a manual Operations fallback"); Marketplace Fulfillment Domain Specification (`docs/04-domains/05-marketplace-fulfillment.md`); Technician and Homeowner App Specifications; Day-4 architecture section 20 (matching and ranking).
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Open decisions are `OD-W4-nn` in `founder-decisions-needed.md`. Where a source is silent this file says "the plan decides".
 
@@ -84,7 +84,7 @@ Same concurrency convention as Waves 1 to 3 (proposed): one requirement alone fi
 
 OD-W4-01 interim dispatch fallback; 02 offer rules; 03 ordering rule among eligible candidates; 04 appointment model and lead time; 05 technician location; 06 ETA source; 07 offer notification before Engagement; 08 what booking commits the homeowner to; 09 address exposure to technicians; 10 cancellation, no-show and unfulfilled requests; 11 where availability is set; 12 bookable trades and urgency; 13 catalog corrections.
 
-## 8. Catalog corrections proposed (none applied)
+## 8. Catalog corrections (W4-C1 to W4-C4 approved and applied 2026-11-10, round 11)
 
 | # | Proposal | Reason |
 |---|---|---|
@@ -93,7 +93,7 @@ OD-W4-01 interim dispatch fallback; 02 offer rules; 03 ordering rule among eligi
 | W4-C3 | Record the interim fallback of OD-W4-01, once decided, as the "manual Operations fallback" exit evidence; do not pull `FIX-OPSW-006` forward unless the founder chooses to | G-1; mirrors W3-C4 |
 | W4-C4 | Optionally split FIX-FUL-002 into two catalog rows (requests and candidates; offers, assignment, appointments) if its plan shows it too large for one review | Size; the plan decides, nothing is split now |
 
-## 9. Specification amendments proposed (none applied)
+## 9. Specification amendments (approved 2026-11-10, round 11; recorded as dated amendment notes, wording closed at planning)
 
 - Marketplace Fulfillment specification section 8: list queries (A-5).
 - Section 7 or 9: who cancels a service request and who publishes `SERVICE_REQUEST_CANCELLED` (A-1).
