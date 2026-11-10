@@ -1,11 +1,11 @@
 # FIXORA
 # Wave 4 Execution Sequence
 
-> **PROPOSAL: the founder approves the sequence.** Nothing in this file, in `outline.md`, or in the 14 drafts in `docs/requirements/wave-4/` is approved. Until the founder approves, every draft stays DRAFT; on approval the drafts move to READY for planning, as the Wave 3 drafts did. It does not approve any draft's body, and each still needs its plan.
+> **APPROVED.** The founder approved this sequence, the outline, the lane split, the entry gates and the corrections W4-C1 to W4-C4 by merging pull request #291 on 2026-11-09, and decided OD-W4-13 (catalog corrections and specification amendments, option A) and OD-W4-01 (audited script for the alpha, option A) in founder round 11 on 2026-11-10. The early start of lane A (FIX-FUL-001, 003, 002, 004, 005) is approved. The 14 drafts in `docs/requirements/wave-4/` are READY for planning. Approval does not approve any draft's body, and each still needs its plan.
 
 **Requirements:** the 14 catalog rows of Wave 4 (outline section 2): FIX-FUL-001 to 005, FIX-TECH-002 to 006, FIX-HO-008 to 010, FIX-VS-004.
 **Wave:** 4 - Booking / Matching / Dispatch
-**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph and `docs/execution/wave-4/outline.md`, not the catalog's dependency column (correction W4-C1, a proposal).
+**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph and `docs/execution/wave-4/outline.md`, not the catalog's dependency column (correction W4-C1, applied 2026-11-10).
 
 ## Purpose
 
@@ -17,12 +17,12 @@ The catalog has 227 rows, 14 in Wave 4: FIX-FUL (5), FIX-VS-004 (1), FIX-HO-008 
 
 ## Entry gates
 
-1. Wave 3 exit gate met (`FIX-VS-003` DONE). An early start of lane A needs the owner's approval.
-2. The founder approves this sequence and the outline.
-3. OD-W4-13 decided (catalog corrections); OD-W4-01 decided before sequence 05.
+1. Wave 3 exit gate met (`FIX-VS-003` DONE). An early start of lane A needs the owner's approval: **given 2026-11-10 (round 11)**.
+2. The founder approves this sequence and the outline: **done 2026-11-09 (pull request #291)**.
+3. OD-W4-13 decided (catalog corrections): **done 2026-11-10, option A**; OD-W4-01 decided before sequence 05: **done 2026-11-10, option A (audited script)**.
 4. Each requirement's plan approved before it starts.
 
-## Ordered sequence (PROPOSED)
+## Ordered sequence (approved 2026-11-09)
 
 | Seq | Requirement | Title | Dependencies (real) |
 | ---: | --- | --- | --- |
@@ -51,7 +51,7 @@ The catalog has 227 rows, 14 in Wave 4: FIX-FUL (5), FIX-VS-004 (1), FIX-HO-008 
 - **No policy is active.** With no matching policy nothing is offered and every request reaches a person. This is the built behaviour, not a defect, as with Wave 3.
 - **Not in this wave:** Service Execution handoff consumer (Wave 5), notifications (Wave 7), payment (Wave 6), the Operations dispatch workbench (Wave 8).
 
-## What the founder approves
+## What the founder approved
 
 The order above, the lane split, the entry gates and the corrections W4-C1 to W4-C4 of the outline. Approval does not decide any `OD-W4-nn` value.
 

@@ -1,19 +1,19 @@
 # FIXORA
 # Founder Decisions Needed for Wave 4
 
-**Status:** PROPOSAL, drafted 2026-11-09. Nothing here is a founder answer. The owner is asked only through the lead, in one batch.
+**Status:** Drafted 2026-11-09. The owner approved the sequence and outline by merging pull request #291 on 2026-11-09. **Founder round 11 (2026-11-10) decided OD-W4-13 and OD-W4-01 and approved the early start of lane A (section 4).** OD-W4-02 to 12 remain open, each with its fail-closed placeholder.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number is the founder's; each decision has options, a recommendation and a fail-closed placeholder.
 
 ## 1. What the founder must decide to open Wave 4 (needs-owner summary)
 
-**Blocks opening Wave 4 (two decisions):**
+**Blocked opening Wave 4 (two decisions; both decided, see section 4):**
 
-1. **Approve the sequence and outline** (`execution-sequence.md`, `outline.md`): 14 rows, the order, the lanes, the entry gates. Governance: execution sequences need the founder.
-2. **OD-W4-13**, the catalog corrections and specification amendments (owner).
+1. **Approve the sequence and outline (approved 2026-11-09, pull request #291)** (`execution-sequence.md`, `outline.md`): 14 rows, the order, the lanes, the entry gates. Governance: execution sequences need the founder.
+2. **OD-W4-13**, the catalog corrections and specification amendments (owner). Decided 2026-11-10, round 11: option A.
 
 **Blocks a later step, not the start:**
 
-3. **OD-W4-01**, the interim dispatch fallback. Needed before FIX-FUL-005 (sequence 05) and for FIX-VS-004's exit evidence. Recommendation A (audited script) for the alpha, B (pull FIX-OPSW-006 forward) before real homeowners book.
+3. **OD-W4-01**, the interim dispatch fallback. Decided 2026-11-10, round 11: option A. Needed before FIX-FUL-005 (sequence 05) and for FIX-VS-004's exit evidence. Recommendation A (audited script) for the alpha, B (pull FIX-OPSW-006 forward) before real homeowners book.
 
 **Everything else (OD-W4-02 to 12) blocks no build.** Each has a fail-closed placeholder; the value is needed before the matching, booking or location behaviour is switched on for real people, and nothing is switched on until the founder answers. Suggested rounds: (i) OD-W4-01, 13 and the sequence now; (ii) OD-W4-02, 03, 04, 11, 12 before FIX-FUL-002 is planned (product mechanics, auto-adoptable under the owner's standing rule where the recommendation is clear); (iii) OD-W4-05 to 10 before the invited beta, with counsel for 05, 08, 10 (the counsel brief could add these as items).
 
@@ -22,6 +22,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 ## 2. Register
 
 ### OD-W4-01 Interim dispatch fallback before the Operations app exists (founder (sequence; precedent OD-W2-05 and OD-W3-11))
+
+**Decided 2026-11-10 (founder, round 11): option A, an audited script for the alpha.** Every manual dispatch runs through a reviewed, logged script under a named staff actor. Pulling FIX-OPSW-006 forward before real homeowners book returns to the owner later as its own sequencing decision. The options and recommendation below stay as the record.
 
 - **Question.** The exit gate asks for a manual Operations fallback, but the dispatch exception workbench is FIX-OPSW-006 and the Operations domain is Wave 8. What does a person use to resolve a request that automation could not match?
 - **Blocks.** FIX-FUL-005 (the fallback test), FIX-VS-004 (its forced-failure run), and any real request.
@@ -119,6 +121,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-13 Catalog corrections W4-C1 to W4-C4 and the Fulfillment specification amendments (owner (catalog change; precedent W3-C2 to W3-C5))
 
+**Decided 2026-11-10 (founder, round 11): option A, approve as proposed.** Wave 4 formally opens. The corrections and amendments are applied (section 4). The options and recommendation below stay as the record.
+
 - **Question.** Approve the outline's section 8 corrections and section 9 amendments, including recording the OD-W4-01 path as the exit evidence.
 - **Blocks.** Opening Wave 4.
 - **Options.** (A) Approve as proposed. (B) Amend. (C) Reject and keep the catalog as it is.
@@ -132,3 +136,13 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - Whether the catalog's single FIX-FUL-002 should be split (W4-C4).
 - Whether FIX-TECH-006 (diagnostic brief) belongs in Wave 4 or with Service Execution in Wave 5; the catalog says Wave 4 and the draft follows it.
 - Whether the Phase F domains Engagement and Intelligence are expected to be exercised in Wave 4; the catalog has no Wave 4 row for them, so the plan treats them as not built.
+
+## 4. Founder round 11 (2026-11-10)
+
+Asked by the lead in one batch through the interview, answered by the founder the same day (the recommended options throughout):
+
+- **Early start of lane A approved.** The Fulfillment lane (FIX-FUL-001, 003, 002, 004, 005) starts now, before FIX-VS-003 is DONE, because the last Wave 3 rows are blocked on counsel. Entry gate 1's early-start provision is exercised; the lane does not use FIX-VS-003.
+- **OD-W4-13, option A: approved as proposed.** W4-C1 is applied: the 14 Wave 4 catalog rows carry their real dependencies (outline section 2) in `master-requirements-catalog.md` and `.yaml`. W4-C2 is recorded as dated amendment notes in the Marketplace Fulfillment specification (list queries, request cancellation, `ELIGIBILITY_BLOCK_CLEARED`) and the Technician App Specification (availability entry, OD-W4-11); the wording that closes each is written when FIX-FUL-002 and FIX-TECH-004 are planned. W4-C3 is adopted: the OD-W4-01 path is recorded as the "manual Operations fallback" exit evidence and FIX-OPSW-006 is not pulled forward. W4-C4 stays optional: FIX-FUL-002 is split only if its plan shows it too large. The 14 drafts move from DRAFT to READY for planning.
+- **OD-W4-01, option A: an audited script for the alpha.** See the entry above.
+
+Still open: OD-W4-02 to 12 (each fails closed; none blocks a build). Suggested next rounds are those of section 1: OD-W4-02, 03, 04, 11, 12 before FIX-FUL-002 is planned.

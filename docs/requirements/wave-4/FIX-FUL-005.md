@@ -1,8 +1,8 @@
 # FIX-FUL-005 - Marketplace Fulfillment: authorization, policy, audit and failure tests
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** 05 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`)  
+**Sequence:** 05 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P0  
 **Owner:** marketplace-fulfillment  
 **Participating domains:** Marketplace Fulfillment (owner of the `fulfillment` schema)  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-FUL-002, FIX-FUL-004, FIX-SUP-005, FIX-RISK-010, FIX-ID-005  
 **Required reading:** Marketplace Fulfillment Domain Specification (`docs/04-domains/05-marketplace-fulfillment.md`) (sections 1 to 8, 12, 13, 17 to 19, 22, 24); Data Architecture sections 5 to 10, 15 to 17 and 25; FIX-SUP-001 to FIX-SUP-005 records (the pattern to repeat); ADR-0010, ADR-0011, ADR-0012; `docs/execution/wave-4/outline.md`; `docs/execution/wave-4/founder-decisions-needed.md`; FIX-SUP-005 record
 
-> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`), READY for planning: its place in the sequence was approved by the owner on 2026-11-09 (pull request #291) and OD-W4-13 was decided in founder round 11 on 2026-11-10. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, applied 2026-11-10). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

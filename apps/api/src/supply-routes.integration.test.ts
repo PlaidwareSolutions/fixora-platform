@@ -7,6 +7,7 @@ import {
   type IdentityApi,
   type Principal,
   activeUser,
+  sessionAs,
   startIdentityApi,
 } from './test-support/identity-api.js';
 
@@ -17,6 +18,29 @@ import {
  * /manage, the decider's scope is read from Identity, and every response is checked against its
  * schema in `contracts/api/openapi.yaml` by `call`.
  */
+
+const hoursAgo = (n: number): string => new Date(Date.now() - n * 3_600_000).toISOString();
+/** Founder round 10 decision 3: a technician's own routes refuse a session begun over 12 hours ago. */
+const SESSIONS = {
+  'eleven-hours': {
+    authenticatedAt: hoursAgo(0),
+    factors: ['email_code'],
+    emailVerified: false,
+    sessionStartedAt: hoursAgo(11),
+  },
+  'thirteen-hours': {
+    authenticatedAt: hoursAgo(0),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: hoursAgo(13),
+  },
+  'homeowner-29-days': {
+    authenticatedAt: hoursAgo(29 * 24),
+    factors: ['email_code'],
+    emailVerified: false,
+    sessionStartedAt: hoursAgo(29 * 24),
+  },
+} as const;
 
 interface Person {
   readonly principal: Principal;
@@ -39,7 +63,7 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
   let stranger: Person;
 
   beforeAll(async () => {
-    api = await startIdentityApi();
+    api = await startIdentityApi({ sessions: SESSIONS });
     a().authorizer.useReal();
     staff = await activeUser(a());
     await sql(
@@ -334,6 +358,52 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       [slot.id],
     );
     expect(row).toEqual([{ status: 'INVITED', version: 1 }]);
+  });
+
+  test('the technician self routes refuse a session begun over 12 hours ago, on the real pipeline; a younger one and the admin surface pass', async () => {
+    const c = await company();
+    const slot = await invitedSlot(c);
+    const as = (who: Person, name: string): Person => ({
+      ...who,
+      principal: sessionAs(who.principal, name),
+    });
+    const claimPath = `/technicians/${slot.id}/profile`;
+    const mePath = `/contractors/${c.id}/technicians/me`;
+
+    for (const name of ['thirteen-hours', 'homeowner-29-days']) {
+      const tech = as(c.tech, name);
+      const refused = [
+        await post(tech, 'createTechnicianProfile', claimPath, { expected_version: slot.version }),
+        await post(tech, 'submitTechnicianProfile', `${claimPath}/submit`, {
+          expected_version: slot.version,
+        }),
+        await get(tech, 'getMyTechnician', mePath),
+      ];
+      expect(
+        refused.map((r) => [r.status, r.code]),
+        name,
+      ).toEqual(Array(3).fill([401, 'AUTH_SESSION_TOO_OLD']));
+    }
+    // nothing was written by the refused claim: the slot is still INVITED at its version
+    expect(
+      await sql('SELECT status, version FROM supply.technicians WHERE id = $1', [slot.id]),
+    ).toEqual([{ status: 'INVITED', version: slot.version }]);
+
+    // eleven hours passes (the staff limit of 8 hours is not the technician's)
+    const young = as(c.tech, 'eleven-hours');
+    const claimed = await post(young, 'createTechnicianProfile', claimPath, {
+      expected_version: slot.version,
+    });
+    expect([claimed.status, claimed.data.status]).toEqual([200, 'PROFILE_STARTED']);
+    expect((await get(young, 'getMyTechnician', mePath)).status).toBe(200);
+
+    // the contractor administrator's surface does not carry the rule
+    const admin = as(c.admin, 'thirteen-hours');
+    expect((await get(admin, 'getTechnician', `/technicians/${slot.id}`)).status).toBe(200);
+    expect(
+      (await get(as(c.admin, 'homeowner-29-days'), 'getTechnician', `/technicians/${slot.id}`))
+        .status,
+    ).toBe(200);
   });
 
   test('onboarding to ACTIVE over HTTP: the claim, the gates, the manual payment record and invariant 4 from real memberships', async () => {

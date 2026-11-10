@@ -17,6 +17,7 @@ import {
   type InvitationFacts,
   type InviteView,
   inviteReducer,
+  linkOrigin,
   splitInvitation,
 } from '../lib/invitation';
 import { offersSection } from '../lib/org-context';
@@ -148,7 +149,7 @@ function referenceOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): 
 }
 
 function InviteBody({ organizationId }: { readonly organizationId: string }) {
-  const { api, reporter } = useServices();
+  const { api, reporter, settings } = useServices();
   const [state, dispatch] = useReducer(inviteReducer, INITIAL_INVITE);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -171,7 +172,10 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         },
       );
       if (!answer.ok) return answer;
-      const split = splitInvitation(answer, window.location.origin);
+      const split = splitInvitation(
+        answer,
+        linkOrigin(settings.technicianAppOrigin, window.location.origin),
+      );
       link = split.link;
       return split.answer;
     });

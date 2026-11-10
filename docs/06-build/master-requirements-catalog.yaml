@@ -663,7 +663,7 @@ requirements:
   wave: 4
   owner: marketplace-fulfillment
   clients: '-'
-  deps: '-'
+  deps: FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-SEC-003,FIX-ID-001,ADR-0011,ADR-0012,FIX-SUP-001,FIX-SUP-002,FIX-SUP-003,FIX-SUP-004,FIX-SUP-005
   priority: P0
   status: PLANNED
 - id: FIX-FUL-002
@@ -672,7 +672,7 @@ requirements:
   wave: 4
   owner: marketplace-fulfillment
   clients: '-'
-  deps: FIX-FUL-001
+  deps: FIX-FUL-001,FIX-FUL-003,FIX-SUP-005,FIX-RISK-002,FIX-RISK-010,FIX-HOME-006,FIX-ID-005,FIX-API-003,FIX-API-004,ADR-0010,ADR-0011,ADR-0012
   priority: P0
   status: PLANNED
 - id: FIX-FUL-003
@@ -690,7 +690,7 @@ requirements:
   wave: 4
   owner: marketplace-fulfillment
   clients: '-'
-  deps: FIX-FUL-002,FIX-EVT-002
+  deps: FIX-FUL-002,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-003B,FIX-EVT-004,FIX-DIAG-004,FIX-SUP-004,FIX-RISK-004
   priority: P0
   status: PLANNED
 - id: FIX-FUL-005
@@ -699,7 +699,7 @@ requirements:
   wave: 4
   owner: marketplace-fulfillment
   clients: '-'
-  deps: FIX-FUL-002
+  deps: FIX-FUL-002,FIX-FUL-004,FIX-SUP-005,FIX-RISK-010,FIX-ID-005
   priority: P0
   status: PLANNED
 - id: FIX-SVC-001
@@ -1168,7 +1168,7 @@ requirements:
   wave: 4
   owner: marketplace-fulfillment
   clients: Homeowner/Technician/Ops
-  deps: FIX-FUL-001,FIX-SUP-005
+  deps: FIX-FUL-001,FIX-FUL-002,FIX-FUL-003,FIX-FUL-004,FIX-FUL-005,FIX-HO-008,FIX-HO-009,FIX-HO-010,FIX-TECH-002,FIX-TECH-003,FIX-TECH-004,FIX-TECH-005,FIX-TECH-006,FIX-VS-003,FIX-VS-002
   priority: P0
   status: PLANNED
 - id: FIX-VS-005
@@ -1312,7 +1312,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: FIX-FUL-002,FIX-FUL-004,FIX-FUL-005,FIX-HO-007,FIX-DIAG-005,FIX-HOME-006
   priority: P1
   status: PLANNED
 - id: FIX-HO-009
@@ -1321,7 +1321,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: FIX-HO-008,FIX-FUL-002,FIX-FUL-004
   priority: P1
   status: PLANNED
 - id: FIX-HO-010
@@ -1330,7 +1330,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: FIX-HO-009,FIX-TECH-005,FIX-FUL-004,FIX-API-006
   priority: P1
   status: PLANNED
 - id: FIX-HO-011
@@ -1447,7 +1447,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Technician
-  deps: FIX-FUL-001 to FIX-FUL-005 (Wave 4),FIX-SUP-005
+  deps: FIX-FUL-001,FIX-FUL-002,FIX-FUL-003,FIX-FUL-004,FIX-FUL-005,FIX-SUP-005,FIX-TECH-001
   priority: P0
   status: PLANNED
 - id: FIX-TECH-003
@@ -1456,7 +1456,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Technician
-  deps: FIX-FUL-002,FIX-FUL-004 (Wave 4)
+  deps: FIX-FUL-002,FIX-FUL-004,FIX-TECH-002
   priority: P0
   status: PLANNED
 - id: FIX-TECH-004
@@ -1465,7 +1465,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Technician
-  deps: FIX-FUL (Wave 4)
+  deps: FIX-FUL-002,FIX-FUL-004,FIX-TECH-002,FIX-TECH-003
   priority: P0
   status: PLANNED
 - id: FIX-TECH-005
@@ -1474,7 +1474,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: FIX-TECH-004,FIX-FUL-002,FIX-FUL-003,FIX-FUL-004
   priority: P0
   status: PLANNED
 - id: FIX-TECH-006
@@ -1483,7 +1483,7 @@ requirements:
   wave: 4
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: FIX-TECH-003,FIX-FUL-002,FIX-DIAG-002,FIX-DIAG-005,FIX-HOME-002,FIX-HO-007
   priority: P1
   status: PLANNED
 - id: FIX-TECH-007

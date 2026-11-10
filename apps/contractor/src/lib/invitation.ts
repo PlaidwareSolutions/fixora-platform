@@ -36,6 +36,15 @@ export interface SplitAnswer {
   readonly link: string | undefined;
 }
 
+/**
+ * The origin the acceptance link is built on: the technician app's when it is configured (the
+ * link then opens the acceptance screen directly), otherwise this app's own, whose bounce page
+ * forwards the person (links issued before the setting existed rely on that).
+ */
+export function linkOrigin(technicianAppOrigin: string | undefined, ownOrigin: string): string {
+  return technicianAppOrigin ?? ownOrigin;
+}
+
 export function splitInvitation(
   answer: ApiSuccess<OrganizationInvitationResponse>,
   origin: string,

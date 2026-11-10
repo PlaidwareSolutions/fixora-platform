@@ -229,7 +229,13 @@ describe('defineRoute', () => {
       defineRoute({ ...authenticated, access: { permission: thingUpdate, sessionAge: 'staff' } })
         .access?.sessionAge,
     ).toBe('staff');
-    for (const bad of ['technician', 'STAFF', true, 8]) {
+    expect(
+      defineRoute({
+        ...authenticated,
+        access: { permission: thingUpdate, sessionAge: 'technician' },
+      }).access?.sessionAge,
+    ).toBe('technician');
+    for (const bad of ['homeowner', 'STAFF', 'Technician', true, 8]) {
       expect(() =>
         defineRoute({
           ...authenticated,

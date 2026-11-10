@@ -1,6 +1,13 @@
 import type { Page, Route } from '@playwright/test';
 
-import { API_ORIGIN, CONTRACTOR_ORIGIN, expect, mintPrincipal, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  CONTRACTOR_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  expect,
+  mintPrincipal,
+  test,
+} from '../harness/index.js';
 
 /**
  * FIX-CON-004 in a browser: invite a technician with a one-time link, and remove a member.
@@ -232,7 +239,7 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
   await page.getByRole('button', { name: 'Create invitation' }).click();
 
   const field = page.getByTestId('invitation-link');
-  await expect(field).toHaveValue(`${CONTRACTOR_ORIGIN}${PATH}`);
+  await expect(field).toHaveValue(`${TECHNICIAN_WEB_ORIGIN}${PATH}`);
   await expect(page.getByTestId('invitation-link-panel')).toContainText('only once');
   await expect(page.getByTestId('invitation-link-panel')).toContainText('expires on 2026-11-16');
   // the order and the contents of the two calls
@@ -246,7 +253,7 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
   await page.getByRole('button', { name: 'Copy link' }).click();
   await expect(page.getByText('Copied.')).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `${CONTRACTOR_ORIGIN}${PATH}`,
+    `${TECHNICIAN_WEB_ORIGIN}${PATH}`,
   );
 
   // nothing in the address bar, in browser storage or in the console holds the secret
@@ -304,7 +311,7 @@ test('AC: a replayed invitation cannot show the link again; cancel-and-recreate 
   await expect(page.getByTestId('invitation-link')).toHaveCount(0);
   await checkAccessibility();
   await page.getByRole('button', { name: 'Cancel it and create a new link' }).click();
-  await expect(page.getByTestId('invitation-link')).toHaveValue(`${CONTRACTOR_ORIGIN}${PATH}`);
+  await expect(page.getByTestId('invitation-link')).toHaveValue(`${TECHNICIAN_WEB_ORIGIN}${PATH}`);
   expect(world.revokes).toEqual([INV]);
   expect(world.invitations).toHaveLength(2);
   expect(world.invitations[1]?.key).not.toBe(world.invitations[0]?.key);

@@ -182,6 +182,9 @@ function respond<D>(result: CommandResult<D>): ApiResponse {
 
 const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
 
+/** The permission keys of the technician self surface (FIX-SUP-002). */
+const TECHNICIAN_SELF_PREFIX = 'technician.self.';
+
 interface RouteSpec {
   readonly method: 'GET' | 'POST';
   readonly path: string;
@@ -212,6 +215,11 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
     const declared: RouteAccess = Object.freeze({
       permission: spec.permission.permission,
       ...(spec.organization === undefined ? {} : { organization: spec.organization }),
+      // ADR-0014 note of 2026-11-09: derived from the key, so a technician.self.* route cannot be
+      // declared without the 12-hour technician session age
+      ...(spec.permission.permission.key.startsWith(TECHNICIAN_SELF_PREFIX)
+        ? { sessionAge: 'technician' as const }
+        : {}),
     });
     const prefix = spec.staff === true ? '/manage' : '';
     return defineRoute({
