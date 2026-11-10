@@ -9,6 +9,7 @@ import {
   type Authorizer,
   authenticatedPrincipal,
   definePermission,
+  requireStaffGrantStrength,
 } from '@fixora/platform-auth';
 import { authorizerPortContractCases } from '@fixora/platform-auth/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
@@ -25,7 +26,11 @@ import { createTelemetry } from '@fixora/platform-observability';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { AUTHORIZER_NAME, createIdentityAuthorizer } from './authorizer.js';
+import {
+  AUTHORIZER_NAME,
+  OWN_CONTEXT_PERMISSION_KEYS,
+  createIdentityAuthorizer,
+} from './authorizer.js';
 import {
   type Harness,
   TEST_SYSTEM,
@@ -537,6 +542,106 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await decision(owner.identity, 'user.suspend', user(owner.userId))).toEqual({
       kind: 'deny',
     });
+  });
+
+  test('H-S1 review n-2: a bare allow (no allowedBy) is produced only for the own-context keys, whatever the key, actor or resource', async () => {
+    const adminIdentity = (
+      await sql<{ provider: string; subject: string }>(
+        'SELECT provider, subject FROM identity.auth_identity_references WHERE user_id = $1',
+        [administrator],
+      )
+    )[0];
+    if (adminIdentity === undefined) throw new Error('administrator has no identity');
+    const { owner, householdId, propertyId } = await householdWithProperty();
+    const keys = await sql<{ key: string; resource_type: string | null }>(
+      'SELECT key, resource_type FROM identity.permissions ORDER BY key',
+    );
+    expect(keys.length).toBeGreaterThan(80);
+    const bare = new Set<string>();
+    let allowed = 0;
+    for (const who of [adminIdentity, owner.identity]) {
+      for (const { key, resource_type: type } of keys) {
+        const resource: AuthorizationResource | undefined =
+          type === null
+            ? undefined
+            : type === 'household'
+              ? household(householdId)
+              : type === 'property'
+                ? property(propertyId)
+                : type === 'user'
+                  ? user(owner.userId)
+                  : { type, id: randomUUID() };
+        const decided = await az().decide({
+          principal: authenticatedPrincipal(who),
+          permission: perm(key),
+          ...(resource === undefined ? {} : { resource }),
+          ...(type === 'organization' ? { organizationId: randomUUID() } : {}),
+        });
+        if (decided.kind !== 'allow') continue;
+        allowed += 1;
+        if (decided.allowedBy === undefined) bare.add(key);
+      }
+    }
+    expect(allowed).toBeGreaterThan(30);
+    // the full set: any future bare allow for another key fails here
+    expect([...bare].sort()).toEqual([...OWN_CONTEXT_PERMISSION_KEYS].sort());
+  });
+
+  test('H-S1 review m-1: an allow the strength rule refuses is counted strength_refused, never allow', async () => {
+    const adminIdentity = (
+      await sql<{ provider: string; subject: string }>(
+        'SELECT provider, subject FROM identity.auth_identity_references WHERE user_id = $1',
+        [administrator],
+      )
+    )[0];
+    if (adminIdentity === undefined) throw new Error('administrator has no identity');
+    const { propertyId } = await householdWithProperty();
+    const guarded = createIdentityAuthorizer({
+      database: db(),
+      telemetry: createTelemetry({ identity: IDENTITY, exporter }),
+      staffStrength: (principal, decision) => {
+        requireStaffGrantStrength(principal, decision, new Date());
+      },
+    });
+    exporter.clear();
+    const weak = authenticatedPrincipal(adminIdentity, {
+      authenticatedAt: new Date().toISOString(),
+      factors: ['email_code'],
+      emailVerified: true,
+      sessionStartedAt: new Date().toISOString(),
+    });
+    const refusal = await guarded
+      .decide({
+        principal: weak,
+        permission: perm('property.update'),
+        resource: property(propertyId),
+      })
+      .catch((error: unknown) => error);
+    expect(isAppError(refusal) && refusal.code).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+    const strong = authenticatedPrincipal(adminIdentity, {
+      authenticatedAt: new Date().toISOString(),
+      factors: ['email_code', 'totp'],
+      emailVerified: true,
+      sessionStartedAt: new Date().toISOString(),
+    });
+    expect(
+      (
+        await guarded.decide({
+          principal: strong,
+          permission: perm('property.update'),
+          resource: property(propertyId),
+        })
+      ).kind,
+    ).toBe('allow');
+    const counted = exporter.records
+      .filter(
+        (record) => record.kind === 'metric' && record.name === 'identity.authorization.decisions',
+      )
+      .map((record) => (record as { labels?: Record<string, string> }).labels);
+    expect(counted).toEqual([
+      { permission: 'property.update', result: 'strength_refused' },
+      { permission: 'property.update', result: 'allow' },
+    ]);
   });
 
   test('D2, R2: a revocation applies on the next decision; nothing is cached (AC-05, AC-19)', async () => {

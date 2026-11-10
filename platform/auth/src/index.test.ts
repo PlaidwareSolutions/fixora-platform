@@ -67,6 +67,7 @@ describe('the entry points', () => {
       'requireRecentAuthentication',
       'requireRecentAuthenticationAt',
       'requireSessionWithin',
+      'requireStaffGrantStrength',
     ]);
   });
 

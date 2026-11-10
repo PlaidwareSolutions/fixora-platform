@@ -14,6 +14,7 @@ import {
   readResource,
 } from './authorizer.js';
 import { AUTH_REQUIRED } from './errors.js';
+import { readAuthenticationFacts } from './provider.js';
 import { type PermissionDefinition, isPermissionDefinition } from './permission.js';
 import {
   type AuthenticatedPrincipal,
@@ -162,7 +163,10 @@ export async function authorize(
   if (principal.kind === 'anonymous') throw new AppError(AUTH_REQUIRED);
   // the provider's authentication facts travel with the request (ADR-0014 note of 2026-11-09): the
   // staff strength rule reads them from the request an authoriser decided, whoever called `authorize`
-  const authenticated = authenticatedPrincipal(principal.identity, principal.authentication);
+  const authenticated = authenticatedPrincipal(
+    principal.identity,
+    readAuthenticationFacts(principal.authentication),
+  );
   const request: AuthorizationRequest = Object.freeze({
     principal: authenticated,
     permission,

@@ -1,10 +1,33 @@
+import { AppError } from '@fixora/platform-errors';
+
+import { AUTH_AUTHORIZER_UNAVAILABLE } from './authorization-errors.js';
 import type { AuthorizationDecision, AuthorizationRequest, Authorizer } from './authorizer.js';
 import { isStaffGrant, readDecision } from './authorizer.js';
+import { type AuthenticatedPrincipal, authenticatedPrincipal } from './principal.js';
+import { readAuthenticationFacts } from './provider.js';
 import { requireMultiFactor, requireSessionWithin } from './recent.js';
 
 export interface StaffGrantStrengthOptions {
   /** The current time; the pipeline passes its clock, so the session age is exact in a test. */
   readonly now: () => Date;
+}
+
+/**
+ * The staff strength rule over one decision (ADR-0014 note of 2026-11-09): when `decision` is an
+ * allow through a staff grant, throws `AUTH_SESSION_TOO_OLD` or `AUTH_MULTI_FACTOR_REQUIRED` unless
+ * the principal's session shows the staff age and factors. Any other decision passes. Pure: the
+ * Customer & Identity Authorizer calls it before it counts a decision, and the wrapper below calls it
+ * again as the floor under every authoriser.
+ */
+export function requireStaffGrantStrength(
+  principal: AuthenticatedPrincipal,
+  decision: AuthorizationDecision,
+  now: Date,
+): void {
+  if (decision.kind === 'allow' && isStaffGrant(decision.allowedBy)) {
+    requireSessionWithin(principal, { now });
+    requireMultiFactor(principal);
+  }
 }
 
 /**
@@ -31,14 +54,21 @@ export function enforceStaffGrantStrength(
   return Object.freeze({
     name: inner.name,
     async decide(request: AuthorizationRequest): Promise<AuthorizationDecision> {
+      // read once, before the inner authoriser runs: the facts as the provider reported them, so a
+      // hostile or buggy authoriser that mutates the request's facts changes nothing here
+      const facts = readAuthenticationFacts(request.principal.authentication);
+      const principal = authenticatedPrincipal(request.principal.identity, facts);
       const returned: unknown = await inner.decide(request);
+      // read once: what is checked and handed on is this frozen copy, never the original object, so a
+      // stateful value cannot show one face to the check and another to `authorize`; a value that is
+      // not a decision is the fail-closed path right here
       const decision = readDecision(returned);
-      // not a decision: handed on as returned, for `authorize` to fail closed on
-      if (decision === undefined) return returned as AuthorizationDecision;
-      if (decision.kind === 'allow' && isStaffGrant(decision.allowedBy)) {
-        requireSessionWithin(request.principal, { now: options.now() });
-        requireMultiFactor(request.principal);
+      if (decision === undefined) {
+        throw new AppError(AUTH_AUTHORIZER_UNAVAILABLE, {
+          cause: new Error(`authorizer "${inner.name}" returned a value that is not a decision`),
+        });
       }
+      requireStaffGrantStrength(principal, decision, options.now());
       return decision;
     },
   });

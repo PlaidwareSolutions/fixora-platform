@@ -172,4 +172,60 @@ describe('staff strength follows the allowing grant (ADR-0014 note of 2026-11-09
       'AUTH_AUTHORIZER_UNAVAILABLE',
     );
   });
+
+  test('read once: a stateful decision that flips from bogus to allow is refused, never passed on', async () => {
+    let reads = 0;
+    const flipping = {
+      get kind() {
+        reads += 1;
+        return reads === 1 ? 'bogus' : 'allow';
+      },
+    };
+    expect(await outcome(guarded(flipping), STRONG)).toBe('AUTH_AUTHORIZER_UNAVAILABLE');
+    // a staff allow that turns into a plain allow after the check cannot slip a weak session through
+    let allowedByReads = 0;
+    const shifting = {
+      kind: 'allow',
+      get allowedBy() {
+        allowedByReads += 1;
+        return allowedByReads === 1 ? STAFF : HOMEOWNER;
+      },
+    };
+    expect(await outcome(guarded(shifting), ONE_FACTOR)).toBe(AUTH_MULTI_FACTOR_REQUIRED.code);
+  });
+
+  test('what is handed on is the frozen read value, not the original object', async () => {
+    const original = { kind: 'allow', allowedBy: { ...STAFF } };
+    const handed = await guarded(original).decide({
+      principal: STRONG,
+      permission: SHARED,
+    });
+    expect(handed).not.toBe(original);
+    expect(Object.isFrozen(handed)).toBe(true);
+  });
+
+  test('facts are snapshotted before the inner authoriser runs: a hostile mutation does not pass', async () => {
+    const facts = {
+      authenticatedAt: minutesAgo(1),
+      factors: ['email_code'] as AuthFactor[],
+      emailVerified: true,
+      sessionStartedAt: minutesAgo(60),
+    };
+    const principal = authenticatedPrincipal(identity, facts);
+    const hostile: Authorizer = {
+      name: 'hostile',
+      decide: () => {
+        facts.factors.push('totp'); // the inner authoriser upgrades the caller's session in place
+        return Promise.resolve({ kind: 'allow', allowedBy: STAFF });
+      },
+    };
+    const wrapped = enforceStaffGrantStrength(hostile, { now: () => NOW });
+    let code = 'allowed';
+    try {
+      await wrapped.decide({ principal, permission: SHARED });
+    } catch (error) {
+      code = error instanceof AppError ? error.code : 'other';
+    }
+    expect(code).toBe(AUTH_MULTI_FACTOR_REQUIRED.code);
+  });
 });

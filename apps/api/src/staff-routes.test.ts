@@ -459,14 +459,37 @@ describe('staff strength follows the allowing grant, whatever the route (H-S1)',
 
   const authenticated = authenticatedRoutes.map((route) => [route.operationId, route] as const);
 
+  /**
+   * What a route may answer before it reaches authorisation (a body, version or resource check, or
+   * its own recency rule): everything else must be the grant rule's own refusal.
+   */
+  const BEFORE_AUTHORISATION = new Set([
+    'EXPECTED_VERSION_REQUIRED',
+    'INTERNAL_UNEXPECTED',
+    'IDENTITY_INVITATION_NOT_VALID',
+    'HOME_REQUEST_INVALID',
+    'DIAGNOSIS_REQUEST_INVALID',
+    'AUTH_RECENT_SIGN_IN_REQUIRED',
+  ]);
+
   test.each(authenticated)(
-    '%s: a staff-granted allow never reaches the handler on one factor or an old session',
+    "%s: a staff-granted allow is refused with the grant rule's own code on a weak session, never reaches the handler",
     async (_operationId, route) => {
-      for (const who of ['one-factor', 'passkey', 'email-password', 'homeowner'] as const) {
-        const code = await ask('staff', route, who);
-        expect(code.startsWith('HTTP_2'), `${route.operationId} answered ${code} to ${who}`).toBe(
+      const expected = {
+        'one-factor': 'AUTH_MULTI_FACTOR_REQUIRED',
+        passkey: 'AUTH_MULTI_FACTOR_REQUIRED',
+        'email-password': 'AUTH_MULTI_FACTOR_REQUIRED',
+        homeowner: 'AUTH_SESSION_TOO_OLD',
+      } as const;
+      for (const [who, code] of Object.entries(expected) as [keyof typeof expected, string][]) {
+        const answered = await ask('staff', route, who);
+        expect(answered.startsWith('HTTP_2'), `${route.operationId} answered ${answered}`).toBe(
           false,
         );
+        expect(
+          answered === code || BEFORE_AUTHORISATION.has(answered),
+          `${route.operationId} answered ${answered} to ${who}, expected ${code}`,
+        ).toBe(true);
       }
     },
   );

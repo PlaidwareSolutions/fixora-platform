@@ -1,6 +1,7 @@
 import {
   AUTH_AUTHORIZER_UNAVAILABLE,
   type AllowingGrant,
+  type AuthenticatedPrincipal,
   type AuthorizationDecision,
   type AuthorizationRequest,
   type AuthorizationResource,
@@ -82,7 +83,7 @@ export const IDENTITY_AUTHORIZATION_DECISIONS = defineCounter({
   name: 'identity.authorization.decisions',
   unit: '1',
   description:
-    'Customer & Identity Authorizer decisions (FIX-ID-005 D14) by permission key and result: allow, deny or unavailable; the deny rate by permission surfaces a matrix mistake.',
+    'Customer & Identity Authorizer decisions (FIX-ID-005 D14) by permission key and result: allow, deny, strength_refused (an allow through a staff grant that the staff factor and session rule refused, H-S1) or unavailable; the deny rate by permission surfaces a matrix mistake.',
   labels: ['permission', 'result'],
 });
 
@@ -263,13 +264,24 @@ export interface IdentityAuthorizerOptions {
   readonly database: Database;
   /** The FIX-OBS-002 telemetry port for the counter and the histogram (D14). */
   readonly telemetry: Telemetry;
+  /**
+   * The staff strength rule (ADR-0014 note of 2026-11-09), applied to the decision before it is
+   * counted: throws the refusal when the decision allows through a staff grant and the session is not
+   * strong enough. The composition passes `requireStaffGrantStrength` bound to its clock; the pipeline
+   * applies the same rule again over every authoriser as the floor. With it, a refused allow is counted
+   * as `strength_refused`, never as `allow` (H-S1 review m-1).
+   */
+  readonly staffStrength?: (
+    principal: AuthenticatedPrincipal,
+    decision: AuthorizationDecision,
+  ) => void;
 }
 
 /** The `Authorizer` the `apps/api` bootstrap composes (D15). */
 export function createIdentityAuthorizer(options: IdentityAuthorizerOptions): Authorizer {
   if (!isRecord(options))
     throw new TypeError('createIdentityAuthorizer: options must be an object');
-  const { database, telemetry } = options;
+  const { database, telemetry, staffStrength } = options;
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError('createIdentityAuthorizer: database must be a Database');
   }
@@ -305,6 +317,12 @@ export function createIdentityAuthorizer(options: IdentityAuthorizerOptions): Au
         observe(key, 'unavailable', startedAt, probe);
         // S6: the Authorizer cannot read its data; authorize answers 503 with this code
         throw new AppError(AUTH_AUTHORIZER_UNAVAILABLE, { cause: error });
+      }
+      try {
+        staffStrength?.(request.principal, decision);
+      } catch (refusal) {
+        observe(key, 'strength_refused', startedAt, probe);
+        throw refusal;
       }
       observe(key, decision.kind, startedAt, probe);
       return decision;

@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
 import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
@@ -9,6 +10,7 @@ import {
 } from '../../domain/errors/identity-errors.js';
 import type { IdentityActor } from '../../domain/state-machines/account.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
+import { householdRepository } from '../../infrastructure/repositories/household-repository.js';
 import {
   type CommandResult,
   type CommandRuntime,
@@ -165,6 +167,14 @@ export function grantPropertyAccess(
       if (!isUuid(body.grantee_id)) invalid.push('grantee_id');
       if (invalid.length > 0) throw requestInvalid(invalid);
       const grantee: Grantee = { type: 'household', householdId: body.grantee_id as string };
+      // FIX-SEC-004 H-S1 review M-1: the privileged grant is staff authority (the management route).
+      // A staff member never grants access to a household they are themselves an active member of:
+      // that would let a platform actor give itself the household's relationship, which the
+      // relationship-first grant order (ADR-0012 note of 2026-11-09) would then treat as a customer
+      // grant. Refused fail-closed before anything is written; staff act on others' households
+      // through /manage with staff authority.
+      const own = await householdRepository.listActiveHouseholdsOfUser(tx, actor.userId);
+      if (own.includes(grantee.householdId)) throw new AppError(AUTH_FORBIDDEN);
       return grant(
         runtime,
         tx,

@@ -86,7 +86,7 @@ export {
   isStaffGrant,
   readAllowingGrant,
 } from './authorizer.js';
-export { enforceStaffGrantStrength } from './staff-grant.js';
+export { enforceStaffGrantStrength, requireStaffGrantStrength } from './staff-grant.js';
 export type { StaffGrantStrengthOptions } from './staff-grant.js';
 export type {
   AllowingGrant,
