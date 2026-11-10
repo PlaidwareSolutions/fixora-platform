@@ -7,6 +7,7 @@ import {
   type InviteState,
   acceptanceUrl,
   inviteReducer,
+  linkOrigin,
   splitInvitation,
 } from './invitation';
 import { createReporter } from './reporting';
@@ -66,6 +67,14 @@ describe('the one-time link (FIX-CON-004 D-3, D-4)', () => {
     expect('acceptance_link' in split.answer.data).toBe(false);
     expect(split.answer.data.organization_invitation_id).toBe(ID);
     expect(split.answer.data.expires_at).toBe('2026-11-16T00:00:00.000Z');
+  });
+
+  it('builds the link on the technician origin when it is configured, else on its own', () => {
+    const TECH = 'https://technician.example.test';
+    expect(linkOrigin(TECH, ORIGIN)).toBe(TECH);
+    expect(linkOrigin(undefined, ORIGIN)).toBe(ORIGIN);
+    expect(splitInvitation(answer(), linkOrigin(TECH, ORIGIN)).link).toBe(`${TECH}${PATH}`);
+    expect(splitInvitation(answer(), linkOrigin(undefined, ORIGIN)).link).toBe(`${ORIGIN}${PATH}`);
   });
 
   it('shows no link for a replay, even if one were present', () => {
