@@ -55,8 +55,6 @@ export interface FulfillmentRoutesOptions {
       }
     | undefined
   >;
-  /** The PE-3 geography scope of a service region (S4); the global scope when it has none. */
-  readonly scopeOfRegion: (serviceRegionId: string | null) => Promise<unknown>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -139,7 +137,7 @@ function access(declared: Holder, resource?: RouteAccess['resource']): RouteAcce
 }
 
 export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefinition[] {
-  const { application, diagnosisCase, propertyArea, scopeOfRegion } = options;
+  const { application, diagnosisCase, propertyArea } = options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -174,17 +172,11 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     return Object.freeze({ type: 'property', id: facts?.propertyId ?? id });
   }
 
-  const staffCommand = async (request: ApiRequest) => {
+  const staffCommand = (request: ApiRequest) => {
     const requestId = pathId(request, 'requestId', 'request_id');
     readBody(request.body, []);
-    const facts = await lookups.requestFacts(requestId);
-    if (facts === undefined) throw new AppError(NOT_FOUND);
-    return {
-      actor: actingUser(request),
-      operationId: crypto.randomUUID(),
-      requestId,
-      scope: await scopeOfRegion(facts.serviceRegionId),
-    };
+    // the policy scope is the one stored with the request at booking: never re-derived here (F1)
+    return { actor: actingUser(request), operationId: crypto.randomUUID(), requestId };
   };
 
   const matchingView = (data: {
@@ -337,7 +329,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       staff: true,
       errors: COMMAND_ERRORS,
       handle: async (request) => {
-        const input = await staffCommand(request);
+        const input = staffCommand(request);
         const result = await commands.startMatching(transactionOf(request), {
           actor: input.actor,
           operationId: input.operationId,
@@ -356,7 +348,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       handle: async (request) => {
         const result = await commands.generateMatchCandidates(
           transactionOf(request),
-          await staffCommand(request),
+          staffCommand(request),
         );
         return ok(matchingView(result.data));
       },
@@ -369,7 +361,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       staff: true,
       errors: COMMAND_ERRORS,
       handle: async (request) => {
-        const result = await commands.offerJob(transactionOf(request), await staffCommand(request));
+        const result = await commands.offerJob(transactionOf(request), staffCommand(request));
         return ok(matchingView(result.data));
       },
     }),

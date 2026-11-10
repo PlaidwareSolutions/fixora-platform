@@ -86,24 +86,20 @@ export interface DispatchExceptionDto {
 /**
  * `ListOpenDispatchExceptions` (the read the audited script of OD-W4-01 uses): requests that
  * automation could not place, oldest first. `MANUAL_DISPATCH` requests, and `OFFERING` requests
- * with no open offer (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
+ * with no live offer, an expired offer counting as none (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
  * No age threshold is invented: the state change time is returned, the reader decides.
  */
 export async function listOpenDispatchExceptions(
   runtime: FulfillmentRuntime,
   tx: Transaction,
 ): Promise<readonly DispatchExceptionDto[]> {
-  const requests = await runtime.requests.listServiceRequestsInStates(
+  const requests = await runtime.requests.listServiceRequestsNeedingDispatch(
     tx,
-    ['MANUAL_DISPATCH', 'OFFERING'],
+    runtime.clock(),
     LIST_LIMIT,
   );
   const result: DispatchExceptionDto[] = [];
   for (const request of requests) {
-    if (request.state === 'OFFERING') {
-      const offers = await runtime.offers.listOffersForRequest(tx, request.id);
-      if (offers.some((o) => o.state === 'CREATED' || o.state === 'OFFERED')) continue;
-    }
     const decisions = await runtime.decisions.listDecisions(tx, request.id);
     // the decision that sent it to a person, else the latest (equal times are possible)
     const latest =

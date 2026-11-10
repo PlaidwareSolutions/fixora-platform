@@ -226,6 +226,8 @@ export async function handOver(
 export type PolicyAnswer =
   | { readonly kind: 'DECIDED'; readonly decision: PolicyDecision }
   | { readonly kind: 'NO_ACTIVE_POLICY' }
+  /** The context did not match the policy's schema: the caller's input was malformed, not a source failure. */
+  | { readonly kind: 'CONTEXT_INVALID' }
   | { readonly kind: 'UNAVAILABLE' };
 
 /**
@@ -256,6 +258,9 @@ export async function evaluatePolicy(
   } catch (error) {
     if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
       return { kind: 'NO_ACTIVE_POLICY' };
+    }
+    if (isAppError(error) && error.code === 'POLICY_CONTEXT_INVALID') {
+      return { kind: 'CONTEXT_INVALID' };
     }
     return { kind: 'UNAVAILABLE' };
   }

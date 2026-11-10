@@ -70,7 +70,6 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
     application: composeFulfillmentApplication({ logger, database: NO_DATABASE }),
     diagnosisCase: refuse('case'),
     propertyArea: refuse('property'),
-    scopeOfRegion: refuse('geography'),
   });
 }
 

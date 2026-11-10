@@ -43,6 +43,7 @@ import {
   userOrMatchingJob,
   valuesOfDecision,
 } from './runtime.js';
+import type { PolicyDecision } from '../ports/policy.js';
 import type { ServiceRequestResult } from './request-commands.js';
 
 /**
@@ -71,8 +72,50 @@ export interface MatchingInput {
   readonly actor: unknown;
   readonly operationId: string;
   readonly requestId: string;
-  /** The PE-3 geography path the caller read from Home Intelligence (ADR-0011 S4). */
-  readonly scope: unknown;
+}
+
+/**
+ * Decision rows the command will write, held until every policy evaluation has finished (ADR-0011
+ * S3: an evaluation commits in its own transaction BEFORE the caller writes a domain row). The
+ * operation-id claim is the idempotency claim S3 exempts; everything else waits here and is flushed
+ * just before the command's first real write (an escalation, an admission, an offer).
+ */
+class DecisionLedger {
+  private readonly writes: (() => Promise<void>)[] = [];
+  constructor(
+    private readonly runtime: FulfillmentRuntime,
+    private readonly tx: Transaction,
+    private readonly requestId: string,
+  ) {}
+  policy(decision: PolicyDecision, at: Date): void {
+    this.writes.push(() =>
+      recordPolicyDecision(this.runtime, this.tx, this.requestId, decision, at),
+    );
+  }
+  unpolicied(decisionCode: string, reasonCodes: readonly string[], at: Date): void {
+    this.writes.push(() =>
+      recordUnpolicied(this.runtime, this.tx, this.requestId, decisionCode, reasonCodes, at),
+    );
+  }
+  technician(
+    technicianId: string,
+    decisionCode: string,
+    reasonCodes: readonly string[],
+    at: Date,
+  ): void {
+    this.writes.push(async () => {
+      await this.runtime.decisions.appendDecision(this.tx, {
+        serviceRequestId: this.requestId,
+        technicianId,
+        decisionCode,
+        reasonCodes,
+        evaluatedAt: at,
+      });
+    });
+  }
+  async flush(): Promise<void> {
+    for (const write of this.writes.splice(0)) await write();
+  }
 }
 
 async function loadRequest(
@@ -99,7 +142,7 @@ const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
  */
 async function freshnessRefusal(
   runtime: FulfillmentRuntime,
-  tx: Transaction,
+  ledger: DecisionLedger,
   request: ServiceRequest,
   scope: unknown,
   actor: Actor,
@@ -107,8 +150,9 @@ async function freshnessRefusal(
   now: Date,
 ): Promise<string | null> {
   const oldest = Math.min(...findings.map((f) => f.evaluatedAt.getTime()));
-  // a finding from the future is refused by the rule layer (UNDETERMINED); age is never negative
-  const age = Math.max(0, Math.floor((now.getTime() - oldest) / 1000));
+  // a finding from the future is refused by the rule layer (UNDETERMINED); age is never negative.
+  // Rounded UP: a finding a fraction of a second past the limit is stale (toward refusal)
+  const age = Math.max(0, Math.ceil((now.getTime() - oldest) / 1000));
   const answer = await evaluatePolicy(runtime, {
     policyName: ELIGIBILITY_FRESHNESS_POLICY_NAME,
     request,
@@ -117,8 +161,8 @@ async function freshnessRefusal(
     actor,
   });
   if (answer.kind === 'NO_ACTIVE_POLICY') return 'NO_ACTIVE_POLICY';
-  if (answer.kind === 'UNAVAILABLE') return 'POLICY_UNAVAILABLE';
-  await recordPolicyDecision(runtime, tx, request.id, answer.decision, now);
+  if (answer.kind !== 'DECIDED') return 'POLICY_UNAVAILABLE';
+  ledger.policy(answer.decision, now);
   return answer.decision.outcome === 'allow' ? null : 'ELIGIBILITY_STALE';
 }
 
@@ -159,8 +203,12 @@ export async function generateMatchCandidates(
     const request = await loadRequest(runtime, tx, requestId);
     // refuses at once unless the request is MATCHING (the table decides)
     const offeringMove = beginOffering(request);
+    const ledger = new DecisionLedger(runtime, tx, requestId);
+    // the scope the booking was evaluated under, stored with the request (F1); none is never Global
+    const scope: unknown = request.geographyScope;
 
     const toManual = async (reason: string): Promise<CommandResult<MatchingResult>> => {
+      await ledger.flush();
       const records = await escalateRequest(runtime, tx, request, {
         reasonCode: reason,
         actor,
@@ -180,6 +228,7 @@ export async function generateMatchCandidates(
       };
     };
 
+    if (request.geographyScope === null) return toManual('GEOGRAPHY_UNKNOWN');
     const windows = await runtime.availability.listWindows(tx, requestId);
     if (windows.length === 0) return toManual('NO_WINDOWS');
     const submitted = request.requestedAt;
@@ -188,34 +237,40 @@ export async function generateMatchCandidates(
     const scheduling = await evaluatePolicy(runtime, {
       policyName: SCHEDULING_POLICY_NAME,
       request,
-      scope: input.scope,
+      scope,
       context: { urgency: 'STANDARD', ...windowStats(submitted, windows) },
       actor,
     });
     if (scheduling.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
-    if (scheduling.kind === 'UNAVAILABLE') return toManual('POLICY_UNAVAILABLE');
-    await recordPolicyDecision(runtime, tx, requestId, scheduling.decision, runtime.clock());
+    if (scheduling.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
+    ledger.policy(scheduling.decision, runtime.clock());
     if (scheduling.decision.outcome !== 'allow') {
       return toManual(scheduling.decision.reasonCodes[0] ?? 'VALUES_INVALID');
     }
-    let arrivalMinutes: unknown;
+    let values;
     try {
-      arrivalMinutes = (await valuesOfDecision(runtime, scheduling.decision)).arrivalWindowMinutes;
+      values = await valuesOfDecision(runtime, scheduling.decision);
     } catch {
       return toManual('POLICY_UNAVAILABLE');
     }
+    const arrivalMinutes: unknown = values.arrivalWindowMinutes;
     if (typeof arrivalMinutes !== 'number') return toManual('POLICY_UNAVAILABLE');
+    // F9: the trade must still be on the decided bookable list (it may have fallen off since booking)
+    const bookable: unknown = values.bookableTradeCodes;
+    if (!Array.isArray(bookable) || !bookable.includes(request.tradeCode)) {
+      return toManual('TRADE_NO_LONGER_BOOKABLE');
+    }
 
     const matching = await evaluatePolicy(runtime, {
       policyName: MATCHING_POLICY_NAME,
       request,
-      scope: input.scope,
+      scope,
       context: { closedOfferCount: 0, openOfferCount: 0 },
       actor,
     });
     if (matching.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
-    if (matching.kind === 'UNAVAILABLE') return toManual('POLICY_UNAVAILABLE');
-    await recordPolicyDecision(runtime, tx, requestId, matching.decision, runtime.clock());
+    if (matching.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
+    ledger.policy(matching.decision, runtime.clock());
     if (matching.decision.outcome !== 'allow') {
       return toManual(matching.decision.reasonCodes[0] ?? 'VALUES_INVALID');
     }
@@ -233,9 +288,9 @@ export async function generateMatchCandidates(
     if (assessments.length === 0) return toManual('NO_ELIGIBLE_CANDIDATE');
     const stale = await freshnessRefusal(
       runtime,
-      tx,
+      ledger,
       request,
-      input.scope,
+      scope,
       actor,
       assessments.map((a) => a.finding),
       now,
@@ -263,14 +318,12 @@ export async function generateMatchCandidates(
     // eligibility BEFORE rank: a refused entry's rank is never read (invariants 1 and 4)
     const selection = selectCandidates(entries, { serviceRequestId: requestId, now });
     for (const refused of selection.refused) {
-      await runtime.decisions.appendDecision(tx, {
-        serviceRequestId: requestId,
-        technicianId: refused.technicianId,
-        decisionCode:
-          refused.outcome === 'INELIGIBLE' ? 'CANDIDATE_REFUSED' : 'CANDIDATE_UNDETERMINED',
-        reasonCodes: refused.reasonCodes,
-        evaluatedAt: now,
-      });
+      ledger.technician(
+        refused.technicianId,
+        refused.outcome === 'INELIGIBLE' ? 'CANDIDATE_REFUSED' : 'CANDIDATE_UNDETERMINED',
+        refused.reasonCodes,
+        now,
+      );
     }
     // an eligible technician with no feasible arrival window is not admitted
     // ranks are the positions among the admitted (dense from 1): a refused technician takes none
@@ -279,6 +332,8 @@ export async function generateMatchCandidates(
       .map((a, index) => ({ ...a, rank: index + 1 }));
     if (admitted.length === 0) return toManual('NO_ELIGIBLE_CANDIDATE');
 
+    // every evaluation is done: the decision rows and the first domain write follow (S3)
+    await ledger.flush();
     const newVersion = await runtime.candidates.addCandidates(
       tx,
       requestId,
@@ -360,8 +415,12 @@ export async function offerJob(
     if (request.state !== 'OFFERING') throw precondition('REQUEST_NOT_OFFERING');
     const offers = await runtime.offers.listOffersForRequest(tx, requestId);
     const admissions = await runtime.candidates.listCandidates(tx, requestId);
+    const ledger = new DecisionLedger(runtime, tx, requestId);
+    // the scope the booking was evaluated under, stored with the request (F1); none is never Global
+    const scope: unknown = request.geographyScope;
 
     const toManual = async (reason: string): Promise<CommandResult<OfferJobResult>> => {
+      await ledger.flush();
       const records = await escalateRequest(runtime, tx, request, {
         reasonCode: reason,
         actor,
@@ -373,16 +432,17 @@ export async function offerJob(
 
     const closed = offers.filter((o) => CLOSED_OFFER_STATES.includes(o.state)).length;
     const open = offers.filter(isOpenOffer).length;
+    if (request.geographyScope === null) return toManual('GEOGRAPHY_UNKNOWN');
     const matching = await evaluatePolicy(runtime, {
       policyName: MATCHING_POLICY_NAME,
       request,
-      scope: input.scope,
+      scope,
       context: { closedOfferCount: closed, openOfferCount: open },
       actor,
     });
     if (matching.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
-    if (matching.kind === 'UNAVAILABLE') return toManual('POLICY_UNAVAILABLE');
-    await recordPolicyDecision(runtime, tx, requestId, matching.decision, runtime.clock());
+    if (matching.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
+    ledger.policy(matching.decision, runtime.clock());
     if (matching.decision.outcome !== 'allow') {
       const reason = matching.decision.reasonCodes[0] ?? 'VALUES_INVALID';
       // one offer at a time (OD-W4-02 A): an open offer is an obstacle, not a reason to escalate
@@ -424,19 +484,21 @@ export async function offerJob(
       if (assessment === null) continue;
       const stale = await freshnessRefusal(
         runtime,
-        tx,
+        ledger,
         request,
-        input.scope,
+        scope,
         actor,
         [assessment.finding],
         now,
       );
       if (stale !== null) return toManual(stale);
       if (outcomeOf(assessment.finding, findingContextOf(candidate, now)) !== 'ELIGIBLE') {
-        await recordUnpolicied(runtime, tx, requestId, 'CANDIDATE_REFUSED', ['NOT_ELIGIBLE'], now);
+        ledger.unpolicied('CANDIDATE_REFUSED', ['NOT_ELIGIBLE'], now);
         continue;
       }
       const expiresAt = new Date(now.getTime() + expiryMinutes * 60_000);
+      // every evaluation is done: the decision rows and the first domain write follow (S3)
+      await ledger.flush();
       // creation: the claim FIRST (rules.test-support's makeOffer shape), then the row
       const made = createJobOffer({
         request,

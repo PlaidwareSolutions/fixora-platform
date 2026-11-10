@@ -3,7 +3,12 @@ import { AppError } from '@fixora/platform-errors';
 
 import type { ServiceRequest } from '../../domain/aggregates/model.js';
 import { type ServiceRequestDto, toServiceRequestDto } from '../../domain/aggregates/dto.js';
-import { windowStats, type TimeWindow } from '../../domain/state-machines/windows.js';
+import {
+  MAX_WINDOWS_PER_REQUEST,
+  type TimeWindow,
+  isOrdered,
+  windowStats,
+} from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
@@ -57,6 +62,9 @@ export const BOOKABLE_CASE_STATUSES = Object.freeze([
   'PRELIMINARY_RESULT_READY',
   'CUSTOMER_DECISION',
 ]);
+
+/** The urgency words the policy context schema enumerates: structural, not founder data (OD-W4-12 decides which is bookable). */
+const URGENCY_WORDS: readonly string[] = ['STANDARD', 'URGENT', 'EMERGENCY'];
 
 export interface CreateServiceRequestInput {
   readonly actor: unknown;
@@ -134,7 +142,21 @@ export async function createServiceRequest(
     ) {
       fields.push('windows');
     }
+    if (!isRecord(input.scope)) fields.push('scope');
     if (fields.length > 0) throw requestInvalid(fields);
+    // F5: caller-shaped input is checked structurally HERE, never left to the policy source to reject
+    // (a context the schema refuses would surface as a retryable 503)
+    if (!URGENCY_WORDS.includes(input.urgency))
+      throw new AppError(FULFILLMENT_URGENCY_NOT_SUPPORTED);
+    if (input.windows.length === 0) {
+      throw new AppError(FULFILLMENT_WINDOWS_INVALID, { details: { reason: 'NO_WINDOWS' } });
+    }
+    if (input.windows.length > MAX_WINDOWS_PER_REQUEST) {
+      throw new AppError(FULFILLMENT_WINDOWS_INVALID, { details: { reason: 'TOO_MANY_WINDOWS' } });
+    }
+    if (!input.windows.every(isOrdered)) {
+      throw new AppError(FULFILLMENT_WINDOWS_INVALID, { details: { reason: 'WINDOW_ORDER' } });
+    }
 
     if (
       !(await claimOperation(
@@ -155,12 +177,7 @@ export async function createServiceRequest(
       throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
     }
     const now = runtime.clock();
-    let stats;
-    try {
-      stats = windowStats(now, input.windows);
-    } catch {
-      throw new AppError(FULFILLMENT_WINDOWS_INVALID, { details: { reason: 'NO_WINDOWS' } });
-    }
+    const stats = windowStats(now, input.windows);
     // a stand-in subject: the request does not exist yet, so the decision names its future id
     const answer = await evaluatePolicy(runtime, {
       policyName: SCHEDULING_POLICY_NAME,
@@ -172,6 +189,9 @@ export async function createServiceRequest(
     if (answer.kind === 'NO_ACTIVE_POLICY') {
       throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
     }
+    // a context the schema refused is a defect in what this command built from the caller's input,
+    // not a source outage: never the retryable unavailable code
+    if (answer.kind === 'CONTEXT_INVALID') throw requestInvalid(['availability_windows']);
     if (answer.kind === 'UNAVAILABLE') throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
     const { decision } = answer;
     if (decision.outcome !== 'allow') {
@@ -197,6 +217,7 @@ export async function createServiceRequest(
       tradeCode: input.diagnosis.tradeCode,
       serviceRegionId: regionId,
       postalCode: zip,
+      geographyScope: input.scope as Readonly<Record<string, unknown>>,
     });
     await runtime.availability.addWindows(tx, id, input.windows);
     await recordPolicyDecision(runtime, tx, id, decision, now);

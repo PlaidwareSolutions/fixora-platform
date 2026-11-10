@@ -3,11 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import type { Transaction } from '@fixora/platform-database';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { AppError, defineError } from '@fixora/platform-errors';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { composeFulfillmentApplication } from '../../contracts/application.js';
+import {
+  composeFulfillmentApplication,
+  eligibilityFreshnessContextSchema,
+  matchingContextSchema,
+  schedulingContextSchema,
+} from '../../contracts/application.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { declineOffer } from '../../domain/state-machines/job-offer-operations.js';
 import type { EligibilityFinding } from '../../domain/state-machines/eligibility.js';
@@ -16,6 +22,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { jobOfferRepository } from '../../infrastructure/repositories/job-offer-repository.js';
+import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
 import { eligibilityFreshnessPolicy } from '../../policies/eligibility-freshness.js';
 import { matchingPolicy } from '../../policies/matching.js';
 import { schedulingPolicy } from '../../policies/scheduling.js';
@@ -57,30 +64,97 @@ const DEFINITIONS = {
   'fulfillment.eligibility-freshness': eligibilityFreshnessPolicy,
 } as const;
 
+const CONTEXT_SCHEMAS = {
+  'fulfillment.matching': matchingContextSchema,
+  'fulfillment.scheduling': schedulingContextSchema,
+  'fulfillment.eligibility-freshness': eligibilityFreshnessContextSchema,
+} as const;
+
+/** The closed JSON Schema subset of the committed context schemas: the real source refuses a context outside it. */
+function violatesSchema(schema: Record<string, unknown>, value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return true;
+  const properties = schema.properties as Record<string, Record<string, unknown>>;
+  const record = value as Record<string, unknown>;
+  if (Object.keys(record).some((key) => !(key in properties))) return true;
+  if ((schema.required as string[]).some((key) => !(key in record))) return true;
+  return Object.entries(record).some(([key, v]) => {
+    const rule = properties[key] ?? {};
+    if (rule.type === 'integer') {
+      if (typeof v !== 'number' || !Number.isInteger(v)) return true;
+      if (typeof rule.minimum === 'number' && v < rule.minimum) return true;
+      if (typeof rule.maximum === 'number' && v > rule.maximum) return true;
+      return false;
+    }
+    if (rule.type === 'string') {
+      return typeof v !== 'string' || (Array.isArray(rule.enum) && !rule.enum.includes(v));
+    }
+    return false;
+  });
+}
+const CONTEXT_INVALID = defineError({
+  code: 'POLICY_CONTEXT_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The policy context does not match its schema.',
+  owner: 'FIX-RISK-002',
+});
+
+/** Key order does not matter (the stored jsonb reorders keys), as in the real source's comparison. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)))
+      : v,
+  );
+
+interface PolicyPortOptions {
+  /** Only a version scoped exactly like this resolves; any other scope has no active version. */
+  readonly matchScope?: unknown;
+  readonly valuesFail?: boolean;
+  /** Called on every evaluation, before it answers. */
+  readonly onEvaluate?: (request: PolicyRequest) => Promise<void> | void;
+}
+
 function policyPort(
   active: Active,
+  options: PolicyPortOptions = {},
 ): FulfillmentPolicyPort & { readonly requests: PolicyRequest[] } {
   const requests: PolicyRequest[] = [];
   return {
     requests,
-    evaluate: (request) => {
+    evaluate: async (request) => {
       requests.push(request);
-      const values = active[request.policyName as keyof typeof FIXTURE];
-      if (values === undefined) return Promise.reject(noActiveVersionError());
-      const definition = DEFINITIONS[request.policyName as keyof typeof FIXTURE];
+      await options.onEvaluate?.(request);
+      const name = request.policyName as keyof typeof FIXTURE;
+      // the real source validates the context against the committed schema BEFORE anything else
+      if (violatesSchema(CONTEXT_SCHEMAS[name], request.context)) {
+        throw new AppError(CONTEXT_INVALID);
+      }
+      const values = active[name];
+      if (
+        values === undefined ||
+        (options.matchScope !== undefined &&
+          canonical(request.scope) !== canonical(options.matchScope))
+      ) {
+        throw noActiveVersionError();
+      }
+      const definition = DEFINITIONS[name];
       const result = (
         definition.evaluate as (c: unknown, v: unknown) => { outcome: string; reasons: string[] }
       )(request.context, values);
-      return Promise.resolve({
+      return {
         decisionId: randomUUID(),
         policyName: request.policyName,
         policyVersion: 'v1',
         outcome: result.outcome as 'allow' | 'deny' | 'review',
         reasonCodes: result.reasons,
-      });
+      };
     },
     valuesOf: (decision) =>
-      Promise.resolve(active[decision.policyName as keyof typeof FIXTURE] as PolicyValues),
+      options.valuesFail === true
+        ? Promise.reject(new Error('values unreadable'))
+        : Promise.resolve(active[decision.policyName as keyof typeof FIXTURE] as PolicyValues),
   };
 }
 
@@ -116,6 +190,8 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
     active?: Active;
     pool?: CandidatePoolPort | undefined;
     noPool?: boolean;
+    policyOptions?: PolicyPortOptions;
+    clock?: () => Date;
   }): Harness {
     const records: TransitionRecord[][] = [];
     const sink: TransitionSink = {
@@ -125,14 +201,14 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         return Promise.resolve();
       },
     };
-    const policy = policyPort(options.active ?? ALL);
+    const policy = policyPort(options.active ?? ALL, options.policyOptions);
     const app = composeFulfillmentApplication({
       logger,
       database: db(),
       policy,
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool(() => []) }),
       transitions: sink,
-      clock: () => NOW,
+      clock: options.clock ?? (() => NOW),
     });
     return { app, records, policy };
   }
@@ -186,7 +262,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
     evaluatedAt: Date = NOW,
   ): CandidateAssessment => ({ finding: finding(n, outcome, evaluatedAt), availability: window });
 
-  async function create(h: Harness, requester = randomUUID()) {
+  async function create(h: Harness, requester = randomUUID(), scope: unknown = SCOPE) {
     const result = await inTx((tx) =>
       h.app.commands.createServiceRequest(tx, {
         actor: user(requester),
@@ -196,7 +272,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         urgency: 'STANDARD',
         windows: [HOMEOWNER_WINDOW],
         postalCode: '77406',
-        scope: SCOPE,
+        scope,
       }),
     );
     return { id: result.aggregateId, requester };
@@ -212,7 +288,6 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         actor: job(),
         operationId: randomUUID(),
         requestId: id,
-        scope: SCOPE,
       }),
     );
   const offer = (h: Harness, id: string) =>
@@ -221,7 +296,6 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         actor: job(),
         operationId: randomUUID(),
         requestId: id,
-        scope: SCOPE,
       }),
     );
   const candidatesOf = (h: Harness, id: string) => h.app.queries.getMatchCandidates(id);
@@ -680,5 +754,215 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       'trade_code',
       'version',
     ]);
+  });
+
+  // ---- Fix round F1 to F9 ---------------------------------------------------------------------
+
+  const MARKET_SCOPE = { geography: { country: 'US', state: 'US-TX', market: 'market-1' } };
+
+  test('F1: matching and offering resolve the SAME policy scope the booking did (a market, no region)', async () => {
+    const h = harness({ pool: pool(() => three()), policyOptions: { matchScope: MARKET_SCOPE } });
+    const { id } = await create(h, randomUUID(), MARKET_SCOPE);
+    await matching(h, id);
+    expect((await generate(h, id)).data.routedTo).toBe('OFFERING');
+    expect((await offer(h, id)).data.offer?.state).toBe('OFFERED');
+    // every evaluation of the booking, the matching and the offer carried the stored market scope
+    expect(h.policy.requests.length).toBeGreaterThanOrEqual(5);
+    for (const request of h.policy.requests) expect(request.scope).toEqual(MARKET_SCOPE);
+  });
+
+  test('F1: where no policy version matches the stored scope the request goes to a person, never to a Global fallback', async () => {
+    const booking = harness({ policyOptions: { matchScope: MARKET_SCOPE } });
+    const { id } = await create(booking, randomUUID(), MARKET_SCOPE);
+    const other = harness({
+      pool: pool(() => three()),
+      policyOptions: {
+        matchScope: { geography: { country: 'US', state: 'US-TX', market: 'other' } },
+      },
+    });
+    await matching(other, id);
+    const result = await generate(other, id);
+    expect(result.data).toMatchObject({ routedTo: 'MANUAL_DISPATCH', reason: 'NO_ACTIVE_POLICY' });
+    for (const request of other.policy.requests) expect(request.scope).toEqual(MARKET_SCOPE);
+    expect(await offersOf(id)).toHaveLength(0);
+  });
+
+  test('F1: a request with no stored scope fails closed into manual dispatch (never a default scope)', async () => {
+    const h = harness({ pool: pool(() => three()) });
+    const request = await inTx((tx) =>
+      serviceRequestRepository.createServiceRequest(tx, {
+        requestedAt: NOW,
+        requesterUserId: randomUUID(),
+        propertyId: randomUUID(),
+        diagnosticCaseId: randomUUID(),
+        tradeCode: 'PLUMBING',
+        postalCode: '77406',
+      }),
+    );
+    await matching(h, request.id);
+    const result = await generate(h, request.id);
+    expect(result.data).toMatchObject({ routedTo: 'MANUAL_DISPATCH', reason: 'GEOGRAPHY_UNKNOWN' });
+    expect(h.policy.requests).toHaveLength(0);
+  });
+
+  test('F4: a finding exactly at the limit is fresh; a fraction of a second past it is stale (rounded toward refusal)', async () => {
+    const atLimit = harness({
+      pool: pool(() => [assess(1, 'ELIGIBLE', undefined, new Date(NOW.getTime() - 300_000))]),
+    });
+    const a = await create(atLimit);
+    await matching(atLimit, a.id);
+    expect((await generate(atLimit, a.id)).data.routedTo).toBe('OFFERING');
+
+    const past = harness({
+      pool: pool(() => [assess(1, 'ELIGIBLE', undefined, new Date(NOW.getTime() - 300_500))]),
+    });
+    const b = await create(past);
+    await matching(past, b.id);
+    expect((await generate(past, b.id)).data).toMatchObject({
+      routedTo: 'MANUAL_DISPATCH',
+      reason: 'ELIGIBILITY_STALE',
+    });
+  });
+
+  test('F5: caller-shaped booking input is refused with its own code, never the retryable unavailable code', async () => {
+    const h = harness({});
+    const run = (over: Record<string, unknown>) =>
+      appRejection(
+        inTx((tx) =>
+          h.app.commands.createServiceRequest(tx, {
+            actor: user(),
+            operationId: randomUUID(),
+            propertyId: randomUUID(),
+            diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
+            urgency: 'STANDARD',
+            windows: [HOMEOWNER_WINDOW],
+            postalCode: '77406',
+            scope: SCOPE,
+            ...over,
+          }),
+        ),
+      );
+    expect((await run({ urgency: 'RUSH' })).code).toBe('FULFILLMENT_URGENCY_NOT_SUPPORTED');
+    const many = Array.from({ length: 21 }, () => HOMEOWNER_WINDOW);
+    const tooMany = await run({ windows: many });
+    expect(tooMany.code).toBe('FULFILLMENT_WINDOWS_INVALID');
+    expect(tooMany.details).toMatchObject({ reason: 'TOO_MANY_WINDOWS' });
+    expect((await run({ windows: [] })).details).toMatchObject({ reason: 'NO_WINDOWS' });
+    const inverted = await run({
+      windows: [{ startsAt: HOMEOWNER_WINDOW.endsAt, endsAt: HOMEOWNER_WINDOW.startsAt }],
+    });
+    expect(inverted.details).toMatchObject({ reason: 'WINDOW_ORDER' });
+    // a window years out passes the schema bounds by clamping and is refused by the POLICY (TOO_FAR), not a 503
+    const far = await run({
+      windows: [{ startsAt: at('2031-01-01T09:00:00Z'), endsAt: at('2031-01-01T17:00:00Z') }],
+    });
+    expect(far.code).toBe('FULFILLMENT_WINDOWS_INVALID');
+    expect(far.details).toMatchObject({ reason: 'TOO_FAR' });
+    expect((await run({ scope: 'not an object' })).code).toBe('FULFILLMENT_REQUEST_INVALID');
+  });
+
+  test('F9: a trade that fell off the bookable list between booking and matching goes to a person, with no candidates', async () => {
+    const booked = harness({});
+    const { id } = await create(booked);
+    const later = harness({
+      pool: pool(() => three()),
+      active: {
+        ...ALL,
+        'fulfillment.scheduling': {
+          ...FIXTURE['fulfillment.scheduling'],
+          bookableTradeCodes: ['HVAC'],
+        },
+      },
+    });
+    await matching(later, id);
+    const result = await generate(later, id);
+    expect(result.data).toMatchObject({
+      routedTo: 'MANUAL_DISPATCH',
+      reason: 'TRADE_NO_LONGER_BOOKABLE',
+    });
+    expect(await candidatesOf(later, id)).toHaveLength(0);
+  });
+
+  test('F7: every policy evaluation of a command finishes before its first decision row is written (ADR-0011 S3)', async () => {
+    let currentTx: Transaction | undefined;
+    const rowsSeen: number[] = [];
+    const h = harness({
+      pool: pool(() => three()),
+      policyOptions: {
+        onEvaluate: async (request) => {
+          if (currentTx === undefined) return;
+          const rows = await currentTx.query(
+            'SELECT 1 FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1',
+            [request.subject.id],
+          );
+          rowsSeen.push(rows.rows.length);
+        },
+      },
+    });
+    const { id } = await create(h);
+    await matching(h, id);
+    await inTx(async (tx) => {
+      currentTx = tx;
+      await h.app.commands.generateMatchCandidates(tx, {
+        actor: job(),
+        operationId: randomUUID(),
+        requestId: id,
+      });
+    });
+    const afterGenerate = rowsSeen.length;
+    await inTx(async (tx) => {
+      currentTx = tx;
+      await h.app.commands.offerJob(tx, { actor: job(), operationId: randomUUID(), requestId: id });
+    });
+    currentTx = undefined;
+    // the booking's own decision row is committed before these transactions; only rows written by
+    // THIS command would raise the count, so the count never moves during a command's evaluations
+    const counts = [rowsSeen.slice(0, afterGenerate), rowsSeen.slice(afterGenerate)];
+    for (const c of counts) {
+      expect(c.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(c).size).toBe(1);
+    }
+  });
+
+  test('OfferJob refuses a stale finding: the request goes to a person and no offer is made', async () => {
+    let stale = false;
+    const h = harness({
+      pool: pool(() =>
+        three().map((a) => ({
+          ...a,
+          finding: { ...a.finding, evaluatedAt: stale ? new Date(NOW.getTime() - 900_000) : NOW },
+        })),
+      ),
+    });
+    const { id } = await offeringRequest(h);
+    stale = true;
+    const result = await offer(h, id);
+    expect(result.data).toMatchObject({ routedTo: 'MANUAL_DISPATCH', reason: 'ELIGIBILITY_STALE' });
+    expect(await offersOf(id)).toHaveLength(0);
+  });
+
+  test('OfferJob with no active freshness policy, or unreadable policy values, refuses rather than proceeds', async () => {
+    const booked = harness({ pool: pool(() => three()) });
+    const a = await offeringRequest(booked);
+    const noFreshness = harness({
+      pool: pool(() => three()),
+      active: {
+        'fulfillment.matching': FIXTURE['fulfillment.matching'],
+        'fulfillment.scheduling': FIXTURE['fulfillment.scheduling'],
+      },
+    });
+    expect((await offer(noFreshness, a.id)).data).toMatchObject({
+      routedTo: 'MANUAL_DISPATCH',
+      reason: 'NO_ACTIVE_POLICY',
+    });
+    expect(await offersOf(a.id)).toHaveLength(0);
+
+    const b = await offeringRequest(harness({ pool: pool(() => three()) }));
+    const unreadable = harness({ pool: pool(() => three()), policyOptions: { valuesFail: true } });
+    expect((await offer(unreadable, b.id)).data).toMatchObject({
+      routedTo: 'MANUAL_DISPATCH',
+      reason: 'POLICY_UNAVAILABLE',
+    });
+    expect(await offersOf(b.id)).toHaveLength(0);
   });
 });

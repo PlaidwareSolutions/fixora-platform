@@ -406,13 +406,6 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 archived: property.status === 'ARCHIVED',
               };
             },
-            scopeOfRegion: async (serviceRegionId) => {
-              const path =
-                serviceRegionId === null
-                  ? undefined
-                  : await homeGeography.getGeographyPath(serviceRegionId);
-              return { geography: path?.found === true ? path.path : {} };
-            },
           },
           // D-3 (ADR-0011 S4): the property facts a case route passes in, read from Home
           // Intelligence and its geography facade; an unknown property is `undefined`

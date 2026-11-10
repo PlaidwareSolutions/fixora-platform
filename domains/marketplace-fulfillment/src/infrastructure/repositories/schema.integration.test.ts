@@ -167,6 +167,8 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // FIX-FUL-002 (0042): the policy subject path of the booking, geography ids only
+        'geography_scope',
       ],
       match_candidates: [
         'id',

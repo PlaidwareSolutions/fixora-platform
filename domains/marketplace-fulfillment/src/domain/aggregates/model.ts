@@ -34,6 +34,8 @@ export interface ServiceRequest {
   readonly tradeCode: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
+  /** The PE-3 policy subject path the booking was evaluated under; `null` fails closed (F1). */
+  readonly geographyScope: Readonly<Record<string, unknown>> | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -49,6 +51,8 @@ export interface NewServiceRequest {
   /** At least one of `serviceRegionId` and `postalCode` (area level only, OD-W4-09). */
   readonly serviceRegionId?: string | null;
   readonly postalCode?: string | null;
+  /** The policy scope of the booking, fixed with the request and reused by every later evaluation. */
+  readonly geographyScope?: Readonly<Record<string, unknown>> | null;
 }
 
 /** A save compares `version` and bumps it. Only the state moves; what the request is about is fixed. */
@@ -68,10 +72,15 @@ export interface ServiceRequestRepository {
     requesterUserId: string,
     limit: number,
   ): Promise<readonly ServiceRequest[]>;
-  /** Requests in the given states, oldest state change first (dispatch exceptions). */
-  listServiceRequestsInStates(
+  /**
+   * Requests that need a person, oldest state change first: every `MANUAL_DISPATCH` request, and every
+   * `OFFERING` request with no live offer. A live offer is a `CREATED` one, or an `OFFERED` one whose
+   * expiry is after `now` (an expired offer no longer blocks: the request needs attention). The filter
+   * is in SQL, so rows of one kind can never crowd the other out of the page.
+   */
+  listServiceRequestsNeedingDispatch(
     tx: Transaction,
-    states: readonly ServiceRequestState[],
+    now: Date,
     limit: number,
   ): Promise<readonly ServiceRequest[]>;
 }

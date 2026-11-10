@@ -806,7 +806,6 @@ export async function startIdentityApi(
               return undefined;
             }
           },
-          scopeOfRegion: () => Promise.resolve({ geography: {} }),
         },
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,

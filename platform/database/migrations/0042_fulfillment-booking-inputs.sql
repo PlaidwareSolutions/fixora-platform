@@ -35,3 +35,33 @@ COMMENT ON TABLE fulfillment.request_availability_windows IS 'CONFIDENTIAL: a wi
 CREATE INDEX job_offers_technician_offered_idx
   ON fulfillment.job_offers (technician_id, offered_at DESC)
   WHERE offered_at IS NOT NULL;
+
+-- The policy subject path (ADR-0010 PE-3) the booking was evaluated under, stored with the request so
+-- that EVERY later evaluation (matching, offers, escalation) resolves the same policy versions as the
+-- booking did: it is fixed at creation, never re-derived from a property's current geography and never
+-- widened to the Global scope. Nullable so the migration is expand-only; a request with no stored scope
+-- fails closed into manual dispatch. Geography ids only (no address, name or coordinate).
+ALTER TABLE fulfillment.service_requests
+  ADD COLUMN geography_scope jsonb
+  CONSTRAINT service_requests_geography_scope_check
+    CHECK (geography_scope IS NULL OR jsonb_typeof(geography_scope) = 'object');
+
+CREATE OR REPLACE FUNCTION fulfillment.service_requests_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.requested_at IS DISTINCT FROM OLD.requested_at
+    OR NEW.requester_user_id IS DISTINCT FROM OLD.requester_user_id
+    OR NEW.property_id IS DISTINCT FROM OLD.property_id
+    OR NEW.diagnostic_case_id IS DISTINCT FROM OLD.diagnostic_case_id
+    OR NEW.trade_code IS DISTINCT FROM OLD.trade_code
+    OR NEW.service_region_id IS DISTINCT FROM OLD.service_region_id
+    OR NEW.postal_code IS DISTINCT FROM OLD.postal_code
+    OR NEW.geography_scope IS DISTINCT FROM OLD.geography_scope THEN
+    RAISE EXCEPTION 'fulfillment.service_requests identity columns are fixed'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'service_requests_identity_fixed';
+  END IF;
+  RETURN NEW;
+END;
+$$;

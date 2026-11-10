@@ -16,6 +16,8 @@ export interface TimeWindow {
 export const MAX_WINDOWS_PER_REQUEST = 20;
 
 const MINUTE_MS = 60_000;
+/** The bound the scheduling policy's committed context schema puts on its minute counts. */
+const CONTEXT_MINUTES_BOUND = 1_000_000;
 
 export const isOrdered = (w: TimeWindow): boolean =>
   w.startsAt instanceof Date &&
@@ -45,13 +47,18 @@ export function windowStats(now: Date, windows: readonly TimeWindow[]): WindowSt
   ) {
     throw new TypeError('windowStats: one to a bounded number of ordered windows are required');
   }
+  // the scheduling policy's context schema bounds each minute count; a clamp keeps the refusal
+  // direction (a start beyond the bound is still too far, one before it still too soon) so an
+  // extreme window is refused by the policy, never rejected by the schema as malformed
+  const clamp = (value: number): number =>
+    Math.max(-CONTEXT_MINUTES_BOUND, Math.min(CONTEXT_MINUTES_BOUND, value));
   const starts = windows.map((w) => (w.startsAt.getTime() - now.getTime()) / MINUTE_MS);
   const lengths = windows.map((w) => (w.endsAt.getTime() - w.startsAt.getTime()) / MINUTE_MS);
   return Object.freeze({
     windowCount: windows.length,
-    earliestStartMinutesAhead: Math.floor(Math.min(...starts)),
-    latestStartMinutesAhead: Math.ceil(Math.max(...starts)),
-    shortestWindowMinutes: Math.floor(Math.min(...lengths)),
+    earliestStartMinutesAhead: clamp(Math.floor(Math.min(...starts))),
+    latestStartMinutesAhead: clamp(Math.ceil(Math.max(...starts))),
+    shortestWindowMinutes: Math.max(0, clamp(Math.floor(Math.min(...lengths)))),
   });
 }
 
