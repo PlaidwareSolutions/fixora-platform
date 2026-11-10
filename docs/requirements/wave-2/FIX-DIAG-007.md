@@ -1,6 +1,6 @@
 # FIX-DIAG-007 - Diagnosis & AI: AI provider adapters and orchestrator (Part C)
 
-**Status:** IN_PROGRESS (Part 1, the non-vendor part, is merged through pull request #223; Part 2, the real provider adapter of ADR-0016, is built on branch `req/FIX-DIAG-007-part-2` and merges **off**: `DIAGNOSIS_AI_PROVIDER` is `none` everywhere and production refuses the provider until the signed vendor terms, OD-W2-09, are recorded; see the plan section 13)  
+**Status:** DONE (Part 1 merged through pull request #223; Part 2, the real provider adapter of ADR-0016, merged through pull request #293 on 2026-11-10 and merges **off**: `DIAGNOSIS_AI_PROVIDER` is `none` everywhere and production refuses the provider until the signed vendor terms, OD-W2-09, are recorded. The conditions the plan named for DONE — OD-W2-01 decided and an Accepted provider ADR — are met; activation is a reviewed change at the owner's cue, plan section 13.5)  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 13 of 20  
 **Priority:** P0  
