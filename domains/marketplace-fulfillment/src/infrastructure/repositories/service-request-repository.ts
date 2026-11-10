@@ -22,7 +22,7 @@ import {
   type ServiceRequestState,
   isServiceRequestState,
 } from '../../domain/value-objects/vocabulary.js';
-import { assertTransaction, saveVersioned, write } from './sql.js';
+import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
  * The ServiceRequest repository (FIX-FUL-001 decisions D-1, D-2, D-16), saved by compare-and-set. It
@@ -152,6 +152,37 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
       const row = (await tx.query<ServiceRequestRow>(SELECT_SQL, [next.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
       return toServiceRequest(row);
+    },
+
+    async listServiceRequestsForRequester(tx: Transaction, requesterUserId, limit) {
+      const operation = 'listServiceRequestsForRequester';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(requesterUserId), operation, 'requesterUserId', 'a lowercase uuid');
+      const bounded = assertLimit(limit, operation);
+      const { rows } = await tx.query<ServiceRequestRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.service_requests
+         WHERE requester_user_id = $1 ORDER BY requested_at DESC, id LIMIT $2`,
+        [requesterUserId, bounded],
+      );
+      return Object.freeze(rows.map(toServiceRequest));
+    },
+
+    async listServiceRequestsInStates(tx: Transaction, states, limit) {
+      const operation = 'listServiceRequestsInStates';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(states) && states.length > 0 && states.every(isServiceRequestState),
+        operation,
+        'states',
+        'a non-empty array of known states',
+      );
+      const bounded = assertLimit(limit, operation);
+      const { rows } = await tx.query<ServiceRequestRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.service_requests
+         WHERE state = ANY($1::text[]) ORDER BY state_changed_at, id LIMIT $2`,
+        [[...states], bounded],
+      );
+      return Object.freeze(rows.map(toServiceRequest));
     },
   });
 }

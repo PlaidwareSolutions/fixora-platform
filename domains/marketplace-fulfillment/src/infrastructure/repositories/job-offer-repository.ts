@@ -164,6 +164,24 @@ export function createJobOfferRepository(): JobOfferRepository {
       return Object.freeze(rows.map(toOffer));
     },
 
+    async lastOfferedAt(tx: Transaction, technicianIds) {
+      const operation = 'lastOfferedAt';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(technicianIds) && technicianIds.every(isUuid),
+        operation,
+        'technicianIds',
+        'an array of lowercase uuids',
+      );
+      if (technicianIds.length === 0) return new Map<string, Date>();
+      const { rows } = await tx.query<{ technician_id: string; last_offered_at: Date }>(
+        `SELECT technician_id, max(offered_at) AS last_offered_at FROM fulfillment.job_offers
+         WHERE technician_id = ANY($1::uuid[]) AND offered_at IS NOT NULL GROUP BY technician_id`,
+        [[...technicianIds]],
+      );
+      return new Map(rows.map((row) => [row.technician_id, row.last_offered_at]));
+    },
+
     async listOffersForTechnician(tx: Transaction, technicianId, states, limit) {
       const operation = 'listOffersForTechnician';
       assertTransaction(tx, operation);

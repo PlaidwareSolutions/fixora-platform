@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["closedOfferCount", "openOfferCount"],
+  "properties": {
+    "closedOfferCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "openOfferCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    }
+  }
+}

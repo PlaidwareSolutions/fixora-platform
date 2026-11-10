@@ -62,6 +62,39 @@ export interface ServiceRequestRepository {
   createServiceRequest(tx: Transaction, input: NewServiceRequest): Promise<ServiceRequest>;
   loadServiceRequest(tx: Transaction, id: string): Promise<ServiceRequest | undefined>;
   saveServiceRequest(tx: Transaction, next: ServiceRequestChange): Promise<ServiceRequest>;
+  /** The requester's own requests, newest first (FIX-FUL-002 `ListMyServiceRequests`). */
+  listServiceRequestsForRequester(
+    tx: Transaction,
+    requesterUserId: string,
+    limit: number,
+  ): Promise<readonly ServiceRequest[]>;
+  /** Requests in the given states, oldest state change first (dispatch exceptions). */
+  listServiceRequestsInStates(
+    tx: Transaction,
+    states: readonly ServiceRequestState[],
+    limit: number,
+  ): Promise<readonly ServiceRequest[]>;
+}
+
+/** A window in which the homeowner is available for a request (OD-W4-04 A): written once. */
+export interface AvailabilityWindowRecord {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+}
+
+export interface RequestAvailabilityRepository {
+  /** Records the windows of a request, once, in the request's own transaction. */
+  addWindows(
+    tx: Transaction,
+    serviceRequestId: string,
+    windows: readonly { readonly startsAt: Date; readonly endsAt: Date }[],
+  ): Promise<readonly AvailabilityWindowRecord[]>;
+  listWindows(
+    tx: Transaction,
+    serviceRequestId: string,
+  ): Promise<readonly AvailabilityWindowRecord[]>;
 }
 
 export interface MatchCandidate {
@@ -204,6 +237,11 @@ export interface JobOfferRepository {
   loadJobOffer(tx: Transaction, id: string): Promise<JobOffer | undefined>;
   saveJobOffer(tx: Transaction, next: JobOfferChange): Promise<JobOffer>;
   listOffersForRequest(tx: Transaction, serviceRequestId: string): Promise<readonly JobOffer[]>;
+  /** The latest `offered_at` per technician, for the rotation tie-break; absent means never offered. */
+  lastOfferedAt(
+    tx: Transaction,
+    technicianIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>>;
   /** A technician's offers in the given states, soonest expiry first. */
   listOffersForTechnician(
     tx: Transaction,
