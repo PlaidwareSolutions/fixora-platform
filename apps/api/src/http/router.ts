@@ -110,7 +110,9 @@ export interface RouteAccess {
    * ADR-0014 amendment of 2026-11-07 (FIX-SEC-004): `'staff'` refuses a session that began more than
    * `STAFF_SESSION_MAX_AGE_MS` (8 hours, OD-HO-001-04 item 7) ago, or whose start the provider did
    * not report, with `AUTH_SESSION_TOO_OLD` before anything is read. Every staff route declares it
-   * beside `requiredFactors` (`apps/api/src/staff-routes.test.ts`).
+   * beside `requiredFactors` (`apps/api/src/staff-routes.test.ts`). `'technician'` is the same
+   * refusal at `TECHNICIAN_SESSION_MAX_AGE_MS` (12 hours, OD-HO-001-04 item 7; founder round 10,
+   * 2026-11-09), declared by the technician self routes (`apps/api/src/routes/supply.ts`).
    */
   readonly sessionAge?: SessionAgeRule;
 }
@@ -531,7 +533,9 @@ function defineAccess(
     throw new TypeError("defineRoute: access.requiredFactors must be 'multi' when given");
   }
   if (access.sessionAge !== undefined && !isSessionAgeRule(access.sessionAge)) {
-    throw new TypeError("defineRoute: access.sessionAge must be 'staff' when given");
+    throw new TypeError(
+      "defineRoute: access.sessionAge must be 'staff' or 'technician' when given",
+    );
   }
   return Object.freeze({
     permission: access.permission,
