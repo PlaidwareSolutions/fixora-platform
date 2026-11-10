@@ -808,6 +808,6 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     ).toHaveLength(2);
     expect(
       await sql('SELECT count(*)::int AS links FROM identity.household_role_permissions'),
-    ).toEqual([{ links: 25 }]); // 17 of FIX-ID-005 plus the four Diagnosis keys for both roles (FIX-DIAG-002 0023)
+    ).toEqual([{ links: 29 }]); // 17 of FIX-ID-005 plus the four Diagnosis keys for both roles (FIX-DIAG-002 0023) plus four of FIX-FUL-002 (owner: create, read, cancel; member: read)
   });
 });
