@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 4
 
-**Status:** Drafted 2026-11-09. The owner approved the sequence and outline by merging pull request #291 on 2026-11-09. **Founder round 11 (2026-11-10) decided OD-W4-13 and OD-W4-01 and approved the early start of lane A (section 4).** OD-W4-02 to 12 remain open, each with its fail-closed placeholder.
+**Status:** Drafted 2026-11-09. The owner approved the sequence and outline by merging pull request #291 on 2026-11-09. **Founder round 11 (2026-11-10) decided OD-W4-13 and OD-W4-01 and approved the early start of lane A (section 4). Round 12 (2026-11-10, section 5) decided OD-W4-02, 03, 04, 11 and 12 and the new OD-W4-14.** OD-W4-05 to 10 remain open, each with its fail-closed placeholder.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number is the founder's; each decision has options, a recommendation and a fail-closed placeholder.
 
 ## 1. What the founder must decide to open Wave 4 (needs-owner summary)
@@ -15,7 +15,7 @@
 
 3. **OD-W4-01**, the interim dispatch fallback. Decided 2026-11-10, round 11: option A. Needed before FIX-FUL-005 (sequence 05) and for FIX-VS-004's exit evidence. Recommendation A (audited script) for the alpha, B (pull FIX-OPSW-006 forward) before real homeowners book.
 
-**Everything else (OD-W4-02 to 12) blocks no build.** Each has a fail-closed placeholder; the value is needed before the matching, booking or location behaviour is switched on for real people, and nothing is switched on until the founder answers. Suggested rounds: (i) OD-W4-01, 13 and the sequence now; (ii) OD-W4-02, 03, 04, 11, 12 before FIX-FUL-002 is planned (product mechanics, auto-adoptable under the owner's standing rule where the recommendation is clear); (iii) OD-W4-05 to 10 before the invited beta, with counsel for 05, 08, 10 (the counsel brief could add these as items).
+**Everything else (OD-W4-05 to 10 remain open after round 12) blocks no build.** Each has a fail-closed placeholder; the value is needed before the matching, booking or location behaviour is switched on for real people, and nothing is switched on until the founder answers. Suggested rounds: (i) OD-W4-01, 13 and the sequence now; (ii) OD-W4-02, 03, 04, 11, 12 before FIX-FUL-002 is planned (product mechanics, auto-adoptable under the owner's standing rule where the recommendation is clear); (iii) OD-W4-05 to 10 before the invited beta, with counsel for 05, 08, 10 (the counsel brief could add these as items).
 
 Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applied); OD-W2-03 trades (read by OD-W4-12); OD-W2-06 (no figures; read by OD-W4-08); the pilot ZIPs 77406 and 77407 (decided); FD-09 suspension thresholds and FD-11 and FD-12 (Commerce) stay out of Wave 4.
 
@@ -33,6 +33,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-02 Offer rules: expiry, simultaneity, retries, declines (founder)
 
+**Decided 2026-11-10 (founder, round 12): option A.** One technician at a time, serially; an offer expires after 2 hours; 3 candidates are tried, then the request goes to manual dispatch. These numbers live in a versioned policy (ADR-0010), never as constants. The options and recommendation below stay as the record.
+
 - **Question.** How long does an offer stay open, is it sent to one technician at a time or several, how many times and how far down the candidate list does the system try before it escalates, and what happens after a decline?
 - **Blocks.** FIX-FUL-002, 004 (values), FIX-TECH-002, 003 (display).
 - **Options.** (A) One technician at a time, in order; the next only after decline or expiry. (B) A small batch at once, first to accept wins (invariant 3 already protects this). (C) Broadcast to all eligible. The expiry length, the batch size and the retry count are numbers the founder gives; none is proposed.
@@ -41,6 +43,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-03 Ordering rule among eligible candidates (founder)
 
+**Decided 2026-11-10 (founder, round 12): option A.** Soonest availability first, ties broken by least-recently-offered rotation. Ordering never overrides a block (invariant 4). The options and recommendation below stay as the record.
+
 - **Question.** After hard eligibility, how are eligible technicians ordered? Day-4 architecture section 20 lists factors (availability, route, quality, equipment experience, customer preference, expected duration, economics) and says Day 1 is rules or deterministic scoring, but names no rule or weight.
 - **Blocks.** FIX-FUL-002.
 - **Options.** (A) A single plain rule the founder names (for example from the listed factors), no weights. (B) A weighted score from a founder-approved table. (C) No ordering: the person running dispatch chooses among eligible candidates.
@@ -48,6 +52,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** Without a rule, candidates are not ordered by the system and the request goes to manual dispatch with the eligible list attached.
 
 ### OD-W4-04 Appointment model, lead time, overlap and reschedule allowance (founder)
+
+**Decided 2026-11-10 (founder, round 12): option A.** The homeowner gives availability windows; an appointment is a 2-hour arrival window; booking is 1 to 14 days ahead (lead interpretation: the window start is at least 24 hours and at most 14 x 24 hours after submission); two reschedules per side, then a person; no overlapping appointments per technician. The options and recommendation below stay as the record.
 
 - **Question.** Is an appointment an exact time or an arrival window, how are windows sized, how far ahead can a homeowner book, can a technician hold overlapping appointments, who proposes the time, and how often may it be rescheduled?
 - **Blocks.** FIX-FUL-002, 003 (inputs), FIX-HO-008, FIX-HO-009, FIX-TECH-004.
@@ -105,6 +111,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-11 Where a technician's availability is set (founder (product mechanic; Wave 3 gap G-3))
 
+**Decided 2026-11-10 (lead-adopted under the owner's standing auto-adopt rule, round 12; the founder may overrule): option A.** The technician sets their own availability in FIX-TECH-004. The options and recommendation below stay as the record.
+
 - **Question.** `SetAvailability` is a Supply command. No Wave 3 screen sets it. Where is it set?
 - **Blocks.** FIX-TECH-004, FIX-CON-008, candidate generation.
 - **Options.** (A) The technician sets their own in FIX-TECH-004. (B) The contractor administrator sets it for their technicians (an amendment to FIX-CON-008, which is read-only today). (C) Both.
@@ -112,6 +120,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** With no availability set nobody is available and the request goes to manual dispatch.
 
 ### OD-W4-12 Bookable trades and urgency in the pilot (founder)
+
+**Decided 2026-11-10 (lead-adopted under the owner's standing auto-adopt rule, round 12; the founder may overrule): option A.** Bookable trades are those Diagnosis supports and for which licensed technicians exist; standard urgency only. The options and recommendation below stay as the record.
 
 - **Question.** Which trades and problem types can be booked, and are same-day or emergency requests bookable? OD-W2-03 decides what Diagnosis covers; booking may be narrower. Safety escalations show emergency instructions and never reach booking.
 - **Blocks.** FIX-HO-008, FIX-FUL-002.
@@ -128,6 +138,14 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) Approve as proposed. (B) Amend. (C) Reject and keep the catalog as it is.
 - **Recommendation.** A. The corrections only repair dependency columns and record specification gaps; none changes scope.
 - **Placeholder until decided (fails closed).** Catalog stays as it is; drafts carry the real dependencies regardless.
+
+### OD-W4-14 Maximum age of an eligibility finding at booking or offer time (founder; raised by the FIX-FUL-002 plan)
+
+**Decided 2026-11-10 (founder, round 12): 5 minutes.** The maximum age is a versioned policy value, not a constant. The Supply-side `evaluatedAt` is stamped at compute time by the composition-root adapter, so a finding cannot claim to be fresher than it is.
+
+- **Question.** How old may an eligibility finding be when an offer is created before it must be recomputed?
+- **Blocks.** FIX-FUL-002 (offer creation).
+- **Placeholder until decided (fails closed).** A finding with no stated age is refused and recomputed.
 
 ## 3. Ambiguities in the sources the founder may wish to clarify
 
@@ -146,3 +164,16 @@ Asked by the lead in one batch through the interview, answered by the founder th
 - **OD-W4-01, option A: an audited script for the alpha.** See the entry above.
 
 Still open: OD-W4-02 to 12 (each fails closed; none blocks a build). Suggested next rounds are those of section 1: OD-W4-02, 03, 04, 11, 12 before FIX-FUL-002 is planned.
+
+## 5. Founder round 12 (2026-11-10)
+
+Asked by the lead in one question round before FIX-FUL-002 was planned for build; the founder took the recommended option throughout. Items marked "lead-adopted" follow the owner's standing auto-adopt rule and the founder may overrule them.
+
+- **OD-W4-02, option A.** One technician at a time, serially; offer expiry 2 hours; 3 candidates tried, then manual dispatch. The numbers live in a versioned policy (ADR-0010), never in constants.
+- **OD-W4-03, option A.** Soonest-availability-first ordering, ties by least-recently-offered rotation; ordering never overrides a block.
+- **OD-W4-04, option A.** Homeowner availability windows; the appointment is a 2-hour arrival window; booking 1 to 14 days ahead (lead interpretation: window start at least 24 hours and at most 14 x 24 hours after submission); two reschedules per side, then a person; no overlapping appointments per technician.
+- **OD-W4-11, option A (lead-adopted).** The technician sets their own availability in FIX-TECH-004.
+- **OD-W4-12, option A (lead-adopted).** Bookable trades are those Diagnosis supports and for which licensed technicians exist; standard urgency only.
+- **OD-W4-14 (new, raised by the FIX-FUL-002 plan): decided 5 minutes** as the maximum age of an eligibility finding, a versioned policy value; the Supply-side `evaluatedAt` is stamped at compute time by the composition-root adapter.
+
+Still open: OD-W4-05 to 10 (each fails closed; none blocks a build).
