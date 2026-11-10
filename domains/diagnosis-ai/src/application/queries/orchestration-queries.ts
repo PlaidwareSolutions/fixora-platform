@@ -27,6 +27,11 @@ export interface OrchestrationPlanInput {
 
 export interface OrchestrationPlan {
   readonly diagnostic_case_id: string;
+  /**
+   * The household user the case belongs to (a Customer & Identity id, by reference): the worker
+   * re-reads this user's consents just before a send (FIX-DIAG-007 Part 2, AC-P2-05). Internal.
+   */
+  readonly owner_user_id: string;
   readonly status: string;
   readonly version: number;
   /** The property-context version the case was opened against (1 for a case opened before 0023). */
@@ -132,6 +137,7 @@ export async function getOrchestrationPlan(
     }
     return Object.freeze({
       diagnostic_case_id: aggregate.case.id,
+      owner_user_id: aggregate.case.userId,
       status: aggregate.case.status,
       version: aggregate.case.version,
       property_context_version: opening ?? 1,

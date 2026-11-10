@@ -14,12 +14,23 @@ import {
   defineCounter,
   defineHistogram,
 } from '@fixora/platform-observability';
+import type { Lock } from '@fixora/platform-queues';
 import type { ObjectStore } from '@fixora/platform-storage';
 
 import type { PortCall } from '../media/ports.js';
-import { AI_ORCHESTRATOR_WAITING, AI_PROVIDER_TIMEOUT } from './errors.js';
-import { readUsage, validateProviderAnswer } from './output.js';
-import type { AnalysisRequest, MultimodalReasoningProvider, ProviderAnswer } from './ports.js';
+import {
+  AI_CONSENT_UNAVAILABLE,
+  AI_ORCHESTRATOR_WAITING,
+  AI_PROVIDER_BUSY,
+  AI_PROVIDER_TIMEOUT,
+} from './errors.js';
+import { readCost, readUsage, validateProviderAnswer } from './output.js';
+import type {
+  AnalysisRequest,
+  MultimodalReasoningProvider,
+  ProviderAnswer,
+  SendConsentPort,
+} from './ports.js';
 
 export const ORCHESTRATOR_STEPS_COUNTER = defineCounter({
   name: 'diagnosis.orchestrator_steps',
@@ -42,8 +53,31 @@ export const AI_CALL_DURATION = defineHistogram({
 export const AI_USAGE_UNITS_COUNTER = defineCounter({
   name: 'diagnosis.ai_usage_units',
   unit: '1',
-  description: 'Units the AI provider reported using; money is not computed (OD-W2-12)',
+  description: 'Units the AI provider reported using',
   labels: ['kind'],
+});
+/**
+ * The money spent on provider calls, in whole micro-US-dollars (Part 2, plan P2-3). The sum of this
+ * counter over a month is what the $50 monthly ceiling (OD-W2-12) is monitored against.
+ */
+export const AI_COST_MICRO_USD_COUNTER = defineCounter({
+  name: 'diagnosis.ai_cost_micro_usd',
+  unit: '1',
+  description:
+    'Cost of AI provider calls in micro-US-dollars (one unit is one millionth of a US dollar), from the committed price list',
+  labels: [],
+});
+export const AI_UNPRICED_CALLS_COUNTER = defineCounter({
+  name: 'diagnosis.ai_unpriced_calls',
+  unit: '1',
+  description: 'Billed provider calls that reported usage but no cost (a gap in the price list)',
+  labels: [],
+});
+export const AI_SENDS_BLOCKED_COUNTER = defineCounter({
+  name: 'diagnosis.ai_sends_blocked',
+  unit: '1',
+  description: 'Provider sends stopped before any data left the process, by reason',
+  labels: ['reason'],
 });
 
 /** The steps of the orchestrator, in the order they can run; the closed labels of its telemetry. */
@@ -106,6 +140,18 @@ export interface OrchestratorOptions {
   readonly store: Pick<ObjectStore, 'signRead'>;
   readonly provider: MultimodalReasoningProvider;
   readonly settings: OrchestratorSettings;
+  /**
+   * The household's consents, re-read just before every send to the provider (AC-P2-05). Absent, no
+   * consent is read: only a provider that sends nothing real (the scripted fake) may be composed so.
+   */
+  readonly consent?: SendConsentPort;
+  /**
+   * The per-case lease taken before the provider call and held until its attempts end (AC-P2-04):
+   * at most one call per case is in flight. Coordination, not correctness (Constitution section 10
+   * item 6): held through the call attempts and the record; its lifetime must cover `orchestratorMinimumJobMs`, and a lost lease costs a call,
+   * never a second result (the domain records one analysis).
+   */
+  readonly lease?: Lock;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   /** Test seam for the back-off wait. */
@@ -171,10 +217,20 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
       );
     }
   }
+  // the links are signed once for the run and every attempt re-sends them: a link must outlive the
+  // longest the analysis can take, or a healthy retry would hand the provider an expired link
+  if (settings.readLinkSeconds * 1000 < orchestratorMinimumJobMs(settings)) {
+    throw new TypeError(
+      'createOrchestrator: settings.readLinkSeconds must cover every provider call and back-off of one analysis',
+    );
+  }
   const logger = options.logger.child({ component: 'orchestrator' });
   const steps = options.telemetry.counter(ORCHESTRATOR_STEPS_COUNTER);
   const callDuration = options.telemetry.histogram(AI_CALL_DURATION);
   const usageUnits = options.telemetry.counter(AI_USAGE_UNITS_COUNTER);
+  const costCounter = options.telemetry.counter(AI_COST_MICRO_USD_COUNTER);
+  const unpricedCounter = options.telemetry.counter(AI_UNPRICED_CALLS_COUNTER);
+  const blockedCounter = options.telemetry.counter(AI_SENDS_BLOCKED_COUNTER);
   const sleep = options.sleep ?? sleepFor;
   const actor = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
 
@@ -191,16 +247,40 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
   const readPlan = (caseId: string): Promise<OrchestrationPlan> =>
     diagnosis.queries.getOrchestrationPlan({ actor, caseId });
 
-  /** `AIProviderRetry`: bounded calls with back-off. A bad answer is not retried; a failure is. */
+  /**
+   * Re-reads the household's consents just before a send (AC-P2-05). `false` stops the send: media
+   * capture is always needed; the narration consent also when a transcript would be sent. Anything
+   * but a clear grant stops it. A consent that cannot be read stops it too, as a retryable failure
+   * (unknown is not consent, and a withdrawal is not guessed).
+   */
+  async function mayBeSent(plan: OrchestrationPlan, request: AnalysisRequest): Promise<boolean> {
+    if (options.consent === undefined) return true;
+    let view;
+    try {
+      view = await options.consent.readMediaConsent(plan.owner_user_id);
+    } catch (error) {
+      throw new AppError(AI_CONSENT_UNAVAILABLE, { cause: error });
+    }
+    if (view.mediaCapture !== 'GRANTED') return false;
+    return request.transcripts.length === 0 || view.audioNarration === 'GRANTED';
+  }
+
+  /**
+   * `AIProviderRetry`: bounded calls with back-off. A bad answer is not retried; a failure is, unless
+   * the provider says the request itself will never be accepted. Consent is read before every attempt.
+   */
   async function callProvider(
+    plan: OrchestrationPlan,
     request: AnalysisRequest,
   ): Promise<
     | { readonly kind: 'answer'; readonly answer: ProviderAnswer }
     | { readonly kind: 'failure'; readonly reason: AnalysisFailureReason }
+    | { readonly kind: 'blocked' }
   > {
     let reason: AnalysisFailureReason = 'PROVIDER_ERROR';
     for (let attempt = 1; attempt <= settings.providerAttempts; attempt += 1) {
       if (attempt > 1) await sleep(settings.backoffMs * 2 ** (attempt - 2));
+      if (!(await mayBeSent(plan, request))) return { kind: 'blocked' };
       const started = Date.now();
       const signal = AbortSignal.timeout(settings.callTimeoutMs);
       const call: PortCall = { signal };
@@ -221,9 +301,30 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
           // telemetry never fails the work it observes
         }
         noted('RunMultimodalAnalysis', timedOut ? 'timeout' : 'error');
+        // a request the provider will never accept is not sent again (it would only spend)
+        if (isAppError(error) && !error.retryable) break;
       }
     }
     return { kind: 'failure', reason };
+  }
+
+  /** The per-case lease around the provider calls of one analysis (AC-P2-04). */
+  async function withLease<T>(caseId: string, work: () => Promise<T>): Promise<T> {
+    if (options.lease === undefined) return work();
+    const attempt = await options.lease.acquire(caseId);
+    if (!attempt.acquired) {
+      noted('RunMultimodalAnalysis', 'busy');
+      throw new AppError(AI_PROVIDER_BUSY);
+    }
+    try {
+      return await work();
+    } finally {
+      try {
+        await attempt.release();
+      } catch {
+        // the lease expires on its own; a failed release never fails the work it guarded
+      }
+    }
   }
 
   const requestOf = (plan: OrchestrationPlan): AnalysisRequest => ({
@@ -265,9 +366,34 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     plan: OrchestrationPlan,
     onStep: (step: OrchestratorStep) => void,
   ): Promise<void> {
+    // the lease is held through the record (review m-3): a second delivery must not pay for a second
+    // call while the first is between its answer and its commit. The record is a short transaction
+    // inside the job bound that already covers every attempt
+    await withLease(plan.diagnostic_case_id, () => analyseLeased(eventId, plan, onStep));
+  }
+
+  async function analyseLeased(
+    eventId: string,
+    plan: OrchestrationPlan,
+    onStep: (step: OrchestratorStep) => void,
+  ): Promise<void> {
     onStep('RunMultimodalAnalysis');
-    const called = await callProvider(requestOf(plan));
+    const request = requestOf(plan);
+    const called = await callProvider(plan, request);
     onStep('RecordAIAnalysis');
+    if (called.kind === 'blocked') {
+      // a consent was withdrawn (or never given): nothing was sent, and a person takes the case.
+      // The closed vocabulary of failure reasons has no word for it; `PROVIDER_ERROR` is the nearest
+      // and the telemetry names the truth (plan P2-4).
+      try {
+        blockedCounter.add(1, { reason: 'consent' });
+      } catch {
+        // telemetry never fails the work it observes
+      }
+      await record(eventId, plan, { kind: 'failure', reason: 'PROVIDER_ERROR' });
+      noted('RecordAIAnalysis', 'consent_withdrawn');
+      return;
+    }
     if (called.kind === 'failure') {
       await record(eventId, plan, { kind: 'failure', reason: called.reason });
       noted('RecordAIAnalysis', 'failure_recorded');
@@ -280,6 +406,9 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
       if (billed !== undefined) {
         usageUnits.add(billed.inputUnits, { kind: 'input' });
         usageUnits.add(billed.outputUnits, { kind: 'output' });
+        const cost = readCost(called.answer);
+        if (cost === undefined) unpricedCounter.add(1);
+        else costCounter.add(cost);
       }
     } catch {
       // telemetry never fails the work it observes
