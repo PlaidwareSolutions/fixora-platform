@@ -3,6 +3,8 @@ import type { Database } from '@fixora/platform-database';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createMarketplaceSupplyFacade } from '../../contracts/public.js';
+import { referenceRepository } from '../../infrastructure/repositories/reference-repository.js';
+import { technicianRepository } from '../../infrastructure/repositories/technician-repository.js';
 import {
   type TestHandle,
   closeTestDatabase,
@@ -97,5 +99,50 @@ describe('FIX-ID-007: the Supply facade confirms an organization', () => {
   test('the factory refuses anything that is not a database', () => {
     expect(() => createMarketplaceSupplyFacade({ database: {} as Database })).toThrow(TypeError);
     expect(() => createMarketplaceSupplyFacade(undefined as never)).toThrow(TypeError);
+  });
+
+  test('FIX-FUL-002: the trade candidate list and the eligibility facts are plain data, active technicians only', async () => {
+    const facade = createMarketplaceSupplyFacade({ database: db() });
+    const code = `TRADE_${newId().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
+    const { technician, active } = await db().transaction(async (tx) => {
+      const trade = await referenceRepository.createTrade(tx, { tradeCode: code });
+      const skill = await referenceRepository.createSkill(tx, {
+        tradeId: trade.id,
+        skillCode: 'SKILL_A',
+      });
+      const made = await createTechnician(tx, { userId: newId() });
+      const other = await createTechnician(tx, { userId: newId() });
+      for (const t of [made.technician, other.technician]) {
+        await technicianRepository.replaceSkills(tx, { technicianId: t.id, version: t.version }, [
+          skill.id,
+        ]);
+      }
+      const fresh = await technicianRepository.loadTechnician(tx, made.technician.id);
+      if (fresh === undefined) throw new Error('missing');
+      await technicianRepository.replaceAvailability(
+        tx,
+        { technicianId: made.technician.id, version: fresh.technician.version },
+        [{ startsAt: new Date('2026-11-12T09:00:00Z'), endsAt: new Date('2026-11-12T17:00:00Z') }],
+      );
+      const current = await technicianRepository.loadTechnician(tx, made.technician.id);
+      if (current === undefined) throw new Error('missing');
+      const saved = await technicianRepository.saveTechnician(tx, {
+        id: made.technician.id,
+        userId: made.technician.userId,
+        status: 'ACTIVE',
+        version: current.technician.version,
+      });
+      return { technician: made.technician, active: saved };
+    });
+    expect(active.status).toBe('ACTIVE');
+    const candidates = await facade.techniciansForTrade(code, 10);
+    // the other technician holds the skill but is not ACTIVE: it is not listed
+    expect(candidates?.technicianIds).toEqual([technician.id]);
+    expect(await facade.techniciansForTrade('NO_SUCH_TRADE', 10)).toBeNull();
+    const facts = await facade.technicianEligibilityFacts(technician.id);
+    expect(facts).toMatchObject({ technicianId: technician.id, status: 'ACTIVE' });
+    expect(facts?.availability).toHaveLength(1);
+    expect(await facade.technicianEligibilityFacts(newId())).toBeNull();
+    expect(await facade.technicianEligibilityFacts('not-a-uuid')).toBeNull();
   });
 });

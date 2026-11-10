@@ -316,6 +316,26 @@ export function createTechnicianRepository(): TechnicianRepository {
       return toTechnician(row);
     },
 
+    async listActiveTechnicianIdsWithSkills(tx: Transaction, skillIds, limit) {
+      const operation = 'listActiveTechnicianIdsWithSkills';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(skillIds) && skillIds.every(isUuid),
+        operation,
+        'skillIds',
+        'an array of lowercase uuids',
+      );
+      if (skillIds.length === 0) return Object.freeze([]);
+      const { rows } = await tx.query<{ id: string }>(
+        `SELECT DISTINCT t.id, t.created_at FROM supply.technicians t
+         JOIN supply.technician_skills s ON s.technician_id = t.id
+         WHERE t.status = 'ACTIVE' AND s.skill_id = ANY($1::uuid[])
+         ORDER BY t.created_at, t.id LIMIT $2`,
+        [[...skillIds], assertLimit(limit, operation)],
+      );
+      return Object.freeze(rows.map((row) => row.id));
+    },
+
     async isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean> {
       const operation = 'isTechnicianOf';
       assertTransaction(tx, operation);
