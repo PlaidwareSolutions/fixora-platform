@@ -1,6 +1,6 @@
 # FIX-FUL-002 - Marketplace Fulfillment: command/query application layer
 
-**Status:** READY  
+**Status:** IN PROGRESS  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 03 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`). May land in two parts (requests and candidates; offers, assignment, appointments); the plan decides  
 **Priority:** P0  
