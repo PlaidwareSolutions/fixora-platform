@@ -66,6 +66,7 @@ import { apiSection, apiSettingsFrom } from './config.js';
 import { selectAuthenticationProvider } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
+import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { apiRoutes } from './routes/index.js';
 
@@ -152,7 +153,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
   // frozen set is what the first composer of the Trust & Risk facade or commands passes on (H-8)
-  const declaredPolicies = createDeclaredPolicies(options.policyDefinitions ?? POLICY_DEFINITIONS);
+  const declaredPolicies = createDeclaredPolicies(
+    // FIX-FUL-002: the Fulfillment definitions join here, not in `policy-definitions.ts`: a module
+    // imports at most one domain's application entry (ARCH_ROUTE_SINGLE_APPLICATION)
+    options.policyDefinitions ?? [...POLICY_DEFINITIONS, ...FULFILLMENT_POLICY_DEFINITIONS],
+  );
   // FIX-HOME-004 D6: the one outbox of the process, over the event contracts loaded and validated
   // once from the checkout, before anything opens (fail closed, as the worker does)
   const outbox = createOutbox({
