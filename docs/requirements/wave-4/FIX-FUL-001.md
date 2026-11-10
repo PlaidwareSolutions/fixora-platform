@@ -1,6 +1,6 @@
 # FIX-FUL-001 - Marketplace Fulfillment: schema, aggregate and repository foundation
 
-**Status:** READY  
+**Status:** DONE (merged via pull request #300 on 2026-11-10, merge commit `b88023ef`)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 01 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P0  
