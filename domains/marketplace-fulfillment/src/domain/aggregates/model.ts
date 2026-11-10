@@ -1,0 +1,375 @@
+import type { Transaction } from '@fixora/platform-database';
+
+import type {
+  AppointmentState,
+  DispatchMode,
+  EligibilityResult,
+  JobOfferState,
+  LocationRetentionClass,
+  OperationAggregate,
+  ServiceRequestState,
+} from '../value-objects/vocabulary.js';
+
+/**
+ * The aggregates and repository interfaces of Marketplace Fulfillment (FIX-FUL-001 decisions D-1,
+ * D-15, D-16). Domain-private: `contracts/public.ts` exports identifiers and DTO types only. Every
+ * repository method takes the caller's `Transaction` and opens none; a call outside one is a
+ * `TypeError`. The repositories write no audit row and no event, and decide no state move: commands
+ * do (FIX-FUL-002, FIX-FUL-003, FIX-FUL-004). A save is a compare-and-set on `version`.
+ *
+ * Ids of other domains (user, property, diagnostic case, service region, technician, override) are
+ * opaque lower-case uuids: no repository reads another schema.
+ */
+
+// service request aggregate ---------------------------------------------------------------------
+
+export interface ServiceRequest {
+  readonly id: string;
+  readonly state: ServiceRequestState;
+  readonly stateChangedAt: Date;
+  readonly requestedAt: Date;
+  readonly requesterUserId: string;
+  readonly propertyId: string;
+  readonly diagnosticCaseId: string;
+  readonly tradeCode: string;
+  readonly serviceRegionId: string | null;
+  readonly postalCode: string | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewServiceRequest {
+  readonly id?: string;
+  readonly requestedAt: Date;
+  readonly requesterUserId: string;
+  readonly propertyId: string;
+  readonly diagnosticCaseId: string;
+  readonly tradeCode: string;
+  /** At least one of `serviceRegionId` and `postalCode` (area level only, OD-W4-09). */
+  readonly serviceRegionId?: string | null;
+  readonly postalCode?: string | null;
+}
+
+/** A save compares `version` and bumps it. Only the state moves; what the request is about is fixed. */
+export interface ServiceRequestChange {
+  readonly id: string;
+  readonly state: ServiceRequestState;
+  readonly version: number;
+}
+
+export interface ServiceRequestRepository {
+  createServiceRequest(tx: Transaction, input: NewServiceRequest): Promise<ServiceRequest>;
+  loadServiceRequest(tx: Transaction, id: string): Promise<ServiceRequest | undefined>;
+  saveServiceRequest(tx: Transaction, next: ServiceRequestChange): Promise<ServiceRequest>;
+}
+
+export interface MatchCandidate {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly technicianId: string;
+  readonly eligibilityResult: EligibilityResult;
+  readonly eligibilityEvaluatedAt: Date;
+  readonly overrideId: string | null;
+  readonly rank: number | null;
+  /** Null while the admission is current; written once (decision D-3). */
+  readonly withdrawnAt: Date | null;
+  readonly createdAt: Date;
+}
+
+export interface NewMatchCandidate {
+  readonly technicianId: string;
+  readonly eligibilityResult: EligibilityResult;
+  readonly eligibilityEvaluatedAt: Date;
+  /** Required for `OVERRIDDEN`, forbidden for `ELIGIBLE` (invariant 6). */
+  readonly overrideId?: string | null;
+  readonly rank?: number | null;
+}
+
+export interface MatchCandidateRepository {
+  /**
+   * Admits candidates to a request under the request version the caller read: the version is
+   * compared and bumped (so two commands cannot silently both add), then the rows are inserted.
+   * Candidates are append only. Returns the new request version.
+   */
+  addCandidates(
+    tx: Transaction,
+    serviceRequestId: string,
+    expectedVersion: number,
+    candidates: readonly NewMatchCandidate[],
+  ): Promise<number>;
+  /** Every admission of the request, withdrawn ones included, in rank then admission order. */
+  listCandidates(tx: Transaction, serviceRequestId: string): Promise<readonly MatchCandidate[]>;
+  loadCandidate(tx: Transaction, id: string): Promise<MatchCandidate | undefined>;
+  /**
+   * Withdraws an admission, once: the database refuses any later change to it. The technician can
+   * then be admitted again as a new row. `FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND` for an unknown id.
+   */
+  withdrawCandidate(tx: Transaction, id: string, withdrawnAt: Date): Promise<MatchCandidate>;
+}
+
+export interface DispatchAttempt {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly attemptNumber: number;
+  readonly mode: DispatchMode;
+  readonly outcomeCode: string;
+  readonly actorUserId: string | null;
+  readonly attemptedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewDispatchAttempt {
+  readonly serviceRequestId: string;
+  readonly mode: DispatchMode;
+  readonly outcomeCode: string;
+  /** Required for `MANUAL`, forbidden for `AUTOMATED`. */
+  readonly actorUserId?: string | null;
+  readonly attemptedAt: Date;
+}
+
+export interface DispatchAttemptRepository {
+  /** Appends the next numbered attempt; two concurrent appends cannot both take one number. */
+  appendAttempt(tx: Transaction, input: NewDispatchAttempt): Promise<DispatchAttempt>;
+  listAttempts(tx: Transaction, serviceRequestId: string): Promise<readonly DispatchAttempt[]>;
+}
+
+export interface FulfillmentDecision {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly technicianId: string | null;
+  readonly policyName: string | null;
+  readonly policyVersion: number | null;
+  readonly decisionCode: string;
+  readonly reasonCodes: readonly string[];
+  readonly evaluatedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewFulfillmentDecision {
+  readonly serviceRequestId: string;
+  readonly technicianId?: string | null;
+  /** Both or neither: a decision made with no active policy names none (OD-W4-02). */
+  readonly policyName?: string | null;
+  readonly policyVersion?: number | null;
+  readonly decisionCode: string;
+  readonly reasonCodes: readonly string[];
+  readonly evaluatedAt: Date;
+}
+
+export interface FulfillmentDecisionRepository {
+  appendDecision(tx: Transaction, input: NewFulfillmentDecision): Promise<FulfillmentDecision>;
+  listDecisions(tx: Transaction, serviceRequestId: string): Promise<readonly FulfillmentDecision[]>;
+}
+
+// job offer aggregate ---------------------------------------------------------------------------
+
+export interface JobOffer {
+  readonly id: string;
+  readonly matchCandidateId: string;
+  readonly serviceRequestId: string;
+  readonly technicianId: string;
+  readonly state: JobOfferState;
+  readonly stateChangedAt: Date;
+  readonly offeredAt: Date | null;
+  readonly expiresAt: Date | null;
+  readonly respondedAt: Date | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+/**
+ * An offer is made under an admission (invariant 1): request and technician are those of the
+ * candidate, and the database holds them equal. Whether an offer may proceed against a withdrawn
+ * admission is FIX-FUL-003's.
+ */
+export interface NewJobOffer {
+  readonly id?: string;
+  readonly matchCandidateId: string;
+}
+
+/** A save compares `version` and bumps it. The times are set once; the database fixes them after. */
+export interface JobOfferChange {
+  readonly id: string;
+  readonly state: JobOfferState;
+  readonly offeredAt?: Date | null;
+  readonly expiresAt?: Date | null;
+  readonly respondedAt?: Date | null;
+  readonly version: number;
+}
+
+export interface JobOfferRepository {
+  createJobOffer(tx: Transaction, input: NewJobOffer): Promise<JobOffer>;
+  loadJobOffer(tx: Transaction, id: string): Promise<JobOffer | undefined>;
+  saveJobOffer(tx: Transaction, next: JobOfferChange): Promise<JobOffer>;
+  listOffersForRequest(tx: Transaction, serviceRequestId: string): Promise<readonly JobOffer[]>;
+  /** A technician's offers in the given states, soonest expiry first. */
+  listOffersForTechnician(
+    tx: Transaction,
+    technicianId: string,
+    states: readonly JobOfferState[],
+    limit: number,
+  ): Promise<readonly JobOffer[]>;
+}
+
+// assignment aggregate --------------------------------------------------------------------------
+
+export interface Assignment {
+  readonly id: string;
+  readonly matchCandidateId: string;
+  readonly serviceRequestId: string;
+  readonly technicianId: string;
+  readonly jobOfferId: string | null;
+  readonly assignedAt: Date;
+  readonly endedAt: Date | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewAssignment {
+  readonly id?: string;
+  /** The admission the technician is assigned under; request and technician are its own. */
+  readonly matchCandidateId: string;
+  /** Null for a manual dispatch that made no offer (invariant 6). */
+  readonly jobOfferId?: string | null;
+  readonly assignedAt: Date;
+}
+
+export interface AssignmentRepository {
+  /** A second active assignment for the request is `FULFILLMENT_WRITE_CONFLICT` (invariant 2). */
+  createAssignment(tx: Transaction, input: NewAssignment): Promise<Assignment>;
+  loadAssignment(tx: Transaction, id: string): Promise<Assignment | undefined>;
+  loadActiveAssignment(tx: Transaction, serviceRequestId: string): Promise<Assignment | undefined>;
+  /** Ends the assignment under the version the caller read; an ended one stays ended. */
+  endAssignment(
+    tx: Transaction,
+    next: { readonly id: string; readonly endedAt: Date; readonly version: number },
+  ): Promise<Assignment>;
+}
+
+// appointment aggregate -------------------------------------------------------------------------
+
+export interface Appointment {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly assignmentId: string;
+  readonly state: AppointmentState;
+  readonly stateChangedAt: Date;
+  readonly windowStartsAt: Date | null;
+  readonly windowEndsAt: Date | null;
+  readonly enRouteAt: Date | null;
+  readonly arrivedAt: Date | null;
+  readonly cancelledAt: Date | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewAppointment {
+  readonly id?: string;
+  readonly serviceRequestId: string;
+  readonly assignmentId: string;
+}
+
+/** A save compares `version` and bumps it. */
+export interface AppointmentChange {
+  readonly id: string;
+  readonly state: AppointmentState;
+  readonly windowStartsAt?: Date | null;
+  readonly windowEndsAt?: Date | null;
+  readonly enRouteAt?: Date | null;
+  readonly arrivedAt?: Date | null;
+  readonly cancelledAt?: Date | null;
+  readonly version: number;
+}
+
+export interface AppointmentRepository {
+  createAppointment(tx: Transaction, input: NewAppointment): Promise<Appointment>;
+  loadAppointment(tx: Transaction, id: string): Promise<Appointment | undefined>;
+  saveAppointment(tx: Transaction, next: AppointmentChange): Promise<Appointment>;
+  listAppointmentsForRequest(
+    tx: Transaction,
+    serviceRequestId: string,
+  ): Promise<readonly Appointment[]>;
+}
+
+// ephemeral projections -------------------------------------------------------------------------
+
+/** Ephemeral projection data, never identity truth (invariant 5). Nothing writes it until OD-W4-05. */
+export interface TechnicianOperationalLocation {
+  readonly id: string;
+  readonly technicianId: string;
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly observedAt: Date;
+  readonly expiresAt: Date;
+  readonly retentionClass: LocationRetentionClass;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewOperationalLocation {
+  readonly technicianId: string;
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly observedAt: Date;
+  readonly expiresAt: Date;
+}
+
+export interface OperationalLocationRepository {
+  /** Replaces the technician's one current position. */
+  upsertLocation(
+    tx: Transaction,
+    input: NewOperationalLocation,
+  ): Promise<TechnicianOperationalLocation>;
+  loadLocation(
+    tx: Transaction,
+    technicianId: string,
+  ): Promise<TechnicianOperationalLocation | undefined>;
+  /** Deletes up to `limit` positions that expired at or before `asOf`; returns how many. */
+  deleteExpiredLocations(tx: Transaction, asOf: Date, limit: number): Promise<number>;
+}
+
+export interface EtaRecord {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly appointmentId: string;
+  readonly expectedArrivalAt: Date;
+  readonly sourceCode: string;
+  readonly computedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewEtaRecord {
+  readonly serviceRequestId: string;
+  readonly appointmentId: string;
+  readonly expectedArrivalAt: Date;
+  readonly sourceCode: string;
+  readonly computedAt: Date;
+}
+
+export interface EtaRecordRepository {
+  /** Appends a record; a recalculation adds a row and never edits one. */
+  appendEta(tx: Transaction, input: NewEtaRecord): Promise<EtaRecord>;
+  latestEta(tx: Transaction, appointmentId: string): Promise<EtaRecord | undefined>;
+}
+
+// idempotency key -------------------------------------------------------------------------------
+
+export interface OperationRepository {
+  /** Records an operation id against an aggregate; `recorded` is false when it already existed. */
+  recordOperation(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+    command: string,
+  ): Promise<{ readonly recorded: boolean }>;
+  /** The command an earlier operation with this id ran, if any. */
+  commandOf(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+  ): Promise<string | undefined>;
+}

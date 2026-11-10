@@ -7,12 +7,61 @@ Marketplace Fulfillment domain module. Owning PostgreSQL schema: `fulfillment`. 
 
 ## Status
 
-Skeleton created by FIX-REPO-004. The package compiles, typechecks and lints; `manifest.yaml`
-declares the boundary transcribed from the specification; both contract entry points are
-intentionally empty. Entities, state machines, commands, queries, repositories, migrations, events
-and tests arrive with the domain's foundation requirements (Build System Reference section 14,
-Layer 2). The schema itself is created by FIX-DATA-001. Nothing is added ahead of those
-requirements.
+Skeleton created by FIX-REPO-004; schema foundation added by FIX-FUL-001
+([plan](../../docs/implementation/FIX-FUL-001-plan.md)). The package now holds migration `0041`
+(the nine entities of specification section 3 and the idempotency key, in the `fulfillment`
+schema), the aggregates and the domain-private repositories over it, the closed vocabularies, the
+stable errors and the type-only public contract. It holds no state machine (FIX-FUL-003), no command
+or query (FIX-FUL-002), no HTTP route, no event (FIX-FUL-004) and no policy: those arrive with their
+own requirements.
+
+## Layout
+
+| Path                              | Holds                                                                                         |
+| --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `src/domain/value-objects`        | closed vocabularies (specification section 5), input checks, log context                      |
+| `src/domain/aggregates`           | aggregate types, repository interfaces, the DTOs of the public contract                       |
+| `src/domain/errors`               | the stable `FULFILLMENT_*` errors                                                             |
+| `src/infrastructure/repositories` | PostgreSQL repositories, one per aggregate part, every call inside the caller's `Transaction` |
+| `src/contracts/public.ts`         | vocabularies and DTO types only; `events.ts` stays empty until FIX-FUL-004                    |
+
+Admissions (plan D-3): a `MatchCandidate` is an _admission_ of a technician to a request, with its
+own id and a write-once `withdrawn_at`. The database guarantees **admission-binding integrity**: a
+technician has at most one current admission per request, an offer or an assignment is bound to an
+admission id and holds the same request and technician as it (composite foreign key), an assignment
+that rests on an offer rests on an offer made under the same admission, and re-admitting a
+technician after a withdrawal is a new row. Whether an offer or assignment may _proceed_ against a
+withdrawn admission is FIX-FUL-003's state logic, not a database fact.
+
+Aggregates (plan D-1): the **ServiceRequest** (request, match candidates, dispatch attempts,
+fulfillment decisions), the **JobOffer**, the **Assignment**, the **Appointment**, and the two
+ephemeral projections (**TechnicianOperationalLocation**, **ETARecord**). Roots carry `version` and
+are saved by compare-and-set. Operation ids are recorded in `fulfillment.aggregate_operations`.
+
+## Data classification
+
+Everything is INTERNAL unless stated: requests and appointments are CONFIDENTIAL (a homeowner's
+service need and the time a technician is expected), and the technician position is RESTRICTED. A
+position, a postal code and an id are never logged; the repositories log nothing.
+
+## Fail-closed placeholders (open decisions)
+
+| Decision                   | Placeholder in this package                                                                         |
+| -------------------------- | --------------------------------------------------------------------------------------------------- |
+| OD-W4-02 offer rules       | no expiry length, offer count or retry count anywhere; expiry arrives as data of a versioned policy |
+| OD-W4-03 ordering          | `rank` is null; no score or weight column exists                                                    |
+| OD-W4-04 appointment model | a start and an end only; no lead time, overlap or reschedule limit                                  |
+| OD-W4-05 location          | table and `expires_at` exist, one named retention class with no duration, nothing writes it         |
+| OD-W4-06 ETA source        | opaque `source_code`, nothing writes it                                                             |
+| OD-W4-08 price             | no fee, price, payment or estimate column                                                           |
+| OD-W4-09 address           | area-level fields only (ZIP, service region); the address stays in Home Intelligence                |
+| OD-W4-10 cancellation      | no reason or consequence column                                                                     |
+| OD-W4-12 trades, urgency   | opaque `trade_code`; no urgency column                                                              |
+
+## Tests
+
+`pnpm test` (unit, hermetic), `pnpm test:contract` (public surface), `pnpm test:integration` (real
+PostgreSQL named by `DATABASE_URL`, one file at a time, marker-guarded test database).
 
 ## Boundary
 
@@ -26,6 +75,6 @@ requirements.
   `domains/README.md`).
 - Layers under `src/` follow Repository & Workspace Specification section 5; `domains/README.md`
   documents the layout and the validator rules that keep it.
-- Compiled with `@fixora/tsconfig/library.json`: no Node.js globals until a requirement adds
-  Node-dependent infrastructure and switches the preset.
+- Compiled with `@fixora/tsconfig/node.json` since FIX-FUL-001 (the Node crypto and the database
+  client need it).
 - Other domains never write the `fulfillment` schema, and this domain never writes theirs.

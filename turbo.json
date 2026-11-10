@@ -39,6 +39,10 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/implementation/FIX-SUP-*-plan.md"]
     },
+    "@fixora/domain-marketplace-fulfillment#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/04-domains/05-marketplace-fulfillment.md"]
+    },
     "@fixora/architecture-tests#test": {
       "dependsOn": ["^build"],
       "cache": false

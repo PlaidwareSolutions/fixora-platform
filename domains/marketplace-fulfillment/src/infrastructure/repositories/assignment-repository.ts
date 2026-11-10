@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto';
+
+import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import type {
+  Assignment,
+  AssignmentRepository,
+  NewAssignment,
+} from '../../domain/aggregates/model.js';
+import {
+  FULFILLMENT_ASSIGNMENT_NOT_FOUND,
+  FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND,
+} from '../../domain/errors/fulfillment-errors.js';
+import {
+  assertThat,
+  isDate,
+  isRecord,
+  isUuid,
+  isVersionNumber,
+} from '../../domain/value-objects/checks.js';
+import { assertTransaction, saveVersioned, write } from './sql.js';
+
+/**
+ * The Assignment repository (FIX-FUL-001 decisions D-1, D-3, D-10). Exactly one active assignment
+ * exists per request (invariant 2): the partial unique index refuses a second, and the repository
+ * reports it as `FULFILLMENT_WRITE_CONFLICT`. A technician who is not an admitted candidate of the
+ * request cannot be assigned (composite foreign key), and one offer yields at most one assignment
+ * (unique offer), so a retried acceptance adds nothing (invariant 3).
+ */
+
+const COLUMNS = `id, match_candidate_id, service_request_id, technician_id, job_offer_id, assigned_at, ended_at, version,
+  created_at, updated_at`;
+
+interface AssignmentRow extends QueryRow {
+  readonly id: string;
+  readonly match_candidate_id: string;
+  readonly service_request_id: string;
+  readonly technician_id: string;
+  readonly job_offer_id: string | null;
+  readonly assigned_at: Date;
+  readonly ended_at: Date | null;
+  readonly version: number;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+const toAssignment = (row: AssignmentRow): Assignment =>
+  Object.freeze({
+    id: row.id,
+    matchCandidateId: row.match_candidate_id,
+    serviceRequestId: row.service_request_id,
+    technicianId: row.technician_id,
+    jobOfferId: row.job_offer_id,
+    assignedAt: row.assigned_at,
+    endedAt: row.ended_at,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const SELECT_SQL = `SELECT ${COLUMNS} FROM fulfillment.assignments WHERE id = $1`;
+const UPDATE_SQL = `UPDATE fulfillment.assignments SET ended_at = $2, updated_at = now(),
+  version = version + 1 WHERE id = $1 AND version = $3 RETURNING version`;
+const SELECT_VERSION_SQL = 'SELECT version FROM fulfillment.assignments WHERE id = $1';
+
+export function createAssignmentRepository(): AssignmentRepository {
+  return Object.freeze<AssignmentRepository>({
+    async createAssignment(tx: Transaction, input: NewAssignment) {
+      const operation = 'createAssignment';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      const id = input.id ?? randomUUID();
+      const jobOfferId = input.jobOfferId ?? null;
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isUuid(input.matchCandidateId), operation, 'matchCandidateId', 'a lowercase uuid');
+      assertThat(
+        jobOfferId === null || isUuid(jobOfferId),
+        operation,
+        'jobOfferId',
+        'a uuid or null',
+      );
+      assertThat(isDate(input.assignedAt), operation, 'assignedAt', 'a valid Date');
+      const { rows } = await write<AssignmentRow>(
+        tx,
+        `INSERT INTO fulfillment.assignments
+           (id, match_candidate_id, service_request_id, technician_id, job_offer_id, assigned_at)
+         SELECT $1::uuid, c.id, c.service_request_id, c.technician_id, $3::uuid, $4
+         FROM fulfillment.match_candidates c WHERE c.id = $2::uuid
+         RETURNING ${COLUMNS}`,
+        [id, input.matchCandidateId, jobOfferId, input.assignedAt],
+      );
+      const row = rows[0];
+      if (row === undefined) throw new AppError(FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND);
+      return toAssignment(row);
+    },
+
+    async loadAssignment(tx: Transaction, id) {
+      assertTransaction(tx, 'loadAssignment');
+      assertThat(isUuid(id), 'loadAssignment', 'id', 'a lowercase uuid');
+      const row = (await tx.query<AssignmentRow>(SELECT_SQL, [id])).rows[0];
+      return row === undefined ? undefined : toAssignment(row);
+    },
+
+    async loadActiveAssignment(tx: Transaction, serviceRequestId) {
+      assertTransaction(tx, 'loadActiveAssignment');
+      assertThat(
+        isUuid(serviceRequestId),
+        'loadActiveAssignment',
+        'serviceRequestId',
+        'a lowercase uuid',
+      );
+      const row = (
+        await tx.query<AssignmentRow>(
+          `SELECT ${COLUMNS} FROM fulfillment.assignments
+           WHERE service_request_id = $1 AND ended_at IS NULL`,
+          [serviceRequestId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toAssignment(row);
+    },
+
+    async endAssignment(tx: Transaction, next) {
+      const operation = 'endAssignment';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(next), operation, 'next', 'an object');
+      assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
+      assertThat(isDate(next.endedAt), operation, 'endedAt', 'a valid Date');
+      assertThat(isVersionNumber(next.version), operation, 'version', 'a positive integer');
+      await saveVersioned(tx, {
+        id: next.id,
+        updateSql: UPDATE_SQL,
+        updateParams: [next.id, next.endedAt, next.version],
+        currentVersionSql: SELECT_VERSION_SQL,
+        notFound: FULFILLMENT_ASSIGNMENT_NOT_FOUND,
+      });
+      const row = (await tx.query<AssignmentRow>(SELECT_SQL, [next.id])).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return toAssignment(row);
+    },
+  });
+}
+
+export const assignmentRepository: AssignmentRepository = createAssignmentRepository();
