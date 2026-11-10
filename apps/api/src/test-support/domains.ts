@@ -12,6 +12,7 @@ import {
   createSupplyApplication,
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
+import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -57,6 +58,22 @@ export function stubSupplyRoutes(): ApiDomains['supply'] {
   });
 }
 
+/** The Marketplace Fulfillment routes over refusing facts and a refusing database (FIX-FUL-002). */
+export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  const refuse = (what: string) => () =>
+    Promise.reject(new Error(`the route-table stub reads no ${what}`));
+  return Object.freeze({
+    application: composeFulfillmentApplication({ logger, database: NO_DATABASE }),
+    diagnosisCase: refuse('case'),
+    propertyArea: refuse('property'),
+    scopeOfRegion: refuse('geography'),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -74,6 +91,7 @@ export function stubApiDomains(): ApiDomains {
   });
   return Object.freeze({
     supply: stubSupplyRoutes(),
+    fulfillment: stubFulfillmentRoutes(),
     customerIdentity,
     // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
     organization: Object.freeze({

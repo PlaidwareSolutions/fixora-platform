@@ -8,7 +8,7 @@
  * PE-17), the error catalogue and the permission declarations. No repository, row or SQL is exported.
  */
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import type { SystemActorRegistry } from '@fixora/platform-events';
 import { type Logger, type Telemetry, NOOP_TELEMETRY } from '@fixora/platform-observability';
 import { randomUUID } from 'node:crypto';
@@ -44,6 +44,7 @@ import {
   listMyServiceRequests,
   listOpenDispatchExceptions,
 } from '../application/queries/queries.js';
+import { isUuid } from '../domain/value-objects/checks.js';
 import { appointmentRepository } from '../infrastructure/repositories/appointment-repository.js';
 import { assignmentRepository } from '../infrastructure/repositories/assignment-repository.js';
 import { dispatchAttemptRepository } from '../infrastructure/repositories/dispatch-attempt-repository.js';
@@ -71,7 +72,10 @@ export * from '../domain/errors/fulfillment-application-errors.js';
 export { FULFILLMENT_ERRORS } from '../domain/errors/fulfillment-errors.js';
 export { FULFILLMENT_RULE_ERRORS } from '../domain/errors/fulfillment-rule-errors.js';
 export * from '../application/commands/permissions.js';
-export { CANCEL_REASONS_PROVISIONAL } from '../application/commands/request-commands.js';
+export {
+  BOOKABLE_CASE_STATUSES,
+  CANCEL_REASONS_PROVISIONAL,
+} from '../application/commands/request-commands.js';
 export type { CommandResult, UserActor } from '../application/commands/runtime.js';
 export type {
   CandidateAssessment,
@@ -91,7 +95,21 @@ export {
 } from '../application/ports/transition-sink.js';
 export type { DispatchExceptionDto, MatchCandidateDto } from '../application/queries/queries.js';
 
+/**
+ * What a route needs about a request BEFORE its transaction opens (ADR-0011 S5: the resource a
+ * permission is checked against, and the geography scope S4 passes in). Never returned to a client.
+ */
+export interface RequestFacts {
+  readonly id: string;
+  readonly propertyId: string;
+  readonly requesterUserId: string;
+  readonly serviceRegionId: string | null;
+  readonly postalCode: string | null;
+}
+
 export interface FulfillmentApplicationDeps {
+  /** The request pool, for the route-level lookups; each read runs in its own transaction. */
+  readonly database?: Pick<Database, 'transaction'>;
   readonly logger: Logger;
   readonly telemetry?: Telemetry;
   /** Absent: every policy-gated command fails closed (no policy, nothing offered). */
@@ -130,22 +148,16 @@ export interface FulfillmentApplication {
       input: CancelServiceRequestInput,
     ) => ReturnType<typeof cancelServiceRequest>;
   };
+  /** Each query runs in its own transaction on the request pool (a read route opens none). */
   readonly queries: {
-    readonly getServiceRequest: (
-      tx: Transaction,
-      id: string,
-    ) => ReturnType<typeof getServiceRequest>;
-    readonly getMatchCandidates: (
-      tx: Transaction,
-      requestId: string,
-    ) => ReturnType<typeof getMatchCandidates>;
-    readonly listMyServiceRequests: (
-      tx: Transaction,
-      userId: string,
-    ) => ReturnType<typeof listMyServiceRequests>;
-    readonly listOpenDispatchExceptions: (
-      tx: Transaction,
-    ) => ReturnType<typeof listOpenDispatchExceptions>;
+    readonly getServiceRequest: (id: string) => ReturnType<typeof getServiceRequest>;
+    readonly getMatchCandidates: (requestId: string) => ReturnType<typeof getMatchCandidates>;
+    readonly listMyServiceRequests: (userId: string) => ReturnType<typeof listMyServiceRequests>;
+    readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
+  };
+  readonly lookups: {
+    /** `undefined` for an unknown id, a malformed id, or a composition with no database. */
+    readonly requestFacts: (id: string) => Promise<RequestFacts | undefined>;
   };
   /** The transition sink in use, so a composition test can pin it (guard G-2). */
   readonly transitionSink: TransitionSink;
@@ -184,11 +196,34 @@ export function composeFulfillmentApplication(
     escalateManualDispatch: (tx, input) => escalateManualDispatch(runtime, tx, input),
     cancelServiceRequest: (tx, input) => cancelServiceRequest(runtime, tx, input),
   });
+  const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+    if (deps.database === undefined) {
+      return Promise.reject(new Error('a Fulfillment query needs the composition database'));
+    }
+    return deps.database.transaction(work);
+  };
   const queries: FulfillmentApplication['queries'] = Object.freeze({
-    getServiceRequest: (tx, id) => getServiceRequest(runtime, tx, id),
-    getMatchCandidates: (tx, requestId) => getMatchCandidates(runtime, tx, requestId),
-    listMyServiceRequests: (tx, userId) => listMyServiceRequests(runtime, tx, userId),
-    listOpenDispatchExceptions: (tx) => listOpenDispatchExceptions(runtime, tx),
+    getServiceRequest: (id) => read((tx) => getServiceRequest(runtime, tx, id)),
+    getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
+    listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
+    listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
   });
-  return Object.freeze({ commands, queries, transitionSink: sink });
+  const lookups: FulfillmentApplication['lookups'] = Object.freeze({
+    requestFacts: async (id: string) => {
+      if (deps.database === undefined || !isUuid(id)) return undefined;
+      return deps.database.transaction(async (tx) => {
+        const found = await runtime.requests.loadServiceRequest(tx, id);
+        return found === undefined
+          ? undefined
+          : Object.freeze({
+              id: found.id,
+              propertyId: found.propertyId,
+              requesterUserId: found.requesterUserId,
+              serviceRegionId: found.serviceRegionId,
+              postalCode: found.postalCode,
+            });
+      });
+    },
+  });
+  return Object.freeze({ commands, queries, lookups, transitionSink: sink });
 }

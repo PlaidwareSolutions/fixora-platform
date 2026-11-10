@@ -1,3 +1,9 @@
+import {
+  ELIGIBILITY_FRESHNESS_POLICY_NAME,
+  MATCHING_POLICY_NAME,
+  SCHEDULING_POLICY_NAME,
+  composeFulfillmentApplication,
+} from '@fixora/domain-marketplace-fulfillment/application';
 import type {
   CandidateAssessment,
   CandidatePoolPort,
@@ -195,3 +201,12 @@ export function createFulfillmentPolicyAdapter(
       ).values,
   });
 }
+
+/** The policies whose decided values Fulfillment may read through Trust & Risk (the allowlist). */
+export const FULFILLMENT_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze([
+  MATCHING_POLICY_NAME,
+  SCHEDULING_POLICY_NAME,
+  ELIGIBILITY_FRESHNESS_POLICY_NAME,
+]);
+
+export { composeFulfillmentApplication };

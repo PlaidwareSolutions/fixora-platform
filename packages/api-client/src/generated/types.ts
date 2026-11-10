@@ -1456,6 +1456,90 @@ export type BackgroundCheckResponse = {
   readonly occurred_at: string;
 };
 
+/** A service request: state, trade, area (ZIP) and version. No address, name or requester. */
+export type ServiceRequestResponse = {
+  readonly id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly version: number;
+};
+
+/** The request a command returned. */
+export type ServiceRequestCommandResponse = {
+  readonly request: ServiceRequestResponse;
+};
+
+/** A job offer: ids, state and times. Area level only. */
+export type JobOfferResponse = {
+  readonly id: string;
+  readonly match_candidate_id: string;
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly offered_at: string | null;
+  readonly expires_at: string | null;
+  readonly version: number;
+};
+
+/** The outcome of generating candidates or offering a job: OFFERING, or MANUAL_DISPATCH with the recorded reason. */
+export type MatchingResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly routed_to: string;
+  readonly reason: string | null;
+  readonly admitted: number;
+  readonly offer?: JobOfferResponse;
+};
+
+/** The candidates of a request, staff only. */
+export type MatchCandidatesResponse = {
+  readonly candidates: ReadonlyArray<{
+    readonly id: string;
+    readonly technician_id: string;
+    readonly eligibility_result: string;
+    readonly rank: number | null;
+    readonly withdrawn: boolean;
+  }>;
+};
+
+/** Requests that automation could not place, oldest first. */
+export type DispatchExceptionsResponse = {
+  readonly exceptions: ReadonlyArray<{
+    readonly service_request_id: string;
+    readonly state: string;
+    readonly state_changed_at: string;
+    readonly trade_code: string;
+    readonly postal_code: string | null;
+    readonly reason: string | null;
+    readonly version: number;
+  }>;
+};
+
+/** The booking: the property, the case it is made from, the trade, standard urgency and the windows in which the homeowner is available. */
+export type CreateServiceRequestRequest = {
+  readonly property_id: string;
+  readonly diagnostic_case_id: string;
+  readonly trade_code: string;
+  readonly urgency: string;
+  readonly availability_windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+};
+
+/** The cancellation: a reason from the provisional closed list (pending OD-W4-10). */
+export type CancelServiceRequestRequest = {
+  readonly reason_code: string;
+};
+
+/** The escalation reason code. */
+export type EscalateManualDispatchRequest = {
+  readonly reason_code: string;
+};
+
+/** A dispatch command with no input beyond the path. */
+export type DispatchCommandRequest = Readonly<Record<string, never>>;
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -1746,6 +1830,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: AITraceResponse;
   };
+  readonly listOpenDispatchExceptions: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DispatchExceptionsResponse;
+  };
   readonly overrideEligibilityBlock: {
     readonly params: { readonly blockId: string; };
     readonly query: undefined;
@@ -1871,6 +1961,36 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
+  };
+  readonly getMatchCandidates: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: MatchCandidatesResponse;
+  };
+  readonly escalateManualDispatch: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: EscalateManualDispatchRequest;
+    readonly data: ServiceRequestCommandResponse;
+  };
+  readonly generateMatchCandidates: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: MatchingResponse;
+  };
+  readonly offerJob: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: MatchingResponse;
+  };
+  readonly startMatching: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: ServiceRequestCommandResponse;
   };
   readonly activateTechnician: {
     readonly params: { readonly technicianId: string; };
@@ -2153,6 +2273,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: UserAccountResponse;
+  };
+  readonly createServiceRequest: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateServiceRequestRequest;
+    readonly data: ServiceRequestCommandResponse;
+  };
+  readonly getServiceRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ServiceRequestResponse;
+  };
+  readonly cancelServiceRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: CancelServiceRequestRequest;
+    readonly data: ServiceRequestCommandResponse;
   };
   readonly checkServiceability: {
     readonly params: undefined;

@@ -45,8 +45,18 @@ import {
  * `StartMatching`, `EscalateManualDispatch` and `CancelServiceRequest` (specification amendment A-1).
  */
 
-// the facts a route reads from Diagnosis (ADR-0011 S4), passed in typed
-const DIAGNOSIS_READY = 'RESULT_READY';
+/**
+ * The facts a route reads from Diagnosis (ADR-0011 S4), passed in typed. A request may be booked
+ * only from a case whose result exists and awaits the customer's decision. PROVISIONAL: Diagnosis
+ * names no "bookable" status and carries no trade, so FIX-HO-008 confirms these two states and where
+ * the trade comes from; until then the trade is the caller's choice from the server's bookable list
+ * (the command checks it against the decided scheduling version) and safety-escalated or draft cases
+ * are refused.
+ */
+export const BOOKABLE_CASE_STATUSES = Object.freeze([
+  'PRELIMINARY_RESULT_READY',
+  'CUSTOMER_DECISION',
+]);
 
 export interface CreateServiceRequestInput {
   readonly actor: unknown;
@@ -141,7 +151,7 @@ export async function createServiceRequest(
     }
 
     // a case that is not ready, or whose trade the route read differently, is not bookable
-    if (input.diagnosis.status !== DIAGNOSIS_READY) {
+    if (!BOOKABLE_CASE_STATUSES.includes(input.diagnosis.status)) {
       throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
     }
     const now = runtime.clock();

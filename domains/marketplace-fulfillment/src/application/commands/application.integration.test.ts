@@ -128,6 +128,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
     const policy = policyPort(options.active ?? ALL);
     const app = composeFulfillmentApplication({
       logger,
+      database: db(),
       policy,
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool(() => []) }),
       transitions: sink,
@@ -191,7 +192,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         actor: user(requester),
         operationId: randomUUID(),
         propertyId: randomUUID(),
-        diagnosis: { caseId: randomUUID(), status: 'RESULT_READY', tradeCode: 'PLUMBING' },
+        diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
         windows: [HOMEOWNER_WINDOW],
         postalCode: '77406',
@@ -223,8 +224,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         scope: SCOPE,
       }),
     );
-  const candidatesOf = (h: Harness, id: string) =>
-    inTx((tx) => h.app.queries.getMatchCandidates(tx, id));
+  const candidatesOf = (h: Harness, id: string) => h.app.queries.getMatchCandidates(id);
   const offersOf = (id: string) => inTx((tx) => jobOfferRepository.listOffersForRequest(tx, id));
 
   // ---- CreateServiceRequest ------------------------------------------------------------------
@@ -238,7 +238,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           actor: user(),
           operationId,
           propertyId: randomUUID(),
-          diagnosis: { caseId: randomUUID(), status: 'RESULT_READY', tradeCode: 'PLUMBING' },
+          diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
           urgency: 'STANDARD',
           windows: [HOMEOWNER_WINDOW],
           postalCode: '77406',
@@ -290,7 +290,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           propertyId: randomUUID(),
           diagnosis: {
             caseId: randomUUID(),
-            status: 'RESULT_READY',
+            status: 'CUSTOMER_DECISION',
             tradeCode: 'PLUMBING',
             ...diagnosis,
           },
@@ -309,7 +309,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
     const base = {
       actor: user(),
       propertyId: randomUUID(),
-      diagnosis: { caseId: randomUUID(), status: 'RESULT_READY', tradeCode: 'PLUMBING' },
+      diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
       postalCode: '77406',
       scope: SCOPE,
     };
@@ -351,7 +351,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       actor: user(requester),
       operationId,
       propertyId: randomUUID(),
-      diagnosis: { caseId: randomUUID(), status: 'RESULT_READY', tradeCode: 'PLUMBING' },
+      diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
       urgency: 'STANDARD',
       windows: [HOMEOWNER_WINDOW],
       postalCode: '77406',
@@ -668,7 +668,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
     const { id } = await create(h);
     await matching(h, id);
     await generate(h, id);
-    const list = await inTx((tx) => h.app.queries.listOpenDispatchExceptions(tx));
+    const list = await h.app.queries.listOpenDispatchExceptions();
     const mine = list.find((e) => e.service_request_id === id);
     expect(mine).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'NO_ELIGIBLE_CANDIDATE' });
     expect(Object.keys(mine ?? {}).sort()).toEqual([
