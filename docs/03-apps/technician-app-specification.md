@@ -428,3 +428,7 @@ Claude must not invent founder/legal/commercial thresholds.
 # 25. Definition of Done
 
 A feature is done when implementation, tests, contracts, telemetry, accessibility, error states, and documentation agree with this specification and the parent architecture documents.
+
+# Amendment 2026-11-10: section 5, availability entry (OD-W4-13, correction W4-C2)
+
+Recorded when founder round 11 approved the Wave 4 specification amendments (OD-W4-13 option A). `SetAvailability` is a Marketplace Supply command and no Wave 3 screen sets it (Wave 3 gap G-3). Where the technician enters availability in the route and screen inventory of section 5 is decided by OD-W4-11 (`docs/execution/wave-4/founder-decisions-needed.md`) and written into this section when FIX-TECH-004 is planned. The text above is unchanged and reads together with it; this note chooses no screen and no value.

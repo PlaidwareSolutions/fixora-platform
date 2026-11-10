@@ -355,3 +355,11 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-10: Wave 4 gaps (OD-W4-13, correction W4-C2)
+
+Recorded when founder round 11 approved the Wave 4 catalog corrections and specification amendments (OD-W4-13 option A). These are notes of gaps found while deriving the Wave 4 dependencies (`docs/execution/wave-4/outline.md` sections 3 and 9); the text above is unchanged and reads together with it. The notes choose no value and add no command, state or query. The wording that closes each one is written at FIX-FUL-002 planning.
+
+- **Section 8, Query contract.** The list queries that FIX-TECH-002 and FIX-TECH-004 need (a technician's offers and appointments) are missing (ambiguity A-5). They are added to this section by amendment at FIX-FUL-002 planning.
+- **Section 7 or 9, request cancellation.** Section 10 consumes `SERVICE_REQUEST_CANCELLED`, but no specification names who cancels a service request or who publishes the event (ambiguity A-1). The producer is named by amendment at FIX-FUL-002 planning; who may cancel is OD-W4-10.
+- **Section 10, Consumed events.** `ELIGIBILITY_BLOCK_CLEARED` is not in the consumed list, though Marketplace Supply consumes it (ambiguity A-4). Whether to add it is decided by amendment at FIX-FUL-002 or FIX-FUL-004 planning.

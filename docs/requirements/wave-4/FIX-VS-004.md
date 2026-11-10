@@ -1,8 +1,8 @@
 # FIX-VS-004 - Book + Match + Dispatch end-to-end
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** 14 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`). Two parts, as FIX-VS-001 and FIX-VS-003 were: a server-side part, then a browser and Staging part  
+**Sequence:** 14 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`). Two parts, as FIX-VS-001 and FIX-VS-003 were: a server-side part, then a browser and Staging part  
 **Priority:** P0  
 **Owner:** marketplace-fulfillment  
 **Participating domains:** Marketplace Fulfillment, Marketplace Supply, Trust & Risk, Diagnosis & AI, Home Intelligence  
@@ -10,7 +10,7 @@
 **Dependencies:** All FIX-FUL rows, FIX-HO-008 to FIX-HO-010, FIX-TECH-002 to FIX-TECH-006, FIX-VS-003 (an active, eligible technician exists in Staging), FIX-VS-002 (a result to book from), the OD-W4-01 path  
 **Required reading:** Revised roadmap section 12 (Phase F); FIX-VS-001 and FIX-VS-003 records (the two-part pattern); the requirement files above; `docs/execution/wave-4/outline.md`
 
-> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`), READY for planning: its place in the sequence was approved by the owner on 2026-11-09 (pull request #291) and OD-W4-13 was decided in founder round 11 on 2026-11-10. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, applied 2026-11-10). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

@@ -1,8 +1,8 @@
 # FIX-FUL-002 - Marketplace Fulfillment: command/query application layer
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** 03 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`). May land in two parts (requests and candidates; offers, assignment, appointments); the plan decides  
+**Sequence:** 03 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`). May land in two parts (requests and candidates; offers, assignment, appointments); the plan decides  
 **Priority:** P0  
 **Owner:** marketplace-fulfillment  
 **Participating domains:** Marketplace Fulfillment (owner of the `fulfillment` schema); Marketplace Supply (current eligibility and availability, synchronous query); Trust & Risk (`EvaluatePolicy`, eligibility-block query); Home Intelligence (service-region and zone by route, FIX-HOME-006); Customer & Identity (actor and organization membership)  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-FUL-001, FIX-FUL-003, FIX-SUP-005, FIX-RISK-010, FIX-RISK-002, FIX-HOME-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012  
 **Required reading:** Marketplace Fulfillment Domain Specification (`docs/04-domains/05-marketplace-fulfillment.md`) (sections 1 to 8, 12, 13, 17 to 19, 22, 24); Data Architecture sections 5 to 10, 15 to 17 and 25; FIX-SUP-001 to FIX-SUP-005 records (the pattern to repeat); ADR-0010, ADR-0011, ADR-0012; `docs/execution/wave-4/outline.md`; `docs/execution/wave-4/founder-decisions-needed.md`; Marketplace Supply specification sections 6, 7 and 11; Trust & Risk specification; Day-4 architecture section 20 (matching and ranking)
 
-> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`), READY for planning: its place in the sequence was approved by the owner on 2026-11-09 (pull request #291) and OD-W4-13 was decided in founder round 11 on 2026-11-10. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, applied 2026-11-10). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

@@ -1,8 +1,8 @@
 # FIX-HO-010 - Technician ETA/status
 
-**Status:** DRAFT  
+**Status:** READY  
 **Wave:** 4 - Booking / Matching / Dispatch  
-**Sequence:** 12 of 14 (PROPOSED; see `docs/execution/wave-4/execution-sequence.md`)  
+**Sequence:** 12 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P1  
 **Owner:** platform  
 **Participating domains:** Marketplace Fulfillment through the API  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-HO-009, FIX-TECH-005, FIX-FUL-004, FIX-API-006  
 **Required reading:** Homeowner App Specification (sections 2 to 8, 10, 11, 14, 16 to 22); Client Experience Standard; FIX-HO-001 and FIX-HO-007 records; ADR-0013; `docs/execution/wave-4/outline.md`; `docs/execution/wave-4/founder-decisions-needed.md`
 
-> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`). **DRAFT: the Wave 4 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 4 outline (`docs/execution/wave-4/outline.md`), READY for planning: its place in the sequence was approved by the owner on 2026-11-09 (pull request #291) and OD-W4-13 was decided in founder round 11 on 2026-11-10. The draft has no plan yet and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 3), not the catalog's column (correction W4-C1, applied 2026-11-10). No founder, legal or commercial value is invented here: every unknown is an `OD-W4-nn` stub in `docs/execution/wave-4/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
