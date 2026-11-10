@@ -19,10 +19,11 @@ import {
   isZip,
 } from '../../domain/value-objects/checks.js';
 import {
+  type JobOfferState,
   type ServiceRequestState,
   isServiceRequestState,
 } from '../../domain/value-objects/vocabulary.js';
-import { assertTransaction, saveVersioned, write } from './sql.js';
+import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
  * The ServiceRequest repository (FIX-FUL-001 decisions D-1, D-2, D-16), saved by compare-and-set. It
@@ -30,7 +31,8 @@ import { assertTransaction, saveVersioned, write } from './sql.js';
  */
 
 const COLUMNS = `id, state, state_changed_at, requested_at, requester_user_id, property_id,
-  diagnostic_case_id, trade_code, service_region_id, postal_code, version, created_at, updated_at`;
+  diagnostic_case_id, trade_code, service_region_id, postal_code, geography_scope, version, created_at,
+  updated_at`;
 
 export interface ServiceRequestRow extends QueryRow {
   readonly id: string;
@@ -43,6 +45,7 @@ export interface ServiceRequestRow extends QueryRow {
   readonly trade_code: string;
   readonly service_region_id: string | null;
   readonly postal_code: string | null;
+  readonly geography_scope: Readonly<Record<string, unknown>> | null;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -60,10 +63,19 @@ export const toServiceRequest = (row: ServiceRequestRow): ServiceRequest =>
     tradeCode: row.trade_code,
     serviceRegionId: row.service_region_id,
     postalCode: row.postal_code,
+    geographyScope: row.geography_scope,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
+
+/** manual dispatch, offering, and the two offer states that can be live (a created or a sent offer). */
+const DISPATCH_STATES: readonly [
+  ServiceRequestState,
+  ServiceRequestState,
+  JobOfferState,
+  JobOfferState,
+] = ['MANUAL_DISPATCH', 'OFFERING', 'CREATED', 'OFFERED'];
 
 const SELECT_SQL = `SELECT ${COLUMNS} FROM fulfillment.service_requests WHERE id = $1`;
 // status_changed_at moves only when the state does
@@ -100,6 +112,13 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
         'postalCode',
         'a ZIP or null',
       );
+      const scope = input.geographyScope ?? null;
+      assertThat(
+        scope === null || isRecord(scope),
+        operation,
+        'geographyScope',
+        'an object (the policy subject path) or null',
+      );
       assertThat(
         regionId !== null || postalCode !== null,
         operation,
@@ -110,8 +129,8 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
         tx,
         `INSERT INTO fulfillment.service_requests
            (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code,
-            service_region_id, postal_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLUMNS}`,
+            service_region_id, postal_code, geography_scope)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLUMNS}`,
         [
           id,
           input.requestedAt,
@@ -121,6 +140,7 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
           input.tradeCode,
           regionId,
           postalCode,
+          scope === null ? null : JSON.stringify(scope),
         ],
       );
       const row = rows[0];
@@ -152,6 +172,38 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
       const row = (await tx.query<ServiceRequestRow>(SELECT_SQL, [next.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
       return toServiceRequest(row);
+    },
+
+    async listServiceRequestsForRequester(tx: Transaction, requesterUserId, limit) {
+      const operation = 'listServiceRequestsForRequester';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(requesterUserId), operation, 'requesterUserId', 'a lowercase uuid');
+      const bounded = assertLimit(limit, operation);
+      const { rows } = await tx.query<ServiceRequestRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.service_requests
+         WHERE requester_user_id = $1 ORDER BY requested_at DESC, id LIMIT $2`,
+        [requesterUserId, bounded],
+      );
+      return Object.freeze(rows.map(toServiceRequest));
+    },
+
+    async listServiceRequestsNeedingDispatch(tx: Transaction, now, limit) {
+      const operation = 'listServiceRequestsNeedingDispatch';
+      assertTransaction(tx, operation);
+      assertThat(isDate(now), operation, 'now', 'a valid Date');
+      const bounded = assertLimit(limit, operation);
+      const { rows } = await tx.query<ServiceRequestRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.service_requests r
+         WHERE r.state = $3
+            OR (r.state = $4 AND NOT EXISTS (
+                 SELECT 1 FROM fulfillment.job_offers o
+                 WHERE o.service_request_id = r.id
+                   AND (o.state = $5 OR (o.state = $6 AND o.expires_at > $1))))
+         ORDER BY r.state_changed_at, r.id LIMIT $2`,
+        // the states are bind values, so no state literal is written outside the state machines
+        [now, bounded, ...DISPATCH_STATES],
+      );
+      return Object.freeze(rows.map(toServiceRequest));
     },
   });
 }

@@ -108,11 +108,13 @@ export const COMPLIANCE_REQUIREMENTS_ACTOR_KEY = 'trust-risk.compliance-requirem
 
 /**
  * The registry keys of the system actors `EvaluatePolicy` admits (ADR-0012: the operation names
- * which system actors may invoke it): exactly the requirement-set read's (FIX-RISK-013 D-7, closing
- * FIX-RISK-002 hand-off H-14). Any other system actor is `RISK_ACTOR_NOT_PERMITTED`.
+ * which system actors may invoke it): the requirement-set read's (FIX-RISK-013 D-7, closing
+ * FIX-RISK-002 hand-off H-14) and Fulfillment's matching job (FIX-FUL-002). Any other system actor is `RISK_ACTOR_NOT_PERMITTED`.
  */
 export const EVALUATE_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
   COMPLIANCE_REQUIREMENTS_ACTOR_KEY,
+  // FIX-FUL-002: the matching job's policy evaluations (offer rules, booking, eligibility freshness)
+  'fulfillment.matching-job',
 ]);
 
 /**

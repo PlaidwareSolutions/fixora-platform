@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 13,
+  version: 14,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -198,6 +198,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 13,
       description:
         "The requirement-set read of Trust & Risk (FIX-RISK-013 D-5, D-7; Trust & Risk specification section 14, ADR-0012 R4): evaluates the technician compliance policy on behalf of Marketplace Supply's eligibility evaluation, in the API and in the worker alike, and is the only system actor EvaluatePolicy admits.",
+    }),
+    Object.freeze({
+      key: 'fulfillment.matching-job',
+      actor_id: 'd29b1ec4-540c-4101-8bdb-e0beb03b299d',
+      kind: 'job',
+      owner: 'FIX-FUL-002',
+      since: 14,
+      description:
+        "The matching job of fixora-worker (FIX-FUL-002 Part A, ADR-0012 R4; the jobs themselves are FIX-FUL-004's): the actor of the system-driven Fulfillment commands StartMatching, GenerateMatchCandidates, OfferJob and EscalateManualDispatch, and of the policy evaluations they make; it is admitted by EvaluatePolicy (ADR-0011 S3) and accepted by no other command.",
     }),
   ]),
 });

@@ -29,6 +29,83 @@
         "requiredSkillIds": "string-list"
       },
       "reasons": ["REQUIREMENT_SET_PUBLISHED", "REQUIREMENT_SET_EMPTY", "REQUIREMENT_SET_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/context-reader.ts",
+          "sha256": "409eaf28976abd5800c4bba5b17be6198485bde9e11b87255d3b9e037cf7aafb"
+        },
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/eligibility-freshness.ts",
+          "sha256": "a1fbca0fa96d6d57958c88a2844b8c30349f2737bd50c28e7851523311066529"
+        }
+      ],
+      "name": "fulfillment.eligibility-freshness",
+      "owner": "marketplace-fulfillment",
+      "parameters": {
+        "eligibilityFindingMaxAgeSeconds": "integer"
+      },
+      "reasons": ["FINDING_FRESH", "FINDING_STALE", "VALUES_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/context-reader.ts",
+          "sha256": "409eaf28976abd5800c4bba5b17be6198485bde9e11b87255d3b9e037cf7aafb"
+        },
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/matching.ts",
+          "sha256": "2784dd55cb5c0b289392f6c10e3c20c398defa5c3ca32d3204581d40b48cfad1"
+        }
+      ],
+      "name": "fulfillment.matching",
+      "owner": "marketplace-fulfillment",
+      "parameters": {
+        "offerExpiryMinutes": "integer",
+        "maxSimultaneousOffers": "integer",
+        "maxCandidatesTried": "integer",
+        "orderingRule": "string"
+      },
+      "reasons": [
+        "OFFER_ALLOWED",
+        "MAX_CANDIDATES_REACHED",
+        "OFFER_ALREADY_OPEN",
+        "ORDERING_RULE_UNKNOWN",
+        "VALUES_INVALID"
+      ]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/context-reader.ts",
+          "sha256": "409eaf28976abd5800c4bba5b17be6198485bde9e11b87255d3b9e037cf7aafb"
+        },
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/scheduling.ts",
+          "sha256": "10e19f894734fd730363a0ce341af1aa4b002b2d7f42c70ae6cd5f9aca8ccd88"
+        }
+      ],
+      "name": "fulfillment.scheduling",
+      "owner": "marketplace-fulfillment",
+      "parameters": {
+        "bookableTradeCodes": "string-list",
+        "arrivalWindowMinutes": "integer",
+        "leadDays": "integer",
+        "horizonDays": "integer",
+        "maxReschedulesPerSide": "integer"
+      },
+      "reasons": [
+        "BOOKING_ALLOWED",
+        "TRADE_NOT_BOOKABLE",
+        "URGENCY_NOT_SUPPORTED",
+        "NO_WINDOWS",
+        "TOO_SOON",
+        "TOO_FAR",
+        "WINDOW_TOO_SHORT",
+        "RESCHEDULE_LIMIT_REACHED",
+        "VALUES_INVALID"
+      ]
     }
   ]
 }

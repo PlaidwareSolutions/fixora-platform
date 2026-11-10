@@ -60,7 +60,7 @@ import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
-import { stubSupplyRoutes } from './domains.js';
+import { stubFulfillmentRoutes, stubSupplyRoutes } from './domains.js';
 import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createE2eStorage } from './e2e-storage.js';
 import { createRouter } from '../http/router.js';
@@ -479,6 +479,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         { checks: [], checkTimeoutMs: 1000, draining: () => false },
         {
           supply: stubSupplyRoutes(),
+          fulfillment: stubFulfillmentRoutes(),
           customerIdentity: application,
           organization: {
             application,

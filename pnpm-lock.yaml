@@ -335,6 +335,9 @@ importers:
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
+      '@fixora/domain-marketplace-fulfillment':
+        specifier: workspace:*
+        version: link:../../domains/marketplace-fulfillment
       '@fixora/domain-marketplace-supply':
         specifier: workspace:*
         version: link:../../domains/marketplace-supply
@@ -650,6 +653,9 @@ importers:
       '@fixora/domain-diagnosis-ai':
         specifier: workspace:*
         version: link:../../domains/diagnosis-ai
+      '@fixora/domain-marketplace-fulfillment':
+        specifier: workspace:*
+        version: link:../../domains/marketplace-fulfillment
       '@fixora/domain-marketplace-supply':
         specifier: workspace:*
         version: link:../../domains/marketplace-supply
@@ -978,15 +984,27 @@ importers:
 
   domains/marketplace-fulfillment:
     dependencies:
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

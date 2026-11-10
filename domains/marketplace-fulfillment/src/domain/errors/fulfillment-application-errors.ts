@@ -1,0 +1,97 @@
+import { defineError } from '@fixora/platform-errors';
+
+const OWNER = 'FIX-FUL-002';
+
+/**
+ * The stable refusals of the Marketplace Fulfillment commands (FIX-FUL-002 plan section 13). Messages
+ * are fixed text; `details` hold closed values only (a field name, a closed reason), never an id, an
+ * address or a coordinate. Reason codes of a policy are translated here, never sent raw (ADR-0010 PE-10).
+ */
+
+export const FULFILLMENT_REQUEST_INVALID = defineError({
+  code: 'FULFILLMENT_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is not valid.',
+  owner: OWNER,
+  description: 'details.fields names the invalid fields.',
+});
+
+export const FULFILLMENT_BOOKING_POLICY_UNAVAILABLE = defineError({
+  code: 'FULFILLMENT_BOOKING_POLICY_UNAVAILABLE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'Booking is not available right now.',
+  owner: OWNER,
+  description: 'No active scheduling policy applies; nothing is written (fail closed).',
+});
+
+export const FULFILLMENT_TRADE_NOT_BOOKABLE = defineError({
+  code: 'FULFILLMENT_TRADE_NOT_BOOKABLE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'This kind of work cannot be booked yet.',
+  owner: OWNER,
+});
+
+export const FULFILLMENT_URGENCY_NOT_SUPPORTED = defineError({
+  code: 'FULFILLMENT_URGENCY_NOT_SUPPORTED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'Only standard-priority work can be booked.',
+  owner: OWNER,
+});
+
+export const FULFILLMENT_WINDOWS_INVALID = defineError({
+  code: 'FULFILLMENT_WINDOWS_INVALID',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The availability windows cannot be booked.',
+  owner: OWNER,
+  description:
+    'details.reason is one of NO_WINDOWS, TOO_SOON, TOO_FAR, WINDOW_TOO_SHORT, VALUES_INVALID.',
+});
+
+export const FULFILLMENT_POLICY_UNAVAILABLE = defineError({
+  code: 'FULFILLMENT_POLICY_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A policy could not be evaluated; try again.',
+  owner: OWNER,
+  description: 'The policy source failed (ADR-0011 S6); nothing is written.',
+});
+
+export const FULFILLMENT_PORT_UNAVAILABLE = defineError({
+  code: 'FULFILLMENT_PORT_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A dependency needed for this decision is unavailable; try again.',
+  owner: OWNER,
+});
+
+export const FULFILLMENT_IDEMPOTENCY_MISMATCH = defineError({
+  code: 'FULFILLMENT_IDEMPOTENCY_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This operation id was used for a different command.',
+  owner: OWNER,
+});
+
+export const FULFILLMENT_APPLICATION_ERRORS = Object.freeze([
+  FULFILLMENT_REQUEST_INVALID,
+  FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
+  FULFILLMENT_TRADE_NOT_BOOKABLE,
+  FULFILLMENT_URGENCY_NOT_SUPPORTED,
+  FULFILLMENT_WINDOWS_INVALID,
+  FULFILLMENT_POLICY_UNAVAILABLE,
+  FULFILLMENT_PORT_UNAVAILABLE,
+  FULFILLMENT_IDEMPOTENCY_MISMATCH,
+]);

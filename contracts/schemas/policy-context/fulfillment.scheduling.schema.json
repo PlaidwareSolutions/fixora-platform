@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "urgency",
+    "windowCount",
+    "earliestStartMinutesAhead",
+    "latestStartMinutesAhead",
+    "shortestWindowMinutes"
+  ],
+  "properties": {
+    "urgency": {
+      "type": "string",
+      "enum": ["STANDARD", "URGENT", "EMERGENCY"]
+    },
+    "windowCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "earliestStartMinutesAhead": {
+      "type": "integer",
+      "minimum": -1000000,
+      "maximum": 1000000
+    },
+    "latestStartMinutesAhead": {
+      "type": "integer",
+      "minimum": -1000000,
+      "maximum": 1000000
+    },
+    "shortestWindowMinutes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000
+    },
+    "rescheduleCountBySide": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    }
+  }
+}

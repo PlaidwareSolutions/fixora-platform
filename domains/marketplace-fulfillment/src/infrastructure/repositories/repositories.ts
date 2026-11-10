@@ -7,4 +7,5 @@ export { jobOfferRepository } from './job-offer-repository.js';
 export { matchCandidateRepository } from './match-candidate-repository.js';
 export { operationRepository } from './operation-repository.js';
 export { operationalLocationRepository } from './operational-location-repository.js';
+export { requestAvailabilityRepository } from './request-availability-repository.js';
 export { serviceRequestRepository } from './service-request-repository.js';

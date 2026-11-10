@@ -15,7 +15,7 @@ describe('FIX-FUL-001 AC-3: every repository method refuses a call outside a tra
   );
 
   test('the walk covers the ten repositories and every method', () => {
-    expect(Object.keys(repositories)).toHaveLength(10);
+    expect(Object.keys(repositories)).toHaveLength(11);
     expect(entries.length).toBeGreaterThanOrEqual(25);
   });
 

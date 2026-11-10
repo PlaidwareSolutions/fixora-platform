@@ -18,6 +18,7 @@ describe('the DTOs (FIX-FUL-001; specification section 8)', () => {
       tradeCode: 'HVAC',
       serviceRegionId: id,
       postalCode: '77406',
+      geographyScope: { geography: {} },
       version: 1,
       createdAt: at,
       updatedAt: at,

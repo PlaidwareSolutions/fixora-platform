@@ -97,9 +97,13 @@ describe('createTrustRiskFacade (D12)', () => {
     serviceVersion: 'test',
   };
 
-  test('exposes exactly the two manifest operations, frozen', () => {
+  test('exposes exactly the facade operations, frozen', () => {
     const facade = createTrustRiskFacade(deps);
-    expect(Object.keys(facade).sort()).toEqual(['evaluatePolicy', 'getRetentionHolds']);
+    expect(Object.keys(facade).sort()).toEqual([
+      'evaluatePolicy',
+      'getRetentionHolds',
+      'readDecidedPolicyValues',
+    ]);
     expect(Object.isFrozen(facade)).toBe(true);
   });
 

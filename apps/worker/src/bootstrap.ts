@@ -81,6 +81,7 @@ import {
   policyEffectiveDateSection,
   policyEffectiveDateSettingsFrom,
 } from './policy-effective-date-config.js';
+import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import {
   SUPPLY_JOB_SETTINGS,
@@ -221,7 +222,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   const retention = options.retention ?? DEFAULT_WORKER_RETENTION;
   assertWorkerRetention(retention, retentionSettings.maxBatchesPerRun);
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens
-  const declaredPolicies = createDeclaredPolicies(options.policyDefinitions ?? POLICY_DEFINITIONS);
+  const declaredPolicies = createDeclaredPolicies(
+    // FIX-FUL-002: the Fulfillment definitions join here, not in `policy-definitions.ts`: a module
+    // imports at most one domain's application entry (ARCH_ROUTE_SINGLE_APPLICATION)
+    options.policyDefinitions ?? [...POLICY_DEFINITIONS, ...FULFILLMENT_POLICY_DEFINITIONS],
+  );
   // FIX-RISK-004 D9, D10: the effective-date job's settings and the outbox it appends through,
   // over the event contracts loaded and validated once, before anything opens
   const policyJobSettings = policyEffectiveDateSettingsFrom(config.policy_effective_date);

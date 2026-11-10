@@ -3,6 +3,9 @@ import { isRecord } from '@fixora/shared-types';
 
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { contractorRepository } from '../../infrastructure/repositories/contractor-repository.js';
+import { credentialRepository } from '../../infrastructure/repositories/credential-repository.js';
+import { referenceRepository } from '../../infrastructure/repositories/reference-repository.js';
+import { serviceZoneRepository } from '../../infrastructure/repositories/service-zone-repository.js';
 import { technicianRepository } from '../../infrastructure/repositories/technician-repository.js';
 
 /**
@@ -15,7 +18,44 @@ import { technicianRepository } from '../../infrastructure/repositories/technici
  * `GetContractor` and the rest of the section 8 queries; the contractor has no status yet (FIX-SUP-001
  * D-2), so a closed contractor cannot be told apart and the existence of the row is the whole fact.
  */
+/**
+ * What Fulfillment's composition-root adapter needs to decide one technician's eligibility for one
+ * request (FIX-FUL-002; lead ruling 2026-11-10): plain facts of Supply's own rows, no judgement. The
+ * adapter assembles the finding from these facts, Supply's pure check and the other domains' own
+ * facades, each at depth 1; this facade calls no other domain (ADR-0011 P2).
+ */
+export interface TechnicianEligibilityFacts {
+  readonly technicianId: string;
+  readonly contractorId: string;
+  readonly status: string;
+  readonly skillIds: readonly string[];
+  /** The technician's own and the contractor's credentials. */
+  readonly credentials: readonly {
+    readonly credentialCode: string;
+    readonly status: string;
+    readonly expiresAt: Date | null;
+  }[];
+  /** The technician's own zones and the contractor-wide ones. */
+  readonly zones: readonly {
+    readonly tradeId: string | null;
+    readonly serviceRegionId: string | null;
+    readonly postalCode: string | null;
+  }[];
+  /** The windows the technician set (OD-W4-11 A); none means nobody is available. */
+  readonly availability: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
+}
+
+export interface TradeCandidates {
+  readonly tradeId: string;
+  readonly skillIds: readonly string[];
+  readonly technicianIds: readonly string[];
+}
+
 export interface MarketplaceSupplyFacade {
+  /** The candidate list for a trade code: `null` for a trade Supply does not hold. A superset source. */
+  techniciansForTrade(tradeCode: string, limit: number): Promise<TradeCandidates | null>;
+  /** The eligibility facts of one technician; `null` for an unknown technician or a malformed id. */
+  technicianEligibilityFacts(technicianId: string): Promise<TechnicianEligibilityFacts | null>;
   /** True when a contractor with this id exists; false for an id that is not a uuid. */
   contractorExists(contractorId: string): Promise<boolean>;
   /**
@@ -47,6 +87,79 @@ export function createMarketplaceSupplyFacade(options: {
     throw new TypeError('createMarketplaceSupplyFacade: options.database must be a Database');
   }
   return Object.freeze({
+    async techniciansForTrade(tradeCode: string, limit: number) {
+      return database.transaction(async (tx) => {
+        const trade = (await referenceRepository.listTrades(tx)).find(
+          (candidate) => candidate.tradeCode === tradeCode,
+        );
+        if (trade === undefined) return null;
+        const skillIds = (await referenceRepository.listSkills(tx, trade.id)).map(
+          (skill) => skill.id,
+        );
+        const technicianIds = await technicianRepository.listActiveTechnicianIdsWithSkills(
+          tx,
+          skillIds,
+          limit,
+        );
+        return Object.freeze({
+          tradeId: trade.id,
+          skillIds: Object.freeze(skillIds),
+          technicianIds,
+        });
+      });
+    },
+    async technicianEligibilityFacts(technicianId: string) {
+      if (!isUuid(technicianId)) return null;
+      return database.transaction(async (tx) => {
+        const aggregate = await technicianRepository.loadTechnician(tx, technicianId);
+        if (aggregate === undefined) return null;
+        const { technician } = aggregate;
+        const own = await credentialRepository.listCredentialsForTechnician(tx, technician.id);
+        const held = await credentialRepository.listCredentialsForContractor(
+          tx,
+          technician.contractorId,
+        );
+        const zones = [
+          ...(await serviceZoneRepository.listZones(tx, {
+            contractorId: technician.contractorId,
+            technicianId: technician.id,
+          })),
+          ...(await serviceZoneRepository.listZones(tx, {
+            contractorId: technician.contractorId,
+            technicianId: null,
+          })),
+        ];
+        return Object.freeze({
+          technicianId: technician.id,
+          contractorId: technician.contractorId,
+          status: technician.status,
+          skillIds: aggregate.skillIds,
+          credentials: Object.freeze(
+            [...own, ...held].map((c) =>
+              Object.freeze({
+                credentialCode: c.credentialCode,
+                status: c.status,
+                expiresAt: c.expiresAt,
+              }),
+            ),
+          ),
+          zones: Object.freeze(
+            zones.map((z) =>
+              Object.freeze({
+                tradeId: z.tradeId,
+                serviceRegionId: z.serviceRegionId,
+                postalCode: z.postalCode,
+              }),
+            ),
+          ),
+          availability: Object.freeze(
+            aggregate.availability.map((w) =>
+              Object.freeze({ startsAt: w.startsAt, endsAt: w.endsAt }),
+            ),
+          ),
+        });
+      });
+    },
     async contractorExists(contractorId: string): Promise<boolean> {
       if (!isUuid(contractorId)) return false;
       const found = await database.transaction((tx) =>

@@ -24,4 +24,19 @@ export type {
 } from '../domain/value-objects/vocabulary.js';
 export type { ContractorDto, CredentialDto, TechnicianDto } from '../domain/aggregates/dto.js';
 export { createMarketplaceSupplyFacade } from '../application/queries/facade.js';
-export type { MarketplaceSupplyFacade } from '../application/queries/facade.js';
+export type {
+  MarketplaceSupplyFacade,
+  TechnicianEligibilityFacts,
+  TradeCandidates,
+} from '../application/queries/facade.js';
+/**
+ * The pure eligibility check and its reason vocabulary (FIX-FUL-002): Fulfillment's composition-root
+ * adapter evaluates Supply's own rule over inputs it assembles itself, so the rule has one definition.
+ */
+export { ELIGIBILITY_REASONS, evaluateEligibility } from '../domain/state-machines/eligibility.js';
+export type {
+  EligibilityInput,
+  EligibilityReason,
+  EligibilityRequirements,
+  EligibilityResult,
+} from '../domain/state-machines/eligibility.js';

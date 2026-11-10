@@ -68,8 +68,8 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 47 routes under /manage, every one authenticated', () => {
-    expect(staff).toHaveLength(47);
+  test('the staff routes are the 53 routes under /manage, every one authenticated', () => {
+    expect(staff).toHaveLength(53);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 
@@ -469,6 +469,7 @@ describe('staff strength follows the allowing grant, whatever the route (H-S1)',
     'IDENTITY_INVITATION_NOT_VALID',
     'HOME_REQUEST_INVALID',
     'DIAGNOSIS_REQUEST_INVALID',
+    'FULFILLMENT_REQUEST_INVALID',
     'AUTH_RECENT_SIGN_IN_REQUIRED',
   ]);
 

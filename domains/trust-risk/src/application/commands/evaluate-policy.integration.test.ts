@@ -610,6 +610,25 @@ describe('FIX-RISK-002 EvaluatePolicy against a real PostgreSQL', () => {
     expect(captured.inputs).toEqual([]);
   });
 
+  test("FIX-FUL-002 F6: the matching job may evaluate Fulfillment policies only; another domain's policy is refused, nothing written", async () => {
+    const { policy, declared } = await activePolicy();
+    const seen = observed();
+    const production = createEvaluatePolicy({
+      logger: seen.logger,
+      telemetry: seen.telemetry,
+      declared,
+      serviceVersion: SERVICE_VERSION,
+      audit: capturingAudit().audit,
+    });
+    const input = request(policy, 9, {
+      actor: { type: 'system', id: systemActorId('fulfillment.matching-job') },
+    });
+    const error = await appRejection(inUnitOfWork(() => production.evaluate(db(), input)));
+    expect(error.code).toBe('RISK_ACTOR_NOT_PERMITTED');
+    expect(error.details).toEqual({ operation: 'evaluate', actorType: 'system' });
+    expect(await decisionRows(input.operationId)).toEqual([]);
+  });
+
   test('a registered system caller is recorded as the actor; its deny audit input names it (D5)', async () => {
     const { policy, declared } = await activePolicy();
     const captured = capturingAudit();

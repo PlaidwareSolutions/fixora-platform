@@ -33,7 +33,15 @@ import {
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
 
+import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+
 import { composeCustomerIdentity } from './composition/customer-identity.js';
+import {
+  FULFILLMENT_DECIDED_VALUE_POLICIES,
+  composeFulfillmentApplication,
+  createCandidatePoolAdapter,
+  createFulfillmentPolicyAdapter,
+} from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import {
   composeDiagnosis,
@@ -58,6 +66,7 @@ import { apiSection, apiSettingsFrom } from './config.js';
 import { selectAuthenticationProvider } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
+import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { apiRoutes } from './routes/index.js';
 
@@ -84,6 +93,9 @@ export interface ApiBootstrapOptions {
    */
   readonly repositoryRoot?: string;
 }
+
+/** Input hygiene for the candidate list of one trade (not a business value). */
+const FULFILLMENT_CANDIDATE_LIST_LIMIT = 200;
 
 /** The checkout this module runs from: Railway runs the API from the repository checkout. */
 function defaultRepositoryRoot(): string {
@@ -141,7 +153,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
   // frozen set is what the first composer of the Trust & Risk facade or commands passes on (H-8)
-  const declaredPolicies = createDeclaredPolicies(options.policyDefinitions ?? POLICY_DEFINITIONS);
+  const declaredPolicies = createDeclaredPolicies(
+    // FIX-FUL-002: the Fulfillment definitions join here, not in `policy-definitions.ts`: a module
+    // imports at most one domain's application entry (ARCH_ROUTE_SINGLE_APPLICATION)
+    options.policyDefinitions ?? [...POLICY_DEFINITIONS, ...FULFILLMENT_POLICY_DEFINITIONS],
+  );
   // FIX-HOME-004 D6: the one outbox of the process, over the event contracts loaded and validated
   // once from the checkout, before anything opens (fail closed, as the worker does)
   const outbox = createOutbox({
@@ -254,6 +270,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       serviceVersion: identity.service_version,
+      // FIX-FUL-002: the values of a decided Fulfillment policy version may be read, these three only
+      decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
     });
     const diagnosis = composeDiagnosis({
       database,
@@ -294,6 +312,29 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ),
       outbox,
     });
+    // FIX-FUL-002 Part A (ADR-0011 S2, S4, P1; lead ruling 2026-11-10): the one assembly point of the
+    // cross-domain eligibility Fulfillment needs. Supply's plain facts, Trust & Risk's requirement set
+    // and block state, and Home Intelligence's region check are each read at depth 1 on the decision
+    // pool; the policy port is Trust & Risk's own facade.
+    const fulfillment = composeFulfillmentApplication({
+      database,
+      logger,
+      telemetry,
+      policy: createFulfillmentPolicyAdapter(trustRiskFacade),
+      pool: createCandidatePoolAdapter({
+        supply: createMarketplaceSupplyFacade({ database: decisionDatabase }),
+        requirements: createComplianceRequirementsReader({
+          database: decisionDatabase,
+          declared: declaredPolicies,
+          logger,
+          telemetry,
+          serviceVersion: identity.service_version,
+        }),
+        blocks: createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+        regionKnown: createRegionExists(homeGeography),
+        listLimit: FULFILLMENT_CANDIDATE_LIST_LIMIT,
+      }),
+    });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -332,6 +373,39 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             overrideScope,
             environment: config.runtime.APP_ENV,
             telemetry,
+          },
+          fulfillment: {
+            application: fulfillment,
+            // S4: the case a booking is made from; `undefined` when unknown
+            diagnosisCase: async (caseId) => {
+              try {
+                const found = await diagnosis.queries.getDiagnosticCase(caseId);
+                return { propertyId: found.property_id, status: found.status };
+              } catch (error) {
+                if (isAppError(error) && error.code === 'DIAGNOSIS_CASE_NOT_FOUND')
+                  return undefined;
+                throw error;
+              }
+            },
+            // S4: the property's area and the geography scope of its policy subject
+            propertyArea: async (propertyId) => {
+              let property;
+              try {
+                property = await homeIntelligence.queries.getProperty(propertyId);
+              } catch (error) {
+                if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
+                throw error;
+              }
+              const regionId = property.geography.service_region_id;
+              const node = regionId ?? property.geography.market_id;
+              const path = node === null ? undefined : await homeGeography.getGeographyPath(node);
+              return {
+                serviceRegionId: regionId,
+                postalCode: property.address?.postal_code ?? null,
+                scope: { geography: path?.found === true ? path.path : {} },
+                archived: property.status === 'ARCHIVED',
+              };
+            },
           },
           // D-3 (ADR-0011 S4): the property facts a case route passes in, read from Home
           // Intelligence and its geography facade; an unknown property is `undefined`
