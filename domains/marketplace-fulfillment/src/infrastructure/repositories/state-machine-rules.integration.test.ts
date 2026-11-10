@@ -23,6 +23,7 @@ import {
   useTestDatabase,
 } from './fulfillment.test-support.js';
 import { jobOfferRepository } from './job-offer-repository.js';
+import { acceptOffer, sendOffer } from '../../domain/state-machines/job-offer-operations.js';
 import {
   acceptThroughRules,
   createOfferThroughRules,
@@ -242,8 +243,24 @@ describe('FIX-FUL-003: the rules over real rows', () => {
 
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const states = (offers: readonly { state: string }[]) => offers.map((o) => o.state).sort();
+  /**
+   * What an acceptance must leave none of: an offer that could still be accepted. A late creation can
+   * leave a CREATED offer beside the ACCEPTED one (reviewer Q1); it can never be sent, so it is
+   * inert, and FIX-FUL-002 withdraws such leftovers in the acceptance transaction. The invariant is
+   * therefore "no OFFERED beside ACCEPTED", and `assertInert` proves the CREATED ones unsendable.
+   */
   const open = (offers: readonly { state: string }[]) =>
-    offers.filter((o) => o.state === 'CREATED' || o.state === 'OFFERED');
+    offers.filter((o) => o.state === 'OFFERED');
+  const assertInert = async (offers: readonly { id: string; state: string }[]) => {
+    if (!offers.some((o) => o.state === 'ACCEPTED')) return;
+    for (const leftover of offers.filter((o) => o.state === 'CREATED')) {
+      await expect(
+        inTx((tx) => sendOfferThroughRules(tx, leftover.id, expiry)),
+      ).rejects.toMatchObject({
+        code: 'FULFILLMENT_OFFER_ALREADY_ACCEPTED',
+      });
+    }
+  };
 
   describe('F-1: acceptance is exclusive (reviewer probes P1 and P2)', () => {
     test('P1 sequential: a second offer cannot be made after an acceptance, and one forced in cannot be accepted', async () => {
@@ -298,6 +315,7 @@ describe('FIX-FUL-003: the rules over real rows', () => {
         if (accepted.length === 1) {
           expect(open(final), `round ${String(round)}: ${states(final).join(',')}`).toEqual([]);
         }
+        await assertInert(final);
         expect(results.some((r) => r.status === 'fulfilled')).toBe(true);
         outcomes.add(states(final).join(','));
       }
@@ -327,7 +345,83 @@ describe('FIX-FUL-003: the rules over real rows', () => {
         if (final.some((o) => o.state === 'ACCEPTED')) {
           expect(open(final), `round ${String(round)}: ${states(final).join(',')}`).toEqual([]);
         }
+        await assertInert(final);
       }
+    });
+
+    test('Q1 (reviewer): an acceptance that read the sibling list first, a creation committing, then a send that read before the acceptance committed', async () => {
+      const [a, c] = [newId(), newId()] as const;
+      const created = await inTx((tx) => createRequestWithCandidates(tx, [a, c]));
+      await inTx((tx) => toOffering(tx, created.id));
+      const ca = await inTx((tx) => currentCandidate(tx, created, a));
+      const cc = await inTx((tx) => currentCandidate(tx, created, c));
+      const oa = await inTx((tx) => makeOffer(tx, created.id, ca.id, expiry));
+      const gate = () => {
+        let open: () => void = () => undefined;
+        const promise = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        return { promise, open };
+      };
+      const [afterSiblings, creationCommitted, acceptReady, sendRead, acceptCommitted] = [
+        gate(),
+        gate(),
+        gate(),
+        gate(),
+        gate(),
+      ];
+      // acceptance with a SIBLINGS-FIRST read order (the order FUL-002 must not use)
+      const accept = inTx(async (tx) => {
+        const offer = await loadOffer(tx, oa.id);
+        const siblings = await jobOfferRepository.listOffersForRequest(tx, created.id);
+        afterSiblings.open();
+        await creationCommitted.promise;
+        const request = await loadRequest(tx, created.id);
+        const candidate = await loadCandidate(tx, ca.id);
+        acceptReady.open();
+        await sendRead.promise;
+        const result = acceptOffer(offer, {
+          actor: { kind: 'TECHNICIAN', technicianId: a },
+          request,
+          candidate,
+          finding: eligible(a, created.id),
+          siblingOffers: siblings,
+          now,
+        });
+        await serviceRequestRepository.saveServiceRequest(tx, result.requestClaim);
+        await jobOfferRepository.saveJobOffer(tx, result.change);
+        for (const w of result.withdrawals) await jobOfferRepository.saveJobOffer(tx, w.change);
+      });
+      await afterSiblings.promise;
+      const oc = await inTx((tx) => createOfferThroughRules(tx, created.id, cc.id));
+      creationCommitted.open();
+      await acceptReady.promise;
+      const send = inTx(async (tx) => {
+        const offer = await loadOffer(tx, oc.id);
+        const request = await loadRequest(tx, created.id);
+        const candidate = await loadCandidate(tx, cc.id);
+        const siblings = await jobOfferRepository.listOffersForRequest(tx, created.id);
+        sendRead.open();
+        await acceptCommitted.promise;
+        const result = sendOffer(offer, {
+          request,
+          candidate,
+          finding: eligible(c, created.id),
+          siblingOffers: siblings,
+          offeredAt: now,
+          expiresAt: expiry,
+        });
+        await serviceRequestRepository.saveServiceRequest(tx, result.requestClaim);
+        await jobOfferRepository.saveJobOffer(tx, result.change);
+      });
+      await sendRead.promise;
+      await accept;
+      acceptCommitted.open();
+      // the send claim is what refuses it: without it the offer would be OFFERED beside the ACCEPTED one
+      await expect(send).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      const final = await inTx((tx) => jobOfferRepository.listOffersForRequest(tx, created.id));
+      expect(states(final)).toEqual(['ACCEPTED', 'CREATED']);
+      await assertInert(final);
     });
   });
 

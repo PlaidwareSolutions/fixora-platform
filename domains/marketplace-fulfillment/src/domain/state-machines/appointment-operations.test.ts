@@ -326,7 +326,7 @@ describe('rescheduleAppointment, cancelAppointment and markNoShow', () => {
   });
 });
 
-describe('F5: no appointment operation proceeds on a closed request', () => {
+describe('F5: no appointment operation but the cleanup cancel proceeds on a closed request', () => {
   const closed = [request('CANCELLED'), request('UNFULFILLED')];
 
   test.each(closed)(
@@ -363,9 +363,11 @@ describe('F5: no appointment operation proceeds on a closed request', () => {
           assignment: assignment(),
         }),
       );
-      refused(() =>
-        cancelAppointment(appointment('SCHEDULED'), { request: closedRequest, now: NOW }),
-      );
+      // cancelAppointment alone stays legal: A-1's cleanup move (lead ruling, OD-W4-10)
+      expect(
+        cancelAppointment(appointment('SCHEDULED'), { request: closedRequest, now: NOW }).change
+          .state,
+      ).toBe('CANCELLED');
       refused(() => markNoShow(appointment('CONFIRMED'), { request: closedRequest, now: LATER }));
       // scheduling: the request machine has no scheduleRequest row from a closed state
       refusedTransition(() =>
@@ -386,4 +388,48 @@ describe('F5: no appointment operation proceeds on a closed request', () => {
       );
     },
   );
+});
+
+describe('n-3: the request handed in must be the appointment’s own', () => {
+  const foreign = request('OFFERING', { id: OTHER_REQUEST_ID });
+  const wrong = (work: () => unknown) => {
+    expect(work).toThrow(TypeError);
+  };
+
+  test('every operation that takes a request refuses a foreign one', () => {
+    wrong(() => confirmAppointment(appointment('SCHEDULED'), { request: foreign }));
+    wrong(() =>
+      markTechnicianEnRoute(appointment('CONFIRMED'), {
+        request: foreign,
+        actor: tech,
+        assignment: assignment(),
+        now: NOW,
+      }),
+    );
+    wrong(() =>
+      markTechnicianArrived(appointment('EN_ROUTE'), {
+        request: foreign,
+        actor: tech,
+        assignment: assignment(),
+        now: NOW,
+      }),
+    );
+    wrong(() =>
+      rescheduleAppointment(appointment('SCHEDULED'), {
+        ...window,
+        request: foreign,
+        assignment: assignment(),
+      }),
+    );
+    wrong(() => cancelAppointment(appointment('SCHEDULED'), { request: foreign, now: NOW }));
+    wrong(() => markNoShow(appointment('CONFIRMED'), { request: foreign, now: LATER }));
+    wrong(() =>
+      scheduleAppointment(appointment('UNSCHEDULED'), {
+        ...window,
+        request: foreign,
+        assignment: assignment(),
+        otherAppointments: [],
+      }),
+    );
+  });
 });

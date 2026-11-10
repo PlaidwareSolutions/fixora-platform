@@ -58,13 +58,24 @@ function requireWindow(window: Window, operation: string): void {
 }
 
 /**
- * A visit cannot move on a request that has been closed: once the request is `CANCELLED` or
- * `UNFULFILLED` no appointment operation proceeds (FIX-FUL-003 security review F5). What a closed
- * request does to its live appointments is OD-W4-10 and is not applied here.
+ * The request handed in must be the appointment's own (a foreign request is the caller's error, a
+ * `TypeError`), and, except for `cancelAppointment`, an appointment cannot move on a request that has
+ * been closed: once the request is `CANCELLED` or `UNFULFILLED` the operation is refused
+ * (`REQUEST_CLOSED`; security review F5). `cancelAppointment` alone stays legal on a closed request:
+ * it is the cleanup move of ambiguity A-1, so a cancelled request's appointment can reach a terminal
+ * state (lead ruling; recorded under OD-W4-10, which decides any consequence).
  */
-function requireOpenRequest(request: ServiceRequest, operation: string): void {
+function requireOwnRequest(
+  appointment: Appointment,
+  request: ServiceRequest,
+  operation: string,
+  allowClosed = false,
+): void {
   assertAggregate(request, operation, 'request');
-  if (request.state === 'CANCELLED' || request.state === 'UNFULFILLED') {
+  if (request.id !== appointment.serviceRequestId) {
+    throw new TypeError(`${operation}: request must be the appointment's own request`);
+  }
+  if (!allowClosed && (request.state === 'CANCELLED' || request.state === 'UNFULFILLED')) {
     throw precondition('REQUEST_CLOSED');
   }
 }
@@ -145,6 +156,9 @@ export function scheduleAppointment(
   const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'scheduleAppointment');
   requireWindow(input, 'scheduleAppointment');
   const { request, assignment } = input;
+  if (request.id !== appointment.serviceRequestId) {
+    throw new TypeError("scheduleAppointment: request must be the appointment's own request");
+  }
   assertAggregate(request, 'scheduleAppointment', 'request');
   requireActiveAssignment(assignment, request);
   if (appointment.assignmentId !== assignment.id) {
@@ -172,7 +186,7 @@ export function confirmAppointment(
 ): AppointmentResult {
   assertAggregate(appointment, 'confirmAppointment', 'appointment');
   const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'confirmAppointment');
-  requireOpenRequest(input.request, 'confirmAppointment');
+  requireOwnRequest(appointment, input.request, 'confirmAppointment');
   return appointmentChange(appointment, 'confirmAppointment', to);
 }
 
@@ -215,7 +229,7 @@ export function markTechnicianEnRoute(
 ): AppointmentResult {
   assertAggregate(appointment, 'markTechnicianEnRoute', 'appointment');
   const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'markTechnicianEnRoute');
-  requireOpenRequest(input.request, 'markTechnicianEnRoute');
+  requireOwnRequest(appointment, input.request, 'markTechnicianEnRoute');
   requireAssignedTechnician(appointment, input.actor, input.assignment, 'markTechnicianEnRoute');
   assertThat(isDate(input.now), 'markTechnicianEnRoute', 'now', 'a valid date');
   return appointmentChange(appointment, 'markTechnicianEnRoute', to, { enRouteAt: input.now });
@@ -233,7 +247,7 @@ export function markTechnicianArrived(
 ): AppointmentResult {
   assertAggregate(appointment, 'markTechnicianArrived', 'appointment');
   const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'markTechnicianArrived');
-  requireOpenRequest(input.request, 'markTechnicianArrived');
+  requireOwnRequest(appointment, input.request, 'markTechnicianArrived');
   requireAssignedTechnician(appointment, input.actor, input.assignment, 'markTechnicianArrived');
   assertThat(isDate(input.now), 'markTechnicianArrived', 'now', 'a valid date');
   return appointmentChange(appointment, 'markTechnicianArrived', to, { arrivedAt: input.now });
@@ -256,7 +270,7 @@ export function rescheduleAppointment(
   assertAggregate(appointment, 'rescheduleAppointment', 'appointment');
   const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'rescheduleAppointment');
   requireWindow(input, 'rescheduleAppointment');
-  requireOpenRequest(input.request, 'rescheduleAppointment');
+  requireOwnRequest(appointment, input.request, 'rescheduleAppointment');
   requireActiveAssignment(input.assignment, input.request);
   if (appointment.assignmentId !== input.assignment.id) {
     throw precondition('APPOINTMENT_OF_ANOTHER_ASSIGNMENT');
@@ -279,7 +293,7 @@ export function cancelAppointment(
 ): AppointmentResult {
   assertAggregate(appointment, 'cancelAppointment', 'appointment');
   const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'cancelAppointment');
-  requireOpenRequest(input.request, 'cancelAppointment');
+  requireOwnRequest(appointment, input.request, 'cancelAppointment', true);
   assertThat(isDate(input.now), 'cancelAppointment', 'now', 'a valid date');
   return appointmentChange(appointment, 'cancelAppointment', to, { cancelledAt: input.now });
 }
@@ -294,7 +308,7 @@ export function markNoShow(
 ): AppointmentResult {
   assertAggregate(appointment, 'markNoShow', 'appointment');
   const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'markNoShow');
-  requireOpenRequest(input.request, 'markNoShow');
+  requireOwnRequest(appointment, input.request, 'markNoShow');
   assertThat(isDate(input.now), 'markNoShow', 'now', 'a valid date');
   if (
     appointment.windowStartsAt === null ||
