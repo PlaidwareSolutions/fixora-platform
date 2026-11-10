@@ -405,6 +405,49 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       expect(constraintOf(mismatch)).toBe('assignments_offer_fkey');
     });
 
+    /**
+     * CHARACTERIZATION of today's behaviour (review n-1), not a promise: the database binds an offer
+     * or an assignment to an admission of its own request and technician, but does NOT require that
+     * admission to be current. FIX-FUL-003 (state logic) decides this; the requirement that changes
+     * it flips these expectations deliberately. Related side effect: the open-offer key is per
+     * (request, technician), so an open offer left under a withdrawn admission blocks an offer under
+     * the re-admission until it is closed.
+     */
+    test('characterization: an offer and an assignment under a WITHDRAWN admission are accepted at the database', async () => {
+      const [a, b] = [newId(), newId()] as const;
+      const request = await inTx((tx) => createRequestWithCandidates(tx, [a, b]));
+      const first = await inTx((tx) => currentCandidate(tx, request, a));
+      await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
+      const offer = await inTx((tx) =>
+        jobOfferRepository.createJobOffer(tx, { matchCandidateId: first.id }),
+      );
+      expect(offer.matchCandidateId).toBe(first.id);
+      const secondCandidate = await inTx((tx) => currentCandidate(tx, request, b));
+      await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, secondCandidate.id, later));
+      const assignment = await inTx((tx) =>
+        assignmentRepository.createAssignment(tx, {
+          matchCandidateId: secondCandidate.id,
+          assignedAt: later,
+        }),
+      );
+      expect(assignment.matchCandidateId).toBe(secondCandidate.id);
+    });
+
+    test('characterization: an open offer under a withdrawn admission blocks an offer under the re-admission', async () => {
+      const a = newId();
+      const request = await inTx((tx) => createRequestWithCandidates(tx, [a]));
+      const first = await inTx((tx) => currentCandidate(tx, request, a));
+      await inTx((tx) => createOffer(tx, request, a));
+      await inTx((tx) => matchCandidateRepository.withdrawCandidate(tx, first.id, later));
+      await inTx((tx) =>
+        matchCandidateRepository.addCandidates(tx, request.id, request.version, [
+          { technicianId: a, eligibilityResult: 'ELIGIBLE', eligibilityEvaluatedAt: later },
+        ]),
+      );
+      const blocked = await appRejection(inTx((tx) => createOffer(tx, request, a)));
+      expect(constraintOf(blocked)).toBe('job_offers_one_open_per_technician_key');
+    });
+
     test('an assignment rests on an offer made under its own admission, even after a re-admission', async () => {
       const a = newId();
       const request = await inTx((tx) => createRequestWithCandidates(tx, [a]));

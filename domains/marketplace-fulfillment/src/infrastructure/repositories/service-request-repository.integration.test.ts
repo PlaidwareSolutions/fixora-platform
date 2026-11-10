@@ -311,6 +311,42 @@ describe('FIX-FUL-001: the ServiceRequest aggregate', () => {
       expect(constraintOf(truncate)).toBe('match_candidates_no_delete');
     });
 
+    test('a withdrawal is finite and not before its admission', async () => {
+      const technicianId = newId();
+      const request = await inTx((tx) => createRequestWithCandidates(tx, [technicianId]));
+      const candidate = await inTx((tx) => currentCandidate(tx, request, technicianId));
+      for (const value of [new Date(evaluatedAt.getTime() - 1), 'infinity', '-infinity']) {
+        const error = await rejection(
+          inTx((tx) =>
+            write(tx, 'UPDATE fulfillment.match_candidates SET withdrawn_at = $2 WHERE id = $1', [
+              candidate.id,
+              value,
+            ]),
+          ),
+        );
+        expect(constraintOf(error), String(value)).toBe('match_candidates_withdrawn_check');
+      }
+      await expect(
+        inTx((tx) =>
+          matchCandidateRepository.withdrawCandidate(
+            tx,
+            candidate.id,
+            new Date(evaluatedAt.getTime() - 1),
+          ),
+        ),
+      ).rejects.toThrow(TypeError);
+      await expect(
+        inTx((tx) =>
+          matchCandidateRepository.withdrawCandidate(tx, candidate.id, new Date(Number.NaN)),
+        ),
+      ).rejects.toThrow(TypeError);
+      // at the admission's own time is allowed
+      const ok = await inTx((tx) =>
+        matchCandidateRepository.withdrawCandidate(tx, candidate.id, evaluatedAt),
+      );
+      expect(ok.withdrawnAt).toEqual(evaluatedAt);
+    });
+
     test('a technician has one current admission per request; withdrawal is write-once; re-admission is a new row', async () => {
       const technicianId = newId();
       const request = await inTx((tx) => createRequestWithCandidates(tx, [technicianId]));

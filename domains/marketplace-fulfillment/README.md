@@ -26,7 +26,7 @@ own requirements.
 | `src/contracts/public.ts`         | vocabularies and DTO types only; `events.ts` stays empty until FIX-FUL-004                    |
 
 Admissions (plan D-3): a `MatchCandidate` is an _admission_ of a technician to a request, with its
-own id and a write-once `withdrawn_at`. The database guarantees **current-admission integrity**: a
+own id and a write-once `withdrawn_at`. The database guarantees **admission-binding integrity**: a
 technician has at most one current admission per request, an offer or an assignment is bound to an
 admission id and holds the same request and technician as it (composite foreign key), an assignment
 that rests on an offer rests on an offer made under the same admission, and re-admitting a

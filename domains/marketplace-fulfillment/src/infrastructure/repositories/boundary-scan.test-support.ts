@@ -50,12 +50,14 @@ export function importFindings(source: string): string[] {
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));
 }
 
-/** A call of one of the gated writers (OD-W4-05, OD-W4-06) in code that is not the repository itself. */
+/**
+ * Any mention of one of the gated writers (OD-W4-05, OD-W4-06) in code that is not its own
+ * repository: a call, a destructuring or an alias. Defence in depth: the runtime refusal
+ * (`captureDecided`, `LOCATION_CAPTURE_DECIDED`) is the primary guard.
+ */
 export function gatedCallFindings(source: string): string[] {
   const code = stripComments(source);
-  return ['upsertLocation', 'appendEta'].filter((name) =>
-    new RegExp(`\\.${name}\\s*\\(`).test(code),
-  );
+  return ['upsertLocation', 'appendEta'].filter((name) => new RegExp(`\\b${name}\\b`).test(code));
 }
 
 /** The test-only switch of the location repository, outside its own file. */

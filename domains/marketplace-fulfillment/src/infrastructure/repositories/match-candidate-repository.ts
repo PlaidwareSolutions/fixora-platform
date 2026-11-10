@@ -174,6 +174,21 @@ export function createMatchCandidateRepository(): MatchCandidateRepository {
       assertTransaction(tx, operation);
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isDate(withdrawnAt), operation, 'withdrawnAt', 'a valid Date');
+      assertThat(Number.isFinite(withdrawnAt.getTime()), operation, 'withdrawnAt', 'finite');
+      // not before the admission: checked here for a clear TypeError, and by match_candidates_withdrawn_check
+      const current = (
+        await tx.query<CandidateRow>(
+          `SELECT ${COLUMNS} FROM fulfillment.match_candidates WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
+      if (current === undefined) throw new AppError(FULFILLMENT_MATCH_CANDIDATE_NOT_FOUND);
+      assertThat(
+        withdrawnAt.getTime() >= current.eligibility_evaluated_at.getTime(),
+        operation,
+        'withdrawnAt',
+        'not before the admission',
+      );
       // the guard trigger allows only null to a value; a second withdrawal is refused by the database
       const { rows } = await write<CandidateRow>(
         tx,

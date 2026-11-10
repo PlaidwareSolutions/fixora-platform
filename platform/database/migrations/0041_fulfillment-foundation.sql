@@ -146,6 +146,9 @@ CREATE TABLE fulfillment.match_candidates (
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT match_candidates_id_request_technician_key
     UNIQUE (id, service_request_id, technician_id),
+  -- a withdrawal is finite and not before the admission it ends (as assignments_ended_check)
+  CONSTRAINT match_candidates_withdrawn_check
+    CHECK (withdrawn_at IS NULL OR (isfinite(withdrawn_at) AND withdrawn_at >= eligibility_evaluated_at)),
   CONSTRAINT match_candidates_override_check
     CHECK ((eligibility_result = 'OVERRIDDEN') = (override_id IS NOT NULL))
 );

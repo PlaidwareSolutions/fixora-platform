@@ -89,6 +89,8 @@ describe('FIX-FUL-001 D-9: nothing writes a position or an ETA before OD-W4-05 a
     expect(
       captureSwitchFindings('createOperationalLocationRepository({ captureDecided: true })'),
     ).toEqual(['captureDecided']);
+    expect(gatedCallFindings('const { upsertLocation } = repo;')).toEqual(['upsertLocation']);
+    expect(gatedCallFindings('const f = repo.appendEta;')).toEqual(['appendEta']);
     expect(gatedCallFindings('// upsertLocation( is mentioned in a comment')).toEqual([]);
   });
 });
