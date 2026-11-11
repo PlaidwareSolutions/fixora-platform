@@ -83,7 +83,9 @@ export function CredentialRows({
             {credential.kind === 'INSURANCE' ? (
               <span data-testid="insurance-hint">
                 {' '}
-                <Link href={ROUTES.insurance}>Manage insurance</Link>
+                <Link href={ROUTES.insurance} className="action-link">
+                  Manage insurance
+                </Link>
               </span>
             ) : UPLOADABLE.has(credential.status) ? (
               renderUpload?.(credential)
@@ -143,7 +145,7 @@ export function AddCredentialForm({
         if (Object.keys(formProblems(form)).length === 0) onSubmit(form);
       }}
     >
-      <h3>Add a credential</h3>
+      <h2>Add a credential</h2>
       <p className="notice">
         A renewal is a new credential: add it here and the earlier one stays on record.
       </p>

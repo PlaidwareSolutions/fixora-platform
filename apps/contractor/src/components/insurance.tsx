@@ -113,7 +113,7 @@ export function RecordInsuranceForm({
         if (Object.keys(insuranceProblems(form)).length === 0) onSubmit(form);
       }}
     >
-      <h3>Record insurance</h3>
+      <h2>Record insurance</h2>
       <p className="notice">
         A renewal is a new record: add it here and the earlier one stays on file.
       </p>

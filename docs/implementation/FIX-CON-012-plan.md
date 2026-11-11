@@ -43,8 +43,31 @@
 
 ## 4. Evidence
 
-Battery table, the axe violations found (id, route, width, target) with their fix, the diff map, and the scope statement (no route, permission, migration, event or contract change) go in the completion record below.
+**Scope statement.** Screens only. No route, permission key, migration, event, OpenAPI contract, generated-client or API change; no new dependency (`@axe-core/playwright` is already in the E2E package). Diff: `apps/contractor/src` (`app/globals.css`, `components/app-shell.tsx`, `credentials.tsx`, `insurance.tsx`, `invite-technician.tsx`, `members.tsx`, `roster.tsx`, `app/page.tsx`), `tests/e2e/src/specs/con-012-baseline.spec.ts`, this plan and the requirement file.
+
+**What the scans found** (first run of `con-012-baseline.spec.ts` against the unmodified screens; 20 of 36 tests failed). Axe itself reported **no violation on any real screen at either width** (the nine specs already scanned at 1280 px; the 320 px scan adds none). The failures were the checks axe does not make:
+
+| Finding | Where | Fix |
+| --- | --- | --- |
+| Horizontal overflow: the header's navigation measured 970 px at 320 px (two-dimensional scroll, WCAG 1.4.10) | every signed-in screen | `header.shell` and its `ul` wrap (`flex-wrap`, row gap 0) |
+| Touch targets under 44 px: header links 18-24 px high | every signed-in screen at 320 px | stand-alone links get `min-height`/`min-width` 44 px (`header.shell a`, `.action-link`, links that are direct children of `main`, `li`, `section`, `div`) |
+| Touch targets: "Sign in" (entry), "Back to technicians" (invite, members, roster detail), "Invite a technician", "Company members", "Manage insurance" 18 px high | entry, invite, members, roster, credentials | `className="action-link"` on those links |
+| Touch targets: `select` 19 px high, narrower than inputs | service areas (3), credentials (1) | `select` joins the `button, input` 44 px rule and the input width/border rule |
+| Heading level skipped (h1 to h3): "Record insurance", "Add a credential" | insurance, credentials | `h3` to `h2` |
+| No focus placement after a client-side navigation (focus stayed on the departed link) | every in-app navigation | `AppShell` focuses `main` (`tabIndex={-1}`) on a pathname change, not on first render; `main:focus` has no ring (a landmark, not a control) |
+| No reduced-motion guard | `globals.css` | `@media (prefers-reduced-motion: reduce)` guard (nothing animates today) |
+| Axe `document-title`, `html-has-lang` on `#__next_error__` | technician detail | not an app defect: the spec's own mock answered `skills` in the wrong shape and the page threw; mock corrected (`skill_ids`). Recorded because it shows the scan reaches a crashed page and fails it |
+
+Checks that passed with no change: one `h1` per screen, one `main`, named `nav`, `html lang`, visible focus ring on every Tab stop of dashboard, roster and service areas, skip link first and landing in `main`, status/alert regions announced (`StateView` `role`), no motion under `prefers-reduced-motion`.
+
+**Tests.** `con-012-baseline.spec.ts`: 36 per-screen tests (14 screens x 320 and 1280 px, minus the table test) plus error state at 320 px, three keyboard tests, status announcement, reduced motion, route-table diff: 100 of 100 passed together with every other `con-*` spec (`playwright test con-`, dedicated database and ports; the heading and link changes broke no earlier locator). Contractor unit suite 212 passed (30 files). Lint, typecheck and prettier clean for `@fixora/contractor-web` and `@fixora/e2e-tests`.
+
+**Break-by-hand.** The first run is the break for overflow, target size, heading order and focus placement (the named test failed on the unfixed screens, passed after the fix); the axe test failed on the crashed technician page. Reduced motion, status announcement and the route-table diff were not seen to fail: they pass on code that already met them (stated, not claimed).
+
+**Deviations from the plan.** D8 (unit tests) not added: `app-shell` needs the organization provider and the repository's component tests are static-markup only; the E2E keyboard test proves the focus rule in a real browser. D3 (c) is checked at 320 px only (the desktop target is not a touch surface). The contractor has no tablet context (D1).
+
+**Questions surfaced, none blocking.** None of the findings is product policy; no copy was changed.
 
 ## 5. Completion
 
-(Set at the end.)
+Pending independent review and merge; DONE only by reconciliation after merge.

@@ -37,7 +37,9 @@ export default function EntryPage() {
         <StateView state="sign_in_unavailable" />
       ) : (
         <p>
-          <Link href={ROUTES.signIn}>Sign in</Link>
+          <Link href={ROUTES.signIn} className="action-link">
+            Sign in
+          </Link>
         </p>
       )}
     </>

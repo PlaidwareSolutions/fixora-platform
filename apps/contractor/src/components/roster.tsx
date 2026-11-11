@@ -145,9 +145,13 @@ export function RosterScreen() {
       <h1>Technicians</h1>
       <p className="notice">Statuses are as Fixora reports them.</p>
       <p>
-        <Link href={ROUTES.technicianInvite}>Invite a technician</Link>
+        <Link href={ROUTES.technicianInvite} className="action-link">
+          Invite a technician
+        </Link>
         {' | '}
-        <Link href={ROUTES.members}>Company members</Link>
+        <Link href={ROUTES.members} className="action-link">
+          Company members
+        </Link>
       </p>
       <RosterPage contractorId={view.organizationId} first />
     </>
@@ -287,7 +291,9 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
         ) : null}
       </SectionFrame>
       <p>
-        <Link href={ROUTES.technicians}>Back to technicians</Link>
+        <Link href={ROUTES.technicians} className="action-link">
+          Back to technicians
+        </Link>
       </p>
     </>
   );
