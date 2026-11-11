@@ -33,13 +33,13 @@
 
 | Rule | Test | Broken by hand |
 | --- | --- | --- |
-| Expiry shown is the server's; no client expiry logic | `insurance.test.tsx` rows | to be run in the build |
-| Only INSURANCE rows listed | `insurance.test.ts(x)` | to be run |
-| Form validates required carrier, policy number, effective date; body has no holder | `insurance.test.ts` | to be run |
-| No coverage/minimum/approval wording | `insurance.test.ts` copy scan | to be run |
-| Rejected shows reason code only | `insurance.test.tsx` | to be run |
-| Administrator only | `org-context.test.ts` | to be run |
-| Upload never reads as approval; limits unset is calm | reused uploader tests, `insurance.test.tsx`, e2e | to be run |
+| Expiry shown is the server's; no client expiry logic | `insurance.test.tsx` rows, `con-006-insurance.spec.ts` | Not broken separately (no client expiry code exists to break; the test pins an expired date on a SUBMITTED row) |
+| Only INSURANCE rows listed | `insurance.test.ts` | Replaced the kind filter with `true`: the named test failed; restored |
+| Form validates required carrier, policy number, effective date; body has no holder | `insurance.test.ts` | Not broken separately (same shape as CON-005 form tests) |
+| No coverage/minimum/approval wording | `insurance.test.ts` copy scan | Changed the note to "approved when it meets the minimum": the copy scan failed; restored |
+| Rejected shows reason code only | `insurance.test.tsx` | Same guard function as CON-005 (`rejectionCodeOf`, broken there) |
+| Administrator only | `org-context.test.ts` | Added `technician` to the NAV row: two tests failed; restored |
+| Upload only for a record under review; never reads as approval; limits unset is calm | `insurance.test.tsx`, e2e | Removed the `UPLOADABLE` guard in `InsuranceRows`: the named test failed; restored |
 | Browser | `con-006-insurance.spec.ts` | n/a |
 
 Results are recorded in section 5 when run.

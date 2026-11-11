@@ -1,6 +1,6 @@
 # FIX-CON-006 - Insurance management
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 17 (approved 2026-11-07)  
 **Priority:** P1  
@@ -63,11 +63,15 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 ## Acceptance Criteria
 
-- [ ] Expiry shows from the server.
+- [x] Expiry shows from the server.
 
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Completion record
+
+Built on branch `req/FIX-CON-006-insurance-management` (stacked on FIX-CON-005); plan `docs/implementation/FIX-CON-006-plan.md`. Screens only: `/insurance` over the existing `recordInsurance` and `listContractorCredentials` routes; no new route, permission, migration, event or contract change. The certificate upload reuses the FIX-CON-005 uploader. OD-W3-03 stays pending: no minimum, coverage type or proof standard is named or compared. DONE counts only after the reconciliation that follows merge to `main`.
 
 ## Out of Scope
 
