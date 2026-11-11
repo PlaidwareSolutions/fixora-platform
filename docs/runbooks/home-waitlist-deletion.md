@@ -21,6 +21,12 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 - Recovering a stuck delivery: as in the Diagnosis runbook (consumer names `event-consumer:home-intelligence.*`).
 - Open: clearing the household reference and provenance person links on account deletion is not built (`OD-HOME-007-01`); nothing is cleared meanwhile.
 
+## Operator notes
+
+- A later withdrawal while an intent is open restarts the protocol (a protocol reset: the cutoff advances, the intent returns to `REQUESTED` at the next generation with a fresh window). Expect two decision rows for such an intent; the old generation's answer is stale and ignored.
+- The hard-delete pass takes the oldest cleared intents first. An intent that keeps failing can crowd a batch: **watch the retained count** of each pass summary and look at the cause rather than raising the batch size.
+- The clearance and veto appliers are exported without an actor check (in-process only, as for Diagnosis).
+
 ## What not to do
 
 Edit `home.waitlist_deletion_intents` or `risk.deletion_decisions` by hand, or delete a waitlist entry of a held user: the guards refuse the first and a hold could be lost by the second. A hold is placed through Trust & Risk (`PlaceRetentionHold`).

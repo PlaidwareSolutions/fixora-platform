@@ -13,16 +13,25 @@
 -- FD-14 statement 2). window_ends_at is set by the clearance of Trust & Risk and holds a value decided
 -- as policy data (trust-risk.deletion-veto-window), never a literal here. No row is ever deleted.
 -- At most one open intent exists per user and reason.
+--
+-- Two instants, two jobs. requested_at anchors the veto window and is reset by every re-open or
+-- reset. entries_cutoff_at is the erasure cutoff: the hard delete removes only entries created at or
+-- before it. It is set from the withdrawal's effective instant, never moved by a re-open, and only
+-- ever advanced by a protocol reset (a later withdrawal while the intent is open): the intent returns
+-- to REQUESTED at the next generation with the window and decision cleared, so every cutoff has a
+-- full veto window granted after it was set.
 
 CREATE TABLE home.waitlist_deletion_intents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid CONSTRAINT waitlist_deletion_intents_user_id_check CHECK (user_id IS NOT NULL OR state = 'DELETED'),
+  -- the erasure removes the person link exactly: DELETED if and only if user_id is NULL
+  user_id uuid CONSTRAINT waitlist_deletion_intents_user_id_check CHECK ((state = 'DELETED') = (user_id IS NULL)),
   reason text NOT NULL CONSTRAINT waitlist_deletion_intents_reason_check
     CHECK (reason IN ('CONSENT_WITHDRAWN', 'ACCOUNT_DELETION')),
   generation integer NOT NULL DEFAULT 1 CONSTRAINT waitlist_deletion_intents_generation_check CHECK (generation >= 1),
   state text NOT NULL DEFAULT 'REQUESTED' CONSTRAINT waitlist_deletion_intents_state_check
     CHECK (state IN ('REQUESTED', 'CLEARED', 'VETOED', 'DELETED')),
   requested_at timestamptz NOT NULL,
+  entries_cutoff_at timestamptz NOT NULL,
   window_ends_at timestamptz,
   decided_at timestamptz,
   deleted_at timestamptz,
@@ -58,18 +67,30 @@ BEGIN
     OLD.state = NEW.state
     OR (OLD.state = 'REQUESTED' AND NEW.state IN ('CLEARED', 'VETOED'))
     OR (OLD.state = 'CLEARED' AND NEW.state IN ('DELETED', 'VETOED'))
-    OR (OLD.state = 'VETOED' AND NEW.state = 'REQUESTED' AND NEW.generation = OLD.generation + 1)
+    OR (OLD.state IN ('REQUESTED', 'CLEARED', 'VETOED') AND NEW.state = 'REQUESTED'
+        AND NEW.generation = OLD.generation + 1)
   ) THEN
     RAISE EXCEPTION 'home.waitlist_deletion_intents state move is not permitted'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'waitlist_deletion_intents_state_move';
   END IF;
+  -- the generation and the requested-at move only when the intent returns to REQUESTED at the next
+  -- generation (a re-open of a veto, or a protocol reset of any open intent)
   IF (NEW.generation IS DISTINCT FROM OLD.generation OR NEW.requested_at IS DISTINCT FROM OLD.requested_at)
-    AND NOT (OLD.state = 'VETOED' AND NEW.state = 'REQUESTED') THEN
-    RAISE EXCEPTION 'home.waitlist_deletion_intents generation and requested_at move only on a re-open'
+    AND NOT (NEW.state = 'REQUESTED' AND NEW.generation = OLD.generation + 1) THEN
+    RAISE EXCEPTION 'home.waitlist_deletion_intents generation and requested_at move only on a re-open or reset'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'waitlist_deletion_intents_fields_fixed';
   END IF;
+  -- the erasure cutoff only advances, and only on that same return to REQUESTED
+  IF NEW.entries_cutoff_at IS DISTINCT FROM OLD.entries_cutoff_at
+    AND NOT (NEW.state = 'REQUESTED' AND NEW.generation = OLD.generation + 1
+             AND NEW.entries_cutoff_at > OLD.entries_cutoff_at) THEN
+    RAISE EXCEPTION 'home.waitlist_deletion_intents entries_cutoff_at only advances, on a reset'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'waitlist_deletion_intents_cutoff_fixed';
+  END IF;
+  -- the window and the decision instant move only on a clearance or on the return to REQUESTED
   IF (NEW.window_ends_at IS DISTINCT FROM OLD.window_ends_at OR NEW.decided_at IS DISTINCT FROM OLD.decided_at)
-    AND NOT ((OLD.state = 'REQUESTED' AND NEW.state = 'CLEARED') OR (OLD.state = 'VETOED' AND NEW.state = 'REQUESTED')) THEN
+    AND NOT ((OLD.state = 'REQUESTED' AND NEW.state = 'CLEARED')
+             OR (NEW.state = 'REQUESTED' AND NEW.generation = OLD.generation + 1)) THEN
     RAISE EXCEPTION 'home.waitlist_deletion_intents window and decision instant move only on a clearance or a re-open'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'waitlist_deletion_intents_fields_fixed';
   END IF;

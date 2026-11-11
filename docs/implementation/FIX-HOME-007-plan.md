@@ -45,7 +45,7 @@ Consequence recorded as accepted: after a consent withdrawal the entry stays unt
 | D1 | Two-phase protocol applies to both triggers; removal is erasure | Section 2; ADR-0017 names this requirement |
 | D2 | Feature is consent-withdrawal and account-deletion removal, not zone-coverage conversion | Section 1; requirement, ADR-0011, HOME-005 part B |
 | D3 | Home has no hold port; hold check lives in Trust & Risk (requirement step 1 superseded) | ADR-0017 outranks the requirement file |
-| D4 | One open intent per (user, reason); hard delete limited to entries created at or before requested-at | Avoids deleting an entry joined after re-consent |
+| D4 | One open intent per (user, reason); hard delete limited to entries created at or before `entries_cutoff_at` (superseded by D11) | Avoids deleting an entry joined after re-consent |
 | D5 | No intent when the user has no entries | Nothing to delete; idempotent |
 | D6 | No "deleted" event; one audit row per entry | Requirement: Events Published none; only the intent event is a gap (ADR-0017 requires it) |
 | D7 | Nothing wired into production bootstrap | OD-0011-2 open; FIX-DIAG-008 precedent |
@@ -69,3 +69,19 @@ No requirement builds contacting or converting a waitlisted homeowner when their
 ## 7. Acceptance map (planned)
 
 AC-01: consent-withdrawn consumer to deleted entries (integration with a fake decision path and with the real Trust & Risk consumer and sweep). AC-02: duplicate delivery changes nothing. AC-03: with no hold, entries are removed after clearance; with a hold or an unreadable hold, none. AC-04: property rows untouched (asserted). AC-05: architecture test (no import of another domain's package; extended scan). AC-06: completion report cites the Wave 1 exit-gate item "account deletion" as carried here for the waitlist half, with Q-1 as the stated remainder.
+
+## 8. Fix round (combined review, 2026-11-11; coordinator rulings)
+
+Two columns, two jobs: `requested_at` is only the veto-window anchor (reset by every re-open or reset); the new `entries_cutoff_at` is the erasure cutoff, set from the withdrawal's `effective_at` (the account deletion's for that reason), never moved by a re-open, advanced only by a protocol reset. The hard delete uses `entries_cutoff_at` only. Migration 0046 is amended in place (it has not merged).
+
+| Finding | Fix | Proof |
+| --- | --- | --- |
+| M1 a second withdrawal during an open intent was dropped | D11: on a later `CONSENT_WITHDRAWN` while an intent is REQUESTED, CLEARED or VETOED, a PROTOCOL RESET: cutoff to the later instant, REQUESTED at generation+1, window and decision cleared, `requested_at` restarted, a fresh `HOME_WAITLIST_DELETION_REQUESTED`. An older or equal instant is a replay. Trust & Risk records a new decision row per (intent, generation) (`ON CONFLICT (intent_id, generation) DO NOTHING`); the old generation's decision, if it clears later, is stale for Home | worker suite M1 (both decision rows, the second entry survives the first window and goes after its own) |
+| M2 a re-open widened the cutoff | falls out of the split | worker suite M2 (hold, re-consent entry joined during the veto, release, re-open, clear: that entry survives) |
+| Minor: queue lag | cutoff from the event's `effective_at`, not the consumer clock | M1 and M2 use event instants |
+| Minor 1 plain Error on an out-of-order re-open | typed retryable `HOME_WAITLIST_DELETION_OUT_OF_ORDER` (domain errors, on no route list) | unit and worker tests assert the code |
+| Minor 2 erasure not enforced by the DB | CHECK `(state = 'DELETED') = (user_id IS NULL)`; the cutoff guard | break-by-hand: the old CHECK or no cutoff guard fails a named test |
+| Minor 3 random completion audit resource id | the intent id | worker test |
+| Minor 4 architecture scan misses `"risk"."x"` | the regex accepts quoted identifiers | break-by-hand: the old regex fails the scan's own self-test |
+
+Recorded limitations (no code): `listDue` is oldest-first, so persistently failing intents can crowd a batch (the Diagnosis pattern; operators watch the retained count); the exported clearance and veto appliers carry no actor check (the Diagnosis precedent; in-process only, reachable only through `./application`).

@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
-
 import { recordAuditEvent } from '@fixora/platform-audit';
+import { AppError } from '@fixora/platform-errors';
 import type { Transaction } from '@fixora/platform-database';
 import {
   SYSTEM_ACTORS,
@@ -12,6 +11,7 @@ import type { Logger } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
+import { HOME_WAITLIST_DELETION_OUT_OF_ORDER } from '../../domain/errors/home-errors.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
 import {
   ACCOUNT_DELETED_CONSUMER,
@@ -100,15 +100,25 @@ async function recordIntent(
   where: string,
   actorKey: string,
   reason: WaitlistDeletionReason,
-  input: { readonly actor: unknown; readonly userId: string; readonly requestedAt: Date },
+  input: {
+    readonly actor: unknown;
+    readonly userId: string;
+    readonly requestedAt: Date;
+    readonly entriesCutoffAt: Date;
+  },
+  reset: boolean,
 ): Promise<DeletionOutcome> {
   const actor = actorOf(deps, actorKey, input.actor, where);
   if (!isUuid(input.userId)) throw new TypeError(`${where}: userId must be a uuid`);
-  if (!isDate(input.requestedAt)) throw new TypeError(`${where}: requestedAt must be a valid Date`);
+  if (!isDate(input.requestedAt) || !isDate(input.entriesCutoffAt)) {
+    throw new TypeError(`${where}: requestedAt and entriesCutoffAt must be valid Dates`);
+  }
   const intent = await repositoryOf(deps).recordIntent(tx, {
     userId: input.userId.toLowerCase(),
     reason,
     requestedAt: input.requestedAt,
+    entriesCutoffAt: input.entriesCutoffAt,
+    reset,
   });
   if (intent === undefined) return 'skipped';
   await deps.outbox.append(tx, waitlistDeletionRequestedEvent(actor, intent));
@@ -128,7 +138,10 @@ async function recordIntent(
 export interface RecordIntentInput {
   readonly actor: unknown;
   readonly userId: string;
+  /** The veto-window anchor: the consumer's clock. */
   readonly requestedAt: Date;
+  /** The erasure cutoff: the event's effective instant (not the consumer's clock). */
+  readonly entriesCutoffAt: Date;
 }
 
 /** `USER_DELETION_DUE`, phase 1: an intent for the user's waitlist entries, when there are any. Idempotent. */
@@ -144,12 +157,17 @@ export function recordAccountDeletionIntent(
     ACCOUNT_DELETED_CONSUMER,
     'ACCOUNT_DELETION',
     input,
+    false, // a repeated account-deletion event is a replay, never a reset
   );
 }
 
 /**
  * `CONSENT_WITHDRAWN`, phase 1: for the waitlist consent only, an intent for the user's entries,
- * when there are any. Any other consent type is skipped. Idempotent.
+ * when there are any. Any other consent type is skipped. A later withdrawal while an intent of this
+ * reason is open (REQUESTED, CLEARED or VETOED) is a PROTOCOL RESET: the erasure cutoff advances to
+ * the later effective instant, the intent returns to REQUESTED at the next generation with the window
+ * and decision cleared, and the intent is published again, so the later cutoff is never covered by a
+ * clearance granted before it was set. An older or equal withdrawal is a replay and changes nothing.
  */
 export function recordConsentWithdrawalIntent(
   deps: WaitlistDeletionDeps,
@@ -167,6 +185,7 @@ export function recordConsentWithdrawalIntent(
     CONSENT_WITHDRAWN_CONSUMER,
     'CONSENT_WITHDRAWN',
     input,
+    true, // a later withdrawal while an intent is open is a protocol reset, never dropped
   );
 }
 
@@ -234,7 +253,7 @@ export async function reopenIntent(
       current?.generation === input.generation &&
       (current.state === 'REQUESTED' || current.state === 'CLEARED')
     ) {
-      throw new Error('reopenIntent: a re-open arrived before the veto it follows; retry');
+      throw new AppError(HOME_WAITLIST_DELETION_OUT_OF_ORDER);
     }
     return 'skipped';
   }
@@ -335,7 +354,7 @@ async function deleteOne(
     if (intent.userId === null) throw new TypeError('a cleared intent has no user');
     const removed = await repository.deleteEntriesUpTo(tx, {
       userId: intent.userId,
-      cutoff: intent.requestedAt,
+      cutoff: intent.entriesCutoffAt,
     });
     for (const entry of removed) {
       await recordAuditEvent(
@@ -356,7 +375,7 @@ async function deleteOne(
       {
         actor,
         action: 'home.waitlist_deletion.completed',
-        resource: { type: 'waitlist_deletion_intent', id: randomUUID() },
+        resource: { type: 'waitlist_deletion_intent', id: intent.id },
         after: { reason: intent.reason, deleted: removed.length },
       },
       auditOptions(runtime),

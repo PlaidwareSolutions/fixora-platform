@@ -12,11 +12,13 @@ import type {
 import {
   ACCOUNT_DELETED_CONSUMER,
   CONSENT_WITHDRAWN_CONSUMER,
+  DELETION_REOPENED_CONSUMER,
   HARD_DELETE_ACTOR_KEY,
 } from '../../domain/value-objects/waitlist-deletion.js';
 import {
   recordAccountDeletionIntent,
   recordConsentWithdrawalIntent,
+  reopenIntent,
   runWaitlistHardDeletePass,
 } from './waitlist-deletion-operations.js';
 import { waitlistDeletionRequestedEvent } from './waitlist-deletion-events.js';
@@ -32,6 +34,7 @@ const intent: WaitlistDeletionIntent = Object.freeze({
   generation: 1,
   state: 'REQUESTED',
   requestedAt: new Date('2027-01-01T00:00:00Z'),
+  entriesCutoffAt: new Date('2027-01-01T00:00:00Z'),
   windowEndsAt: null,
   version: 1,
 });
@@ -49,6 +52,7 @@ describe('FIX-HOME-007 waitlist deletion operations (unit)', () => {
       userId: randomUUID(),
       consentType: 'media_capture',
       requestedAt: new Date(),
+      entriesCutoffAt: new Date(),
     });
     expect(result).toBe('skipped');
   });
@@ -59,6 +63,7 @@ describe('FIX-HOME-007 waitlist deletion operations (unit)', () => {
         actor: actor(CONSENT_WITHDRAWN_CONSUMER), // registered, but not this operation's actor
         userId: randomUUID(),
         requestedAt: new Date(),
+        entriesCutoffAt: new Date(),
       }),
     ).rejects.toThrow(TypeError);
     await expect(
@@ -66,6 +71,7 @@ describe('FIX-HOME-007 waitlist deletion operations (unit)', () => {
         actor: { type: 'user', id: randomUUID() },
         userId: randomUUID(),
         requestedAt: new Date(),
+        entriesCutoffAt: new Date(),
       }),
     ).rejects.toThrow(TypeError);
     await expect(
@@ -73,6 +79,7 @@ describe('FIX-HOME-007 waitlist deletion operations (unit)', () => {
         actor: actor(ACCOUNT_DELETED_CONSUMER),
         userId: 'not-a-uuid',
         requestedAt: new Date(),
+        entriesCutoffAt: new Date(),
       }),
     ).rejects.toThrow(TypeError);
   });
@@ -107,5 +114,25 @@ describe('FIX-HOME-007 waitlist deletion operations (unit)', () => {
     expect(() =>
       waitlistDeletionRequestedEvent(actor(ACCOUNT_DELETED_CONSUMER), { ...intent, userId: null }),
     ).toThrow(TypeError);
+  });
+
+  test('a re-open that overtakes its veto is a typed retryable refusal, not a plain error (M-minor 1)', async () => {
+    const repository = {
+      reopen: () => Promise.resolve(undefined),
+      findIntent: () => Promise.resolve({ ...intent, state: 'REQUESTED' as const }),
+    } as unknown as WaitlistDeletionRepository;
+    const failure = await reopenIntent({ outbox, repository }, TX, {
+      actor: actor(DELETION_REOPENED_CONSUMER),
+      intentId: intent.id,
+      generation: 1,
+      requestedAt: new Date(),
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toMatchObject({
+      code: 'HOME_WAITLIST_DELETION_OUT_OF_ORDER',
+      retryable: true,
+    });
   });
 });

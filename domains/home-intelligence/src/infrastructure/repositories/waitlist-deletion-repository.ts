@@ -22,7 +22,10 @@ export interface WaitlistDeletionIntent {
   readonly reason: WaitlistDeletionReason;
   readonly generation: number;
   readonly state: WaitlistDeletionState;
+  /** The veto-window anchor: reset by every re-open or reset. */
   readonly requestedAt: Date;
+  /** The erasure cutoff: the withdrawal's instant, never moved by a re-open, advanced only by a reset. */
+  readonly entriesCutoffAt: Date;
   readonly windowEndsAt: Date | null;
   readonly version: number;
 }
@@ -40,12 +43,13 @@ interface IntentRow extends QueryRow {
   readonly generation: number;
   readonly state: WaitlistDeletionState;
   readonly requested_at: Date;
+  readonly entries_cutoff_at: Date;
   readonly window_ends_at: Date | null;
   readonly version: number;
 }
 
 const INTENT_COLUMNS =
-  'id, user_id, reason, generation, state, requested_at, window_ends_at, version';
+  'id, user_id, reason, generation, state, requested_at, entries_cutoff_at, window_ends_at, version';
 
 const toIntent = (row: IntentRow): WaitlistDeletionIntent =>
   Object.freeze({
@@ -55,15 +59,20 @@ const toIntent = (row: IntentRow): WaitlistDeletionIntent =>
     generation: row.generation,
     state: row.state,
     requestedAt: row.requested_at,
+    entriesCutoffAt: row.entries_cutoff_at,
     windowEndsAt: row.window_ends_at,
     version: row.version,
   });
 
 export interface WaitlistDeletionRepository {
   /**
-   * Phase 1: one REQUESTED intent for the user and reason when the user has at least one entry and
-   * no open intent of that reason exists. `undefined` when nothing was recorded (no entries, or an
-   * open intent exists). Idempotent: a repeat inserts nothing.
+   * Phase 1: one REQUESTED intent for the user and reason when the user has at least one entry and no
+   * open intent of that reason exists; the erasure cutoff is `entriesCutoffAt` (the withdrawal's
+   * effective instant). When an open intent exists and `reset` is true and the new cutoff is later
+   * than the intent's, a PROTOCOL RESET instead: the cutoff advances, the intent returns to REQUESTED
+   * at the next generation with the window and decision cleared, and `requestedAt` restarts the
+   * window, so the later cutoff gets a full veto window. `undefined` when nothing was recorded
+   * (no entries, an open intent without a reset, or a cutoff that is not later). Idempotent.
    */
   recordIntent(
     tx: Transaction,
@@ -71,6 +80,8 @@ export interface WaitlistDeletionRepository {
       readonly userId: string;
       readonly reason: WaitlistDeletionReason;
       readonly requestedAt: Date;
+      readonly entriesCutoffAt: Date;
+      readonly reset: boolean;
     },
   ): Promise<WaitlistDeletionIntent | undefined>;
   findIntent(
@@ -121,16 +132,29 @@ const implementation: WaitlistDeletionRepository = {
   async recordIntent(tx, input) {
     assertTransaction(tx, 'WaitlistDeletionRepository.recordIntent');
     assertUuid(input.userId, 'WaitlistDeletionRepository.recordIntent', 'userId');
-    const result = await write<IntentRow>(
+    const inserted = await write<IntentRow>(
       tx,
-      `INSERT INTO home.waitlist_deletion_intents (user_id, reason, requested_at)
-       SELECT $1, $2, $3
+      `INSERT INTO home.waitlist_deletion_intents (user_id, reason, requested_at, entries_cutoff_at)
+       SELECT $1, $2, $3, $4
         WHERE EXISTS (SELECT 1 FROM home.waitlist_entries WHERE user_id = $1)
        ON CONFLICT (user_id, reason) WHERE state <> 'DELETED' DO NOTHING
        RETURNING ${INTENT_COLUMNS}`,
-      [input.userId, input.reason, input.requestedAt],
+      [input.userId, input.reason, input.requestedAt, input.entriesCutoffAt],
     );
-    const row = result.rows[0];
+    const created = inserted.rows[0];
+    if (created !== undefined) return toIntent(created);
+    if (!input.reset) return undefined;
+    const reset = await write<IntentRow>(
+      tx,
+      `UPDATE home.waitlist_deletion_intents
+          SET state = 'REQUESTED', generation = generation + 1, requested_at = $3,
+              entries_cutoff_at = $4, window_ends_at = NULL, decided_at = NULL,
+              version = version + 1, updated_at = now()
+        WHERE user_id = $1 AND reason = $2 AND state <> 'DELETED' AND entries_cutoff_at < $4
+      RETURNING ${INTENT_COLUMNS}`,
+      [input.userId, input.reason, input.requestedAt, input.entriesCutoffAt],
+    );
+    const row = reset.rows[0];
     return row === undefined ? undefined : toIntent(row);
   },
 

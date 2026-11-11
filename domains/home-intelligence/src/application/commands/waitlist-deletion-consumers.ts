@@ -102,7 +102,7 @@ export function createWaitlistDeletionConsumers(
       eventType: USER_DELETION_DUE_EVENT_TYPE,
       versions: [1],
       async handle(tx, event: EventEnvelope) {
-        const payload = payloadOf(event, ACCOUNT_DELETED_CONSUMER, ['user_id']);
+        const payload = payloadOf(event, ACCOUNT_DELETED_CONSUMER, ['user_id', 'effective_at']);
         if (!isUuid(payload.user_id)) {
           throw new TypeError(`${ACCOUNT_DELETED_CONSUMER}: invalid user id`);
         }
@@ -111,6 +111,8 @@ export function createWaitlistDeletionConsumers(
           actor: actor(ACCOUNT_DELETED_CONSUMER),
           userId: typed.user_id,
           requestedAt: clock(),
+          // the account deletion's instant: no entry can be created after it
+          entriesCutoffAt: asDate(typed.effective_at, ACCOUNT_DELETED_CONSUMER),
         });
       },
     }),
@@ -128,12 +130,13 @@ export function createWaitlistDeletionConsumers(
           throw new TypeError(`${CONSENT_WITHDRAWN_CONSUMER}: invalid payload`);
         }
         const typed = payload as unknown as ConsentWithdrawnPayloadV1;
-        asDate(typed.effective_at, CONSENT_WITHDRAWN_CONSUMER);
         return recordConsentWithdrawalIntent(d, tx, {
           actor: actor(CONSENT_WITHDRAWN_CONSUMER),
           userId: typed.user_id,
           consentType: typed.consent_type,
           requestedAt: clock(),
+          // the erasure cutoff is the withdrawal's own instant, not the consumer's (queue lag)
+          entriesCutoffAt: asDate(typed.effective_at, CONSENT_WITHDRAWN_CONSUMER),
         });
       },
     }),

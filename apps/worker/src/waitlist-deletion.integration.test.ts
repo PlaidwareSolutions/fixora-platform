@@ -603,7 +603,11 @@ describe('FIX-HOME-007 waitlist deletion under the two-phase protocol, end to en
     const reopenAt = new Date(end.getTime() + HOUR);
     now = reopenAt;
     await sweep(reopenAt);
-    await unavailable(deliver(REOPENED)); // the re-open overtakes the veto
+    const early = await deliver(REOPENED).then(
+      () => undefined,
+      (error: unknown) => error,
+    ); // the re-open overtakes the veto
+    expect(early).toMatchObject({ code: 'HOME_WAITLIST_DELETION_OUT_OF_ORDER', retryable: true });
     const stuck = (await intentsOf(user))[0];
     expect([stuck?.state, stuck?.generation]).toEqual(['REQUESTED', 1]);
     await deliver(VETOED);
@@ -611,6 +615,96 @@ describe('FIX-HOME-007 waitlist deletion under the two-phase protocol, end to en
     await deliver(REOPENED);
     const settled = (await intentsOf(user))[0];
     expect([settled?.state, settled?.generation]).toEqual(['REQUESTED', 2]);
+  });
+
+  test('M1: a second withdrawal inside the open window is not dropped: the protocol re-runs and the later entry goes only after its own full window', async () => {
+    now = at(6000);
+    const user = randomUUID();
+    const entryA = await addEntry(user, '77406', at(5990));
+    await withdraw(user, 'waitlist'); // effective at(6000)
+    await deliver(WITHDRAWN);
+    await deliver(REQUESTED);
+    const [first] = await intentsOf(user);
+    expect([first?.generation, first?.state]).toEqual([1, 'REQUESTED']);
+
+    // the user consents again, joins for another ZIP, then withdraws again inside the window
+    now = at(6010);
+    const entryB = await addEntry(user, '77407', at(6005));
+    await withdraw(user, 'waitlist'); // effective at(6010)
+    await deliver(WITHDRAWN);
+    const [reset] = await intentsOf(user);
+    expect(reset).toMatchObject({ id: first?.id, generation: 2, state: 'REQUESTED' });
+    expect(reset?.requested_at.getTime()).toBe(at(6010).getTime()); // a fresh window
+    const cutoff = await ta().rows<{ entries_cutoff_at: Date }>(
+      'SELECT entries_cutoff_at FROM home.waitlist_deletion_intents WHERE id = $1',
+      [first?.id ?? ''],
+    );
+    expect(cutoff[0]?.entries_cutoff_at.getTime()).toBe(at(6010).getTime()); // the later withdrawal
+    await deliver(REQUESTED); // a new decision row per generation (ON CONFLICT per intent and generation)
+    expect((await decisions(first?.id ?? '')).map((r) => [r.generation, r.decision])).toEqual([
+      [1, 'PENDING'],
+      [2, 'PENDING'],
+    ]);
+
+    // the first window ends: generation 1 clears at Trust & Risk, but its answer is stale for Home
+    now = at(6000 + WINDOW_HOURS);
+    await sweep(now);
+    await deliver(CLEARED);
+    expect((await intentsOf(user))[0]).toMatchObject({ generation: 2, state: 'REQUESTED' });
+    expect(await hardDelete(new Date(now.getTime() + HOUR))).toBeDefined();
+    expect((await entries(user)).map((e) => e.id).sort()).toEqual([entryA, entryB].sort());
+
+    // only after the second window is both deleted
+    now = at(6010 + WINDOW_HOURS);
+    await sweep(now);
+    await deliver(CLEARED);
+    await hardDelete(new Date(now.getTime() + HOUR));
+    expect(await entries(user)).toEqual([]);
+  });
+
+  test('M2: an entry joined during the veto survives the re-open and the clearance; only entries from before the withdrawal go', async () => {
+    now = at(7000);
+    const user = randomUUID();
+    await addEntry(user, '77406', at(6990)); // before the withdrawal
+    const hold = await placeHold(user);
+    await withdraw(user, 'waitlist'); // effective at(7000), under a hold
+    await deliver(WITHDRAWN);
+    await deliver(REQUESTED);
+    await deliver(VETOED);
+    expect((await intentsOf(user))[0]?.state).toBe('VETOED');
+
+    // re-consent and a new entry while vetoed, then the hold is released and the intent re-opens
+    now = at(7010);
+    const fresh = await addEntry(user, '77407', at(7005));
+    await releaseHold(hold);
+    await sweep(now);
+    await deliver(REOPENED);
+    await deliver(REQUESTED);
+    const [reopened] = await intentsOf(user);
+    expect([reopened?.generation, reopened?.state]).toEqual([2, 'REQUESTED']);
+    const cutoff = await ta().rows<{ entries_cutoff_at: Date }>(
+      'SELECT entries_cutoff_at FROM home.waitlist_deletion_intents WHERE id = $1',
+      [reopened?.id ?? ''],
+    );
+    expect(cutoff[0]?.entries_cutoff_at.getTime()).toBe(at(7000).getTime()); // the re-open never moves it
+
+    now = at(7010 + WINDOW_HOURS);
+    await sweep(now);
+    await deliver(CLEARED);
+    await hardDelete(new Date(now.getTime() + HOUR));
+    expect(await entries(user)).toEqual([{ id: fresh }]); // the fresh-consent entry survives
+  });
+
+  test('the completion audit row is traceable to its intent (the intent id, no person)', async () => {
+    const rows = await ta().rows<{ resource_id: string }>(
+      "SELECT resource_id FROM platform.audit_events WHERE action = 'home.waitlist_deletion.completed'",
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    const ids = await ta().rows<{ id: string }>(
+      "SELECT id FROM home.waitlist_deletion_intents WHERE state = 'DELETED'",
+    );
+    const known = new Set(ids.map((r) => r.id));
+    for (const row of rows) expect(known.has(row.resource_id)).toBe(true);
   });
 
   test('a CLEARED intent whose window has not ended is not deleted, whatever its state says (the window gate)', async () => {

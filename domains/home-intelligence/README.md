@@ -428,7 +428,7 @@ line, never an audit row. No Wave 1 Home command is policy-governed, so the doma
 
 The Home side of the two-phase deletion protocol for a user's waitlist entries, built and **not
 switched on** (`docs/runbooks/home-waitlist-deletion.md`). Migration `0046` (provisional number;
-renumbered at merge) adds `home.waitlist_deletion_intents` (the tombstone: reason
+renumbered at merge) adds `home.waitlist_deletion_intents` (the tombstone with its erasure cutoff `entries_cutoff_at`, separate from the veto-window anchor `requested_at`: reason
 `CONSENT_WITHDRAWN` or `ACCOUNT_DELETION`, generation, state `REQUESTED`/`CLEARED`/`VETOED`/`DELETED`,
 the end of the veto window; a guard keeps identity fixed, state moves one-way, `DELETED` final and
 no row deletable). `./application` exports composable units; no deployable composes them.
@@ -438,7 +438,7 @@ no row deletable). `./application` exports composable units; no deployable compo
 | `createWaitlistDeletionConsumers`                                                             | The five consumers under `consumeOnce`: `home-intelligence.account-deleted` (`USER_DELETION_DUE`), `.consent-withdrawn` (`CONSENT_WITHDRAWN`, waitlist consent only), `.deletion-cleared`, `.deletion-vetoed`, `.deletion-reopened` |
 | `recordWaitlistAccountDeletionIntent`, `recordWaitlistConsentWithdrawalIntent`                | Phase 1: an intent when the user has entries, and `HOME_WAITLIST_DELETION_REQUESTED` through the outbox in the same transaction. No entry is touched                                                                                |
 | `applyWaitlistDeletionClearance`, `applyWaitlistDeletionVeto`, `reopenWaitlistDeletionIntent` | Store Trust & Risk's answers; a stale generation is skipped                                                                                                                                                                         |
-| `runWaitlistHardDeletePass`                                                                   | Phase 3: deletes the entries (created at or before the request) of intents that are cleared and past their window, one audit row per entry (id and market, never the ZIP)                                                           |
+| `runWaitlistHardDeletePass`                                                                   | Phase 3: deletes the entries (created at or before the intent's `entries_cutoff_at`) of intents that are cleared and past their window, one audit row per entry (id and market, never the ZIP)                                      |
 
 Home asks no hold question itself: the hold check is Trust & Risk's own consumer
 (`trust-risk.home-deletion-requested`, then the existing sweep). `LeaveWaitlist` stays immediate and

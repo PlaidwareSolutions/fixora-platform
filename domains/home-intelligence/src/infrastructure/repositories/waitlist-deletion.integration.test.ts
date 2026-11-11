@@ -54,7 +54,17 @@ describe('FIX-HOME-007 waitlist deletion intents (migration 0046)', () => {
   const record = (
     userId: string,
     reason: 'CONSENT_WITHDRAWN' | 'ACCOUNT_DELETION' = 'CONSENT_WITHDRAWN',
-  ) => db().transaction((tx) => repository.recordIntent(tx, { userId, reason, requestedAt: T0 }));
+    options: { cutoff?: Date; requestedAt?: Date; reset?: boolean } = {},
+  ) =>
+    db().transaction((tx) =>
+      repository.recordIntent(tx, {
+        userId,
+        reason,
+        requestedAt: options.requestedAt ?? T0,
+        entriesCutoffAt: options.cutoff ?? T0,
+        reset: options.reset ?? false,
+      }),
+    );
 
   test('an intent is recorded only for a user with entries, once per open reason', async () => {
     const user = newId();
@@ -178,5 +188,113 @@ describe('FIX-HOME-007 waitlist deletion intents (migration 0046)', () => {
     expect(left.rows).toEqual([{ postal_code: '77408' }]);
     const others = await sql('SELECT 1 FROM home.waitlist_entries WHERE user_id = $1', [other]);
     expect(others.rows).toHaveLength(1);
+  });
+
+  test('the erasure removes the person link exactly: DELETED with any user id is refused by the database (break-by-hand)', async () => {
+    const user = newId();
+    await entry(user, '77406', T0);
+    const id = (await record(user))?.id ?? '';
+    await db().transaction((tx) =>
+      repository.applyClearance(tx, { id, generation: 1, windowEndsAt: T0, decidedAt: T0 }),
+    );
+    // a different uuid, and the unchanged user id, are both refused
+    for (const value of [newId(), user]) {
+      expect(
+        constraintOf(
+          await rejection(
+            sql(
+              "UPDATE home.waitlist_deletion_intents SET state = 'DELETED', deleted_at = now(), user_id = $2 WHERE id = $1",
+              [id, value],
+            ),
+          ),
+        ),
+      ).toBe('waitlist_deletion_intents_user_id_check');
+    }
+    // and a non-deleted intent cannot lose its user link
+    expect(
+      constraintOf(
+        await rejection(
+          sql('UPDATE home.waitlist_deletion_intents SET user_id = NULL WHERE id = $1', [id]),
+        ),
+      ),
+    ).toBe('waitlist_deletion_intents_identity_fixed');
+  });
+
+  test('the cutoff is fixed except on a reset: a re-open keeps it, a reset advances it, it never moves back (guard)', async () => {
+    const user = newId();
+    await entry(user, '77406', T0);
+    const later = new Date(T0.getTime() + 3_600_000);
+    const id = (await record(user, 'CONSENT_WITHDRAWN', { cutoff: T0 }))?.id ?? '';
+    expect(
+      constraintOf(
+        await rejection(
+          sql('UPDATE home.waitlist_deletion_intents SET entries_cutoff_at = $2 WHERE id = $1', [
+            id,
+            later,
+          ]),
+        ),
+      ),
+    ).toBe('waitlist_deletion_intents_cutoff_fixed');
+    await db().transaction((tx) => repository.applyVeto(tx, { id, generation: 1 }));
+    const reopened = await db().transaction((tx) =>
+      repository.reopen(tx, { id, generation: 1, requestedAt: later }),
+    );
+    expect(reopened?.entriesCutoffAt.getTime()).toBe(T0.getTime()); // a re-open never moves the cutoff
+    expect(reopened?.requestedAt.getTime()).toBe(later.getTime());
+    // a cutoff that goes backwards on a generation bump is refused
+    expect(
+      constraintOf(
+        await rejection(
+          sql(
+            'UPDATE home.waitlist_deletion_intents SET generation = 3, entries_cutoff_at = $2 WHERE id = $1',
+            [id, new Date(T0.getTime() - 1000)],
+          ),
+        ),
+      ),
+    ).toBe('waitlist_deletion_intents_cutoff_fixed');
+  });
+
+  test('a protocol reset: a later withdrawal advances the cutoff and restarts the window from REQUESTED, CLEARED and VETOED; an older or equal one is a replay', async () => {
+    for (const open of ['REQUESTED', 'CLEARED', 'VETOED'] as const) {
+      const user = newId();
+      await entry(user, '77406', T0);
+      const id = (await record(user, 'CONSENT_WITHDRAWN', { cutoff: T0 }))?.id ?? '';
+      if (open === 'CLEARED') {
+        await db().transaction((tx) =>
+          repository.applyClearance(tx, { id, generation: 1, windowEndsAt: T0, decidedAt: T0 }),
+        );
+      }
+      if (open === 'VETOED')
+        await db().transaction((tx) => repository.applyVeto(tx, { id, generation: 1 }));
+      const t1 = new Date(T0.getTime() + 7_200_000);
+      // an equal or older cutoff changes nothing
+      expect(
+        await record(user, 'CONSENT_WITHDRAWN', { cutoff: T0, requestedAt: t1, reset: true }),
+        open,
+      ).toBeUndefined();
+      const reset = await record(user, 'CONSENT_WITHDRAWN', {
+        cutoff: t1,
+        requestedAt: t1,
+        reset: true,
+      });
+      expect(reset, open).toMatchObject({
+        id,
+        state: 'REQUESTED',
+        generation: 2,
+        windowEndsAt: null,
+      });
+      expect(reset?.entriesCutoffAt.getTime()).toBe(t1.getTime());
+      expect(reset?.requestedAt.getTime()).toBe(t1.getTime());
+    }
+    // without the reset flag (an account deletion replay) an open intent is left alone
+    const user = newId();
+    await entry(user, '77406', T0);
+    await record(user, 'ACCOUNT_DELETION');
+    expect(
+      await record(user, 'ACCOUNT_DELETION', {
+        cutoff: new Date(T0.getTime() + 1000),
+        reset: false,
+      }),
+    ).toBeUndefined();
   });
 });

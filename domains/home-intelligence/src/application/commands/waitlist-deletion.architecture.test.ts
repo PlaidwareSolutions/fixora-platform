@@ -37,7 +37,7 @@ const stripComments = (source: string): string =>
 export function foreignTables(source: string): string[] {
   const found: string[] = [];
   for (const match of stripComments(source).matchAll(
-    /\b(?:FROM|JOIN|INTO|UPDATE|TRUNCATE(?:\s+TABLE)?)\s+([a-z_]+)\.([a-z_]+)/gi,
+    /\b(?:FROM|JOIN|INTO|UPDATE|TRUNCATE(?:\s+TABLE)?)\s+"?([a-z_]+)"?\."?([a-z_]+)"?/gi,
   )) {
     if (match[1]?.toLowerCase() !== 'home') found.push(`${match[1] ?? ''}.${match[2] ?? ''}`);
   }
@@ -54,6 +54,10 @@ describe('FIX-HOME-007 AC-05: the waitlist deletion protocol touches only the ho
       `INSERT INTO ${foreign('diagnosis', 'deletion_intents')} (a) VALUES (1)`,
       `DELETE FROM home.waitlist_entries JOIN ${foreign('identity', 'consents')} ON true`,
       `TRUNCATE TABLE ${foreign('risk', 'deletion_decisions')}`,
+      // the quoted forms of a schema-qualified reference
+      `SELECT 1 FROM ${foreign('"risk"', '"retention_holds"')}`,
+      `UPDATE ${foreign('"identity"', 'users')} SET a = 1`,
+      `DELETE FROM ${foreign('risk', '"deletion_decisions"')}`,
     ]) {
       expect(foreignTables(sql).length, sql).toBeGreaterThan(0);
     }
