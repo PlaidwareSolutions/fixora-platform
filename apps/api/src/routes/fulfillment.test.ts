@@ -104,7 +104,7 @@ describe('fulfillmentRoutes', () => {
     }
   });
 
-  test('every technician route is authorised in the actor\'s own technician\'s contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)', () => {
+  test("every technician route is authorised in the actor's own technician's contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)", () => {
     const technician = ROUTES.filter((route) => route.path.startsWith('/api/v1/technician/'));
     expect(technician).toHaveLength(12);
     for (const route of technician) {
@@ -115,7 +115,7 @@ describe('fulfillmentRoutes', () => {
     }
   });
 
-  test('every homeowner Part B route is property-typed; the reschedule and cancel keys are the household owner\'s', () => {
+  test("every homeowner Part B route is property-typed; the reschedule and cancel keys are the household owner's", () => {
     for (const id of [
       'getAppointment',
       'getTechnicianEta',

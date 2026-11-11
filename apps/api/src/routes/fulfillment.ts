@@ -709,7 +709,12 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       operationId: 'updateOperationalLocation',
       permission: TECHNICIAN_LOCATION_UPDATE,
       technician: true,
-      errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED'), error('FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED'), error('FULFILLMENT_PORT_UNAVAILABLE')],
+      errors: [
+        REQUEST_INVALID,
+        error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        error('FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED'),
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+      ],
       // the body is never read: capture is refused before any coordinate is looked at (OD-W4-05)
       handle: async (request) =>
         await commands.updateOperationalLocation(transactionOf(request), {

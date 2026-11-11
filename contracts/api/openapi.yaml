@@ -11462,7 +11462,7 @@ paths:
     get:
       operationId: listMyJobOffers
       summary: 'My job offers'
-      description: 'ListMyJobOffers: the signed-in technician''s own open offers, soonest expiry first, area level only. Permission job-offer.read.'
+      description: "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only. Permission job-offer.read."
       security:
         - bearerAuth: []
       responses:
@@ -11513,7 +11513,7 @@ paths:
     get:
       operationId: getJobOffer
       summary: 'A job offer'
-      description: 'GetJobOffer: the signed-in technician''s own offer, area level only (OD-W4-09 fails closed). Another technician''s or an unknown offer answers 403. Permission job-offer.read.'
+      description: "GetJobOffer: the signed-in technician's own offer, area level only (OD-W4-09 fails closed). Another technician's or an unknown offer answers 403. Permission job-offer.read."
       security:
         - bearerAuth: []
       parameters:
@@ -11778,7 +11778,7 @@ paths:
     get:
       operationId: listMyAppointments
       summary: 'My appointments'
-      description: 'ListMyAppointments: the signed-in technician''s own appointments, soonest first. Permission technician.appointment.read.'
+      description: "ListMyAppointments: the signed-in technician's own appointments, soonest first. Permission technician.appointment.read."
       security:
         - bearerAuth: []
       responses:
@@ -17068,7 +17068,7 @@ components:
       properties:
         appointment: { $ref: '#/components/schemas/AppointmentResponse' }
     AppointmentListResponse:
-      description: 'The technician''s own appointments, soonest first.'
+      description: "The technician's own appointments, soonest first."
       type: object
       required: [appointments]
       additionalProperties: false
@@ -17097,7 +17097,18 @@ components:
       description: 'A job offer as its technician sees it: area level only (OD-W4-09), with the homeowner windows the arrival window will be chosen in.'
       type: object
       required:
-        [id, service_request_id, state, offered_at, expires_at, trade_code, postal_code, service_region_id, availability_windows, version]
+        [
+          id,
+          service_request_id,
+          state,
+          offered_at,
+          expires_at,
+          trade_code,
+          postal_code,
+          service_region_id,
+          availability_windows,
+          version,
+        ]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -17126,7 +17137,7 @@ components:
       properties:
         offer: { $ref: '#/components/schemas/TechnicianOfferResponse' }
     JobOfferListResponse:
-      description: 'The technician''s own open offers.'
+      description: "The technician's own open offers."
       type: object
       required: [offers]
       additionalProperties: false
@@ -17138,7 +17149,17 @@ components:
       description: 'An assignment as its technician sees it: ids, times, area and the homeowner windows.'
       type: object
       required:
-        [id, service_request_id, assigned_at, ended_at, trade_code, postal_code, service_region_id, availability_windows, version]
+        [
+          id,
+          service_request_id,
+          assigned_at,
+          ended_at,
+          trade_code,
+          postal_code,
+          service_region_id,
+          availability_windows,
+          version,
+        ]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }

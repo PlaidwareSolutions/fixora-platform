@@ -357,7 +357,9 @@ export function createTechnicianRepository(): TechnicianRepository {
          WHERE user_id = $1 AND status IN ('ACTIVE', 'SUSPENDED') ORDER BY id LIMIT 2`,
         [userId],
       );
-      return Object.freeze(rows.map((r) => Object.freeze({ id: r.id, contractorId: r.contractor_id })));
+      return Object.freeze(
+        rows.map((r) => Object.freeze({ id: r.id, contractorId: r.contractor_id })),
+      );
     },
 
     async ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile> {
