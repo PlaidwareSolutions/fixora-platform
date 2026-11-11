@@ -518,3 +518,17 @@ Status: planning only; every question below has a recommended answer consistent 
 4. **Homeowner reschedule window.** The technician picks inside one homeowner availability window (ruling 7). A homeowner reschedule has a new window of their own: it must have the policy's arrival length, lie inside the technician's availability, and pass the scheduling policy's lead and horizon on a rolling clock from now (`windowStats(now, [window])`); the technician's reschedule must lie inside one of the request's recorded homeowner windows.
 5. **Staff self-acceptance (OD-SEC-H-S1-01).** `AssignTechnician` refuses a staff actor who is the technician being assigned (`FULFILLMENT_ACTOR_NOT_PERMITTED`, nothing written); `AcceptJobOffer` is technician-only and refuses a technician whose id is not the offer's.
 6. **Dispatch exceptions for a cancelled appointment** (plan section 4: `SCHEDULED` with no live appointment) is not extended in Part B: the reschedule referral it served was replaced by ruling 10, and `ASSIGNED` without an appointment is the normal state after acceptance. Recorded as a FUL-005 hand-off.
+
+## Appendix G. Part B implementation status (2026-11-10, not pushed)
+
+Built as planned in Appendix F, with these differences from the text above (the plan delta governs):
+
+* **Migrations:** `0046` (btree_gist, `appointments.technician_id`, `appointments_technician_no_overlap`, `appointment_reschedules`) and `0047` (eleven permission rows). **`db:validate` did not certify `CREATE EXTENSION`** (README: "unclassified, an extension is database-wide", FIX-RISK-001 D7), so the scanner gained exactly one recognised form, `CREATE EXTENSION IF NOT EXISTS btree_gist`, with tests that every other extension form stays unclassified. This follows lead ruling 8; it is a `platform/database` shared-file change the lead should confirm.
+* **Registry v16:** `fulfillment.offer-expiry-job`.
+* **Supply facade:** `technicianOfUser(userId)` (exactly one `ACTIVE` or `SUSPENDED` technician row, else `null`).
+* **Technician routes declare no technician session age.** ADR-0014's rule (12 hours) and its mechanical guard (`staff-routes.test.ts`) cover `technician.self.*` keys only; extending it to these routes is the lead's call.
+* **No `runFulfillmentUnitOfWork` wrapper** for non-HTTP callers was built (the pipeline option of Part A is the only retry; FIX-FUL-004's job runner owns the wrapper). T-C8 proves the request-first order and shows the raw inversion surfacing `DATABASE_SERIALIZATION_FAILURE`.
+* **"Assignment start/complete/end"** have no rule or command in FUL-003; none was invented (Appendix F item 1).
+* **Accept** re-reads the offer after the request, so a winner committing between the two reads cannot leave a stale OFFERED offer beside a fresh ASSIGNED request (an unlisted refusal code, `FULFILLMENT_PRECONDITION_NOT_MET`).
+* **Without the calendar lock** the exclusion constraint alone still holds the invariant, but the race loser surfaces `DATABASE_SERIALIZATION_FAILURE` instead of `FULFILLMENT_APPOINTMENT_OVERLAP`; the lock gives the stable code.
+* **Homeowner reschedule and cancel** are limited to the requester (as Part A's cancel), not every household owner.
