@@ -238,8 +238,7 @@ export async function reopenIntent(
     // after the veto applied; any other state (already re-opened, deleted, unknown) is a replay.
     const current = await repositoryOf(deps).findIntent(tx, input.intentId);
     if (
-      current !== undefined &&
-      current.generation === input.generation &&
+      current?.generation === input.generation &&
       (current.state === 'REQUESTED' || current.state === 'CLEARED')
     ) {
       throw new AppError(DIAGNOSIS_DELETION_OUT_OF_ORDER);

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -99,26 +101,13 @@ describe('FIX-DIAG-008 the hard-delete pass survives a crash after the storage d
         )
       ).rows[0] as { state: string; deletion_status: string };
     const events = async () =>
-      Number(
-        (
-          (
-            await sql(
-              "SELECT count(*)::text AS n FROM platform.outbox_events WHERE aggregate_id = $1 AND event_type = 'fixora.diagnosis_ai.diagnosis_media_deleted'",
-              [intentId],
-            )
-          ).rows[0] as { n: string }
-        ).n,
-      );
+      (await readOutboxEvents(db(), { aggregateId: intentId })).filter(
+        (row) => row.event_type === 'fixora.diagnosis_ai.diagnosis_media_deleted',
+      ).length;
     const audits = async () =>
-      Number(
-        (
-          (
-            await sql(
-              "SELECT count(*)::text AS n FROM platform.audit_events WHERE action = 'diagnosis.deletion.completed'",
-            )
-          ).rows[0] as { n: string }
-        ).n,
-      );
+      (await readAuditEvents(db(), { actorId: HARD.id })).filter(
+        (row) => row.action === 'diagnosis.deletion.completed',
+      ).length;
 
     const first = await pass();
     expect(first).toMatchObject({ deleted: 0, retained: 1 });

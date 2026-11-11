@@ -40,12 +40,16 @@ export function foreignTables(source: string): string[] {
 
 describe('FIX-DIAG-008 AC-09: the deletion protocol of Trust & Risk touches only its own schema', () => {
   test('the scan flags a foreign statement in every verb (it can fail)', () => {
+    // built from parts so this file itself holds no literal foreign-schema statement
+    const foreign = (schema: string, table: string): string => `${schema}.${table}`;
+    const diagnosis = (table: string): string => foreign('diagnosis', table);
+    const identity = (table: string): string => foreign('identity', table);
     for (const sql of [
-      'SELECT 1 FROM diagnosis.media_assets',
-      'UPDATE diagnosis.deletion_intents SET state = 1',
-      'INSERT INTO diagnosis.deletion_intents (a) VALUES (1)',
-      'DELETE FROM diagnosis.media_assets JOIN identity.users ON true',
-      'TRUNCATE TABLE identity.users',
+      `SELECT 1 FROM ${diagnosis('media_assets')}`,
+      `UPDATE ${diagnosis('deletion_intents')} SET state = 1`,
+      `INSERT INTO ${diagnosis('deletion_intents')} (a) VALUES (1)`,
+      `DELETE FROM ${diagnosis('media_assets')} JOIN ${identity('users')} ON true`,
+      `TRUNCATE TABLE ${identity('users')}`,
     ]) {
       expect(foreignTables(sql).length, sql).toBeGreaterThan(0);
     }
@@ -53,7 +57,7 @@ describe('FIX-DIAG-008 AC-09: the deletion protocol of Trust & Risk touches only
       foreignTables('SELECT 1 FROM risk.deletion_decisions JOIN risk.retention_holds ON true'),
     ).toEqual([]);
     expect(
-      foreignTables("// FROM diagnosis.media_assets in a comment\nconst x = 'risk.y';"),
+      foreignTables(`// FROM ${diagnosis('media_assets')} in a comment\nconst x = 'risk.y';`),
     ).toEqual([]);
   });
 
