@@ -254,3 +254,18 @@ state they change. Per uploaded asset: `UPLOADED` to `PROCESSING` to `PROCESSED`
   case response or the reviewer's evidence list.
 - Nothing here moves the case: routing a case whose media was rejected or failed is open (plan D-15,
   proposed amendment A-10).
+
+## Deletion and retention (FIX-DIAG-008, ADR-0017)
+
+The Diagnosis side of the two-phase deletion protocol, built and **not switched on** (`docs/runbooks/diagnosis-media-deletion.md`). Migration `0044` (provisional number; renumbered at merge) adds `diagnosis.deletion_intents` (the tombstone: scope, reason, generation, state `REQUESTED`/`CLEARED`/`VETOED`/`DELETED`, the end of the veto window; a guard keeps identity fixed, state moves one-way, `DELETED` final and no row deletable) and `diagnosis.media_use_blocks`, and relaxes the media guard so only the delete erases the uploader link.
+
+| Export of `./application`                     | What it does                                                                                                                                                                                               |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recordRetentionIntents`                      | Phase 1 for raw media of a closed or cancelled case before a cutoff (actor `retention-expiry`); photos, key frames and processed outputs are never selected                                                |
+| `createDiagnosisRawMediaRetention`            | The `RetentionOperation` of the class `diagnosis-raw-media` (registered deferred): `expire` records INTENTS and returns them as `{ deleted }`; no byte is touched                                          |
+| `recordAccountDeletionIntents`                | Phase 1 for `USER_DELETION_DUE`: intents for the user's media (photos included) and personal data                                                                                                          |
+| `applyClearance`, `applyVeto`, `reopenIntent` | Store Trust & Risk's answers; a stale generation is skipped; a re-open is a new generation with a fresh window                                                                                             |
+| `runHardDeletePass`                           | Phase 3: under the intent's row lock, deletes the object through `ObjectStore.delete` (absent is success) then marks it `DELETED`; fails closed on anything but a cleared intent past its window           |
+| `createDeletionConsumers`                     | `diagnosis.user-deletion-due`, `diagnosis.consent-withdrawn` (block-new-use flag only), `diagnosis.deletion-cleared`, `diagnosis.deletion-vetoed`, `diagnosis.deletion-reopened`, each under `consumeOnce` |
+
+Diagnosis never asks for a hold: the check is Trust & Risk's consumer, so the `RetentionHoldPort` stays declared and unused. No window is a constant here: the one year is the registry's, the veto window is policy data, and nothing deletes without a clearance that exists only when an ACTIVE veto-window version was read.

@@ -212,6 +212,8 @@ Use IDs/object references.
 | `PRELIMINARY_SCOPE_CREATED` | `diagnosis-ai` | v1 | Business fact |
 | `ESTIMATE_CREATED` | `diagnosis-ai` | v1 | Business fact |
 | `DIAGNOSTIC_CASE_SAFETY_CLOSED` | `diagnosis-ai` | v1 | Business fact |
+| `DIAGNOSIS_MEDIA_DELETION_REQUESTED` | `diagnosis-ai` | v1 | Business fact |
+| `DIAGNOSIS_MEDIA_DELETED` | `diagnosis-ai` | v1 | Business fact |
 | `CONTRACTOR_CREATED` | `marketplace-supply` | v1 | Business fact |
 | `TECHNICIAN_INVITED` | `marketplace-supply` | v1 | Business fact |
 | `TECHNICIAN_CREATED` | `marketplace-supply` | v1 | Business fact |
@@ -275,6 +277,9 @@ Use IDs/object references.
 | `POLICY_VERSION_ACTIVATED` | `trust-risk` | v1 | Business fact |
 | `POLICY_VERSION_RETIRED` | `trust-risk` | v1 | Business fact |
 | `RISK_FINDING_CREATED` | `trust-risk` | v1 | Business fact |
+| `TRUST_RISK_DELETION_VETOED` | `trust-risk` | v1 | Business fact |
+| `TRUST_RISK_DELETION_CLEARED` | `trust-risk` | v1 | Business fact |
+| `TRUST_RISK_DELETION_REOPENED` | `trust-risk` | v1 | Business fact |
 | `INCIDENT_OPENED` | `trust-risk` | v1 | Business fact |
 | `COMPLAINT_OPENED` | `trust-risk` | v1 | Business fact |
 | `COMPLAINT_RESOLVED` | `trust-risk` | v1 | Business fact |

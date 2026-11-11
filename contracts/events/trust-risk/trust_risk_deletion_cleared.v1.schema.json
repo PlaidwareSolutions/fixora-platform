@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:trust_risk_deletion_cleared:v1",
+  "title": "fixora.trust_risk.trust_risk_deletion_cleared payload, version 1",
+  "description": "No hold applied to the subject of a deletion intent at or after the end of its veto window (the authoritative late check of ADR-0017): the owning domain may hard-delete. window_ends_at is the instant the window ended, computed from the decided trust-risk.deletion-veto-window. Registered by FIX-DIAG-008. Identifiers, closed values and instants only (no subject, no hold reason).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intent_id", "generation", "source_domain", "window_ends_at", "decided_at"],
+  "properties": {
+    "intent_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source_domain": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$",
+      "maxLength": 64
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "window_ends_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

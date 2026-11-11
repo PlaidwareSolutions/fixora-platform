@@ -18,6 +18,20 @@
     {
       "modules": [
         {
+          "path": "domains/trust-risk/src/policies/deletion-veto-window.ts",
+          "sha256": "fa92672c4d57e6fe3d49e9e585ff81057ec0393f36f2d8561db1015e00f53316"
+        }
+      ],
+      "name": "trust-risk.deletion-veto-window",
+      "owner": "trust-risk",
+      "parameters": {
+        "vetoWindowHours": "integer"
+      },
+      "reasons": ["VETO_WINDOW_PUBLISHED", "VETO_WINDOW_INVALID"]
+    },
+    {
+      "modules": [
+        {
           "path": "domains/trust-risk/src/policies/technician-compliance.ts",
           "sha256": "9dd2bb98393301b11c57145e9c22c1e522fe40d6ede48e3bc887b14a1f6b50ea"
         }

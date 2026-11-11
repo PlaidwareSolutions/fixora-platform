@@ -22,6 +22,7 @@ import { write } from './sql.js';
  */
 
 const RISK_TABLES = [
+  'deletion_decisions',
   'eligibility_blocks',
   'manual_overrides',
   'policy_conditions',
@@ -34,6 +35,7 @@ const RISK_TABLES = [
 
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
+  'deletion_decisions_guard',
   'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
   'guard_exclusive_active',
@@ -49,6 +51,21 @@ const RISK_FUNCTIONS = [
 ];
 
 const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  deletion_decisions: [
+    'created_at',
+    'decided_at',
+    'decision',
+    'generation',
+    'id',
+    'intent_id',
+    'policy_version_id',
+    'requested_at',
+    'source_domain',
+    'subject_user_id',
+    'updated_at',
+    'version',
+    'window_ends_at',
+  ],
   eligibility_blocks: [
     'cause_id',
     'clear_operation_id',
@@ -186,6 +203,12 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
 
 /** D16 and the constraint indexes D5 and D8 need: name to the key part of its definition. */
 const INDEXES: Readonly<Record<string, string>> = {
+  deletion_decisions_pending_idx:
+    "ON risk.deletion_decisions USING btree (window_ends_at) WHERE (decision = 'PENDING'::text)",
+  deletion_decisions_vetoed_idx:
+    "ON risk.deletion_decisions USING btree (subject_user_id) WHERE (decision = 'VETOED'::text)",
+  deletion_decisions_intent_generation_key:
+    'ON risk.deletion_decisions USING btree (intent_id, generation)',
   policy_versions_resolution_idx:
     'ON risk.policy_versions USING btree (policy_definition_id, state, effective_from, effective_to)',
   policy_versions_policy_definition_id_version_number_key:
@@ -224,6 +247,7 @@ const INDEXES: Readonly<Record<string, string>> = {
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
+  deletion_decisions: 'CONFIDENTIAL.',
   policy_definitions: 'INTERNAL.',
   policy_versions: 'INTERNAL.',
   policy_conditions: 'CONFIDENTIAL.',
@@ -349,6 +373,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       [RISK_TABLES],
     );
     expect(own.map((row) => row.proname).sort()).toEqual([
+      'deletion_decisions_guard',
       'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
       'guard_exclusive_active',
@@ -368,18 +393,20 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // (0026, FIX-RISK-006: content guard, no delete, no truncate) and the three of eligibility_blocks
     // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard, and the three of
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
-    expect(triggers.length).toBe(28);
+    // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
+    expect(triggers.length).toBe(31);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
   });
 
-  test('AC-01, AC-11: no foreign key leaves risk; the five inside it are the D4 and D8 keys, the policy version of a finding and the block of an override', async () => {
+  test('AC-01, AC-11: no foreign key leaves risk; the six inside it are the D4 and D8 keys, the policy version of a finding, the block of an override and the policy version of a deletion decision', async () => {
     const keys = await adm().rows<{ name: string; from_schema: string; to_schema: string }>(
       "SELECT k.conname AS name, sn.nspname AS from_schema, tn.nspname AS to_schema FROM pg_constraint AS k JOIN pg_class AS s ON s.oid = k.conrelid JOIN pg_namespace AS sn ON sn.oid = s.relnamespace JOIN pg_class AS t ON t.oid = k.confrelid JOIN pg_namespace AS tn ON tn.oid = t.relnamespace WHERE k.contype = 'f' AND (sn.nspname = 'risk' OR tn.nspname = 'risk')",
     );
     expect(keys.filter((key) => key.from_schema !== key.to_schema)).toEqual([]);
     expect(keys.map((key) => key.name).sort()).toEqual([
+      'deletion_decisions_policy_version_id_fkey',
       'manual_overrides_block_id_fkey',
       'policy_conditions_policy_version_id_fkey',
       'policy_decisions_policy_version_fkey',
@@ -420,7 +447,13 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
         .filter((row) => row.column_name === 'version')
         .map((row) => row.table_name)
         .sort(),
-    ).toEqual(['eligibility_blocks', 'policy_versions', 'retention_holds', 'risk_findings']);
+    ).toEqual([
+      'deletion_decisions',
+      'eligibility_blocks',
+      'policy_versions',
+      'retention_holds',
+      'risk_findings',
+    ]);
     // no expiry, duration or default period on a hold (invariant 9) or on an eligibility block (D-5)
     expect(
       rows.filter(

@@ -1,5 +1,6 @@
 import {
   PROVIDER_INVALID_RESPONSE,
+  PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
   type ProviderCallContext,
@@ -71,7 +72,7 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
   };
 
   const sign = (
-    method: 'GET' | 'PUT' | 'HEAD',
+    method: 'GET' | 'PUT' | 'HEAD' | 'DELETE',
     key: string,
     expiresInSeconds: number,
     issuedAt: Date,
@@ -190,6 +191,39 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
         contentType: response.headers.get('content-type') ?? undefined,
         etag: response.headers.get('etag') ?? undefined,
       });
+    },
+    async delete(key: string, context: ProviderCallContext): Promise<void> {
+      if (!isObjectKey(key)) throw new TypeError('delete: needs a valid key');
+      // Cancelled before the request: nothing was sent, so the provider did not act.
+      const cancellation = context.cancellation;
+      if (cancellation.aborted) {
+        throw providerFailure(PROVIDER_UNAVAILABLE, { provider: PROVIDER, operation: 'delete' });
+      }
+      const url = sign('DELETE', key, Math.min(INSPECT_LINK_SECONDS, ttlCap), now());
+      let response: Response;
+      try {
+        response = await http(url, {
+          method: 'DELETE',
+          redirect: 'error',
+          ...(isAbortSignal(cancellation) ? { signal: cancellation } : {}),
+        });
+      } catch (cause) {
+        // a write that may have reached the provider: the outcome is unknown, never "not deleted"
+        throw providerFailure(PROVIDER_OUTCOME_UNKNOWN, {
+          provider: PROVIDER,
+          operation: 'delete',
+          cause,
+        });
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw providerFailure(PROVIDER_REJECTED, { provider: PROVIDER, operation: 'delete' });
+      }
+      if (response.status === 429 || response.status >= 500) {
+        throw providerFailure(PROVIDER_UNAVAILABLE, { provider: PROVIDER, operation: 'delete' });
+      }
+      // 204 (S3 and R2 answer it even for an absent key) and 404 both mean the object is gone
+      if (response.status === 204 || response.status === 200 || response.status === 404) return;
+      throw providerFailure(PROVIDER_INVALID_RESPONSE, { provider: PROVIDER, operation: 'delete' });
     },
   });
 }

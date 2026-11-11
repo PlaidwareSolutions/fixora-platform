@@ -248,7 +248,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
-    ).toMatchObject({ declared_policies: 5 }); // FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness
+    ).toMatchObject({ declared_policies: 6 }); // FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window
     expect(messages).toContain('fixora-worker scheduler running');
     // FIX-SUP-004: the Supply consumers and the three Supply jobs are composed
     expect(
@@ -278,7 +278,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker', // FIX-ID-004 D13
         'supply-aggregate-operation', // FIX-SUP-004 D-12
       ],
-      deferred_classes: ['webhook-receipt-marker'],
+      deferred_classes: ['webhook-receipt-marker', 'diagnosis-raw-media'],
     });
     const finished = sink.records.find(
       (r) => r.message === 'scheduled job finished' && r.job === RETENTION_EXPIRY_JOB_NAME,

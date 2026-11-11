@@ -150,6 +150,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       "FD-14 keeps a marker 30 days only provided the provider's redelivery horizon is shorter; no webhook provider is selected, so no horizon is known and markers keep a null expires_at.",
     blockedBy: 'the requirement that binds the first webhook provider (FD-11 open)',
   }),
+  Object.freeze({
+    id: 'diagnosis-raw-media',
+    owner: '@fixora/domain-diagnosis-ai',
+    table: 'diagnosis.media_assets',
+    classification: 'RESTRICTED',
+    description:
+      'Raw diagnosis media (uploaded video and the extracted audio track, retention_policy DIAGNOSTIC_RAW_MEDIA) of a closed or cancelled case. Photos, key frames and processed outputs are kept with the home record and are not in this class. Its operation records deletion intents (ADR-0017 phase 1, "intents recorded"); a hard delete happens only after Trust & Risk clears the intent past its veto window.',
+    status: 'deferred',
+    reason:
+      'FD-14 statement 5 (raw diagnosis video and audio deleted one year after the job closes, unless held) is decided, but nothing may be deleted in a real environment before OD-0011-2 (deletion timing and erasure semantics, founder with counsel) is answered. The class is activated, with the window { years: 1 } cited to FD-14 statement 5 and its operation bound, by one reviewed registry change together with the first activation of the trust-risk.deletion-veto-window policy version, an owner action (FIX-DIAG-008 Q-8).',
+    blockedBy:
+      'OD-0011-2 (founder with counsel) and the owner activating a veto-window policy version',
+  }),
 ] satisfies readonly RetentionClass[]);
 
 /** The active classes of a registry, in run order. */

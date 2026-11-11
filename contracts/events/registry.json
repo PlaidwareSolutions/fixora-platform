@@ -590,6 +590,30 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "DIAGNOSIS_MEDIA_DELETION_REQUESTED",
+      "event_type": "fixora.diagnosis_ai.diagnosis_media_deletion_requested",
+      "owner": "diagnosis-ai",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/diagnosis_media_deletion_requested.v1.schema.json",
+      "examples": "diagnosis-ai/diagnosis_media_deletion_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "DIAGNOSIS_MEDIA_DELETED",
+      "event_type": "fixora.diagnosis_ai.diagnosis_media_deleted",
+      "owner": "diagnosis-ai",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "diagnosis-ai/diagnosis_media_deleted.v1.schema.json",
+      "examples": "diagnosis-ai/diagnosis_media_deleted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "CONTRACTOR_CREATED",
       "event_type": "fixora.marketplace_supply.contractor_created",
       "owner": "marketplace-supply",
@@ -1158,6 +1182,42 @@
       "status": "registered",
       "payload_schema": "trust-risk/risk_finding_created.v1.schema.json",
       "examples": "trust-risk/risk_finding_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "TRUST_RISK_DELETION_VETOED",
+      "event_type": "fixora.trust_risk.trust_risk_deletion_vetoed",
+      "owner": "trust-risk",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "trust-risk/trust_risk_deletion_vetoed.v1.schema.json",
+      "examples": "trust-risk/trust_risk_deletion_vetoed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "TRUST_RISK_DELETION_CLEARED",
+      "event_type": "fixora.trust_risk.trust_risk_deletion_cleared",
+      "owner": "trust-risk",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "trust-risk/trust_risk_deletion_cleared.v1.schema.json",
+      "examples": "trust-risk/trust_risk_deletion_cleared.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "TRUST_RISK_DELETION_REOPENED",
+      "event_type": "fixora.trust_risk.trust_risk_deletion_reopened",
+      "owner": "trust-risk",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "trust-risk/trust_risk_deletion_reopened.v1.schema.json",
+      "examples": "trust-risk/trust_risk_deletion_reopened.v1.examples.json",
       "pii_classification": "INTERNAL",
       "retention_class": "delivered-outbox-event"
     },

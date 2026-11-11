@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 14,
+  version: 15,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -207,6 +207,60 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 14,
       description:
         "The matching job of fixora-worker (FIX-FUL-002 Part A, ADR-0012 R4; the jobs themselves are FIX-FUL-004's): the actor of the system-driven Fulfillment commands StartMatching, GenerateMatchCandidates, OfferJob and EscalateManualDispatch, and of the policy evaluations they make; it is admitted by EvaluatePolicy (ADR-0011 S3) and accepted by no other command.",
+    }),
+    Object.freeze({
+      key: 'diagnosis.user-deletion-due',
+      actor_id: 'd1e39d59-4b80-4b7b-8669-4f0a7b28fdbc',
+      kind: 'consumer',
+      owner: 'FIX-DIAG-008',
+      since: 15,
+      description:
+        "The Diagnosis consumer of USER_DELETION_DUE (FIX-DIAG-008, ADR-0017): records deletion intents for the user's personal media and personal data; the only actor RecordAccountDeletionIntents accepts.",
+    }),
+    Object.freeze({
+      key: 'diagnosis.consent-withdrawn',
+      actor_id: '71ecb3e9-01ae-420f-9cc4-784a21c1bcf5',
+      kind: 'consumer',
+      owner: 'FIX-DIAG-008',
+      since: 15,
+      description:
+        'The Diagnosis consumer of CONSENT_WITHDRAWN (FIX-DIAG-008, OD-DIAG-004-01 default): records the block-new-use flag of a withdrawn media consent; deletes nothing.',
+    }),
+    Object.freeze({
+      key: 'diagnosis.deletion-reopened',
+      actor_id: '136c52c1-58be-4300-a60c-24cb56c68dbb',
+      kind: 'consumer',
+      owner: 'FIX-DIAG-008',
+      since: 15,
+      description:
+        'The Diagnosis consumer of TRUST_RISK_DELETION_REOPENED (FIX-DIAG-008, ADR-0017): re-opens a vetoed intent with a fresh generation and publishes the intent again.',
+    }),
+    Object.freeze({
+      key: 'diagnosis.hard-delete',
+      actor_id: '20aae6cd-8203-451a-b61c-3013f730bf4f',
+      kind: 'job',
+      owner: 'FIX-DIAG-008',
+      since: 15,
+      description:
+        'The Diagnosis hard-delete pass (FIX-DIAG-008, ADR-0017 phase 3): deletes cleared intents past their veto window; the only actor RunHardDeletePass accepts.',
+    }),
+    Object.freeze({
+      key: 'trust-risk.deletion-requested',
+      actor_id: '036bc34c-41fd-4ab1-859e-be8cff9b4e75',
+      kind: 'consumer',
+      owner: 'FIX-DIAG-008',
+      since: 15,
+      description:
+        'The Trust & Risk consumer of DIAGNOSIS_MEDIA_DELETION_REQUESTED (FIX-DIAG-008, ADR-0017 phase 2): records a veto or a pending clearance in its own schema.',
+    }),
+    Object.freeze({
+      key: 'trust-risk.deletion-sweep',
+      actor_id: '6d3e5345-21b9-4ef5-a1b5-08f271b0211a',
+      kind: 'job',
+      owner: 'FIX-DIAG-008',
+      since: 15,
+      description:
+        'The Trust & Risk deletion decision sweep (FIX-DIAG-008, ADR-0017): settles pending decisions at the end of their veto window with the authoritative hold check and re-opens vetoes whose hold was released.',
     }),
   ]),
 });

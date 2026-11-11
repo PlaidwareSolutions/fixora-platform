@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:diagnosis_ai:diagnosis_media_deletion_requested:v1",
+  "title": "fixora.diagnosis_ai.diagnosis_media_deletion_requested payload, version 1",
+  "description": "Diagnosis recorded a deletion intent (ADR-0017 phase 1): a media asset of a closed case past its retention window, or the media and personal data of a user whose account deletion is due. Nothing is deleted yet: Trust & Risk answers with a veto or a clearance. A re-opened intent is published again with the next generation. Registered by FIX-DIAG-008. Identifiers and closed values only: never an object key, a link, media or personal content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intent_id", "generation", "user_id", "scope", "reason", "requested_at"],
+  "properties": {
+    "intent_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["MEDIA_ASSET", "PERSONAL_DATA"]
+    },
+    "reason": {
+      "type": "string",
+      "enum": ["RETENTION_EXPIRY", "ACCOUNT_DELETION"]
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

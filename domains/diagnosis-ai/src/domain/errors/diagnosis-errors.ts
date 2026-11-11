@@ -375,6 +375,19 @@ export const DIAGNOSIS_CONSENT_UNAVAILABLE = refusal(
   'Consent could not be checked. Try again.',
 );
 
+/**
+ * A decision of Trust & Risk reached a deletion intent before the decision it follows (a re-open
+ * before its veto, FIX-DIAG-008 M1): retryable, so the delivery backs off and lands after the earlier
+ * decision applied. Never consumed silently: a skipped re-open would strand the intent.
+ */
+export const DIAGNOSIS_DELETION_OUT_OF_ORDER = refusal(
+  'DIAGNOSIS_DELETION_OUT_OF_ORDER',
+  'INTERNAL',
+  503,
+  true,
+  'A deletion decision arrived before the decision it follows. Try again.',
+);
+
 /** The safety policy could not be evaluated: fail closed, nothing written (ADR-0011 S6). */
 export const DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE = refusal(
   'DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE',

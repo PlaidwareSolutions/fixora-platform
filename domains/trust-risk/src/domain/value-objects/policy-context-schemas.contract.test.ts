@@ -115,6 +115,7 @@ describe('the PE-25 policy-context schema contract', () => {
       'fulfillment.eligibility-freshness.schema.json',
       'fulfillment.matching.schema.json',
       'fulfillment.scheduling.schema.json',
+      'trust-risk.deletion-veto-window.schema.json',
       'trust-risk.technician-compliance.schema.json',
     ]);
   });

@@ -65,8 +65,11 @@ export const PRELIMINARY_SCOPE_CREATED = identity('PRELIMINARY_SCOPE_CREATED');
 export const ESTIMATE_CREATED = identity('ESTIMATE_CREATED');
 /** FIX-DIAG-005 (amendment A-12): the named reviewer's safety close. */
 export const DIAGNOSTIC_CASE_SAFETY_CLOSED = identity('DIAGNOSTIC_CASE_SAFETY_CLOSED');
+/** FIX-DIAG-008 (ADR-0017, amendment A-30): the deletion intent, and its completion. */
+export const DIAGNOSIS_MEDIA_DELETION_REQUESTED = identity('DIAGNOSIS_MEDIA_DELETION_REQUESTED');
+export const DIAGNOSIS_MEDIA_DELETED = identity('DIAGNOSIS_MEDIA_DELETED');
 
-/** The events of specification section 9 in its order, and the one of amendment A-12 last. */
+/** The events of specification section 9 in its order, the one of amendment A-12 and the two of A-30 (FIX-DIAG-008) last. */
 export const DIAGNOSIS_EVENTS: readonly DiagnosisEventIdentity[] = Object.freeze([
   DIAGNOSTIC_CASE_CREATED,
   DIAGNOSTIC_CASE_SUBMITTED,
@@ -83,6 +86,8 @@ export const DIAGNOSIS_EVENTS: readonly DiagnosisEventIdentity[] = Object.freeze
   PRELIMINARY_SCOPE_CREATED,
   ESTIMATE_CREATED,
   DIAGNOSTIC_CASE_SAFETY_CLOSED,
+  DIAGNOSIS_MEDIA_DELETION_REQUESTED,
+  DIAGNOSIS_MEDIA_DELETED,
 ]);
 
 /** The `producer` and registry owner of every Diagnosis event. */

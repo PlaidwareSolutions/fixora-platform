@@ -73,6 +73,8 @@ export function createE2eStorage(options: {
     signRead: (input: SignReadInput) => memory.signRead(input),
     inspect: (key: string, context: Parameters<ObjectStore['inspect']>[1]) =>
       memory.inspect(key, context),
+    delete: (key: string, context: Parameters<ObjectStore['delete']>[1]) =>
+      memory.delete(key, context),
   });
 
   const cors = {

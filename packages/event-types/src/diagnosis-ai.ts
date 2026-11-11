@@ -170,3 +170,39 @@ export interface EstimateCreatedPayloadV1 extends CaseEventPayloadV1 {
   readonly preliminary_scope_id: string | null;
   readonly finality: 'NON_FINAL';
 }
+
+/** `ADR-0017` deletion scope of a Diagnosis deletion intent. */
+export type DiagnosisDeletionScopeV1 = 'MEDIA_ASSET' | 'PERSONAL_DATA';
+export type DiagnosisDeletionReasonV1 = 'RETENTION_EXPIRY' | 'ACCOUNT_DELETION';
+
+/** `DIAGNOSIS_MEDIA_DELETION_REQUESTED` (FIX-DIAG-008): ADR-0017 phase 1, nothing deleted yet. */
+export interface DiagnosisMediaDeletionRequestedPayloadV1 {
+  readonly intent_id: string;
+  readonly generation: number;
+  readonly user_id: string;
+  readonly scope: DiagnosisDeletionScopeV1;
+  readonly reason: DiagnosisDeletionReasonV1;
+  readonly requested_at: string;
+}
+
+/** `DIAGNOSIS_MEDIA_DELETED` (FIX-DIAG-008): ADR-0017 phase 3 completed. */
+export interface DiagnosisMediaDeletedPayloadV1 {
+  readonly intent_id: string;
+  readonly generation: number;
+  readonly scope: DiagnosisDeletionScopeV1;
+  readonly reason: DiagnosisDeletionReasonV1;
+  readonly deleted_at: string;
+}
+
+/** `TRUST_RISK_DELETION_VETOED` and `TRUST_RISK_DELETION_REOPENED` (FIX-DIAG-008). */
+export interface TrustRiskDeletionDecisionPayloadV1 {
+  readonly intent_id: string;
+  readonly generation: number;
+  readonly source_domain: string;
+  readonly decided_at: string;
+}
+
+/** `TRUST_RISK_DELETION_CLEARED` (FIX-DIAG-008): the authoritative late hold check passed. */
+export interface TrustRiskDeletionClearedPayloadV1 extends TrustRiskDeletionDecisionPayloadV1 {
+  readonly window_ends_at: string;
+}

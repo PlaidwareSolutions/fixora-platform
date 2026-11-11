@@ -120,6 +120,12 @@ export type {
   MoreEvidenceRequestedPayloadV1,
   PreliminaryScopeCreatedPayloadV1,
   SafetyEscalatedPayloadV1,
+  DiagnosisDeletionReasonV1,
+  DiagnosisDeletionScopeV1,
+  DiagnosisMediaDeletedPayloadV1,
+  DiagnosisMediaDeletionRequestedPayloadV1,
+  TrustRiskDeletionClearedPayloadV1,
+  TrustRiskDeletionDecisionPayloadV1,
 } from './diagnosis-ai.js';
 
 // FIX-SUP-004 D-3: the fourteen registered Marketplace Supply payloads

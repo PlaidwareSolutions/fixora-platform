@@ -90,6 +90,10 @@ publishes:
   - ELIGIBILITY_BLOCK_CLEARED
   - ENTITY_SUSPENDED
   - MANUAL_OVERRIDE_RECORDED
+  # Amendment 2026-11-10 (FIX-DIAG-008, ADR-0017): decisions on deletion intents
+  - TRUST_RISK_DELETION_VETOED
+  - TRUST_RISK_DELETION_CLEARED
+  - TRUST_RISK_DELETION_REOPENED
 # Section 10. One is consumed from FIX-RISK-006 on: SAFETY_ESCALATED, by the consumer
 # trust-risk.safety-escalated, which records a risk finding. The others are each published by a
 # later wave, whose requirement adds the consumer (FIX-RISK-004 decision D13), and USER_REGISTERED is
@@ -102,6 +106,8 @@ consumes:
   - PAYMENT_CAPTURED
   - CREDENTIAL_EXPIRED
   - REVIEW_SUBMITTED
+  # Amendment 2026-11-10 (FIX-DIAG-008, ADR-0017): a deletion intent of a deleting domain
+  - DIAGNOSIS_MEDIA_DELETION_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

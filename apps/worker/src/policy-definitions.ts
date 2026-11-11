@@ -4,6 +4,8 @@ import {
 } from '@fixora/domain-diagnosis-ai/application';
 import {
   type DeclaredPolicyEntry,
+  deletionVetoWindowContextSchema,
+  deletionVetoWindowPolicy,
   technicianComplianceContextSchema,
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
@@ -25,5 +27,7 @@ import {
 export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
   { definition: safetyCheckPolicy, contextSchema: safetyCheckContextSchema },
   // FIX-RISK-013 D-2: the requirement set of Supply's eligibility, as data of a versioned policy
+  // FIX-DIAG-008 (ADR-0017): the veto window of the deletion protocol, a value of a version only
+  { definition: deletionVetoWindowPolicy, contextSchema: deletionVetoWindowContextSchema },
   { definition: technicianCompliancePolicy, contextSchema: technicianComplianceContextSchema },
 ]);

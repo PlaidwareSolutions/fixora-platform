@@ -255,6 +255,16 @@ events:
   owner: diagnosis-ai
   version: 1
   classification: business_fact
+- constant: DIAGNOSIS_MEDIA_DELETION_REQUESTED
+  event_type: fixora.diagnosis_ai.diagnosis_media_deletion_requested
+  owner: diagnosis-ai
+  version: 1
+  classification: business_fact
+- constant: DIAGNOSIS_MEDIA_DELETED
+  event_type: fixora.diagnosis_ai.diagnosis_media_deleted
+  owner: diagnosis-ai
+  version: 1
+  classification: business_fact
 - constant: CONTRACTOR_CREATED
   event_type: fixora.marketplace_supply.contractor_created
   owner: marketplace-supply
@@ -567,6 +577,21 @@ events:
   classification: business_fact
 - constant: RISK_FINDING_CREATED
   event_type: fixora.trust_risk.risk_finding_created
+  owner: trust-risk
+  version: 1
+  classification: business_fact
+- constant: TRUST_RISK_DELETION_VETOED
+  event_type: fixora.trust_risk.trust_risk_deletion_vetoed
+  owner: trust-risk
+  version: 1
+  classification: business_fact
+- constant: TRUST_RISK_DELETION_CLEARED
+  event_type: fixora.trust_risk.trust_risk_deletion_cleared
+  owner: trust-risk
+  version: 1
+  classification: business_fact
+- constant: TRUST_RISK_DELETION_REOPENED
+  event_type: fixora.trust_risk.trust_risk_deletion_reopened
   owner: trust-risk
   version: 1
   classification: business_fact

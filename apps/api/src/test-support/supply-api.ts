@@ -112,6 +112,7 @@ export function supplyRoutesForTests(input: {
         if (control.store === 'inspect') return Promise.reject(new Error('storage unavailable'));
         return store.inspect(key, context);
       },
+      delete: (key, context) => store.delete(key, context),
     },
     agreementVersion: () => control.agreement,
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },

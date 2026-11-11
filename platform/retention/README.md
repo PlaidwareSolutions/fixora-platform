@@ -15,12 +15,17 @@ Server-only. Nothing here deletes a row: each class's expiry statement lives in 
 | `resolved-job-failure`   | active   | one year after resolution             | `@fixora/platform-outbox`      | `platform.job_failures`        | INTERNAL       | `RESOLVED_JOB_FAILURE_RETENTION` |
 | `consumer-dedupe-marker` | deferred | blocked by FIX-ID-004                 | `@fixora/platform-idempotency` | `platform.idempotency_records` | INTERNAL       |                                  |
 | `webhook-receipt-marker` | deferred | blocked by the first webhook provider | `@fixora/platform-idempotency` | `platform.idempotency_records` | INTERNAL       |                                  |
+| `diagnosis-raw-media`    | deferred | blocked by OD-0011-2 (FIX-DIAG-008)   | `@fixora/domain-diagnosis-ai`  | `diagnosis.media_assets`       | RESTRICTED     |                                  |
 
 Every active class cites `FD-14 statement 8` and quotes the words that set its window (`sourceText`); the contract suite checks the quote against the decision record. A deferred class carries its `reason` and `blockedBy`, has no window and no operation, and is never run. Unpublished and parked outbox rows, open failure records, audit records (FD-14 F-3) and policy records (OD-0010-2) are not registered and never expire here.
 
 A class id is lower-case kebab-case of at most 64 characters. It is also the audit resource type of the job's records, the metric label `data_class` and the `job_id` of the job's failure record. Since FIX-HOME-004 (D9) every registered event of `contracts/events/registry.json` names a class id as its `retention_class`; `src/event-registry.test.ts` holds the two registries together (an unknown class, or a class renamed here, fails there).
 
 **Changing a window** needs a founder decision and a reviewed change to `src/registry.ts` that cites it. No window is a code constant elsewhere, no window lives in SQL, and none comes from configuration. **Adding a class** (for example raw diagnosis media, FD-14 statement 5, Wave 2) is a registry entry plus the owner's operation and the deployable's binding; the job does not change.
+
+### The `diagnosis-raw-media` class (FIX-DIAG-008, ADR-0017)
+
+Raw diagnosis video and audio are deleted one year after the job closes (FD-14 statement 5), unless a legal or claim hold applies. The class is registered **deferred**, blocked by OD-0011-2, and is activated by a reviewed registry change (window `{ years: 1 }`, source FD-14 statement 5, its operation bound in `fixora-worker`) together with the owner's first activation of a `trust-risk.deletion-veto-window` policy version. Until then nothing in any real environment is marked or deleted. Its operation (`createDiagnosisRawMediaRetention` in `@fixora/domain-diagnosis-ai/application`) is **phase 1 of the two-phase protocol only**: `expire` records deletion _intents_ (tombstones) and returns `{ deleted }` as the number of **intents recorded**, never of objects deleted; the job's audit record for this class (`retention.expire`, resource type `diagnosis-raw-media`) therefore says "intents recorded" in the same field. Objects and rows are removed only by the Diagnosis hard-delete pass, after Trust & Risk clears the intent past the veto window (a policy value, not a registry window). Photos, key frames and processed outputs are not in this class: they are kept with the home record and go on account deletion.
 
 ## Validation
 

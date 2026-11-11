@@ -304,6 +304,7 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
         signUpload: (input) => store.signUpload(input),
         signRead: (input) => store.signRead(input),
         inspect: () => Promise.reject(new AppError(PROVIDER_UNAVAILABLE)),
+        delete: (key, context) => store.delete(key, context),
       },
     });
     const outage = await inTx((tx) =>

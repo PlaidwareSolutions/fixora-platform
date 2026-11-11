@@ -110,6 +110,9 @@ publishes:
   - ESTIMATE_CREATED
   # Amendment A-12 (2026-11-05): the safety close
   - DIAGNOSTIC_CASE_SAFETY_CLOSED
+  # Amendment A-30 (2026-11-10, FIX-DIAG-008, ADR-0017): the deletion intent and its completion
+  - DIAGNOSIS_MEDIA_DELETION_REQUESTED
+  - DIAGNOSIS_MEDIA_DELETED
 # Section 10
 consumes:
   - PROPERTY_CREATED
@@ -121,6 +124,13 @@ consumes:
   - PROPERTY_FACT_CONFIRMED
   - WORK_COMPLETED
   - SERVICE_OUTCOME_RECORDED
+  # Amendment A-30 (2026-11-10, FIX-DIAG-008): the account deletion trigger, the consent withdrawals
+  # and the three decisions of Trust & Risk on a deletion intent (ADR-0017)
+  - USER_DELETION_DUE
+  - CONSENT_WITHDRAWN
+  - TRUST_RISK_DELETION_CLEARED
+  - TRUST_RISK_DELETION_VETOED
+  - TRUST_RISK_DELETION_REOPENED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

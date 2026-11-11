@@ -702,6 +702,12 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../../platform/adapters
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
@@ -835,6 +841,9 @@ importers:
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
       '@fixora/platform-storage':
         specifier: workspace:*
         version: link:../../platform/storage

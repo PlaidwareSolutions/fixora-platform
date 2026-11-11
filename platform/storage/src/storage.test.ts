@@ -502,3 +502,88 @@ describe('the in-memory store', () => {
     expect(() => store.signRead({ key: KEY, expiresInSeconds: 301 })).toThrow(TypeError);
   });
 });
+
+describe('delete (FIX-DIAG-008, ADR-0017 phase 3)', () => {
+  const adapter = (handler: (url: string, init: RequestInit | undefined) => Promise<Response>) =>
+    createR2ObjectStore({
+      settings: settings(),
+      now: () => NOW,
+      fetch: (url, init) =>
+        handler(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url, init),
+    });
+  const codeOf = async (promise: Promise<unknown>): Promise<string> => {
+    try {
+      await promise;
+    } catch (error) {
+      return isAppError(error) ? error.code : 'NOT_AN_APP_ERROR';
+    }
+    return 'RESOLVED';
+  };
+
+  test('sends one signed DELETE of the key and resolves on 204, 200 and 404 (absent is success)', async () => {
+    for (const status of [204, 200, 404]) {
+      const seen: { url: string; method: string | undefined }[] = [];
+      const store = adapter((url, init) => {
+        seen.push({ url, method: init?.method });
+        return Promise.resolve(new Response(null, { status }));
+      });
+      await expect(store.delete(KEY, CONTEXT)).resolves.toBeUndefined();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.method).toBe('DELETE');
+      expect(seen[0]?.url).toContain(`/fixora-staging-private/${KEY}?`);
+      expect(seen[0]?.url).toContain('X-Amz-Signature=');
+    }
+  });
+
+  test('a refusal is PROVIDER_REJECTED, an overload PROVIDER_UNAVAILABLE, an odd answer PROVIDER_INVALID_RESPONSE', async () => {
+    const codes: Record<number, string> = {
+      401: 'PROVIDER_REJECTED',
+      403: 'PROVIDER_REJECTED',
+      429: 'PROVIDER_UNAVAILABLE',
+      503: 'PROVIDER_UNAVAILABLE',
+      302: 'PROVIDER_INVALID_RESPONSE',
+      400: 'PROVIDER_INVALID_RESPONSE',
+    };
+    for (const [status, code] of Object.entries(codes)) {
+      const store = adapter(() => Promise.resolve(new Response(null, { status: Number(status) })));
+      expect(await codeOf(store.delete(KEY, CONTEXT)), status).toBe(code);
+    }
+  });
+
+  test('a failed request is an unknown outcome (a write is never assumed not to have happened); a cancelled caller sends nothing', async () => {
+    const failing = adapter(() => Promise.reject(new Error('socket hang up')));
+    expect(await codeOf(failing.delete(KEY, CONTEXT))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    let calls = 0;
+    const store = adapter(() => {
+      calls += 1;
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await codeOf(store.delete(KEY, { ...CONTEXT, cancellation: aborted.signal }))).toBe(
+      'PROVIDER_UNAVAILABLE',
+    );
+    expect(calls).toBe(0);
+  });
+
+  test('refuses a key that is not a valid object key before any request', async () => {
+    let calls = 0;
+    const store = adapter(() => {
+      calls += 1;
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    await expect(store.delete('../escape', CONTEXT)).rejects.toThrow(TypeError);
+    expect(calls).toBe(0);
+  });
+
+  test('the memory store deletes idempotently, records the keys and can be made to fail', async () => {
+    const store = createMemoryObjectStore();
+    store.put(KEY, { contentType: 'video/mp4', sizeBytes: 5 });
+    await store.delete(KEY, CONTEXT);
+    await store.delete(KEY, CONTEXT);
+    expect(await store.inspect(KEY, CONTEXT)).toEqual({ exists: false });
+    expect(store.deleted()).toEqual([KEY, KEY]);
+    store.failDeletes(new Error('down'));
+    await expect(store.delete(KEY, CONTEXT)).rejects.toThrow('down');
+  });
+});
