@@ -10,4 +10,5 @@ export const ROUTES = Object.freeze({
   profile: '/profile',
   serviceZones: '/service-zones',
   team: '/team',
+  credentials: '/credentials',
 });

@@ -68,4 +68,20 @@ describe('securityHeaders (AC-14)', () => {
     });
     expect(headers['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
   });
+
+  it('adds the storage origin to connect-src and nothing else when one is configured (FIX-CON-005)', () => {
+    const csp = (storageOrigin?: string): string =>
+      securityHeaders({
+        nonce: NONCE,
+        apiOrigin: 'https://api.example.test',
+        ...(storageOrigin === undefined ? {} : { storageOrigin }),
+        provider: { connect: [], frame: [], script: [] },
+        developmentRuntime: false,
+      })['content-security-policy'] ?? '';
+    expect(csp()).toContain("connect-src 'self' https://api.example.test;");
+    expect(csp('https://s.example.test')).toContain(
+      "connect-src 'self' https://api.example.test https://s.example.test;",
+    );
+    expect(csp('https://s.example.test')).not.toMatch(/\*/);
+  });
 });

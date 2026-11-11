@@ -168,6 +168,8 @@ export const NAV: readonly NavEntry[] = Object.freeze([
   // FIX-CON-007: service areas are for the company's administrators; the server refuses anyone else
   { label: 'Service areas', href: '/service-zones', roles: ['contractor_admin'] },
   // FIX-CON-011: the company's people and their roles are for its administrators; the server refuses anyone else
+  // FIX-CON-005: credentials and their documents are for the company's administrators; the server refuses anyone else
+  { label: 'Credentials', href: '/credentials', roles: ['contractor_admin'] },
   { label: 'Team and roles', href: '/team', roles: ['contractor_admin'] },
 ]);
 

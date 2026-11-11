@@ -78,4 +78,28 @@ describe('clientSettingsFrom (AC-13)', () => {
       }),
     ).toThrow(/https/);
   });
+
+  it('takes an optional storage origin as an origin only, https outside loopback development (FIX-CON-005)', () => {
+    expect(clientSettingsFrom(BASE).storageOrigin).toBeUndefined();
+    expect(
+      clientSettingsFrom({ ...BASE, PUBLIC_STORAGE_ORIGIN: 'http://127.0.0.1:4312/upload?x=1' })
+        .storageOrigin,
+    ).toBe('http://127.0.0.1:4312');
+    const deployed = {
+      ...BASE,
+      PUBLIC_APP_ENV: 'staging' as const,
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+      PUBLIC_AUTH_PROVIDER: 'none' as const,
+    };
+    expect(
+      clientSettingsFrom({ ...deployed, PUBLIC_STORAGE_ORIGIN: 'https://s.example.test/bucket' })
+        .storageOrigin,
+    ).toBe('https://s.example.test');
+    expect(() =>
+      clientSettingsFrom({ ...deployed, PUBLIC_STORAGE_ORIGIN: 'http://s.example.test' }),
+    ).toThrow(/PUBLIC_STORAGE_ORIGIN/);
+    expect(() => clientSettingsFrom({ ...BASE, PUBLIC_STORAGE_ORIGIN: 'not a url' })).toThrow(
+      /PUBLIC_STORAGE_ORIGIN/,
+    );
+  });
 });

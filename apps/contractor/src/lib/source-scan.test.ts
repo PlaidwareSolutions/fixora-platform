@@ -47,7 +47,20 @@ describe('the contractor app source', () => {
 
   it('calls the server only through the generated client, and decodes no credential', () => {
     for (const { path, text } of files) {
-      expect(text, path).not.toMatch(/\bfetch\(|XMLHttpRequest|atob\(|jwt|JSON\.parse\(/i);
+      expect(text, path).not.toMatch(/\bfetch\(|atob\(|jwt|JSON\.parse\(/i);
+    }
+  });
+
+  it('only the uploader opens a connection to storage (FIX-CON-005)', () => {
+    const openers = files.filter(({ text }) => text.includes('XMLHttpRequest'));
+    expect(openers.map(({ path }) => path.slice(ROOT.length + 1))).toEqual(['lib/uploader.ts']);
+  });
+
+  it('holds no control to verify, reject or override a credential, and calls no staff route (FIX-CON-005: a contractor administrator cannot override eligibility)', () => {
+    for (const { path, text } of files) {
+      expect(text, path).not.toMatch(
+        /verifyCredential|startCredentialVerification|rejectCredential|createManualOverride|approveTechnician|activateTechnician|confirmPaymentReadiness|\/manage\//,
+      );
     }
   });
 });

@@ -12,6 +12,8 @@ export interface SecurityHeaderOptions {
     readonly frame: readonly string[];
     readonly script: readonly string[];
   };
+  /** The one storage origin credential uploads go to (FIX-CON-005); nothing else is added to connect-src. */
+  readonly storageOrigin?: string | undefined;
   /** Next's development runtime needs `'unsafe-eval'`; never in a built app. */
   readonly developmentRuntime: boolean;
 }
@@ -35,7 +37,12 @@ export function contentSecurityPolicy(options: SecurityHeaderOptions): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
-    `connect-src ${unique(["'self'", options.apiOrigin, ...options.provider.connect])}`,
+    `connect-src ${unique([
+      "'self'",
+      options.apiOrigin,
+      ...(options.storageOrigin === undefined ? [] : [options.storageOrigin]),
+      ...options.provider.connect,
+    ])}`,
     `frame-src ${frame}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",

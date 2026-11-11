@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN } from './ports.js';
+import { API_ORIGIN, STORAGE_ORIGIN, TECHNICIAN_WEB_ORIGIN } from './ports.js';
 
 /**
  * The contractor app's server of the E2E harness (FIX-CON-001 D-11): kept in its own file so the
@@ -22,6 +22,8 @@ export const CONTRACTOR_ENV: Readonly<Record<string, string>> = Object.freeze({
   PUBLIC_APP_ENV: 'development',
   PUBLIC_API_BASE_URL: API_ORIGIN,
   PUBLIC_AUTH_PROVIDER: 'fixture',
+  // FIX-CON-005: the one origin a credential document is sent to (a mocked store in the specs)
+  PUBLIC_STORAGE_ORIGIN: STORAGE_ORIGIN,
   // Invitation acceptance D7: the contractor app hands an invitation link to the technician app
   PUBLIC_TECHNICIAN_APP_ORIGIN: TECHNICIAN_WEB_ORIGIN,
   NEXT_TELEMETRY_DISABLED: '1',

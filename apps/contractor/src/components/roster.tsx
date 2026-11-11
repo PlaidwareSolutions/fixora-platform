@@ -1,7 +1,6 @@
 'use client';
 
 import type {
-  TechnicianCredentialsResponse,
   TechnicianSkillsResponse,
   SupplyCredentialResponse,
   TechnicianEligibilityResponse,
@@ -24,6 +23,7 @@ import {
   shortId,
 } from '../lib/technician-status';
 import { type LoadState, useLoad } from '../lib/use-server';
+import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
 import { StateView } from './state-view';
 
@@ -244,10 +244,6 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
     (correlationId) => api.call('getTechnicianEligibility', { params, correlationId }),
     `eligibility:${technicianId}`,
   );
-  const credentials = useLoad<TechnicianCredentialsResponse>(
-    (correlationId) => api.call('listTechnicianCredentials', { params, correlationId }),
-    `credentials:${technicianId}`,
-  );
   const skills = useLoad<TechnicianSkillsResponse>(
     (correlationId) => api.call('getTechnicianSkills', { params, correlationId }),
     `skills:${technicianId}`,
@@ -281,11 +277,10 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
           <EligibilityBlock eligibility={eligibility.result.data} />
         ) : null}
       </SectionFrame>
-      <SectionFrame title="Credentials" result={credentials.result} retry={credentials.retry}>
-        {credentials.result.phase === 'success' ? (
-          <CredentialList credentials={credentials.result.data.credentials} />
-        ) : null}
-      </SectionFrame>
+      <section aria-label="Credentials">
+        <h2>Credentials</h2>
+        <CredentialsPanel scope={{ kind: 'technician', technicianId }} />
+      </section>
       <SectionFrame title="Skills" result={skills.result} retry={skills.retry}>
         {skills.result.phase === 'success' ? (
           <p>{skillsLine(skills.result.data.skill_ids.length)}</p>
