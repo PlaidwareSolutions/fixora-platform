@@ -1,0 +1,72 @@
+# FIX-CON-005 - Implementation Plan (Credential/license management)
+
+**Requirement:** `docs/requirements/wave-3/FIX-CON-005.md` (Wave 3, sequence 16, P0; owner `platform`). Review tier STANDARD in the requirement; this plan asks for **HIGH** because it adds a server read route and handles uploads (the requirement itself says to raise the tier for uploads).
+**Branch:** `req/FIX-CON-005-credential-management`, worktree `/Users/nawaz/projects/fixora-con5`, from `main` at `a1fa315c`.
+**Decision rule:** the owner auto-adopts recommended options on mechanics. Each D below is lead-adopted. No founder, legal or commercial value is set or invented. Counsel round 14 (2026-11-11) approved the approach and the fail-closed defaults; the concrete values (OD-W3-02 credential list, OD-W3-03 insurance minimums, OD-W3-09 retention periods) are still pending, so everything that depends on them keeps failing closed exactly as the backend does.
+**Binding sources:** ADR-0012 (R8 to R10: roles are opaque keys, the organization is `supply.contractors.id`, resolved from the resource), ADR-0013, ADR-0014, FIX-CON-001 plan (provider, `Protected`, `StateView`, reporting, role tables), FIX-CON-002/003/007 plans (the minimum-supporting-work and organization-typed-permission precedents), FIX-SUP-002 (credential routes, evidence upload and confirm), FIX-SUP-005 (matrix and its inventory guard, and the OD-W3-11 PARTIAL precedent), FIX-DATA-004 (private signed uploads), FIX-RISK-013 (a value that does not exist fails closed), FIX-HO-005 (browser uploader, copied), Contractor App Specification sections 3 and 11, Client Experience Standard section 15.
+
+## 1. Check before building
+
+| Source | Finding |
+| --- | --- |
+| Submit, upload, status routes | Exist (FIX-SUP-002): `submitContractorCredential`, `submitTechnicianCredential`, `requestCredentialEvidenceUpload`, `confirmCredentialEvidenceUpload`, `getCredential`, `listTechnicianCredentials`. Organization-typed: `credential.submit`, `credential.read`, `credential.evidence.upload`, held by `contractor_admin` and `platform_admin` only (migration 0032), resolved from the path or the credential (`ofContractor`, `contractorOfCredential`) |
+| Company-held list route | **Missing at `a1fa315c`.** The repository has `listCredentialsForContractor` (company-held rows, `technician_id IS NULL`) and eligibility already reads it, but no query, route or contract exposes it. Without it the company's licences cannot be shown (CON-003 precedent: minimum supporting work, built here) |
+| Rejection | `SupplyCredentialResponse.decision_reason_code` is a closed-code string (`^[A-Z][A-Z0-9_]{0,63}$` on the staff reject request). No free text exists in the response; "reason code only" is already the contract |
+| Upload limits | `requestCredentialEvidenceUpload` refuses `SUPPLY_EVIDENCE_LIMITS_NOT_SET` while OD-SUP-002-01 is undecided (and `SUPPLY_STORAGE_UNAVAILABLE` where no store is composed). So today the upload cannot succeed in any deployed environment; the screen must say so calmly, not invent a limit |
+| Credential codes | No list exists (OD-W3-02). The request takes a code by pattern `^[A-Z][A-Z0-9_]{0,63}$`; eligibility answers "not eligible" and the requirement set `null` with no active `trust-risk.technician-compliance` version. Nothing in the client may name a credential |
+| Browser upload | Direct `PUT` to the signed link needs the storage origin in `connect-src`. The contractor app has none; the homeowner app has `PUBLIC_STORAGE_ORIGIN` (FIX-HO-005) and the `putObject`/`xhrTransport` uploader |
+| Migration | None needed. The 0049 slot is not consumed; the lane renumbers nothing |
+
+## 2. Decisions
+
+| ID | Topic | Adopted | Alternatives |
+| --- | --- | --- | --- |
+| D-1 | Missing read | One route: `GET /api/v1/contractors/{contractorId}/credentials`, operation `listContractorCredentials`, query `ListContractorCredentials` on Supply (reads `listCredentialsForContractor` in a transaction of its own; an unknown company is `SUPPLY_CONTRACTOR_NOT_FOUND`). Response `ContractorCredentialsResponse { contractor_id, credentials: SupplyCredentialResponse[] }`, oldest first (the repository order). No licence number, policy number, decider or document key (specification section 18) | Compose from technician lists (rejected: company-held rows have no technician) |
+| D-2 | Permission | **Reuse `credential.read`**: who may submit and upload may read the status; technicians do not hold it. Organization from the path by `ofContractor`; an unknown and a foreign company both answer 403 (H-3). No new key, no Identity migration, `SUPPLY_PERMISSIONS` unchanged | A new key (rejected: it would grant the same people the same facts) |
+| D-3 | No override | The screens contain **no** verify, start-verification, reject, approve, activate or manual-override control, and call no `/manage/` operation. A source-scan test pins this by operation name. "Uploaded does not mean approved": the only place "Verified" appears is the server's own status | A disabled approve button |
+| D-4 | Screens | `/credentials` in `apps/contractor`, inside `Protected` and the frame. H1 "Credentials"; the company's credentials as rows (kind, code, server status, expiry, rejection code when REJECTED); "Add a credential" form (kind Licence or Other; code; for a licence: number, issuing authority, jurisdiction `XX-YY`; optional dates); per row "Upload a document". The same panel is mounted on the technician detail for that technician's credentials (`submitTechnicianCredential`, `listTechnicianCredentials`), replacing the read-only list from CON-003. Insurance rows are listed read-only with their status; recording insurance is FIX-CON-006 | Company page only |
+| D-5 | Credential code | A text field validated by the contract pattern. No code is suggested, defaulted or listed; the page says the list of required credentials has not been published and a code that no requirement names satisfies nothing. When OD-W3-02 lands, a later requirement swaps the field for a picker over the requirement set (hand-off) | Invent a starter list (forbidden) |
+| D-6 | Upload sequence | Choose a file; the client sends only its content type and exact size (no limit of its own, no type allow-list: OD-SUP-002-01 is the server's); `requestCredentialEvidenceUpload` (one intent), `PUT` to the link with the server's `required_headers` (the HO-005 `putObject`, copied: link held for one attempt, never stored, logged, reported or put in a URL), then `confirmCredentialEvidenceUpload` (one intent). Then the list is re-read from the server. Completion copy is "Document received. It has not been reviewed." and never the word approved or verified; the confirm answer's `verified` is about the stored object, and the screen does not use it as a credential status | Optimistic status change (forbidden) |
+| D-7 | Fail closed | `SUPPLY_EVIDENCE_LIMITS_NOT_SET` and `SUPPLY_STORAGE_UNAVAILABLE`: "Document upload is not available yet" (calm notice, the credential record stays). `SUPPLY_EVIDENCE_LIMIT_EXCEEDED`, `_MISMATCH`, `_SLOTS_FULL`, `_NOT_PENDING`: one closed message each by code table, an unknown code shows the shared state view; the message text of the server is never read. With `PUBLIC_STORAGE_ORIGIN` unset the upload control is not offered at all and says the same | Show raw server text |
+| D-8 | Rejection | A REJECTED credential shows its `decision_reason_code` as a code and nothing else (no explanation, no remedy text: reason vocabulary is not an enum). The code is shown only when status is REJECTED; a stale code on another status is not shown. A renewal is a new credential (the form), never an edit | Free-text reason |
+| D-9 | Status words | Reuses the closed tables of CON-003 (`CREDENTIAL_STATUS_LABEL`, `CREDENTIAL_KIND_LABEL`), keyed by the OpenAPI enums; an unknown value shows "Unknown status". A helper line states that a credential counts only when it shows Verified, and that Fixora reviews submissions. It does **not** say who reviews or when: OD-W3-11 is PARTIAL here as in FIX-SUP-005 (fail closed everywhere; "reaches a person" waits on the Operations queue) | Promise a review time |
+| D-10 | Config and CSP | Optional `PUBLIC_STORAGE_ORIGIN` joins the contractor public section, settings validation (https; http on loopback in development) and the CSP `connect-src` (only that origin is added). Copied from the homeowner app | A wildcard origin |
+| D-11 | Roles (R10) | The `NAV` table gains "Credentials" for `contractor_admin`; `offersSection` reads the same table. A technician sees no entry; the URL shows the forbidden state without requesting the list; a 403 renders the same state | A separate guard |
+| D-12 | Reporting | Funnel events `credentials_viewed`, `credential_submitted`, `credential_document_uploaded` (names only: no code, id, status or file facts); the pinned list test is updated | |
+| D-13 | Matrix and counts | `listContractorCredentials` joins the FIX-SUP-005 matrix (allow administrator of A and staff; deny the standard seven, unknown and foreign company identical). Counts, contract, bootstrap and census tests move in the same commit | |
+| D-14 | Contract and spec | OpenAPI `listContractorCredentials` and `ContractorCredentialsResponse`; generated artefacts and client regenerated; baseline comparison passes (additive). One dated bullet in the Supply domain document, the `ListContractorCredentials` manifest entry and the application contract test | |
+| D-15 | Not in scope | Insurance entry (FIX-CON-006); the credential list, insurance minimums and retention periods (OD-W3-02, 03, 09, open: nothing invented; no retention duration appears); a reviewer or a review queue (OD-W3-11); verify, reject and override (staff routes, untouched); a document viewer (no read link exists for a contractor; evidence stays private) | |
+
+## 3. Tests (each key rule broken by hand once, the named test must fail)
+
+| Rule | Test | Broken by hand | Result |
+| --- | --- | --- | --- |
+| Only the company's own credentials appear | `credential-repository.integration.test.ts` / `supply-matrix` dedicated test | Dropped `AND technician_id IS NULL` or the contractor filter (rebuild the domain package first) | to be recorded |
+| Same people as the write | `supply-matrix` row `listContractorCredentials` and inventory | Swapped the route's permission to `contractor.read` | to be recorded |
+| Upload completion never reads as approval | `credentials.test.tsx` (screen) | Showed the status "Verified" after confirm | to be recorded |
+| Rejected shows its code only | `credentials.test.ts(x)` | Showed the code for a non-rejected row | to be recorded |
+| Limits not set fails closed | `credentials.test.tsx` | Mapped the code to a retry prompt | to be recorded |
+| No override control | `source-scan.test.ts` | Added a `verifyCredential` call | to be recorded |
+| Only the administrator is offered the page | `org-context.test.ts` | Added `technician` to the NAV row | to be recorded |
+| Link never kept | `uploader.test.ts` | Included the link in an error | to be recorded |
+| Browser | `con-005-credentials.spec.ts`: signed-out redirect (real API); list and statuses; add licence; upload happy path ends "not reviewed"; limits-not-set notice; rejected code; technician forbidden with no read; axe on each state | | to be recorded |
+
+## 4. Open decisions register (nothing invented)
+
+| ID | State here |
+| --- | --- |
+| OD-W3-02 (credential list) | Open; no code is named; D-5 |
+| OD-W3-03 (insurance minimums) | Open; untouched; insurance is read-only here |
+| OD-W3-09 (retention) | Open; no duration; no deletion control |
+| OD-W3-11 (ambiguity reaches a person) | PARTIAL, as FIX-SUP-005: fail closed; D-9 |
+| OD-SUP-002-01 (evidence limits) | Open (backend); the upload fails closed; D-7 |
+
+All questions had a clear recommended answer consistent with recorded decisions; adopted, none blocks.
+
+## 5. Evidence
+
+Filled at delivery.
+
+## 6. Completion
+
+Pending independent review and merge; DONE only by reconciliation after merge.
