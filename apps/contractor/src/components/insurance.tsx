@@ -152,9 +152,12 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
   const [formKey, setFormKey] = useState(0);
   const [uploads, setUploads] = useState<Readonly<Record<string, UploadState>>>({});
   const loaded = result.phase === 'success';
+  const viewed = useRef(false);
   useEffect(() => {
-    if (loaded)
+    if (loaded && !viewed.current) {
+      viewed.current = true;
       reporter.report({ kind: 'funnel', name: 'insurance_viewed', route: ROUTES.insurance });
+    }
   }, [loaded, reporter]);
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
