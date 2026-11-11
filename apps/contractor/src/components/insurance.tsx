@@ -1,7 +1,7 @@
 'use client';
 
 import type { ContractorCredentialsResponse, SupplyCredentialResponse } from '@fixora/api-client';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { CODE_HINT, UPLOAD_OFF_NOTE, rejectionCodeOf } from '../lib/credentials';
@@ -21,7 +21,7 @@ import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
-import { type UploadState, UploadControl } from './credentials';
+import { UPLOADABLE, type UploadState, UploadControl } from './credentials';
 import { OrganizationView } from './organization-view';
 import { StateView, type ViewState } from './state-view';
 
@@ -61,7 +61,7 @@ export function InsuranceRows({
                 Reason code <code>{reason}</code>
               </span>
             )}
-            {renderUpload?.(record)}
+            {UPLOADABLE.has(record.status) ? renderUpload?.(record) : null}
           </li>
         );
       })}

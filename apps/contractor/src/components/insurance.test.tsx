@@ -62,6 +62,20 @@ describe('the insurance views (FIX-CON-006)', () => {
     expect(renderToStaticMarkup(<InsuranceRows records={[base]} />)).not.toContain('slot');
   });
 
+  it('offers the certificate upload only for a record still under review', () => {
+    const slot = () => <i data-testid="slot" />;
+    for (const status of ['SUBMITTED', 'VERIFYING'] as const) {
+      expect(
+        renderToStaticMarkup(<InsuranceRows records={[{ ...base, status }]} renderUpload={slot} />),
+      ).toContain('slot');
+    }
+    for (const status of ['VERIFIED', 'REJECTED', 'EXPIRING', 'EXPIRED'] as const) {
+      expect(
+        renderToStaticMarkup(<InsuranceRows records={[{ ...base, status }]} renderUpload={slot} />),
+      ).not.toContain('slot');
+    }
+  });
+
   it('asks for carrier, policy number and dates; lists no required code or coverage', () => {
     const markup = renderToStaticMarkup(
       <RecordInsuranceForm pending={false} onSubmit={() => undefined} />,
