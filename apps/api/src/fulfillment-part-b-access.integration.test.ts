@@ -332,4 +332,60 @@ describe('FIX-FUL-002 Part B: technician and homeowner appointment routes with t
     );
     expect(refused.status).toBe(409);
   });
+
+  test("a technician at two companies reads the offers of both; the organization comes from the resource, so a colleague of one company is refused the other's offer", async () => {
+    const secondRow = randomUUID();
+    await world.enroll(technician, other.id, 'technician');
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [secondRow, other.id, technician.userId],
+    );
+    const request2 = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.service_requests (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'OFFERING')`,
+      [request2, owner.userId, randomUUID(), randomUUID()],
+    );
+    const candidate2 = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidate2, request2, secondRow],
+    );
+    const offer2 = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.job_offers (id, match_candidate_id, service_request_id, technician_id, state, offered_at, expires_at)
+       VALUES ($1, $2, $3, $4, 'OFFERED', now(), now() + interval '2 hours')`,
+      [offer2, candidate2, request2, secondRow],
+    );
+    // both companies' offers are readable by the one user, each authorised in its own company
+    expect(
+      (await call('getJobOffer', 'GET', `/technician/job-offers/${offerId}`, technician.principal))
+        .status,
+    ).toBe(200);
+    expect(
+      (await call('getJobOffer', 'GET', `/technician/job-offers/${offer2}`, technician.principal))
+        .status,
+    ).toBe(200);
+    const listed = await call(
+      'listMyJobOffers',
+      'GET',
+      '/technician/job-offers',
+      technician.principal,
+    );
+    expect((listed.data.offers as { id: string }[]).map((o) => o.id)).toEqual(
+      expect.arrayContaining([offerId, offer2]),
+    );
+    // the first company's colleague is a member of the first company only: refused the second company's offer
+    expect(
+      (
+        await call(
+          'getJobOffer',
+          'GET',
+          `/technician/job-offers/${offer2}`,
+          company.admin.principal,
+        )
+      ).status,
+    ).toBe(403);
+  });
 });

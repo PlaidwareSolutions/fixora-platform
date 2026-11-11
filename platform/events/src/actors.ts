@@ -269,7 +269,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-FUL-002',
       since: 16,
       description:
-        "The offer-expiry job of fixora-worker (FIX-FUL-002 Part B, ADR-0012 R4; the job itself is FIX-FUL-004's): the only system actor ExpireJobOffer accepts, closing an offer whose expiry time has passed; it evaluates no policy and writes no other aggregate.",
+        "The offer-expiry job of fixora-worker (FIX-FUL-002 Part B, ADR-0012 R4; the job itself is FIX-FUL-004's): the only system actor ExpireJobOffer accepts, closing an offer whose expiry time has passed; it evaluates no policy, bumps the request's version as the claim and appends one dispatch attempt, and writes no other aggregate.",
     }),
   ]),
 });

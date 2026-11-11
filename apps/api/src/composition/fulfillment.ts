@@ -204,16 +204,19 @@ export function createFulfillmentPolicyAdapter(
 }
 
 /**
- * Who a signed-in user is as a technician (FIX-FUL-002 Part B; ADR-0011 S2, S6): one Supply facade
- * read on the decision pool, ids only. A rejection propagates and the command reads it as
- * unavailable; a user with no working technician (or several) is "no technician".
+ * Who a signed-in user is as a technician (FIX-FUL-002 Part B; ADR-0011 S2, S6; lead ruling of the fix
+ * round): identity resolves PER RESOURCE, so the port returns EVERY working row of the user and the
+ * user a technician row belongs to. Two Supply facade reads on the decision pool, ids only. A
+ * rejection propagates and the command reads it as unavailable; no row is "no technician".
  */
 export function createTechnicianIdentityAdapter(
-  supply: Pick<MarketplaceSupplyFacade, 'technicianOfUser'>,
+  supply: Pick<MarketplaceSupplyFacade, 'techniciansOfUser' | 'technicianAffiliation'>,
 ): TechnicianIdentityPort {
   return Object.freeze({
-    technicianIdOfUser: async (userId: string) =>
-      (await supply.technicianOfUser(userId))?.technicianId ?? null,
+    techniciansOfUser: async (userId: string) =>
+      (await supply.techniciansOfUser(userId)).map((row) => row.technicianId),
+    userOfTechnician: async (technicianId: string) =>
+      (await supply.technicianAffiliation(technicianId))?.userId ?? null,
   });
 }
 

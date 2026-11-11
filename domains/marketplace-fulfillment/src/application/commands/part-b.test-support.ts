@@ -47,6 +47,8 @@ export interface WorldOptions {
   readonly active?: Active;
   readonly policyOptions?: PolicyPortOptions;
   readonly noPool?: boolean;
+  /** A clock of this app's own (a command that must see a different time than the rest). */
+  readonly clock?: () => Date;
 }
 
 export function createWorld(env: {
@@ -74,7 +76,7 @@ export function createWorld(env: {
   };
   // technician identity: both directions, scripted by the test
   const userOfTech = new Map<string, string>();
-  const techOfUser = new Map<string, string>();
+  const techOfUser = new Map<string, string[]>();
   const availability = new Map<string, readonly TimeSpan[]>();
   const findingOverride = new Map<
     string,
@@ -82,9 +84,10 @@ export function createWorld(env: {
   >();
   const calls = { assessOne: 0 };
   /** Awaited at the start of every technician identity lookup: a test holds a command before its first read. */
-  const hooks: { identity: ((userId: string) => Promise<void>) | undefined } = {
-    identity: undefined,
-  };
+  const hooks: {
+    identity: ((userId: string) => Promise<void>) | undefined;
+    owner: ((technicianId: string) => Promise<void>) | undefined;
+  } = { identity: undefined, owner: undefined };
 
   function technician(technicianId: string = randomUUID()): {
     technicianId: string;
@@ -92,7 +95,7 @@ export function createWorld(env: {
   } {
     const userId = randomUUID();
     userOfTech.set(technicianId, userId);
-    techOfUser.set(userId, technicianId);
+    techOfUser.set(userId, [technicianId]);
     availability.set(technicianId, WIDE);
     return { technicianId, userId };
   }
@@ -127,15 +130,27 @@ export function createWorld(env: {
       policy: port,
       ...(options.noPool === true ? {} : { pool }),
       technicians: {
-        technicianIdOfUser: async (userId) => {
+        techniciansOfUser: async (userId) => {
           await hooks.identity?.(userId);
-          return techOfUser.get(userId) ?? null;
+          return techOfUser.get(userId) ?? [];
+        },
+        userOfTechnician: async (technicianId) => {
+          await hooks.owner?.(technicianId);
+          return userOfTech.get(technicianId) ?? null;
         },
       },
       transitions: sink,
-      clock: () => clockNow,
+      clock: options.clock ?? (() => clockNow),
     });
     return { app, policy: port };
+  }
+
+  /** A second technician row for an existing user (a technician at two companies). */
+  function addRow(userId: string, technicianId: string = randomUUID()): string {
+    userOfTech.set(technicianId, userId);
+    techOfUser.set(userId, [...(techOfUser.get(userId) ?? []), technicianId]);
+    availability.set(technicianId, WIDE);
+    return technicianId;
   }
 
   const user = (userId: string) => ({ type: 'user' as const, userId });
@@ -237,6 +252,7 @@ export function createWorld(env: {
     build,
     user,
     technician,
+    addRow,
     seedOffering,
     seedAssigned,
     loadRequest,

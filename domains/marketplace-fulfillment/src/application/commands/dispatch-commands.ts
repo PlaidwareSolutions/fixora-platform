@@ -19,7 +19,7 @@ import {
   handOver,
   observed,
   readId,
-  technicianIdOrNull,
+  userIdOfTechnician,
   userActor,
 } from './runtime.js';
 
@@ -62,8 +62,10 @@ export async function assignTechnician(
   const assignee = readId(input.assigneeTechnicianId, 'technicianId');
   readId(input.operationId, 'operationId');
   return observed(runtime, operation, requestId, async () => {
-    // OD-SEC-H-S1-01: a staff member never dispatches themself (the port is fail-closed)
-    if ((await technicianIdOrNull(runtime, actor.userId)) === assignee) throw actorNotPermitted();
+    // OD-SEC-H-S1-01: a staff member never dispatches themself. The check is on the ASSIGNEE's own
+    // row (whose user is it?), so a user holding technician rows at several companies is refused for
+    // every one of them; a failed read is the retryable port error, never a pass (fail closed)
+    if ((await userIdOfTechnician(runtime, assignee)) === actor.userId) throw actorNotPermitted();
     const view = async (
       outcome: 'changed' | 'unchanged',
     ): Promise<CommandResult<AssignTechnicianResult>> => {

@@ -215,13 +215,16 @@ export interface TechnicianRepository {
   /** True when the user is a technician of the contractor, in any status (FIX-SUP-003 G-3). */
   isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean>;
   /**
-   * The technician rows of a user that may hold a live job (`ACTIVE` or `SUSPENDED`), at most two:
-   * FIX-FUL-002 reads exactly one as the user's technician and fails closed on none or several.
+   * Every technician row of a user that may hold a live job (`ACTIVE` or `SUSPENDED`; `INACTIVE`,
+   * `REJECTED` and onboarding rows are not working), in id order (FIX-FUL-002: identity resolves per
+   * resource, so a user in two companies has both rows).
    */
   findWorkingTechniciansOfUser(
     tx: Transaction,
     userId: string,
-  ): Promise<readonly { readonly id: string; readonly contractorId: string }[]>;
+  ): Promise<
+    readonly { readonly id: string; readonly contractorId: string; readonly status: string }[]
+  >;
   ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile>;
   replaceSkills(
     tx: Transaction,

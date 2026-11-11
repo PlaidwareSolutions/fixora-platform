@@ -251,12 +251,17 @@ export interface JobOfferRepository {
     tx: Transaction,
     technicianIds: readonly string[],
   ): Promise<ReadonlyMap<string, Date>>;
-  /** A technician's offers in the given states, soonest expiry first. */
+  /**
+   * The offers of any of the technician rows in the given states, soonest expiry first. With `liveAt`,
+   * an offer whose expiry is not after it is excluded IN SQL, before the limit, so expired but
+   * unclosed offers never crowd live ones off the page.
+   */
   listOffersForTechnician(
     tx: Transaction,
-    technicianId: string,
+    technicianIds: readonly string[],
     states: readonly JobOfferState[],
     limit: number,
+    liveAt?: Date,
   ): Promise<readonly JobOffer[]>;
 }
 
@@ -359,7 +364,7 @@ export interface AppointmentRepository {
   /** A technician's appointments, soonest window first, unscheduled last (FIX-FUL-002 `ListMyAppointments`). */
   listAppointmentsForTechnician(
     tx: Transaction,
-    technicianId: string,
+    technicianIds: readonly string[],
     limit: number,
   ): Promise<readonly Appointment[]>;
   /**

@@ -379,8 +379,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           },
           fulfillment: {
             application: fulfillment,
-            // S4: the signed-in user's own technician, for the technician routes' organization
-            technicianOfUser: (userId) => fulfillmentSupply.technicianOfUser(userId),
+            // S4: the organization of a technician route comes from the RESOURCE's technician row
+            // (resolve-then-authorize), or the user's first working row for the list routes
+            contractorOfTechnician: async (technicianId) =>
+              (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+            contractorsOfUser: async (userId) =>
+              (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             // S4: the case a booking is made from; `undefined` when unknown
             diagnosisCase: async (caseId) => {
               try {

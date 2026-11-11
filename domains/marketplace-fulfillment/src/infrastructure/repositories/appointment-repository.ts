@@ -192,19 +192,19 @@ export function createAppointmentRepository(): AppointmentRepository {
       return Object.freeze(rows.map(toAppointment));
     },
 
-    async listAppointmentsForTechnician(tx: Transaction, technicianId, limit) {
+    async listAppointmentsForTechnician(tx: Transaction, technicianIds, limit) {
       assertTransaction(tx, 'listAppointmentsForTechnician');
       assertThat(
-        isUuid(technicianId),
+        Array.isArray(technicianIds) && technicianIds.length > 0 && technicianIds.every(isUuid),
         'listAppointmentsForTechnician',
-        'technicianId',
-        'a lowercase uuid',
+        'technicianIds',
+        'a non-empty array of lowercase uuids',
       );
       const { rows } = await tx.query<AppointmentRow>(
         `SELECT ${COLUMNS} FROM fulfillment.appointments
-         WHERE technician_id = $1 AND state NOT IN ('RESCHEDULED', 'CANCELLED')
+         WHERE technician_id = ANY($1::uuid[]) AND state NOT IN ('RESCHEDULED', 'CANCELLED')
          ORDER BY window_starts_at NULLS LAST, id LIMIT $2`,
-        [technicianId, assertLimit(limit, 'listAppointmentsForTechnician')],
+        [[...technicianIds], assertLimit(limit, 'listAppointmentsForTechnician')],
       );
       return Object.freeze(rows.map(toAppointment));
     },

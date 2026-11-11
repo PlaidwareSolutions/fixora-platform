@@ -352,13 +352,15 @@ export function createTechnicianRepository(): TechnicianRepository {
       const operation = 'findWorkingTechniciansOfUser';
       assertTransaction(tx, operation);
       assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
-      const { rows } = await tx.query<{ id: string; contractor_id: string }>(
-        `SELECT id, contractor_id FROM supply.technicians
-         WHERE user_id = $1 AND status IN ('ACTIVE', 'SUSPENDED') ORDER BY id LIMIT 2`,
+      const { rows } = await tx.query<{ id: string; contractor_id: string; status: string }>(
+        `SELECT id, contractor_id, status FROM supply.technicians
+         WHERE user_id = $1 AND status IN ('ACTIVE', 'SUSPENDED') ORDER BY id LIMIT 50`,
         [userId],
       );
       return Object.freeze(
-        rows.map((r) => Object.freeze({ id: r.id, contractorId: r.contractor_id })),
+        rows.map((r) =>
+          Object.freeze({ id: r.id, contractorId: r.contractor_id, status: r.status }),
+        ),
       );
     },
 

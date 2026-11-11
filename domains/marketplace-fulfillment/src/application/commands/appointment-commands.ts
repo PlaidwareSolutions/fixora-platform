@@ -30,7 +30,7 @@ import {
   rescheduleAppointment as rescheduleRule,
   scheduleAppointment as scheduleRule,
 } from '../../domain/state-machines/appointment-operations.js';
-import { precondition, type TransitionRecord } from '../../domain/state-machines/common.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import {
   type TimeWindow,
   overlaps,
@@ -40,7 +40,9 @@ import {
 import { LOCATION_CAPTURE_DECIDED } from '../../domain/value-objects/decisions.js';
 import { isDate } from '../../domain/value-objects/checks.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
-import { DecisionLedger } from './decision-support.js';
+import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
+import { requireEligible } from '../../domain/state-machines/eligibility.js';
+import { assessNow } from './offer-commands.js';
 import { CANCEL_REASONS_PROVISIONAL } from './request-commands.js';
 import {
   type Actor,
@@ -55,7 +57,8 @@ import {
   observed,
   readId,
   requestInvalid,
-  technicianIdOf,
+  requireOwnTechnician,
+  technicianIdsOf,
   userActor,
   valuesOfDecision,
 } from './runtime.js';
@@ -113,8 +116,8 @@ async function locate(
     if (request.requesterUserId !== user.userId) throw actorNotPermitted();
     return { appointment, request, assignment, technicianId: null };
   }
-  const technicianId = await technicianIdOf(runtime, user.userId);
-  if (technicianId !== assignment.technicianId) throw actorNotPermitted();
+  // per-resource identity: the assignment's technician must be one of the caller's own rows
+  const technicianId = await requireOwnTechnician(runtime, user.userId, assignment.technicianId);
   return { appointment, request, assignment, technicianId };
 }
 
@@ -282,13 +285,17 @@ export async function scheduleAppointment(
   readId(input.operationId, 'operationId');
   const window = readWindow(input.windowStartsAt, input.windowEndsAt);
   return observed(runtime, operation, requestId, async () => {
-    const technicianId = await technicianIdOf(runtime, user.userId);
     const live = async (): Promise<Appointment> => {
       const list = await runtime.appointments.listAppointmentsForRequest(tx, requestId);
       const found = list.findLast((a) => a.state === 'SCHEDULED' || a.state === 'CONFIRMED');
       if (found === undefined) throw new AppError(FULFILLMENT_APPOINTMENT_NOT_FOUND);
       return found;
     };
+    // per-resource identity: the active assignment's technician must be one of the caller's own rows;
+    // an unassigned request and another technician's request answer alike
+    const assignment = await runtime.assignments.loadActiveAssignment(tx, requestId);
+    const technicianId = await requireOwnTechnician(runtime, user.userId, assignment?.technicianId);
+    if (assignment === undefined) throw actorNotPermitted();
     if (
       !(await claimOperation(
         runtime,
@@ -305,21 +312,34 @@ export async function scheduleAppointment(
       };
     }
     const request = await requestOf(runtime, tx, requestId);
-    const assignment = await runtime.assignments.loadActiveAssignment(tx, requestId);
-    // an unassigned request and another technician's request answer alike
-    if (assignment?.technicianId !== technicianId) throw actorNotPermitted();
+    const scope = request.geographyScope;
+    if (scope === null) throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
     const homeowner = await runtime.availability.listWindows(tx, requestId);
-    const now = runtime.clock();
     const ledger = new DecisionLedger(runtime, tx, requestId);
     const arrival = await schedulingValues(runtime, ledger, request, user, homeowner, {
       at: request.requestedAt,
     });
+    // a NEW visit needs the technician's current eligibility, as accept does (security review): a
+    // stale, unknown or non-ELIGIBLE finding refuses; operational moves on an existing visit do not
+    const assessment = await assessNow(runtime, request, technicianId);
+    const now = runtime.clock();
+    const stale = await freshnessRefusal(
+      runtime,
+      ledger,
+      request,
+      scope,
+      user,
+      [assessment.finding],
+      now,
+    );
+    if (stale !== null) throw freshnessError(stale);
+    requireEligible(assessment.finding, { technicianId, serviceRequestId: requestId, now });
     const refusal = refuseAppointmentWindow({
       window,
       arrivalMinutes: arrival,
       now,
       homeowner,
-      technician: await availabilityOf(runtime, request, technicianId),
+      technician: assessment.availability,
     });
     if (refusal !== null) throw windowError(refusal);
 
@@ -516,7 +536,7 @@ async function progress(
   const appointmentId = readId(input.appointmentId, 'appointmentId');
   readId(input.operationId, 'operationId');
   return observed(runtime, operation, appointmentId, async () => {
-    const { appointment, request, assignment, technicianId } = await locate(
+    const { appointment, request, assignment } = await locate(
       runtime,
       tx,
       appointmentId,
@@ -542,9 +562,9 @@ async function progress(
         },
       };
     }
-    if (technicianId === null) throw precondition('APPOINTMENT_OF_ANOTHER_ASSIGNMENT');
     const now = runtime.clock();
-    const actor = { kind: 'TECHNICIAN' as const, technicianId };
+    // the assignment's technician, already verified to be one of the caller's own rows by `locate`
+    const actor = { kind: 'TECHNICIAN' as const, technicianId: assignment.technicianId };
     const moved =
       kind === 'CONFIRM'
         ? confirmAppointmentRule(appointment, { request })
@@ -604,7 +624,7 @@ export async function updateOperationalLocation(
   const user = userActor(input.actor, operation);
   readId(input.operationId, 'operationId');
   return observed(runtime, operation, undefined, async () => {
-    await technicianIdOf(runtime, user.userId);
+    if ((await technicianIdsOf(runtime, user.userId)).length === 0) throw actorNotPermitted();
     if (!LOCATION_CAPTURE_DECIDED) throw new AppError(FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED);
     throw new TypeError(`${operation}: location capture needs its deciding requirement (OD-W4-05)`);
   });

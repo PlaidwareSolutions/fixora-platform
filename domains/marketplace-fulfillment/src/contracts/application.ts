@@ -285,6 +285,14 @@ export interface FulfillmentApplication {
     readonly requestFacts: (id: string) => Promise<RequestFacts | undefined>;
     /** The request and property an appointment belongs to, for the homeowner routes' resource check. */
     readonly appointmentFacts: (id: string) => Promise<AppointmentFacts | undefined>;
+    /**
+     * The technician row a technician-route resource belongs to, for the organization the route is
+     * authorised in (resolve-then-authorize, like the property-typed routes): the offer's, the
+     * appointment's, or the active assignment's of a request. `undefined` when there is none.
+     */
+    readonly technicianOfOffer: (id: string) => Promise<string | undefined>;
+    readonly technicianOfAppointment: (id: string) => Promise<string | undefined>;
+    readonly technicianOfRequest: (requestId: string) => Promise<string | undefined>;
   };
   /** The transition sink in use, so a composition test can pin it (guard G-2). */
   readonly transitionSink: TransitionSink;
@@ -359,6 +367,24 @@ export function composeFulfillmentApplication(
     getTechnicianEta: (requestId) => read((tx) => getTechnicianEta(runtime, tx, requestId)),
   });
   const lookups: FulfillmentApplication['lookups'] = Object.freeze({
+    technicianOfOffer: async (id: string) => {
+      if (deps.database === undefined || !isUuid(id)) return undefined;
+      return deps.database.transaction(
+        async (tx) => (await runtime.offers.loadJobOffer(tx, id))?.technicianId,
+      );
+    },
+    technicianOfAppointment: async (id: string) => {
+      if (deps.database === undefined || !isUuid(id)) return undefined;
+      return deps.database.transaction(
+        async (tx) => (await runtime.appointments.loadAppointment(tx, id))?.technicianId,
+      );
+    },
+    technicianOfRequest: async (requestId: string) => {
+      if (deps.database === undefined || !isUuid(requestId)) return undefined;
+      return deps.database.transaction(
+        async (tx) => (await runtime.assignments.loadActiveAssignment(tx, requestId))?.technicianId,
+      );
+    },
     requestFacts: async (id: string) => {
       if (deps.database === undefined || !isUuid(id)) return undefined;
       return deps.database.transaction(async (tx) => {

@@ -9,11 +9,15 @@ import {
   type TechnicianOfferDto,
   toAppointmentDto,
 } from '../../domain/aggregates/dto.js';
-import { FULFILLMENT_ASSIGNMENT_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
-import { actorNotPermitted, readId, technicianIdOf } from '../commands/runtime.js';
+import {
+  actorNotPermitted,
+  readId,
+  requireOwnTechnician,
+  technicianIdsOf,
+} from '../commands/runtime.js';
 
 /**
  * The Part A queries (FIX-FUL-002 plan section 4): purpose-built DTOs, never rows. Authorization is
@@ -142,9 +146,9 @@ export async function getJobOffer(
   userId: string,
   offerId: string,
 ): Promise<TechnicianOfferDto> {
-  const technicianId = await technicianIdOf(runtime, readId(userId, 'userId'));
   const offer = await runtime.offers.loadJobOffer(tx, readId(offerId, 'offerId'));
-  if (offer?.technicianId !== technicianId) throw actorNotPermitted();
+  await requireOwnTechnician(runtime, readId(userId, 'userId'), offer?.technicianId);
+  if (offer === undefined) throw actorNotPermitted();
   return technicianOfferView(runtime, tx, offer);
 }
 
@@ -154,15 +158,16 @@ export async function listMyJobOffers(
   tx: Transaction,
   userId: string,
 ): Promise<readonly TechnicianOfferDto[]> {
-  const technicianId = await technicianIdOf(runtime, readId(userId, 'userId'));
-  const offers = await runtime.offers.listOffersForTechnician(
+  // every one of the user's technician rows (a user at two companies sees both companies' offers)
+  const technicianIds = await technicianIdsOf(runtime, readId(userId, 'userId'));
+  if (technicianIds.length === 0) return Object.freeze([]);
+  // expired but unclosed offers are excluded in SQL, before the page limit
+  const live = await runtime.offers.listOffersForTechnician(
     tx,
-    technicianId,
+    technicianIds,
     OPEN_OFFER_STATES,
     LIST_LIMIT,
-  );
-  const live = offers.filter(
-    (o) => o.expiresAt === null || o.expiresAt.getTime() > runtime.clock().getTime(),
+    runtime.clock(),
   );
   const views: TechnicianOfferDto[] = [];
   for (const offer of live) views.push(await technicianOfferView(runtime, tx, offer));
@@ -176,18 +181,14 @@ export async function getAssignment(
   userId: string,
   requestId: string,
 ): Promise<TechnicianAssignmentDto> {
-  const technicianId = await technicianIdOf(runtime, readId(userId, 'userId'));
   const assignment = await runtime.assignments.loadActiveAssignment(
     tx,
     readId(requestId, 'requestId'),
   );
-  if (assignment === undefined) {
-    if ((await runtime.requests.loadServiceRequest(tx, requestId)) === undefined) {
-      throw actorNotPermitted();
-    }
-    throw new AppError(FULFILLMENT_ASSIGNMENT_NOT_FOUND);
-  }
-  if (assignment.technicianId !== technicianId) throw actorNotPermitted();
+  // an unknown request, a request with no assignment and another technician's all answer alike
+  // (lead ruling 13: no existence oracle)
+  await requireOwnTechnician(runtime, readId(userId, 'userId'), assignment?.technicianId);
+  if (assignment === undefined) throw actorNotPermitted();
   return technicianAssignmentView(runtime, tx, assignment);
 }
 
@@ -210,8 +211,7 @@ export async function getAppointment(
   );
   if (appointment === undefined) throw actorNotPermitted();
   if (viewer.kind === 'TECHNICIAN') {
-    const technicianId = await technicianIdOf(runtime, readId(viewer.userId, 'userId'));
-    if (appointment.technicianId !== technicianId) throw actorNotPermitted();
+    await requireOwnTechnician(runtime, readId(viewer.userId, 'userId'), appointment.technicianId);
   }
   return toAppointmentDto(appointment);
 }
@@ -222,10 +222,11 @@ export async function listMyAppointments(
   tx: Transaction,
   userId: string,
 ): Promise<readonly AppointmentDto[]> {
-  const technicianId = await technicianIdOf(runtime, readId(userId, 'userId'));
+  const technicianIds = await technicianIdsOf(runtime, readId(userId, 'userId'));
+  if (technicianIds.length === 0) return Object.freeze([]);
   const rows = await runtime.appointments.listAppointmentsForTechnician(
     tx,
-    technicianId,
+    technicianIds,
     LIST_LIMIT,
   );
   return Object.freeze(rows.map(toAppointmentDto));

@@ -11,7 +11,7 @@ import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.t
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
 import { at } from './application.test-support.js';
-import { SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
+import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
  * THE CONCURRENCY BATTERY of FIX-FUL-002 Part B (plan section 14, T-C1 to T-C11), over real
@@ -642,7 +642,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
     }
   });
 
-  test('T-C11: a request escalated mid-flight is assigned at most once, whether the acceptance or the manual dispatch wins', async () => {
+  test('T-C11: an acceptance, an escalation and a manual dispatch race on one request: the dispatch never succeeds while it is OFFERING, at most one assignment results', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const a = world.technician();
       const b = world.technician();
@@ -658,40 +658,115 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
             reasonCode: 'TEST_ESCALATION',
           }),
         );
-      const first = await bothReadFirst(seeded.requestId, [
-        () => accept(a.userId, offerA.id),
-        escalate,
-      ]);
-      expect(fulfilled(first)).toHaveLength(1);
-      // then staff try to dispatch the other technician: only a request in manual dispatch takes it
-      const staff = randomUUID();
-      const dispatched = await Promise.allSettled([
+      const dispatch = () =>
         inTx((tx) =>
           app.commands.assignTechnician(tx, {
-            actor: user(staff),
+            actor: user(randomUUID()),
             operationId: randomUUID(),
             requestId: seeded.requestId,
             assigneeTechnicianId: b.technicianId,
           }),
-        ),
-      ]);
-      const s = await states(seeded.requestId);
-      const active = await inTx((tx) =>
-        tx.query<{ n: string }>(
-          'SELECT count(*) AS n FROM fulfillment.assignments WHERE service_request_id = $1 AND ended_at IS NULL',
-          [seeded.requestId],
-        ),
+        );
+      // all three do their reads (the request is OFFERING) and block on their first write together
+      const raced = await bothReadFirst(
+        seeded.requestId,
+        [() => accept(a.userId, offerA.id), escalate, dispatch],
+        3,
       );
-      expect(Number(active.rows[0]?.n)).toBe(s.assignment === undefined ? 0 : 1);
-      if (s.assignment?.technicianId === a.technicianId) {
-        // the acceptance won: the dispatch was refused, the request is not in manual dispatch
-        expect(dispatched[0].status).toBe('rejected');
+      const winners = fulfilled(raced);
+      expect(winners.length, `round ${String(round)}`).toBeLessThanOrEqual(1);
+      // the manual dispatch read OFFERING: it can never be the winner
+      expect(raced[2]?.status).toBe('rejected');
+      const s = await states(seeded.requestId);
+      if (s.request.state === 'MANUAL_DISPATCH') {
+        // the escalation won: now (and only now) a staff dispatch assigns, exactly once
+        expect(s.assignment).toBeUndefined();
+        await dispatch();
+        const after = await states(seeded.requestId);
+        expect(after.assignment?.technicianId).toBe(b.technicianId);
+        expect(after.assignment?.jobOfferId).toBeNull();
+        consistent(after);
       } else {
-        // the escalation won: the dispatch assigned the other technician, once
-        expect(s.assignment?.technicianId).toBe(b.technicianId);
-        expect(dispatched[0].status).toBe('fulfilled');
+        expect(s.assignment?.technicianId).toBe(a.technicianId);
+        consistent(s);
+      }
+    }
+  });
+
+  test('T-C12: an acceptance racing the expiry of the same offer: one wins, the final state is consistent', async () => {
+    const outcomes = new Set<string>();
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const a = world.technician();
+      const seeded = await world.seedOffering([a.technicianId]);
+      const offer = seeded.offers[0];
+      if (offer?.expiresAt == null) throw new Error('offer');
+      // each side reads the offer in a state its own clock allows: one before the expiry, one after
+      const late = offer.expiresAt;
+      const expiring = world.build({ clock: () => late });
+      const expire = () =>
+        inTx((tx) =>
+          expiring.app.commands.expireJobOffer(tx, {
+            actor: SYSTEM_EXPIRY(),
+            operationId: randomUUID(),
+            offerId: offer.id,
+          }),
+        );
+      const raced = await bothReadFirst(seeded.requestId, [
+        () => accept(a.userId, offer.id),
+        expire,
+      ]);
+      expect(fulfilled(raced), `round ${String(round)}`).toHaveLength(1);
+      const loser = raced.find((r) => r.status === 'rejected');
+      expect(LOSER_CODES).toContain(codeOf(loser as PromiseSettledResult<unknown>));
+      const s = await states(seeded.requestId);
+      const state = s.offers[0]?.state;
+      outcomes.add(String(state));
+      if (state === 'ACCEPTED') expect(s.assignment?.jobOfferId).toBe(offer.id);
+      else {
+        expect(state).toBe('EXPIRED');
+        expect(s.assignment).toBeUndefined();
+        expect(s.request.state).toBe('OFFERING');
       }
       consistent(s);
     }
+    expect(outcomes.size).toBeGreaterThan(0);
+  });
+
+  test('M2: a technician at two companies accepts, schedules and lists across both rows; two-company identity is per resource', async () => {
+    const t = world.technician();
+    const second = world.addRow(t.userId);
+    const one = await world.seedOffering([t.technicianId]);
+    const two = await world.seedOffering([second]);
+    const offerOne = one.offers[0];
+    const offerTwo = two.offers[0];
+    if (offerOne === undefined || offerTwo === undefined) throw new Error('offers');
+    expect((await app.queries.listMyJobOffers(t.userId)).map((o) => o.id).sort()).toEqual(
+      [offerOne.id, offerTwo.id].sort(),
+    );
+    await accept(t.userId, offerOne.id);
+    await accept(t.userId, offerTwo.id);
+    const window = (h: number) => ({
+      start: at(`2026-11-12T${String(h).padStart(2, '0')}:00:00Z`),
+      end: at(`2026-11-12T${String(h + 2).padStart(2, '0')}:00:00Z`),
+    });
+    for (const [requestId, h] of [
+      [one.requestId, 10],
+      [two.requestId, 13],
+    ] as const) {
+      const w = window(h);
+      await inTx((tx) =>
+        app.commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId,
+          windowStartsAt: w.start,
+          windowEndsAt: w.end,
+        }),
+      );
+    }
+    expect(await app.queries.listMyAppointments(t.userId)).toHaveLength(2);
+    // the other user is neither row
+    const stranger = world.technician();
+    expect(await app.queries.listMyAppointments(stranger.userId)).toEqual([]);
   });
 });

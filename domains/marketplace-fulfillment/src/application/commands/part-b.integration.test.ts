@@ -439,10 +439,9 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
       const offering = await world.seedOffering([t.technicianId]);
       const error = await appRejection(assign(randomUUID(), offering.requestId, t.technicianId));
-      expect([
-        'FULFILLMENT_PRECONDITION_NOT_MET',
-        'FULFILLMENT_INVALID_STATE_TRANSITION',
-      ]).toContain(error.code);
+      // the rule's own refusal for a request that is not in manual dispatch
+      expect(error.code).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
+      expect(error.details).toMatchObject({ precondition: 'REQUEST_NOT_MANUAL_DISPATCH' });
     });
 
     test('withdrawAdmission saves the request claim first, withdraws the open offers and the admission, and refuses an assigned one', async () => {
@@ -867,6 +866,190 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await appRejection(app.queries.getTechnicianEta(randomUUID()))).code).toBe(
         'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND',
       );
+    });
+  });
+
+  describe('identity per resource (fix round: M1, M2) and the schedule eligibility re-check', () => {
+    test('M1: a staff member holding technician rows at two companies is refused when assigning ANY of their own rows; nothing is written', async () => {
+      const admin = world.technician();
+      const secondRow = world.addRow(admin.userId);
+      const other = world.technician();
+      const seeded = await world.seedOffering([other.technicianId]);
+      await inTx((tx) =>
+        app.commands.escalateManualDispatch(tx, {
+          actor: SYSTEM_MATCHING(),
+          operationId: randomUUID(),
+          requestId: seeded.requestId,
+          reasonCode: 'TEST_ESCALATION',
+        }),
+      );
+      const assign = (technicianId: string) =>
+        inTx((tx) =>
+          app.commands.assignTechnician(tx, {
+            actor: user(admin.userId),
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+            assigneeTechnicianId: technicianId,
+          }),
+        );
+      const before = await countRows(
+        'SELECT count(*) AS n FROM fulfillment.match_candidates WHERE service_request_id = $1',
+        [seeded.requestId],
+      );
+      for (const row of [admin.technicianId, secondRow]) {
+        expect((await appRejection(assign(row))).code).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+      }
+      expect(
+        await countRows(
+          'SELECT count(*) AS n FROM fulfillment.match_candidates WHERE service_request_id = $1',
+          [seeded.requestId],
+        ),
+      ).toBe(before);
+      expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+      // another person's row is assignable by the same staff member
+      expect((await assign(other.technicianId)).data.request.state).toBe('ASSIGNED');
+    });
+
+    test('M1: an unreadable identity source fails the self-dispatch guard closed', async () => {
+      const t = world.technician();
+      const seeded = await world.seedOffering([t.technicianId]);
+      await inTx((tx) =>
+        app.commands.escalateManualDispatch(tx, {
+          actor: SYSTEM_MATCHING(),
+          operationId: randomUUID(),
+          requestId: seeded.requestId,
+          reasonCode: 'TEST_ESCALATION',
+        }),
+      );
+      world.hooks.identity = () => Promise.reject(new Error('down'));
+      // the hook guards techniciansOfUser only; the assignee lookup is the one under test
+      world.hooks.owner = () => Promise.reject(new Error('down'));
+      try {
+        const error = await appRejection(
+          inTx((tx) =>
+            app.commands.assignTechnician(tx, {
+              actor: user(randomUUID()),
+              operationId: randomUUID(),
+              requestId: seeded.requestId,
+              assigneeTechnicianId: t.technicianId,
+            }),
+          ),
+        );
+        expect(error.code).toBe('FULFILLMENT_PORT_UNAVAILABLE');
+      } finally {
+        world.hooks.identity = undefined;
+        world.hooks.owner = undefined;
+      }
+      expect((await world.loadRequest(seeded.requestId)).state).toBe('MANUAL_DISPATCH');
+    });
+
+    test('a technician at two companies can answer both companies offers; another user cannot answer either', async () => {
+      const t = world.technician();
+      const second = world.addRow(t.userId);
+      const stranger = world.technician();
+      const seeded = await world.seedOffering([second]);
+      const offer = seeded.offers[0];
+      if (offer === undefined) throw new Error('offer');
+      expect((await appRejection(accept(stranger.userId, offer.id))).code).toBe(
+        'FULFILLMENT_ACTOR_NOT_PERMITTED',
+      );
+      const done = await accept(t.userId, offer.id);
+      expect(done.data.offer.state).toBe('ACCEPTED');
+      // the assignment is the SECOND row's: en route is answered by that same user
+      const scheduled = await schedule(t.userId, seeded.requestId);
+      expect(scheduled.data.appointment.state).toBe('CONFIRMED');
+    });
+
+    test('scheduling a NEW visit re-checks eligibility: an ineligible, stale or unknown finding refuses and writes nothing', async () => {
+      const t = world.technician();
+      const assigned = await world.seedAssigned(t.technicianId);
+      world.findingOverride.set(t.technicianId, (request) => ({
+        technicianId: t.technicianId,
+        serviceRequestId: request.serviceRequestId,
+        outcome: 'INELIGIBLE',
+        blocks: ['CREDENTIAL'],
+        evaluatedAt: NOW,
+      }));
+      expect((await appRejection(schedule(t.userId, assigned.requestId))).code).toBe(
+        'FULFILLMENT_NOT_ELIGIBLE',
+      );
+      world.findingOverride.set(t.technicianId, (request) => ({
+        technicianId: t.technicianId,
+        serviceRequestId: request.serviceRequestId,
+        outcome: 'ELIGIBLE',
+        blocks: [],
+        evaluatedAt: new Date(
+          NOW.getTime() -
+            (FIXTURE['fulfillment.eligibility-freshness'].eligibilityFindingMaxAgeSeconds + 1) *
+              1000,
+        ),
+      }));
+      expect((await appRejection(schedule(t.userId, assigned.requestId))).code).toBe(
+        'FULFILLMENT_ELIGIBILITY_STALE',
+      );
+      world.findingOverride.set(t.technicianId, () => new Error('down'));
+      expect((await appRejection(schedule(t.userId, assigned.requestId))).code).toBe(
+        'FULFILLMENT_ELIGIBILITY_UNDETERMINED',
+      );
+      world.findingOverride.delete(t.technicianId);
+      expect(
+        await countRows(
+          'SELECT count(*) AS n FROM fulfillment.appointments WHERE service_request_id = $1',
+          [assigned.requestId],
+        ),
+      ).toBe(0);
+      // operational moves on an existing visit are not eligibility-gated: the technician is suspended mid-job
+      expect((await schedule(t.userId, assigned.requestId)).data.appointment.state).toBe(
+        'CONFIRMED',
+      );
+      world.findingOverride.set(t.technicianId, (request) => ({
+        technicianId: t.technicianId,
+        serviceRequestId: request.serviceRequestId,
+        outcome: 'INELIGIBLE',
+        blocks: ['POLICY'],
+        evaluatedAt: NOW,
+      }));
+      const appointment = (await app.queries.listMyAppointments(t.userId))[0];
+      if (appointment === undefined) throw new Error('appointment');
+      const en = await inTx((tx) =>
+        app.commands.markTechnicianEnRoute(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          appointmentId: appointment.id,
+        }),
+      );
+      expect(en.data.appointment.state).toBe('EN_ROUTE');
+      world.findingOverride.delete(t.technicianId);
+    });
+
+    test('GetAssignment answers an unknown request and a known but unassigned one identically (ruling 13)', async () => {
+      const t = world.technician();
+      const offering = await world.seedOffering([t.technicianId]);
+      const unknown = await appRejection(app.queries.getAssignment(t.userId, randomUUID()));
+      const unassigned = await appRejection(
+        app.queries.getAssignment(t.userId, offering.requestId),
+      );
+      expect([unknown.code, unassigned.code]).toEqual([
+        'FULFILLMENT_ACTOR_NOT_PERMITTED',
+        'FULFILLMENT_ACTOR_NOT_PERMITTED',
+      ]);
+    });
+
+    test('ListMyJobOffers leaves out an expired offer that was never closed', async () => {
+      const t = world.technician();
+      const seeded = await world.seedOffering([t.technicianId]);
+      const offer = seeded.offers[0];
+      if (offer === undefined) throw new Error('offer');
+      expect((await app.queries.listMyJobOffers(t.userId)).map((o) => o.id)).toContain(offer.id);
+      world.setNow(new Date(NOW.getTime() + 7_200_001));
+      try {
+        const later = world.build().app;
+        expect((await later.queries.listMyJobOffers(t.userId)).map((o) => o.id)).not.toContain(
+          offer.id,
+        );
+      } finally {
+        world.resetClock();
+      }
     });
   });
 });

@@ -207,6 +207,11 @@ describe('G-3, G-4: request first, claim before any write (plan sections 5.1, 5.
       expect(lock, fn).toBeGreaterThan(claim);
       expect(write, fn).toBeGreaterThan(lock);
     }
+    // reschedule's FIRST appointment write (the retirement) is also after the calendar lock
+    const resched = bodyOf(textOf('appointment-commands.ts'), 'rescheduleAppointment');
+    expect(resched.indexOf('saveAppointment(tx, retired.superseded.change)')).toBeGreaterThan(
+      resched.indexOf('lockTechnicianCalendar('),
+    );
   });
 
   test('G-1 (Part B): every progress move and the helpers hand their transitions over', () => {

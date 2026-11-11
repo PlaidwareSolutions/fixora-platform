@@ -39,7 +39,7 @@ import {
   offerExpiryJob,
   readId,
   requestInvalid,
-  technicianIdOf,
+  requireOwnTechnician,
   userActor,
   userOrMatchingJob,
 } from './runtime.js';
@@ -91,15 +91,19 @@ async function offerOf(
   return found;
 }
 
-/** An unknown offer and another technician's offer answer alike (no existence oracle; lead ruling 13). */
+/**
+ * Per-resource identity: the offer's technician must be one of the caller's own rows. An unknown offer
+ * and another technician's offer answer alike (no existence oracle; lead ruling 13).
+ */
 async function ownOffer(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   offerId: string,
-  technicianId: string,
+  userId: string,
 ): Promise<JobOffer> {
   const found = await runtime.offers.loadJobOffer(tx, offerId);
-  if (found?.technicianId !== technicianId) throw actorNotPermitted();
+  await requireOwnTechnician(runtime, userId, found?.technicianId);
+  if (found === undefined) throw actorNotPermitted();
   return found;
 }
 
@@ -166,8 +170,9 @@ export async function acceptJobOffer(
   readId(input.operationId, 'operationId');
   return observed(runtime, operation, offerId, async () => {
     // the technician is the authenticated user's own (never a body field); reads only until the claim
-    const technicianId = await technicianIdOf(runtime, user.userId);
-    const first = await ownOffer(runtime, tx, offerId, technicianId);
+    const first = await ownOffer(runtime, tx, offerId, user.userId);
+    // the technician is the offer's own row, one of the caller's (never a body field)
+    const technicianId = first.technicianId;
 
     const prior = async (): Promise<CommandResult<AcceptJobOfferResult> | undefined> => {
       const current = await offerOf(runtime, tx, offerId);
@@ -299,8 +304,8 @@ export async function declineJobOffer(
   const offerId = readId(input.offerId, 'offerId');
   readId(input.operationId, 'operationId');
   return observed(runtime, operation, offerId, async () => {
-    const technicianId = await technicianIdOf(runtime, user.userId);
-    const offer = await ownOffer(runtime, tx, offerId, technicianId);
+    const offer = await ownOffer(runtime, tx, offerId, user.userId);
+    const technicianId = offer.technicianId;
     if (
       !(await claimOperation(
         runtime,

@@ -182,10 +182,16 @@ export function createJobOfferRepository(): JobOfferRepository {
       return new Map(rows.map((row) => [row.technician_id, row.last_offered_at]));
     },
 
-    async listOffersForTechnician(tx: Transaction, technicianId, states, limit) {
+    async listOffersForTechnician(tx: Transaction, technicianIds, states, limit, liveAt) {
       const operation = 'listOffersForTechnician';
       assertTransaction(tx, operation);
-      assertThat(isUuid(technicianId), operation, 'technicianId', 'a lowercase uuid');
+      assertThat(
+        Array.isArray(technicianIds) && technicianIds.length > 0 && technicianIds.every(isUuid),
+        operation,
+        'technicianIds',
+        'a non-empty array of lowercase uuids',
+      );
+      assertThat(liveAt === undefined || isDate(liveAt), operation, 'liveAt', 'a valid Date');
       assertThat(
         Array.isArray(states) && states.length > 0 && states.every(isJobOfferState),
         operation,
@@ -195,9 +201,10 @@ export function createJobOfferRepository(): JobOfferRepository {
       const bounded = assertLimit(limit, operation);
       const { rows } = await tx.query<OfferRow>(
         `SELECT ${COLUMNS} FROM fulfillment.job_offers
-         WHERE technician_id = $1 AND state = ANY($2::text[])
+         WHERE technician_id = ANY($1::uuid[]) AND state = ANY($2::text[])
+           AND ($4::timestamptz IS NULL OR expires_at IS NULL OR expires_at > $4::timestamptz)
          ORDER BY expires_at NULLS LAST, created_at, id LIMIT $3`,
-        [technicianId, [...states], bounded],
+        [[...technicianIds], [...states], bounded, liveAt ?? null],
       );
       return Object.freeze(rows.map(toOffer));
     },

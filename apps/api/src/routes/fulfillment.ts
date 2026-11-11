@@ -68,14 +68,14 @@ export interface FulfillmentRoutesOptions {
     | undefined
   >;
   /**
-   * Built by the bootstrap over Marketplace Supply (S4): the signed-in user's own technician and
-   * contractor, `null` when the user is no technician. The organization a technician route is
-   * authorised in is the actor's OWN technician's contractor; a technician id is never a body field
-   * (guard G-10), and the command resolves it again through its own port.
+   * Built by the bootstrap over Marketplace Supply (S4): the contractor a technician row belongs to,
+   * `undefined` when unknown. A technician route is authorised in the contractor of the RESOURCE's
+   * technician row (offer, appointment or active assignment: resolve, then authorize), never of a
+   * body or a "single technician of the user" (a user may work for several companies).
    */
-  readonly technicianOfUser: (
-    userId: string,
-  ) => Promise<{ readonly technicianId: string; readonly contractorId: string } | null>;
+  readonly contractorOfTechnician: (technicianId: string) => Promise<string | undefined>;
+  /** The contractors of the user's working technician rows, for the routes with no single resource. */
+  readonly contractorsOfUser: (userId: string) => Promise<readonly string[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -158,7 +158,8 @@ function access(declared: Holder, resource?: RouteAccess['resource']): RouteAcce
 }
 
 export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefinition[] {
-  const { application, diagnosisCase, propertyArea, technicianOfUser } = options;
+  const { application, diagnosisCase, propertyArea, contractorOfTechnician, contractorsOfUser } =
+    options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -169,19 +170,21 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     readonly resource?: RouteAccess['resource'];
     readonly staff?: boolean;
     /**
-     * A technician route: authorised in the actor's own technician's contractor. It declares no session
+     * A technician route: authorised in the contractor of the resource's technician row (`offer`,
+     * `appointment`, `request`: the active assignment's) or, with no single resource, the user's first
+     * working row (`self`). It declares no session
      * age: ADR-0014's technician rule (12 hours) is declared by the `technician.self.*` surface only, and
      * extending it to these routes is the lead's call (recorded in plan Appendix F).
      */
-    readonly technician?: boolean;
+    readonly technician?: 'offer' | 'appointment' | 'request' | 'self';
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse> | ApiResponse;
   }): RouteDefinition {
     const declared: RouteAccess =
-      input.technician === true
+      input.technician !== undefined
         ? Object.freeze({
             ...access(input.permission, input.resource),
-            organization: ofActorTechnician,
+            organization: organizationOf(input.technician),
           })
         : access(input.permission, input.resource);
     return defineRoute({
@@ -198,11 +201,30 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     });
   }
 
-  /** The contractor of the signed-in user's own technician; `undefined` (so: denied) for a non-technician. */
-  async function ofActorTechnician(request: ApiRequest): Promise<string | undefined> {
-    const actor = request.actor;
-    if (actor?.kind !== 'user') return undefined;
-    return (await technicianOfUser(actor.id))?.contractorId;
+  /**
+   * The organization of a technician route, resolved from the resource (resolve-then-authorize, the
+   * shape of the property-typed routes). An unknown resource resolves to nothing, so it is denied like
+   * another company's.
+   */
+  function organizationOf(
+    kind: 'offer' | 'appointment' | 'request' | 'self',
+  ): (request: ApiRequest) => Promise<string | undefined> {
+    return async (request) => {
+      if (kind === 'self') {
+        const actor = request.actor;
+        if (actor?.kind !== 'user') return undefined;
+        return (await contractorsOfUser(actor.id))[0];
+      }
+      const technicianId =
+        kind === 'offer'
+          ? await lookups.technicianOfOffer(pathId(request, 'offerId', 'offer_id'))
+          : kind === 'appointment'
+            ? await lookups.technicianOfAppointment(
+                pathId(request, 'appointmentId', 'appointment_id'),
+              )
+            : await lookups.technicianOfRequest(pathId(request, 'requestId', 'request_id'));
+      return technicianId === undefined ? undefined : contractorOfTechnician(technicianId);
+    };
   }
 
   /** `property:<id>` of the appointment's request; an unknown appointment is a resource that exists for nobody (403). */
@@ -538,7 +560,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/job-offers',
       operationId: 'listMyJobOffers',
       permission: JOB_OFFER_READ,
-      technician: true,
+      technician: 'self',
       errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
       handle: async (request) =>
         ok({ offers: await queries.listMyJobOffers(actingUser(request).userId) }),
@@ -548,7 +570,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/job-offers/:offerId',
       operationId: 'getJobOffer',
       permission: JOB_OFFER_READ,
-      technician: true,
+      technician: 'offer',
       errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
       handle: async (request) =>
         ok(
@@ -563,7 +585,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/job-offers/:offerId/accept',
       operationId: 'acceptJobOffer',
       permission: JOB_OFFER_RESPOND,
-      technician: true,
+      technician: 'offer',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         readBody(request.body, []);
@@ -580,7 +602,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/job-offers/:offerId/decline',
       operationId: 'declineJobOffer',
       permission: JOB_OFFER_RESPOND,
-      technician: true,
+      technician: 'offer',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         readBody(request.body, []);
@@ -597,7 +619,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments',
       operationId: 'listMyAppointments',
       permission: TECHNICIAN_APPOINTMENT_READ,
-      technician: true,
+      technician: 'self',
       errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
       handle: async (request) =>
         ok({ appointments: await queries.listMyAppointments(actingUser(request).userId) }),
@@ -607,7 +629,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/service-requests/:requestId/assignment',
       operationId: 'getAssignment',
       permission: TECHNICIAN_APPOINTMENT_READ,
-      technician: true,
+      technician: 'request',
       errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
       handle: async (request) =>
         ok(
@@ -622,7 +644,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/service-requests/:requestId/appointment',
       operationId: 'scheduleAppointment',
       permission: TECHNICIAN_APPOINTMENT_SCHEDULE,
-      technician: true,
+      technician: 'request',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         const window = windowBody(request);
@@ -641,7 +663,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/reschedule',
       operationId: 'rescheduleAppointmentAsTechnician',
       permission: TECHNICIAN_APPOINTMENT_RESCHEDULE,
-      technician: true,
+      technician: 'appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         const window = windowBody(request);
@@ -658,7 +680,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/cancel',
       operationId: 'cancelAppointmentAsTechnician',
       permission: TECHNICIAN_APPOINTMENT_CANCEL,
-      technician: true,
+      technician: 'appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         const reasonCode = reasonBody(request);
@@ -674,7 +696,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/en-route',
       operationId: 'markTechnicianEnRoute',
       permission: TECHNICIAN_APPOINTMENT_PROGRESS,
-      technician: true,
+      technician: 'appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         readBody(request.body, []);
@@ -691,7 +713,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/arrived',
       operationId: 'markTechnicianArrived',
       permission: TECHNICIAN_APPOINTMENT_PROGRESS,
-      technician: true,
+      technician: 'appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         readBody(request.body, []);
@@ -708,7 +730,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/location',
       operationId: 'updateOperationalLocation',
       permission: TECHNICIAN_LOCATION_UPDATE,
-      technician: true,
+      technician: 'self',
       errors: [
         REQUEST_INVALID,
         error('FULFILLMENT_ACTOR_NOT_PERMITTED'),

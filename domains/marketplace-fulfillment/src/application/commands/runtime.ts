@@ -170,29 +170,48 @@ export function userOrMatchingJob(
 export const actorNotPermitted = (): AppError => new AppError(FULFILLMENT_ACTOR_NOT_PERMITTED);
 
 /**
- * The technician id of the authenticated user, through the identity port (guard G-10: never a body
- * field). A user who is no technician is not permitted; an unreadable source is the retryable port
- * error, never a pass (ADR-0011 S6).
+ * Every working technician row of the authenticated user, through the identity port (guard G-10:
+ * never a body field). An unreadable source is the retryable port error, never a pass (ADR-0011 S6).
  */
-export async function technicianIdOf(runtime: FulfillmentRuntime, userId: string): Promise<string> {
-  const found = await technicianIdOrNull(runtime, userId);
-  if (found === null) throw actorNotPermitted();
-  return found;
-}
-
-/** The same lookup where "no technician" is an answer, not a refusal (a staff member's own technician id). */
-export async function technicianIdOrNull(
+export async function technicianIdsOf(
   runtime: FulfillmentRuntime,
   userId: string,
-): Promise<string | null> {
+): Promise<readonly string[]> {
   if (runtime.technicians === undefined) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
-  let found: string | null;
   try {
-    found = await runtime.technicians.technicianIdOfUser(userId);
+    return (await runtime.technicians.techniciansOfUser(userId)).filter(isUuid);
   } catch {
     throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
   }
-  return found !== null && isUuid(found) ? found : null;
+}
+
+/**
+ * Per-resource identity: the technician on the resource must be one of the caller's own rows. Another
+ * technician, an unknown resource and a user who is no technician answer alike (no existence oracle).
+ */
+export async function requireOwnTechnician(
+  runtime: FulfillmentRuntime,
+  userId: string,
+  resourceTechnicianId: string | undefined,
+): Promise<string> {
+  const own = await technicianIdsOf(runtime, userId);
+  if (resourceTechnicianId === undefined || !own.includes(resourceTechnicianId)) {
+    throw actorNotPermitted();
+  }
+  return resourceTechnicianId;
+}
+
+/** The user a technician row belongs to; a failed read is the retryable port error, never "no user". */
+export async function userIdOfTechnician(
+  runtime: FulfillmentRuntime,
+  technicianId: string,
+): Promise<string | null> {
+  if (runtime.technicians === undefined) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+  try {
+    return await runtime.technicians.userOfTechnician(technicianId);
+  } catch {
+    throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+  }
 }
 
 /**

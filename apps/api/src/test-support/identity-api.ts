@@ -791,8 +791,16 @@ export async function startIdentityApi(
               createMarketplaceSupplyFacade({ database: faults }),
             ),
           }),
-          technicianOfUser: (userId) =>
-            createMarketplaceSupplyFacade({ database: faults }).technicianOfUser(userId),
+          contractorOfTechnician: async (technicianId) =>
+            (
+              await createMarketplaceSupplyFacade({ database: faults }).technicianAffiliation(
+                technicianId,
+              )
+            )?.contractorId,
+          contractorsOfUser: async (userId) =>
+            (
+              await createMarketplaceSupplyFacade({ database: faults }).techniciansOfUser(userId)
+            ).map((row) => row.contractorId),
           diagnosisCase: async (caseId) => {
             try {
               const found = await diagnosis.application.queries.getDiagnosticCase(caseId);
