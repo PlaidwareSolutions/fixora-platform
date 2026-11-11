@@ -699,9 +699,11 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
       const a = world.technician();
       const seeded = await world.seedOffering([a.technicianId]);
       const offer = seeded.offers[0];
-      if (offer?.expiresAt == null) throw new Error('offer');
+      const expiresAt = offer?.expiresAt;
+      if (offer === undefined || expiresAt === null || expiresAt === undefined)
+        throw new Error('offer');
       // each side reads the offer in a state its own clock allows: one before the expiry, one after
-      const late = offer.expiresAt;
+      const late = expiresAt;
       const expiring = world.build({ clock: () => late });
       const expire = () =>
         inTx((tx) =>

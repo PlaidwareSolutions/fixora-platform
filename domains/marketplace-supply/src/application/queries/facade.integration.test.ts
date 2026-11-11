@@ -103,9 +103,9 @@ describe('FIX-ID-007: the Supply facade confirms an organization', () => {
     const broken = {
       transaction: () => Promise.reject(new Error('database is down')),
     } as unknown as Database;
-    await expect(createMarketplaceSupplyFacade({ database: broken }).techniciansOfUser(userId)).rejects.toThrow(
-      'database is down',
-    );
+    await expect(
+      createMarketplaceSupplyFacade({ database: broken }).techniciansOfUser(userId),
+    ).rejects.toThrow('database is down');
   });
 
   test('FIX-RISK-012 D-7: a failed technician read rejects: it is never null', async () => {
