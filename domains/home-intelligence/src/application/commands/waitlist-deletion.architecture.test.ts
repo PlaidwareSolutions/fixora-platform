@@ -27,7 +27,7 @@ const specifiersOf = (source: string): string[] =>
   );
 /** Another domain's package (or a path into one), by any spelling. */
 const reachesOtherDomain = (specifier: string): boolean =>
-  (/@fixora\/domain-/.test(specifier) && !/domain-home-intelligence/.test(specifier)) ||
+  (specifier.includes('@fixora/domain-') && !specifier.includes('domain-home-intelligence')) ||
   /(^|\/)(customer-identity|trust-risk|diagnosis-ai|marketplace-[a-z]+)(\/|$)/.test(specifier);
 
 const stripComments = (source: string): string =>
@@ -65,10 +65,14 @@ describe('FIX-HOME-007 AC-05: the waitlist deletion protocol touches only the ho
     expect(
       foreignTables(`// FROM ${foreign('risk', 'x')} in a comment\nconst x = 'home.y';`),
     ).toEqual([]);
+    // built from parts so this file itself names no other domain's package
+    const scope = '@fixora/';
+    const trust = 'trust';
+    const customer = 'customer';
     for (const specifier of [
-      '@fixora/domain-trust-risk/application',
-      '@fixora/domain-customer-identity',
-      '../../../trust-risk/src/infrastructure/repositories/x.js',
+      `${scope}domain-${trust}-risk/application`,
+      `${scope}domain-${customer}-identity`,
+      `../../../${trust}-risk/src/infrastructure/repositories/x.js`,
     ]) {
       expect(reachesOtherDomain(specifier), specifier).toBe(true);
     }

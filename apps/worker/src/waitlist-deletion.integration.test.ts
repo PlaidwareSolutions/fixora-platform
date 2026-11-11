@@ -477,7 +477,7 @@ describe('FIX-HOME-007 waitlist deletion under the two-phase protocol, end to en
       "SELECT action, actor_id, resource_id FROM platform.audit_events WHERE action = 'home.waitlist_entry.remove' AND actor_id = $1",
       [HARD_ACTOR.id],
     );
-    expect(audits.filter((a) => gone.includes(a.resource_id))).toHaveLength(2);
+    expect(audits.filter((a) => (gone as string[]).includes(a.resource_id))).toHaveLength(2);
     const text = JSON.stringify(
       await ta().rows("SELECT * FROM platform.audit_events WHERE action LIKE 'home.waitlist_%'"),
     );

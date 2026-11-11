@@ -188,3 +188,25 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 - [x] Docs updated: package and app READMEs, `docs/runbooks/` where named
 - [ ] Independent review recorded at tier STANDARD (operating model section 3): requested from the lead after the build
 - [x] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+
+## Completion Record (Operating Manual section 20)
+
+Requirement: FIX-HOME-007, automatic waitlist removal (FIX-HOME-005 part B), under ADR-0017 (`docs/implementation/FIX-HOME-007-plan.md`). Single-part: DONE ships in its pull request. Wave 1 exit-gate item "account deletion" (AC-06): carried by this requirement for the waitlist half; the household-reference half is open as OD-HOME-007-01.
+
+Implemented: the two-phase protocol for a user's waitlist entries. Home records an intent on `CONSENT_WITHDRAWN` (waitlist consent only) or `USER_DELETION_DUE` when the user has entries, publishes `HOME_WAITLIST_DELETION_REQUESTED`, stores Trust & Risk's clearance, veto and re-open, and a hard-delete pass removes only the entries created at or before the request, only for a cleared intent past its window, with one audit row per entry (no ZIP, no user id). Trust & Risk gains `trust-risk.home-deletion-requested`, the same decision as for Diagnosis. Position taken: waitlist removal is true erasure, so ADR-0017 applies to both triggers; Home declares no hold-query port (superseded by ADR-0017). Switched off: no deployable composes any of it; with no ACTIVE `trust-risk.deletion-veto-window` version nothing clears (fail closed; proven by test), so nothing is erased in any environment while OD-0011-2 is open.
+
+Correction of the brief: the feature is consent-withdrawal and account-deletion removal, not conversion when a ZIP becomes served; no source records the latter and it is not built.
+
+Files changed: `domains/home-intelligence` (value objects, repository, events, operations, consumers, tests, README, manifest, spec amendment), `domains/trust-risk` (second request consumer, README, manifest, spec amendment), `platform/events` (five system actors, registry v16), `platform/database` (migration, test lists), `packages/event-types`, contracts and registry, `apps/worker` (end-to-end suite, one dependency), `docs/runbooks/home-waitlist-deletion.md`.
+
+Migration: `0046_home-waitlist-deletion-intents.sql` (owner `home-intelligence`; expand only; guard, no delete, no truncate). Provisional number: the lead reserved 0047, but `db:validate` needs contiguous versions on this branch; renumber at merge (and the system-actor registry version 16 if another lane lands first).
+
+Contracts/events: one registered v1 event, `HOME_WAITLIST_DELETION_REQUESTED`; five system actors; no route, no OpenAPI change.
+
+Tests run/results: lane battery (`lane-battery.sh ... home7 7`): format, architecture, build, bundles, contracts:validate, test:contract, events:validate, db:validate, integration on PostgreSQL 16 and 18, recovery, planning and e2e green. Lint, typecheck and unit steps failed on the first run (two lint rules and one type in the new tests, one scan test in `apps/api` that forbids another domain's package name in a Home file, one registry-order mirror) and were fixed; lint, typecheck, format and the affected suites re-run green afterwards. Break-by-hand: removing the cut-off, the consent-type filter, the window gate, and injecting a foreign table or domain import each fail a named test.
+
+Deployment/config changes: none.
+
+Open decisions: OD-0011-2 blocks activation; OD-HOME-007-01 (household reference and provenance person links on account deletion).
+
+Known follow-ups: composing the consumers, sweep and pass (owner-cued deployment change); a deletion-count gauge was not added (counts are the pass summary and audit rows); after a withdrawal the entry stays for the window.

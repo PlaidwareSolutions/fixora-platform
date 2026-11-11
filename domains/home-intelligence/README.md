@@ -433,12 +433,12 @@ renumbered at merge) adds `home.waitlist_deletion_intents` (the tombstone: reaso
 the end of the veto window; a guard keeps identity fixed, state moves one-way, `DELETED` final and
 no row deletable). `./application` exports composable units; no deployable composes them.
 
-| Export | What it does |
-| --- | --- |
-| `createWaitlistDeletionConsumers` | The five consumers under `consumeOnce`: `home-intelligence.account-deleted` (`USER_DELETION_DUE`), `.consent-withdrawn` (`CONSENT_WITHDRAWN`, waitlist consent only), `.deletion-cleared`, `.deletion-vetoed`, `.deletion-reopened` |
-| `recordWaitlistAccountDeletionIntent`, `recordWaitlistConsentWithdrawalIntent` | Phase 1: an intent when the user has entries, and `HOME_WAITLIST_DELETION_REQUESTED` through the outbox in the same transaction. No entry is touched |
-| `applyWaitlistDeletionClearance`, `applyWaitlistDeletionVeto`, `reopenWaitlistDeletionIntent` | Store Trust & Risk's answers; a stale generation is skipped |
-| `runWaitlistHardDeletePass` | Phase 3: deletes the entries (created at or before the request) of intents that are cleared and past their window, one audit row per entry (id and market, never the ZIP) |
+| Export                                                                                        | What it does                                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createWaitlistDeletionConsumers`                                                             | The five consumers under `consumeOnce`: `home-intelligence.account-deleted` (`USER_DELETION_DUE`), `.consent-withdrawn` (`CONSENT_WITHDRAWN`, waitlist consent only), `.deletion-cleared`, `.deletion-vetoed`, `.deletion-reopened` |
+| `recordWaitlistAccountDeletionIntent`, `recordWaitlistConsentWithdrawalIntent`                | Phase 1: an intent when the user has entries, and `HOME_WAITLIST_DELETION_REQUESTED` through the outbox in the same transaction. No entry is touched                                                                                |
+| `applyWaitlistDeletionClearance`, `applyWaitlistDeletionVeto`, `reopenWaitlistDeletionIntent` | Store Trust & Risk's answers; a stale generation is skipped                                                                                                                                                                         |
+| `runWaitlistHardDeletePass`                                                                   | Phase 3: deletes the entries (created at or before the request) of intents that are cleared and past their window, one audit row per entry (id and market, never the ZIP)                                                           |
 
 Home asks no hold question itself: the hold check is Trust & Risk's own consumer
 (`trust-risk.home-deletion-requested`, then the existing sweep). `LeaveWaitlist` stays immediate and
