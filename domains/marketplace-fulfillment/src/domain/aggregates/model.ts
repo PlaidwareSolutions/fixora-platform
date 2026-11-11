@@ -302,6 +302,8 @@ export interface Appointment {
   readonly id: string;
   readonly serviceRequestId: string;
   readonly assignmentId: string;
+  /** The assignment's technician, fixed at insert and held equal to it by the database (0046). */
+  readonly technicianId: string;
   readonly state: AppointmentState;
   readonly stateChangedAt: Date;
   readonly windowStartsAt: Date | null;
@@ -349,6 +351,43 @@ export interface AppointmentRepository {
     tx: Transaction,
     technicianIds: readonly string[],
   ): Promise<ReadonlyMap<string, readonly { readonly startsAt: Date; readonly endsAt: Date }[]>>;
+  /** The technician's live appointments across requests, in id order (the overlap pre-check). */
+  listLiveAppointmentsForTechnician(
+    tx: Transaction,
+    technicianId: string,
+  ): Promise<readonly Appointment[]>;
+  /** A technician's appointments, soonest window first, unscheduled last (FIX-FUL-002 `ListMyAppointments`). */
+  listAppointmentsForTechnician(
+    tx: Transaction,
+    technicianId: string,
+    limit: number,
+  ): Promise<readonly Appointment[]>;
+  /**
+   * Takes the technician-calendar advisory lock for the rest of the transaction (plan section 5.2:
+   * after the request row, before any offer, admission, assignment or appointment). Two commands that
+   * book the same technician serialise on it; the exclusion constraint is the backstop.
+   */
+  lockTechnicianCalendar(tx: Transaction, technicianId: string): Promise<void>;
+}
+
+/** Which side of an appointment asked for a reschedule (0046): counted per request and side. */
+export const RESCHEDULE_SIDES = Object.freeze(['HOMEOWNER', 'TECHNICIAN', 'OPERATIONS'] as const);
+export type RescheduleSide = (typeof RESCHEDULE_SIDES)[number];
+
+export interface NewReschedule {
+  readonly serviceRequestId: string;
+  readonly supersededAppointmentId: string;
+  readonly replacementAppointmentId: string;
+  readonly side: RescheduleSide;
+  readonly actorUserId: string;
+  readonly requestedAt: Date;
+}
+
+export interface AppointmentRescheduleRepository {
+  /** Appends the record (append only); one per superseded appointment. */
+  recordReschedule(tx: Transaction, input: NewReschedule): Promise<void>;
+  /** How many times this side has rescheduled this request. */
+  countBySide(tx: Transaction, serviceRequestId: string, side: RescheduleSide): Promise<number>;
 }
 
 // ephemeral projections -------------------------------------------------------------------------

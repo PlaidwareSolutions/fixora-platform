@@ -46,6 +46,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'risk.deletion_decisions',
   'diagnosis.media_use_blocks',
   'diagnosis.deletion_intents',
+  // 0046_fulfillment-calendar-and-reschedules.sql (FIX-FUL-002 Part B), before the tables it references
+  'fulfillment.appointment_reschedules',
   // 0042_fulfillment-booking-inputs.sql (FIX-FUL-002), before the table it references
   'fulfillment.request_availability_windows',
   // 0041_fulfillment-foundation.sql (FIX-FUL-001), referencing tables before the tables they reference

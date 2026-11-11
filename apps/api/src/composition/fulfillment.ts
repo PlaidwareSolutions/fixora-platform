@@ -9,6 +9,7 @@ import type {
   CandidatePoolPort,
   FulfillmentPolicyPort,
   PoolRequest,
+  TechnicianIdentityPort,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   type EligibilityInput,
@@ -199,6 +200,20 @@ export function createFulfillmentPolicyAdapter(
           policyVersion: decision.policyVersion,
         })
       ).values,
+  });
+}
+
+/**
+ * Who a signed-in user is as a technician (FIX-FUL-002 Part B; ADR-0011 S2, S6): one Supply facade
+ * read on the decision pool, ids only. A rejection propagates and the command reads it as
+ * unavailable; a user with no working technician (or several) is "no technician".
+ */
+export function createTechnicianIdentityAdapter(
+  supply: Pick<MarketplaceSupplyFacade, 'technicianOfUser'>,
+): TechnicianIdentityPort {
+  return Object.freeze({
+    technicianIdOfUser: async (userId: string) =>
+      (await supply.technicianOfUser(userId))?.technicianId ?? null,
   });
 }
 

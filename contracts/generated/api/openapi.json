@@ -15342,6 +15342,1960 @@
           "VERSION_CONFLICT"
         ]
       }
+    },
+    "/api/v1/appointments/{appointmentId}": {
+      "get": {
+        "operationId": "getAppointment",
+        "summary": "An appointment",
+        "description": "GetAppointment: the window and state of an appointment of a request on a property the caller may see. An unknown appointment answers 403 like one the caller may not see. Permission service-request.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "in": "path",
+            "required": true,
+            "description": "The appointment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/service-requests/{requestId}/eta": {
+      "get": {
+        "operationId": "getTechnicianEta",
+        "summary": "The technician ETA",
+        "description": "GetTechnicianETA: answers that no ETA source exists (OD-W4-06); it never computes or returns a position. Permission service-request.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ETA answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianEtaResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/appointments/{appointmentId}/reschedule": {
+      "post": {
+        "operationId": "rescheduleAppointmentAsHomeowner",
+        "summary": "Reschedule an appointment (homeowner)",
+        "description": "RescheduleAppointment, homeowner side: the requester proposes a new arrival window; counted per side against the decided allowance, refused FULFILLMENT_RESCHEDULE_LIMIT when used up. Permission appointment.reschedule.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "in": "path",
+            "required": true,
+            "description": "The appointment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppointmentWindowRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The replacement appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/appointments/{appointmentId}/cancel": {
+      "post": {
+        "operationId": "cancelAppointmentAsHomeowner",
+        "summary": "Cancel an appointment (homeowner)",
+        "description": "CancelAppointment, homeowner side: records the outcome and applies no consequence (OD-W4-10). Permission appointment.cancel.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "in": "path",
+            "required": true,
+            "description": "The appointment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelServiceRequestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The cancelled appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/job-offers": {
+      "get": {
+        "operationId": "listMyJobOffers",
+        "summary": "My job offers",
+        "description": "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only. Permission job-offer.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The offers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/JobOfferListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/technician/job-offers/{offerId}": {
+      "get": {
+        "operationId": "getJobOffer",
+        "summary": "A job offer",
+        "description": "GetJobOffer: the signed-in technician's own offer, area level only (OD-W4-09 fails closed). Another technician's or an unknown offer answers 403. Permission job-offer.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "description": "The offer id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The offer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianOfferResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/technician/job-offers/{offerId}/accept": {
+      "post": {
+        "operationId": "acceptJobOffer",
+        "summary": "Accept a job offer",
+        "description": "AcceptJobOffer: acceptance and assignment in one transaction. A retry by the same technician returns the prior result. Permission job-offer.respond.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "description": "The offer id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The accepted offer and the assignment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AcceptJobOfferResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/job-offers/{offerId}/decline": {
+      "post": {
+        "operationId": "declineJobOffer",
+        "summary": "Decline a job offer",
+        "description": "DeclineJobOffer. Permission job-offer.respond.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "description": "The offer id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The declined offer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianOfferCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/appointments": {
+      "get": {
+        "operationId": "listMyAppointments",
+        "summary": "My appointments",
+        "description": "ListMyAppointments: the signed-in technician's own appointments, soonest first. Permission technician.appointment.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The appointments.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/technician/service-requests/{requestId}/assignment": {
+      "get": {
+        "operationId": "getAssignment",
+        "summary": "My assignment on a request",
+        "description": "GetAssignment: the active assignment of a request, for its assigned technician only, with the homeowner windows to schedule in. Permission technician.appointment.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The assignment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianAssignmentResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/technician/service-requests/{requestId}/appointment": {
+      "post": {
+        "operationId": "scheduleAppointment",
+        "summary": "Schedule the arrival window",
+        "description": "ScheduleAppointment: the assigned technician picks the policy-length arrival window inside one homeowner window and their own availability; it is confirmed in the same transaction. Permission technician.appointment.schedule.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppointmentWindowRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The confirmed appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/appointments/{appointmentId}/reschedule": {
+      "post": {
+        "operationId": "rescheduleAppointmentAsTechnician",
+        "summary": "Reschedule an appointment (technician)",
+        "description": "RescheduleAppointment, technician side. Permission technician.appointment.reschedule.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "in": "path",
+            "required": true,
+            "description": "The appointment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppointmentWindowRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The replacement appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/appointments/{appointmentId}/cancel": {
+      "post": {
+        "operationId": "cancelAppointmentAsTechnician",
+        "summary": "Cancel an appointment (technician)",
+        "description": "CancelAppointment, technician side. Permission technician.appointment.cancel.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "in": "path",
+            "required": true,
+            "description": "The appointment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelServiceRequestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The cancelled appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/appointments/{appointmentId}/en-route": {
+      "post": {
+        "operationId": "markTechnicianEnRoute",
+        "summary": "Mark en route",
+        "description": "MarkTechnicianEnRoute: the assigned technician; no location is involved (OD-W4-05). Permission technician.appointment.progress.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "in": "path",
+            "required": true,
+            "description": "The appointment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/appointments/{appointmentId}/arrived": {
+      "post": {
+        "operationId": "markTechnicianArrived",
+        "summary": "Mark arrived",
+        "description": "MarkTechnicianArrived: the assigned technician. Permission technician.appointment.progress.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "in": "path",
+            "required": true,
+            "description": "The appointment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The appointment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/technician/location": {
+      "post": {
+        "operationId": "updateOperationalLocation",
+        "summary": "Update the technician location",
+        "description": "UpdateOperationalLocation: always refused with FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED until OD-W4-05 is decided; the body is never read. Permission technician.location.update.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Never answered 200 while capture is undecided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AppointmentCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_REQUEST_INVALID",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/service-requests/{requestId}/assign": {
+      "post": {
+        "operationId": "assignTechnician",
+        "summary": "Assign a technician (manual dispatch)",
+        "description": "AssignTechnician: staff assign an eligible technician to a request in manual dispatch; the same eligibility check as an automated assignment, and a staff member is refused for themself. Permission dispatch.assign.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignTechnicianRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The assignment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AssignTechnicianResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_APPOINTMENT_OVERLAP",
+          "FULFILLMENT_APPOINTMENT_WINDOW_INVALID",
+          "FULFILLMENT_BOOKING_POLICY_UNAVAILABLE",
+          "FULFILLMENT_ELIGIBILITY_STALE",
+          "FULFILLMENT_ELIGIBILITY_UNDETERMINED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_NOT_ELIGIBLE",
+          "FULFILLMENT_OFFER_ALREADY_ACCEPTED",
+          "FULFILLMENT_OFFER_EXPIRED",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_POLICY_UNAVAILABLE",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
     }
   },
   "components": {
@@ -21642,6 +23596,412 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      },
+      "AppointmentResponse": {
+        "description": "An appointment: its window, state and version. No technician, address or position.",
+        "type": "object",
+        "required": [
+          "id",
+          "service_request_id",
+          "state",
+          "window_starts_at",
+          "window_ends_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "window_starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "window_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "AppointmentCommandResponse": {
+        "description": "The appointment a command returned.",
+        "type": "object",
+        "required": [
+          "appointment"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "appointment": {
+            "$ref": "#/components/schemas/AppointmentResponse"
+          }
+        }
+      },
+      "AppointmentListResponse": {
+        "description": "The technician's own appointments, soonest first.",
+        "type": "object",
+        "required": [
+          "appointments"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "appointments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppointmentResponse"
+            }
+          }
+        }
+      },
+      "AppointmentWindowRequest": {
+        "description": "A proposed arrival window; its length must equal the decided arrival window length.",
+        "type": "object",
+        "required": [
+          "starts_at",
+          "ends_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TechnicianEtaResponse": {
+        "description": "The ETA answer: no source exists (OD-W4-06), so none is computed.",
+        "type": "object",
+        "required": [
+          "service_request_id",
+          "available",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "TechnicianOfferResponse": {
+        "description": "A job offer as its technician sees it: area level only (OD-W4-09), with the homeowner windows the arrival window will be chosen in.",
+        "type": "object",
+        "required": [
+          "id",
+          "service_request_id",
+          "state",
+          "offered_at",
+          "expires_at",
+          "trade_code",
+          "postal_code",
+          "service_region_id",
+          "availability_windows",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "offered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trade_code": {
+            "type": "string"
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service_region_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "availability_windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "starts_at",
+                "ends_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "starts_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "TechnicianOfferCommandResponse": {
+        "description": "The offer a command returned.",
+        "type": "object",
+        "required": [
+          "offer"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "offer": {
+            "$ref": "#/components/schemas/TechnicianOfferResponse"
+          }
+        }
+      },
+      "JobOfferListResponse": {
+        "description": "The technician's own open offers.",
+        "type": "object",
+        "required": [
+          "offers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TechnicianOfferResponse"
+            }
+          }
+        }
+      },
+      "TechnicianAssignmentResponse": {
+        "description": "An assignment as its technician sees it: ids, times, area and the homeowner windows.",
+        "type": "object",
+        "required": [
+          "id",
+          "service_request_id",
+          "assigned_at",
+          "ended_at",
+          "trade_code",
+          "postal_code",
+          "service_region_id",
+          "availability_windows",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trade_code": {
+            "type": "string"
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service_region_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "availability_windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "starts_at",
+                "ends_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "starts_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "AcceptJobOfferResponse": {
+        "description": "The accepted offer and the assignment it created.",
+        "type": "object",
+        "required": [
+          "offer",
+          "assignment"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "offer": {
+            "$ref": "#/components/schemas/TechnicianOfferResponse"
+          },
+          "assignment": {
+            "$ref": "#/components/schemas/TechnicianAssignmentResponse"
+          }
+        }
+      },
+      "AssignTechnicianRequest": {
+        "description": "The technician staff assign: a target, never the caller.",
+        "type": "object",
+        "required": [
+          "assignee_technician_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "assignee_technician_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AssignTechnicianResponse": {
+        "description": "The assignment a manual dispatch created and the request as it now is.",
+        "type": "object",
+        "required": [
+          "assignment",
+          "request"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "assignment": {
+            "type": "object",
+            "required": [
+              "id",
+              "match_candidate_id",
+              "service_request_id",
+              "assigned_at",
+              "ended_at",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "match_candidate_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "service_request_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "assigned_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "version": {
+                "type": "integer"
+              }
+            }
+          },
+          "request": {
+            "type": "object",
+            "required": [
+              "id",
+              "state",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              }
+            }
+          }
+        }
       }
     },
     "responses": {

@@ -1,17 +1,29 @@
 import {
   type FulfillmentApplication,
   type FulfillmentPermission,
+  APPOINTMENT_CANCEL,
+  APPOINTMENT_RESCHEDULE,
+  type AppointmentSide,
   BOOKABLE_CASE_STATUSES,
   CANCEL_REASONS_PROVISIONAL,
+  DISPATCH_ASSIGN,
   DISPATCH_ESCALATE,
   DISPATCH_EXCEPTION_READ,
   DISPATCH_MATCH,
   FULFILLMENT_APPLICATION_ERRORS,
   FULFILLMENT_ERRORS,
   FULFILLMENT_RULE_ERRORS,
+  JOB_OFFER_READ,
+  JOB_OFFER_RESPOND,
   SERVICE_REQUEST_CANCEL,
   SERVICE_REQUEST_CREATE,
   SERVICE_REQUEST_READ,
+  TECHNICIAN_APPOINTMENT_CANCEL,
+  TECHNICIAN_APPOINTMENT_PROGRESS,
+  TECHNICIAN_APPOINTMENT_READ,
+  TECHNICIAN_APPOINTMENT_RESCHEDULE,
+  TECHNICIAN_APPOINTMENT_SCHEDULE,
+  TECHNICIAN_LOCATION_UPDATE,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
@@ -55,6 +67,15 @@ export interface FulfillmentRoutesOptions {
       }
     | undefined
   >;
+  /**
+   * Built by the bootstrap over Marketplace Supply (S4): the signed-in user's own technician and
+   * contractor, `null` when the user is no technician. The organization a technician route is
+   * authorised in is the actor's OWN technician's contractor; a technician id is never a body field
+   * (guard G-10), and the command resolves it again through its own port.
+   */
+  readonly technicianOfUser: (
+    userId: string,
+  ) => Promise<{ readonly technicianId: string; readonly contractorId: string } | null>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -137,7 +158,7 @@ function access(declared: Holder, resource?: RouteAccess['resource']): RouteAcce
 }
 
 export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefinition[] {
-  const { application, diagnosisCase, propertyArea } = options;
+  const { application, diagnosisCase, propertyArea, technicianOfUser } = options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -147,10 +168,22 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     readonly permission: Holder;
     readonly resource?: RouteAccess['resource'];
     readonly staff?: boolean;
+    /**
+     * A technician route: authorised in the actor's own technician's contractor. It declares no session
+     * age: ADR-0014's technician rule (12 hours) is declared by the `technician.self.*` surface only, and
+     * extending it to these routes is the lead's call (recorded in plan Appendix F).
+     */
+    readonly technician?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse> | ApiResponse;
   }): RouteDefinition {
-    const declared = access(input.permission, input.resource);
+    const declared: RouteAccess =
+      input.technician === true
+        ? Object.freeze({
+            ...access(input.permission, input.resource),
+            organization: ofActorTechnician,
+          })
+        : access(input.permission, input.resource);
     return defineRoute({
       method: input.method,
       path: `${API_PREFIX}${input.path}`,
@@ -164,6 +197,62 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       handle: async (request) => input.handle(request),
     });
   }
+
+  /** The contractor of the signed-in user's own technician; `undefined` (so: denied) for a non-technician. */
+  async function ofActorTechnician(request: ApiRequest): Promise<string | undefined> {
+    const actor = request.actor;
+    if (actor?.kind !== 'user') return undefined;
+    return (await technicianOfUser(actor.id))?.contractorId;
+  }
+
+  /** `property:<id>` of the appointment's request; an unknown appointment is a resource that exists for nobody (403). */
+  async function onAppointment(request: ApiRequest): Promise<{ type: string; id: string }> {
+    const id = pathId(request, 'appointmentId', 'appointment_id');
+    const facts = await lookups.appointmentFacts(id);
+    return Object.freeze({ type: 'property', id: facts?.propertyId ?? id });
+  }
+
+  /** The two instants of a window body; the technician or the homeowner proposes, never both. */
+  function windowBody(request: ApiRequest): { readonly startsAt: Date; readonly endsAt: Date } {
+    const body = readBody(request.body, ['starts_at', 'ends_at']);
+    return {
+      startsAt: instant(body.starts_at, 'starts_at'),
+      endsAt: instant(body.ends_at, 'ends_at'),
+    };
+  }
+
+  function reasonBody(request: ApiRequest): string {
+    const body = readBody(request.body, ['reason_code']);
+    if (
+      typeof body.reason_code !== 'string' ||
+      !(CANCEL_REASONS_PROVISIONAL as readonly string[]).includes(body.reason_code)
+    ) {
+      throw requestInvalid(['reason_code']);
+    }
+    return body.reason_code;
+  }
+
+  const PART_B_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+    ...COMMAND_ERRORS,
+    error('FULFILLMENT_ELIGIBILITY_UNDETERMINED'),
+    error('FULFILLMENT_NOT_ELIGIBLE'),
+    error('FULFILLMENT_ELIGIBILITY_STALE'),
+    error('FULFILLMENT_OFFER_ALREADY_ACCEPTED'),
+    error('FULFILLMENT_OFFER_EXPIRED'),
+    error('FULFILLMENT_APPOINTMENT_WINDOW_INVALID'),
+    error('FULFILLMENT_APPOINTMENT_OVERLAP'),
+    error('FULFILLMENT_RESCHEDULE_LIMIT'),
+    error('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE'),
+    error('FULFILLMENT_POLICY_UNAVAILABLE'),
+    error('FULFILLMENT_PORT_UNAVAILABLE'),
+  ]);
+
+  const appointmentCommand = (request: ApiRequest, side: AppointmentSide) => ({
+    actor: actingUser(request),
+    operationId: crypto.randomUUID(),
+    appointmentId: pathId(request, 'appointmentId', 'appointment_id'),
+    side,
+  });
 
   /** `property:<id>` of the request; an unknown request is a resource that exists for nobody (403). */
   async function onRequest(request: ApiRequest): Promise<{ type: string; id: string }> {
@@ -381,6 +470,275 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           operationId: crypto.randomUUID(),
           requestId,
           reasonCode: body.reason_code,
+        });
+        return ok(result.data);
+      },
+    }),
+    // ---- Part B: homeowner appointment routes (property-typed) ------------------------------------
+    route({
+      method: 'GET',
+      path: '/appointments/:appointmentId',
+      operationId: 'getAppointment',
+      permission: SERVICE_REQUEST_READ,
+      resource: onAppointment,
+      errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
+      handle: async (request) =>
+        ok(
+          await queries.getAppointment(pathId(request, 'appointmentId', 'appointment_id'), {
+            kind: 'HOMEOWNER',
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/service-requests/:requestId/eta',
+      operationId: 'getTechnicianEta',
+      permission: SERVICE_REQUEST_READ,
+      resource: onRequest,
+      errors: [REQUEST_INVALID, NOT_FOUND],
+      handle: async (request) =>
+        ok(await queries.getTechnicianEta(pathId(request, 'requestId', 'request_id'))),
+    }),
+    route({
+      method: 'POST',
+      path: '/appointments/:appointmentId/reschedule',
+      operationId: 'rescheduleAppointmentAsHomeowner',
+      permission: APPOINTMENT_RESCHEDULE,
+      resource: onAppointment,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        const window = windowBody(request);
+        const result = await commands.rescheduleAppointment(transactionOf(request), {
+          ...appointmentCommand(request, 'HOMEOWNER'),
+          windowStartsAt: window.startsAt,
+          windowEndsAt: window.endsAt,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/appointments/:appointmentId/cancel',
+      operationId: 'cancelAppointmentAsHomeowner',
+      permission: APPOINTMENT_CANCEL,
+      resource: onAppointment,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        const reasonCode = reasonBody(request);
+        const result = await commands.cancelAppointment(transactionOf(request), {
+          ...appointmentCommand(request, 'HOMEOWNER'),
+          reasonCode,
+        });
+        return ok(result.data);
+      },
+    }),
+    // ---- Part B: technician routes (organization-typed, the actor's own technician) ----------------
+    route({
+      method: 'GET',
+      path: '/technician/job-offers',
+      operationId: 'listMyJobOffers',
+      permission: JOB_OFFER_READ,
+      technician: true,
+      errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
+      handle: async (request) =>
+        ok({ offers: await queries.listMyJobOffers(actingUser(request).userId) }),
+    }),
+    route({
+      method: 'GET',
+      path: '/technician/job-offers/:offerId',
+      operationId: 'getJobOffer',
+      permission: JOB_OFFER_READ,
+      technician: true,
+      errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
+      handle: async (request) =>
+        ok(
+          await queries.getJobOffer(
+            actingUser(request).userId,
+            pathId(request, 'offerId', 'offer_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/job-offers/:offerId/accept',
+      operationId: 'acceptJobOffer',
+      permission: JOB_OFFER_RESPOND,
+      technician: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        readBody(request.body, []);
+        const result = await commands.acceptJobOffer(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          offerId: pathId(request, 'offerId', 'offer_id'),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/job-offers/:offerId/decline',
+      operationId: 'declineJobOffer',
+      permission: JOB_OFFER_RESPOND,
+      technician: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        readBody(request.body, []);
+        const result = await commands.declineJobOffer(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          offerId: pathId(request, 'offerId', 'offer_id'),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/technician/appointments',
+      operationId: 'listMyAppointments',
+      permission: TECHNICIAN_APPOINTMENT_READ,
+      technician: true,
+      errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
+      handle: async (request) =>
+        ok({ appointments: await queries.listMyAppointments(actingUser(request).userId) }),
+    }),
+    route({
+      method: 'GET',
+      path: '/technician/service-requests/:requestId/assignment',
+      operationId: 'getAssignment',
+      permission: TECHNICIAN_APPOINTMENT_READ,
+      technician: true,
+      errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
+      handle: async (request) =>
+        ok(
+          await queries.getAssignment(
+            actingUser(request).userId,
+            pathId(request, 'requestId', 'request_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/service-requests/:requestId/appointment',
+      operationId: 'scheduleAppointment',
+      permission: TECHNICIAN_APPOINTMENT_SCHEDULE,
+      technician: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        const window = windowBody(request);
+        const result = await commands.scheduleAppointment(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId: pathId(request, 'requestId', 'request_id'),
+          windowStartsAt: window.startsAt,
+          windowEndsAt: window.endsAt,
+        });
+        return { status: 201, data: result.data as unknown as JsonValue };
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/appointments/:appointmentId/reschedule',
+      operationId: 'rescheduleAppointmentAsTechnician',
+      permission: TECHNICIAN_APPOINTMENT_RESCHEDULE,
+      technician: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        const window = windowBody(request);
+        const result = await commands.rescheduleAppointment(transactionOf(request), {
+          ...appointmentCommand(request, 'TECHNICIAN'),
+          windowStartsAt: window.startsAt,
+          windowEndsAt: window.endsAt,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/appointments/:appointmentId/cancel',
+      operationId: 'cancelAppointmentAsTechnician',
+      permission: TECHNICIAN_APPOINTMENT_CANCEL,
+      technician: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        const reasonCode = reasonBody(request);
+        const result = await commands.cancelAppointment(transactionOf(request), {
+          ...appointmentCommand(request, 'TECHNICIAN'),
+          reasonCode,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/appointments/:appointmentId/en-route',
+      operationId: 'markTechnicianEnRoute',
+      permission: TECHNICIAN_APPOINTMENT_PROGRESS,
+      technician: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        readBody(request.body, []);
+        const result = await commands.markTechnicianEnRoute(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          appointmentId: pathId(request, 'appointmentId', 'appointment_id'),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/appointments/:appointmentId/arrived',
+      operationId: 'markTechnicianArrived',
+      permission: TECHNICIAN_APPOINTMENT_PROGRESS,
+      technician: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        readBody(request.body, []);
+        const result = await commands.markTechnicianArrived(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          appointmentId: pathId(request, 'appointmentId', 'appointment_id'),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/technician/location',
+      operationId: 'updateOperationalLocation',
+      permission: TECHNICIAN_LOCATION_UPDATE,
+      technician: true,
+      errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED'), error('FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED'), error('FULFILLMENT_PORT_UNAVAILABLE')],
+      // the body is never read: capture is refused before any coordinate is looked at (OD-W4-05)
+      handle: async (request) =>
+        await commands.updateOperationalLocation(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+        }),
+    }),
+    // ---- Part B: staff dispatch (the H-S1 wrapper) -------------------------------------------------
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/assign',
+      operationId: 'assignTechnician',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: PART_B_ERRORS,
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['assignee_technician_id']);
+        if (
+          typeof body.assignee_technician_id !== 'string' ||
+          !UUID.test(body.assignee_technician_id)
+        ) {
+          throw requestInvalid(['assignee_technician_id']);
+        }
+        const result = await commands.assignTechnician(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          assigneeTechnicianId: body.assignee_technician_id,
         });
         return ok(result.data);
       },

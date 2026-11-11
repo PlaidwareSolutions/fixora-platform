@@ -348,6 +348,18 @@ export function createTechnicianRepository(): TechnicianRepository {
       return rows.length > 0;
     },
 
+    async findWorkingTechniciansOfUser(tx: Transaction, userId: string) {
+      const operation = 'findWorkingTechniciansOfUser';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ id: string; contractor_id: string }>(
+        `SELECT id, contractor_id FROM supply.technicians
+         WHERE user_id = $1 AND status IN ('ACTIVE', 'SUSPENDED') ORDER BY id LIMIT 2`,
+        [userId],
+      );
+      return Object.freeze(rows.map((r) => Object.freeze({ id: r.id, contractorId: r.contractor_id })));
+    },
+
     async ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile> {
       const operation = 'ensureServiceProfile';
       assertTransaction(tx, operation);

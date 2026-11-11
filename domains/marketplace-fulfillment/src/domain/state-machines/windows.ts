@@ -120,3 +120,48 @@ export function earliestArrival(input: {
   }
   return best;
 }
+
+/** Why a proposed arrival window cannot be booked (a closed list; mapped to a stable error by the command). */
+export type AppointmentWindowRefusal =
+  | 'LENGTH'
+  | 'IN_THE_PAST'
+  | 'OUTSIDE_HOMEOWNER_WINDOWS'
+  | 'OUTSIDE_TECHNICIAN_AVAILABILITY';
+
+const within = (inner: TimeWindow, outer: readonly TimeWindow[]): boolean =>
+  outer.some(
+    (w) =>
+      w.startsAt.getTime() <= inner.startsAt.getTime() &&
+      inner.endsAt.getTime() <= w.endsAt.getTime(),
+  );
+
+/**
+ * Whether `window` is a bookable arrival window (founder round 12, OD-W4-04 A; lead ruling 7): exactly
+ * the policy's arrival length, not in the past, entirely inside one homeowner window when the
+ * homeowner's windows bind it (the technician picks inside them), and entirely inside one window the
+ * technician declared. `null` is bookable. Pure; every number is an argument.
+ */
+export function refuseAppointmentWindow(input: {
+  readonly window: TimeWindow;
+  readonly arrivalMinutes: number;
+  readonly now: Date;
+  /** `null` when the homeowner proposes the window themself (their own windows do not bind it). */
+  readonly homeowner: readonly TimeWindow[] | null;
+  readonly technician: readonly TimeWindow[];
+}): AppointmentWindowRefusal | null {
+  const { window } = input;
+  if (!isOrdered(window)) return 'LENGTH';
+  if (window.endsAt.getTime() - window.startsAt.getTime() !== input.arrivalMinutes * MINUTE_MS) {
+    return 'LENGTH';
+  }
+  if (window.startsAt.getTime() < input.now.getTime()) return 'IN_THE_PAST';
+  if (input.homeowner !== null && !within(window, input.homeowner)) {
+    return 'OUTSIDE_HOMEOWNER_WINDOWS';
+  }
+  if (!within(window, input.technician)) return 'OUTSIDE_TECHNICIAN_AVAILABILITY';
+  return null;
+}
+
+/** Whether two half-open windows overlap (windows that touch at an instant do not). */
+export const overlaps = (a: TimeWindow, b: TimeWindow): boolean =>
+  a.startsAt.getTime() < b.endsAt.getTime() && b.startsAt.getTime() < a.endsAt.getTime();

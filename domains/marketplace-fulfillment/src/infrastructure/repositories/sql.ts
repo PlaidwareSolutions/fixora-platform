@@ -10,6 +10,7 @@ import {
 import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
+import { FULFILLMENT_APPOINTMENT_OVERLAP } from '../../domain/errors/fulfillment-application-errors.js';
 import {
   FULFILLMENT_WRITE_CONFLICT,
   FULFILLMENT_WRITE_REJECTED,
@@ -74,6 +75,10 @@ export function assertTransaction(tx: unknown, operation: string): asserts tx is
 export function translateWriteFailure(error: unknown): unknown {
   if (isAppError(error) && REJECTED_WRITE_CODES.has(error.code)) {
     const constraint = constraintOf(error);
+    // the technician calendar's exclusion constraint (0046): a second live appointment at that time
+    if (constraint === 'appointments_technician_no_overlap') {
+      return new AppError(FULFILLMENT_APPOINTMENT_OVERLAP, { cause: error });
+    }
     if (constraint !== undefined && CONFLICT_CONSTRAINTS.has(constraint)) {
       return new AppError(FULFILLMENT_WRITE_CONFLICT, { cause: error });
     }

@@ -20,7 +20,7 @@ import {
   type AppointmentState,
   isAppointmentState,
 } from '../../domain/value-objects/vocabulary.js';
-import { assertTransaction, saveVersioned, write } from './sql.js';
+import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
  * The Appointment repository (FIX-FUL-001 decisions D-1, D-8, D-16), saved by compare-and-set. The
@@ -29,13 +29,14 @@ import { assertTransaction, saveVersioned, write } from './sql.js';
  * save keeps the stored one.
  */
 
-const COLUMNS = `id, service_request_id, assignment_id, state, state_changed_at, window_starts_at,
+const COLUMNS = `id, service_request_id, assignment_id, technician_id, state, state_changed_at, window_starts_at,
   window_ends_at, en_route_at, arrived_at, cancelled_at, version, created_at, updated_at`;
 
 interface AppointmentRow extends QueryRow {
   readonly id: string;
   readonly service_request_id: string;
   readonly assignment_id: string;
+  readonly technician_id: string;
   readonly state: AppointmentState;
   readonly state_changed_at: Date;
   readonly window_starts_at: Date | null;
@@ -53,6 +54,7 @@ const toAppointment = (row: AppointmentRow): Appointment =>
     id: row.id,
     serviceRequestId: row.service_request_id,
     assignmentId: row.assignment_id,
+    technicianId: row.technician_id,
     state: row.state,
     stateChangedAt: row.state_changed_at,
     windowStartsAt: row.window_starts_at,
@@ -90,8 +92,10 @@ export function createAppointmentRepository(): AppointmentRepository {
       assertThat(isUuid(input.assignmentId), operation, 'assignmentId', 'a lowercase uuid');
       const { rows } = await write<AppointmentRow>(
         tx,
-        `INSERT INTO fulfillment.appointments (id, service_request_id, assignment_id)
-         VALUES ($1, $2, $3) RETURNING ${COLUMNS}`,
+        // the technician is the assignment's own (0046 binds them by a composite foreign key)
+        `INSERT INTO fulfillment.appointments (id, service_request_id, assignment_id, technician_id)
+         VALUES ($1, $2, $3, (SELECT technician_id FROM fulfillment.assignments WHERE id = $3::uuid))
+         RETURNING ${COLUMNS}`,
         [id, input.serviceRequestId, input.assignmentId],
       );
       const row = rows[0];
@@ -169,6 +173,50 @@ export function createAppointmentRepository(): AppointmentRepository {
         result.set(row.technician_id, list);
       }
       return result;
+    },
+
+    async listLiveAppointmentsForTechnician(tx: Transaction, technicianId) {
+      assertTransaction(tx, 'listLiveAppointmentsForTechnician');
+      assertThat(
+        isUuid(technicianId),
+        'listLiveAppointmentsForTechnician',
+        'technicianId',
+        'a lowercase uuid',
+      );
+      const { rows } = await tx.query<AppointmentRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.appointments
+         WHERE technician_id = $1 AND state IN ('SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED')
+         ORDER BY id`,
+        [technicianId],
+      );
+      return Object.freeze(rows.map(toAppointment));
+    },
+
+    async listAppointmentsForTechnician(tx: Transaction, technicianId, limit) {
+      assertTransaction(tx, 'listAppointmentsForTechnician');
+      assertThat(
+        isUuid(technicianId),
+        'listAppointmentsForTechnician',
+        'technicianId',
+        'a lowercase uuid',
+      );
+      const { rows } = await tx.query<AppointmentRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.appointments
+         WHERE technician_id = $1 AND state NOT IN ('RESCHEDULED', 'CANCELLED')
+         ORDER BY window_starts_at NULLS LAST, id LIMIT $2`,
+        [technicianId, assertLimit(limit, 'listAppointmentsForTechnician')],
+      );
+      return Object.freeze(rows.map(toAppointment));
+    },
+
+    async lockTechnicianCalendar(tx: Transaction, technicianId) {
+      assertTransaction(tx, 'lockTechnicianCalendar');
+      assertThat(isUuid(technicianId), 'lockTechnicianCalendar', 'technicianId', 'a lowercase uuid');
+      // held to the end of the transaction; the key names the calendar, never another lock family
+      await tx.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('fulfillment.technician-calendar:' || $1::text, 0))",
+        [technicianId],
+      );
     },
 
     async listAppointmentsForRequest(tx: Transaction, serviceRequestId) {

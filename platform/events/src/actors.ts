@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 15,
+  version: 16,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -261,6 +261,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 15,
       description:
         'The Trust & Risk deletion decision sweep (FIX-DIAG-008, ADR-0017): settles pending decisions at the end of their veto window with the authoritative hold check and re-opens vetoes whose hold was released.',
+    }),
+    Object.freeze({
+      key: 'fulfillment.offer-expiry-job',
+      actor_id: '07a151da-f6b1-4a98-9358-31c51a014cb0',
+      kind: 'job',
+      owner: 'FIX-FUL-002',
+      since: 16,
+      description:
+        "The offer-expiry job of fixora-worker (FIX-FUL-002 Part B, ADR-0012 R4; the job itself is FIX-FUL-004's): the only system actor ExpireJobOffer accepts, closing an offer whose expiry time has passed; it evaluates no policy and writes no other aggregate.",
     }),
   ]),
 });

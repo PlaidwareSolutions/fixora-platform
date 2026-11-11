@@ -1540,6 +1540,110 @@ export type EscalateManualDispatchRequest = {
 /** A dispatch command with no input beyond the path. */
 export type DispatchCommandRequest = Readonly<Record<string, never>>;
 
+/** An appointment: its window, state and version. No technician, address or position. */
+export type AppointmentResponse = {
+  readonly id: string;
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly window_starts_at: string | null;
+  readonly window_ends_at: string | null;
+  readonly version: number;
+};
+
+/** The appointment a command returned. */
+export type AppointmentCommandResponse = {
+  readonly appointment: AppointmentResponse;
+};
+
+/** The technician's own appointments, soonest first. */
+export type AppointmentListResponse = {
+  readonly appointments: readonly AppointmentResponse[];
+};
+
+/** A proposed arrival window; its length must equal the decided arrival window length. */
+export type AppointmentWindowRequest = {
+  readonly starts_at: string;
+  readonly ends_at: string;
+};
+
+/** The ETA answer: no source exists (OD-W4-06), so none is computed. */
+export type TechnicianEtaResponse = {
+  readonly service_request_id: string;
+  readonly available: boolean;
+  readonly reason: string;
+};
+
+/** A job offer as its technician sees it: area level only (OD-W4-09), with the homeowner windows the arrival window will be chosen in. */
+export type TechnicianOfferResponse = {
+  readonly id: string;
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly offered_at: string | null;
+  readonly expires_at: string | null;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly service_region_id: string | null;
+  readonly availability_windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+  readonly version: number;
+};
+
+/** The offer a command returned. */
+export type TechnicianOfferCommandResponse = {
+  readonly offer: TechnicianOfferResponse;
+};
+
+/** The technician's own open offers. */
+export type JobOfferListResponse = {
+  readonly offers: readonly TechnicianOfferResponse[];
+};
+
+/** An assignment as its technician sees it: ids, times, area and the homeowner windows. */
+export type TechnicianAssignmentResponse = {
+  readonly id: string;
+  readonly service_request_id: string;
+  readonly assigned_at: string;
+  readonly ended_at: string | null;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly service_region_id: string | null;
+  readonly availability_windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+  readonly version: number;
+};
+
+/** The accepted offer and the assignment it created. */
+export type AcceptJobOfferResponse = {
+  readonly offer: TechnicianOfferResponse;
+  readonly assignment: TechnicianAssignmentResponse;
+};
+
+/** The technician staff assign: a target, never the caller. */
+export type AssignTechnicianRequest = {
+  readonly assignee_technician_id: string;
+};
+
+/** The assignment a manual dispatch created and the request as it now is. */
+export type AssignTechnicianResponse = {
+  readonly assignment: {
+    readonly id: string;
+    readonly match_candidate_id: string;
+    readonly service_request_id: string;
+    readonly assigned_at: string;
+    readonly ended_at: string | null;
+    readonly version: number;
+  };
+  readonly request: {
+    readonly id: string;
+    readonly state: string;
+    readonly version: number;
+  };
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -1547,6 +1651,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ApiIdentityResponse;
+  };
+  readonly getAppointment: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AppointmentResponse;
+  };
+  readonly cancelAppointmentAsHomeowner: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: CancelServiceRequestRequest;
+    readonly data: AppointmentCommandResponse;
+  };
+  readonly rescheduleAppointmentAsHomeowner: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: AppointmentWindowRequest;
+    readonly data: AppointmentCommandResponse;
   };
   readonly getContractor: {
     readonly params: { readonly contractorId: string; };
@@ -1962,6 +2084,12 @@ export interface OperationTypes {
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
   };
+  readonly assignTechnician: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: AssignTechnicianRequest;
+    readonly data: AssignTechnicianResponse;
+  };
   readonly getMatchCandidates: {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
@@ -2292,11 +2420,89 @@ export interface OperationTypes {
     readonly body: CancelServiceRequestRequest;
     readonly data: ServiceRequestCommandResponse;
   };
+  readonly getTechnicianEta: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianEtaResponse;
+  };
   readonly checkServiceability: {
     readonly params: undefined;
     readonly query: { readonly postal_code: string; };
     readonly body: undefined;
     readonly data: ServiceabilityResponse;
+  };
+  readonly listMyAppointments: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AppointmentListResponse;
+  };
+  readonly markTechnicianArrived: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: AppointmentCommandResponse;
+  };
+  readonly cancelAppointmentAsTechnician: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: CancelServiceRequestRequest;
+    readonly data: AppointmentCommandResponse;
+  };
+  readonly markTechnicianEnRoute: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: AppointmentCommandResponse;
+  };
+  readonly rescheduleAppointmentAsTechnician: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: AppointmentWindowRequest;
+    readonly data: AppointmentCommandResponse;
+  };
+  readonly listMyJobOffers: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: JobOfferListResponse;
+  };
+  readonly getJobOffer: {
+    readonly params: { readonly offerId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianOfferResponse;
+  };
+  readonly acceptJobOffer: {
+    readonly params: { readonly offerId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: AcceptJobOfferResponse;
+  };
+  readonly declineJobOffer: {
+    readonly params: { readonly offerId: string; };
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: TechnicianOfferCommandResponse;
+  };
+  readonly updateOperationalLocation: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: DispatchCommandRequest;
+    readonly data: AppointmentCommandResponse;
+  };
+  readonly scheduleAppointment: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: AppointmentWindowRequest;
+    readonly data: AppointmentCommandResponse;
+  };
+  readonly getAssignment: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianAssignmentResponse;
   };
   readonly getTechnician: {
     readonly params: { readonly technicianId: string; };

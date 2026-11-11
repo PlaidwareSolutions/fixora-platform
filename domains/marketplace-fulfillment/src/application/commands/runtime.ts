@@ -18,9 +18,11 @@ import type {
   FulfillmentDecisionRepository,
   JobOfferRepository,
   MatchCandidateRepository,
+  AppointmentRescheduleRepository,
   OperationRepository,
   RequestAvailabilityRepository,
   ServiceRequest,
+  ServiceRequestChange,
   ServiceRequestRepository,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
@@ -30,10 +32,12 @@ import type { OperationAggregate } from '../../domain/value-objects/vocabulary.j
 import {
   FULFILLMENT_IDEMPOTENCY_MISMATCH,
   FULFILLMENT_POLICY_UNAVAILABLE,
+  FULFILLMENT_PORT_UNAVAILABLE,
   FULFILLMENT_REQUEST_INVALID,
 } from '../../domain/errors/fulfillment-application-errors.js';
 import type { CandidatePoolPort } from '../ports/candidate-pool.js';
 import type { FulfillmentPolicyPort, PolicyDecision, PolicyValues } from '../ports/policy.js';
+import type { TechnicianIdentityPort } from '../ports/technician-identity.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
 /**
@@ -48,6 +52,8 @@ import type { TransitionSink } from '../ports/transition-sink.js';
 export const DOMAIN = 'marketplace-fulfillment';
 /** The registered system actor of the matching job (ADR-0012 R4; the job itself is FIX-FUL-004's). */
 export const MATCHING_JOB_KEY = 'fulfillment.matching-job';
+/** The registered system actor of the offer-expiry job (registry v16; the job itself is FIX-FUL-004's). */
+export const OFFER_EXPIRY_JOB_KEY = 'fulfillment.offer-expiry-job';
 
 export const FULFILLMENT_COMMANDS_COUNTER = defineCounter({
   name: 'fulfillment.commands',
@@ -76,6 +82,8 @@ export interface FulfillmentRuntime {
   readonly decisions: FulfillmentDecisionRepository;
   readonly operations: OperationRepository;
   readonly availability: RequestAvailabilityRepository;
+  readonly reschedules: AppointmentRescheduleRepository;
+  readonly technicians: TechnicianIdentityPort | undefined;
   readonly policy: FulfillmentPolicyPort | undefined;
   readonly pool: CandidatePoolPort | undefined;
   readonly transitions: TransitionSink;
@@ -111,9 +119,10 @@ export function userActor(value: unknown, operation: string): UserActor {
   throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
 }
 
-/** The matching job, by registry: the only system actor the system-driven commands accept. */
-export function matchingJob(
+/** A registered system actor, by registry key: the only system actor a system-driven command accepts. */
+function systemActorOf(
   runtime: FulfillmentRuntime,
+  key: string,
   operation: string,
   value: unknown,
 ): SystemActor {
@@ -124,14 +133,26 @@ export function matchingJob(
     candidate.type !== 'system' ||
     typeof id !== 'string' ||
     actorViolation(candidate.type, id, registry) !== undefined ||
-    systemActorId(MATCHING_JOB_KEY, registry).toLowerCase() !== id.toLowerCase()
+    systemActorId(key, registry).toLowerCase() !== id.toLowerCase()
   ) {
-    throw new TypeError(
-      `${operation}: actor must be the registered fulfillment.matching-job system actor (FIX-FUL-002)`,
-    );
+    throw new TypeError(`${operation}: actor must be the registered ${key} system actor (FIX-FUL-002)`);
   }
   return Object.freeze({ type: 'system', id: id.toLowerCase() });
 }
+
+/** The matching job, by registry. */
+export const matchingJob = (
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): SystemActor => systemActorOf(runtime, MATCHING_JOB_KEY, operation, value);
+
+/** The offer-expiry job, by registry: the only system actor `ExpireJobOffer` accepts. */
+export const offerExpiryJob = (
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): SystemActor => systemActorOf(runtime, OFFER_EXPIRY_JOB_KEY, operation, value);
 
 /** A user, or the matching job: the shape of the commands the jobs and the audited script share. */
 export function userOrMatchingJob(
@@ -145,6 +166,40 @@ export function userOrMatchingJob(
 }
 
 export const actorNotPermitted = (): AppError => new AppError(FULFILLMENT_ACTOR_NOT_PERMITTED);
+
+/**
+ * The technician id of the authenticated user, through the identity port (guard G-10: never a body
+ * field). A user who is no technician is not permitted; an unreadable source is the retryable port
+ * error, never a pass (ADR-0011 S6).
+ */
+export async function technicianIdOf(runtime: FulfillmentRuntime, userId: string): Promise<string> {
+  const found = await technicianIdOrNull(runtime, userId);
+  if (found === null) throw actorNotPermitted();
+  return found;
+}
+
+/** The same lookup where "no technician" is an answer, not a refusal (a staff member's own technician id). */
+export async function technicianIdOrNull(
+  runtime: FulfillmentRuntime,
+  userId: string,
+): Promise<string | null> {
+  if (runtime.technicians === undefined) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+  let found: string | null;
+  try {
+    found = await runtime.technicians.technicianIdOfUser(userId);
+  } catch {
+    throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+  }
+  return found !== null && isUuid(found) ? found : null;
+}
+
+/**
+ * The claim of a request: unchanged in state, saved FIRST under the version the caller read (plan
+ * section 5.2). Whichever of two writers commits first moves the version; the other gets
+ * `VERSION_CONFLICT`.
+ */
+export const claimOf = (request: ServiceRequest): ServiceRequestChange =>
+  Object.freeze({ id: request.id, state: request.state, version: request.version });
 
 export const auditActor = (actor: Actor): { type: 'user' | 'system'; id: string } =>
   actor.type === 'user' ? { type: 'user', id: actor.userId } : { type: 'system', id: actor.id };

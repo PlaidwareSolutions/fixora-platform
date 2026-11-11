@@ -214,6 +214,14 @@ export interface TechnicianRepository {
   ): Promise<readonly string[]>;
   /** True when the user is a technician of the contractor, in any status (FIX-SUP-003 G-3). */
   isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean>;
+  /**
+   * The technician rows of a user that may hold a live job (`ACTIVE` or `SUSPENDED`), at most two:
+   * FIX-FUL-002 reads exactly one as the user's technician and fails closed on none or several.
+   */
+  findWorkingTechniciansOfUser(
+    tx: Transaction,
+    userId: string,
+  ): Promise<readonly { readonly id: string; readonly contractorId: string }[]>;
   ensureServiceProfile(tx: Transaction, technicianId: string): Promise<ServiceProfile>;
   replaceSkills(
     tx: Transaction,
