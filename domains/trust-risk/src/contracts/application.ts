@@ -591,10 +591,12 @@ export function createTrustRiskWorker(options: TrustRiskWorkerOptions): TrustRis
 export {
   DELETION_REQUESTED_CONSUMER,
   DELETION_SWEEP_ACTOR_KEY,
+  HOME_DELETION_REQUESTED_CONSUMER,
   type DeletionDeps,
   type DeletionSweepSummary,
   type VetoWindow,
   createDeletionRequestedConsumer,
+  createHomeDeletionRequestedConsumer,
   readVetoWindow,
   recordDeletionRequest,
   runDeletionSweep,

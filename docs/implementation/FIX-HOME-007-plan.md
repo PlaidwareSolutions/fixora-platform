@@ -22,7 +22,7 @@ Consequence recorded as accepted: after a consent withdrawal the entry stays unt
 
 ## 3. Design
 
-**Migration `0047_home-waitlist-deletion-intents.sql`** (provisional; 0046 is FIX-FUL-002 Part B's; renumbered at merge). One table `home.waitlist_deletion_intents` (id, user_id nullable only when DELETED, reason `CONSENT_WITHDRAWN`|`ACCOUNT_DELETION`, generation, state `REQUESTED|CLEARED|VETOED|DELETED`, requested_at, window_ends_at, decided_at, deleted_at, version, timestamps), the same guard trigger as `diagnosis.deletion_intents` (fields fixed, state moves, DELETED final, user link erased on DELETED), reject-delete/truncate triggers, one open intent per (user, reason). No change to `home.waitlist_entries`. Expand-only.
+**Migration `0046_home-waitlist-deletion-intents.sql`** (provisional; the lead reserved 0047 with 0046 for FIX-FUL-002 Part B, but this branch's `main` ends at 0045 and `db:validate` requires contiguous versions, so the file is 0046 here and is renumbered at merge to whatever follows the merged set). One table `home.waitlist_deletion_intents` (id, user_id nullable only when DELETED, reason `CONSENT_WITHDRAWN`|`ACCOUNT_DELETION`, generation, state `REQUESTED|CLEARED|VETOED|DELETED`, requested_at, window_ends_at, decided_at, deleted_at, version, timestamps), the same guard trigger as `diagnosis.deletion_intents` (fields fixed, state moves, DELETED final, user link erased on DELETED), reject-delete/truncate triggers, one open intent per (user, reason). No change to `home.waitlist_entries`. Expand-only.
 
 **Home application** (`domains/home-intelligence/src/application/commands/waitlist-deletion-*.ts`):
 - Phase 1: `recordWaitlistDeletionIntent` (actor `home-intelligence.account-deleted` or `.consent-withdrawn`): records the intent only if the user has at least one entry (no entries: skipped, nothing recorded), appends `HOME_WAITLIST_DELETION_REQUESTED` through the outbox in the same transaction. Entries untouched.
@@ -50,7 +50,8 @@ Consequence recorded as accepted: after a consent withdrawal the entry stays unt
 | D6 | No "deleted" event; one audit row per entry | Requirement: Events Published none; only the intent event is a gap (ADR-0017 requires it) |
 | D7 | Nothing wired into production bootstrap | OD-0011-2 open; FIX-DIAG-008 precedent |
 | D8 | `LeaveWaitlist` unchanged and immediate | User deleting their own row |
-| D9 | Migration 0047 provisional | Lead's instruction |
+| D9 | Migration numbered 0046 on this branch (contiguity), provisional | `db:validate` MIGRATION_VERSION_GAP; renumber at merge |
+| D10 | The hard-delete pass deletes entries through its own repository statement (cut-off by created_at), not `RemoveUserWaitlistEntries`; that command and its empty system-actor allow-list are unchanged | The pass runs on a pool with no `CommandRuntime`; the audit shape is the same |
 
 ## 5. Open items and questions for the lead
 

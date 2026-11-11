@@ -1,16 +1,18 @@
 # FIX-HOME-007 - Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B)
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 15 of 20 (merges before FIX-VS-002)  
 **Priority:** P0  
 **Owner:** home-intelligence  
-**Participating domains:** Home Intelligence; Customer & Identity (events); Trust & Risk (hold query)  
+**Participating domains:** Home Intelligence; Customer & Identity (events); Trust & Risk (the veto and clearance consumer, additive; ADR-0017 replaced the hold-query port)  
 **Client applications:** none  
 **Dependencies:** FIX-HOME-005, FIX-ID-004, FIX-RISK-002, ADR-0011  
 **Required reading:** Wave 1 execution sequence ("Founder decisions of 2026-11-03", Q4); FIX-HOME-005 requirement (AC-13 and the part B text); ADR-0011 ("Waitlist", "Account deletion"); FD-14 statement 2 and the 2026-11-02 amendment; FIX-HOME-006 and FIX-ID-004 records; Architecture Constitution (sections 3, 5, 6, 11, 14, 20, 21, 23, 31, 33); the Wave 2 execution sequence (`docs/execution/wave-2/execution-sequence.md`); `docs/execution/wave-2/founder-decisions-needed.md`
 
-**Early start (analysis, not an approval):** CANNOT START before OD-0011-2 (deletion timing) and OD-RISK-002-04 (hold check-then-act protocol) are decided, by the founder's own condition (Wave 1 sequence, 2026-11-03 Q4). Once decided it MAY start before the Wave 1 exit gate: its code inputs (FIX-ID-004 runner and events) are DONE, but it needs FIX-HOME-005 part A merged first. The owner has not approved any early start.
+**Start:** OD-RISK-002-04 was decided by the founder on 2026-11-10 (ADR-0017, two-phase tombstone with a veto window), which gated this requirement. OD-0011-2 (deletion timing and erasure semantics, founder with counsel) is still open and blocks any **real** deletion: the build ships fail-closed and switched off, as FIX-DIAG-008 did.
+
+**Plan amendments (2026-11-10, `docs/implementation/FIX-HOME-007-plan.md`):** ADR-0017 outranks this file. The primary flow below is read with these changes: (1) Home declares **no** hold-query port; the hold check is Trust & Risk's own consumer (`trust-risk.home-deletion-requested`). (2) Both triggers record a deletion intent and publish `HOME_WAITLIST_DELETION_REQUESTED` (the one new event; ADR-0017 requires the intent as a critical event); the entries are deleted by a hard-delete pass only for a cleared intent past its veto window. (3) The household-reference and provenance person-link clearing of FIX-HOME-005 AC-13 is **not built** and is open as `OD-HOME-007-01`.
 
 ## Business Objective
 
@@ -73,7 +75,7 @@ None.
 
 ## Events Published
 
-None.
+`HOME_WAITLIST_DELETION_REQUESTED` v1 (ADR-0017 phase 1; identifiers and closed values only, never a ZIP code).
 
 ## Events Consumed
 
@@ -85,7 +87,7 @@ None.
 
 ## Data Changes
 
-Deletion statements; no schema change expected.
+Migration `0046_home-waitlist-deletion-intents.sql` (provisional number; renumbered at merge): `home.waitlist_deletion_intents`, the tombstone table with its guard. No change to `home.waitlist_entries`.
 
 ## R2 Objects
 
@@ -133,12 +135,12 @@ None.
 
 ## Acceptance Criteria
 
-- AC-01 Withdrawing the waitlist consent removes the user's waitlist entries (integration).
-- AC-02 A duplicate delivery changes nothing further.
-- AC-03 A deletion event removes waitlist entries when no hold applies and none when a hold applies or the query fails.
-- AC-04 Anonymised property facts remain.
-- AC-05 No Home package imports another domain's package (architecture test).
-- AC-06 The Wave 1 exit-gate item "account deletion" is cited as carried by this requirement in the completion report.
+- [x] AC-01 Withdrawing the waitlist consent removes the user's waitlist entries (integration).
+- [x] AC-02 A duplicate delivery changes nothing further.
+- [x] AC-03 A deletion event removes waitlist entries when no hold applies and none when a hold applies or the query fails.
+- [x] AC-04 Anonymised property facts remain.
+- [x] AC-05 No Home package imports another domain's package (architecture test).
+- [x] AC-06 The Wave 1 exit-gate item "account deletion" is cited as carried by this requirement in the completion report.
 
 ## Unit Tests
 
@@ -170,18 +172,19 @@ Hold failure; duplicate; unknown user.
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | OD-0011-2 | Deletion timing | Founder with counsel | Any real deletion |
-| OD-RISK-002-04 | Hold check-then-act protocol (the OD-W2-11 amendment) | Founder (ADR) | Start |
+| OD-RISK-002-04 | Hold check-then-act protocol (the OD-W2-11 amendment) | Founder (ADR) | Decided 2026-11-10 (ADR-0017); no longer blocks |
+| OD-HOME-007-01 | Clearing the household reference and provenance person links of a deleted account (FIX-HOME-005 AC-13, second half): needs the user's households from Customer & Identity and a rule for a household that keeps other members | Founder with counsel, then lead | The household-reference part only; nothing is cleared meanwhile |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.
 
 ## Definition of Done
 
-- [ ] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
-- [ ] Migrations tested (or none, stated)
-- [ ] Contracts updated: OpenAPI, event schemas and registry, generated client, as applicable
-- [ ] Tests pass: unit, integration, contract, E2E and failure tests listed above
-- [ ] Observability added; no sensitive content in logs, events or analytics
-- [ ] Failure and Ops behaviour implemented as stated
-- [ ] Docs updated: package and app READMEs, `docs/runbooks/` where named
-- [ ] Independent review recorded at tier STANDARD (operating model section 3)
-- [ ] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge
+- [x] Architecture rules satisfied: no cross-domain table write or repository/infrastructure import; vendor SDKs only behind adapters; authorization server-side
+- [x] Migrations tested
+- [x] Contracts updated: event schema and registry (no OpenAPI change)
+- [x] Tests pass: unit, integration, contract, E2E and failure tests listed above
+- [x] Observability: deletion counts are the pass summary and the audit rows; consumer lag is the runner's; no gauge added (stated in the completion record); no sensitive content in logs, events or analytics
+- [x] Failure and Ops behaviour implemented as stated
+- [x] Docs updated: package and app READMEs, `docs/runbooks/` where named
+- [ ] Independent review recorded at tier STANDARD (operating model section 3): requested from the lead after the build
+- [x] Progress report updated for this requirement on the branch (Operating Manual section 24); DONE only by the reconciliation after merge

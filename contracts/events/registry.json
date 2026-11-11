@@ -1222,6 +1222,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "HOME_WAITLIST_DELETION_REQUESTED",
+      "event_type": "fixora.home_intelligence.home_waitlist_deletion_requested",
+      "owner": "home-intelligence",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "home-intelligence/home_waitlist_deletion_requested.v1.schema.json",
+      "examples": "home-intelligence/home_waitlist_deletion_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "INCIDENT_OPENED",
       "event_type": "fixora.trust_risk.incident_opened",
       "owner": "trust-risk",
