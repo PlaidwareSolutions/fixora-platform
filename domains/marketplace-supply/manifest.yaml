@@ -69,6 +69,7 @@ operations:
     - GetServiceZones
     - GetMyTechnician
     - ListTechnicians
+    - ListContractorCredentials
     - GetContractorAgreement
     - ListTrades
   # Section 16

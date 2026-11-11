@@ -491,6 +491,19 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ),
     }),
     route({
+      method: 'GET',
+      path: '/contractors/:contractorId/credentials',
+      operationId: 'listContractorCredentials',
+      // reads the same people as the write it serves: only who may submit and upload may see the status
+      permission: CREDENTIAL_READ,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID, NOT_FOUND.contractor],
+      handle: async (request) =>
+        ok(
+          await queries.listContractorCredentials(pathId(request, 'contractorId', 'contractor_id')),
+        ),
+    }),
+    route({
       method: 'POST',
       path: '/contractors/:contractorId/insurance',
       operationId: 'recordInsurance',

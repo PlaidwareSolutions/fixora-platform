@@ -416,3 +416,7 @@ Proposed by the FIX-SUP-004 build; the lead accepts or drops it at merge. It add
 # Amendment 2026-11-09: FIX-CON-007
 
 - **Section 8, Queries.** `ListTrades` is added: the trades held as data, in code order, with no seed. The founder's trade list is open (OD-W2-03), so the answer is empty until it is loaded and no screen names a trade of its own. The contractor-facing route `GET /contractors/{id}/service-zone-options` composes it with Home Intelligence's `ListServiceRegions` and is read under the existing `service-zone.set` permission, the organization taken from the path.
+
+# Amendment 2026-11-11: FIX-CON-005
+
+- **Section 8, Queries.** `ListContractorCredentials` is added for the contractor administrator's credential screen: the credentials the company itself holds (no technician-held row), oldest first, each as `GetCredentialStatus` answers it (status, dates and a rejection reason code; no licence or policy number, decider or document key), read under the existing `credential.read` permission with the organization taken from the path; a technician's own keys do not grant it. An unknown company is `SUPPLY_CONTRACTOR_NOT_FOUND`.

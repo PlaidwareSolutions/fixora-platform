@@ -427,6 +427,25 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       },
     },
     {
+      operationId: 'listContractorCredentials',
+      permission: 'credential.read',
+      kind: 'public',
+      make: async (c, w) => {
+        const credential = await w.credential(c.a, null);
+        return {
+          method: 'GET',
+          path: `/contractors/${c.a.id}/credentials`,
+          ids: { credentials: [credential.id], contractors: [c.a.id] },
+          allow: [
+            { label: 'administrator of A', who: c.a.admin, status: 200 },
+            { label: 'staff', who: c.staff, status: 200 },
+          ],
+          deny: adminDeny(c, false),
+          writes: false,
+        };
+      },
+    },
+    {
       operationId: 'getMyTechnician',
       permission: 'technician.self.read',
       kind: 'public',
@@ -884,7 +903,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (39: 28 public-side, 11 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (40: 29 public-side, 11 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
@@ -895,7 +914,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    expect(supply).toHaveLength(39);
+    expect(supply).toHaveLength(40);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -910,7 +929,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
     expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
-    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(28);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(29);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
       expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
@@ -987,8 +1006,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   );
 
   test('the size of the matrix is pinned', () => {
-    // 39 routes; the counts change only with a row, a person or a case added or removed on purpose
-    expect(executed).toEqual({ allow: 54, deny: 290 });
+    // 40 routes; the counts change only with a row, a person or a case added or removed on purpose
+    expect(executed).toEqual({ allow: 56, deny: 297 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
@@ -1092,6 +1111,53 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       );
       expect([query, refused.status]).toEqual([query, 400]);
     }
+  });
+
+  test('listContractorCredentials lists only the company-held credentials of that company and nothing restricted (FIX-CON-005)', async () => {
+    // B's first, and a technician-held one of A, so a lost filter would show in the answer
+    const foreign = await world.credential(cast.b, null, 'FIXTURE_FOREIGN');
+    const technician = await world.invite(cast.a);
+    const held = await world.credential(cast.a, technician.id, 'FIXTURE_TECH_HELD');
+    const own = await world.credential(cast.a, null, 'FIXTURE_OWN');
+    const list = await world.get(
+      cast.a.admin,
+      'listContractorCredentials',
+      `/contractors/${cast.a.id}/credentials`,
+    );
+    expect(list.status).toBe(200);
+    expect(list.data.contractor_id).toBe(cast.a.id);
+    const rowsOf = list.data.credentials as {
+      id: string;
+      contractor_id: string;
+      technician_id: unknown;
+    }[];
+    const ids = rowsOf.map((row) => row.id);
+    expect(ids).toContain(own.id);
+    expect(ids).not.toContain(foreign.id);
+    expect(ids).not.toContain(held.id);
+    for (const row of rowsOf) {
+      expect([row.contractor_id, row.technician_id]).toEqual([cast.a.id, null]);
+    }
+    // the answer carries the status words and nothing restricted
+    expect(Object.keys(rowsOf[0] ?? {}).sort()).toEqual([
+      'contractor_id',
+      'credential_code',
+      'decision_reason_code',
+      'expires_at',
+      'id',
+      'kind',
+      'status',
+      'technician_id',
+      'version',
+    ]);
+    // a company with none answers an empty list, not a refusal
+    const none = await world.company();
+    const empty = await world.get(
+      none.admin,
+      'listContractorCredentials',
+      `/contractors/${none.id}/credentials`,
+    );
+    expect([empty.status, empty.data.credentials]).toEqual([200, []]);
   });
 
   test('the company profile saves, survives a read, and a stale version or a blank name changes nothing (FIX-CON-002)', async () => {
