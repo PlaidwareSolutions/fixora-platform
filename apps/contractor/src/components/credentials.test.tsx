@@ -77,7 +77,9 @@ describe('the credential views (FIX-CON-005)', () => {
   });
 
   it('asks for the licence detail for a licence, names no credential and lists no required code', () => {
-    const markup = renderToStaticMarkup(<AddCredentialForm pending={false} onSubmit={() => undefined} />);
+    const markup = renderToStaticMarkup(
+      <AddCredentialForm pending={false} onSubmit={() => undefined} />,
+    );
     expect(markup).toContain('Licence number');
     expect(markup).toContain('Issued by');
     expect(markup).toContain('The list of required credentials has not been published yet');

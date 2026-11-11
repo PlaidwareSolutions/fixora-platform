@@ -41,15 +41,17 @@
 
 | Rule | Test | Broken by hand | Result |
 | --- | --- | --- | --- |
-| Only the company's own credentials appear | `credential-repository.integration.test.ts` / `supply-matrix` dedicated test | Dropped `AND technician_id IS NULL` or the contractor filter (rebuild the domain package first) | to be recorded |
-| Same people as the write | `supply-matrix` row `listContractorCredentials` and inventory | Swapped the route's permission to `contractor.read` | to be recorded |
-| Upload completion never reads as approval | `credentials.test.tsx` (screen) | Showed the status "Verified" after confirm | to be recorded |
-| Rejected shows its code only | `credentials.test.ts(x)` | Showed the code for a non-rejected row | to be recorded |
-| Limits not set fails closed | `credentials.test.tsx` | Mapped the code to a retry prompt | to be recorded |
-| No override control | `source-scan.test.ts` | Added a `verifyCredential` call | to be recorded |
-| Only the administrator is offered the page | `org-context.test.ts` | Added `technician` to the NAV row | to be recorded |
-| Link never kept | `uploader.test.ts` | Included the link in an error | to be recorded |
-| Browser | `con-005-credentials.spec.ts`: signed-out redirect (real API); list and statuses; add licence; upload happy path ends "not reviewed"; limits-not-set notice; rejected code; technician forbidden with no read; axe on each state | | to be recorded |
+| Only the company-held credentials of that company appear | `supply-matrix` "listContractorCredentials lists only the company-held credentials ..." | Dropped `AND technician_id IS NULL` from `listCredentialsForContractor` (domain rebuilt) | the named test failed; restored |
+| Same people as the write | `supply-matrix` row `listContractorCredentials`, the route-table cover and the size pin | Swapped the route's permission to `contractor.read` (technicians hold it) | the row's deny cases, the cover test and the size pin failed; restored |
+| Unknown and foreign company answer alike | `supply-matrix` "an unknown id answers 403 ..." (the row is in its loop) | Covered by the new row; the generic loop replaces the contractor id | passes with the row |
+| A rejected credential shows its reason code only | `credentials.test.ts`, `credentials.test.tsx` | Removed the REJECTED guard in `rejectionCodeOf` | two tests failed; restored |
+| Limits not set fails closed, calmly | `credentials.test.ts` (code map), `credentials.test.tsx` | Mapped `SUPPLY_EVIDENCE_LIMITS_NOT_SET` to `try_again` | the map test failed; restored |
+| Upload completion never reads as approval | `credentials.test.tsx`, `credentials.test.ts` (copy scan), `con-005-credentials.spec.ts` | Changed the received line to "received and approved"; separately put "approved" in the not-available copy | the received test, then the copy scan and the not-available test failed; restored |
+| Only the administrator is offered the page | `org-context.test.ts` | Added `technician` to the NAV row | two navigation tests failed; restored |
+| Licence detail only for a licence; no required code listed | `credentials.test.tsx` | Forced the licence fields off | the form test failed; restored |
+| No override control and no staff route | `source-scan.test.ts` | Added the word `verifyCredential` to a source file | the named test failed; restored |
+| Only the uploader opens a storage connection; the storage origin is the only addition to connect-src | `source-scan.test.ts`, `security-headers.test.ts`, `settings.test.ts` | Not broken separately (the uploader scan is the same shape as FIX-HO-005's, which was) | pass |
+| Browser | `con-005-credentials.spec.ts` (6 tests): signed-out redirect on the real API; list, rejected code, blank form sends nothing, add and renewal; upload happy path ends "received", status stays Submitted, link not in the URL; limits-not-set notice; technician forbidden with no list request; server 403. Run with the neighbouring `con-001` to `con-011` specs: 61 passed | | |
 
 ## 4. Open decisions register (nothing invented)
 
