@@ -234,7 +234,7 @@ test('AC: a certificate upload ends at received, never approved; unset limits sa
   );
   await signIn(page);
   await page.goto('/insurance');
-  await page.getByLabel('Upload the certificate for FIXTURE_POLICY').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for FIXTURE_POLICY').setInputFiles(FILE);
   await expect(page.getByTestId('upload-received')).toHaveText(
     'Document received. It has not been reviewed.',
   );
@@ -245,7 +245,7 @@ test('AC: a certificate upload ends at received, never approved; unset limits sa
   await checkAccessibility();
 
   limited = true;
-  await page.getByLabel('Upload the certificate for FIXTURE_POLICY').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for FIXTURE_POLICY').setInputFiles(FILE);
   await expect(page.getByTestId('upload-problem')).toHaveAttribute('data-problem', 'not_available');
   await expect(page.getByTestId('insurance-row')).toHaveCount(1);
 });

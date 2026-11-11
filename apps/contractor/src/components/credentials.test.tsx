@@ -77,6 +77,18 @@ describe('the credential views (FIX-CON-005)', () => {
     expect(renderToStaticMarkup(<CredentialRows credentials={[base]} />)).not.toContain('slot');
   });
 
+  it('lists an insurance row read-only here, with a link to /insurance and no upload control (FIX-CON-006 review)', () => {
+    const markup = renderToStaticMarkup(
+      <CredentialRows
+        credentials={[{ ...base, kind: 'INSURANCE' }]}
+        renderUpload={() => <i data-testid="slot" />}
+      />,
+    );
+    expect(markup).toContain('data-testid="credential-row"');
+    expect(markup).toContain('href="/insurance"');
+    expect(markup).not.toContain('slot');
+  });
+
   it('says the document was received, not reviewed, and never approved (AC-01)', () => {
     const markup = renderToStaticMarkup(<UploadStatus state={{ phase: 'received' }} />);
     expect(markup).toContain('Document received. It has not been reviewed.');

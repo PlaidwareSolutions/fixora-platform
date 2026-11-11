@@ -62,7 +62,14 @@ describe('the insurance views (FIX-CON-006)', () => {
     expect(renderToStaticMarkup(<InsuranceRows records={[base]} />)).not.toContain('slot');
   });
 
-  it('offers the certificate upload only for a record still under review', () => {
+  it('offers the upload for a SUBMITTED insurance row here, though /credentials does not', () => {
+    const markup = renderToStaticMarkup(
+      <InsuranceRows records={[base]} renderUpload={() => <i data-testid="slot" />} />,
+    );
+    expect(markup).toContain('slot');
+  });
+
+  it('offers the upload only for a record still under review', () => {
     const slot = () => <i data-testid="slot" />;
     for (const status of ['SUBMITTED', 'VERIFYING'] as const) {
       expect(

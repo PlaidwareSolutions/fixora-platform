@@ -5,6 +5,7 @@ import type {
   SupplyCredentialResponse,
   TechnicianCredentialsResponse,
 } from '@fixora/api-client';
+import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -79,7 +80,14 @@ export function CredentialRows({
                 Reason code <code>{reason}</code>
               </span>
             )}
-            {UPLOADABLE.has(credential.status) ? renderUpload?.(credential) : null}
+            {credential.kind === 'INSURANCE' ? (
+              <span data-testid="insurance-hint">
+                {' '}
+                <Link href={ROUTES.insurance}>Manage insurance</Link>
+              </span>
+            ) : UPLOADABLE.has(credential.status) ? (
+              renderUpload?.(credential)
+            ) : null}
           </li>
         );
       })}
@@ -223,7 +231,6 @@ export function UploadStatus({ state }: { readonly state: UploadState }) {
 export function UploadControl({
   credentialId,
   code,
-  label,
   uploadedEvent,
   route,
   state,
@@ -232,8 +239,6 @@ export function UploadControl({
 }: {
   readonly credentialId: string;
   readonly code: string;
-  /** The accessible label of the file input; the credential screens say "Upload a document for CODE". */
-  readonly label?: string;
   /** The funnel event of a received document (names only) and the screen it happened on. */
   readonly uploadedEvent?: (typeof FUNNEL_EVENTS)[number];
   readonly route: string;
@@ -318,7 +323,7 @@ export function UploadControl({
   return (
     <span className="upload" data-testid="upload-control">
       {' '}
-      <label htmlFor={`${id}-file`}>{label ?? `Upload a document for ${code}`}</label>{' '}
+      <label htmlFor={`${id}-file`}>Upload a document for {code}</label>{' '}
       <input
         id={`${id}-file`}
         type="file"

@@ -4,7 +4,7 @@ import { CODE_PATTERN } from './credentials';
 
 /**
  * The rules of the insurance screens (FIX-CON-006), all pure. The screens manage insurance RECORDS:
- * who insures, the policy number, the dates, and the certificate document. They never compare a
+ * who insures, the policy number, the dates, and the policy document. They never compare a
  * policy with a requirement: no minimum limit, required coverage type or proof standard exists
  * (OD-W3-03, pending the broker), so nothing here names or computes one, and a status is only ever
  * the server's word. The expiry date shown is the server's; the client computes no expiry state.
@@ -93,7 +93,7 @@ export function insuranceOf(
 
 /** The line under the list: no coverage figure, no requirement, no promise about review. */
 export const INSURANCE_NOTE =
-  'Fixora has not published insurance requirements yet, so nothing here says whether a policy is enough. A record counts only when it shows Verified. Recording a policy or sending its certificate does not approve it.';
+  'Fixora has not published insurance requirements yet, so nothing here says whether a policy is enough. A record counts only when it shows Verified. Recording a policy or sending a document does not approve it.';
 
 /** Shown when no record is on file. */
 export const NO_INSURANCE = 'No insurance recorded.';

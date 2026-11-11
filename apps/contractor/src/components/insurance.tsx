@@ -140,7 +140,7 @@ export function RecordInsuranceForm({
   );
 }
 
-/** The panel: the list, the record form and, per row, the certificate upload. */
+/** The panel: the list, the record form and, per row, the document upload. */
 export function InsurancePanel({ contractorId }: { readonly contractorId: string }) {
   const { api, reporter, settings } = useServices();
   const { result, retry } = useLoad<ContractorCredentialsResponse>(
@@ -179,7 +179,6 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
                 <UploadControl
                   credentialId={record.id}
                   code={record.credential_code}
-                  label={`Upload the certificate for ${record.credential_code}`}
                   uploadedEvent="insurance_document_uploaded"
                   route={ROUTES.insurance}
                   state={uploads[record.id] ?? { phase: 'idle' }}

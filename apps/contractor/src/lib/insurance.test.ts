@@ -1,4 +1,6 @@
 import type { SupplyCredentialResponse } from '@fixora/api-client';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -70,6 +72,16 @@ describe('the insurance form (FIX-CON-006)', () => {
   it('names no minimum, coverage type, requirement verdict or approval (OD-W3-03 is pending)', () => {
     for (const text of [INSURANCE_NOTE, NO_INSURANCE, NO_EXPIRY]) {
       expect(text).not.toMatch(/minimum|meets|sufficient|compliant|approved|\$\d|liability limit/i);
+    }
+  });
+
+  it('the source text of the insurance screens (inline JSX copy included) holds no minimum, coverage, limit or verdict wording', () => {
+    const root = join(import.meta.dirname, '..');
+    for (const file of ['lib/insurance.ts', 'components/insurance.tsx']) {
+      const text = readFileSync(join(root, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      expect(text, file).not.toMatch(/minimum|coverage|limit|meets|sufficient|compliant|approved/i);
     }
   });
 });
