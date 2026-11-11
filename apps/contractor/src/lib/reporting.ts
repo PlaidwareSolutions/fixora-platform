@@ -37,6 +37,10 @@ export const FUNNEL_EVENTS = Object.freeze([
   'credentials_viewed',
   'credential_submitted',
   'credential_document_uploaded',
+  // FIX-CON-006: names only, never a carrier, a policy number, a date, a file or an identifier
+  'insurance_viewed',
+  'insurance_recorded',
+  'insurance_document_uploaded',
 ] as const);
 
 export interface ClientReport {

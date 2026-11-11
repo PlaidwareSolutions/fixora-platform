@@ -32,6 +32,7 @@ import {
   dateOf,
   labelOf,
 } from '../lib/technician-status';
+import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { putObject, xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
@@ -180,7 +181,7 @@ export function AddCredentialForm({
   );
 }
 
-type UploadState =
+export type UploadState =
   | { readonly phase: 'idle' }
   | { readonly phase: 'working' }
   | { readonly phase: 'received' }
@@ -216,15 +217,23 @@ export function UploadStatus({ state }: { readonly state: UploadState }) {
  * One document for one credential: request a private upload link, send the file to it, then ask the
  * server to confirm what it stored. The link lives in this function only for the attempt.
  */
-function UploadControl({
+export function UploadControl({
   credentialId,
   code,
+  label,
+  uploadedEvent,
+  route,
   state,
   setState,
   onReceived,
 }: {
   readonly credentialId: string;
   readonly code: string;
+  /** The accessible label of the file input; the credential screens say "Upload a document for CODE". */
+  readonly label?: string;
+  /** The funnel event of a received document (names only) and the screen it happened on. */
+  readonly uploadedEvent?: (typeof FUNNEL_EVENTS)[number];
+  readonly route?: string;
   /** Held by the panel: a reload of the list unmounts the rows and must not lose the result. */
   readonly state: UploadState;
   readonly setState: (next: UploadState) => void;
@@ -298,15 +307,15 @@ function UploadControl({
     setState({ phase: 'received' });
     reporter.report({
       kind: 'funnel',
-      name: 'credential_document_uploaded',
-      route: ROUTES.credentials,
+      name: uploadedEvent ?? 'credential_document_uploaded',
+      route: route ?? ROUTES.credentials,
     });
     onReceived();
   };
   return (
     <span className="upload" data-testid="upload-control">
       {' '}
-      <label htmlFor={`${id}-file`}>Upload a document for {code}</label>{' '}
+      <label htmlFor={`${id}-file`}>{label ?? `Upload a document for ${code}`}</label>{' '}
       <input
         id={`${id}-file`}
         type="file"

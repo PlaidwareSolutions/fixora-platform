@@ -1,0 +1,249 @@
+'use client';
+
+import type { ContractorCredentialsResponse, SupplyCredentialResponse } from '@fixora/api-client';
+import { type ReactNode, useEffect, useId, useState } from 'react';
+
+import { useServices } from '../lib/app-context';
+import { CODE_HINT, UPLOAD_OFF_NOTE, rejectionCodeOf } from '../lib/credentials';
+import {
+  EMPTY_INSURANCE_FORM,
+  INSURANCE_NOTE,
+  type InsuranceField,
+  type InsuranceForm,
+  NO_EXPIRY,
+  NO_INSURANCE,
+  insuranceOf,
+  insuranceProblems,
+  toInsuranceRecord,
+} from '../lib/insurance';
+import { offersSection } from '../lib/org-context';
+import { useOrganization } from '../lib/organization';
+import { ROUTES } from '../lib/routes';
+import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf } from '../lib/technician-status';
+import { useCommand, useLoad } from '../lib/use-server';
+import { type UploadState, UploadControl } from './credentials';
+import { OrganizationView } from './organization-view';
+import { StateView, type ViewState } from './state-view';
+
+/**
+ * The company's insurance records (FIX-CON-006). Everything shown is what the server answered: the
+ * status and the expiry date are the server's words, and the screen never advances, predicts or
+ * improves them. Nothing here compares a policy with a requirement (no minimum exists: OD-W3-03),
+ * and there is no control to verify, reject or override a record. Finishing an upload says
+ * "received", never "approved". The views are pure; the containers use the generated client.
+ */
+
+export function InsuranceRows({
+  records,
+  renderUpload,
+}: {
+  readonly records: readonly SupplyCredentialResponse[];
+  readonly renderUpload?: ((record: SupplyCredentialResponse) => ReactNode) | undefined;
+}) {
+  if (records.length === 0) return <p data-testid="no-insurance">{NO_INSURANCE}</p>;
+  return (
+    <ul aria-label="Insurance">
+      {records.map((record) => {
+        const reason = rejectionCodeOf(record);
+        return (
+          <li key={record.id} data-testid="insurance-row">
+            <code>{record.credential_code}</code>:{' '}
+            <strong data-testid="insurance-status" data-status={record.status}>
+              {labelOf(CREDENTIAL_STATUS_LABEL, record.status)}
+            </strong>
+            {', '}
+            <span data-testid="insurance-expiry">
+              {record.expires_at === null ? NO_EXPIRY : `expires ${dateOf(record.expires_at)}`}
+            </span>
+            {reason === undefined ? null : (
+              <span data-testid="rejection-code">
+                {' '}
+                Reason code <code>{reason}</code>
+              </span>
+            )}
+            {renderUpload?.(record)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function RecordInsuranceForm({
+  pending,
+  serverProblem,
+  onSubmit,
+}: {
+  readonly pending: boolean;
+  readonly serverProblem?: string | undefined;
+  readonly onSubmit: (form: InsuranceForm) => void;
+}) {
+  const id = useId();
+  const [form, setForm] = useState<InsuranceForm>(EMPTY_INSURANCE_FORM);
+  const [touched, setTouched] = useState(false);
+  const problems = touched ? insuranceProblems(form) : {};
+  const text = (field: InsuranceField, label: string, extra = {}) => (
+    <p key={field}>
+      <label htmlFor={`${id}-${field}`}>{label}</label>
+      <input
+        id={`${id}-${field}`}
+        name={field}
+        value={form[field]}
+        aria-invalid={problems[field] === undefined ? undefined : true}
+        aria-describedby={problems[field] === undefined ? undefined : `${id}-${field}-problem`}
+        onChange={(event) => {
+          setForm({ ...form, [field]: event.target.value });
+        }}
+        {...extra}
+      />
+      {problems[field] === undefined ? null : (
+        <span id={`${id}-${field}-problem`} role="alert" data-testid={`problem-${field}`}>
+          {problems[field]}
+        </span>
+      )}
+    </p>
+  );
+  return (
+    <form
+      aria-label="Record insurance"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setTouched(true);
+        if (Object.keys(insuranceProblems(form)).length === 0) onSubmit(form);
+      }}
+    >
+      <h3>Record insurance</h3>
+      <p className="notice">
+        A renewal is a new record: add it here and the earlier one stays on file.
+      </p>
+      {text('code', 'Insurance code', { autoComplete: 'off', maxLength: 64 })}
+      <p className="notice" data-testid="code-hint">
+        {CODE_HINT}
+      </p>
+      {text('carrier', 'Insurance company', { maxLength: 200 })}
+      {text('policyNumber', 'Policy number', { maxLength: 128, autoComplete: 'off' })}
+      {text('effectiveOn', 'Policy starts on', { type: 'date' })}
+      {text('issuedOn', 'Issued on (optional)', { type: 'date' })}
+      {text('expiresOn', 'Expires on (optional)', { type: 'date' })}
+      {serverProblem === undefined ? null : (
+        <p role="alert" data-testid="submit-problem">
+          {serverProblem}
+        </p>
+      )}
+      <p>
+        <button type="submit" disabled={pending}>
+          Record insurance
+        </button>
+      </p>
+    </form>
+  );
+}
+
+/** The panel: the list, the record form and, per row, the certificate upload. */
+export function InsurancePanel({ contractorId }: { readonly contractorId: string }) {
+  const { api, reporter, settings } = useServices();
+  const { result, retry } = useLoad<ContractorCredentialsResponse>(
+    (correlationId) =>
+      api.call('listContractorCredentials', { params: { contractorId }, correlationId }),
+    `insurance-panel:${contractorId}`,
+  );
+  const command = useCommand<SupplyCredentialResponse>(retry);
+  const [formKey, setFormKey] = useState(0);
+  const [uploads, setUploads] = useState<Readonly<Record<string, UploadState>>>({});
+  const loaded = result.phase === 'success';
+  useEffect(() => {
+    if (loaded)
+      reporter.report({ kind: 'funnel', name: 'insurance_viewed', route: ROUTES.insurance });
+  }, [loaded, reporter]);
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') {
+    return (
+      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+    );
+  }
+  const records = insuranceOf(result.data.credentials);
+  const uploadOffered = settings.storageOrigin !== undefined;
+  const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
+  const shown: ViewState | undefined = failed?.state;
+  return (
+    <>
+      <InsuranceRows
+        records={records}
+        renderUpload={
+          uploadOffered
+            ? (record) => (
+                <UploadControl
+                  credentialId={record.id}
+                  code={record.credential_code}
+                  label={`Upload the certificate for ${record.credential_code}`}
+                  uploadedEvent="insurance_document_uploaded"
+                  route={ROUTES.insurance}
+                  state={uploads[record.id] ?? { phase: 'idle' }}
+                  setState={(next) => {
+                    setUploads((held) => ({ ...held, [record.id]: next }));
+                  }}
+                  onReceived={retry}
+                />
+              )
+            : undefined
+        }
+      />
+      <p className="notice" data-testid="insurance-note">
+        {INSURANCE_NOTE}
+      </p>
+      {uploadOffered || records.length === 0 ? null : (
+        <p className="notice" data-testid="upload-off">
+          {UPLOAD_OFF_NOTE}
+        </p>
+      )}
+      {failed !== undefined && shown !== undefined && shown !== 'validation' ? (
+        <StateView
+          state={shown}
+          reference={failed.failure.correlationId}
+          retryAfterMs={failed.retryAfterMs}
+        />
+      ) : null}
+      <RecordInsuranceForm
+        key={formKey}
+        pending={command.pending}
+        serverProblem={shown === 'validation' ? 'Check what you entered and try again.' : undefined}
+        onSubmit={(form) => {
+          const body = toInsuranceRecord(form);
+          void command
+            .submit((intent) =>
+              api.call('recordInsurance', {
+                params: { contractorId },
+                idempotencyKey: intent.idempotencyKey,
+                correlationId: intent.correlationId,
+                body,
+              }),
+            )
+            .then((outcome) => {
+              if (!outcome.ok) return;
+              reporter.report({
+                kind: 'funnel',
+                name: 'insurance_recorded',
+                route: ROUTES.insurance,
+              });
+              setFormKey((value) => value + 1);
+              retry();
+            });
+        }}
+      />
+    </>
+  );
+}
+
+export function InsuranceScreen() {
+  const { view, retry } = useOrganization();
+  if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
+  if (!offersSection(view.role, ROUTES.insurance)) return <StateView state="forbidden" />;
+  return (
+    <>
+      <h1>Insurance</h1>
+      <p className="notice">Statuses and dates are as Fixora reports them.</p>
+      <InsurancePanel contractorId={view.organizationId} />
+    </>
+  );
+}
