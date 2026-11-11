@@ -279,7 +279,7 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
       </SectionFrame>
       <section aria-label="Credentials">
         <h2>Credentials</h2>
-        <CredentialsPanel scope={{ kind: 'technician', technicianId }} />
+        <CredentialsPanel scope={{ kind: 'technician', technicianId }} route={ROUTES.technicians} />
       </section>
       <SectionFrame title="Skills" result={skills.result} retry={skills.retry}>
         {skills.result.phase === 'success' ? (

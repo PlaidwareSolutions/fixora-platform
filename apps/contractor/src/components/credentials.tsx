@@ -5,7 +5,7 @@ import type {
   SupplyCredentialResponse,
   TechnicianCredentialsResponse,
 } from '@fixora/api-client';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { submitCommand } from '../lib/commands';
@@ -49,6 +49,9 @@ export type CredentialScope =
   | { readonly kind: 'company'; readonly contractorId: string }
   | { readonly kind: 'technician'; readonly technicianId: string };
 
+/** The server accepts a document only for a credential still under review; no other row offers one. */
+const UPLOADABLE: ReadonlySet<string> = new Set(['SUBMITTED', 'VERIFYING']);
+
 export function CredentialRows({
   credentials,
   renderUpload,
@@ -75,7 +78,7 @@ export function CredentialRows({
                 Reason code <code>{reason}</code>
               </span>
             )}
-            {renderUpload?.(credential)}
+            {UPLOADABLE.has(credential.status) ? renderUpload?.(credential) : null}
           </li>
         );
       })}
@@ -219,12 +222,14 @@ export function UploadStatus({ state }: { readonly state: UploadState }) {
 function UploadControl({
   credentialId,
   code,
+  route,
   state,
   setState,
   onReceived,
 }: {
   readonly credentialId: string;
   readonly code: string;
+  readonly route: string;
   /** Held by the panel: a reload of the list unmounts the rows and must not lose the result. */
   readonly state: UploadState;
   readonly setState: (next: UploadState) => void;
@@ -299,7 +304,7 @@ function UploadControl({
     reporter.report({
       kind: 'funnel',
       name: 'credential_document_uploaded',
-      route: ROUTES.credentials,
+      route,
     });
     onReceived();
   };
@@ -323,7 +328,14 @@ function UploadControl({
 }
 
 /** The panel: the list, the add form and, per row, the upload. Used for a company and for a technician. */
-export function CredentialsPanel({ scope }: { readonly scope: CredentialScope }) {
+export function CredentialsPanel({
+  scope,
+  route,
+}: {
+  readonly scope: CredentialScope;
+  /** The route of the screen that mounts the panel: funnel events name it, not this component. */
+  readonly route: string;
+}) {
   const { api, reporter, settings } = useServices();
   const key = scope.kind === 'company' ? scope.contractorId : scope.technicianId;
   const { result, retry } = useLoad<ContractorCredentialsResponse | TechnicianCredentialsResponse>(
@@ -343,11 +355,14 @@ export function CredentialsPanel({ scope }: { readonly scope: CredentialScope })
   const [formKey, setFormKey] = useState(0);
   const [uploads, setUploads] = useState<Readonly<Record<string, UploadState>>>({});
   const loaded = result.phase === 'success';
+  // once per mount: a retry or a reload of the list is not another view
+  const viewed = useRef(false);
   useEffect(() => {
-    if (loaded) {
-      reporter.report({ kind: 'funnel', name: 'credentials_viewed', route: ROUTES.credentials });
+    if (loaded && !viewed.current) {
+      viewed.current = true;
+      reporter.report({ kind: 'funnel', name: 'credentials_viewed', route });
     }
-  }, [loaded, reporter]);
+  }, [loaded, reporter, route]);
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
@@ -367,6 +382,7 @@ export function CredentialsPanel({ scope }: { readonly scope: CredentialScope })
                 <UploadControl
                   credentialId={credential.id}
                   code={credential.credential_code}
+                  route={route}
                   state={uploads[credential.id] ?? { phase: 'idle' }}
                   setState={(next) => {
                     setUploads((held) => ({ ...held, [credential.id]: next }));
@@ -419,7 +435,7 @@ export function CredentialsPanel({ scope }: { readonly scope: CredentialScope })
               reporter.report({
                 kind: 'funnel',
                 name: 'credential_submitted',
-                route: ROUTES.credentials,
+                route,
               });
               setFormKey((value) => value + 1);
               retry();
@@ -438,7 +454,10 @@ export function CredentialsScreen() {
     <>
       <h1>Credentials</h1>
       <p className="notice">Statuses are as Fixora reports them.</p>
-      <CredentialsPanel scope={{ kind: 'company', contractorId: view.organizationId }} />
+      <CredentialsPanel
+        scope={{ kind: 'company', contractorId: view.organizationId }}
+        route={ROUTES.credentials}
+      />
     </>
   );
 }

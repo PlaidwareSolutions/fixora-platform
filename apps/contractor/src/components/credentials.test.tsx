@@ -46,6 +46,21 @@ describe('the credential views (FIX-CON-005)', () => {
     expect(markup).not.toContain('rejection-code');
   });
 
+  it('offers the upload control only on submitted and verifying rows (the server accepts no other)', () => {
+    const slots = (status: string): number =>
+      renderToStaticMarkup(
+        <CredentialRows
+          credentials={[{ ...base, status: status as never }]}
+          renderUpload={() => <i data-testid="slot" />}
+        />,
+      ).split('data-testid="slot"').length - 1;
+    expect(slots('SUBMITTED')).toBe(1);
+    expect(slots('VERIFYING')).toBe(1);
+    for (const status of ['REJECTED', 'VERIFIED', 'EXPIRING', 'EXPIRED']) {
+      expect(slots(status), status).toBe(0);
+    }
+  });
+
   it('shows an unknown future status as unknown, never raw', () => {
     const markup = renderToStaticMarkup(
       <CredentialRows credentials={[{ ...base, status: 'NEW_VALUE' as never }]} />,
