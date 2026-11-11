@@ -67,8 +67,14 @@ All questions had a clear recommended answer consistent with recorded decisions;
 
 ## 5. Evidence
 
-Filled at delivery.
+Pre-push battery on the lane (`lane-battery.sh`, DB `fixora_test_con5`, Redis 8): lint, typecheck, architecture, build, bundles, contracts:validate, test:contract, events:validate, db:validate, full integration at concurrency 1, recovery, planning docs, PG18 integration and the full e2e (191 passed) all exit 0. Two first-run failures were fixed in a follow-up commit: `format:check` (Prettier on `openapi.yaml`) and the manifest-transcription test (the query order follows the specification's amendment order, so `ListContractorCredentials` goes last); both re-verified locally (`prettier --check .`, `validate-workspace.domains.test.mjs` 27 of 27, `contracts:validate`, planning docs). No migration, no new permission, no event.
 
 ## 6. Completion
 
-Pending independent review and merge; DONE only by reconciliation after merge.
+Built on the branch; the requirement file is marked DONE on the branch and counts as DONE only by reconciliation after merge to `main`. Independent review: HIGH requested (new read route, uploads). Single part; no later part.
+
+## Hand-offs
+
+- Deployed environments offer no upload until `PUBLIC_STORAGE_ORIGIN` is set on `contractor-web`, the bucket CORS allows `PUT` from the app origin, and the document limits exist (OD-SUP-002-01). Nothing was set by this requirement.
+- OD-W3-02: when the required-credential list lands, a later requirement swaps the code field for a picker over the requirement set.
+- OD-W3-11: PARTIAL as FIX-SUP-005: nothing here says who reviews or when.

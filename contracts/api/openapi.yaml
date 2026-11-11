@@ -7582,7 +7582,7 @@ paths:
     get:
       operationId: listContractorCredentials
       summary: 'List the credentials a contractor holds'
-      description: "ListContractorCredentials (FIX-CON-005): the credentials the company itself holds (a licence, insurance or another credential), oldest first, each as getCredential answers it: status, expiry and, for a rejected credential, its reason code. No licence or policy number, decider or document key; technician-held credentials are listTechnicianCredentials. The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission credential.read."
+      description: 'ListContractorCredentials (FIX-CON-005): the credentials the company itself holds (a licence, insurance or another credential), oldest first, each as getCredential answers it: status, expiry and, for a rejected credential, its reason code. No licence or policy number, decider or document key; technician-held credentials are listTechnicianCredentials. The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission credential.read.'
       security:
         - bearerAuth: []
       parameters:
