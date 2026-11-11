@@ -57,6 +57,8 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 
 **Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (keep the refusal): not a founder answer.** Whether any required credential has no expiry stays with OD-W3-02, which is open.
 
+**Counsel approved the implemented default (round 14, 2026-11-11):** the refusal is the approved default; the answer still comes with the OD-W3-02 list (values pending, OPEN).
+
 - **Question.** Does any required credential have no expiry date?
 - **Why.** The machine ends in `EXPIRED`, and a credential counts as current only with an expiry time in the future. The build refuses to verify a credential with no expiry.
 - **Blocks.** Verifying such a credential. Answer with OD-W3-02.
@@ -73,6 +75,8 @@ Sole proprietors: `technicians.contractor_id` is required. That fits the propose
 ### Added to OD-W3-02: a trade with no required credential (founder with counsel)
 
 **Adopted by the lead 2026-11-07 under the owner's standing auto-adopt rule (keep the refusal): not a founder answer.** OD-W3-02, OD-W3-03 and OD-W3-09 and every money, legal or threshold value stay open.
+
+**Counsel approved the implemented default (round 14, 2026-11-11):** keeping the refusal for a trade with no required credential is the approved default; the OD-W3-02 list is still to come (OPEN).
 
 - **Why.** An empty requirement set counts as "no requirements", so nobody is eligible. A trade that truly needs no credential could not be activated.
 - **Recommendation.** Keep it; every supported trade names at least one credential or the rule is changed then.
@@ -103,7 +107,7 @@ Founder answers (all the recommended options):
 
 Adopted by the lead, not founder answers (see the entries above): OD-SUP-003-01 option A, OD-SUP-003-02, OD-SUP-003-03 and the additions beside OD-W3-02 and OD-W3-11 (keep the refusals), and acceptance of the FIX-SUP-001 and FIX-SUP-003 specification amendments.
 
-Still open: OD-W3-01 to -06, -09, -10, -11, -12 and -13, and every money, legal or threshold value. Decided 2026-11-08 (round 8, section 5): OD-W3-08 is 7 days, and one organization may have more than one `contractor_admin` user.
+Still open: OD-W3-01 to -06, -09, -10, -11, -12 and -13, and every money, legal or threshold value. **Round 14 (2026-11-11): OD-W3-01's approach is approved (wording pending); OD-W3-02, -03 and -09 have an approved approach but values pending.** Decided 2026-11-08 (round 8, section 5): OD-W3-08 is 7 days, and one organization may have more than one `contractor_admin` user.
 
 ## 5. Founder round 8 (2026-11-08)
 
@@ -140,8 +144,8 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 
 | ID | Placeholder | Behaviour |
 | --- | --- | --- |
-| OD-W3-02 | The required-credential list: the requirement set is the policy `trust-risk.technician-compliance` (FIX-RISK-013); no version exists, and none may be activated until counsel's list is approved (two-person approval binds Staging and Production; in Development a sole admin may approve their own version, OD-0010-1) | No active policy: no requirement set (`NO_ACTIVE_POLICY`), the port answers `null`, nobody is eligible and nobody activates |
-| OD-W3-03 | Insurance types and minimum limits: a required insurance type is one more credential code of the same policy; a minimum amount per type has **no field** (a new policy definition name when the broker answers) | Same as above: no version, no requirement set, not eligible |
+| OD-W3-02 | The required-credential list: the requirement set is the policy `trust-risk.technician-compliance` (FIX-RISK-013); no version exists, and none may be activated until counsel's list is approved (two-person approval binds Staging and Production; in Development a sole admin may approve their own version, OD-0010-1) | No active policy: no requirement set (`NO_ACTIVE_POLICY`), the port answers `null`, nobody is eligible and nobody activates | **Round 14 (2026-11-11): approach approved, list still to come; fail-closed stands.**
+| OD-W3-03 | Insurance types and minimum limits: a required insurance type is one more credential code of the same policy; a minimum amount per type has **no field** (a new policy definition name when the broker answers) | Same as above: no version, no requirement set, not eligible | **Round 14 (2026-11-11): approach approved, minimums still to come from counsel and the broker; fail-closed stands.**
 | OD-W3-04 | No background-check provider: the production port refuses | `SUPPLY_BACKGROUND_CHECK_UNAVAILABLE` |
 | OD-W3-05 | The real payment rule (Commerce): the recorded manual confirmation stands in (round 8) | The step is satisfied only by a staff record |
 | OD-W3-10 | Training and sandbox content: both steps take a policy gate; no policy is declared | Refused and routed to a person |
@@ -170,7 +174,7 @@ Nothing below is a founder answer; each placeholder fails closed.
 
 | ID | Placeholder | Behaviour |
 | --- | --- | --- |
-| OD-W3-01 | No agreement version is active and no wording exists. The acceptance record stores a version label, the person and the time, never wording. The active version comes from the `agreementVersion` option of the Supply application, which the API leaves at `() => null` (the worker does not use it) | `GET .../agreement` answers `NOT_AVAILABLE`; `POST .../agreement/acceptance` answers 422 `SUPPLY_AGREEMENT_NOT_AVAILABLE` and writes nothing; the screen offers nothing to accept |
+| OD-W3-01 | No agreement version is active and no wording exists. The acceptance record stores a version label, the person and the time, never wording. The active version comes from the `agreementVersion` option of the Supply application, which the API leaves at `() => null` (the worker does not use it) | `GET .../agreement` answers `NOT_AVAILABLE`; `POST .../agreement/acceptance` answers 422 `SUPPLY_AGREEMENT_NOT_AVAILABLE` and writes nothing; the screen offers nothing to accept | **Round 14 (2026-11-11): classification approach approved; the wording still arrives as a governed version.**
 
 Hand-off for the requirement that adopts counsel's wording: it must supply the version label source, the surface where the administrator reads the wording before accepting (the accept button reads only a label today), and the decision whether an earlier acceptance must be repeated for a new version (today a new version reads as pending again and the earlier acceptance stays as history).
 
@@ -229,7 +233,7 @@ Asked by the lead in two batches; the founder took the recommended option in eac
 - **OD-W3-13 (suspension quality thresholds):** deferred to the pre-pilot founder round (lead-adopted; zero effect until the paid pilot — suspension stays manual).
 - **OD-W3-12 (rows that cannot finish in Wave 3):** closed by correction W3-C3, applied in round 8; recorded here for the register.
 - **OD-W3-04 (background checks): DECIDED 2026-11-09 (founder round 10 addendum) — Checkr**, picked by the founder from the evidence table at `docs/01-business/founder-decisions/background-check-vendor-evidence-2026-11.md`. The founder created the account on 2026-11-09 under solutions@plaidware.com. The dashboard confirms Essential at $59.99 per report (the Texas page's $54.99 was the outlier). Still to confirm during setup: API access on this tier, FCRA-data retention, and Fort Bend County court coverage. Setup steps outstanding: business verification and billing. **No check is ordered on any person** — no technician exists, nothing consumes an outcome yet, and an FCRA consumer report needs a permissible purpose; the port stays fail-closed until the account's keys are sealed and the integration requirement lands (FD-08).
-- **OD-W3-01, -02, -03 and -09 (classification, licences, insurance, document retention):** routed to counsel and the broker through the licensing annex at `docs/01-business/founder-decisions/counsel-annex-licensing-2026-11.md`, which the founder sends with the privacy brief. Interim stays fail-closed: nothing activates and nothing is deleted.
+- **OD-W3-01, -02, -03 and -09 (classification, licences, insurance, document retention):** routed to counsel and the broker through the licensing annex at `docs/01-business/founder-decisions/counsel-annex-licensing-2026-11.md`, which the founder sends with the privacy brief. Interim stays fail-closed: nothing activates and nothing is deleted. **Round 14 (2026-11-11): counsel approved the approach and the implemented safe defaults; OD-W3-01 approach approved (wording arrives as a governed version); OD-W3-02, -03 and -09 values pending and fail-closed stands. The four remaining Wave 3 rows (FIX-CON-005, 006, 012, FIX-VS-003) are cleared to build on this basis.**
 
 ## 8. Founder round 10 (2026-11-09, evening; AskUserQuestion, three questions, all recommended options taken)
 
