@@ -19,9 +19,9 @@ import {
  * at the two standard widths of the plan (D1): 320 px (WCAG reflow, the phone case) and 1280 px.
  *
  * Limitation, stated once (as `con-003-roster.spec.ts`): the E2E API composition has no control to
- * seed Supply data, so the screens run against a MOCKED API origin. The baseline is a property of
- * what the app draws from those answers; the server's answers are proven by the API suites. The
- * signed-out screens run on the real harness.
+ * seed Supply data, so every screen, signed in or out, runs against a MOCKED API origin (`mockApi` is
+ * installed for all of them); only the fixture sign-in token is real. The baseline is a property
+ * of what the app draws from those answers; the server's answers are proven by the API suites.
  */
 test.use({ baseURL: CONTRACTOR_ORIGIN });
 
@@ -241,8 +241,13 @@ async function smallTargets(page: Page, minimum: number): Promise<string[]> {
       // an inline link inside a sentence is exempt (WCAG 2.5.8 inline exception)
       if (element.tagName === 'A' && element.closest('p, li, dd') !== null) {
         const parent = element.parentElement;
-        const text = (parent?.textContent ?? '').replace(element.textContent, '').trim();
-        if (text.length > 0 && element.closest('nav') === null) continue;
+        // separator-only siblings ("|", dots, whitespace) are not running text
+        const text = (parent?.textContent ?? '')
+          .replace(element.textContent, '')
+          .replace(/[\s|/\\,.·•–—-]+/g, '');
+        // a link that carries the stand-alone class is always measured
+        const standAlone = element.classList.contains('action-link');
+        if (text.length > 0 && !standAlone && element.closest('nav') === null) continue;
       }
       if (box.height < min || box.width < min) {
         const name = (element.getAttribute('aria-label') ?? element.textContent).trim();
@@ -304,6 +309,8 @@ interface Screen {
   readonly signedIn: boolean;
   /** Wait for the screen's data, so the busiest state is the one scanned. */
   readonly ready: (page: Page) => Promise<void>;
+  /** Data the busiest state must show, so a mock drift cannot pass the scan on a thin error state. */
+  readonly marker?: { readonly selector: string; readonly min: number };
 }
 
 const heading = (name: string | RegExp) => async (page: Page) => {
@@ -323,18 +330,31 @@ const SCREENS: readonly Screen[] = [
   { name: 'dashboard', path: '/dashboard', signedIn: true, ready: heading(/./) },
   { name: 'profile', path: '/profile', signedIn: true, ready: heading(/./) },
   { name: 'team', path: '/team', signedIn: true, ready: heading(/./) },
-  { name: 'roster', path: '/technicians', signedIn: true, ready: heading(/./) },
+  {
+    name: 'roster',
+    path: '/technicians',
+    signedIn: true,
+    ready: heading(/./),
+    marker: { selector: 'ul.roster > li', min: 2 },
+  },
   {
     name: 'technician detail',
     path: `/technicians/${T1}`,
     signedIn: true,
     ready: heading(/Technician/),
+    marker: { selector: '[data-testid="eligibility"]', min: 1 },
   },
   { name: 'invite technician', path: '/technicians/invite', signedIn: true, ready: heading(/./) },
   { name: 'members', path: '/technicians/members', signedIn: true, ready: heading(/./) },
   { name: 'availability', path: '/availability', signedIn: true, ready: heading(/./) },
   { name: 'service areas', path: '/service-zones', signedIn: true, ready: heading(/./) },
-  { name: 'credentials', path: '/credentials', signedIn: true, ready: heading(/./) },
+  {
+    name: 'credentials',
+    path: '/credentials',
+    signedIn: true,
+    ready: heading(/./),
+    marker: { selector: 'ul[aria-label="Credentials"] > li', min: 2 },
+  },
   { name: 'insurance', path: '/insurance', signedIn: true, ready: heading(/./) },
 ];
 
@@ -369,6 +389,12 @@ for (const viewport of [PHONE, DESKTOP]) {
       if (screen.signedIn) await signIn(page);
       await page.goto(screen.path);
       await screen.ready(page);
+      if (screen.marker !== undefined) {
+        expect(
+          await page.locator(screen.marker.selector).count(),
+          `${screen.name}: data rows shown`,
+        ).toBeGreaterThanOrEqual(screen.marker.min);
+      }
       await axe(page, `${screen.name} @${String(viewport.width)}`);
       expect.soft(await overflow(page), 'horizontal overflow').toEqual([]);
       expect.soft(await structure(page), 'document structure').toEqual([]);
@@ -412,6 +438,31 @@ test('keyboard: the skip link is the first stop and lands in the main landmark',
     document.querySelector('main')?.contains(document.activeElement),
   );
   expect(inMain, 'focus after the skip link is inside main').toBe(true);
+});
+
+test('keyboard: Tab visits the navigation links in their reading order', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await mockApi(page);
+  await signIn(page);
+  await page.goto('/dashboard');
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const expected = await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link')
+    .allTextContents();
+  expect(expected.length).toBeGreaterThan(3);
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  await page.keyboard.press('Tab'); // the skip link
+  await page.keyboard.press('Tab'); // the brand link
+  const visited: string[] = [];
+  await expected.reduce(async (previous) => {
+    await previous;
+    await page.keyboard.press('Tab');
+    visited.push(await page.evaluate(() => document.activeElement?.textContent.trim() ?? ''));
+  }, Promise.resolve());
+  expect(visited).toEqual(expected.map((text) => text.trim()));
 });
 
 test('keyboard: every stop on the dashboard and roster shows a focus indicator', async ({

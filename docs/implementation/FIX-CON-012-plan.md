@@ -39,7 +39,7 @@
 | Skip link and focus on route change | `con-012` keyboard | remove the focus hook or `href="#main"` |
 | Status announced | `con-012` and `state-view.test.tsx` | drop `role="status"` |
 | Every route covered | `con-012` route-table diff | add an unlisted `page.tsx` |
-| Reduced motion | `con-012` | add a `transition` outside the media guard |
+| Reduced motion | `con-012` | remove the `prefers-reduced-motion` guard and add a `transition` |
 
 ## 4. Evidence
 
@@ -51,9 +51,9 @@
 | --- | --- | --- |
 | Horizontal overflow: the header's navigation measured 970 px at 320 px (two-dimensional scroll, WCAG 1.4.10) | every signed-in screen | `header.shell` and its `ul` wrap (`flex-wrap`, row gap 0) |
 | Touch targets under 44 px: header links 18-24 px high | every signed-in screen at 320 px | stand-alone links get `min-height`/`min-width` 44 px (`header.shell a`, `.action-link`, links that are direct children of `main`, `li`, `section`, `div`) |
-| Touch targets: "Sign in" (entry), "Back to technicians" (invite, members, roster detail), "Invite a technician", "Company members", "Manage insurance" 18 px high | entry, invite, members, roster, credentials | `className="action-link"` on those links |
+| Touch targets: "Sign in" (entry), "Back to technicians" (invite, members, roster detail), "Manage insurance" 18 px high | entry, invite, members, roster, credentials | `className="action-link"` on those links. "Invite a technician" and "Company members" (roster) were never flagged: they are direct children of a list item or block, which the structural 44 px rule already covers, so the class on them is redundant (removing it fails nothing, shown by hand) |
 | Touch targets: `select` 19 px high, narrower than inputs | service areas (3), credentials (1) | `select` joins the `button, input` 44 px rule and the input width/border rule |
-| Heading level skipped (h1 to h3): "Record insurance", "Add a credential" | insurance, credentials | `h3` to `h2` |
+| Heading level skipped (h1 to h3): "Record insurance", "Add a credential" | insurance, credentials | `h3` to `h2`; the credentials panel takes a `headingLevel` (2 on the company screen, 3 inside the technician detail section, which has its own h2) so both outlines nest. "Record insurance" is used only on the insurance screen (h1 then h2) |
 | No focus placement after a client-side navigation (focus stayed on the departed link) | every in-app navigation | `AppShell` focuses `main` (`tabIndex={-1}`) on a pathname change, not on first render; `main:focus` has no ring (a landmark, not a control) |
 | No reduced-motion guard | `globals.css` | `@media (prefers-reduced-motion: reduce)` guard (nothing animates today) |
 | Axe `document-title`, `html-has-lang` on `#__next_error__` | technician detail | not an app defect: the spec's own mock answered `skills` in the wrong shape and the page threw; mock corrected (`skill_ids`). Recorded because it shows the scan reaches a crashed page and fails it |
@@ -64,7 +64,9 @@ Checks that passed with no change: one `h1` per screen, one `main`, named `nav`,
 
 **Break-by-hand.** The first run is the break for overflow, target size, heading order and focus placement (the named test failed on the unfixed screens, passed after the fix); the axe test failed on the crashed technician page. Reduced motion, status announcement and the route-table diff were not seen to fail: they pass on code that already met them (stated, not claimed).
 
-**Deviations from the plan.** D8 (unit tests) not added: `app-shell` needs the organization provider and the repository's component tests are static-markup only; the E2E keyboard test proves the focus rule in a real browser. D3 (c) is checked at 320 px only (the desktop target is not a touch surface). The contractor has no tablet context (D1).
+The inline-link exemption of the target check ignores separator-only siblings and always measures `.action-link`; `data-marker` assertions (roster rows, credential rows, eligibility block) fail a screen that shows only an error state.
+
+**Deviations from the plan.** D8 (unit tests) not added: `app-shell` needs the organization provider and the repository's component tests are static-markup only; the E2E keyboard test proves the focus rule in a real browser. D3 (c) is checked at 320 px only (the desktop target is not a touch surface). The contractor has no tablet context (D1). **Not covered, declared:** focus and live-region behavior after a mutation result, and one mutation per screen under axe, need per-screen mutation mocks that the shared read-only mock does not have; the existing `con-*` specs scan the form states, the confirm steps and the results at 1280 px, and the `StateView` live regions are scanned in the refused state. A follow-up can add the 320 px pass to those specs.
 
 **Questions surfaced, none blocking.** None of the findings is product policy; no copy was changed.
 
