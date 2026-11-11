@@ -45,7 +45,7 @@
 
 **Scope statement.** Screens only. No route, permission key, migration, event, OpenAPI contract, generated-client or API change; no new dependency (`@axe-core/playwright` is already in the E2E package). Diff: `apps/contractor/src` (`app/globals.css`, `components/app-shell.tsx`, `credentials.tsx`, `insurance.tsx`, `invite-technician.tsx`, `members.tsx`, `roster.tsx`, `app/page.tsx`), `tests/e2e/src/specs/con-012-baseline.spec.ts`, this plan and the requirement file.
 
-**What the scans found** (first run of `con-012-baseline.spec.ts` against the unmodified screens; 20 of 36 tests failed). Axe itself reported **no violation on any real screen at either width** (the nine specs already scanned at 1280 px; the 320 px scan adds none). The failures were the checks axe does not make:
+**What the scans found** (first run of `con-012-baseline.spec.ts` against the unmodified screens; 20 of 36 tests failed, the 36 being the spec's tests at that point). Axe itself reported **no violation on any real screen at either width** (the nine specs already scanned at 1280 px; the 320 px scan adds none). The failures were the checks axe does not make:
 
 | Finding | Where | Fix |
 | --- | --- | --- |
@@ -60,7 +60,7 @@
 
 Checks that passed with no change: one `h1` per screen, one `main`, named `nav`, `html lang`, visible focus ring on every Tab stop of dashboard, roster and service areas, skip link first and landing in `main`, status/alert regions announced (`StateView` `role`), no motion under `prefers-reduced-motion`.
 
-**Tests.** `con-012-baseline.spec.ts`: 36 per-screen tests (14 screens x 320 and 1280 px, minus the table test) plus error state at 320 px, three keyboard tests, status announcement, reduced motion, route-table diff: 100 of 100 passed together with every other `con-*` spec (`playwright test con-`, dedicated database and ports; the heading and link changes broke no earlier locator). Contractor unit suite 212 passed (30 files). Lint, typecheck and prettier clean for `@fixora/contractor-web` and `@fixora/e2e-tests`.
+**Tests.** `con-012-baseline.spec.ts`: 28 per-screen tests (14 screens x 320 and 1280 px) plus error state at 320 px, three keyboard tests, status announcement, reduced motion, route-table diff: 100 of 100 passed together with every other `con-*` spec (`playwright test con-`, dedicated database and ports; the heading and link changes broke no earlier locator). Contractor unit suite 212 passed (30 files). Lint, typecheck and prettier clean for `@fixora/contractor-web` and `@fixora/e2e-tests`.
 
 **Break-by-hand.** The first run is the break for overflow, target size, heading order and focus placement (the named test failed on the unfixed screens, passed after the fix); the axe test failed on the crashed technician page. Reduced motion, status announcement and the route-table diff were not seen to fail: they pass on code that already met them (stated, not claimed).
 
