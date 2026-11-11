@@ -138,9 +138,7 @@ export type {
   MatchCandidateDto,
   TechnicianEtaDto,
 } from '../application/queries/queries.js';
-export type {
-  TechnicianIdentityPort,
-} from '../application/ports/technician-identity.js';
+export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
 export type {
   AppointmentDto,
@@ -353,7 +351,8 @@ export function composeFulfillmentApplication(
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
     listMyJobOffers: (userId) => read((tx) => listMyJobOffers(runtime, tx, userId)),
-    getAssignment: (userId, requestId) => read((tx) => getAssignment(runtime, tx, userId, requestId)),
+    getAssignment: (userId, requestId) =>
+      read((tx) => getAssignment(runtime, tx, userId, requestId)),
     getAppointment: (appointmentId, viewer) =>
       read((tx) => getAppointment(runtime, tx, appointmentId, viewer)),
     listMyAppointments: (userId) => read((tx) => listMyAppointments(runtime, tx, userId)),

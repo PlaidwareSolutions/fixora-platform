@@ -81,7 +81,11 @@ async function requestOf(
   return found;
 }
 
-async function offerOf(runtime: FulfillmentRuntime, tx: Transaction, id: string): Promise<JobOffer> {
+async function offerOf(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  id: string,
+): Promise<JobOffer> {
   const found = await runtime.offers.loadJobOffer(tx, id);
   if (found === undefined) throw new AppError(FULFILLMENT_JOB_OFFER_NOT_FOUND);
   return found;
@@ -163,7 +167,7 @@ export async function acceptJobOffer(
   return observed(runtime, operation, offerId, async () => {
     // the technician is the authenticated user's own (never a body field); reads only until the claim
     const technicianId = await technicianIdOf(runtime, user.userId);
-    const offer = await ownOffer(runtime, tx, offerId, technicianId);
+    const first = await ownOffer(runtime, tx, offerId, technicianId);
 
     const prior = async (): Promise<CommandResult<AcceptJobOfferResult> | undefined> => {
       const current = await offerOf(runtime, tx, offerId);
@@ -198,7 +202,10 @@ export async function acceptJobOffer(
     }
 
     // read order (FUL-003 hand-off b): offer, then the request, then the admission, then the siblings
-    const request = await requestOf(runtime, tx, offer.serviceRequestId);
+    const request = await requestOf(runtime, tx, first.serviceRequestId);
+    // the offer is read again after the request: a winner that committed between the two reads must
+    // never leave a stale OFFERED offer beside a fresh ASSIGNED request (an unlisted refusal code)
+    const offer = await offerOf(runtime, tx, offerId);
     const candidate = await runtime.candidates.loadCandidate(tx, offer.matchCandidateId);
     if (candidate === undefined) throw new AppError(FULFILLMENT_JOB_OFFER_NOT_FOUND);
     const siblings = await runtime.offers.listOffersForRequest(tx, offer.serviceRequestId);
@@ -306,7 +313,9 @@ export async function declineJobOffer(
       return {
         outcome: 'unchanged',
         aggregateId: offerId,
-        data: { offer: await technicianOfferView(runtime, tx, await offerOf(runtime, tx, offerId)) },
+        data: {
+          offer: await technicianOfferView(runtime, tx, await offerOf(runtime, tx, offerId)),
+        },
       };
     }
     // request first, then the claim, so a decline racing an acceptance is serialised the same way

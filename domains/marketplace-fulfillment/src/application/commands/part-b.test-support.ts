@@ -1,0 +1,263 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Database, Transaction } from '@fixora/platform-database';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { systemActorId } from '@fixora/platform-events';
+
+import { composeFulfillmentApplication } from '../../contracts/application.js';
+import type { JobOffer, ServiceRequest } from '../../domain/aggregates/model.js';
+import type { EligibilityFinding } from '../../domain/state-machines/eligibility.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
+import { requestAvailabilityRepository } from '../../infrastructure/repositories/request-availability-repository.js';
+import { jobOfferRepository } from '../../infrastructure/repositories/job-offer-repository.js';
+import { makeOffer, toOffering } from '../../infrastructure/repositories/rules.test-support.js';
+import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
+import type { CandidateAssessment, CandidatePoolPort, TimeSpan } from '../ports/candidate-pool.js';
+import type { TransitionSink } from '../ports/transition-sink.js';
+import {
+  ALL,
+  HOMEOWNER_WINDOW,
+  NOW,
+  SCOPE,
+  type Active,
+  type PolicyPortOptions,
+  at,
+  policyPort,
+} from './application.test-support.js';
+
+/**
+ * Test-only world for the FIX-FUL-002 Part B suites: a real PostgreSQL, the real policy definitions
+ * over fixture values, a scripted candidate pool and technician identity port, and a recording
+ * transition sink. Offers are seeded through the FUL-003 rules glue, so several open offers can exist
+ * on one request (the serial rule is the policy's, not the schema's). Not part of the build.
+ */
+export const SYSTEM_EXPIRY = (): { type: 'system'; id: string } => ({
+  type: 'system',
+  id: systemActorId('fulfillment.offer-expiry-job'),
+});
+export const SYSTEM_MATCHING = (): { type: 'system'; id: string } => ({
+  type: 'system',
+  id: systemActorId('fulfillment.matching-job'),
+});
+
+export const WIDE = [{ startsAt: at('2026-11-12T08:00:00Z'), endsAt: at('2026-11-12T18:00:00Z') }];
+
+export interface WorldOptions {
+  readonly active?: Active;
+  readonly policyOptions?: PolicyPortOptions;
+  readonly noPool?: boolean;
+}
+
+export function createWorld(env: {
+  readonly db: () => Database;
+  readonly bare: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
+}) {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+    level: 'debug',
+  });
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ request_id: `req-${randomUUID()}`, correlation_id: randomUUID() }, () =>
+      env.bare(work),
+    );
+
+  let clockNow = NOW;
+  const records: TransitionRecord[][] = [];
+  const sink: TransitionSink = {
+    kind: 'PENDING',
+    record: (_tx, list) => {
+      records.push([...list]);
+      return Promise.resolve();
+    },
+  };
+  // technician identity: both directions, scripted by the test
+  const userOfTech = new Map<string, string>();
+  const techOfUser = new Map<string, string>();
+  const availability = new Map<string, readonly TimeSpan[]>();
+  const findingOverride = new Map<
+    string,
+    (request: { serviceRequestId: string }) => EligibilityFinding | Error | null
+  >();
+  const calls = { assessOne: 0 };
+  /** Awaited at the start of every technician identity lookup: a test holds a command before its first read. */
+  const hooks: { identity: ((userId: string) => Promise<void>) | undefined } = {
+    identity: undefined,
+  };
+
+  function technician(technicianId: string = randomUUID()): {
+    technicianId: string;
+    userId: string;
+  } {
+    const userId = randomUUID();
+    userOfTech.set(technicianId, userId);
+    techOfUser.set(userId, technicianId);
+    availability.set(technicianId, WIDE);
+    return { technicianId, userId };
+  }
+
+  const pool: CandidatePoolPort = {
+    assess: () => Promise.resolve([]),
+    assessOne: (request, technicianId) => {
+      calls.assessOne += 1;
+      const override = findingOverride.get(technicianId)?.(request);
+      if (override instanceof Error) return Promise.reject(override);
+      if (override === null) return Promise.resolve(null);
+      const finding: EligibilityFinding = override ?? {
+        technicianId,
+        serviceRequestId: request.serviceRequestId,
+        outcome: 'ELIGIBLE',
+        blocks: [],
+        evaluatedAt: clockNow,
+      };
+      const assessment: CandidateAssessment = {
+        finding,
+        availability: availability.get(technicianId) ?? [],
+      };
+      return Promise.resolve(assessment);
+    },
+  };
+
+  function build(options: WorldOptions = {}) {
+    const port = policyPort(options.active ?? ALL, options.policyOptions);
+    const app = composeFulfillmentApplication({
+      logger,
+      database: env.db(),
+      policy: port,
+      ...(options.noPool === true ? {} : { pool }),
+      technicians: {
+        technicianIdOfUser: async (userId) => {
+          await hooks.identity?.(userId);
+          return techOfUser.get(userId) ?? null;
+        },
+      },
+      transitions: sink,
+      clock: () => clockNow,
+    });
+    return { app, policy: port };
+  }
+
+  const user = (userId: string) => ({ type: 'user' as const, userId });
+
+  /**
+   * A request in OFFERING with each technician admitted and one OPEN offer each (several open offers:
+   * the serial rule is the policy's). The request carries its stored geography scope and one
+   * homeowner window.
+   */
+  async function seedOffering(
+    technicians: readonly string[],
+    options: {
+      readonly requester?: string;
+      readonly windows?: readonly TimeSpan[];
+      /** `false`: admit the technicians but make no offer (a request ready for OfferJob). */
+      readonly offers?: boolean;
+    } = {},
+  ): Promise<{
+    readonly requestId: string;
+    readonly requester: string;
+    readonly offers: readonly JobOffer[];
+  }> {
+    const requester = options.requester ?? randomUUID();
+    const created = await inTx(async (tx) => {
+      const request = await serviceRequestRepository.createServiceRequest(tx, {
+        requestedAt: NOW,
+        requesterUserId: requester,
+        propertyId: randomUUID(),
+        diagnosticCaseId: randomUUID(),
+        tradeCode: 'PLUMBING',
+        postalCode: '77406',
+        geographyScope: SCOPE,
+      });
+      await requestAvailabilityRepository.addWindows(
+        tx,
+        request.id,
+        options.windows ?? [HOMEOWNER_WINDOW],
+      );
+      await matchCandidateRepository.addCandidates(
+        tx,
+        request.id,
+        request.version,
+        technicians.map((technicianId, index) => ({
+          technicianId,
+          eligibilityResult: 'ELIGIBLE' as const,
+          eligibilityEvaluatedAt: new Date(NOW.getTime() - 60_000),
+          rank: index + 1,
+        })),
+      );
+      await toOffering(tx, request.id);
+      return request;
+    });
+    const offers: JobOffer[] = [];
+    for (const technicianId of options.offers === false ? [] : technicians) {
+      offers.push(
+        await inTx(async (tx) => {
+          const candidate = (await matchCandidateRepository.listCandidates(tx, created.id)).find(
+            (c) => c.technicianId === technicianId && c.withdrawnAt === null,
+          );
+          if (candidate === undefined) throw new Error('no admission');
+          return makeOffer(tx, created.id, candidate.id, new Date(NOW.getTime() + 7_200_000));
+        }),
+      );
+    }
+    return { requestId: created.id, requester, offers };
+  }
+
+  /** An ASSIGNED request: one technician, accepted through the command. */
+  async function seedAssigned(
+    technicianId: string,
+    options: { readonly requester?: string; readonly windows?: readonly TimeSpan[] } = {},
+  ) {
+    const t = userOfTech.get(technicianId) === undefined ? technician(technicianId) : undefined;
+    const userId = t?.userId ?? userOfTech.get(technicianId) ?? '';
+    const { app } = build();
+    const seeded = await seedOffering([technicianId], options);
+    const offer = seeded.offers[0];
+    if (offer === undefined) throw new Error('no offer');
+    await inTx((tx) =>
+      app.commands.acceptJobOffer(tx, {
+        actor: user(userId),
+        operationId: randomUUID(),
+        offerId: offer.id,
+      }),
+    );
+    return { ...seeded, offer, userId, technicianId };
+  }
+
+  const loadRequest = (id: string): Promise<ServiceRequest> =>
+    inTx(async (tx) => {
+      const found = await serviceRequestRepository.loadServiceRequest(tx, id);
+      if (found === undefined) throw new Error('no request');
+      return found;
+    });
+  const offersOf = (id: string) => inTx((tx) => jobOfferRepository.listOffersForRequest(tx, id));
+
+  return {
+    inTx,
+    build,
+    user,
+    technician,
+    seedOffering,
+    seedAssigned,
+    loadRequest,
+    offersOf,
+    records,
+    calls,
+    hooks,
+    availability,
+    findingOverride,
+    userOfTech,
+    techOfUser,
+    setNow: (date: Date) => {
+      clockNow = date;
+    },
+    resetClock: () => {
+      clockNow = NOW;
+    },
+    get now() {
+      return clockNow;
+    },
+  };
+}
+
+export type World = ReturnType<typeof createWorld>;

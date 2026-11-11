@@ -13,7 +13,6 @@ import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfi
 import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import {
-  type EligibilityFinding,
   findingContextOf,
   outcomeOf,
   selectCandidates,
@@ -24,14 +23,12 @@ import {
   sendOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
 import { beginOffering } from '../../domain/state-machines/service-request-operations.js';
-import { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../../policies/eligibility-freshness.js';
 import { MATCHING_POLICY_NAME } from '../../policies/matching.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
 import { DecisionLedger, freshnessRefusal } from './decision-support.js';
 import { escalateRequest } from './escalation.js';
 import {
-  type Actor,
   type CommandResult,
   type FulfillmentRuntime,
   evaluatePolicy,
@@ -39,12 +36,9 @@ import {
   handOver,
   observed,
   readId,
-  recordPolicyDecision,
-  recordUnpolicied,
   userOrMatchingJob,
   valuesOfDecision,
 } from './runtime.js';
-import type { PolicyDecision } from '../ports/policy.js';
 import type { ServiceRequestResult } from './request-commands.js';
 
 /**

@@ -211,7 +211,12 @@ export function createAppointmentRepository(): AppointmentRepository {
 
     async lockTechnicianCalendar(tx: Transaction, technicianId) {
       assertTransaction(tx, 'lockTechnicianCalendar');
-      assertThat(isUuid(technicianId), 'lockTechnicianCalendar', 'technicianId', 'a lowercase uuid');
+      assertThat(
+        isUuid(technicianId),
+        'lockTechnicianCalendar',
+        'technicianId',
+        'a lowercase uuid',
+      );
       // held to the end of the transaction; the key names the calendar, never another lock family
       await tx.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('fulfillment.technician-calendar:' || $1::text, 0))",

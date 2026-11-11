@@ -3,17 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import type { Transaction } from '@fixora/platform-database';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
-import { AppError, defineError } from '@fixora/platform-errors';
-import { noActiveVersionError } from '@fixora/platform-policy';
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import {
-  composeFulfillmentApplication,
-  eligibilityFreshnessContextSchema,
-  matchingContextSchema,
-  schedulingContextSchema,
-} from '../../contracts/application.js';
+import { composeFulfillmentApplication } from '../../contracts/application.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { declineOffer } from '../../domain/state-machines/job-offer-operations.js';
 import type { EligibilityFinding } from '../../domain/state-machines/eligibility.js';
@@ -23,11 +16,7 @@ import {
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { jobOfferRepository } from '../../infrastructure/repositories/job-offer-repository.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
-import { eligibilityFreshnessPolicy } from '../../policies/eligibility-freshness.js';
-import { matchingPolicy } from '../../policies/matching.js';
-import { schedulingPolicy } from '../../policies/scheduling.js';
 import type { CandidateAssessment, CandidatePoolPort } from '../ports/candidate-pool.js';
-import type { FulfillmentPolicyPort, PolicyRequest, PolicyValues } from '../ports/policy.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
 /**
@@ -36,135 +25,18 @@ import type { TransitionSink } from '../ports/transition-sink.js';
  * PE-21), so a decision here is the decision the real source would give. The pool port is a fake
  * the test scripts per technician.
  */
-const NOW = new Date('2026-11-10T12:00:00Z');
-const at = (iso: string) => new Date(iso);
-
-const FIXTURE = {
-  'fulfillment.matching': {
-    offerExpiryMinutes: 120,
-    maxSimultaneousOffers: 1,
-    maxCandidatesTried: 3,
-    orderingRule: 'EARLIEST_AVAILABILITY_THEN_LEAST_RECENTLY_OFFERED',
-  },
-  'fulfillment.scheduling': {
-    bookableTradeCodes: ['PLUMBING'],
-    arrivalWindowMinutes: 120,
-    leadDays: 1,
-    horizonDays: 14,
-    maxReschedulesPerSide: 2,
-  },
-  'fulfillment.eligibility-freshness': { eligibilityFindingMaxAgeSeconds: 300 },
-} as const;
-
-type Active = Partial<Record<keyof typeof FIXTURE, Record<string, unknown>>>;
-
-const DEFINITIONS = {
-  'fulfillment.matching': matchingPolicy,
-  'fulfillment.scheduling': schedulingPolicy,
-  'fulfillment.eligibility-freshness': eligibilityFreshnessPolicy,
-} as const;
-
-const CONTEXT_SCHEMAS = {
-  'fulfillment.matching': matchingContextSchema,
-  'fulfillment.scheduling': schedulingContextSchema,
-  'fulfillment.eligibility-freshness': eligibilityFreshnessContextSchema,
-} as const;
-
-/** The closed JSON Schema subset of the committed context schemas: the real source refuses a context outside it. */
-function violatesSchema(schema: Record<string, unknown>, value: unknown): boolean {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return true;
-  const properties = schema.properties as Record<string, Record<string, unknown>>;
-  const record = value as Record<string, unknown>;
-  if (Object.keys(record).some((key) => !(key in properties))) return true;
-  if ((schema.required as string[]).some((key) => !(key in record))) return true;
-  return Object.entries(record).some(([key, v]) => {
-    const rule = properties[key] ?? {};
-    if (rule.type === 'integer') {
-      if (typeof v !== 'number' || !Number.isInteger(v)) return true;
-      if (typeof rule.minimum === 'number' && v < rule.minimum) return true;
-      if (typeof rule.maximum === 'number' && v > rule.maximum) return true;
-      return false;
-    }
-    if (rule.type === 'string') {
-      return typeof v !== 'string' || (Array.isArray(rule.enum) && !rule.enum.includes(v));
-    }
-    return false;
-  });
-}
-const CONTEXT_INVALID = defineError({
-  code: 'POLICY_CONTEXT_INVALID',
-  category: 'VALIDATION',
-  status: 400,
-  retryable: false,
-  message: 'The policy context does not match its schema.',
-  owner: 'FIX-RISK-002',
-});
-
-/** Key order does not matter (the stored jsonb reorders keys), as in the real source's comparison. */
-const canonical = (value: unknown): string =>
-  JSON.stringify(value, (_key, v: unknown) =>
-    typeof v === 'object' && v !== null && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)))
-      : v,
-  );
-
-interface PolicyPortOptions {
-  /** Only a version scoped exactly like this resolves; any other scope has no active version. */
-  readonly matchScope?: unknown;
-  readonly valuesFail?: boolean;
-  /** Called on every evaluation, before it answers. */
-  readonly onEvaluate?: (request: PolicyRequest) => Promise<void> | void;
-}
-
-function policyPort(
-  active: Active,
-  options: PolicyPortOptions = {},
-): FulfillmentPolicyPort & { readonly requests: PolicyRequest[] } {
-  const requests: PolicyRequest[] = [];
-  return {
-    requests,
-    evaluate: async (request) => {
-      requests.push(request);
-      await options.onEvaluate?.(request);
-      const name = request.policyName as keyof typeof FIXTURE;
-      // the real source validates the context against the committed schema BEFORE anything else
-      if (violatesSchema(CONTEXT_SCHEMAS[name], request.context)) {
-        throw new AppError(CONTEXT_INVALID);
-      }
-      const values = active[name];
-      if (
-        values === undefined ||
-        (options.matchScope !== undefined &&
-          canonical(request.scope) !== canonical(options.matchScope))
-      ) {
-        throw noActiveVersionError();
-      }
-      const definition = DEFINITIONS[name];
-      const result = (
-        definition.evaluate as (c: unknown, v: unknown) => { outcome: string; reasons: string[] }
-      )(request.context, values);
-      return {
-        decisionId: randomUUID(),
-        policyName: request.policyName,
-        policyVersion: 'v1',
-        outcome: result.outcome as 'allow' | 'deny' | 'review',
-        reasonCodes: result.reasons,
-      };
-    },
-    valuesOf: (decision) =>
-      options.valuesFail === true
-        ? Promise.reject(new Error('values unreadable'))
-        : Promise.resolve(active[decision.policyName as keyof typeof FIXTURE] as PolicyValues),
-  };
-}
-
-const ALL: Active = { ...FIXTURE };
-const tech = (n: number) => `00000000-0000-4000-8000-00000000000${String(n)}`;
-const HOMEOWNER_WINDOW = {
-  startsAt: at('2026-11-12T09:00:00Z'),
-  endsAt: at('2026-11-12T17:00:00Z'),
-};
-const SCOPE = { geography: {} };
+import {
+  ALL,
+  FIXTURE,
+  HOMEOWNER_WINDOW,
+  NOW,
+  SCOPE,
+  at,
+  policyPort,
+  tech,
+  type Active,
+  type PolicyPortOptions,
+} from './application.test-support.js';
 
 describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });

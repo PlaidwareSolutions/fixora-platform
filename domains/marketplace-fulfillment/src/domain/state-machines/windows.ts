@@ -123,10 +123,7 @@ export function earliestArrival(input: {
 
 /** Why a proposed arrival window cannot be booked (a closed list; mapped to a stable error by the command). */
 export type AppointmentWindowRefusal =
-  | 'LENGTH'
-  | 'IN_THE_PAST'
-  | 'OUTSIDE_HOMEOWNER_WINDOWS'
-  | 'OUTSIDE_TECHNICIAN_AVAILABILITY';
+  'LENGTH' | 'IN_THE_PAST' | 'OUTSIDE_HOMEOWNER_WINDOWS' | 'OUTSIDE_TECHNICIAN_AVAILABILITY';
 
 const within = (inner: TimeWindow, outer: readonly TimeWindow[]): boolean =>
   outer.some(

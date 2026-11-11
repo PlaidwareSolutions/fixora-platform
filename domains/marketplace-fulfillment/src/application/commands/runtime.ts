@@ -135,7 +135,9 @@ function systemActorOf(
     actorViolation(candidate.type, id, registry) !== undefined ||
     systemActorId(key, registry).toLowerCase() !== id.toLowerCase()
   ) {
-    throw new TypeError(`${operation}: actor must be the registered ${key} system actor (FIX-FUL-002)`);
+    throw new TypeError(
+      `${operation}: actor must be the registered ${key} system actor (FIX-FUL-002)`,
+    );
   }
   return Object.freeze({ type: 'system', id: id.toLowerCase() });
 }

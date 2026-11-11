@@ -92,7 +92,6 @@ export async function freshnessRefusal(
   return answer.decision.outcome === 'allow' ? null : 'ELIGIBILITY_STALE';
 }
 
-
 /**
  * The error a refused freshness check is for a command that cannot route to a person (accept, assign):
  * nothing is written, ever (OD-W4-14: a stale or undecidable answer never proceeds). A source that is

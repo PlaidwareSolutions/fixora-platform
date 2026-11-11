@@ -147,7 +147,7 @@ export async function assignTechnician(
       assignedAt: now,
     });
     await runtime.requests.saveServiceRequest(tx, result.request);
-    const assignment = await runtime.assignments.createAssignment(tx, result.assignment);
+    await runtime.assignments.createAssignment(tx, result.assignment);
     await runtime.attempts.appendAttempt(tx, {
       serviceRequestId: requestId,
       mode: 'MANUAL',

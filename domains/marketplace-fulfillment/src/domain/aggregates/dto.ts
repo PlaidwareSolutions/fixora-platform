@@ -135,7 +135,9 @@ export interface TechnicianAssignmentDto {
   readonly version: number;
 }
 
-const windowsOf = (windows: readonly AvailabilityWindowRecord[]): readonly AvailabilityWindowDto[] =>
+const windowsOf = (
+  windows: readonly AvailabilityWindowRecord[],
+): readonly AvailabilityWindowDto[] =>
   Object.freeze(
     windows.map((w) =>
       Object.freeze({ starts_at: w.startsAt.toISOString(), ends_at: w.endsAt.toISOString() }),

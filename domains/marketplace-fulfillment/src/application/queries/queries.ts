@@ -161,7 +161,9 @@ export async function listMyJobOffers(
     OPEN_OFFER_STATES,
     LIST_LIMIT,
   );
-  const live = offers.filter((o) => o.expiresAt === null || o.expiresAt.getTime() > runtime.clock().getTime());
+  const live = offers.filter(
+    (o) => o.expiresAt === null || o.expiresAt.getTime() > runtime.clock().getTime(),
+  );
   const views: TechnicianOfferDto[] = [];
   for (const offer of live) views.push(await technicianOfferView(runtime, tx, offer));
   return Object.freeze(views);
@@ -190,8 +192,7 @@ export async function getAssignment(
 }
 
 export type AppointmentViewer =
-  | { readonly kind: 'HOMEOWNER' }
-  | { readonly kind: 'TECHNICIAN'; readonly userId: string };
+  { readonly kind: 'HOMEOWNER' } | { readonly kind: 'TECHNICIAN'; readonly userId: string };
 
 /**
  * `GetAppointment`: window, state and version. The homeowner's property grant was checked by the
@@ -222,7 +223,11 @@ export async function listMyAppointments(
   userId: string,
 ): Promise<readonly AppointmentDto[]> {
   const technicianId = await technicianIdOf(runtime, readId(userId, 'userId'));
-  const rows = await runtime.appointments.listAppointmentsForTechnician(tx, technicianId, LIST_LIMIT);
+  const rows = await runtime.appointments.listAppointmentsForTechnician(
+    tx,
+    technicianId,
+    LIST_LIMIT,
+  );
   return Object.freeze(rows.map(toAppointmentDto));
 }
 

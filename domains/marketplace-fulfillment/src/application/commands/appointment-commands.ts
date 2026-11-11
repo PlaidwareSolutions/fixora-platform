@@ -173,7 +173,8 @@ async function schedulingValues(
     },
     actor,
   });
-  if (answer.kind === 'NO_ACTIVE_POLICY') throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
+  if (answer.kind === 'NO_ACTIVE_POLICY')
+    throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
   if (answer.kind === 'CONTEXT_INVALID') throw requestInvalid(['window']);
   if (answer.kind === 'UNAVAILABLE') throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
   const { decision } = answer;
