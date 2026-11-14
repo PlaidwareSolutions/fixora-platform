@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { QueryRow } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
@@ -22,19 +23,20 @@ import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-suppo
 const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
 if (root === undefined) throw new Error('no repository root');
 const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
+const anyString = expect.any(String) as unknown as string;
 const A_START = at('2026-11-12T10:00:00Z');
 const A_END = at('2026-11-12T12:00:00Z');
 const B_START = at('2026-11-12T13:00:00Z');
 const B_END = at('2026-11-12T15:00:00Z');
 
-type Row = {
+interface Row extends QueryRow {
   readonly event_type: string;
   readonly aggregate_type: string;
   readonly aggregate_id: string;
   readonly actor_type: string;
   readonly actor_id: string;
   readonly payload_json: Record<string, unknown>;
-};
+}
 
 describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional outbox', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
@@ -94,8 +96,8 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
     expect(requested?.payload_json).toEqual({
       service_request_id: id,
       requester_user_id: requester,
-      property_id: expect.any(String),
-      diagnostic_case_id: expect.any(String),
+      property_id: anyString,
+      diagnostic_case_id: anyString,
       trade_code: 'PLUMBING',
       service_region_id: null,
       state: 'CREATED',
@@ -138,7 +140,7 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
     expect(offered?.payload_json).toMatchObject({
       service_request_id: id,
       technician_id: t.technicianId,
-      expires_at: expect.any(String),
+      expires_at: anyString,
     });
   });
 

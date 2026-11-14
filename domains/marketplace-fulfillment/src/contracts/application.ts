@@ -378,6 +378,7 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     operations: operationRepository,
     availability: requestAvailabilityRepository,
     reschedules: appointmentRescheduleRepository,
+    jobs: jobRepository,
     technicians: deps.technicians,
     policy: deps.policy,
     pool: deps.pool,

@@ -51,6 +51,8 @@ export const WIDE = [{ startsAt: at('2026-11-12T08:00:00Z'), endsAt: at('2026-11
 
 export interface WorkerOptions extends WorldOptions {
   readonly wired?: boolean;
+  /** A database wrapper (a test makes a unit of work fail late); the world's by default. */
+  readonly database?: Pick<Database, 'transaction'>;
   readonly retry?: RetrySettings;
   readonly unfulfilled?: UnfulfilledThreshold;
 }
@@ -179,7 +181,7 @@ export function createWorld(env: {
     const port = policyPort(options.active ?? ALL, options.policyOptions);
     return createFulfillmentWorker({
       logger,
-      database: env.db(),
+      database: options.database ?? env.db(),
       outbox: env.outbox,
       policy: port,
       ...(options.noPool === true ? {} : { pool }),

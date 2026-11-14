@@ -35,6 +35,7 @@ import {
   FULFILLMENT_PORT_UNAVAILABLE,
   FULFILLMENT_REQUEST_INVALID,
 } from '../../domain/errors/fulfillment-application-errors.js';
+import type { JobRepository } from '../../infrastructure/repositories/job-repository.js';
 import type { CandidatePoolPort } from '../ports/candidate-pool.js';
 import type { FulfillmentPolicyPort, PolicyDecision, PolicyValues } from '../ports/policy.js';
 import type { TechnicianIdentityPort } from '../ports/technician-identity.js';
@@ -83,6 +84,8 @@ export interface FulfillmentRuntime {
   readonly operations: OperationRepository;
   readonly availability: RequestAvailabilityRepository;
   readonly reschedules: AppointmentRescheduleRepository;
+  /** Time-driven reads of the jobs and the consumers, and the exception list (FIX-FUL-004). */
+  readonly jobs: JobRepository;
   readonly technicians: TechnicianIdentityPort | undefined;
   readonly policy: FulfillmentPolicyPort | undefined;
   readonly pool: CandidatePoolPort | undefined;

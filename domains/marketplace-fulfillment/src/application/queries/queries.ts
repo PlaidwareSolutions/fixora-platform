@@ -10,6 +10,7 @@ import {
   toAppointmentDto,
 } from '../../domain/aggregates/dto.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
+import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import {
@@ -25,6 +26,8 @@ import {
  * resource. No query returns an address, a name, a contact, a requester or a diagnostic case id:
  * technician-facing fields are area level only until OD-W4-09 is decided.
  */
+
+const ASSIGNED_STATES: readonly ServiceRequestState[] = ['ASSIGNED', 'SCHEDULED'];
 
 /** A page bound for list queries (input hygiene, not a business value). */
 export const LIST_LIMIT = 50;
@@ -105,17 +108,35 @@ export async function listOpenDispatchExceptions(
   runtime: FulfillmentRuntime,
   tx: Transaction,
 ): Promise<readonly DispatchExceptionDto[]> {
-  const requests = await runtime.requests.listServiceRequestsNeedingDispatch(
-    tx,
-    runtime.clock(),
-    LIST_LIMIT,
+  const requests = [
+    ...(await runtime.requests.listServiceRequestsNeedingDispatch(tx, runtime.clock(), LIST_LIMIT)),
+  ];
+  // FIX-FUL-004 D-9: an assigned request whose technician was suspended or blocked is a third source;
+  // the machines have no way out of ASSIGNED (A-9), so a person decides and the list shows it
+  const flagged = await runtime.jobs.listRequestsWithLatestDecision(tx, {
+    states: ASSIGNED_STATES,
+    decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
+    limit: LIST_LIMIT,
+  });
+  for (const stub of flagged) {
+    const request = await runtime.requests.loadServiceRequest(tx, stub.id);
+    if (request !== undefined) requests.push(request);
+  }
+  requests.sort(
+    (a, b) =>
+      a.stateChangedAt.getTime() - b.stateChangedAt.getTime() ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
   const result: DispatchExceptionDto[] = [];
-  for (const request of requests) {
+  for (const request of requests.slice(0, LIST_LIMIT)) {
     const decisions = await runtime.decisions.listDecisions(tx, request.id);
     // the decision that sent it to a person, else the latest (equal times are possible)
     const latest =
-      decisions.findLast((d) => d.decisionCode === 'MANUAL_DISPATCH') ?? decisions.at(-1);
+      decisions.findLast(
+        (d) =>
+          d.decisionCode === 'MANUAL_DISPATCH' ||
+          d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE,
+      ) ?? decisions.at(-1);
     result.push(
       Object.freeze({
         service_request_id: request.id,

@@ -148,7 +148,7 @@ describe('G-2: the composition writes events through the outbox sink (FIX-FUL-00
         readdirSync(root, { recursive: true, encoding: 'utf8' }).map((name) => `${root}${name}`),
       )
       .filter((path) => path.endsWith('.ts') && !/\.test\.ts$|test-support/.test(path))
-      .filter((path) => /createPendingTransitionSink/.test(readFileSync(path, 'utf8')));
+      .filter((path) => readFileSync(path, 'utf8').includes('createPendingTransitionSink'));
     expect(users).toEqual([]);
   });
 });

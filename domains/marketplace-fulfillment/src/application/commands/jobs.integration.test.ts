@@ -1,0 +1,387 @@
+import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import type { JsonValue, Transaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
+import type { JobRunContext, ScheduledJob } from '@fixora/platform-scheduler';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import { ETA_SOURCE, REMINDER_LEAD, UNFULFILLED_AFTER } from './deferred.js';
+import {
+  DISPATCH_RETRY_JOB_NAME,
+  EXPIRE_JOB_OFFERS_JOB_NAME,
+  MATCH_SERVICE_REQUEST_JOB_NAME,
+  UNFULFILLED_REQUEST_ESCALATION_JOB_NAME,
+} from './jobs.js';
+import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
+import { HOMEOWNER_WINDOW, NOW, SCOPE } from './application.test-support.js';
+import { SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
+
+/**
+ * FIX-FUL-004 AC-05 and AC-06 (decisions D-10 to D-13) on PostgreSQL: an offer left unanswered expires
+ * on schedule and the request is re-offered, then escalated when the candidates run out; a step that
+ * keeps failing backs off and ends as a dispatch exception a person sees; a repeat run changes
+ * nothing; the jobs of founder values that do not exist yet stay deferred.
+ */
+const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+if (root === undefined) throw new Error('no repository root');
+const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
+const MIN = 60_000;
+
+const context = (): JobRunContext => ({
+  signal: new AbortController().signal,
+  correlationId: randomUUID(),
+  runBoundMs: 30_000,
+  boundReached: () => false,
+});
+/** As the scheduler runs a job: inside the run's correlation, which the outbox requires. */
+const run = (job: ScheduledJob) => {
+  const ctx = context();
+  return runWithContext(
+    { request_id: `job-${randomUUID()}`, correlation_id: ctx.correlationId },
+    () => job.run(ctx),
+  );
+};
+const summaryOf = (result: Awaited<ReturnType<typeof run>>): Record<string, JsonValue> =>
+  result.summary as Record<string, JsonValue>;
+
+describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
+  const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
+  const world = createWorld({ db, bare, outbox });
+  const { inTx, user } = world;
+
+  // the jobs scan every request: each test starts from a store with no open work of an earlier test
+  beforeEach(async () => {
+    await db().transaction(async (tx) => {
+      await tx.query(
+        "UPDATE fulfillment.job_offers SET state = 'WITHDRAWN' WHERE state IN ('CREATED', 'OFFERED')",
+      );
+      await tx.query(
+        "UPDATE fulfillment.service_requests SET state = 'CANCELLED' WHERE state IN ('CREATED', 'MATCHING', 'OFFERING', 'MANUAL_DISPATCH')",
+      );
+    });
+    world.poolCandidates.length = 0;
+    world.resetClock();
+  });
+
+  const countRows = async (sql: string, params: unknown[] = []): Promise<number> =>
+    Number(
+      (await db().transaction((tx) => tx.query<{ n: string }>(sql, params as never[]))).rows[0]?.n,
+    );
+  const eventNames = async (requestId: string): Promise<string[]> =>
+    (
+      await db().transaction((tx) =>
+        tx.query<{ event_type: string }>(
+          `SELECT event_type FROM platform.outbox_events
+           WHERE event_type LIKE 'fixora.marketplace_fulfillment.%' AND payload_json->>'service_request_id' = $1`,
+          [requestId],
+        ),
+      )
+    ).rows
+      .map((r) => r.event_type.replace('fixora.marketplace_fulfillment.', ''))
+      .sort();
+  const attemptsOf = async (requestId: string): Promise<string[]> =>
+    (
+      await db().transaction((tx) =>
+        tx.query<{ outcome_code: string }>(
+          'SELECT outcome_code FROM fulfillment.dispatch_attempts WHERE service_request_id = $1 ORDER BY attempt_number',
+          [requestId],
+        ),
+      )
+    ).rows.map((r) => r.outcome_code);
+  const stateOf = async (requestId: string) => (await world.loadRequest(requestId)).state;
+
+  /** A request in OFFERING with the technicians admitted in rank order and no offer yet. */
+  const readyToOffer = (technicians: readonly string[]) =>
+    world.seedOffering(technicians, { offers: false });
+
+  test('AC-05: an unanswered offer expires on schedule, the next candidate is offered, and when none is left a person is asked', async () => {
+    const a = world.technician();
+    const b = world.technician();
+    const seeded = await readyToOffer([a.technicianId, b.technicianId]);
+    const worker = world.buildWorker();
+    const { app } = world.build();
+
+    // one serial offer to the best-ranked candidate (the policy's rule; DispatchRetry makes it below)
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ done: 1, failed: 0 });
+    let offers = await world.offersOf(seeded.requestId);
+    expect(offers.map((o) => [o.technicianId, o.state])).toEqual([[a.technicianId, 'OFFERED']]);
+    // not yet due: nothing expires, and the request has a live offer so nothing is retried
+    expect(summaryOf(await run(worker.expireJobOffers))).toMatchObject({ scanned: 0 });
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ scanned: 0 });
+
+    // the policy's 120 minutes pass: the offer expires on this run (as the offer-expiry actor)
+    world.setNow(new Date(NOW.getTime() + 121 * MIN));
+    expect(summaryOf(await run(worker.expireJobOffers))).toMatchObject({ scanned: 1, done: 1 });
+    offers = await world.offersOf(seeded.requestId);
+    expect(offers.find((o) => o.technicianId === a.technicianId)?.state).toBe('EXPIRED');
+    expect(await eventNames(seeded.requestId)).toEqual(['job_offer_expired', 'job_offered']);
+    // a repeat run changes nothing
+    expect(summaryOf(await run(worker.expireJobOffers))).toMatchObject({ scanned: 0 });
+
+    // the request is re-offered to the next candidate
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ done: 1, failed: 0 });
+    offers = await world.offersOf(seeded.requestId);
+    expect(offers.find((o) => o.technicianId === b.technicianId)?.state).toBe('OFFERED');
+
+    // the second also lapses: no untried candidate is left, so the request is escalated, never left to wait
+    world.setNow(new Date(NOW.getTime() + 300 * MIN));
+    await run(worker.expireJobOffers);
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ done: 1 });
+    expect(await stateOf(seeded.requestId)).toBe('MANUAL_DISPATCH');
+    expect(await eventNames(seeded.requestId)).toEqual([
+      'job_offer_expired',
+      'job_offer_expired',
+      'job_offered',
+      'job_offered',
+      'manual_dispatch_required',
+    ]);
+    const listed = await app.queries.listOpenDispatchExceptions();
+    expect(listed.find((e) => e.service_request_id === seeded.requestId)).toMatchObject({
+      state: 'MANUAL_DISPATCH',
+      reason: 'CANDIDATES_EXHAUSTED',
+    });
+    // and a repeat of every job changes nothing
+    const before = await eventNames(seeded.requestId);
+    await run(worker.expireJobOffers);
+    await run(worker.dispatchRetry);
+    await run(worker.matchServiceRequest);
+    expect(await eventNames(seeded.requestId)).toEqual(before);
+    world.resetClock();
+  });
+
+  test('a suspended technician: the withdrawn offer is re-offered to the next candidate by DispatchRetry, never inline', async () => {
+    const a = world.technician();
+    const b = world.technician();
+    const seeded = await readyToOffer([a.technicianId, b.technicianId]);
+    const worker = world.buildWorker();
+    await run(worker.dispatchRetry);
+    const consumer = worker.consumers.find((c) => c.name === 'fulfillment.technician-suspended');
+    if (consumer === undefined) throw new Error('consumer');
+    const event = {
+      event_id: randomUUID(),
+      event_type: 'fixora.marketplace_supply.technician_suspended',
+      event_version: 1,
+      aggregate_type: 'Technician',
+      aggregate_id: a.technicianId,
+      occurred_at: '2026-11-14T12:00:00.000Z',
+      recorded_at: '2026-11-14T12:00:00.100Z',
+      actor_type: 'user' as const,
+      actor_id: randomUUID(),
+      market_id: null,
+      correlation_id: randomUUID(),
+      causation_id: null,
+      payload: { technician_id: a.technicianId },
+      metadata: { producer: 'marketplace-supply', schema: 'x.v1' },
+    };
+    await db().transaction((tx) => consumer.handle(tx, event));
+    // withdrawn, and no new offer yet: the consumer never offers inline
+    expect((await world.offersOf(seeded.requestId)).map((o) => o.state)).toEqual(['WITHDRAWN']);
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ done: 1, failed: 0 });
+    expect(
+      (await world.offersOf(seeded.requestId)).find((o) => o.technicianId === b.technicianId)
+        ?.state,
+    ).toBe('OFFERED');
+  });
+
+  test('MatchServiceRequest: a created request is started, given candidates, and offered, as the matching job', async () => {
+    const a = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
+    const { app } = world.build();
+    const requester = randomUUID();
+    const created = await inTx((tx) =>
+      app.commands.createServiceRequest(tx, {
+        actor: user(requester),
+        operationId: randomUUID(),
+        propertyId: randomUUID(),
+        diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
+        urgency: 'STANDARD',
+        windows: [HOMEOWNER_WINDOW],
+        postalCode: '77406',
+        scope: SCOPE,
+      }),
+    );
+    const id = created.aggregateId;
+    const worker = world.buildWorker();
+    expect(summaryOf(await run(worker.matchServiceRequest)).failed).toBe(0);
+    expect(await stateOf(id)).toBe('OFFERING');
+    await run(worker.dispatchRetry);
+    expect(await eventNames(id)).toEqual([
+      'job_offered',
+      'match_candidates_generated',
+      'matching_started',
+      'service_requested',
+    ]);
+    const actors = (
+      await db().transaction((tx) =>
+        tx.query<{ actor_id: string }>(
+          `SELECT DISTINCT actor_id FROM platform.outbox_events
+           WHERE payload_json->>'service_request_id' = $1 AND event_type NOT LIKE '%service_requested'`,
+          [id],
+        ),
+      )
+    ).rows.map((r) => r.actor_id);
+    expect(actors).toEqual([SYSTEM_MATCHING().id]);
+    // a repeat run starts nothing again
+    expect(summaryOf(await run(worker.matchServiceRequest))).toMatchObject({ scanned: 0 });
+    world.poolCandidates.length = 0;
+  });
+
+  test('D-11: with the eligibility ports not wired the matching jobs are deferred and move nothing', async () => {
+    const a = world.technician();
+    const seeded = await readyToOffer([a.technicianId]);
+    const worker = world.buildWorker({ wired: false });
+    for (const job of [worker.matchServiceRequest, worker.dispatchRetry]) {
+      expect((await run(job)).summary).toEqual({ deferred: 'ELIGIBILITY_ASSEMBLY_NOT_WIRED' });
+    }
+    expect(await world.offersOf(seeded.requestId)).toEqual([]);
+    expect(await eventNames(seeded.requestId)).toEqual([]);
+  });
+
+  test('AC-06: a step that keeps failing backs off, is recorded as JOB_ERROR, and ends as a dispatch exception a person sees', async () => {
+    const a = world.technician();
+    const seeded = await readyToOffer([a.technicianId]);
+    // the offer command evaluates policy; the unit of work then fails late, so it rolls back
+    let armed = false;
+    const failing = {
+      transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+        db().transaction(async (tx) => {
+          const result = await work(tx);
+          if (armed) {
+            armed = false;
+            throw new Error('the unit of work failed after its statements');
+          }
+          return result;
+        }),
+    };
+    const worker = world.buildWorker({
+      database: failing,
+      policyOptions: {
+        onEvaluate: () => {
+          armed = true;
+        },
+      },
+    });
+    const { app } = world.build();
+
+    // failure 1: rolled back, the attempt is recorded; the offer was not made
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ failed: 1 });
+    expect(await attemptsOf(seeded.requestId)).toEqual(['JOB_ERROR_OFFER']);
+    expect(await world.offersOf(seeded.requestId)).toEqual([]);
+    // backoff: the next run, with no time passed, leaves the request alone
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ backoff: 1, failed: 0 });
+    expect(await attemptsOf(seeded.requestId)).toEqual(['JOB_ERROR_OFFER']);
+
+    // the base delay (one minute) passes: failure 2
+    world.setNow(new Date(NOW.getTime() + 2 * MIN));
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ failed: 1 });
+    expect(await attemptsOf(seeded.requestId)).toEqual(['JOB_ERROR_OFFER', 'JOB_ERROR_OFFER']);
+    // twice the base (two minutes after failure 2) is not over yet
+    world.setNow(new Date(NOW.getTime() + 3 * MIN));
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ backoff: 1 });
+
+    // failure 3 is terminal: the request goes to a person with the reason JOB_FAILED
+    world.setNow(new Date(NOW.getTime() + 5 * MIN));
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ failed: 1, escalated: 1 });
+    expect(await stateOf(seeded.requestId)).toBe('MANUAL_DISPATCH');
+    expect(await attemptsOf(seeded.requestId)).toEqual([
+      'JOB_ERROR_OFFER',
+      'JOB_ERROR_OFFER',
+      'JOB_ERROR_OFFER',
+      'ESCALATED_JOB_FAILED',
+    ]);
+    expect(await eventNames(seeded.requestId)).toEqual(['manual_dispatch_required']);
+    const listed = await app.queries.listOpenDispatchExceptions();
+    expect(listed.find((e) => e.service_request_id === seeded.requestId)).toMatchObject({
+      state: 'MANUAL_DISPATCH',
+      reason: 'JOB_FAILED',
+    });
+    // nothing more happens to it
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ scanned: 0 });
+    world.resetClock();
+  });
+
+  test('D-13: UnfulfilledRequestEscalation is deferred while OD-W4-10 is unresolved; a fixture threshold proves the mechanics', async () => {
+    const a = world.technician();
+    const stalled = await readyToOffer([a.technicianId]);
+    const deferred = world.buildWorker();
+    expect((await run(deferred.unfulfilledRequestEscalation)).summary).toEqual({
+      deferred: 'OD-W4-10',
+    });
+    expect(UNFULFILLED_AFTER).toEqual({ kind: 'unresolved', decision: 'OD-W4-10' });
+    expect(await stateOf(stalled.requestId)).toBe('OFFERING');
+
+    // the database stamps state changes with its own clock: put the job's clock ahead of it
+    const ahead = new Date(Date.now() + 3 * 86_400_000);
+    world.setNow(ahead);
+    const tooLong = world.buildWorker({ unfulfilled: { afterMs: 86_400_000 } });
+    expect(summaryOf(await run(tooLong.unfulfilledRequestEscalation)).failed).toBe(0);
+    expect(await stateOf(stalled.requestId)).toBe('MANUAL_DISPATCH');
+    expect(await eventNames(stalled.requestId)).toEqual(['manual_dispatch_required']);
+    const reason = await db().transaction((tx) =>
+      tx.query<{ reason_codes: string[] }>(
+        "SELECT reason_codes FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = 'MANUAL_DISPATCH'",
+        [stalled.requestId],
+      ),
+    );
+    expect(reason.rows[0]?.reason_codes).toEqual(['UNFULFILLED_THRESHOLD']);
+
+    // a request younger than the threshold is left alone
+    const young = await readyToOffer([world.technician().technicianId]);
+    const generous = world.buildWorker({ unfulfilled: { afterMs: 30 * 86_400_000 } });
+    await run(generous.unfulfilledRequestEscalation);
+    expect(await stateOf(young.requestId)).toBe('OFFERING');
+    world.resetClock();
+  });
+
+  test('D-15: the ETA and reminder values are governed placeholders, and their jobs are not built', () => {
+    expect(ETA_SOURCE).toEqual({ kind: 'unresolved', decision: 'OD-W4-06' });
+    expect(REMINDER_LEAD).toEqual({ kind: 'unresolved', decision: 'OD-W4-07' });
+    const worker = world.buildWorker();
+    expect(Object.keys(worker).sort()).toEqual([
+      'consumers',
+      'dispatchRetry',
+      'expireJobOffers',
+      'matchServiceRequest',
+      'unfulfilledRequestEscalation',
+    ]);
+    expect(
+      [
+        worker.expireJobOffers,
+        worker.matchServiceRequest,
+        worker.dispatchRetry,
+        worker.unfulfilledRequestEscalation,
+      ].map((job) => job.name),
+    ).toEqual([
+      EXPIRE_JOB_OFFERS_JOB_NAME,
+      MATCH_SERVICE_REQUEST_JOB_NAME,
+      DISPATCH_RETRY_JOB_NAME,
+      UNFULFILLED_REQUEST_ESCALATION_JOB_NAME,
+    ]);
+  });
+
+  test('a job stops between units of work when the signal aborts or the run bound is reached', async () => {
+    const a = world.technician();
+    const b = world.technician();
+    await readyToOffer([a.technicianId]);
+    await readyToOffer([b.technicianId]);
+    const worker = world.buildWorker();
+    const result = await worker.dispatchRetry.run({
+      signal: new AbortController().signal,
+      correlationId: randomUUID(),
+      runBoundMs: 30_000,
+      boundReached: () => true,
+    });
+    expect(result.outcome).toBe('interrupted');
+    expect(
+      await countRows(
+        'SELECT count(*) AS n FROM fulfillment.job_offers WHERE technician_id = ANY($1::uuid[])',
+        [[a.technicianId, b.technicianId]],
+      ),
+    ).toBe(0);
+  });
+});

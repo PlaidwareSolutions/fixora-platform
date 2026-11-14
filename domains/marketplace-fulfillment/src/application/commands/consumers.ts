@@ -21,6 +21,7 @@ import { endAssignment } from '../../domain/state-machines/assignment-operations
 import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
 import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
+import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import type { ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import {
   type FulfillmentJobRuntime,
@@ -66,7 +67,7 @@ export const CONSUMER_REASONS = Object.freeze({
   suspended: 'TECHNICIAN_SUSPENDED',
   blocked: 'ELIGIBILITY_BLOCKED',
   noAvailability: 'NO_AVAILABILITY',
-  assignedUnavailable: 'ASSIGNED_TECHNICIAN_UNAVAILABLE',
+  assignedUnavailable: ASSIGNED_TECHNICIAN_UNAVAILABLE,
   newDiagnosticResult: 'NEW_DIAGNOSTIC_RESULT',
   diagnosisUpdated: 'DIAGNOSIS_RESULT_UPDATED',
 } as const);

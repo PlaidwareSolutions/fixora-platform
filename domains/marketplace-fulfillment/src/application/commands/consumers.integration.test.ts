@@ -1,0 +1,331 @@
+import { randomUUID } from 'node:crypto';
+
+import type { EventEnvelope } from '@fixora/event-types';
+import * as testing from '@fixora/platform-database/testing';
+import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
+import { createOutbox } from '@fixora/platform-outbox';
+import { findRepositoryRoot, loadEventContracts, SYSTEM_ACTORS } from '@fixora/platform-events';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
+import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
+import { createWorld } from './part-b.test-support.js';
+import {
+  DIAGNOSTIC_RESULT_READY_CONSUMER,
+  ELIGIBILITY_BLOCK_CREATED_CONSUMER,
+  FULFILLMENT_CONSUMER_NAMES,
+  SERVICE_REQUEST_CANCELLED_CONSUMER,
+  TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
+  TECHNICIAN_SUSPENDED_CONSUMER,
+} from './consumers.js';
+
+/**
+ * FIX-FUL-004 AC-02 and AC-03 (decisions D-7, D-8, D-9) on PostgreSQL: each consumer, run the way the
+ * runner runs it (`consumeOnce` in one transaction), does its work once; a duplicate delivery, a
+ * concurrent one and one whose marker is gone change nothing; a suspension withdraws the open offers
+ * of that technician and only theirs; a stale event only removes.
+ */
+const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+if (root === undefined) throw new Error('no repository root');
+const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
+
+function envelope(
+  eventType: string,
+  payload: Record<string, unknown>,
+  aggregate: { type?: string; id?: string } = {},
+): EventEnvelope {
+  return {
+    event_id: randomUUID(),
+    event_type: eventType,
+    event_version: 1,
+    aggregate_type: aggregate.type ?? 'Fixture',
+    aggregate_id: aggregate.id ?? randomUUID(),
+    occurred_at: '2026-11-14T12:00:00.000Z',
+    recorded_at: '2026-11-14T12:00:00.100Z',
+    actor_type: 'user',
+    actor_id: randomUUID(),
+    market_id: null,
+    correlation_id: randomUUID(),
+    causation_id: null,
+    payload,
+    metadata: { producer: 'fixture', schema: `${eventType}.v1` },
+  };
+}
+
+const suspended = (technicianId: string) =>
+  envelope('fixora.marketplace_supply.technician_suspended', {
+    technician_id: technicianId,
+    contractor_id: randomUUID(),
+    previous_status: 'ACTIVE',
+    status: 'SUSPENDED',
+    reason_code: 'POLICY_VIOLATION',
+    technician_version: 3,
+  });
+const availability = (technicianId: string, windowCount: number) =>
+  envelope('fixora.marketplace_supply.technician_availability_changed', {
+    technician_id: technicianId,
+    contractor_id: randomUUID(),
+    window_count: windowCount,
+    technician_version: 4,
+  });
+const blockCreated = (subjectType: 'technician' | 'contractor', subjectId: string) =>
+  envelope('fixora.trust_risk.eligibility_block_created', {
+    eligibility_block_id: randomUUID(),
+    subject_type: subjectType,
+    subject_id: subjectId,
+    reason_code: 'CREDENTIAL_EXPIRED',
+    status: 'ACTIVE',
+    cause_id: null,
+    source_event_id: null,
+  });
+const diagnosticResult = (caseId: string) =>
+  envelope('fixora.diagnosis_ai.diagnostic_result_ready', {
+    diagnostic_case_id: caseId,
+    case_version: 2,
+    status: 'CUSTOMER_DECISION',
+    recommendation_id: randomUUID(),
+    source_type: 'AI_INFERRED',
+    analysis_id: null,
+    review_id: null,
+    finality: 'NON_FINAL',
+  });
+
+describe('FIX-FUL-004: the Fulfillment event consumers', () => {
+  const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
+  const world = createWorld({ db, bare, outbox });
+  const { inTx } = world;
+  const worker = () => world.buildWorker();
+  const byName = (name: string): EventConsumer => {
+    const found = worker().consumers.find((consumer) => consumer.name === name);
+    if (found === undefined) throw new Error(`no consumer ${name}`);
+    return found;
+  };
+  const deliver = (consumer: EventConsumer, event: EventEnvelope) =>
+    db().transaction((tx) =>
+      consumeOnce(tx, { consumer: consumer.name, event }, (inner) => consumer.handle(inner, event)),
+    );
+  /** The handler alone, as a delivery whose marker is long gone would reach it. */
+  const redeliverWithoutMarker = (consumer: EventConsumer, event: EventEnvelope) =>
+    db().transaction((tx) => consumer.handle(tx, event));
+
+  const countRows = async (sql: string, params: unknown[] = []): Promise<number> =>
+    Number(
+      (await db().transaction((tx) => tx.query<{ n: string }>(sql, params as never[]))).rows[0]?.n,
+    );
+  const offerStates = async (requestId: string): Promise<Record<string, string>> => {
+    const offers = await world.offersOf(requestId);
+    return Object.fromEntries(offers.map((o) => [o.technicianId, o.state]));
+  };
+  const decisionCount = (requestId: string, code: string) =>
+    countRows(
+      'SELECT count(*) AS n FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = $2',
+      [requestId, code],
+    );
+  const outboxCount = (requestId: string) =>
+    countRows(
+      `SELECT count(*) AS n FROM platform.outbox_events
+       WHERE event_type LIKE 'fixora.marketplace_fulfillment.%' AND payload_json->>'service_request_id' = $1`,
+      [requestId],
+    );
+
+  test('the five consumers are declared for version 1, each under a registered consumer actor of the same name', () => {
+    const consumers = worker().consumers;
+    expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
+      [TECHNICIAN_SUSPENDED_CONSUMER, 'fixora.marketplace_supply.technician_suspended', [1]],
+      [ELIGIBILITY_BLOCK_CREATED_CONSUMER, 'fixora.trust_risk.eligibility_block_created', [1]],
+      [
+        TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
+        'fixora.marketplace_supply.technician_availability_changed',
+        [1],
+      ],
+      [DIAGNOSTIC_RESULT_READY_CONSUMER, 'fixora.diagnosis_ai.diagnostic_result_ready', [1]],
+      [
+        SERVICE_REQUEST_CANCELLED_CONSUMER,
+        'fixora.marketplace_fulfillment.service_request_cancelled',
+        [1],
+      ],
+    ]);
+    expect(consumers.map((c) => c.name)).toEqual([...FULFILLMENT_CONSUMER_NAMES]);
+    for (const name of FULFILLMENT_CONSUMER_NAMES) {
+      const entry = SYSTEM_ACTORS.entries.find((e) => e.key === name);
+      expect(entry?.kind, name).toBe('consumer');
+    }
+    // ELIGIBILITY_BLOCK_CLEARED is deliberately not consumed (A-4, D-4)
+    expect(consumers.some((c) => c.eventType.endsWith('eligibility_block_cleared'))).toBe(false);
+  });
+
+  test('AC-03: a suspension withdraws the open offers and admission of that technician, and only theirs', async () => {
+    const a = world.technician();
+    const b = world.technician();
+    const seeded = await world.seedOffering([a.technicianId, b.technicianId]);
+    const event = suspended(a.technicianId);
+    const consumer = byName(TECHNICIAN_SUSPENDED_CONSUMER);
+    const before = await outboxCount(seeded.requestId);
+
+    expect((await deliver(consumer, event)).outcome).toBe('applied');
+    expect(await offerStates(seeded.requestId)).toEqual({
+      [a.technicianId]: 'WITHDRAWN',
+      [b.technicianId]: 'OFFERED',
+    });
+    const admissions = await inTx((tx) =>
+      import('../../infrastructure/repositories/match-candidate-repository.js').then((m) =>
+        m.matchCandidateRepository.listCandidates(tx, seeded.requestId),
+      ),
+    );
+    expect(admissions.find((c) => c.technicianId === a.technicianId)?.withdrawnAt).not.toBeNull();
+    expect(admissions.find((c) => c.technicianId === b.technicianId)?.withdrawnAt).toBeNull();
+    // a withdrawal publishes nothing (section 9 names no event for it)
+    expect(await outboxCount(seeded.requestId)).toBe(before);
+  });
+
+  test('AC-02: a duplicate delivery, a concurrent one and one whose marker is gone change nothing', async () => {
+    const a = world.technician();
+    const seeded = await world.seedOffering([a.technicianId]);
+    const event = suspended(a.technicianId);
+    const consumer = byName(TECHNICIAN_SUSPENDED_CONSUMER);
+    const results = await Promise.all([deliver(consumer, event), deliver(consumer, event)]);
+    expect(results.map((r) => r.outcome).sort()).toEqual(['applied', 'duplicate']);
+    const decisions = await decisionCount(seeded.requestId, 'ADMISSION_WITHDRAWN');
+    expect(decisions).toBe(1);
+    expect((await deliver(consumer, event)).outcome).toBe('duplicate');
+    // the marker gone: the durable operation key still absorbs it
+    expect(await redeliverWithoutMarker(consumer, event)).toBe('skipped');
+    expect(await decisionCount(seeded.requestId, 'ADMISSION_WITHDRAWN')).toBe(1);
+    expect(await offerStates(seeded.requestId)).toEqual({ [a.technicianId]: 'WITHDRAWN' });
+  });
+
+  test('D-9: an assigned technician is flagged for a person, never reassigned, and listed as a dispatch exception', async () => {
+    const a = world.technician();
+    const seeded = await world.seedAssigned(a.technicianId);
+    const event = suspended(a.technicianId);
+    const consumer = byName(TECHNICIAN_SUSPENDED_CONSUMER);
+    expect((await deliver(consumer, event)).outcome).toBe('applied');
+    expect(await decisionCount(seeded.requestId, 'ASSIGNED_TECHNICIAN_UNAVAILABLE')).toBe(1);
+    // the request keeps its state and its active assignment: no automatic reassignment (A-9)
+    expect((await world.loadRequest(seeded.requestId)).state).toBe('ASSIGNED');
+    expect(await redeliverWithoutMarker(consumer, event)).toBe('skipped');
+    expect(await decisionCount(seeded.requestId, 'ASSIGNED_TECHNICIAN_UNAVAILABLE')).toBe(1);
+    const { app } = world.build();
+    const listed = await app.queries.listOpenDispatchExceptions();
+    expect(listed.find((e) => e.service_request_id === seeded.requestId)).toMatchObject({
+      state: 'ASSIGNED',
+      reason: 'TECHNICIAN_SUSPENDED',
+    });
+  });
+
+  test('a stale availability event only removes: windows left change nothing, none left withdraws, and a later stale event never re-adds', async () => {
+    const a = world.technician();
+    const seeded = await world.seedOffering([a.technicianId]);
+    const consumer = byName(TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER);
+    expect(await deliver(consumer, availability(a.technicianId, 2))).toMatchObject({
+      outcome: 'applied',
+      result: 'skipped',
+    });
+    expect(await offerStates(seeded.requestId)).toEqual({ [a.technicianId]: 'OFFERED' });
+    await deliver(consumer, availability(a.technicianId, 0));
+    expect(await offerStates(seeded.requestId)).toEqual({ [a.technicianId]: 'WITHDRAWN' });
+    // an older event that still carries windows arrives afterwards: candidacy is not restored
+    await deliver(consumer, availability(a.technicianId, 3));
+    expect(await offerStates(seeded.requestId)).toEqual({ [a.technicianId]: 'WITHDRAWN' });
+    expect(
+      await countRows(
+        'SELECT count(*) AS n FROM fulfillment.match_candidates WHERE service_request_id = $1 AND technician_id = $2',
+        [seeded.requestId, a.technicianId],
+      ),
+    ).toBe(1);
+  });
+
+  test('a technician block withdraws candidacy; a contractor block names no technician and changes nothing here', async () => {
+    const a = world.technician();
+    const b = world.technician();
+    const seeded = await world.seedOffering([a.technicianId, b.technicianId]);
+    const consumer = byName(ELIGIBILITY_BLOCK_CREATED_CONSUMER);
+    expect(await deliver(consumer, blockCreated('contractor', randomUUID()))).toMatchObject({
+      result: 'skipped',
+    });
+    expect(await offerStates(seeded.requestId)).toEqual({
+      [a.technicianId]: 'OFFERED',
+      [b.technicianId]: 'OFFERED',
+    });
+    await deliver(consumer, blockCreated('technician', b.technicianId));
+    expect(await offerStates(seeded.requestId)).toEqual({
+      [a.technicianId]: 'OFFERED',
+      [b.technicianId]: 'WITHDRAWN',
+    });
+  });
+
+  test('a diagnostic result records one decision on each open request of the case and changes nothing else', async () => {
+    const a = world.technician();
+    const open = await world.seedOffering([a.technicianId]);
+    const caseId = await inTx(async (tx) => {
+      const found = await serviceRequestRepository.loadServiceRequest(tx, open.requestId);
+      return found?.diagnosticCaseId ?? '';
+    });
+    const event = diagnosticResult(caseId);
+    const consumer = byName(DIAGNOSTIC_RESULT_READY_CONSUMER);
+    expect((await deliver(consumer, event)).outcome).toBe('applied');
+    expect(await decisionCount(open.requestId, 'DIAGNOSIS_RESULT_UPDATED')).toBe(1);
+    expect((await world.loadRequest(open.requestId)).state).toBe('OFFERING');
+    expect(await offerStates(open.requestId)).toEqual({ [a.technicianId]: 'OFFERED' });
+    expect(await redeliverWithoutMarker(consumer, event)).toBe('skipped');
+    expect(await decisionCount(open.requestId, 'DIAGNOSIS_RESULT_UPDATED')).toBe(1);
+    // an unknown case changes nothing
+    expect(await redeliverWithoutMarker(consumer, diagnosticResult(randomUUID()))).toBe('skipped');
+  });
+
+  test('D-3: the cancellation consumer sweeps only a request that is already CANCELLED, and never cancels one', async () => {
+    const a = world.technician();
+    const live = await world.seedOffering([a.technicianId]);
+    const consumer = byName(SERVICE_REQUEST_CANCELLED_CONSUMER);
+    const event = (requestId: string) =>
+      envelope(
+        'fixora.marketplace_fulfillment.service_request_cancelled',
+        {},
+        {
+          type: 'ServiceRequest',
+          id: requestId,
+        },
+      );
+    // an event for a request that is not cancelled: skipped, nothing changes
+    expect(await redeliverWithoutMarker(consumer, event(live.requestId))).toBe('skipped');
+    expect((await world.loadRequest(live.requestId)).state).toBe('OFFERING');
+    expect(await offerStates(live.requestId)).toEqual({ [a.technicianId]: 'OFFERED' });
+    // a residual open offer on a CANCELLED request (set directly, as a stale replica would leave it)
+    await inTx(async (tx) => {
+      const request = await serviceRequestRepository.loadServiceRequest(tx, live.requestId);
+      if (request === undefined) throw new Error('request');
+      await serviceRequestRepository.saveServiceRequest(tx, {
+        id: request.id,
+        state: 'CANCELLED',
+        version: request.version,
+      });
+    });
+    const swept = event(live.requestId);
+    expect((await deliver(consumer, swept)).outcome).toBe('applied');
+    expect(await offerStates(live.requestId)).toEqual({ [a.technicianId]: 'WITHDRAWN' });
+    expect(await redeliverWithoutMarker(consumer, swept)).toBe('skipped');
+    // an event that is not about a service request is ignored
+    expect(
+      await redeliverWithoutMarker(
+        consumer,
+        envelope('fixora.marketplace_fulfillment.service_request_cancelled', {}, { type: 'Other' }),
+      ),
+    ).toBe('skipped');
+  });
+
+  test('a consumer reads no other schema: its transaction writes only fulfillment rows and the platform marker', async () => {
+    const a = world.technician();
+    await world.seedOffering([a.technicianId]);
+    const before = await countRows(
+      "SELECT count(*) AS n FROM platform.outbox_events WHERE event_type LIKE 'fixora.marketplace_fulfillment.%'",
+    );
+    await deliver(byName(TECHNICIAN_SUSPENDED_CONSUMER), suspended(a.technicianId));
+    expect(
+      await countRows(
+        "SELECT count(*) AS n FROM platform.outbox_events WHERE event_type LIKE 'fixora.marketplace_fulfillment.%'",
+      ),
+    ).toBe(before);
+  });
+});

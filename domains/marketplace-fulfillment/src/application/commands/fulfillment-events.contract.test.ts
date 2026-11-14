@@ -195,8 +195,9 @@ describe('FIX-FUL-004 AC-01: the fourteen Fulfillment events', () => {
 
   test.each(BUILT)('%s: a field removed, or an extra field, is refused', (name, input) => {
     for (const key of Object.keys(input.payload)) {
-      const without = { ...input.payload };
-      delete without[key];
+      const without = Object.fromEntries(
+        Object.entries(input.payload).filter(([name]) => name !== key),
+      );
       const candidate = { ...envelopeOf(input), payload: without };
       expect(validateEvent(contracts, candidate).ok, `${name} without ${key}`).toBe(false);
     }
