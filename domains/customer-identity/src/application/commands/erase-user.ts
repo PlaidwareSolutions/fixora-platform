@@ -24,7 +24,8 @@ import {
 
 /** D11: the registry keys of the system actors that may invoke `EraseUserPersonalData`. */
 export const ERASE_USER_SYSTEM_ACTOR_KEYS: readonly string[] = Object.freeze([
-  'customer-identity.account-deleted',
+  // FIX-ID-006 Part B: the ADR-0017 hard-delete pass replaced the check-then-act consumer
+  'customer-identity.hard-delete',
 ]);
 
 export interface EraseUserInput {

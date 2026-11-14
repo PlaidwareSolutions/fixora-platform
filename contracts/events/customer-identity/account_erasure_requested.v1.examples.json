@@ -1,0 +1,27 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004273",
+    "event_type": "fixora.customer_identity.account_erasure_requested",
+    "event_version": 1,
+    "aggregate_type": "ErasureIntent",
+    "aggregate_id": "6f4e3d3c-2e1a-4c91-8a4d-000000007001",
+    "occurred_at": "2026-11-12T09:15:00.000Z",
+    "recorded_at": "2026-11-12T09:15:00.030Z",
+    "actor_type": "system",
+    "actor_id": "aaa3c48e-8396-4335-9f22-e62dd12af235",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000004273",
+    "causation_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005071",
+    "payload": {
+      "intent_id": "6f4e3d3c-2e1a-4c91-8a4d-000000007001",
+      "generation": 1,
+      "user_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004001",
+      "trigger": "ACCOUNT_DELETION",
+      "requested_at": "2026-11-12T09:15:00Z"
+    },
+    "metadata": {
+      "producer": "customer-identity",
+      "schema": "fixora.customer_identity.account_erasure_requested.v1"
+    }
+  }
+]

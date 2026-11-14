@@ -74,6 +74,8 @@ export const ROLE_REVOKED = identity('ROLE_REVOKED');
 export const USER_DELETION_DUE = identity('USER_DELETION_DUE');
 /** `RequestAccountDeletion` (FIX-ID-006 Part A, proposed amendment A-5). Identifiers and the instant only. */
 export const ACCOUNT_DELETION_REQUESTED = identity('ACCOUNT_DELETION_REQUESTED');
+/** ADR-0017 phase 1 (FIX-ID-006 Part B): an erasure intent for a due deletion request; nothing is erased yet. */
+export const ACCOUNT_ERASURE_REQUESTED = identity('ACCOUNT_ERASURE_REQUESTED');
 /** `CancelAccountDeletion` (FIX-ID-006 Part A, proposed amendment A-5). */
 export const ACCOUNT_DELETION_CANCELLED = identity('ACCOUNT_DELETION_CANCELLED');
 
@@ -86,7 +88,7 @@ export const ORGANIZATION_INVITATION_CREATED = identity('ORGANIZATION_INVITATION
 /** `AcceptOrganizationInvitation` (FIX-ID-007; amendment of 2026-11-07). */
 export const ORGANIZATION_INVITATION_ACCEPTED = identity('ORGANIZATION_INVITATION_ACCEPTED');
 
-/** The twenty-four registered events, in registry order. */
+/** The twenty-five registered events, in registry order. */
 export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] = Object.freeze([
   USER_REGISTERED,
   USER_VERIFIED,
@@ -108,6 +110,7 @@ export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] 
   USER_DELETION_DUE,
   ACCOUNT_DELETION_REQUESTED,
   ACCOUNT_DELETION_CANCELLED,
+  ACCOUNT_ERASURE_REQUESTED,
   ORGANIZATION_MEMBERSHIP_STARTED,
   ORGANIZATION_MEMBERSHIP_ENDED,
   ORGANIZATION_INVITATION_CREATED,

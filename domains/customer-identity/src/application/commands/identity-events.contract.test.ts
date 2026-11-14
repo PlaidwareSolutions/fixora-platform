@@ -213,7 +213,7 @@ const PRODUCED: readonly (readonly [IdentityEventFacts, EventActor])[] = [
 ];
 
 describe('the registered contracts (AC-01)', () => {
-  test('all twenty-four events are registered with a schema, examples and both registry fields (D5)', () => {
+  test('all twenty-five events are registered with a schema, examples and both registry fields (D5)', () => {
     expect(entries.map((entry) => entry.constant)).toEqual(
       CUSTOMER_IDENTITY_EVENTS.map((event) => event.constant),
     );

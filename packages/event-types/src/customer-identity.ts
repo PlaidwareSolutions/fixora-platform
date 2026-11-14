@@ -164,3 +164,12 @@ export interface AccountDeletionCancelledPayloadV1 {
   readonly user_id: string;
   readonly cancelled_at: string;
 }
+
+/** `ACCOUNT_ERASURE_REQUESTED` (FIX-ID-006 Part B): ADR-0017 phase 1, nothing erased yet. */
+export interface AccountErasureRequestedPayloadV1 {
+  readonly intent_id: string;
+  readonly generation: number;
+  readonly user_id: string;
+  readonly trigger: 'ACCOUNT_DELETION';
+  readonly requested_at: string;
+}

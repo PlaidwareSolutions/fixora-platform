@@ -251,6 +251,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'ORGANIZATION_INVITATION_ACCEPTED',
       'ACCOUNT_DELETION_REQUESTED',
       'ACCOUNT_DELETION_CANCELLED',
+      'ACCOUNT_ERASURE_REQUESTED',
     ]);
   });
 

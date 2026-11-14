@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "entries": [
     {
       "key": "anonymous",
@@ -232,6 +232,38 @@
       "owner": "FIX-FUL-002",
       "since": 17,
       "description": "The offer-expiry job of fixora-worker (FIX-FUL-002 Part B, ADR-0012 R4; the job itself is FIX-FUL-004's): the only system actor ExpireJobOffer accepts, closing an offer whose expiry time has passed; it evaluates no policy, bumps the request's version as the claim and appends one dispatch attempt, and writes no other aggregate."
+    },
+    {
+      "key": "customer-identity.deletion-due",
+      "actor_id": "aaa3c48e-8396-4335-9f22-e62dd12af235",
+      "kind": "consumer",
+      "owner": "FIX-ID-006",
+      "since": 18,
+      "description": "The Customer & Identity consumer of USER_DELETION_DUE (FIX-ID-006 Part B, ADR-0017 phase 1): records an erasure intent for a user whose deletion request is due; replaces the retired hold-port consumer."
+    },
+    {
+      "key": "customer-identity.deletion-reopened",
+      "actor_id": "f55ca9c5-c2d7-4f7b-a84e-1bbb0a027beb",
+      "kind": "consumer",
+      "owner": "FIX-ID-006",
+      "since": 18,
+      "description": "The Customer & Identity consumer of TRUST_RISK_DELETION_REOPENED (FIX-ID-006 Part B, ADR-0017): re-opens a vetoed erasure intent with a fresh generation, releases the held request and publishes the intent again."
+    },
+    {
+      "key": "customer-identity.hard-delete",
+      "actor_id": "39909abf-0f13-4a09-98df-1e22830c33b1",
+      "kind": "job",
+      "owner": "FIX-ID-006",
+      "since": 18,
+      "description": "The Customer & Identity erasure pass (FIX-ID-006 Part B, ADR-0017 phase 3): erases the personal data of users whose intent is cleared and past its veto window; the only actor EraseUserPersonalData accepts."
+    },
+    {
+      "key": "trust-risk.identity-deletion-requested",
+      "actor_id": "7a487d62-6a81-4df6-bc9c-567c9bebe132",
+      "kind": "consumer",
+      "owner": "FIX-ID-006",
+      "since": 18,
+      "description": "The Trust & Risk consumer of ACCOUNT_ERASURE_REQUESTED (FIX-ID-006 Part B, ADR-0017 phase 2): records a veto or a pending clearance in its own schema, as for any deleting domain."
     }
   ]
 }

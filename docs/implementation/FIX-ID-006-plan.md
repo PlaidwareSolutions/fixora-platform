@@ -145,3 +145,13 @@ Shared with concurrent lanes: `contracts/events/registry.json`, `platform/events
 ### Test plan
 
 Identity integration (intent record, idempotence, one per user, request moves, decision application incl. stale and out-of-order, hard delete erases and only then, rollback on a fault, database guard); T&R unit/architecture scan for the new consumer; worker end-to-end `identity-deletion.integration.test.ts` (fail closed with no window; clear then erase after the window; veto by a hold then nothing erased and request `HELD`; release then re-open then erase; hold read failing); registry, census and manifest tests; full battery on the final head.
+
+### Part B completion
+
+**Status:** Part B built; the requirement stays IN PROGRESS (Part C, the export, is not built). Review tier HIGH.
+
+**Built:** migration `0050_identity-deletion-intents.sql`; `erasure-intent-repository.ts`, `erasure-operations.ts` (intent, decisions, `runErasureHardDeletePass`), `erasure-consumers.ts`, `erasure-events.ts`; request-state moves (`hold`, `release`, `complete`) in `deletion-request-repository.ts`; event `ACCOUNT_ERASURE_REQUESTED` (payload `intent_id`, `generation`, `user_id`, `trigger`, `requested_at`; the field is `trigger`, not `reason`, because the identity events contract test forbids a `reason` field name); error `IDENTITY_ERASURE_OUT_OF_ORDER`; registry v18 with four actors (`customer-identity.deletion-due`, `.deletion-reopened`, `.hard-delete`, `trust-risk.identity-deletion-requested`); Trust & Risk consumer `createIdentityDeletionRequestedConsumer`; the old hold-port consumer deleted (B7); `docs/runbooks/account-erasure.md`; identity and Trust & Risk amendments and manifests.
+
+**Event flow:** workflow emits `USER_DELETION_DUE` (and marks the request `DUE`); `customer-identity.deletion-due` consumes it and emits `ACCOUNT_ERASURE_REQUESTED`; `trust-risk.identity-deletion-requested` consumes that (no Identity table read) and the sweep emits `TRUST_RISK_DELETION_CLEARED` / `_VETOED` / `_REOPENED`; `customer-identity.deletion-cleared|vetoed|reopened` apply them; the pass erases. The veto window is read and enforced only in Trust & Risk.
+
+**Tests:** identity integration `erasure.integration.test.ts` (7), worker end-to-end `identity-deletion.integration.test.ts` (6: fail closed with no window, clear then erase, hold veto then release then erase, a veto event winning before the pass, failing hold read, another domain's decision), the rewritten workflow test in `consumers.integration.test.ts`, census updates. Battery result recorded in the hand-back.
