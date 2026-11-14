@@ -12,10 +12,14 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 
 ## Switching it on (owner actions, in this order; none is done by the build)
 
+**The delay is the last switch.** A request becomes due only once the delay has a value, and a due request publishes `ACCOUNT_ERASURE_REQUESTED`. If no Trust & Risk consumer is composed to receive it, the event row is settled by redispatch with no consumer owed it and the intent strands as `REQUESTED` forever (symptom: a `REQUESTED` intent in `identity.deletion_intents` with no row in `risk.deletion_decisions`). So the receiving side comes first:
+
 1. Done (round 14): counsel approved the implemented erasure semantics.
-2. Decide the delay before a request is due (OD-ID-006-03 (b)) and give the workflow its rule; today it is the placeholder and nothing is due.
+2. A deployment change composes, in `fixora-worker`: the Trust & Risk consumer (`createIdentityDeletionRequestedConsumer`) with its event route, the sweep job (shared with Diagnosis and Home), and a scheduled job for `runErasureHardDeletePass`. The four Customer & Identity consumers are already composed and inert.
 3. Create, approve and activate a `trust-risk.deletion-veto-window` policy version. **Until a version is ACTIVE no intent can clear.**
-4. A deployment change composes, in `fixora-worker`: the Trust & Risk consumer (`createIdentityDeletionRequestedConsumer`) with its event route, the sweep job (shared), and a scheduled job for `runErasureHardDeletePass`. The four Customer & Identity consumers are already composed and inert.
+4. Only then decide the delay before a request is due (OD-ID-006-03 (b)) and give the workflow its rule. Before this step nothing is due, in any environment.
+
+**Recovering a stranded intent** (it was recorded before step 2 was done): do not edit the tables. With the consumer composed, republish the intent through the outbox mechanisms of the Diagnosis runbook ("Recovering a stuck delivery"): the row either was parked (`retryParked`) or settled without a consumer owed, in which case ask engineering to re-publish the stored `ACCOUNT_ERASURE_REQUESTED` envelope to the new consumer. Nothing was erased in the meantime.
 
 ## Behaviour to know
 
@@ -23,6 +27,16 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 - A cleared intent whose user cannot be erased (not closed, unknown) is retained and rolled back, never completed.
 - Recovering a stuck delivery: as in the Diagnosis runbook (consumer names `event-consumer:customer-identity.*`).
 - The old consumer that asked a hold port and then erased (check-then-act) is retired; the registry entry `customer-identity.account-deleted` stays (append-only).
+
+## Operator notes
+
+- **Head of line.** The pass takes the oldest cleared intents first. An intent that is retained for good (a user that cannot be erased, a request in an impossible state) is selected again on every pass, and `batchSize` of them starve the rest. **Watch the retained count** of each pass summary and look at the cause rather than raising the batch size, as in the Home runbook.
+
+## Watching it
+
+- Intents by state (`identity.deletion_intents`), requests by state (`identity.deletion_requests`), decisions by state (`risk.deletion_decisions`).
+- The retained count of the erasure pass summary; a `REQUESTED` intent older than the veto window with no decision row (the stranded symptom above, or an unreadable veto-window policy).
+- `platform.job_failures` rows `event-consumer:customer-identity.*` and `event-consumer:trust-risk.identity-deletion-requested`.
 
 ## What not to do
 

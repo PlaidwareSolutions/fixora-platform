@@ -418,6 +418,11 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     expect(await sweep(at(500))).toEqual({ cleared: 0, vetoed: 0, reopened: 0 });
     expect(await erasePass(at(500))).toMatchObject({ erased: 0 });
     expect(await erased(user)).toBe(false);
+    // leave nothing pending for the next test: a veto closes this intent (its stuck delivery, when
+    // retried later, can then never clear it)
+    await appendDecision(VETOED, intent?.id ?? '', 1);
+    await deliver(VETOED);
+    expect(await intentOf(user)).toMatchObject({ state: 'VETOED' });
   });
 
   test('a clearance after the window erases the user once; a replayed delivery changes nothing; the request completes', async () => {
@@ -433,8 +438,7 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     // still inside the window nothing is erased: the pass reads the clock
     expect(await erasePass(at(WINDOW_HOURS - 1))).toMatchObject({ erased: 0 });
     expect(await erased(user)).toBe(false);
-    // the pending intent of the fail-closed test above is cleared and erased with it
-    expect((await erasePass(at(WINDOW_HOURS + 1))).erased).toBeGreaterThanOrEqual(1);
+    expect(await erasePass(at(WINDOW_HOURS + 1))).toMatchObject({ erased: 1 });
     expect(await erased(user)).toBe(true);
     expect(await requestState(user)).toBe('COMPLETED');
     expect(await count('SELECT count(*) AS n FROM identity.users WHERE id = $1', [user])).toBe(1);
@@ -468,12 +472,12 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     now = at(1 + WINDOW_HOURS);
     await sweep(now);
     await deliver(CLEARED);
-    expect((await erasePass(at(2 + WINDOW_HOURS))).erased).toBeGreaterThanOrEqual(1);
+    expect(await erasePass(at(2 + WINDOW_HOURS))).toMatchObject({ erased: 1 });
     expect(await requestState(user)).toBe('COMPLETED');
     await retireWindow(handle);
   });
 
-  test('a hold placed after the clearance and before the erase is not noticed by the sweep, but a veto event still wins until the pass runs (tolerance recorded in the runbook)', async () => {
+  test('a veto event delivered after the clearance and before the pass wins: the pass lists nothing to erase (the lock-then-re-read guard itself is proved in the identity suite; the exposure window is the DIAG-008 Q-1 tolerance in the runbook)', async () => {
     now = T0;
     const handle = await activateWindow(WINDOW_HOURS);
     const user = await dueUser();
@@ -503,6 +507,8 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     expect(await decisions(intent?.id ?? '')).toEqual([]);
     expect(await erasePass(at(500))).toMatchObject({ erased: 0 });
     expect(await erased(user)).toBe(false);
+    await appendDecision(VETOED, intent?.id ?? '', 1); // leave nothing pending
+    await deliver(VETOED);
     await retireWindow(handle);
   });
 

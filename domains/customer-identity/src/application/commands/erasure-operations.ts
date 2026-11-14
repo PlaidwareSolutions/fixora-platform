@@ -122,7 +122,10 @@ export async function applyVeto(
     generation: input.generation,
   });
   if (applied === undefined) return 'skipped';
-  await deletionRequestRepository.hold(tx, applied.deletionRequestId);
+  // fail closed: an intent and its request move together; a request not in `DUE` rolls the veto back
+  // and the delivery is retried until an operator looks (never a half-applied decision)
+  const held = await deletionRequestRepository.hold(tx, applied.deletionRequestId);
+  if (held === undefined) throw new TypeError('applyVeto: the deletion request is not DUE');
   return 'applied';
 }
 
@@ -150,6 +153,9 @@ export async function reopenErasureIntent(
   });
   if (intent === undefined) {
     const current = await erasureIntentRepository.find(tx, input.intentId);
+    // REQUESTED: the re-open overtook its veto (the normal race). CLEARED at the same generation is
+    // reachable only through a Trust & Risk producer bug (a re-open for an intent it cleared); it
+    // deliberately retries to an operator failure record rather than being consumed (fail closed).
     if (
       current?.generation === input.generation &&
       (current.state === 'REQUESTED' || current.state === 'CLEARED')
@@ -158,7 +164,9 @@ export async function reopenErasureIntent(
     }
     return 'skipped';
   }
-  await deletionRequestRepository.release(tx, intent.deletionRequestId);
+  const released = await deletionRequestRepository.release(tx, intent.deletionRequestId);
+  if (released === undefined)
+    throw new TypeError('reopenErasureIntent: the deletion request is not HELD');
   await runtime.outbox.append(tx, accountErasureRequestedEvent(actor, intent));
   return 'applied';
 }
@@ -227,7 +235,8 @@ export async function runErasureHardDeletePass(
   return Object.freeze({ examined: due.length, erased, retained });
 }
 
-async function eraseOne(
+/** One intent in its own transaction (exported for the lock-then-re-read test; not a contract). */
+export async function eraseOne(
   runtime: CommandRuntime,
   database: Pick<Database, 'transaction'>,
   actor: { readonly type: 'system'; readonly id: string },
@@ -249,10 +258,12 @@ async function eraseOne(
       throw new TypeError('the user could not be erased');
     }
     await erasureIntentRepository.markDeleted(tx, { id: intent.id, deletedAt: now });
-    await deletionRequestRepository.complete(tx, {
+    const completed = await deletionRequestRepository.complete(tx, {
       id: intent.deletionRequestId,
       completedAt: now,
     });
+    // fail closed: the erasure, the intent and the request complete together or not at all
+    if (completed === undefined) throw new TypeError('the deletion request is not DUE or HELD');
     await audit(runtime, tx, {
       actor,
       action: 'identity.erasure_intent.completed',

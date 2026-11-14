@@ -17,7 +17,6 @@ import {
 import {
   type FixtureDeletionRule,
   type RetentionHoldPort,
-  UNRESOLVED_RETENTION_HOLDS,
   createCustomerIdentityWorker,
 } from '@fixora/domain-customer-identity/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
@@ -131,9 +130,10 @@ export interface WorkerBootstrapOptions {
    */
   readonly repositoryRoot?: string;
   /**
-   * Test-only (FIX-ID-004 D10, D11): the deletion consumer's hold port and the fixture rule standing
-   * in for OD-0011-2. `main.ts` never passes it: production wires `UNRESOLVED_RETENTION_HOLDS`
-   * (OD-RISK-002-04) and no rule, so nothing is ever deleted.
+   * Test-only: the fixture rule standing in for OD-0011-2 (`main.ts` never passes it: production
+   * passes no rule, so nothing is ever due). `retentionHolds` is accepted and ignored since FIX-ID-006
+   * Part B (ADR-0017 retired the check-then-act hold port; the hold check is Trust & Risk's own
+   * consumer).
    */
   readonly customerIdentity?: {
     readonly retentionHolds?: RetentionHoldPort;
@@ -339,7 +339,6 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           logger,
           telemetry,
           outbox,
-          retentionHolds: options.customerIdentity?.retentionHolds ?? UNRESOLVED_RETENTION_HOLDS,
           accountDeletion: accountDeletionSettings,
           ...(organizationInvitations === undefined ? {} : { organizationInvitations }),
           ...(options.customerIdentity?.fixtureDeletionRule === undefined

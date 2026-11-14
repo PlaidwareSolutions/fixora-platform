@@ -29,6 +29,9 @@ import {
   valueOf,
 } from './application-integration.test-support.js';
 import { createCustomerIdentityWorker } from '../../contracts/application.js';
+import { createCommandRuntime } from './command-support.js';
+import { eraseOne } from './erasure-operations.js';
+import { IDENTITY_STORE } from './store.js';
 import { connectTestDatabase } from '../../infrastructure/repositories/identity.test-support.js';
 
 /**
@@ -302,6 +305,67 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol', () =>
     expect(await requestState(active.userId)).toBe('DUE');
   });
 
+  const runtime = () =>
+    createCommandRuntime({
+      store: IDENTITY_STORE,
+      logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+      clock: () => now,
+    });
+  const hardActor = () => ({
+    type: 'system' as const,
+    id: systemActorId('customer-identity.hard-delete', SYSTEM_ACTORS),
+  });
+
+  test('HIGH review: the lock-then-re-read guard: eraseOne called on an intent that is already VETOED (window past) retains it and erases nothing', async () => {
+    now = T0;
+    const { userId } = await dueUser();
+    await due(userId);
+    const intent = await intentOf(userId);
+    await clear(intent?.id ?? '');
+    // the veto lands after the clearance (a hold wins until the delete), the window is long past
+    expect(await decision('vetoed', intent?.id ?? '', 1)).toBe('applied');
+    now = new Date(T0.getTime() + 500 * HOUR);
+    const outcome = await unit(() => eraseOne(runtime(), db(), hardActor(), intent?.id ?? ''));
+    expect(outcome).toBe('retained');
+    expect(await erased(userId)).toBe(false);
+    expect(await intentOf(userId)).toMatchObject({ state: 'VETOED' });
+    expect(await requestState(userId)).toBe('HELD');
+  });
+
+  test('HIGH review: a request that is not DUE or HELD at the erase rolls everything back: the user stays, the intent stays CLEARED', async () => {
+    now = T0;
+    const { userId } = await dueUser();
+    await due(userId);
+    const intent = await intentOf(userId);
+    await clear(intent?.id ?? '');
+    // force an impossible request state past the guard (test-only), as a corrupted row would be
+    await sql(
+      'ALTER TABLE identity.deletion_requests DISABLE TRIGGER deletion_requests_guard_update',
+    );
+    try {
+      await sql(
+        "UPDATE identity.deletion_requests SET state = 'CANCELLED', due_at = NULL, cancelled_at = now() WHERE user_id = $1",
+        [userId],
+      );
+    } finally {
+      await sql(
+        'ALTER TABLE identity.deletion_requests ENABLE TRIGGER deletion_requests_guard_update',
+      );
+    }
+    now = new Date(T0.getTime() + 500 * HOUR);
+    await expect(
+      unit(() => eraseOne(runtime(), db(), hardActor(), intent?.id ?? '')),
+    ).rejects.toThrow(TypeError);
+    expect(await erased(userId)).toBe(false);
+    expect(await intentOf(userId)).toMatchObject({ state: 'CLEARED' });
+    // the pass retains it (and logs the code) instead of failing the batch
+    expect((await pass(now)).retained).toBeGreaterThanOrEqual(1); // earlier tests leave their own
+    expect(await erased(userId)).toBe(false);
+    expect(await intentOf(userId)).toMatchObject({ state: 'CLEARED' });
+  });
+
   test('the pass refuses an actor other than customer-identity.hard-delete, and the database guard refuses a forbidden intent move or a delete', async () => {
     await expect(
       unit(() =>
@@ -330,6 +394,13 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol', () =>
       ),
     ).toBe('refused');
     expect(await attempt('DELETE FROM identity.deletion_intents WHERE id = $1')).toBe('refused');
+    // VETOED to CLEARED is not a move (a veto is only left by a re-open)
+    await decision('vetoed', intent?.id ?? '', 1);
+    expect(
+      await attempt(
+        "UPDATE identity.deletion_intents SET state = 'CLEARED', window_ends_at = now(), decided_at = now() WHERE id = $1",
+      ),
+    ).toBe('refused');
     expect(
       await attempt('UPDATE identity.deletion_intents SET window_ends_at = now() WHERE id = $1'),
     ).toBe('refused');
