@@ -156,6 +156,52 @@ export const offerExpiryJob = (
   value: unknown,
 ): SystemActor => systemActorOf(runtime, OFFER_EXPIRY_JOB_KEY, operation, value);
 
+/**
+ * A registered Fulfillment consumer actor (FIX-FUL-004 D-7): a `system` actor whose registry entry is
+ * of kind `consumer` and whose key is in this domain's namespace. The only system actors, beside the
+ * matching job, that `WithdrawAdmission` accepts.
+ */
+export function fulfillmentConsumer(
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): SystemActor {
+  const registry = runtime.systemActors ?? SYSTEM_ACTORS;
+  const candidate = isRecord(value) ? value : {};
+  const id = candidate.id;
+  const entry =
+    typeof id === 'string'
+      ? registry.entries.find((e) => e.actor_id.toLowerCase() === id.toLowerCase())
+      : undefined;
+  if (
+    candidate.type !== 'system' ||
+    typeof id !== 'string' ||
+    actorViolation(candidate.type, id, registry) !== undefined ||
+    entry?.kind !== 'consumer' ||
+    !entry.key.startsWith('fulfillment.')
+  ) {
+    throw new TypeError(
+      `${operation}: actor must be a registered Fulfillment consumer (FIX-FUL-004)`,
+    );
+  }
+  return Object.freeze({ type: 'system', id: id.toLowerCase() });
+}
+
+/** A user, the matching job or a Fulfillment consumer: who may withdraw an admission. */
+export function userOrMatchingJobOrConsumer(
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): Actor {
+  if (!isRecord(value) || value.type !== 'system') return userActor(value, operation);
+  const key = [...(runtime.systemActors ?? SYSTEM_ACTORS).entries].find(
+    (e) => typeof value.id === 'string' && e.actor_id.toLowerCase() === value.id.toLowerCase(),
+  )?.key;
+  return key === MATCHING_JOB_KEY
+    ? matchingJob(runtime, operation, value)
+    : fulfillmentConsumer(runtime, operation, value);
+}
+
 /** A user, or the matching job: the shape of the commands the jobs and the audited script share. */
 export function userOrMatchingJob(
   runtime: FulfillmentRuntime,
@@ -287,14 +333,22 @@ export async function claimOperation(
   return false;
 }
 
+/**
+ * Hands the transition records of a command to the sink in the caller's transaction, naming who acted
+ * (ADR-0012 R2 to R5): the actor of the command, never a body field. Guard G-1 holds that every
+ * state-changing command calls it, and that every call passes the actor.
+ */
 export async function handOver(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   operation: string,
   records: readonly (TransitionRecord | undefined)[],
+  actor: Actor,
 ): Promise<void> {
   const present = records.filter((r): r is TransitionRecord => r !== undefined);
-  if (present.length > 0) await runtime.transitions.record(tx, present, { operation });
+  if (present.length > 0) {
+    await runtime.transitions.record(tx, present, { operation, actor: auditActor(actor) });
+  }
 }
 
 // policy ----------------------------------------------------------------------------------------

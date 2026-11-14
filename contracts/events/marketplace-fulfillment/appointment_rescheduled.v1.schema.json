@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:appointment_rescheduled:v1",
+  "title": "fixora.marketplace_fulfillment.appointment_rescheduled payload, version 1",
+  "description": "An appointment was superseded by a replacement (RescheduleAppointment). Names the replacement so a consumer needs no order. Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "appointment_id",
+    "replacement_appointment_id",
+    "service_request_id",
+    "technician_id",
+    "side",
+    "rescheduled_at"
+  ],
+  "properties": {
+    "appointment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "replacement_appointment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "side": {
+      "type": "string",
+      "enum": ["HOMEOWNER", "TECHNICIAN", "OPERATIONS"]
+    },
+    "rescheduled_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

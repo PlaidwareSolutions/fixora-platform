@@ -1,0 +1,50 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-ca4f3a4d9bf7",
+    "event_type": "fixora.marketplace_fulfillment.job_declined",
+    "event_version": 1,
+    "aggregate_type": "JobOffer",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000006",
+    "occurred_at": "2026-11-14T15:30:00.000Z",
+    "recorded_at": "2026-11-14T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000020",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000005040",
+    "causation_id": null,
+    "payload": {
+      "job_offer_id": "7a3b5c10-4d2e-4f60-8a1b-000000000006",
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000007",
+      "responded_at": "2026-11-14T15:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "marketplace-fulfillment",
+      "schema": "fixora.marketplace_fulfillment.job_declined.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-253036daf567",
+    "event_type": "fixora.marketplace_fulfillment.job_declined",
+    "event_version": 1,
+    "aggregate_type": "JobOffer",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000006",
+    "occurred_at": "2026-11-14T15:30:00.000Z",
+    "recorded_at": "2026-11-14T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000020",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000005040",
+    "causation_id": null,
+    "payload": {
+      "job_offer_id": "7a3b5c10-4d2e-4f60-8a1b-000000000006",
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000007",
+      "responded_at": "2026-11-14T15:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "marketplace-fulfillment",
+      "schema": "fixora.marketplace_fulfillment.job_declined.v1"
+    }
+  }
+]

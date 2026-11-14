@@ -170,7 +170,7 @@ export async function assignTechnician(
       resource: { type: 'service_request', id: requestId },
       reason: 'MANUAL_DISPATCH',
     });
-    await handOver(runtime, tx, operation, [result.transition]);
+    await handOver(runtime, tx, operation, [result.transition], actor);
     return await view('changed');
   });
 }

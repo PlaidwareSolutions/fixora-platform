@@ -32,7 +32,6 @@
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-retention": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
@@ -41,13 +40,18 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fixora/event-types": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
+    "@fixora/platform-scheduler": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

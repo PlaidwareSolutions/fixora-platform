@@ -151,3 +151,21 @@ export type {
   TechnicianInvitedPayloadV1,
   TechnicianSuspendedPayloadV1,
 } from './marketplace-supply.js';
+
+// FIX-FUL-004 D-5: the fourteen registered Marketplace Fulfillment payloads
+export type {
+  AppointmentCancelledPayloadV1,
+  AppointmentRescheduledPayloadV1,
+  AppointmentScheduledPayloadV1,
+  JobAcceptedPayloadV1,
+  JobDeclinedPayloadV1,
+  JobOfferExpiredPayloadV1,
+  JobOfferedPayloadV1,
+  ManualDispatchRequiredPayloadV1,
+  MatchCandidatesGeneratedPayloadV1,
+  MatchingStartedPayloadV1,
+  ServiceRequestedPayloadV1,
+  TechnicianArrivedPayloadV1,
+  TechnicianAssignedPayloadV1,
+  TechnicianEnRoutePayloadV1,
+} from './marketplace-fulfillment.js';

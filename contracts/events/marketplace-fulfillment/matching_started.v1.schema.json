@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:matching_started:v1",
+  "title": "fixora.marketplace_fulfillment.matching_started payload, version 1",
+  "description": "Matching began for a request (StartMatching; CREATED to MATCHING). Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service_request_id", "state"],
+  "properties": {
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["MATCHING"]
+    }
+  }
+}

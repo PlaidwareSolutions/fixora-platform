@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:job_declined:v1",
+  "title": "fixora.marketplace_fulfillment.job_declined payload, version 1",
+  "description": "The offered technician declined (DeclineJobOffer; OFFERED to DECLINED). Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["job_offer_id", "service_request_id", "technician_id", "responded_at"],
+  "properties": {
+    "job_offer_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "responded_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

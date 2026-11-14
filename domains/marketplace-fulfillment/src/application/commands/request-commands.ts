@@ -221,16 +221,22 @@ export async function createServiceRequest(
     });
     await runtime.availability.addWindows(tx, id, input.windows);
     await recordPolicyDecision(runtime, tx, id, decision, now);
-    await handOver(runtime, tx, operation, [
-      {
-        aggregate: 'ServiceRequest',
-        operation: 'createServiceRequest',
-        aggregateId: id,
-        versionRead: 0,
-        from: 'NONE',
-        to: created.state,
-      },
-    ]);
+    await handOver(
+      runtime,
+      tx,
+      operation,
+      [
+        {
+          aggregate: 'ServiceRequest',
+          operation: 'createServiceRequest',
+          aggregateId: id,
+          versionRead: 0,
+          from: 'NONE',
+          to: created.state,
+        },
+      ],
+      actor,
+    );
     return { outcome: 'created', aggregateId: id, data: toResult(created) };
   });
 }
@@ -247,7 +253,7 @@ export async function startMatching(
   input: StartMatchingInput,
 ): Promise<CommandResult<ServiceRequestResult>> {
   const operation = 'StartMatching';
-  userOrMatchingJob(runtime, operation, input.actor);
+  const actor = userOrMatchingJob(runtime, operation, input.actor);
   const requestId = readId(input.requestId, 'requestId');
   readId(input.operationId, 'operationId');
   return observed(runtime, operation, requestId, async () => {
@@ -269,7 +275,7 @@ export async function startMatching(
     const request = await loadOrThrow(runtime, tx, requestId);
     const move = startMatchingRule(request);
     const saved = await runtime.requests.saveServiceRequest(tx, move.change);
-    await handOver(runtime, tx, operation, [move.transition]);
+    await handOver(runtime, tx, operation, [move.transition], actor);
     return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
   });
 }
@@ -322,7 +328,7 @@ export async function escalateManualDispatch(
         reason: input.reasonCode,
       });
     }
-    await handOver(runtime, tx, operation, records);
+    await handOver(runtime, tx, operation, records, actor);
     return {
       outcome: 'changed',
       aggregateId: requestId,
@@ -422,7 +428,7 @@ export async function cancelServiceRequest(
       resource: { type: 'service_request', id: requestId },
       reason: input.reasonCode,
     });
-    await handOver(runtime, tx, operation, records);
+    await handOver(runtime, tx, operation, records, actor);
     return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
   });
 }

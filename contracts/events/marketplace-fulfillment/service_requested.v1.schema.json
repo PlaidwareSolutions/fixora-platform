@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:service_requested:v1",
+  "title": "fixora.marketplace_fulfillment.service_requested payload, version 1",
+  "description": "A homeowner request for service was created (CreateServiceRequest). References by id only: the requester, the property and the diagnostic case. No address, postal code, name, availability window or free text. Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "service_request_id",
+    "requester_user_id",
+    "property_id",
+    "diagnostic_case_id",
+    "trade_code",
+    "service_region_id",
+    "state",
+    "requested_at"
+  ],
+  "properties": {
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "requester_user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "diagnostic_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "trade_code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "service_region_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["CREATED"]
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
