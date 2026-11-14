@@ -148,3 +148,19 @@ export interface UserDeletionDuePayloadV1 {
   readonly user_id: string;
   readonly effective_at: string;
 }
+
+/** `RequestAccountDeletion` (FIX-ID-006 Part A). Identifiers and the instant only. */
+export interface AccountDeletionRequestedPayloadV1 {
+  readonly deletion_request_id: string;
+  readonly user_id: string;
+  /** `REQUEST`: the user asked; `CLOSURE`: closing the account opened it (counsel round 14). */
+  readonly origin: 'REQUEST' | 'CLOSURE';
+  readonly requested_at: string;
+}
+
+/** `CancelAccountDeletion` (FIX-ID-006 Part A). Identifiers and the instant only. */
+export interface AccountDeletionCancelledPayloadV1 {
+  readonly deletion_request_id: string;
+  readonly user_id: string;
+  readonly cancelled_at: string;
+}

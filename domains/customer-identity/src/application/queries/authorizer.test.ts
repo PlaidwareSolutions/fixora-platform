@@ -105,7 +105,15 @@ describe('FIX-ID-005 createIdentityAuthorizer (D2, D14)', () => {
   });
 
   test('D3: the own-context keys are exactly the declarations marked ownContext', () => {
-    expect([...OWN_CONTEXT_PERMISSION_KEYS].sort()).toEqual(['account.read', 'account.register']);
+    // FIX-ID-006: a CLOSED account holds exactly these five keys; closing opens a deletion request
+    // (counsel round 14), so its holder must read and cancel it. Nothing else is own-context.
+    expect([...OWN_CONTEXT_PERMISSION_KEYS].sort()).toEqual([
+      'account.deletion.cancel',
+      'account.deletion.read',
+      'account.deletion.request',
+      'account.read',
+      'account.register',
+    ]);
   });
 });
 

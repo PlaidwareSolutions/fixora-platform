@@ -222,6 +222,30 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "ACCOUNT_DELETION_REQUESTED",
+      "event_type": "fixora.customer_identity.account_deletion_requested",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/account_deletion_requested.v1.schema.json",
+      "examples": "customer-identity/account_deletion_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "ACCOUNT_DELETION_CANCELLED",
+      "event_type": "fixora.customer_identity.account_deletion_cancelled",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/account_deletion_cancelled.v1.schema.json",
+      "examples": "customer-identity/account_deletion_cancelled.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "ORGANIZATION_MEMBERSHIP_STARTED",
       "event_type": "fixora.customer_identity.organization_membership_started",
       "owner": "customer-identity",

@@ -14,6 +14,8 @@ export const ROUTES = Object.freeze({
   resetPassword: '/reset-password',
   /** FIX-HO-021: list, add and remove passkeys. */
   accountPasskeys: '/account/passkeys',
+  /** FIX-ID-006: consents, closing the account and asking for deletion. */
+  accountPrivacy: '/account/privacy',
   onboardingTerms: '/onboarding/terms',
   onboardingHousehold: '/onboarding/household',
   home: '/home',

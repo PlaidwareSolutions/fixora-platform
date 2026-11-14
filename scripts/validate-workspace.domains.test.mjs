@@ -233,8 +233,14 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'RevokeOrganizationInvitation',
       'RemoveOrganizationMember',
       'ChangeOrganizationMemberRoles',
+      'RequestAccountDeletion',
+      'CancelAccountDeletion',
     ]);
-    assert.deepEqual(amendedNames(identitySpec, 8), ['ListOrganizationMembers']);
+    assert.deepEqual(amendedNames(identitySpec, 8), [
+      'ListOrganizationMembers',
+      'GetConsentHistory',
+      'GetAccountDeletionStatus',
+    ]);
     assert.deepEqual(amendedNames(identitySpec, 9), [
       'USER_REINSTATED',
       'HOUSEHOLD_OWNER_PROMOTED',
@@ -243,6 +249,8 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'ORGANIZATION_MEMBERSHIP_ENDED',
       'ORGANIZATION_INVITATION_CREATED',
       'ORGANIZATION_INVITATION_ACCEPTED',
+      'ACCOUNT_DELETION_REQUESTED',
+      'ACCOUNT_DELETION_CANCELLED',
     ]);
   });
 

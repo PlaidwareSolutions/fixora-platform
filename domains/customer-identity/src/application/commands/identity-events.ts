@@ -3,6 +3,8 @@ import type { OutboxEventInput } from '@fixora/platform-outbox';
 import { type JsonObject, isRecord } from '@fixora/shared-types';
 
 import {
+  ACCOUNT_DELETION_CANCELLED,
+  ACCOUNT_DELETION_REQUESTED,
   COMMUNICATION_PREFERENCE_CHANGED,
   CONSENT_GRANTED,
   CONSENT_WITHDRAWN,
@@ -171,6 +173,20 @@ const EVENT_SPECS: Readonly<Record<string, EventSpec>> = Object.freeze({
     USER_DELETION_DUE,
     pick('USER_DELETION_DUE', ['user_id', 'effective_at']),
   ),
+  // FIX-ID-006 Part A: identifiers and the instant only
+  ACCOUNT_DELETION_REQUESTED: spec(
+    ACCOUNT_DELETION_REQUESTED,
+    pick('ACCOUNT_DELETION_REQUESTED', [
+      'deletion_request_id',
+      'user_id',
+      'origin',
+      'requested_at',
+    ]),
+  ),
+  ACCOUNT_DELETION_CANCELLED: spec(
+    ACCOUNT_DELETION_CANCELLED,
+    pick('ACCOUNT_DELETION_CANCELLED', ['deletion_request_id', 'user_id', 'cancelled_at']),
+  ),
   // FIX-ID-007: identifiers, role keys and the expiry only; no event ever carries the link or secret
   ORGANIZATION_MEMBERSHIP_STARTED: spec(
     ORGANIZATION_MEMBERSHIP_STARTED,
@@ -218,6 +234,7 @@ const AGGREGATE_TYPES: Readonly<Record<string, string>> = Object.freeze({
   household: 'Household',
   consent: 'Consent',
   terms_acceptance: 'TermsAcceptance',
+  deletion_request: 'DeletionRequest',
   communication_preference: 'CommunicationPreference',
   role_assignment: 'RoleAssignment',
   property_access_grant: 'PropertyAccessGrant',

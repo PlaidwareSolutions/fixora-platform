@@ -279,7 +279,8 @@ describe('FIX-ID-002 account and self-service commands through the API', () => {
       },
     ]);
     committedOneDomain();
-    expect(await kept()).toEqual({ ...before, audit: before.audit + 1 });
+    // closing audits itself and the deletion request it opens (counsel round 14)
+    expect(await kept()).toEqual({ ...before, audit: before.audit + 2 });
     const counts = await rowCounts(a().admin);
     const refusals = [
       await consent(account, 'grant', 'marketing'), // a repeat of a state it is already in

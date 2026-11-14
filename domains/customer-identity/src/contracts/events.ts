@@ -31,6 +31,8 @@ export type {
   UserAccountPayloadV1,
   UserClosedPayloadV1,
   UserDeletionDuePayloadV1,
+  AccountDeletionRequestedPayloadV1,
+  AccountDeletionCancelledPayloadV1,
 } from '@fixora/event-types';
 
 /** The identity of a registered event: its catalog constant, type and payload version. */
@@ -70,6 +72,10 @@ export const ROLE_ASSIGNED = identity('ROLE_ASSIGNED');
 export const ROLE_REVOKED = identity('ROLE_REVOKED');
 /** `AccountDeletionWorkflow` (ADR-0011 "Account deletion"; D2, D10): nothing publishes it while OD-0011-2 is open. */
 export const USER_DELETION_DUE = identity('USER_DELETION_DUE');
+/** `RequestAccountDeletion` (FIX-ID-006 Part A, proposed amendment A-5). Identifiers and the instant only. */
+export const ACCOUNT_DELETION_REQUESTED = identity('ACCOUNT_DELETION_REQUESTED');
+/** `CancelAccountDeletion` (FIX-ID-006 Part A, proposed amendment A-5). */
+export const ACCOUNT_DELETION_CANCELLED = identity('ACCOUNT_DELETION_CANCELLED');
 
 /** `AcceptOrganizationInvitation` (FIX-ID-007; amendment of 2026-11-07). */
 export const ORGANIZATION_MEMBERSHIP_STARTED = identity('ORGANIZATION_MEMBERSHIP_STARTED');
@@ -80,7 +86,7 @@ export const ORGANIZATION_INVITATION_CREATED = identity('ORGANIZATION_INVITATION
 /** `AcceptOrganizationInvitation` (FIX-ID-007; amendment of 2026-11-07). */
 export const ORGANIZATION_INVITATION_ACCEPTED = identity('ORGANIZATION_INVITATION_ACCEPTED');
 
-/** The twenty-two registered events, in registry order. */
+/** The twenty-four registered events, in registry order. */
 export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] = Object.freeze([
   USER_REGISTERED,
   USER_VERIFIED,
@@ -100,6 +106,8 @@ export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] 
   ROLE_ASSIGNED,
   ROLE_REVOKED,
   USER_DELETION_DUE,
+  ACCOUNT_DELETION_REQUESTED,
+  ACCOUNT_DELETION_CANCELLED,
   ORGANIZATION_MEMBERSHIP_STARTED,
   ORGANIZATION_MEMBERSHIP_ENDED,
   ORGANIZATION_INVITATION_CREATED,

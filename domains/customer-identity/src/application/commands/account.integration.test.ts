@@ -176,7 +176,12 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
     expect(after?.identities).toEqual(before?.identities);
     const auditAfter = await readAuditEvents(db(), { actorId: target.userId });
     expect(auditAfter.slice(0, auditBefore.length)).toEqual(auditBefore);
-    expect(auditAfter.at(-1)?.action).toBe('identity.user.close');
+    expect(
+      auditAfter
+        .slice(-2)
+        .map((row) => row.action)
+        .sort(),
+    ).toEqual(['identity.deletion_request.request', 'identity.user.close']);
     const version = valueOf(closed).data.version;
     const refusals = await Promise.all([
       h().run((tx) =>
@@ -414,6 +419,7 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
       { household_id: householdId, household_member_id: firstMember.id, user_id: first.userId },
     ]);
     expect(closed.tables).toEqual([
+      'identity.deletion_requests',
       'identity.household_members',
       'identity.households',
       'identity.users',
@@ -421,7 +427,9 @@ describe('FIX-ID-002 Account commands against a real PostgreSQL', () => {
       'platform.outbox_events',
     ]);
     t1();
-    const audit = (await readAuditEvents(db(), { actorId: owner.userId })).at(-1);
+    const audit = (await readAuditEvents(db(), { actorId: owner.userId })).find(
+      (row) => row.action === 'identity.user.close',
+    );
     expect(audit?.after_summary).toMatchObject({
       promotions: [{ household_id: householdId, user_id: first.userId }],
     });

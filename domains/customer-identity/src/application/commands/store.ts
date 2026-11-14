@@ -10,6 +10,7 @@ import {
   runSuspendUser,
   runVerifyUser,
 } from '../../infrastructure/repositories/account-transitions.js';
+import { deletionRequestRepository } from '../../infrastructure/repositories/deletion-request-repository.js';
 import { applicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import {
   runAcceptTerms,
@@ -76,6 +77,13 @@ export interface IdentityStore {
   readonly loadAssignmentFacts: typeof roleCatalogRepository.loadAssignmentFacts;
   readonly erasePersonalData: typeof userAccountRepository.erasePersonalData;
   readonly listClosedUnerasedUsers: typeof userAccountRepository.listClosedUnerasedUsers;
+  readonly recordDeletionRequest: typeof deletionRequestRepository.record;
+  readonly findOpenDeletionRequest: typeof deletionRequestRepository.findOpen;
+  readonly findLatestDeletionRequest: typeof deletionRequestRepository.findLatest;
+  readonly cancelDeletionRequest: typeof deletionRequestRepository.cancel;
+  readonly markDeletionRequestDue: typeof deletionRequestRepository.markDue;
+  readonly listDueDeletionRequests: typeof deletionRequestRepository.listDue;
+  readonly lockUserForDeletionRequest: typeof deletionRequestRepository.lockUser;
   readonly loadHousehold: typeof householdRepository.loadHousehold;
   readonly lockUsersForShare: typeof lockUsersForShare;
   readonly actorRefusal: typeof actorRefusal;
@@ -128,6 +136,20 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
   listClosedUnerasedUsers: (
     ...args: Parameters<typeof userAccountRepository.listClosedUnerasedUsers>
   ) => userAccountRepository.listClosedUnerasedUsers(...args),
+  recordDeletionRequest: (...args: Parameters<typeof deletionRequestRepository.record>) =>
+    deletionRequestRepository.record(...args),
+  findOpenDeletionRequest: (...args: Parameters<typeof deletionRequestRepository.findOpen>) =>
+    deletionRequestRepository.findOpen(...args),
+  findLatestDeletionRequest: (...args: Parameters<typeof deletionRequestRepository.findLatest>) =>
+    deletionRequestRepository.findLatest(...args),
+  cancelDeletionRequest: (...args: Parameters<typeof deletionRequestRepository.cancel>) =>
+    deletionRequestRepository.cancel(...args),
+  markDeletionRequestDue: (...args: Parameters<typeof deletionRequestRepository.markDue>) =>
+    deletionRequestRepository.markDue(...args),
+  listDueDeletionRequests: (...args: Parameters<typeof deletionRequestRepository.listDue>) =>
+    deletionRequestRepository.listDue(...args),
+  lockUserForDeletionRequest: (...args: Parameters<typeof deletionRequestRepository.lockUser>) =>
+    deletionRequestRepository.lockUser(...args),
   loadHousehold: (...args: Parameters<typeof householdRepository.loadHousehold>) =>
     householdRepository.loadHousehold(...args),
   lockUsersForShare,

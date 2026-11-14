@@ -41,6 +41,7 @@ const TABLE: readonly Row[] = [
     false,
   ],
   ['GET', '/api/v1/me/consents', 'getEffectiveConsent', 'consent.read', false, false, false],
+  ['GET', '/api/v1/me/consents/history', 'getConsentHistory', 'consent.read', false, false, false],
   [
     'POST',
     '/api/v1/me/consents/:consentType/grant',
@@ -79,6 +80,33 @@ const TABLE: readonly Row[] = [
     false,
   ],
   ['POST', '/api/v1/me/close', 'closeOwnAccount', 'account.close', true, true, false],
+  [
+    'GET',
+    '/api/v1/me/deletion-request',
+    'getAccountDeletionStatus',
+    'account.deletion.read',
+    false,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/me/deletion-request',
+    'requestAccountDeletion',
+    'account.deletion.request',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/me/deletion-request/cancel',
+    'cancelAccountDeletion',
+    'account.deletion.cancel',
+    true,
+    false,
+    false,
+  ],
   ['POST', '/api/v1/households', 'createHousehold', 'household.create', true, false, false],
   ['GET', '/api/v1/households/:householdId', 'getHousehold', 'household.read', false, false, false],
   [
@@ -255,7 +283,9 @@ describe('the Customer & Identity route table (AC-01)', () => {
         route.operationId !== 'confirmRecentSignIn',
     );
     expect(reads.map((route) => route.operationId).sort()).toEqual([
+      'getAccountDeletionStatus',
       'getCommunicationPreferences',
+      'getConsentHistory',
       'getCurrentUserContext',
       'getEffectiveConsent',
       'getHousehold',
@@ -280,8 +310,8 @@ describe('the Customer & Identity route table (AC-01)', () => {
     expect(
       new Set([...ROUTES, ...ORGANIZATION_ROUTES].map((route) => route.access?.permission.key))
         .size,
-    ).toBe(30);
-    expect(declared.size).toBe(30);
+    ).toBe(33);
+    expect(declared.size).toBe(33);
   });
 
   test('self-service routes pass the acting user; an unregistered principal has none', async () => {
@@ -297,6 +327,10 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'getCommunicationPreferences',
       'updateCommunicationPreference',
       'closeOwnAccount',
+      'getConsentHistory',
+      'getAccountDeletionStatus',
+      'requestAccountDeletion',
+      'cancelAccountDeletion',
       'createHousehold',
     ]) {
       expect(await resourceOf(operationId, {}), operationId).toEqual({ type: 'user', id: USER });

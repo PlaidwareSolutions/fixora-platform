@@ -414,3 +414,17 @@ The domain foundation is complete when:
 # Amendment 2026-11-07: passkey recent sign-in and verification order (FIX-HO-021)
 
 Passkey registration and removal happen at the identity provider, so the API offers a recent-sign-in check (`GET /api/v1/me/recent-sign-in`) the client must pass first; the check is advisory until the founder decides on server-mediated registration, and it refuses any account that is not `ACTIVE`. Password and passkey credentials are created only after the account's address is proven (sign-up is email first).
+
+# Amendment 2026-11-12: Homeowner privacy controls, Part A (FIX-ID-006, proposed amendment A-5)
+
+**Recorded by the FIX-ID-006 plan (`docs/implementation/FIX-ID-006-plan.md`) for Part A of the requirement. It adds the deletion request and the consent history; the data-export operations (`RequestDataExport`, `GetPrivacyExportStatus` and their events) are Part C and are not recorded here.** Counsel approved the approach and the implemented defaults on 2026-11-11 (round 14); no concrete value is set by this amendment.
+
+- **Section 7, Command contract.** `RequestAccountDeletion` (Mutation) records the acting user's own request for deletion and returns it; a repeat while one is open returns the earlier one. It erases nothing and does not close the account. It needs a sign-in within 15 minutes (ADR-0014) and is an own-context permission, open to a suspended or `CLOSED` account (a closed holder who cancelled the request their closure opened can ask again).
+- **Section 7, Command contract.** `CancelAccountDeletion` (Mutation) cancels the acting user's own request while it is only requested; a request that is due is refused. Open to a `CLOSED` account (an own-context permission): cancelling does not reopen the account.
+- **Section 6, Invariants.** `CloseAccount` also opens a deletion request for the user when none is open (counsel round 14, OD-0011-2: closing an account is a deletion request); it still erases nothing.
+- **Section 8, Query Contract.** `GetConsentHistory` (Query) returns every grant and withdrawal recorded for the acting user, oldest first, from the append-only consent ledger.
+- **Section 8, Query Contract.** `GetAccountDeletionStatus` (Query) returns the acting user's most recent deletion request, or none. A request held by Trust & Risk is shown as due, with no sign of a hold.
+- **Section 9, Published canonical events.** `ACCOUNT_DELETION_REQUESTED` v1, published through the outbox with the request id, the user id, its `origin` (`REQUEST` or `CLOSURE`) and the instant, nothing else.
+- **Section 9, Published canonical events.** `ACCOUNT_DELETION_CANCELLED` v1, published through the outbox with the request id, the user id and the instant, nothing else.
+- **Section 16, Background jobs.** `AccountDeletionWorkflow` selects a user for `USER_DELETION_DUE` only when the user has an open `REQUESTED` deletion request, the account is `CLOSED` and both are older than the delay; it moves the request to `DUE` in the same transaction. The delay stays the governed placeholder (OD-0011-2: no value returned by counsel), so nothing is ever due in a real environment.
+- **Requirements.** FIX-ID-006 implements Part A; Part B (the ADR-0017 intent protocol for the Identity erasure) and Part C (the export) follow.

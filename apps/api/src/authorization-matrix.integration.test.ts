@@ -347,7 +347,21 @@ describe('FIX-ID-005 the authorization matrix (D12; AC-12, AC-14)', () => {
     const ownContext = IDENTITY_PERMISSIONS.filter((declared) => declared.ownContext)
       .map((declared) => declared.permission.key)
       .sort(byCodePoint);
-    expect(unregistered).toEqual(ownContext);
-    expect(ownContext).toEqual(['account.read', 'account.register']);
+    // FIX-ID-006: the three deletion-request keys are own-context so a CLOSED holder can read and
+    // cancel the request their closure opened, but their routes do not allow an unregistered
+    // principal: the pipeline refuses an unmapped actor first
+    const registeredOnly = [
+      'account.deletion.cancel',
+      'account.deletion.read',
+      'account.deletion.request',
+    ];
+    expect(unregistered).toEqual(ownContext.filter((key) => !registeredOnly.includes(key)));
+    expect(ownContext).toEqual([
+      'account.deletion.cancel',
+      'account.deletion.read',
+      'account.deletion.request',
+      'account.read',
+      'account.register',
+    ]);
   });
 });

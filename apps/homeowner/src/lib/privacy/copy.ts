@@ -1,0 +1,74 @@
+/**
+ * The wording of the Account / Privacy screen (FIX-ID-006 Part A). The consent purposes, the closure
+ * and deletion explanations and every legal sentence are the founder's and counsel's (OD-W2-07,
+ * brief questions 1, 2 and 8): what is written here is a GOVERNED PLACEHOLDER, marked "not for
+ * release" on the screen and refused by a production composition (AC-11). Nothing here states a
+ * period, a deadline, a right or a legal consequence: no figure is invented.
+ */
+
+export const NOT_FOR_RELEASE = 'Placeholder text, not for release.';
+
+/** The five FD-14 consent types in the order the screen lists them. */
+export const CONSENT_TYPES = [
+  'media_capture',
+  'audio_narration',
+  'ai_training_evaluation',
+  'marketing',
+  'waitlist',
+] as const;
+
+export type ConsentTypeKey = (typeof CONSENT_TYPES)[number];
+
+/** A name for each type and a placeholder purpose; the real purpose text arrives from counsel. */
+export const CONSENT_COPY: Readonly<
+  Record<ConsentTypeKey, { readonly name: string; readonly purpose: string }>
+> = Object.freeze({
+  media_capture: {
+    name: 'Photos and video',
+    purpose: 'Placeholder purpose for photos and video. The approved wording replaces it.',
+  },
+  audio_narration: {
+    name: 'Audio narration',
+    purpose: 'Placeholder purpose for audio narration. The approved wording replaces it.',
+  },
+  ai_training_evaluation: {
+    name: 'AI training and evaluation',
+    purpose:
+      'Placeholder purpose for AI training and evaluation. The approved wording replaces it.',
+  },
+  marketing: {
+    name: 'Marketing messages',
+    purpose: 'Placeholder purpose for marketing messages. The approved wording replaces it.',
+  },
+  waitlist: {
+    name: 'Waitlist contact',
+    purpose: 'Placeholder purpose for the waitlist. The approved wording replaces it.',
+  },
+});
+
+export const CLOSE_COPY = Object.freeze({
+  heading: 'Close your account',
+  /** What closing does today (ADR-0011 "Account closure"): it changes the account state and deletes nothing. */
+  body: 'Closing your account counts as a request to delete it. Closing changes its state and deletes nothing yet, and you can cancel the request. If you are the only owner of a household, the member who joined first becomes its owner.',
+  confirm: 'Close my account',
+});
+
+export const DELETION_COPY = Object.freeze({
+  heading: 'Ask for your account to be deleted',
+  body: 'You can ask for deletion and cancel the request while it is only requested. Nothing is deleted in this version of the app.',
+  request: 'Request deletion',
+  cancel: 'Cancel the deletion request',
+  requested: 'Your deletion request is recorded. You can cancel it until it is due.',
+  due: 'Your deletion request is being handled. It can no longer be cancelled here.',
+  completed: 'Your deletion request is complete.',
+  needsClosure:
+    'A deletion request goes ahead only once your account is closed. Closing is permanent.',
+  closedAskAgain: 'You can ask for deletion again. Your account stays closed either way.',
+  closedPending:
+    'Closing your account opened a deletion request. You can cancel it until it is due; cancelling does not reopen the account.',
+});
+
+export const STEP_UP_COPY = Object.freeze({
+  heading: 'Sign in again to continue',
+  body: 'For your security, closing your account or asking for its deletion needs a sign-in from the last 15 minutes. Sign in again, then choose the action once more.',
+});
