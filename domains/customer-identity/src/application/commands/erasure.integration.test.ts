@@ -8,6 +8,7 @@ import {
   createDatabaseTestAdmin,
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import {
   NOOP_TELEMETRY,
@@ -137,13 +138,17 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol', () =>
       }),
     );
   };
-  const auditActions = async (resourceId: string) =>
-    (
-      await sql<{ action: string }>(
-        'SELECT action FROM platform.audit_events WHERE resource_id = $1 ORDER BY occurred_at, audit_id',
-        [resourceId],
-      )
-    ).map((row) => row.action);
+  const auditActions = async (resourceId: string) => {
+    const rows = [
+      ...(await readAuditEvents(db(), {
+        actorId: systemActorId('customer-identity.deletion-due', SYSTEM_ACTORS),
+      })),
+      ...(await readAuditEvents(db(), {
+        actorId: systemActorId('customer-identity.hard-delete', SYSTEM_ACTORS),
+      })),
+    ];
+    return rows.filter((row) => row.resource_id === resourceId).map((row) => row.action);
+  };
   const erased = async (userId: string) =>
     (
       await sql<{ erased: boolean }>(
