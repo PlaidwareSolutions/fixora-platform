@@ -340,7 +340,8 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
       'SELECT object_key FROM supply.evidence_objects WHERE owner_entity_id = $1',
       [licenceId],
     );
-    expect(JSON.stringify(listed.data)).not.toContain(object?.object_key ?? 'missing');
+    expect(object).toBeDefined();
+    expect(JSON.stringify(listed.data)).not.toContain(object?.object_key ?? '');
   });
 
   test('4. the administrator cannot decide anything: every decision route is staff only', async () => {
@@ -501,6 +502,7 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
         key,
       });
     // a stale version changes nothing
+    const beforeStale = await fingerprint();
     const stale = await world.post(
       staff,
       'activateTechnician',
@@ -508,6 +510,7 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
       { expected_version: version - 1 },
     );
     expect([stale.status, stale.code]).toEqual([409, 'VERSION_CONFLICT']);
+    expect(await fingerprint()).toBe(beforeStale);
     const done = await activate();
     ok(done, 'activateTechnician');
     version = done.data.version as number;
@@ -539,8 +542,35 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
       { event_type: 'fixora.marketplace_supply.technician_activated', n: '1' },
       { event_type: 'fixora.marketplace_supply.technician_approved', n: '1' },
     ]);
-    // the one-time link is in no log record of the run
+    // the rows carry this request's identifiers and the staff actor
+    const meta = done.body.meta as { request_id: string; correlation_id: string };
+    const [auditRow] = await world.sql<{ request_id: string; correlation_id: string }>(
+      "SELECT request_id, correlation_id FROM platform.audit_events WHERE resource_id = $1 AND action = 'technician.activate'",
+      [technicianId],
+    );
+    expect(auditRow).toEqual({ request_id: meta.request_id, correlation_id: meta.correlation_id });
+    const [eventRow] = await world.sql<{
+      actor_type: string;
+      actor_id: string;
+      correlation_id: string;
+    }>(
+      "SELECT actor_type, actor_id, correlation_id FROM platform.outbox_events WHERE aggregate_id = $1 AND event_type = 'fixora.marketplace_supply.technician_activated'",
+      [technicianId],
+    );
+    expect(eventRow).toEqual({
+      actor_type: 'user',
+      actor_id: staff.userId,
+      correlation_id: meta.correlation_id,
+    });
+    // the one-time link is in no log record, audit row or outbox row of the run
     expect(JSON.stringify(a().sink.records)).not.toContain(invitationToken);
+    for (const table of ['platform.audit_events', 'platform.outbox_events']) {
+      const [hits] = await world.sql<{ n: string }>(
+        `SELECT count(*)::text AS n FROM ${table} t WHERE t::text LIKE $1`,
+        [`%${invitationToken}%`],
+      );
+      expect([table, hits?.n]).toEqual([table, '0']);
+    }
   });
 
   describe('the manual fallback: ambiguity fails closed and reaches a person', () => {
@@ -630,46 +660,71 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
       expect((await eligibility()).eligible).toBe(true);
     });
 
-    test('12. an unreadable block feed is not clear: not eligible until a person can read it', async () => {
+    test('12. an unreadable or unknown block state is not clear: not eligible until a person can read it', async () => {
       const control = a().supply.control;
-      control.block = 'reject';
       try {
-        const unknown = await eligibility();
-        expect(unknown.eligible).toBe(false);
-        expect(unknown.reason_codes).toContain('BLOCK_STATE_UNKNOWN');
+        for (const answer of ['reject', 'UNKNOWN'] as const) {
+          control.block = answer;
+          const unknown = await eligibility();
+          expect([answer, unknown.eligible]).toEqual([answer, false]);
+          expect(unknown.reason_codes).toContain('BLOCK_STATE_UNKNOWN');
+          expect(unknown.reason_codes).not.toContain('ELIGIBILITY_BLOCKED');
+        }
       } finally {
         control.block = 'real';
       }
       expect((await eligibility()).eligible).toBe(true);
     });
 
+    /**
+     * A credential's dates are fixed by a guard trigger (OD-SUP-003-03), so the fixture lifts it for the
+     * one statement that stands in for "time passed", in ONE transaction (PostgreSQL DDL is
+     * transactional: a crash rolls the trigger back on). Test DDL, no domain write by an operation.
+     */
+    const setExpiry = (credentialId: string, expression: string): Promise<void> =>
+      a().database.transaction(async (tx) => {
+        await tx.query('ALTER TABLE supply.credentials DISABLE TRIGGER credentials_guard_update');
+        await tx.query(`UPDATE supply.credentials SET expires_at = ${expression} WHERE id = $1`, [
+          credentialId,
+        ]);
+        await tx.query('ALTER TABLE supply.credentials ENABLE TRIGGER credentials_guard_update');
+      });
+    const statusOf = async (credentialId: string) =>
+      (
+        await world.sql<{ status: string }>('SELECT status FROM supply.credentials WHERE id = $1', [
+          credentialId,
+        ])
+      )[0]?.status;
+
     test('13. invariant 3: a credential past its expiry removes eligibility although its status and the account still say so', async () => {
-      // the guard trigger fixes a credential's dates (OD-SUP-003-03), so the fixture lifts it for the
-      // one statement that stands in for "time passed" and puts it back (test DDL, no domain write by an operation)
-      const guard = 'supply.credentials DISABLE TRIGGER credentials_guard_update';
-      await world.sql(`ALTER TABLE ${guard}`);
+      await setExpiry(licenceId, "now() - interval '1 day'");
       try {
-        await world.sql(
-          "UPDATE supply.credentials SET expires_at = now() - interval '1 day' WHERE id = $1",
-          [licenceId],
-        );
-        await world.sql('ALTER TABLE supply.credentials ENABLE TRIGGER credentials_guard_update');
         const stale = await eligibility();
         expect(stale.eligible).toBe(false);
         expect(stale.reason_codes).toContain('CREDENTIAL_NOT_CURRENT');
         expect((await technicianRow())?.status).toBe('ACTIVE');
-        const [credential] = await world.sql<{ status: string }>(
-          'SELECT status FROM supply.credentials WHERE id = $1',
-          [licenceId],
-        );
-        expect(credential?.status).toBe('VERIFIED');
+        expect(await statusOf(licenceId)).toBe('VERIFIED');
       } finally {
-        await world.sql('ALTER TABLE supply.credentials DISABLE TRIGGER credentials_guard_update');
-        await world.sql(
-          "UPDATE supply.credentials SET expires_at = '2035-01-01T00:00:00Z' WHERE id = $1",
+        await setExpiry(licenceId, "'2035-01-01T00:00:00Z'");
+      }
+      expect((await eligibility()).eligible).toBe(true);
+    });
+
+    test('13b. the contractor insurance record gates eligibility: an expired insurance record removes it while the licence stays current', async () => {
+      await setExpiry(insuranceId, "now() - interval '1 day'");
+      try {
+        const lost = await eligibility();
+        expect(lost.eligible).toBe(false);
+        expect(lost.reason_codes).toEqual(['CREDENTIAL_NOT_CURRENT']);
+        expect(await statusOf(insuranceId)).toBe('VERIFIED');
+        expect(await statusOf(licenceId)).toBe('VERIFIED');
+        const [licence] = await world.sql<{ current: boolean }>(
+          'SELECT expires_at > now() AS current FROM supply.credentials WHERE id = $1',
           [licenceId],
         );
-        await world.sql('ALTER TABLE supply.credentials ENABLE TRIGGER credentials_guard_update');
+        expect(licence?.current).toBe(true);
+      } finally {
+        await setExpiry(insuranceId, "'2035-01-01T00:00:00Z'");
       }
       expect((await eligibility()).eligible).toBe(true);
     });
