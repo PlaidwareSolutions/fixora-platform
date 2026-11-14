@@ -17,7 +17,7 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 1. Done (round 14): counsel approved the implemented erasure semantics.
 2. A deployment change composes, in `fixora-worker`: the Trust & Risk consumer (`createIdentityDeletionRequestedConsumer`) with its event route, the sweep job (shared with Diagnosis and Home), and a scheduled job for `runErasureHardDeletePass`. The four Customer & Identity consumers are already composed and inert.
 3. Create, approve and activate a `trust-risk.deletion-veto-window` policy version. **Until a version is ACTIVE no intent can clear.**
-4. Only then decide the delay before a request is due (OD-ID-006-03 (b)) and give the workflow its rule. Before this step nothing is due, in any environment.
+4. Only then give the workflow its delay rule. The value is decided: **14 days** (founder round 15, 2026-11-14, `docs/01-business/founder-decisions/founder-round-15.md`), but it is applied only at this step, after steps 2 and 3. Before this step nothing is due, in any environment.
 
 **Recovering a stranded intent** (it was recorded before step 2 was done): do not edit the tables. With the consumer composed, republish the intent through the outbox mechanisms of the Diagnosis runbook ("Recovering a stuck delivery"): the row either was parked (`retryParked`) or settled without a consumer owed, in which case ask engineering to re-publish the stored `ACCOUNT_ERASURE_REQUESTED` envelope to the new consumer. Nothing was erased in the meantime.
 
