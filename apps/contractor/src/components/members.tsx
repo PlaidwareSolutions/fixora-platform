@@ -217,7 +217,9 @@ export function MembersScreen() {
       </p>
       <MembersList organizationId={view.organizationId} />
       <p>
-        <Link href={ROUTES.technicians}>Back to technicians</Link>
+        <Link href={ROUTES.technicians} className="action-link">
+          Back to technicians
+        </Link>
       </p>
     </>
   );

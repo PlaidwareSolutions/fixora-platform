@@ -83,7 +83,9 @@ export function CredentialRows({
             {credential.kind === 'INSURANCE' ? (
               <span data-testid="insurance-hint">
                 {' '}
-                <Link href={ROUTES.insurance}>Manage insurance</Link>
+                <Link href={ROUTES.insurance} className="action-link">
+                  Manage insurance
+                </Link>
               </span>
             ) : UPLOADABLE.has(credential.status) ? (
               renderUpload?.(credential)
@@ -99,11 +101,15 @@ export function AddCredentialForm({
   pending,
   serverProblem,
   onSubmit,
+  headingLevel = 2,
 }: {
   readonly pending: boolean;
   readonly serverProblem?: string | undefined;
   readonly onSubmit: (form: CredentialForm) => void;
+  /** The level of the form's heading: 2 on the company screen, 3 inside a technician section. */
+  readonly headingLevel?: 2 | 3;
 }) {
+  const Heading = headingLevel === 3 ? 'h3' : 'h2';
   const id = useId();
   const [form, setForm] = useState<CredentialForm>(EMPTY_FORM);
   const [touched, setTouched] = useState(false);
@@ -143,7 +149,7 @@ export function AddCredentialForm({
         if (Object.keys(formProblems(form)).length === 0) onSubmit(form);
       }}
     >
-      <h3>Add a credential</h3>
+      <Heading>Add a credential</Heading>
       <p className="notice">
         A renewal is a new credential: add it here and the earlier one stays on record.
       </p>
@@ -343,8 +349,11 @@ export function UploadControl({
 export function CredentialsPanel({
   scope,
   route,
+  headingLevel = 2,
 }: {
   readonly scope: CredentialScope;
+  /** The level of the add-form heading, one below the section that mounts the panel. */
+  readonly headingLevel?: 2 | 3;
   /** The route of the screen that mounts the panel: funnel events name it, not this component. */
   readonly route: string;
 }) {
@@ -421,6 +430,7 @@ export function CredentialsPanel({
         />
       ) : null}
       <AddCredentialForm
+        headingLevel={headingLevel}
         key={formKey}
         pending={command.pending}
         serverProblem={shown === 'validation' ? 'Check what you entered and try again.' : undefined}

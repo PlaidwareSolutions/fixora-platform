@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { type ReactNode, useEffect, useRef } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROLE_LABEL, navFor } from '../lib/org-context';
@@ -11,7 +11,8 @@ import { ROUTES } from '../lib/routes';
 
 /**
  * The app frame (FIX-CON-001 D-8): a skip link, the header with the role-aware navigation and the
- * sign-out action, and the main landmark. Navigation entries come from the derived role; hiding an
+ * sign-out action, and the main landmark (focusable so the skip link and a route change can place
+ * focus in it). Navigation entries come from the derived role; hiding an
  * entry is a convenience, the server refuses what a role may not do.
  */
 export function AppShell({ children }: { readonly children: ReactNode }) {
@@ -19,6 +20,19 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const { session } = useServices();
   const { view } = useOrganization();
   const router = useRouter();
+  const pathname = usePathname();
+  const main = useRef<HTMLElement>(null);
+  const first = useRef(true);
+  // FIX-CON-012: after a client-side navigation, keyboard and screen-reader users start at the new
+  // page, not on the link they pressed (which has just left the screen). The first render keeps the
+  // browser's own start of page.
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    main.current?.focus({ preventScroll: true });
+  }, [pathname]);
   const signedIn = status === 'signed_in' || status === 'session_expired';
   const entries = view.phase === 'ready' ? navFor(view.role) : [];
   return (
@@ -57,7 +71,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           </ul>
         </nav>
       </header>
-      <main id="main">{children}</main>
+      <main id="main" ref={main} tabIndex={-1}>
+        {children}
+      </main>
     </>
   );
 }

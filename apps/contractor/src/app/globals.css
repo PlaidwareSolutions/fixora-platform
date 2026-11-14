@@ -35,21 +35,37 @@ a {
 }
 header.shell {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0 1rem;
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--line);
 }
 header.shell ul {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
   list-style: none;
   margin: 0;
   padding: 0;
 }
+/* FIX-CON-012: a link that stands alone (header, list item, own block) is a 44 px touch target */
+header.shell a,
+.action-link,
+:where(main, li, section, div) > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
 .brand {
   font-weight: 700;
   text-decoration: none;
+}
+main:focus {
+  outline: none; /* a landmark focused by script, not a control: no ring (FIX-CON-012) */
 }
 main {
   max-width: 40rem;
@@ -57,7 +73,8 @@ main {
   padding: 1rem;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   min-height: 44px;
 }
@@ -76,7 +93,8 @@ label {
   display: block;
   margin: 0.75rem 0 0.25rem;
 }
-input {
+input,
+select {
   width: 100%;
   box-sizing: border-box;
   padding: 0.5rem;
@@ -126,4 +144,16 @@ input {
   border-style: solid;
   border-width: 1px;
   color: var(--muted);
+}
+
+/* FIX-CON-012: respect the reduced-motion preference; nothing here animates today */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

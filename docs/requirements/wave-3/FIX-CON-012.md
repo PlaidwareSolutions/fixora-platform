@@ -1,6 +1,6 @@
 # FIX-CON-012 - Responsive/accessibility baseline
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 20 (approved 2026-11-07)  
 **Priority:** P1  
@@ -63,7 +63,7 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 ## Acceptance Criteria
 
-- [ ] Every screen passes the baseline checks.
+- [x] Every screen passes the baseline checks (`docs/implementation/FIX-CON-012-plan.md` section 4).
 
 ## Tests
 
