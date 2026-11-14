@@ -323,7 +323,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 5,
+      batches: 6,
       deleted: 0,
       classes: [
         'http-idempotency-key',
