@@ -68,6 +68,46 @@ describe('FIX-ID-007: the Supply facade confirms an organization', () => {
     expect(await facade.technicianAffiliation('not-a-uuid')).toBeNull();
   });
 
+  test('FIX-FUL-002 Part B: techniciansOfUser returns every working row, none for a non-technician; SUSPENDED counts, INACTIVE and onboarding do not', async () => {
+    const facade = createMarketplaceSupplyFacade({ database: db() });
+    const userId = newId();
+    const setStatus = (id: string, status: string) =>
+      db().transaction((tx) =>
+        tx.query('UPDATE supply.technicians SET status = $2 WHERE id = $1', [id, status]),
+      );
+    // none
+    expect(await facade.techniciansOfUser(userId)).toEqual([]);
+    expect(await facade.techniciansOfUser('not-a-uuid')).toEqual([]);
+    // an onboarding (invited) row is not a working technician
+    const first = await db().transaction((tx) => createTechnician(tx, { userId }));
+    expect(await facade.techniciansOfUser(userId)).toEqual([]);
+    // one
+    await setStatus(first.technician.id, 'ACTIVE');
+    expect(await facade.techniciansOfUser(userId)).toEqual([
+      { technicianId: first.technician.id, contractorId: first.contractor.id, status: 'ACTIVE' },
+    ]);
+    // several: a second company's row is NOT collapsed into null; SUSPENDED sits beside ACTIVE
+    const second = await db().transaction((tx) => createTechnician(tx, { userId }));
+    await setStatus(second.technician.id, 'SUSPENDED');
+    const both = await facade.techniciansOfUser(userId);
+    expect(both.map((r) => r.status).sort()).toEqual(['ACTIVE', 'SUSPENDED']);
+    expect(both.map((r) => r.contractorId).sort()).toEqual(
+      [first.contractor.id, second.contractor.id].sort(),
+    );
+    // an INACTIVE row beside an ACTIVE one is not returned
+    await setStatus(second.technician.id, 'INACTIVE');
+    expect(await facade.techniciansOfUser(userId)).toEqual([
+      { technicianId: first.technician.id, contractorId: first.contractor.id, status: 'ACTIVE' },
+    ]);
+    // a failed read rejects, never "none"
+    const broken = {
+      transaction: () => Promise.reject(new Error('database is down')),
+    } as unknown as Database;
+    await expect(
+      createMarketplaceSupplyFacade({ database: broken }).techniciansOfUser(userId),
+    ).rejects.toThrow('database is down');
+  });
+
   test('FIX-RISK-012 D-7: a failed technician read rejects: it is never null', async () => {
     const broken = {
       transaction: () => Promise.reject(new Error('database is down')),

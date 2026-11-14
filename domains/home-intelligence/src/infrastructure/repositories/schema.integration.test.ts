@@ -54,6 +54,8 @@ const GEOGRAPHY_TABLES: ReadonlySet<string> = new Set([
   'service_region_postal_codes',
   'service_regions',
   'waitlist_entries',
+  // FIX-HOME-007's `0046` (covered by `waitlist-deletion.integration.test.ts`)
+  'waitlist_deletion_intents',
 ]);
 const GEOGRAPHY_PREFIXES = [...GEOGRAPHY_TABLES].map((table) => `${table}_`);
 const GEOGRAPHY_ON_PROPERTIES: ReadonlySet<string> = new Set([
@@ -436,6 +438,7 @@ describe('FIX-HOME-001 AC-01 and AC-08: the home schema against a real PostgreSQ
       'home.facts_superseded_successor_check()',
       'home.properties_guard()',
       'home.reject_append_only_change()',
+      'home.waitlist_deletion_intents_guard()', // FIX-HOME-007, `0046`
     ]);
     const triggers = await adm().rows<{ table_name: string; trigger: string; fn: string }>(
       `SELECT c.relname AS table_name, t.tgname AS trigger, t.tgfoid::regprocedure::text AS fn

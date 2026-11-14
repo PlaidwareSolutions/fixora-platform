@@ -16,6 +16,8 @@
  */
 
 export type {
+  HomeWaitlistDeletionRequestedPayloadV1,
+  WaitlistDeletionReasonV1,
   EquipmentAddedPayloadV1,
   EquipmentIdentifiedPayloadV1,
   FactSourceTypeV1,
@@ -57,6 +59,9 @@ export const EQUIPMENT_IDENTIFIED = identity('EQUIPMENT_IDENTIFIED');
 export const PROPERTY_FACT_DISPUTED = identity('PROPERTY_FACT_DISPUTED');
 /** `SupersedePropertyFact`. */
 export const PROPERTY_FACT_SUPERSEDED = identity('PROPERTY_FACT_SUPERSEDED');
+
+/** FIX-HOME-007 (ADR-0017): the waitlist deletion intent (phase 1; nothing is deleted yet). */
+export const HOME_WAITLIST_DELETION_REQUESTED = identity('HOME_WAITLIST_DELETION_REQUESTED');
 
 /** The seven Wave 1 events, in the requirement's order (rule 1). */
 export const HOME_INTELLIGENCE_EVENTS: readonly HomeIntelligenceEventIdentity[] = Object.freeze([

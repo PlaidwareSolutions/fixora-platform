@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 15,
+  version: 17,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -261,6 +261,60 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 15,
       description:
         'The Trust & Risk deletion decision sweep (FIX-DIAG-008, ADR-0017): settles pending decisions at the end of their veto window with the authoritative hold check and re-opens vetoes whose hold was released.',
+    }),
+    Object.freeze({
+      key: 'home-intelligence.account-deleted',
+      actor_id: '244d69e8-d4ab-4809-a676-d53fcd2a8fce',
+      kind: 'consumer',
+      owner: 'FIX-HOME-007',
+      since: 16,
+      description:
+        "The Home Intelligence consumer of USER_DELETION_DUE (FIX-HOME-007, ADR-0017): records a deletion intent for the user's waitlist entries; the only actor RecordWaitlistDeletionIntent accepts for an account deletion.",
+    }),
+    Object.freeze({
+      key: 'home-intelligence.consent-withdrawn',
+      actor_id: '012861ba-114c-4f32-9caa-fe24ef5bb56d',
+      kind: 'consumer',
+      owner: 'FIX-HOME-007',
+      since: 16,
+      description:
+        "The Home Intelligence consumer of CONSENT_WITHDRAWN (FIX-HOME-007, ADR-0017): for the waitlist consent only, records a deletion intent for the user's waitlist entries; any other consent type changes nothing.",
+    }),
+    Object.freeze({
+      key: 'home-intelligence.deletion-reopened',
+      actor_id: '821094ef-98b2-4ad3-9297-7cc1e199454b',
+      kind: 'consumer',
+      owner: 'FIX-HOME-007',
+      since: 16,
+      description:
+        'The Home Intelligence consumer of TRUST_RISK_DELETION_REOPENED (FIX-HOME-007, ADR-0017): re-opens a vetoed waitlist deletion intent with a fresh generation and publishes the intent again.',
+    }),
+    Object.freeze({
+      key: 'home-intelligence.hard-delete',
+      actor_id: '3f8ade7e-efbf-4a41-afe8-94408b120196',
+      kind: 'job',
+      owner: 'FIX-HOME-007',
+      since: 16,
+      description:
+        'The Home Intelligence waitlist hard-delete pass (FIX-HOME-007, ADR-0017 phase 3): deletes the waitlist entries of cleared intents past their veto window; the only actor RunWaitlistHardDeletePass accepts.',
+    }),
+    Object.freeze({
+      key: 'trust-risk.home-deletion-requested',
+      actor_id: '63cc2bf8-6b87-4c2a-a346-38fcec4ed663',
+      kind: 'consumer',
+      owner: 'FIX-HOME-007',
+      since: 16,
+      description:
+        'The Trust & Risk consumer of HOME_WAITLIST_DELETION_REQUESTED (FIX-HOME-007, ADR-0017 phase 2): records a veto or a pending clearance in its own schema, as for any deleting domain.',
+    }),
+    Object.freeze({
+      key: 'fulfillment.offer-expiry-job',
+      actor_id: '07a151da-f6b1-4a98-9358-31c51a014cb0',
+      kind: 'job',
+      owner: 'FIX-FUL-002',
+      since: 17,
+      description:
+        "The offer-expiry job of fixora-worker (FIX-FUL-002 Part B, ADR-0012 R4; the job itself is FIX-FUL-004's): the only system actor ExpireJobOffer accepts, closing an offer whose expiry time has passed; it evaluates no policy, bumps the request's version as the claim and appends one dispatch attempt, and writes no other aggregate.",
     }),
   ]),
 });

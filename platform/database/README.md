@@ -486,7 +486,9 @@ the internal cause. No policy definition, version, value or decision row is crea
 later migration or seed (ADR-0010 PE-21; the architecture rule `ARCH_POLICY_BACKDOOR_WRITE`). Rows
 are written only by the Trust & Risk repositories.
 
-**No extension (FIX-RISK-001 D7).** "At most one `ACTIVE` version per policy and exact scope at any
+**One extension, `btree_gist` (FIX-FUL-002 Part B, lead ruling 8).** `CREATE EXTENSION IF NOT EXISTS btree_gist` is the one extension form `db:validate` certifies, for the technician calendar's exclusion constraint (0047). Every other extension stays unclassified.
+
+**No extension otherwise (FIX-RISK-001 D7).** "At most one `ACTIVE` version per policy and exact scope at any
 instant" (ADR-0010 PE-7(a)) is a locked check in the trigger `risk.guard_exclusive_active()`, not an
 exclusion constraint, so `0010` needs no `btree_gist` and no extension at all: `CREATE EXTENSION` is
 unclassified in `db:validate`, an extension is database-wide and outside the owner model, and an

@@ -364,3 +364,30 @@ export function createHomeIntelligenceApplication(
     observations: Object.freeze(observations),
   });
 }
+
+// FIX-HOME-007 (ADR-0017): the Home Intelligence side of the two-phase waitlist deletion protocol.
+// Composable units, not switched on by any deployable: see the README ("Waitlist deletion").
+export {
+  type DeletionOutcome as WaitlistDeletionOutcome,
+  type RecordIntentInput as RecordWaitlistDeletionIntentInput,
+  type WaitlistDeletionDeps,
+  type WaitlistHardDeleteOptions,
+  type WaitlistHardDeleteRuntime,
+  type WaitlistHardDeleteSummary,
+  applyClearance as applyWaitlistDeletionClearance,
+  applyVeto as applyWaitlistDeletionVeto,
+  recordAccountDeletionIntent as recordWaitlistAccountDeletionIntent,
+  recordConsentWithdrawalIntent as recordWaitlistConsentWithdrawalIntent,
+  reopenIntent as reopenWaitlistDeletionIntent,
+  runWaitlistHardDeletePass,
+} from '../application/commands/waitlist-deletion-operations.js';
+export { createWaitlistDeletionConsumers } from '../application/commands/waitlist-deletion-consumers.js';
+export {
+  ACCOUNT_DELETED_CONSUMER,
+  CONSENT_WITHDRAWN_CONSUMER,
+  DELETION_CLEARED_CONSUMER,
+  DELETION_REOPENED_CONSUMER,
+  DELETION_VETOED_CONSUMER,
+  HARD_DELETE_ACTOR_KEY as WAITLIST_HARD_DELETE_ACTOR_KEY,
+  WAITLIST_CONSENT_TYPE,
+} from '../domain/value-objects/waitlist-deletion.js';

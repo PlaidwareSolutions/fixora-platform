@@ -16,17 +16,34 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations', () => {
+  test('the nine Part A operations and the seventeen of Part B', () => {
     expect([...byId.keys()].sort()).toEqual([
+      'acceptJobOffer',
+      'assignTechnician',
+      'cancelAppointmentAsHomeowner',
+      'cancelAppointmentAsTechnician',
       'cancelServiceRequest',
       'createServiceRequest',
+      'declineJobOffer',
       'escalateManualDispatch',
       'generateMatchCandidates',
+      'getAppointment',
+      'getAssignment',
+      'getJobOffer',
       'getMatchCandidates',
       'getServiceRequest',
+      'getTechnicianEta',
+      'listMyAppointments',
+      'listMyJobOffers',
       'listOpenDispatchExceptions',
+      'markTechnicianArrived',
+      'markTechnicianEnRoute',
       'offerJob',
+      'rescheduleAppointmentAsHomeowner',
+      'rescheduleAppointmentAsTechnician',
+      'scheduleAppointment',
       'startMatching',
+      'updateOperationalLocation',
     ]);
   });
 
@@ -41,6 +58,24 @@ describe('fulfillmentRoutes', () => {
       generateMatchCandidates: 'dispatch.match',
       offerJob: 'dispatch.match',
       escalateManualDispatch: 'dispatch.escalate',
+      // Part B
+      assignTechnician: 'dispatch.assign',
+      getAppointment: 'service-request.read',
+      getTechnicianEta: 'service-request.read',
+      rescheduleAppointmentAsHomeowner: 'appointment.reschedule',
+      cancelAppointmentAsHomeowner: 'appointment.cancel',
+      listMyJobOffers: 'job-offer.read',
+      getJobOffer: 'job-offer.read',
+      acceptJobOffer: 'job-offer.respond',
+      declineJobOffer: 'job-offer.respond',
+      listMyAppointments: 'technician.appointment.read',
+      getAssignment: 'technician.appointment.read',
+      scheduleAppointment: 'technician.appointment.schedule',
+      rescheduleAppointmentAsTechnician: 'technician.appointment.reschedule',
+      cancelAppointmentAsTechnician: 'technician.appointment.cancel',
+      markTechnicianEnRoute: 'technician.appointment.progress',
+      markTechnicianArrived: 'technician.appointment.progress',
+      updateOperationalLocation: 'technician.location.update',
     };
     for (const route of ROUTES) {
       expect(route.auth, route.operationId).toBe('authenticated');
@@ -69,12 +104,39 @@ describe('fulfillmentRoutes', () => {
     }
   });
 
+  test("every technician route is authorised in the actor's own technician's contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)", () => {
+    const technician = ROUTES.filter((route) => route.path.startsWith('/api/v1/technician/'));
+    expect(technician).toHaveLength(12);
+    for (const route of technician) {
+      expect(route.access?.organization, route.operationId).toBeDefined();
+      expect(route.access?.resource, route.operationId).toBeUndefined();
+      expect(route.access?.sessionAge, route.operationId).toBeUndefined();
+      expect(route.access?.requiredFactors, route.operationId).toBeUndefined();
+    }
+  });
+
+  test("every homeowner Part B route is property-typed; the reschedule and cancel keys are the household owner's", () => {
+    for (const id of [
+      'getAppointment',
+      'getTechnicianEta',
+      'rescheduleAppointmentAsHomeowner',
+      'cancelAppointmentAsHomeowner',
+    ]) {
+      const route = byId.get(id);
+      expect(route?.access?.resource, id).toBeDefined();
+      expect(route?.access?.organization, id).toBeUndefined();
+    }
+  });
+
   test('guard G-10: no route reads an actor, user, technician or requester id from a body', () => {
     const source = readFileSync(
       fileURLToPath(new URL('./fulfillment.ts', import.meta.url)),
       'utf8',
     );
     expect(source).not.toMatch(/body\.(actor|user_id|userId|technician_id|requester)/);
+    // the technician id of a technician route is the signed-in user's own (resolved by the port), and the
+    // one id a body names is the staff dispatcher's TARGET, under a name that says so
+    expect(source).not.toMatch(/body\.technicianId|body\.assignee_technician_id.*actor/);
     expect(source).toMatch(/const actor = request\.actor/);
   });
 });

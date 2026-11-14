@@ -197,6 +197,7 @@ Use IDs/object references.
 | `MAINTENANCE_DUE` | `home-intelligence` | v1 | Business fact |
 | `MAINTENANCE_COMPLETED` | `home-intelligence` | v1 | Business fact |
 | `PROPERTY_DOCUMENT_ATTACHED` | `home-intelligence` | v1 | Business fact |
+| `HOME_WAITLIST_DELETION_REQUESTED` | `home-intelligence` | v1 | Business fact |
 | `DIAGNOSTIC_CASE_CREATED` | `diagnosis-ai` | v1 | Business fact |
 | `DIAGNOSTIC_CASE_SUBMITTED` | `diagnosis-ai` | v1 | Business fact |
 | `MEDIA_UPLOAD_AUTHORIZED` | `diagnosis-ai` | v1 | Business fact |

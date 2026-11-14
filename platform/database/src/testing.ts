@@ -41,11 +41,15 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // 0046_home-waitlist-deletion-intents.sql (FIX-HOME-007)
+  'home.waitlist_deletion_intents',
   // 0045_risk-deletion-decisions.sql and 0044_diagnosis-deletion-intents.sql (FIX-DIAG-008); the
   // intents reference diagnosis.media_assets, the decisions risk.policy_versions
   'risk.deletion_decisions',
   'diagnosis.media_use_blocks',
   'diagnosis.deletion_intents',
+  // 0047_fulfillment-calendar-and-reschedules.sql (FIX-FUL-002 Part B), before the tables it references
+  'fulfillment.appointment_reschedules',
   // 0042_fulfillment-booking-inputs.sql (FIX-FUL-002), before the table it references
   'fulfillment.request_availability_windows',
   // 0041_fulfillment-foundation.sql (FIX-FUL-001), referencing tables before the tables they reference
@@ -170,6 +174,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  // 0046 (FIX-HOME-007; provisional number)
+  'home.waitlist_deletion_intents_guard()',
   // 0044 and 0045 (FIX-DIAG-008)
   'diagnosis.deletion_intents_guard()',
   'risk.deletion_decisions_guard()',

@@ -22,7 +22,14 @@ const files = (dir: string): { name: string; text: string }[] =>
 const code = (text: string): string =>
   text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
-const commandFiles = ['request-commands.ts', 'matching-commands.ts'].map((f) => ({
+const commandFiles = [
+  'request-commands.ts',
+  'matching-commands.ts',
+  'offer-commands.ts',
+  'dispatch-commands.ts',
+  'withdraw-admission.ts',
+  'appointment-commands.ts',
+].map((f) => ({
   name: f,
   text: code(readFileSync(`${srcRoot}application/commands/${f}`, 'utf8')),
 }));
@@ -73,22 +80,44 @@ describe('G-1: every state-changing command hands its transitions to the sink', 
     ['request-commands.ts', 'cancelServiceRequest'],
     ['matching-commands.ts', 'generateMatchCandidates'],
     ['matching-commands.ts', 'offerJob'],
+    ['offer-commands.ts', 'acceptJobOffer'],
+    ['offer-commands.ts', 'declineJobOffer'],
+    ['offer-commands.ts', 'expireJobOffer'],
+    ['offer-commands.ts', 'withdrawJobOffer'],
+    ['dispatch-commands.ts', 'assignTechnician'],
+    ['withdraw-admission.ts', 'withdrawAdmission'],
+    ['appointment-commands.ts', 'scheduleAppointment'],
+    ['appointment-commands.ts', 'rescheduleAppointment'],
+    ['appointment-commands.ts', 'cancelAppointment'],
   ])('%s %s', (file, fn) => {
     expect(bodyOf(textOf(file), fn)).toMatch(/handOver\(/);
   });
 
   test('every exported command of the commands files is in this list', () => {
     const exported = commandFiles.flatMap(({ text }) =>
-      [...text.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]),
+      [...text.matchAll(/export async function (\w+)\(/g)]
+        .map((m) => m[1])
+        // read-side helpers shared by the commands, not commands
+        .filter((name) => !/View$|^assessNow$/.test(name ?? '')),
     );
     expect(exported.sort()).toEqual(
       [
+        'acceptJobOffer',
+        'assignTechnician',
+        'cancelAppointment',
         'cancelServiceRequest',
         'createServiceRequest',
+        'declineJobOffer',
         'escalateManualDispatch',
+        'expireJobOffer',
         'generateMatchCandidates',
         'offerJob',
+        'rescheduleAppointment',
+        'scheduleAppointment',
         'startMatching',
+        'updateOperationalLocation',
+        'withdrawAdmission',
+        'withdrawJobOffer',
       ].sort(),
     );
   });
@@ -137,10 +166,66 @@ describe('G-3, G-4: request first, claim before any write (plan sections 5.1, 5.
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  test('withdrawCandidate is called by no application command (only the request-first operation of Part B may)', () => {
+  test('G-5: withdrawCandidate is called only by withdrawAdmission, which saves the request claim first', () => {
     for (const { name, text } of files('application')) {
+      if (name.endsWith('/withdraw-admission.ts')) continue;
       expect(code(text), name).not.toMatch(/withdrawCandidate/);
     }
+    const body = bodyOf(textOf('withdraw-admission.ts'), 'withdrawAdmission');
+    expect(body.indexOf('saveServiceRequest(tx, claimOf(request))')).toBeGreaterThan(0);
+    expect(body.indexOf('saveServiceRequest(tx, claimOf(request))')).toBeLessThan(
+      body.indexOf('withdrawCandidate('),
+    );
+  });
+
+  test('G-3/G-4 (Part B): AcceptJobOffer reads the request before the siblings and saves the claim before any offer, assignment or admission write', () => {
+    const body = bodyOf(textOf('offer-commands.ts'), 'acceptJobOffer');
+    expect(body.indexOf('requestOf(runtime, tx, first.serviceRequestId)')).toBeGreaterThan(0);
+    expect(body.indexOf('requestOf(runtime, tx, first.serviceRequestId)')).toBeLessThan(
+      body.indexOf('listOffersForRequest'),
+    );
+    const claim = body.indexOf('saveServiceRequest(tx, accepted.requestClaim)');
+    expect(claim).toBeGreaterThan(0);
+    for (const later of [
+      'saveJobOffer(tx',
+      'createAssignment(tx',
+      'saveServiceRequest(tx, assigned.request)',
+    ]) {
+      expect(body.indexOf(later), later).toBeGreaterThan(claim);
+    }
+    // acceptance and assignment are one function, hence one unit of work
+    expect(body).toMatch(/assignTechnician\(/);
+  });
+
+  test('G-3 (Part B): schedule and reschedule take the request claim, then the calendar lock, then write appointments', () => {
+    for (const fn of ['scheduleAppointment', 'rescheduleAppointment']) {
+      const body = bodyOf(textOf('appointment-commands.ts'), fn);
+      const claim = body.indexOf('saveServiceRequest(tx, claimOf(request))');
+      const lock = body.indexOf('lockTechnicianCalendar(');
+      const write = body.indexOf('openAndSchedule(');
+      expect(claim, fn).toBeGreaterThan(0);
+      expect(lock, fn).toBeGreaterThan(claim);
+      expect(write, fn).toBeGreaterThan(lock);
+    }
+    // reschedule's FIRST appointment write (the retirement) is also after the calendar lock
+    const resched = bodyOf(textOf('appointment-commands.ts'), 'rescheduleAppointment');
+    expect(resched.indexOf('saveAppointment(tx, retired.superseded.change)')).toBeGreaterThan(
+      resched.indexOf('lockTechnicianCalendar('),
+    );
+  });
+
+  test('G-1 (Part B): every progress move and the helpers hand their transitions over', () => {
+    const text = textOf('appointment-commands.ts');
+    expect(text.match(/handOver\(/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(text).toMatch(/UpdateOperationalLocation/);
+  });
+
+  test('G-9: UpdateOperationalLocation authorises, then refuses by the decision constant, never reading an input coordinate', () => {
+    const text = textOf('appointment-commands.ts');
+    const body = bodyOf(text, 'updateOperationalLocation');
+    expect(body).toMatch(/LOCATION_CAPTURE_DECIDED/);
+    expect(body).not.toMatch(/input\.(latitude|longitude|body|coordinates)/);
+    expect(body).not.toMatch(/upsertLocation/);
   });
 });
 

@@ -11,13 +11,13 @@ import { DOMAIN } from './runtime.js';
  */
 export interface FulfillmentPermission {
   readonly permission: PermissionDefinition;
-  readonly resourceType: 'property' | null;
+  readonly resourceType: 'property' | 'organization' | null;
 }
 
 function declare(input: {
   readonly key: string;
   readonly description: string;
-  readonly resourceType?: 'property';
+  readonly resourceType?: 'property' | 'organization';
 }): FulfillmentPermission {
   return Object.freeze({
     permission: definePermission({ key: input.key, owner: DOMAIN, description: input.description }),
@@ -53,6 +53,61 @@ export const DISPATCH_EXCEPTION_READ = declare({
   description: 'List open dispatch exceptions and read the candidates of a request (staff).',
 });
 
+export const DISPATCH_ASSIGN = declare({
+  key: 'dispatch.assign',
+  description: 'Assign a technician to a request in manual dispatch (staff).',
+});
+export const APPOINTMENT_RESCHEDULE = declare({
+  key: 'appointment.reschedule',
+  description: 'Reschedule an appointment of a request the caller made (homeowner side).',
+  resourceType: 'property',
+});
+export const APPOINTMENT_CANCEL = declare({
+  key: 'appointment.cancel',
+  description: 'Cancel an appointment of a request the caller made (homeowner side).',
+  resourceType: 'property',
+});
+export const JOB_OFFER_READ = declare({
+  key: 'job-offer.read',
+  description: "Read the caller's own job offers, area level only (technician).",
+  resourceType: 'organization',
+});
+export const JOB_OFFER_RESPOND = declare({
+  key: 'job-offer.respond',
+  description: "Accept or decline the caller's own job offer (technician).",
+  resourceType: 'organization',
+});
+export const TECHNICIAN_APPOINTMENT_READ = declare({
+  key: 'technician.appointment.read',
+  description: "Read the caller's own assignments and appointments (technician).",
+  resourceType: 'organization',
+});
+export const TECHNICIAN_APPOINTMENT_SCHEDULE = declare({
+  key: 'technician.appointment.schedule',
+  description: 'Schedule the arrival window of an assigned request (technician).',
+  resourceType: 'organization',
+});
+export const TECHNICIAN_APPOINTMENT_RESCHEDULE = declare({
+  key: 'technician.appointment.reschedule',
+  description: 'Reschedule the technician side of an appointment (technician).',
+  resourceType: 'organization',
+});
+export const TECHNICIAN_APPOINTMENT_CANCEL = declare({
+  key: 'technician.appointment.cancel',
+  description: 'Cancel the technician side of an appointment (technician).',
+  resourceType: 'organization',
+});
+export const TECHNICIAN_APPOINTMENT_PROGRESS = declare({
+  key: 'technician.appointment.progress',
+  description: 'Mark the technician en route or arrived (technician).',
+  resourceType: 'organization',
+});
+export const TECHNICIAN_LOCATION_UPDATE = declare({
+  key: 'technician.location.update',
+  description: 'Update the technician operational location (refused until OD-W4-05 is decided).',
+  resourceType: 'organization',
+});
+
 export const FULFILLMENT_PERMISSIONS: readonly FulfillmentPermission[] = Object.freeze([
   SERVICE_REQUEST_CREATE,
   SERVICE_REQUEST_READ,
@@ -60,4 +115,15 @@ export const FULFILLMENT_PERMISSIONS: readonly FulfillmentPermission[] = Object.
   DISPATCH_MATCH,
   DISPATCH_ESCALATE,
   DISPATCH_EXCEPTION_READ,
+  DISPATCH_ASSIGN,
+  APPOINTMENT_RESCHEDULE,
+  APPOINTMENT_CANCEL,
+  JOB_OFFER_READ,
+  JOB_OFFER_RESPOND,
+  TECHNICIAN_APPOINTMENT_READ,
+  TECHNICIAN_APPOINTMENT_SCHEDULE,
+  TECHNICIAN_APPOINTMENT_RESCHEDULE,
+  TECHNICIAN_APPOINTMENT_CANCEL,
+  TECHNICIAN_APPOINTMENT_PROGRESS,
+  TECHNICIAN_LOCATION_UPDATE,
 ]);

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:home_waitlist_deletion_requested:v1",
+  "title": "fixora.home_intelligence.home_waitlist_deletion_requested payload, version 1",
+  "description": "Home Intelligence recorded a deletion intent for a user's waitlist entries (ADR-0017 phase 1): the waitlist consent was withdrawn, or the user's account deletion is due. Nothing is deleted yet: Trust & Risk answers with a veto or a clearance. A re-opened intent is published again with the next generation. Registered by FIX-HOME-007. Identifiers and closed values only: never a ZIP code or any other entry content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intent_id", "generation", "user_id", "reason", "requested_at"],
+  "properties": {
+    "intent_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reason": {
+      "type": "string",
+      "enum": ["CONSENT_WITHDRAWN", "ACCOUNT_DELETION"]
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
