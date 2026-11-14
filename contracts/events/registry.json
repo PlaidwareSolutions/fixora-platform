@@ -835,7 +835,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/service_requested.v1.schema.json",
+      "examples": "marketplace-fulfillment/service_requested.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MATCHING_STARTED",
@@ -843,7 +847,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/matching_started.v1.schema.json",
+      "examples": "marketplace-fulfillment/matching_started.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MATCH_CANDIDATES_GENERATED",
@@ -851,7 +859,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/match_candidates_generated.v1.schema.json",
+      "examples": "marketplace-fulfillment/match_candidates_generated.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "JOB_OFFERED",
@@ -859,7 +871,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/job_offered.v1.schema.json",
+      "examples": "marketplace-fulfillment/job_offered.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "JOB_ACCEPTED",
@@ -867,7 +883,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/job_accepted.v1.schema.json",
+      "examples": "marketplace-fulfillment/job_accepted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "JOB_DECLINED",
@@ -875,7 +895,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/job_declined.v1.schema.json",
+      "examples": "marketplace-fulfillment/job_declined.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "JOB_OFFER_EXPIRED",
@@ -883,7 +907,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/job_offer_expired.v1.schema.json",
+      "examples": "marketplace-fulfillment/job_offer_expired.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "TECHNICIAN_ASSIGNED",
@@ -891,7 +919,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/technician_assigned.v1.schema.json",
+      "examples": "marketplace-fulfillment/technician_assigned.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "APPOINTMENT_SCHEDULED",
@@ -899,7 +931,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/appointment_scheduled.v1.schema.json",
+      "examples": "marketplace-fulfillment/appointment_scheduled.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "APPOINTMENT_RESCHEDULED",
@@ -907,7 +943,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/appointment_rescheduled.v1.schema.json",
+      "examples": "marketplace-fulfillment/appointment_rescheduled.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "APPOINTMENT_CANCELLED",
@@ -915,7 +955,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/appointment_cancelled.v1.schema.json",
+      "examples": "marketplace-fulfillment/appointment_cancelled.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "TECHNICIAN_EN_ROUTE",
@@ -923,7 +967,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/technician_en_route.v1.schema.json",
+      "examples": "marketplace-fulfillment/technician_en_route.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "TECHNICIAN_ARRIVED",
@@ -931,7 +979,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/technician_arrived.v1.schema.json",
+      "examples": "marketplace-fulfillment/technician_arrived.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MANUAL_DISPATCH_REQUIRED",
@@ -939,7 +991,11 @@
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "marketplace-fulfillment/manual_dispatch_required.v1.schema.json",
+      "examples": "marketplace-fulfillment/manual_dispatch_required.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WORK_ORDER_CREATED",

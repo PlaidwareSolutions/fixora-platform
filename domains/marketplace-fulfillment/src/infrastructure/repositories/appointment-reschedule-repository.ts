@@ -55,6 +55,25 @@ export function createAppointmentRescheduleRepository(): AppointmentRescheduleRe
       );
     },
 
+    async replacementOf(tx: Transaction, supersededAppointmentId) {
+      const operation = 'replacementOf';
+      assertTransaction(tx, operation);
+      assertThat(
+        isUuid(supersededAppointmentId),
+        operation,
+        'supersededAppointmentId',
+        'a lowercase uuid',
+      );
+      const { rows } = await tx.query<{ replacement_appointment_id: string; side: string }>(
+        `SELECT replacement_appointment_id, side FROM fulfillment.appointment_reschedules
+         WHERE superseded_appointment_id = $1`,
+        [supersededAppointmentId],
+      );
+      const row = rows[0];
+      if (row === undefined || !isSide(row.side)) return undefined;
+      return Object.freeze({ appointmentId: row.replacement_appointment_id, side: row.side });
+    },
+
     async countBySide(tx: Transaction, serviceRequestId, side) {
       const operation = 'countBySide';
       assertTransaction(tx, operation);

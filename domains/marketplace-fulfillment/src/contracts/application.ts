@@ -11,15 +11,31 @@ import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { SystemActorRegistry } from '@fixora/platform-events';
 import { type Logger, type Telemetry, NOOP_TELEMETRY } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
+import { isRecord } from '@fixora/shared-types';
 import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
 import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
+import type { TransitionSink } from '../application/ports/transition-sink.js';
+import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
+import type { EventConsumer } from '@fixora/platform-idempotency';
+import type { ScheduledJob } from '@fixora/platform-scheduler';
+import { createFulfillmentConsumers } from '../application/commands/consumers.js';
+import { UNFULFILLED_AFTER } from '../application/commands/deferred.js';
 import {
-  type TransitionSink,
-  createPendingTransitionSink,
-} from '../application/ports/transition-sink.js';
+  type FulfillmentJobSettings,
+  type MatchingMode,
+  type RetrySettings,
+  type UnfulfilledThreshold,
+  createDispatchRetry,
+  createExpireJobOffers,
+  createMatchServiceRequest,
+  createUnfulfilledRequestEscalation,
+} from '../application/commands/jobs.js';
+import type { FulfillmentJobRuntime } from '../application/commands/job-runtime.js';
+import { jobRepository } from '../infrastructure/repositories/job-repository.js';
 import {
   type AppointmentCommandInput,
   type CancelAppointmentInput,
@@ -129,9 +145,40 @@ export type {
   PolicyValues,
 } from '../application/ports/policy.js';
 export {
+  type SinkActor,
   type TransitionSink,
   createPendingTransitionSink,
 } from '../application/ports/transition-sink.js';
+export { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
+export {
+  FULFILLMENT_AGGREGATE_OPERATION_CLASS_ID,
+  FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+  createFulfillmentAggregateOperationRetention,
+} from '../application/commands/retention.js';
+export { ETA_SOURCE, REMINDER_LEAD, UNFULFILLED_AFTER } from '../application/commands/deferred.js';
+export {
+  DIAGNOSTIC_RESULT_READY_CONSUMER,
+  ELIGIBILITY_BLOCK_CREATED_CONSUMER,
+  FULFILLMENT_CONSUMER_NAMES,
+  TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
+  TECHNICIAN_SUSPENDED_CONSUMER,
+} from '../application/commands/consumers.js';
+export {
+  DISPATCH_RETRY_JOB_NAME,
+  ELIGIBILITY_NOT_WIRED,
+  EXPIRE_JOB_OFFERS_JOB_NAME,
+  JOB_FAILED_REASON,
+  MATCH_SERVICE_REQUEST_JOB_NAME,
+  UNFULFILLED_REQUEST_ESCALATION_JOB_NAME,
+  UNFULFILLED_THRESHOLD_REASON,
+} from '../application/commands/jobs.js';
+export type {
+  FulfillmentJobSettings,
+  MatchingMode,
+  RetrySettings,
+  UnfulfilledThreshold,
+} from '../application/commands/jobs.js';
+export { MATCHING_JOB_KEY, OFFER_EXPIRY_JOB_KEY } from '../application/commands/runtime.js';
 export type {
   AppointmentViewer,
   DispatchExceptionDto,
@@ -178,7 +225,14 @@ export interface FulfillmentApplicationDeps {
   readonly pool?: CandidatePoolPort;
   /** Absent: every technician command fails closed (the retryable port error, ADR-0011 S6). */
   readonly technicians?: TechnicianIdentityPort;
-  /** The pending sink by default (plan section 9); FIX-FUL-004 composes the outbox writer. */
+  /**
+   * The transactional outbox the commands append their canonical events through
+   * (`createOutbox({ contracts: loadEventContracts(...) })`). Required unless a test passes its own
+   * `transitions` sink: an optional outbox would let a composition drop events silently (FIX-FUL-004
+   * D-17; FIX-SUP-004 D-13).
+   */
+  readonly outbox?: Outbox;
+  /** Test-only: a sink replacing the outbox writer (a recording sink, or the pending sink). */
   readonly transitions?: TransitionSink;
   readonly clock?: () => Date;
   readonly newId?: () => string;
@@ -298,12 +352,21 @@ export interface FulfillmentApplication {
   readonly transitionSink: TransitionSink;
 }
 
-export function composeFulfillmentApplication(
-  deps: FulfillmentApplicationDeps,
-): FulfillmentApplication {
+function failMissingOutbox(): never {
+  throw new TypeError(
+    'composeFulfillmentApplication: outbox is required (FIX-FUL-004 D-17): events are written in the transaction of their state change',
+  );
+}
+
+type RuntimeDeps = Pick<
+  FulfillmentApplicationDeps,
+  'logger' | 'telemetry' | 'technicians' | 'policy' | 'pool' | 'clock' | 'newId' | 'systemActors'
+>;
+
+/** The command runtime over the domain's own repositories and the ports the composition supplies. */
+function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRuntime {
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
-  const sink = deps.transitions ?? createPendingTransitionSink();
-  const runtime: FulfillmentRuntime = Object.freeze({
+  return Object.freeze({
     requests: serviceRequestRepository,
     candidates: matchCandidateRepository,
     offers: jobOfferRepository,
@@ -314,6 +377,7 @@ export function composeFulfillmentApplication(
     operations: operationRepository,
     availability: requestAvailabilityRepository,
     reschedules: appointmentRescheduleRepository,
+    jobs: jobRepository,
     technicians: deps.technicians,
     policy: deps.policy,
     pool: deps.pool,
@@ -325,6 +389,28 @@ export function composeFulfillmentApplication(
     clock: deps.clock ?? (() => new Date()),
     newId: deps.newId ?? randomUUID,
   });
+}
+
+export function composeFulfillmentApplication(
+  deps: FulfillmentApplicationDeps,
+): FulfillmentApplication {
+  const sink: TransitionSink =
+    deps.transitions ??
+    (deps.outbox === undefined
+      ? failMissingOutbox()
+      : createOutboxTransitionSink({
+          outbox: deps.outbox,
+          readers: {
+            requests: serviceRequestRepository,
+            candidates: matchCandidateRepository,
+            offers: jobOfferRepository,
+            assignments: assignmentRepository,
+            appointments: appointmentRepository,
+            decisions: fulfillmentDecisionRepository,
+            reschedules: appointmentRescheduleRepository,
+          },
+        }));
+  const runtime = createRuntime(deps, sink);
   const commands: FulfillmentApplication['commands'] = Object.freeze({
     createServiceRequest: (tx, input) => createServiceRequest(runtime, tx, input),
     startMatching: (tx, input) => startMatching(runtime, tx, input),
@@ -417,4 +503,92 @@ export function composeFulfillmentApplication(
     },
   });
   return Object.freeze({ commands, queries, lookups, transitionSink: sink });
+}
+
+export interface FulfillmentWorkerOptions {
+  /** The worker's pool: each unit of work opens its own transaction on it. */
+  readonly database: Pick<Database, 'transaction'>;
+  readonly logger: Logger;
+  readonly telemetry?: Telemetry;
+  /** Required, as for the application: the events of the commands a job runs go through it. */
+  readonly outbox: Outbox;
+  /** Absent: the policy-gated commands fail closed (the matching jobs are `deferred` while not `wired`). */
+  readonly policy?: FulfillmentPolicyPort;
+  readonly pool?: CandidatePoolPort;
+  readonly technicians?: TechnicianIdentityPort;
+  /**
+   * Whether the outside ports of cross-domain eligibility are the real adapters (decision D-11).
+   * `fixora-worker` passes `{ wired: false }` until the guard that allows one assembly point is widened;
+   * the matching jobs then log `deferred` and move nothing.
+   */
+  readonly matching: MatchingMode;
+  readonly jobs: FulfillmentJobSettings;
+  readonly retry: RetrySettings;
+  /** Defaults to the placeholder `UNFULFILLED_AFTER`; a test passes a fixture threshold. */
+  readonly unfulfilled?: UnfulfilledThreshold;
+  readonly clock?: () => Date;
+  readonly systemActors?: SystemActorRegistry;
+}
+
+export interface FulfillmentWorker {
+  readonly consumers: readonly EventConsumer[];
+  readonly expireJobOffers: ScheduledJob;
+  readonly matchServiceRequest: ScheduledJob;
+  readonly dispatchRetry: ScheduledJob;
+  readonly unfulfilledRequestEscalation: ScheduledJob;
+}
+
+/**
+ * The worker side of Fulfillment (FIX-FUL-004): the five consumers and the four time-driven jobs, over
+ * the same command runtime as the application, with the outbox sink so every event a command appends
+ * is in its own transaction.
+ */
+export function createFulfillmentWorker(options: FulfillmentWorkerOptions): FulfillmentWorker {
+  const owner = 'createFulfillmentWorker';
+  if (!isRecord(options) || !isRecord(options.database)) {
+    throw new TypeError(`${owner}: database must be a Database`);
+  }
+  if (!isRecord(options.outbox) || typeof options.outbox.append !== 'function') {
+    throw new TypeError(`${owner}: outbox must provide append`);
+  }
+  const sink = createOutboxTransitionSink({
+    outbox: options.outbox,
+    readers: {
+      requests: serviceRequestRepository,
+      candidates: matchCandidateRepository,
+      offers: jobOfferRepository,
+      assignments: assignmentRepository,
+      appointments: appointmentRepository,
+      decisions: fulfillmentDecisionRepository,
+      reschedules: appointmentRescheduleRepository,
+    },
+  });
+  const runtime = createRuntime(options, sink);
+  const deps: FulfillmentJobRuntime = Object.freeze({
+    runtime,
+    jobs: jobRepository,
+    database: options.database,
+  });
+  return Object.freeze({
+    consumers: createFulfillmentConsumers(deps),
+    expireJobOffers: createExpireJobOffers({ deps, settings: options.jobs, retry: options.retry }),
+    matchServiceRequest: createMatchServiceRequest({
+      deps,
+      settings: options.jobs,
+      retry: options.retry,
+      mode: options.matching,
+    }),
+    dispatchRetry: createDispatchRetry({
+      deps,
+      settings: options.jobs,
+      retry: options.retry,
+      mode: options.matching,
+    }),
+    unfulfilledRequestEscalation: createUnfulfilledRequestEscalation({
+      deps,
+      settings: options.jobs,
+      retry: options.retry,
+      threshold: options.unfulfilled ?? UNFULFILLED_AFTER,
+    }),
+  });
 }

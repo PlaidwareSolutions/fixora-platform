@@ -1,0 +1,46 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-d8361326fbc6",
+    "event_type": "fixora.marketplace_fulfillment.matching_started",
+    "event_version": 1,
+    "aggregate_type": "ServiceRequest",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+    "occurred_at": "2026-11-14T15:00:00.000Z",
+    "recorded_at": "2026-11-14T15:00:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000020",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000005040",
+    "causation_id": null,
+    "payload": {
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "state": "MATCHING"
+    },
+    "metadata": {
+      "producer": "marketplace-fulfillment",
+      "schema": "fixora.marketplace_fulfillment.matching_started.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-8043de6eaefe",
+    "event_type": "fixora.marketplace_fulfillment.matching_started",
+    "event_version": 1,
+    "aggregate_type": "ServiceRequest",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+    "occurred_at": "2026-11-14T15:00:00.000Z",
+    "recorded_at": "2026-11-14T15:00:00.120Z",
+    "actor_type": "system",
+    "actor_id": "d29b1ec4-540c-4101-8bdb-e0beb03b299d",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000005040",
+    "causation_id": null,
+    "payload": {
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "state": "MATCHING"
+    },
+    "metadata": {
+      "producer": "marketplace-fulfillment",
+      "schema": "fixora.marketplace_fulfillment.matching_started.v1"
+    }
+  }
+]

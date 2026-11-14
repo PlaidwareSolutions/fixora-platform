@@ -15,9 +15,8 @@ import {
 } from '@fixora/platform-retention';
 import { describe, expect, test } from 'vitest';
 
-import { MIGRATION_GATE, startWorker } from './bootstrap.js';
+import { MIGRATION_GATE, RETENTION_BINDINGS, startWorker } from './bootstrap.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
-import { RETENTION_BINDINGS } from './retention.js';
 
 /** The retention expiry settings of Development and Staging (FIX-DATA-007 D10). */
 const RETENTION_SOURCE = {

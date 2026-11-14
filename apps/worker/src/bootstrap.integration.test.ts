@@ -17,8 +17,7 @@ import {
 } from '@fixora/platform-retention';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { startWorker } from './bootstrap.js';
-import { RETENTION_BINDINGS } from './retention.js';
+import { RETENTION_BINDINGS, startWorker } from './bootstrap.js';
 
 /**
  * The worker smoke test (FIX-EVT-003, decision D7): the real bootstrap against the PostgreSQL named by
@@ -258,6 +257,11 @@ describe('fixora-worker bootstrap against real services', () => {
         'supply.policy-version-activated',
         'supply.eligibility-block-created',
         'supply.eligibility-block-cleared',
+        // FIX-FUL-004: the five Fulfillment consumers
+        'fulfillment.technician-suspended',
+        'fulfillment.eligibility-block-created',
+        'fulfillment.technician-availability-changed',
+        'fulfillment.diagnostic-result-ready',
       ]) as string[],
     });
     expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
@@ -266,6 +270,11 @@ describe('fixora-worker bootstrap against real services', () => {
           'supply-credential-expiration-scan',
           'supply-insurance-expiration-scan',
           'supply-eligibility-recalculation',
+          // FIX-FUL-004: the four Fulfillment jobs (two of them deferred until the ports are wired)
+          'fulfillment-expire-job-offers',
+          'fulfillment-match-service-request',
+          'fulfillment-dispatch-retry',
+          'fulfillment-unfulfilled-request-escalation',
         ]) as string[],
       },
     );
@@ -277,6 +286,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'resolved-job-failure',
         'consumer-dedupe-marker', // FIX-ID-004 D13
         'supply-aggregate-operation', // FIX-SUP-004 D-12
+        'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
       ],
       deferred_classes: ['webhook-receipt-marker', 'diagnosis-raw-media'],
     });
@@ -312,7 +322,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 5,
+      batches: 6,
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -320,6 +330,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'resolved-job-failure',
         'consumer-dedupe-marker',
         'supply-aggregate-operation',
+        'fulfillment-aggregate-operation',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -387,6 +398,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'resolved-job-failure',
           'consumer-dedupe-marker',
           'supply-aggregate-operation',
+          'fulfillment-aggregate-operation',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',

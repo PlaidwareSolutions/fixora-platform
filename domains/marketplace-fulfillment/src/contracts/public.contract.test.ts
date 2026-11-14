@@ -32,8 +32,30 @@ describe('FIX-FUL-001 public contract surface', () => {
     expect(strip('./public.ts')).not.toMatch(/Location|Eta\b|ETA|Price|Payment|Address/);
   });
 
-  test('the events entry exports nothing: events arrive with FIX-FUL-004', async () => {
+  test('the events entry exports the fourteen identities of section 9 and the consumed types (FIX-FUL-004)', async () => {
     const events = await import('./events.js');
-    expect(Object.keys(events)).toEqual([]);
+    expect(events.FULFILLMENT_EVENTS.map((e) => e.constant)).toEqual([
+      'SERVICE_REQUESTED',
+      'MATCHING_STARTED',
+      'MATCH_CANDIDATES_GENERATED',
+      'JOB_OFFERED',
+      'JOB_ACCEPTED',
+      'JOB_DECLINED',
+      'JOB_OFFER_EXPIRED',
+      'TECHNICIAN_ASSIGNED',
+      'APPOINTMENT_SCHEDULED',
+      'APPOINTMENT_RESCHEDULED',
+      'APPOINTMENT_CANCELLED',
+      'TECHNICIAN_EN_ROUTE',
+      'TECHNICIAN_ARRIVED',
+      'MANUAL_DISPATCH_REQUIRED',
+    ]);
+    for (const event of events.FULFILLMENT_EVENTS) {
+      expect(event.eventType).toBe(
+        `fixora.marketplace_fulfillment.${event.constant.toLowerCase()}`,
+      );
+      expect(event.version).toBe(1);
+    }
+    expect(events.FULFILLMENT_PRODUCER).toBe('marketplace-fulfillment');
   });
 });

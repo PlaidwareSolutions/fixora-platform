@@ -101,6 +101,23 @@ and are not ordered among themselves. `ELIGIBILITY_BLOCK_CREATED` and `_CLEARED`
 their producer, Trust & Risk, registered the contracts (FIX-RISK-010, below); Supply's consumers read no
 payload field.
 
+## Marketplace Fulfillment events (FIX-FUL-004)
+
+Fourteen v1 events under `marketplace-fulfillment/` (producer `marketplace-fulfillment`; aggregates
+`ServiceRequest`, `JobOffer`, `Appointment` and `Assignment`), identifiers, closed statuses, a count and
+instants only, `additionalProperties: false`, every field required: `SERVICE_REQUESTED`,
+`MATCHING_STARTED`, `MATCH_CANDIDATES_GENERATED`, `JOB_OFFERED`, `JOB_ACCEPTED`, `JOB_DECLINED`,
+`JOB_OFFER_EXPIRED`, `TECHNICIAN_ASSIGNED`, `APPOINTMENT_SCHEDULED`, `APPOINTMENT_RESCHEDULED`,
+`APPOINTMENT_CANCELLED`, `TECHNICIAN_EN_ROUTE`, `TECHNICIAN_ARRIVED` and `MANUAL_DISPATCH_REQUIRED`.
+Payload types are in `@fixora/event-types` (`marketplace-fulfillment.ts`) and re-exported by the
+domain's `./events` entry. All fourteen have `retention_class` `delivered-outbox-event`;
+`SERVICE_REQUESTED` is `CONFIDENTIAL` (it holds the requester, the property and the diagnostic case by
+reference), the other thirteen `INTERNAL`. No payload carries an address, a postal code, a name, a phone
+number, coordinates, the homeowner's availability windows or free text. Each event is appended in the
+transaction of its state change by the outbox transition sink; events of one transaction share a
+correlation and are not ordered among themselves (`APPOINTMENT_RESCHEDULED` names its replacement).
+`SERVICE_REQUEST_CANCELLED` (named by the specification's consumed list, produced by none: ambiguity A-1) is **not** registered and not consumed: exactly fourteen events, no consumer without a producer.
+
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
 `fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer

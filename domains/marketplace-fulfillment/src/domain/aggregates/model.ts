@@ -391,6 +391,11 @@ export interface NewReschedule {
 export interface AppointmentRescheduleRepository {
   /** Appends the record (append only); one per superseded appointment. */
   recordReschedule(tx: Transaction, input: NewReschedule): Promise<void>;
+  /** The replacement a superseded appointment was retired for, with the side that asked, if any. */
+  replacementOf(
+    tx: Transaction,
+    supersededAppointmentId: string,
+  ): Promise<{ readonly appointmentId: string; readonly side: RescheduleSide } | undefined>;
   /** How many times this side has rescheduled this request. */
   countBySide(tx: Transaction, serviceRequestId: string, side: RescheduleSide): Promise<number>;
 }

@@ -67,7 +67,11 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
   const refuse = (what: string) => () =>
     Promise.reject(new Error(`the route-table stub reads no ${what}`));
   return Object.freeze({
-    application: composeFulfillmentApplication({ logger, database: NO_DATABASE }),
+    application: composeFulfillmentApplication({
+      logger,
+      database: NO_DATABASE,
+      outbox: NO_OUTBOX,
+    }),
     diagnosisCase: refuse('case'),
     propertyArea: refuse('property'),
     contractorOfTechnician: refuse('technician'),

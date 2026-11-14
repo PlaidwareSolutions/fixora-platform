@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:appointment_scheduled:v1",
+  "title": "fixora.marketplace_fulfillment.appointment_scheduled payload, version 1",
+  "description": "An appointment window was set for the assigned technician (ScheduleAppointment, or the replacement of a reschedule). Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "appointment_id",
+    "service_request_id",
+    "assignment_id",
+    "technician_id",
+    "window_starts_at",
+    "window_ends_at"
+  ],
+  "properties": {
+    "appointment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "assignment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "window_starts_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "window_ends_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
