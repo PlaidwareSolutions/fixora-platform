@@ -183,7 +183,9 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Options.** Machine-readable archive with a media list (JSON plus signed links); human-readable PDF summary; both.
 - **Recommendation.** Wait for counsel's list of rights (OD-W2-07 item 2); build the request and status flow meanwhile with an empty, clearly marked placeholder export.
 
-### OD-W2-09 AI vendor contract terms (founder with counsel)
+### OD-W2-09 AI vendor contract terms (founder with counsel) — OWNER SELF-REVIEW ADOPTED 2026-11-14 (round 16)
+
+> **Round 16 (2026-11-14, `docs/01-business/founder-decisions/founder-round-16.md`):** the owner reviews Anthropic's published commercial terms directly against the five written criteria (checklist prepared by engineering) and accepts them; only synthetic test media flows until counsel confirms. Counsel review remains the beta gate for customer media.
 
 - **Question.** Will the chosen vendor sign terms that match FD-14 statement 7 (30 days, no training, deletion on request)?
 - **Blocks.** Sending any real customer media to the vendor (beta). Test media may be sent earlier.
