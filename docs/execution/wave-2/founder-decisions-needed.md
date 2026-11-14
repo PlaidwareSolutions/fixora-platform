@@ -187,7 +187,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 > **Round 16 (2026-11-14, `docs/01-business/founder-decisions/founder-round-16.md`):** the owner reviews Anthropic's published commercial terms directly against the five written criteria (checklist prepared by engineering) and accepts them; only synthetic test media flows until counsel confirms. Counsel review remains the beta gate for customer media.
 
-> **2026-11-14, later:** the terms (effective 2025-06-17) are filed with the checklist: `docs/01-business/founder-decisions/anthropic-terms-review-2026-11-14.md`. Met on the filed text: no training (Section B), price. The DPA (effective 2025-02-24) is filed beside them the same day. The retention exception is decided (2026-11-14, FD-14 Amendment 2026-11-14: accepted and disclosed). Owner actions left: record the acceptance; set the US-residency configuration at key time.
+> **2026-11-14, later:** the terms (effective 2025-06-17) are filed with the checklist: `docs/01-business/founder-decisions/anthropic-terms-review-2026-11-14.md`. Met on the filed text: no training (Section B), price. The DPA (effective 2025-02-24) is filed beside them the same day. The retention exception is decided (2026-11-14, FD-14 Amendment 2026-11-14: accepted and disclosed). The acceptance is recorded (`anthropic-terms-acceptance-2026-11-14.md`). Left: engineering's gate flip and the US-residency configuration, folded into the sealing session.
 
 - **Question.** Will the chosen vendor sign terms that match FD-14 statement 7 (30 days, no training, deletion on request)?
 - **Blocks.** Sending any real customer media to the vendor (beta). Test media may be sent earlier.
