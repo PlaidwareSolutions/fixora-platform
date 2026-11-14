@@ -535,9 +535,26 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
         );
       const results = await Promise.allSettled([book(one.requestId), book(two.requestId)]);
       expect(fulfilled(results), `round ${String(round)}`).toHaveLength(1);
-      expect(
-        codeOf(results.find((r) => r.status === 'rejected') as PromiseSettledResult<unknown>),
-      ).toBe('FULFILLMENT_APPOINTMENT_OVERLAP');
+      // The loser is the terminal overlap refusal, or first a retryable serialization failure
+      // when the race trips the row ordering instead of the constraint (the same legitimate
+      // loser interleaving FUL-003's battery recorded, fixed test-only in 6f56849): a retry of
+      // that loser runs alone and must then land on the terminal refusal.
+      const loserCode = codeOf(
+        results.find((r) => r.status === 'rejected') as PromiseSettledResult<unknown>,
+      );
+      expect(['FULFILLMENT_APPOINTMENT_OVERLAP', 'DATABASE_SERIALIZATION_FAILURE']).toContain(
+        loserCode,
+      );
+      if (loserCode === 'DATABASE_SERIALIZATION_FAILURE') {
+        const loserRequestId =
+          results.find((r) => r.status === 'rejected') === results.at(0)
+            ? one.requestId
+            : two.requestId;
+        const retried = await Promise.allSettled([book(loserRequestId)]);
+        expect(codeOf(retried[0] as PromiseSettledResult<unknown>)).toBe(
+          'FULFILLMENT_APPOINTMENT_OVERLAP',
+        );
+      }
       const live = await inTx((tx) =>
         appointmentRepository.listLiveAppointmentsForTechnician(tx, t.technicianId),
       );
