@@ -1,6 +1,6 @@
 # FIX-FUL-002 - Marketplace Fulfillment: command/query application layer
 
-**Status:** IN PROGRESS  
+**Status:** DONE (Part A and Part B; see the plan, Appendices D to G)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 03 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`). May land in two parts (requests and candidates; offers, assignment, appointments); the plan decides  
 **Priority:** P0  
@@ -82,6 +82,10 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 - [ ] Two concurrent accepts: one assignment, one refusal; a retry returns the prior result.
 - [ ] A technician with an active eligibility block, expired credential, wrong zone or `INACTIVE` status never appears in candidates, even when a stale projection says otherwise.
 - [ ] The OpenAPI contract is updated and its drift check passes.
+
+## Completion record
+
+Both parts are built (`docs/implementation/FIX-FUL-002-plan.md`, Appendices D to G): commands 1 to 16 with the internal `withdrawAdmission`, `ConfirmAppointment`, `WithdrawJobOffer` and `ExpireJobOffer`, every query of the specification and the amendments, the technician, homeowner and staff routes, the OpenAPI operations, the permission rows (migrations `0043` and `0048`), the calendar and reschedule migration (`0047`, with `btree_gist`), and the concurrency battery T-C1 to T-C11. DONE here means built on the branch; the progress report marks it DONE only after the merge to `main`.
 
 ## Tests
 

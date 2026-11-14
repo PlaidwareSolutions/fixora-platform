@@ -1,6 +1,6 @@
 # Runbook: Diagnosis media retention and deletion (FIX-DIAG-008, ADR-0017)
 
-Status: built, **switched off**. Nothing in any real environment marks, vetoes, clears or deletes anything until the owner completes the steps in "Switching it on". OD-0011-2 (erasure timing and semantics, founder with counsel) must be answered first.
+Status: built, **switched off**. Nothing in any real environment marks, vetoes, clears or deletes anything until the owner completes the steps in "Switching it on". OD-0011-2 (erasure timing and semantics) is ANSWERED: counsel approved the implemented default on 2026-11-11 (round 14); activation now waits only on the owner executing the steps in "Switching it on".
 
 ## What happens, in order
 
@@ -10,7 +10,7 @@ Status: built, **switched off**. Nothing in any real environment marks, vetoes, 
 
 ## Switching it on (owner actions, in this order; none is done by the build)
 
-1. Counsel answers OD-0011-2; the founder confirms the erasure semantics.
+1. Done (round 14, 2026-11-11): counsel approved the implemented erasure semantics (OD-0011-2; closing an account is a deletion request). No action left in this step.
 2. The owner creates, approves and activates a `trust-risk.deletion-veto-window` policy version (`vetoWindowHours`, the founder's initial value is 24) through the policy tools. **Until a version is ACTIVE no intent can clear**, whatever else is composed.
 3. A reviewed registry change flips `diagnosis-raw-media` to `active` (window `{ years: 1 }`, source FD-14 statement 5, operation `DIAGNOSIS_RAW_MEDIA_RETENTION`) and adds its binding in `apps/worker/src/retention.ts` from `createDiagnosisRawMediaRetention`.
 4. A deployment change composes, in `fixora-worker`: the five Diagnosis consumers (`createDeletionConsumers`) and the Trust & Risk consumer (`createDeletionRequestedConsumer`) with their event routes, a scheduled job for `runDeletionSweep`, and a scheduled job for `runHardDeletePass` in the process that holds the `storage` variables (the AI worker, FIX-DIAG-006 D-14, or the worker once given them).
@@ -43,3 +43,7 @@ Every hop is an outbox event consumed under `consumeOnce`, so every step is safe
 ## Never do
 
 Delete an object or a media row by hand, or update `diagnosis.deletion_intents` or `risk.deletion_decisions`: the guards refuse it, and a hold could be lost. A legal or claim hold is placed through Trust & Risk (`PlaceRetentionHold`), which a veto reads.
+
+## Operator notes (added with FIX-HOME-007)
+
+- The hard-delete pass takes the oldest cleared intents first, so an intent whose storage call keeps failing can crowd a batch: **watch the retained count** of each pass summary.

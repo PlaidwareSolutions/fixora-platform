@@ -1,0 +1,27 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000009003",
+    "event_type": "fixora.home_intelligence.home_waitlist_deletion_requested",
+    "event_version": 1,
+    "aggregate_type": "WaitlistDeletionIntent",
+    "aggregate_id": "6b1d3e5f-2a4b-4c6d-8e0f-000000009001",
+    "occurred_at": "2026-11-11T09:00:00.000Z",
+    "recorded_at": "2026-11-11T09:00:00.045Z",
+    "actor_type": "system",
+    "actor_id": "244d69e8-d4ab-4809-a676-d53fcd2a8fce",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000009004",
+    "causation_id": null,
+    "payload": {
+      "intent_id": "6b1d3e5f-2a4b-4c6d-8e0f-000000009001",
+      "generation": 1,
+      "user_id": "3a1b2c3d-4e5f-4a6b-8c9d-000000009002",
+      "reason": "CONSENT_WITHDRAWN",
+      "requested_at": "2026-11-10T09:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "home-intelligence",
+      "schema": "fixora.home_intelligence.home_waitlist_deletion_requested.v1"
+    }
+  }
+]

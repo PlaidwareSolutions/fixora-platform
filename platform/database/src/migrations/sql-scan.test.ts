@@ -250,6 +250,20 @@ describe('classifyStatement: qualification of recognised object targets (S-15)',
   });
 });
 
+describe('classifyStatement: the one named extension', () => {
+  test('btree_gist, created idempotently, is certified (FIX-FUL-002 Part B)', () => {
+    expect(classifyStatement('CREATE EXTENSION IF NOT EXISTS btree_gist', 'f.sql', 1)).toBeNull();
+  });
+  test.each([
+    'CREATE EXTENSION btree_gist',
+    'CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public',
+    'CREATE EXTENSION IF NOT EXISTS btree_gin',
+    'DROP EXTENSION btree_gist',
+  ])('%s stays unclassified', (statement) => {
+    expect(classifyStatement(statement, 'f.sql', 1)?.code).toBe('MIGRATION_STATEMENT_UNCLASSIFIED');
+  });
+});
+
 describe('classifyStatement: anything else is not certified', () => {
   test.each([
     'DO $$',

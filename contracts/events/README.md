@@ -77,6 +77,10 @@ transition share a `case_version` and are not ordered among themselves.
 
 Five v1 events, identifiers and closed values only, `INTERNAL`, `retention_class` `delivered-outbox-event`: `DIAGNOSIS_MEDIA_DELETION_REQUESTED` (aggregate `DeletionIntent`; the intent, its generation, the user, the scope and reason, the requested-at) and `DIAGNOSIS_MEDIA_DELETED` (no user) from `diagnosis-ai`; `TRUST_RISK_DELETION_VETOED`, `TRUST_RISK_DELETION_CLEARED` (with `window_ends_at`) and `TRUST_RISK_DELETION_REOPENED` from `trust-risk` (aggregate `DeletionDecision`; `source_domain` names the deleting domain). Their constants are the catalog's; the type follows the naming rule, so the Trust & Risk types read `fixora.trust_risk.trust_risk_deletion_*`. Payload types are in `@fixora/event-types`.
 
+## Waitlist deletion event (FIX-HOME-007, ADR-0017)
+
+One v1 event, identifiers and closed values only, `INTERNAL`, `retention_class` `delivered-outbox-event`: `HOME_WAITLIST_DELETION_REQUESTED` (aggregate `WaitlistDeletionIntent`; the intent, its generation, the user, the reason `CONSENT_WITHDRAWN` or `ACCOUNT_DELETION` and the requested-at; never a ZIP code). Trust & Risk answers with the existing `TRUST_RISK_DELETION_*` events, which name the domain by `source_domain`.
+
 ## Marketplace Supply events (FIX-SUP-004)
 
 Fourteen v1 events under `marketplace-supply/` (producer `marketplace-supply`; aggregates `Contractor`,

@@ -9,3 +9,4 @@ export { operationRepository } from './operation-repository.js';
 export { operationalLocationRepository } from './operational-location-repository.js';
 export { requestAvailabilityRepository } from './request-availability-repository.js';
 export { serviceRequestRepository } from './service-request-repository.js';
+export { appointmentRescheduleRepository } from './appointment-reschedule-repository.js';

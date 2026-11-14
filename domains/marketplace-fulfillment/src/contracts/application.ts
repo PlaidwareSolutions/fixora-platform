@@ -15,15 +15,46 @@ import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
+import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 import {
   type TransitionSink,
   createPendingTransitionSink,
 } from '../application/ports/transition-sink.js';
 import {
+  type AppointmentCommandInput,
+  type CancelAppointmentInput,
+  type RescheduleAppointmentInput,
+  type ScheduleAppointmentInput,
+  type UpdateOperationalLocationInput,
+  cancelAppointment,
+  confirmAppointment,
+  markTechnicianArrived,
+  markTechnicianEnRoute,
+  rescheduleAppointment,
+  scheduleAppointment,
+  updateOperationalLocation,
+} from '../application/commands/appointment-commands.js';
+import {
+  type AssignTechnicianInput,
+  assignTechnician,
+} from '../application/commands/dispatch-commands.js';
+import {
   type MatchingInput,
   generateMatchCandidates,
   offerJob,
 } from '../application/commands/matching-commands.js';
+import {
+  type OfferCommandInput,
+  type WithdrawJobOfferInput,
+  acceptJobOffer,
+  declineJobOffer,
+  expireJobOffer,
+  withdrawJobOffer,
+} from '../application/commands/offer-commands.js';
+import {
+  type WithdrawAdmissionInput,
+  withdrawAdmission,
+} from '../application/commands/withdraw-admission.js';
 import {
   type CancelServiceRequestInput,
   type CreateServiceRequestInput,
@@ -39,8 +70,15 @@ import {
   type FulfillmentRuntime,
 } from '../application/commands/runtime.js';
 import {
+  type AppointmentViewer,
+  getAppointment,
+  getAssignment,
+  getJobOffer,
   getMatchCandidates,
   getServiceRequest,
+  getTechnicianEta,
+  listMyAppointments,
+  listMyJobOffers,
   listMyServiceRequests,
   listOpenDispatchExceptions,
 } from '../application/queries/queries.js';
@@ -52,6 +90,7 @@ import { fulfillmentDecisionRepository } from '../infrastructure/repositories/fu
 import { jobOfferRepository } from '../infrastructure/repositories/job-offer-repository.js';
 import { matchCandidateRepository } from '../infrastructure/repositories/match-candidate-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
+import { appointmentRescheduleRepository } from '../infrastructure/repositories/appointment-reschedule-repository.js';
 import { requestAvailabilityRepository } from '../infrastructure/repositories/request-availability-repository.js';
 import { serviceRequestRepository } from '../infrastructure/repositories/service-request-repository.js';
 
@@ -93,7 +132,21 @@ export {
   type TransitionSink,
   createPendingTransitionSink,
 } from '../application/ports/transition-sink.js';
-export type { DispatchExceptionDto, MatchCandidateDto } from '../application/queries/queries.js';
+export type {
+  AppointmentViewer,
+  DispatchExceptionDto,
+  MatchCandidateDto,
+  TechnicianEtaDto,
+} from '../application/queries/queries.js';
+export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
+export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
+export type {
+  AppointmentDto,
+  AssignmentDto,
+  TechnicianAssignmentDto,
+  TechnicianOfferDto,
+} from '../domain/aggregates/dto.js';
+export type { AppointmentSide } from '../application/commands/appointment-commands.js';
 
 /**
  * What a route needs about a request BEFORE its transaction opens (ADR-0011 S5: the resource a
@@ -107,6 +160,13 @@ export interface RequestFacts {
   readonly postalCode: string | null;
 }
 
+/** What a route needs about an appointment BEFORE its transaction opens; never returned to a client. */
+export interface AppointmentFacts {
+  readonly id: string;
+  readonly serviceRequestId: string;
+  readonly propertyId: string;
+}
+
 export interface FulfillmentApplicationDeps {
   /** The request pool, for the route-level lookups; each read runs in its own transaction. */
   readonly database?: Pick<Database, 'transaction'>;
@@ -116,6 +176,8 @@ export interface FulfillmentApplicationDeps {
   readonly policy?: FulfillmentPolicyPort;
   /** Absent: matching fails closed into manual dispatch. */
   readonly pool?: CandidatePoolPort;
+  /** Absent: every technician command fails closed (the retryable port error, ADR-0011 S6). */
+  readonly technicians?: TechnicianIdentityPort;
   /** The pending sink by default (plan section 9); FIX-FUL-004 composes the outbox writer. */
   readonly transitions?: TransitionSink;
   readonly clock?: () => Date;
@@ -147,6 +209,59 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: CancelServiceRequestInput,
     ) => ReturnType<typeof cancelServiceRequest>;
+    // Part B
+    readonly acceptJobOffer: (
+      tx: Transaction,
+      input: OfferCommandInput,
+    ) => ReturnType<typeof acceptJobOffer>;
+    readonly declineJobOffer: (
+      tx: Transaction,
+      input: OfferCommandInput,
+    ) => ReturnType<typeof declineJobOffer>;
+    readonly expireJobOffer: (
+      tx: Transaction,
+      input: OfferCommandInput,
+    ) => ReturnType<typeof expireJobOffer>;
+    readonly withdrawJobOffer: (
+      tx: Transaction,
+      input: WithdrawJobOfferInput,
+    ) => ReturnType<typeof withdrawJobOffer>;
+    readonly assignTechnician: (
+      tx: Transaction,
+      input: AssignTechnicianInput,
+    ) => ReturnType<typeof assignTechnician>;
+    readonly withdrawAdmission: (
+      tx: Transaction,
+      input: WithdrawAdmissionInput,
+    ) => ReturnType<typeof withdrawAdmission>;
+    readonly scheduleAppointment: (
+      tx: Transaction,
+      input: ScheduleAppointmentInput,
+    ) => ReturnType<typeof scheduleAppointment>;
+    readonly rescheduleAppointment: (
+      tx: Transaction,
+      input: RescheduleAppointmentInput,
+    ) => ReturnType<typeof rescheduleAppointment>;
+    readonly cancelAppointment: (
+      tx: Transaction,
+      input: CancelAppointmentInput,
+    ) => ReturnType<typeof cancelAppointment>;
+    readonly confirmAppointment: (
+      tx: Transaction,
+      input: AppointmentCommandInput,
+    ) => ReturnType<typeof confirmAppointment>;
+    readonly markTechnicianEnRoute: (
+      tx: Transaction,
+      input: AppointmentCommandInput,
+    ) => ReturnType<typeof markTechnicianEnRoute>;
+    readonly markTechnicianArrived: (
+      tx: Transaction,
+      input: AppointmentCommandInput,
+    ) => ReturnType<typeof markTechnicianArrived>;
+    readonly updateOperationalLocation: (
+      tx: Transaction,
+      input: UpdateOperationalLocationInput,
+    ) => ReturnType<typeof updateOperationalLocation>;
   };
   /** Each query runs in its own transaction on the request pool (a read route opens none). */
   readonly queries: {
@@ -154,10 +269,30 @@ export interface FulfillmentApplication {
     readonly getMatchCandidates: (requestId: string) => ReturnType<typeof getMatchCandidates>;
     readonly listMyServiceRequests: (userId: string) => ReturnType<typeof listMyServiceRequests>;
     readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
+    // Part B: each takes the signed-in user, never a technician id from a body (guard G-10)
+    readonly getJobOffer: (userId: string, offerId: string) => ReturnType<typeof getJobOffer>;
+    readonly listMyJobOffers: (userId: string) => ReturnType<typeof listMyJobOffers>;
+    readonly getAssignment: (userId: string, requestId: string) => ReturnType<typeof getAssignment>;
+    readonly getAppointment: (
+      appointmentId: string,
+      viewer: AppointmentViewer,
+    ) => ReturnType<typeof getAppointment>;
+    readonly listMyAppointments: (userId: string) => ReturnType<typeof listMyAppointments>;
+    readonly getTechnicianEta: (requestId: string) => ReturnType<typeof getTechnicianEta>;
   };
   readonly lookups: {
     /** `undefined` for an unknown id, a malformed id, or a composition with no database. */
     readonly requestFacts: (id: string) => Promise<RequestFacts | undefined>;
+    /** The request and property an appointment belongs to, for the homeowner routes' resource check. */
+    readonly appointmentFacts: (id: string) => Promise<AppointmentFacts | undefined>;
+    /**
+     * The technician row a technician-route resource belongs to, for the organization the route is
+     * authorised in (resolve-then-authorize, like the property-typed routes): the offer's, the
+     * appointment's, or the active assignment's of a request. `undefined` when there is none.
+     */
+    readonly technicianOfOffer: (id: string) => Promise<string | undefined>;
+    readonly technicianOfAppointment: (id: string) => Promise<string | undefined>;
+    readonly technicianOfRequest: (requestId: string) => Promise<string | undefined>;
   };
   /** The transition sink in use, so a composition test can pin it (guard G-2). */
   readonly transitionSink: TransitionSink;
@@ -178,6 +313,8 @@ export function composeFulfillmentApplication(
     decisions: fulfillmentDecisionRepository,
     operations: operationRepository,
     availability: requestAvailabilityRepository,
+    reschedules: appointmentRescheduleRepository,
+    technicians: deps.technicians,
     policy: deps.policy,
     pool: deps.pool,
     transitions: sink,
@@ -195,6 +332,19 @@ export function composeFulfillmentApplication(
     offerJob: (tx, input) => offerJob(runtime, tx, input),
     escalateManualDispatch: (tx, input) => escalateManualDispatch(runtime, tx, input),
     cancelServiceRequest: (tx, input) => cancelServiceRequest(runtime, tx, input),
+    acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
+    declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
+    expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),
+    withdrawJobOffer: (tx, input) => withdrawJobOffer(runtime, tx, input),
+    assignTechnician: (tx, input) => assignTechnician(runtime, tx, input),
+    withdrawAdmission: (tx, input) => withdrawAdmission(runtime, tx, input),
+    scheduleAppointment: (tx, input) => scheduleAppointment(runtime, tx, input),
+    rescheduleAppointment: (tx, input) => rescheduleAppointment(runtime, tx, input),
+    cancelAppointment: (tx, input) => cancelAppointment(runtime, tx, input),
+    confirmAppointment: (tx, input) => confirmAppointment(runtime, tx, input),
+    markTechnicianEnRoute: (tx, input) => markTechnicianEnRoute(runtime, tx, input),
+    markTechnicianArrived: (tx, input) => markTechnicianArrived(runtime, tx, input),
+    updateOperationalLocation: (tx, input) => updateOperationalLocation(runtime, tx, input),
   });
   const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
     if (deps.database === undefined) {
@@ -207,8 +357,34 @@ export function composeFulfillmentApplication(
     getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
     listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
+    getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
+    listMyJobOffers: (userId) => read((tx) => listMyJobOffers(runtime, tx, userId)),
+    getAssignment: (userId, requestId) =>
+      read((tx) => getAssignment(runtime, tx, userId, requestId)),
+    getAppointment: (appointmentId, viewer) =>
+      read((tx) => getAppointment(runtime, tx, appointmentId, viewer)),
+    listMyAppointments: (userId) => read((tx) => listMyAppointments(runtime, tx, userId)),
+    getTechnicianEta: (requestId) => read((tx) => getTechnicianEta(runtime, tx, requestId)),
   });
   const lookups: FulfillmentApplication['lookups'] = Object.freeze({
+    technicianOfOffer: async (id: string) => {
+      if (deps.database === undefined || !isUuid(id)) return undefined;
+      return deps.database.transaction(
+        async (tx) => (await runtime.offers.loadJobOffer(tx, id))?.technicianId,
+      );
+    },
+    technicianOfAppointment: async (id: string) => {
+      if (deps.database === undefined || !isUuid(id)) return undefined;
+      return deps.database.transaction(
+        async (tx) => (await runtime.appointments.loadAppointment(tx, id))?.technicianId,
+      );
+    },
+    technicianOfRequest: async (requestId: string) => {
+      if (deps.database === undefined || !isUuid(requestId)) return undefined;
+      return deps.database.transaction(
+        async (tx) => (await runtime.assignments.loadActiveAssignment(tx, requestId))?.technicianId,
+      );
+    },
     requestFacts: async (id: string) => {
       if (deps.database === undefined || !isUuid(id)) return undefined;
       return deps.database.transaction(async (tx) => {
@@ -221,6 +397,21 @@ export function composeFulfillmentApplication(
               requesterUserId: found.requesterUserId,
               serviceRegionId: found.serviceRegionId,
               postalCode: found.postalCode,
+            });
+      });
+    },
+    appointmentFacts: async (id: string) => {
+      if (deps.database === undefined || !isUuid(id)) return undefined;
+      return deps.database.transaction(async (tx) => {
+        const appointment = await runtime.appointments.loadAppointment(tx, id);
+        if (appointment === undefined) return undefined;
+        const request = await runtime.requests.loadServiceRequest(tx, appointment.serviceRequestId);
+        return request === undefined
+          ? undefined
+          : Object.freeze({
+              id: appointment.id,
+              serviceRequestId: appointment.serviceRequestId,
+              propertyId: request.propertyId,
             });
       });
     },

@@ -509,3 +509,9 @@ activated fails closed with `POLICY_UNRESOLVED`.
 ## Deletion veto and clearance (FIX-DIAG-008, ADR-0017)
 
 Migration `0045` (provisional number) adds `risk.deletion_decisions`, and `./application` exports the consumer `createDeletionRequestedConsumer` (`trust-risk.deletion-requested`), `recordDeletionRequest`, `readVetoWindow` and the sweep `runDeletionSweep` (`trust-risk.deletion-sweep`), all composable and not composed by any deployable. The policy `trust-risk.deletion-veto-window` (`vetoWindowHours`, integer) is declared in code and in both deployables' declared lists; its length is a version's value (the founder's initial 24 hours, activated by the owner). With no ACTIVE version, a placeholder or an invalid value the consumer fails retryably and writes nothing. The sweep is the authoritative late hold check; a released veto is re-opened with a fresh generation. The hold commands are unchanged. See specification amendment 2026-11-10 and `docs/runbooks/diagnosis-media-deletion.md`.
+
+A second deleting domain (FIX-HOME-007): `createHomeDeletionRequestedConsumer`
+(`trust-risk.home-deletion-requested`, consuming `HOME_WAITLIST_DELETION_REQUESTED`) runs the same
+decision through `recordDeletionRequest` (the `consumerKey` input names the calling consumer's actor);
+the decision names the domain by `source_domain` (`home-intelligence`). The sweep, the decision table
+and the three decision events are unchanged.

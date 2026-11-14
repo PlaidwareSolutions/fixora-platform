@@ -104,6 +104,8 @@ import { type ApiServer, createApiServer } from '../http/server.js';
 import { apiRoutes } from '../routes/index.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
 import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
+import { createTechnicianIdentityAdapter } from '../composition/fulfillment.js';
+import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { supplyRoutesForTests } from './supply-api.js';
 
 const IDENTITY = Object.freeze({
@@ -784,7 +786,21 @@ export async function startIdentityApi(
             database: faults,
             logger,
             telemetry: riskTelemetry,
+            // FIX-FUL-002 Part B: the signed-in user's own technician, through the real Supply facade
+            technicians: createTechnicianIdentityAdapter(
+              createMarketplaceSupplyFacade({ database: faults }),
+            ),
           }),
+          contractorOfTechnician: async (technicianId) =>
+            (
+              await createMarketplaceSupplyFacade({ database: faults }).technicianAffiliation(
+                technicianId,
+              )
+            )?.contractorId,
+          contractorsOfUser: async (userId) =>
+            (
+              await createMarketplaceSupplyFacade({ database: faults }).techniciansOfUser(userId)
+            ).map((row) => row.contractorId),
           diagnosisCase: async (caseId) => {
             try {
               const found = await diagnosis.application.queries.getDiagnosticCase(caseId);

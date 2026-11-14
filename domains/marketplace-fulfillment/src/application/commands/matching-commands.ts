@@ -13,7 +13,6 @@ import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfi
 import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import {
-  type EligibilityFinding,
   findingContextOf,
   outcomeOf,
   selectCandidates,
@@ -24,13 +23,12 @@ import {
   sendOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
 import { beginOffering } from '../../domain/state-machines/service-request-operations.js';
-import { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../../policies/eligibility-freshness.js';
 import { MATCHING_POLICY_NAME } from '../../policies/matching.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
+import { DecisionLedger, freshnessRefusal } from './decision-support.js';
 import { escalateRequest } from './escalation.js';
 import {
-  type Actor,
   type CommandResult,
   type FulfillmentRuntime,
   evaluatePolicy,
@@ -38,12 +36,9 @@ import {
   handOver,
   observed,
   readId,
-  recordPolicyDecision,
-  recordUnpolicied,
   userOrMatchingJob,
   valuesOfDecision,
 } from './runtime.js';
-import type { PolicyDecision } from '../ports/policy.js';
 import type { ServiceRequestResult } from './request-commands.js';
 
 /**
@@ -74,50 +69,6 @@ export interface MatchingInput {
   readonly requestId: string;
 }
 
-/**
- * Decision rows the command will write, held until every policy evaluation has finished (ADR-0011
- * S3: an evaluation commits in its own transaction BEFORE the caller writes a domain row). The
- * operation-id claim is the idempotency claim S3 exempts; everything else waits here and is flushed
- * just before the command's first real write (an escalation, an admission, an offer).
- */
-class DecisionLedger {
-  private readonly writes: (() => Promise<void>)[] = [];
-  constructor(
-    private readonly runtime: FulfillmentRuntime,
-    private readonly tx: Transaction,
-    private readonly requestId: string,
-  ) {}
-  policy(decision: PolicyDecision, at: Date): void {
-    this.writes.push(() =>
-      recordPolicyDecision(this.runtime, this.tx, this.requestId, decision, at),
-    );
-  }
-  unpolicied(decisionCode: string, reasonCodes: readonly string[], at: Date): void {
-    this.writes.push(() =>
-      recordUnpolicied(this.runtime, this.tx, this.requestId, decisionCode, reasonCodes, at),
-    );
-  }
-  technician(
-    technicianId: string,
-    decisionCode: string,
-    reasonCodes: readonly string[],
-    at: Date,
-  ): void {
-    this.writes.push(async () => {
-      await this.runtime.decisions.appendDecision(this.tx, {
-        serviceRequestId: this.requestId,
-        technicianId,
-        decisionCode,
-        reasonCodes,
-        evaluatedAt: at,
-      });
-    });
-  }
-  async flush(): Promise<void> {
-    for (const write of this.writes.splice(0)) await write();
-  }
-}
-
 async function loadRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
@@ -135,36 +86,6 @@ const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
   serviceRegionId: request.serviceRegionId,
   postalCode: request.postalCode,
 });
-
-/**
- * Evaluates the freshness policy for the oldest of the findings. `null` means fresh enough; any
- * other answer is a closed reason that routes the request to a person.
- */
-async function freshnessRefusal(
-  runtime: FulfillmentRuntime,
-  ledger: DecisionLedger,
-  request: ServiceRequest,
-  scope: unknown,
-  actor: Actor,
-  findings: readonly EligibilityFinding[],
-  now: Date,
-): Promise<string | null> {
-  const oldest = Math.min(...findings.map((f) => f.evaluatedAt.getTime()));
-  // a finding from the future is refused by the rule layer (UNDETERMINED); age is never negative.
-  // Rounded UP: a finding a fraction of a second past the limit is stale (toward refusal)
-  const age = Math.max(0, Math.ceil((now.getTime() - oldest) / 1000));
-  const answer = await evaluatePolicy(runtime, {
-    policyName: ELIGIBILITY_FRESHNESS_POLICY_NAME,
-    request,
-    scope,
-    context: { findingAgeSeconds: age },
-    actor,
-  });
-  if (answer.kind === 'NO_ACTIVE_POLICY') return 'NO_ACTIVE_POLICY';
-  if (answer.kind !== 'DECIDED') return 'POLICY_UNAVAILABLE';
-  ledger.policy(answer.decision, now);
-  return answer.decision.outcome === 'allow' ? null : 'ELIGIBILITY_STALE';
-}
 
 export async function generateMatchCandidates(
   runtime: FulfillmentRuntime,
