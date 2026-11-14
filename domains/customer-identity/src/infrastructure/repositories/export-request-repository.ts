@@ -209,14 +209,74 @@ export const exportRequestRepository = Object.freeze({
     return result.rows[0]?.ready_at ?? null;
   },
 
-  /** EXPIRED or FAILED requests whose objects are not yet deleted, oldest first. */
-  async listCleanup(tx: Transaction, limit: number): Promise<readonly string[]> {
+  /**
+   * Erasure dominates export (security review): marks every open request of the user FAILED, in the
+   * erase transaction, so no assembly continues. READY requests stay (objects are removed by the cleanup
+   * pass, which selects the requests of erased users in any state).
+   */
+  async failOpenForUser(
+    tx: Transaction,
+    input: { readonly userId: string; readonly at: Date },
+  ): Promise<number> {
+    assertTransaction(tx, 'ExportRequestRepository.failOpenForUser');
+    assertUuid(input.userId, 'ExportRequestRepository.failOpenForUser', 'userId');
+    const result = await write<QueryRow & { id: string }>(
+      tx,
+      `UPDATE identity.export_requests SET state = 'FAILED', failed_at = $2, version = version + 1, updated_at = now()
+        WHERE user_id = $1 AND ${OPEN} RETURNING id`,
+      [input.userId, input.at.toISOString()],
+    );
+    return result.rows.length;
+  },
+
+  /**
+   * The requester's own Identity records for the export section (HIGH review): profile fields,
+   * communication preferences and provider identity references (provider and subject). Ids, settings and
+   * instants only; no other person's row.
+   */
+  async readSubjectRecords(tx: Transaction, userId: string) {
+    assertTransaction(tx, 'ExportRequestRepository.readSubjectRecords');
+    assertUuid(userId, 'ExportRequestRepository.readSubjectRecords', 'userId');
+    const profile = await tx.query<QueryRow & { created_at: Date; updated_at: Date }>(
+      'SELECT created_at, updated_at FROM identity.user_profiles WHERE user_id = $1',
+      [userId],
+    );
+    const preferences = await tx.query<
+      QueryRow & { channel: string; topic: string; enabled: boolean; updated_at: Date }
+    >(
+      'SELECT channel, topic, enabled, updated_at FROM identity.communication_preferences WHERE user_id = $1 ORDER BY channel, topic',
+      [userId],
+    );
+    const references = await tx.query<
+      QueryRow & { id: string; provider: string; subject: string; created_at: Date }
+    >(
+      'SELECT id, provider, subject, created_at FROM identity.auth_identity_references WHERE user_id = $1 ORDER BY created_at, id',
+      [userId],
+    );
+    return Object.freeze({
+      profile: profile.rows[0] ?? null,
+      preferences: Object.freeze(preferences.rows),
+      references: Object.freeze(references.rows),
+    });
+  },
+
+  /**
+   * Requests whose objects are not yet deleted and are no longer to be kept: EXPIRED or FAILED, or of an
+   * erased user in any state (READY included). Oldest first.
+   */
+  async listCleanup(
+    tx: Transaction,
+    input: { readonly limit: number; readonly resweepSince: Date },
+  ): Promise<readonly string[]> {
     assertTransaction(tx, 'ExportRequestRepository.listCleanup');
+    // not yet deleted, or deleted inside the re-sweep window (a late section write is caught: `remove` is idempotent)
     const result = await tx.query<QueryRow & { id: string }>(
       `SELECT id FROM identity.export_requests
-        WHERE state IN ('EXPIRED', 'FAILED') AND objects_deleted_at IS NULL
-        ORDER BY coalesce(expired_at, failed_at), id LIMIT $1`,
-      [limit],
+        WHERE (objects_deleted_at IS NULL OR objects_deleted_at > $2)
+          AND (state IN ('EXPIRED', 'FAILED')
+               OR EXISTS (SELECT 1 FROM identity.users u WHERE u.id = user_id AND u.erased_at IS NOT NULL))
+        ORDER BY requested_at, id LIMIT $1`,
+      [input.limit, input.resweepSince.toISOString()],
     );
     return Object.freeze(result.rows.map((row) => row.id));
   },
@@ -229,7 +289,7 @@ export const exportRequestRepository = Object.freeze({
     const result = await write<Row>(
       tx,
       `UPDATE identity.export_requests SET objects_deleted_at = $2, version = version + 1, updated_at = now()
-        WHERE id = $1 AND state IN ('EXPIRED', 'FAILED') AND objects_deleted_at IS NULL RETURNING ${COLUMNS}`,
+        WHERE id = $1 AND objects_deleted_at IS NULL RETURNING ${COLUMNS}`,
       [input.id, input.at.toISOString()],
     );
     return first(result.rows);

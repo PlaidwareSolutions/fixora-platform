@@ -80,7 +80,7 @@ export const STEP_UP_COPY = Object.freeze({
  */
 export const EXPORT_COPY = Object.freeze({
   heading: 'Get a copy of your data',
-  body: 'You can ask for a copy of the data Fixora holds about you. It is prepared as one archive of JSON files and is ready to download when this page says so.',
+  body: 'You can ask for a copy of your account data and your own records. Shared household records are not included. It is prepared as one archive of JSON files and is ready to download when this page says so.',
   request: 'Request a copy',
   requestAgain: 'Request a new copy',
   preparing:

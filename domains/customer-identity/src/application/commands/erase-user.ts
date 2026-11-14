@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
+import { exportRequestRepository } from '../../infrastructure/repositories/export-request-repository.js';
 import {
   type CommandResult,
   type CommandRuntime,
@@ -72,6 +73,9 @@ export function eraseUserPersonalData(
       if (account.user.status !== 'CLOSED') return unchanged('not-closed');
       const outcome = await runtime.store.erasePersonalData(tx, id);
       if (outcome !== 'erased') return unchanged(outcome);
+      // erasure dominates export: no export assembly continues for an erased user (security review);
+      // the objects already written are removed by the export cleanup pass
+      await exportRequestRepository.failOpenForUser(tx, { userId: id, at: runtime.clock() });
       await audit(runtime, tx, {
         actor: { type: 'system', id: actor.id },
         action: 'identity.user.erase',

@@ -69,6 +69,12 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
   const unit = <T>(work: () => Promise<T>): Promise<T> =>
     runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
   const section = { storage, storageTimeoutMs: 5_000 };
+  const exportRuntime = {
+    ...section,
+    downloadLinkSeconds: 300,
+    failAfterMs: 24 * 3_600_000,
+    readyWindowMs: 7 * 24 * 3_600_000,
+  };
   const identityWorker = () =>
     createCustomerIdentityWorker({
       database: db(),
@@ -76,7 +82,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
       telemetry: NOOP_TELEMETRY,
       outbox,
       accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
-      privacyExport: section,
+      privacyExport: exportRuntime,
       privacyExportJob: { intervalMs: 3_600_000, runBoundMs: 60_000 },
     });
   const router = () =>

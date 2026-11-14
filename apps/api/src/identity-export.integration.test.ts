@@ -82,7 +82,13 @@ describe('FIX-ID-006 Part C data export through the API', () => {
     beforeAll(async () => {
       api = await startIdentityApi({
         sessions: SESSIONS,
-        privacyExport: { storage: createPrivacyExportStorage(store), storageTimeoutMs: 5_000 },
+        privacyExport: {
+          storage: createPrivacyExportStorage(store),
+          storageTimeoutMs: 5_000,
+          downloadLinkSeconds: 300,
+          failAfterMs: 24 * 3_600_000,
+          readyWindowMs: 7 * 24 * 3_600_000,
+        },
       });
       a().authorizer.useReal();
     });

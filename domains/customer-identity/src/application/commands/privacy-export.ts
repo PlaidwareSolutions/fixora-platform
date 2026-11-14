@@ -162,7 +162,13 @@ export function issueExportDownloadLink(
       readBody(input.body, []);
       if (runtime.privacyExport === undefined) throw new AppError(IDENTITY_EXPORT_UNAVAILABLE);
       const ready = await runtime.store.findLatestReadyExport(tx, actor.userId);
-      if (ready?.objectsDeletedAt !== null) {
+      if (ready === undefined) throw new AppError(IDENTITY_EXPORT_NOT_FOUND);
+      if (ready.objectsDeletedAt !== null) throw new AppError(IDENTITY_EXPORT_NOT_FOUND);
+      // the READY window is enforced here, whatever the retention job has done (HIGH review)
+      if (
+        ready.readyAt === null ||
+        ready.readyAt.getTime() + runtime.privacyExport.readyWindowMs <= runtime.clock().getTime()
+      ) {
         throw new AppError(IDENTITY_EXPORT_NOT_FOUND);
       }
       const signed = runtime.privacyExport.storage.signDownload(

@@ -44,4 +44,14 @@ describe('zip archive (FIX-ID-006 Part C)', () => {
     archive[dataAt] = (archive[dataAt] ?? 0) ^ 0xff;
     expect(() => readZip(archive)).toThrow(TypeError);
   });
+
+  test("known bytes: the archive of a fixed input is exactly this byte sequence, which `unzip -t` and Python's zipfile accepted when it was recorded (so validation never rests on the self-written reader alone)", () => {
+    const archive = buildZip([
+      { name: 'index.json', bytes: text('{"a":1}') },
+      { name: 'd/x.json', bytes: text('[]') },
+    ]);
+    expect(Buffer.from(archive).toString('base64')).toBe(
+      'UEsDBBQAAAgAAAAAIQCvrBtWBwAAAAcAAAAKAAAAaW5kZXguanNvbnsiYSI6MX1QSwMEFAAACAAAAAAhACm7TA0CAAAAAgAAAAgAAABkL3guanNvbltdUEsBAhQAFAAACAAAAAAhAK+sG1YHAAAABwAAAAoAAAAAAAAAAAAAAAAAAAAAAGluZGV4Lmpzb25QSwECFAAUAAAIAAAAACEAKbtMDQIAAAACAAAACAAAAAAAAAAAAAAAAAAvAAAAZC94Lmpzb25QSwUGAAAAAAIAAgBuAAAAVwAAAAAA',
+    );
+  });
 });

@@ -41,6 +41,10 @@ import { type CommandRuntime, audit } from './command-support.js';
  *   bundle, marks the request `READY` and publishes `PRIVACY_EXPORT_READY`. An export is COMPLETE or
  *   FAILED: a request older than `failAfterMs` (a setting with no default in code) that still lacks a
  *   section becomes `FAILED`; no partial bundle is ever written.
+ * Each request is prepared in one transaction that holds the request's row lock across the storage calls
+ * (a few small objects): the bound is the scheduler's `runBoundMs` and the database statement timeout
+ * (`statementTimeoutMs` of the worker), so a stalled store ends the transaction and the job retries or, once
+ * the failure setting passes, fails the request in a transaction of its own.
  * - `PRIVACY_EXPORT_RETENTION` (the retention class `identity-privacy-export`, 7 days, founder round 15
  *   OD-ID-006-02): marks READY requests past the window `EXPIRED`.
  * - `runExportObjectCleanupPass` (actor `customer-identity.export-cleanup`): deletes the section and
@@ -54,10 +58,25 @@ export const IDENTITY_SECTION = 'customer-identity';
 export const EXPORT_FORMAT = 'fixora-privacy-export';
 export const EXPORT_FORMAT_VERSION = 1;
 
+/** Every file an export may have written: the bundle and each section. */
+const exportObjectNames = (): readonly string[] => [
+  'bundle.zip',
+  `${IDENTITY_SECTION}.json`,
+  ...EXPORT_SECTION_DOMAINS.map((domain) => `${domain}.json`),
+];
+
 export const PRIVACY_EXPORT_JOB_NAME = 'privacy-export-preparation';
 export const PRIVACY_EXPORT_ASSEMBLY_ACTOR_KEY = 'customer-identity.privacy-export-assembly';
 export const PRIVACY_EXPORT_CLEANUP_ACTOR_KEY = 'customer-identity.export-cleanup';
 export const PRIVACY_EXPORT_BATCH = 20;
+/**
+ * How long after its objects were deleted the cleanup pass keeps re-visiting a request (HIGH review): a late
+ * section write (a consumer redelivered after the cleanup) is caught and removed; `remove` is idempotent.
+ * Thirty days is the consumer redelivery horizon of the platform (the consumer-marker retention of FD-14
+ * statement 8), so no delivery can arrive later; an R2 lifecycle rule on `exports/privacy/` is the
+ * infrastructure backstop (runbook).
+ */
+export const EXPORT_CLEANUP_RESWEEP_MS = 30 * 24 * 3_600_000;
 
 const encode = (value: unknown): Uint8Array =>
   new TextEncoder().encode(JSON.stringify(value, null, 2));
@@ -82,6 +101,9 @@ export async function buildIdentitySection(
   const memberships = await applicationRepository.listActiveMemberships(tx, userId);
   const deletions = await deletionRequestRepository.listForUser(tx, userId);
   const exports = await exportRequestRepository.listForUser(tx, userId);
+  // the requester's own account records (HIGH review): profile fields, communication preferences and
+  // provider identity references; shared household records are NOT included (founder round 15 reading)
+  const own = await exportRequestRepository.readSubjectRecords(tx, userId);
   return encode({
     section: IDENTITY_SECTION,
     user: {
@@ -103,6 +125,25 @@ export async function buildIdentitySection(
       terms_version: record.termsVersion,
       accepted_at: record.acceptedAt.toISOString(),
     })),
+    profile:
+      own.profile === null
+        ? null
+        : {
+            created_at: own.profile.created_at.toISOString(),
+            updated_at: own.profile.updated_at.toISOString(),
+          },
+    communication_preferences: own.preferences.map((preference) => ({
+      channel: preference.channel,
+      topic: preference.topic,
+      enabled: preference.enabled,
+      updated_at: preference.updated_at.toISOString(),
+    })),
+    auth_identity_references: own.references.map((reference) => ({
+      reference_id: reference.id,
+      provider: reference.provider,
+      subject: reference.subject,
+      created_at: reference.created_at.toISOString(),
+    })),
     households: memberships.map((membership) => ({
       household_id: membership.householdId,
       household_role: membership.householdRole,
@@ -121,12 +162,6 @@ export async function buildIdentitySection(
 export interface PrivacyExportSettings {
   readonly intervalMs: number;
   readonly runBoundMs: number;
-  /**
-   * A request that still lacks a section this long after it was made becomes FAILED. No default in
-   * code: the 24-hour target and the 30-day outer deadline are founder data (round 15), supplied by
-   * the owner-cued composition; absent, nothing is failed by age.
-   */
-  readonly failAfterMs?: number;
 }
 
 export interface PrivacyExportPreparationDeps {
@@ -194,6 +229,28 @@ async function prepareOne(
       if (moved === undefined) return 'skipped';
       current = moved;
     }
+    // erasure dominates export (security review): an erased user's export is FAILED, whatever was
+    // written is deleted, nothing is built and nothing is published
+    const owner = await runtime.store.loadAccount(tx, current.userId);
+    if (owner?.user.erasedAt !== null) {
+      const failed = await exportRequestRepository.markFailed(tx, {
+        id: current.id,
+        failedAt: now,
+      });
+      if (failed === undefined) throw new TypeError('the export request cannot be failed');
+      for (const name of exportObjectNames()) {
+        await storage.remove(current.id, name, contextOf(runtime));
+      }
+      await exportRequestRepository.markObjectsDeleted(tx, { id: current.id, at: now });
+      await audit(runtime, tx, {
+        actor,
+        action: 'identity.export.failed',
+        resource: { type: 'export_request', id: failed.id },
+        before: { state: current.state },
+        after: { state: 'FAILED', cause: 'user_erased' },
+      });
+      return 'failed';
+    }
     // Identity's own section (idempotent: an existing object counts as written)
     await storage.write(
       current.id,
@@ -207,44 +264,55 @@ async function prepareOne(
     }
     if (EXPORT_SECTION_DOMAINS.every((domain) => present[domain] === true)) {
       const files: { name: string; bytes: Uint8Array }[] = [];
+      let vanished = false;
       for (const section of [IDENTITY_SECTION, ...EXPORT_SECTION_DOMAINS]) {
         const bytes = await storage.read(current.id, `${section}.json`, contextOf(runtime));
-        // a section that vanished between the check and the read is a missing section: wait
-        if (bytes === undefined) return 'waiting';
+        // a section that vanished between the check and the read is a missing section: it falls
+        // through to the age check below, so it can never keep a request open past the deadline
+        if (bytes === undefined) {
+          vanished = true;
+          break;
+        }
         files.push({ name: `${section}.json`, bytes });
       }
-      const index = encode({
-        format: EXPORT_FORMAT,
-        format_version: EXPORT_FORMAT_VERSION,
-        export_id: current.id,
-        generated_at: now.toISOString(),
-        files: files.map((file) => ({ name: file.name, bytes: file.bytes.byteLength })),
-      });
-      const bundle = buildZip([{ name: 'index.json', bytes: index }, ...files]);
-      await storage.write(
-        current.id,
-        'bundle.zip',
-        { bytes: bundle, contentType: 'application/zip' },
-        contextOf(runtime),
-      );
-      const ready = await exportRequestRepository.markReady(tx, {
-        id: current.id,
-        readyAt: now,
-        bundleBytes: bundle.byteLength,
-      });
-      if (ready === undefined) throw new TypeError('the export request is no longer PREPARING');
-      await audit(runtime, tx, {
-        actor,
-        action: 'identity.export.ready',
-        resource: { type: 'export_request', id: ready.id },
-        before: { state: 'PREPARING' },
-        after: { state: 'READY' },
-      });
-      await runtime.outbox.append(tx, readyEvent(actor, ready, now));
-      return 'ready';
+      if (!vanished) {
+        const index = encode({
+          format: EXPORT_FORMAT,
+          format_version: EXPORT_FORMAT_VERSION,
+          export_id: current.id,
+          generated_at: now.toISOString(),
+          files: files.map((file) => ({ name: file.name, bytes: file.bytes.byteLength })),
+        });
+        const bundle = buildZip([{ name: 'index.json', bytes: index }, ...files]);
+        await storage.write(
+          current.id,
+          'bundle.zip',
+          { bytes: bundle, contentType: 'application/zip' },
+          contextOf(runtime),
+        );
+        // the size of what is STORED (a write that met an existing object counts as written), not of
+        // what this attempt built (HIGH review)
+        const stored = await storage.size(current.id, 'bundle.zip', contextOf(runtime));
+        if (stored === undefined || stored < 1) throw new TypeError('the bundle is not stored');
+        const ready = await exportRequestRepository.markReady(tx, {
+          id: current.id,
+          readyAt: now,
+          bundleBytes: stored,
+        });
+        if (ready === undefined) throw new TypeError('the export request is no longer PREPARING');
+        await audit(runtime, tx, {
+          actor,
+          action: 'identity.export.ready',
+          resource: { type: 'export_request', id: ready.id },
+          before: { state: 'PREPARING' },
+          after: { state: 'READY' },
+        });
+        await runtime.outbox.append(tx, readyEvent(actor, ready, now));
+        return 'ready';
+      }
     }
-    const limit = deps.settings.failAfterMs;
-    if (limit !== undefined && current.requestedAt.getTime() + limit <= now.getTime()) {
+    // failAfterMs is a required setting of the runtime (founder data, never a code default)
+    if (current.requestedAt.getTime() + exportRuntime.failAfterMs <= now.getTime()) {
       const failed = await exportRequestRepository.markFailed(tx, {
         id: current.id,
         failedAt: now,
@@ -263,6 +331,39 @@ async function prepareOne(
       return 'failed';
     }
     return 'waiting';
+  });
+}
+
+/**
+ * A request past its failure setting is FAILED even when its preparation keeps throwing (a store that
+ * always errors must not keep it open past the deadline, HIGH review): called from the job's catch, in a
+ * transaction of its own. Idempotent: anything but an open overdue request is left alone.
+ */
+async function failIfOverdue(
+  deps: PrivacyExportPreparationDeps,
+  actor: { readonly type: 'system'; readonly id: string },
+  exportId: string,
+): Promise<boolean> {
+  const { runtime } = deps;
+  const exportRuntime = runtime.privacyExport;
+  if (exportRuntime === undefined) return false;
+  return deps.database.transaction(async (tx) => {
+    const request = await exportRequestRepository.find(tx, exportId, true);
+    if (request === undefined || (request.state !== 'REQUESTED' && request.state !== 'PREPARING')) {
+      return false;
+    }
+    const now = runtime.clock();
+    if (request.requestedAt.getTime() + exportRuntime.failAfterMs > now.getTime()) return false;
+    const failed = await exportRequestRepository.markFailed(tx, { id: request.id, failedAt: now });
+    if (failed === undefined) return false;
+    await audit(runtime, tx, {
+      actor,
+      action: 'identity.export.failed',
+      resource: { type: 'export_request', id: failed.id },
+      before: { state: request.state },
+      after: { state: 'FAILED', cause: 'overdue_after_error' },
+    });
+    return true;
   });
 }
 
@@ -294,6 +395,11 @@ export function createPrivacyExportPreparationJob(
       } catch (error) {
         counts.errors += 1;
         logger.error('privacy export preparation failed', describeError(error));
+        try {
+          if (await failIfOverdue(deps, actor, id)) counts.failed += 1;
+        } catch (second) {
+          logger.error('privacy export overdue check failed', describeError(second));
+        }
       }
     }
     return {
@@ -399,7 +505,10 @@ export async function runExportObjectCleanupPass(
   if (exportRuntime === undefined) return Object.freeze({ examined: 0, deleted: 0, retained: 0 });
   const actor = { type: 'system' as const, id: expected };
   const due = await database.transaction((tx) =>
-    exportRequestRepository.listCleanup(tx, options.batchSize),
+    exportRequestRepository.listCleanup(tx, {
+      limit: options.batchSize,
+      resweepSince: new Date(runtime.clock().getTime() - EXPORT_CLEANUP_RESWEEP_MS),
+    }),
   );
   let deleted = 0;
   let retained = 0;
@@ -411,14 +520,12 @@ export async function runExportObjectCleanupPass(
     try {
       await database.transaction(async (tx) => {
         const request = await exportRequestRepository.find(tx, id, true);
-        if (request?.objectsDeletedAt !== null) return;
-        for (const name of [
-          'bundle.zip',
-          `${IDENTITY_SECTION}.json`,
-          ...EXPORT_SECTION_DOMAINS.map((d) => `${d}.json`),
-        ]) {
+        if (request === undefined) return;
+        for (const name of exportObjectNames()) {
           await exportRuntime.storage.remove(request.id, name, contextOf(runtime));
         }
+        // a re-sweep of a request already marked only deletes again (idempotent) and records nothing new
+        if (request.objectsDeletedAt !== null) return;
         await exportRequestRepository.markObjectsDeleted(tx, {
           id: request.id,
           at: runtime.clock(),

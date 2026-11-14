@@ -162,6 +162,8 @@ export interface PrivacyExportStorage {
     context: ProviderCallContext,
   ): Promise<Uint8Array | undefined>;
   exists(exportId: string, name: string, context: ProviderCallContext): Promise<boolean>;
+  /** The stored object's size in bytes, or `undefined` when absent (HIGH review: the size of what is stored, not of what was built). */
+  size(exportId: string, name: string, context: ProviderCallContext): Promise<number | undefined>;
   /** A short-lived signed read (a download), as the store signs it. */
   signDownload(
     exportId: string,
@@ -178,6 +180,10 @@ export function createPrivacyExportStorage(store: ObjectBytesStore): PrivacyExpo
     read: (exportId, name, context) => store.read(privacyExportKey(exportId, name), context),
     async exists(exportId, name, context) {
       return (await store.inspect(privacyExportKey(exportId, name), context)).exists;
+    },
+    async size(exportId, name, context) {
+      const stored = await store.inspect(privacyExportKey(exportId, name), context);
+      return stored.exists ? stored.sizeBytes : undefined;
     },
     signDownload(exportId, name, expiresInSeconds) {
       const signed = store.signRead({

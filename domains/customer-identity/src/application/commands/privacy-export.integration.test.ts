@@ -54,7 +54,13 @@ describe('FIX-ID-006 Part C privacy export', () => {
   let now = T0;
   const store = createMemoryObjectBytesStore();
   const storage = createPrivacyExportStorage(store);
-  const runtimeOptions = { storage, storageTimeoutMs: 5_000 };
+  const runtimeOptions = {
+    storage,
+    storageTimeoutMs: 5_000,
+    downloadLinkSeconds: 300,
+    failAfterMs: 24 * HOUR,
+    readyWindowMs: 7 * 24 * HOUR,
+  };
   const h = (): Harness => {
     if (harness === undefined) throw new Error('harness not initialised');
     return harness;
@@ -64,7 +70,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     return database;
   };
   const as = (userId: string) => ({ type: 'user' as const, userId });
-  const worker = (failAfterMs?: number) =>
+  const worker = (failAfterMs?: number, storageOverride?: typeof storage) =>
     createCustomerIdentityWorker({
       database: db(),
       logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
@@ -72,17 +78,17 @@ describe('FIX-ID-006 Part C privacy export', () => {
       outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
       accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
       clock: () => now,
-      privacyExport: runtimeOptions,
-      privacyExportJob: {
-        intervalMs: 3_600_000,
-        runBoundMs: 60_000,
+      privacyExport: {
+        ...runtimeOptions,
         ...(failAfterMs === undefined ? {} : { failAfterMs }),
+        ...(storageOverride === undefined ? {} : { storage: storageOverride }),
       },
+      privacyExportJob: { intervalMs: 3_600_000, runBoundMs: 60_000 },
     });
   const unit = <T>(work: () => Promise<T>): Promise<T> =>
     runWithContext({ correlation_id: randomUUID() }, work);
-  const runJob = (failAfterMs?: number) => {
-    const job = worker(failAfterMs).privacyExportPreparationJob;
+  const runJob = (failAfterMs?: number, storageOverride?: typeof storage) => {
+    const job = worker(failAfterMs, storageOverride).privacyExportPreparationJob;
     if (job === undefined) throw new Error('no job');
     return unit(() =>
       job.run({
@@ -215,6 +221,16 @@ describe('FIX-ID-006 Part C privacy export', () => {
       households: unknown[];
     };
     expect(identitySection.user.user_id).toBe(user.userId);
+    // the requester's own account records (HIGH review): profile, preferences and provider references
+    const own = JSON.parse(new TextDecoder().decode(files[1]?.bytes)) as {
+      profile: { created_at: string } | null;
+      communication_preferences: unknown[];
+      auth_identity_references: { provider: string; subject: string }[];
+    };
+    expect(own.profile).not.toBeNull();
+    expect(Array.isArray(own.communication_preferences)).toBe(true);
+    expect(own.auth_identity_references).toHaveLength(1);
+    expect(own.auth_identity_references[0]?.provider).toBe('test-provider');
     expect(identitySection.consents.map((c) => c.consent_type)).toEqual(['marketing']);
     // the ready event carries ids and an instant only
     const events = await readOutboxEvents(db(), { aggregateId: id });
@@ -252,11 +268,12 @@ describe('FIX-ID-006 Part C privacy export', () => {
     const made = valueOf(await request(user.userId));
     const id = made.data.export_id;
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
-    // no failAfterMs: nothing is failed by age
-    now = new Date(T0.getTime() + 100 * HOUR);
+    // inside the failure setting it only waits
+    now = new Date(T0.getTime() + 2 * HOUR);
     await runJob();
     expect(await states(user.userId)).toEqual(['PREPARING']);
-    await runJob(24 * HOUR);
+    now = new Date(T0.getTime() + 100 * HOUR);
+    await runJob();
     expect(await states(user.userId)).toEqual(['FAILED']);
     expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(false);
     await expect(h().app.queries.issueExportDownloadLink(user.userId)).rejects.toMatchObject({
@@ -330,6 +347,218 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await expect(h().app.queries.issueExportDownloadLink(user.userId)).rejects.toMatchObject({
       code: 'IDENTITY_EXPORT_NOT_FOUND',
     });
+  });
+
+  test('security review: the export runtime needs an explicit download-link lifetime (at most 600 seconds) and failure setting, never a store-cap fallback', () => {
+    const make = (privacyExport: Record<string, unknown>) =>
+      createCustomerIdentityWorker({
+        database: db(),
+        logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
+        telemetry: NOOP_TELEMETRY,
+        outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+        accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
+        privacyExport: privacyExport as never,
+      });
+    expect(() => make({ storage, storageTimeoutMs: 5_000, failAfterMs: HOUR })).toThrow(TypeError);
+    expect(() => make({ storage, storageTimeoutMs: 5_000, downloadLinkSeconds: 300 })).toThrow(
+      TypeError,
+    );
+    expect(() => make({ ...runtimeOptions, downloadLinkSeconds: 601 })).toThrow(TypeError);
+    expect(() => make({ ...runtimeOptions, downloadLinkSeconds: 0 })).toThrow(TypeError);
+    expect(() => make({ ...runtimeOptions, failAfterMs: 0 })).toThrow(TypeError);
+    expect(() => make({ ...runtimeOptions, downloadLinkSeconds: 600 })).not.toThrow();
+  });
+
+  const erase = async (userId: string) => {
+    // the erasure operation of the hard-delete path
+    const { eraseUserPersonalData } = await import('./erase-user.js');
+    const { createCommandRuntime } = await import('./command-support.js');
+    const { IDENTITY_STORE } = await import('./store.js');
+    const runtime = createCommandRuntime({
+      store: IDENTITY_STORE,
+      logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+      clock: () => now,
+    });
+    return unit(() =>
+      db().transaction((tx) =>
+        eraseUserPersonalData(runtime, tx, {
+          actor: {
+            type: 'system',
+            id: systemActorId('customer-identity.hard-delete', SYSTEM_ACTORS),
+          },
+          userId,
+        }),
+      ),
+    );
+  };
+  const cleanup = () =>
+    unit(() =>
+      worker().runExportObjectCleanupPass({
+        actor: {
+          type: 'system',
+          id: systemActorId('customer-identity.export-cleanup', SYSTEM_ACTORS),
+        },
+        batchSize: 50,
+      }),
+    );
+
+  test('security review, layer (b): erasing the user marks every open export FAILED in the erase transaction; the cleanup pass removes what was written and the job never builds it', async () => {
+    now = T0;
+    const user = await userAt(h(), 'CLOSED');
+    const id = valueOf(await request(user.userId)).data.export_id;
+    await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
+    await erase(user.userId);
+    expect(await states(user.userId)).toEqual(['FAILED']);
+    await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await runJob();
+    expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(false);
+    expect((await cleanup()).deleted).toBeGreaterThanOrEqual(1);
+    expect(await storage.exists(id, 'home-intelligence.json', CONTEXT)).toBe(false);
+    expect(await storage.exists(id, 'diagnosis-ai.json', CONTEXT)).toBe(false);
+  });
+
+  test('security review, layer (a): the job itself refuses to assemble for an erased user (open request, erasure outside the command), deletes what exists and publishes nothing', async () => {
+    now = T0;
+    const user = await userAt(h(), 'CLOSED');
+    const id = valueOf(await request(user.userId)).data.export_id;
+    await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
+    await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    // erased without the command's layer (b): the repository erase leaves the request open
+    await db().transaction(async (tx) => {
+      const { userAccountRepository } =
+        await import('../../infrastructure/repositories/user-account-repository.js');
+      await userAccountRepository.erasePersonalData(tx, user.userId);
+    });
+    expect(await states(user.userId)).toEqual(['REQUESTED']);
+    await runJob();
+    expect(await states(user.userId)).toEqual(['FAILED']);
+    expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(false);
+    expect(await storage.exists(id, 'home-intelligence.json', CONTEXT)).toBe(false);
+    const events = await readOutboxEvents(db(), { aggregateId: id });
+    expect(events.map((e) => e.event_type)).toEqual([
+      'fixora.customer_identity.privacy_export_requested',
+    ]);
+  });
+
+  test('security review, layer (c): a READY export of an erased user has its objects deleted by the cleanup pass, and the link is gone', async () => {
+    now = T0;
+    const user = await userAt(h(), 'CLOSED');
+    const id = valueOf(await request(user.userId)).data.export_id;
+    await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
+    await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await runJob();
+    expect(await states(user.userId)).toEqual(['READY']);
+    expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(true);
+    await erase(user.userId);
+    expect(await states(user.userId)).toEqual(['READY']); // not terminal-failed: only the objects go
+    expect((await cleanup()).deleted).toBeGreaterThanOrEqual(1);
+    expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(false);
+    expect(await storage.exists(id, 'customer-identity.json', CONTEXT)).toBe(false);
+    await expect(h().app.queries.issueExportDownloadLink(user.userId)).rejects.toMatchObject({
+      code: 'IDENTITY_EXPORT_NOT_FOUND',
+    });
+  });
+
+  test('HIGH review: a store that always throws, or a section that vanishes between the check and the read, cannot keep a request open past the failure setting', async () => {
+    now = T0;
+    const throwing: typeof storage = {
+      ...storage,
+      write: () => Promise.reject(new Error('store down')),
+    };
+    const vanishing: typeof storage = {
+      ...storage,
+      exists: () => Promise.resolve(true),
+      read: () => Promise.resolve(undefined),
+    };
+    for (const [broken, inside] of [
+      [throwing, 'REQUESTED'],
+      [vanishing, 'PREPARING'],
+    ] as const) {
+      const user = await userAt(h(), 'ACTIVE');
+      valueOf(await request(user.userId));
+      now = new Date(T0.getTime() + HOUR);
+      await runJob(undefined, broken);
+      expect(await states(user.userId)).toEqual([inside]); // inside the setting it only retries (a throw rolls the move back)
+      now = new Date(T0.getTime() + 100 * HOUR);
+      await runJob(undefined, broken);
+      expect(await states(user.userId)).toEqual(['FAILED']);
+      now = T0;
+    }
+  });
+
+  test('HIGH review: the bundle size is that of the STORED object, and the READY window is enforced at download whatever the retention job has done', async () => {
+    now = T0;
+    const user = await userAt(h(), 'ACTIVE');
+    const id = valueOf(await request(user.userId)).data.export_id;
+    // an object already stored under the key (a retried writer): its size is the truth
+    await storage.write(
+      id,
+      'bundle.zip',
+      { bytes: new Uint8Array([1, 2, 3, 4, 5]), contentType: 'application/zip' },
+      CONTEXT,
+    );
+    await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
+    await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await runJob();
+    const [row] = (
+      await db().transaction((tx) =>
+        tx.query<{ bundle_bytes: string }>(
+          'SELECT bundle_bytes FROM identity.export_requests WHERE id = $1',
+          [id],
+        ),
+      )
+    ).rows;
+    expect(Number(row?.bundle_bytes)).toBe(5);
+    expect((await unit(() => h().app.queries.issueExportDownloadLink(user.userId))).export_id).toBe(
+      id,
+    );
+    now = new Date(T0.getTime() + 7 * 24 * HOUR + 1000);
+    await expect(h().app.queries.issueExportDownloadLink(user.userId)).rejects.toMatchObject({
+      code: 'IDENTITY_EXPORT_NOT_FOUND',
+    });
+    now = T0;
+  });
+
+  test('HIGH review: the cleanup pass re-sweeps within its window, so a section written after the cleanup is removed; the migration freezes ready_at and bundle_bytes', async () => {
+    now = T0;
+    const user = await userAt(h(), 'CLOSED');
+    const id = valueOf(await request(user.userId)).data.export_id;
+    await erase(user.userId);
+    expect((await cleanup()).deleted).toBeGreaterThanOrEqual(1);
+    // a consumer redelivered after the cleanup writes its section late
+    await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
+    expect(await storage.exists(id, 'home-intelligence.json', CONTEXT)).toBe(true);
+    await cleanup();
+    expect(await storage.exists(id, 'home-intelligence.json', CONTEXT)).toBe(false);
+    // past the window it is no longer visited (the lifecycle rule is the backstop)
+    now = new Date(T0.getTime() + 31 * 24 * HOUR);
+    await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await cleanup();
+    expect(await storage.exists(id, 'diagnosis-ai.json', CONTEXT)).toBe(true);
+    now = T0;
+    // the frozen instants
+    const ready = await userAt(h(), 'ACTIVE');
+    const readyId = valueOf(await request(ready.userId)).data.export_id;
+    await writeSection(readyId, 'home-intelligence', { section: 'home-intelligence' });
+    await writeSection(readyId, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await runJob();
+    const attempt = (text: string) =>
+      db()
+        .transaction((tx) => tx.query(text, [readyId]))
+        .then(
+          () => 'accepted',
+          () => 'refused',
+        );
+    expect(
+      await attempt(
+        "UPDATE identity.export_requests SET ready_at = now() - interval '9 days' WHERE id = $1",
+      ),
+    ).toBe('refused');
+    expect(
+      await attempt('UPDATE identity.export_requests SET bundle_bytes = 99 WHERE id = $1'),
+    ).toBe('refused');
   });
 
   test('a closed account holder can still ask for a copy; the database guard refuses a forbidden move and a delete', async () => {

@@ -58,6 +58,21 @@ Status: built, **switched off**. The Customer & Identity application composes no
 
 Compose, in this order: the export object storage (a private bucket path `exports/privacy/`, never public) in the API process (for the download link) and in the process that runs the jobs; the Home and Diagnosis consumers (`createPrivacyExportConsumer`) with the `PRIVACY_EXPORT_REQUESTED` route; the preparation job with its `failAfterMs` (founder data: the 24-hour target and 30-day outer deadline are round 15's, not code); the cleanup pass; then flip the retention class to active (one reviewed registry change with `{ days: 7 }` and source round 15, plus its binding in `apps/worker/src/retention.ts`) and pass the storage to the API composition so the request stops answering 503. Until then nothing can be requested.
 
+## Erasure dominates export; the cleanup pass is part of activation
+
+Erasing a user marks every open export request of that user FAILED in the erase transaction, and the preparation job itself refuses to assemble for an erased user, so an export in flight never becomes READY. The objects already written (and the bundle of an already-READY export) are removed by `runExportObjectCleanupPass`, which selects the requests of erased users in any state. **The cleanup pass must be scheduled at activation**: without it nothing deletes those objects. The pass re-visits a request for 30 days after its objects were deleted (the consumer redelivery horizon, FD-14 statement 8), so a section a consumer writes late is removed; `remove` is idempotent. The composition must pass explicit `downloadLinkSeconds` (at most 600; 300 recommended), `failAfterMs` and `readyWindowMs` (7 days, round 15): there is no fallback to the store's signed-URL cap, and no export can stay open past the failure setting or be downloaded past the ready window.
+
+**Infrastructure backstop (owner/deploy action):** an R2 lifecycle rule expiring objects under the `exports/privacy/` prefix (a few days beyond the 7-day window) so nothing outlives the application's own deletion even if a late write falls outside the re-sweep.
+
+## Staging proof checklist (before activation)
+
+1. Real R2: `write` through the signed PUT with `if-none-match: *` (a repeat answers 412 and counts as written), `inspect`/HEAD size equals the stored bundle size, `read` through a signed GET, the `attachment` disposition on the download link.
+2. The bucket path is private (no public access, no `r2.dev`), and a link older than its lifetime is refused.
+3. A real `unzip -t` and a normal unzip of a downloaded bundle; the index lists the sections.
+4. Retention: a READY request past 7 days becomes EXPIRED and the cleanup pass deletes the objects; an erased user's objects are deleted.
+5. The Home and Diagnosis consumers write their sections through the worker's consumer path with the real store.
+6. The lifecycle rule above is in place.
+
 ## Watching it
 
 Requests by state (`identity.export_requests`), the age of `PREPARING` requests, the retained count of the cleanup pass, `platform.job_failures` rows `event-consumer:home-intelligence.privacy-export` and `event-consumer:diagnosis-ai.privacy-export` (a failing section means the export stays `PREPARING` and later `FAILED`).

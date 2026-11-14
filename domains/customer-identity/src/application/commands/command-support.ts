@@ -129,9 +129,27 @@ export interface CommandRuntimeOptions {
 export interface PrivacyExportRuntime {
   readonly storage: PrivacyExportStorage;
   readonly storageTimeoutMs: number;
-  /** The download link's lifetime; the store's configured lifetime when absent. */
-  readonly downloadLinkSeconds?: number;
+  /**
+   * REQUIRED, 1 to `MAX_EXPORT_DOWNLOAD_LINK_SECONDS`: the download link's lifetime. There is no
+   * fallback to the store-wide signed-URL cap (security review: that cap can be days). Compositions use
+   * a few minutes (300 recommended).
+   */
+  readonly downloadLinkSeconds: number;
+  /**
+   * REQUIRED, a positive whole number of milliseconds: a request that still lacks a section this long
+   * after it was made becomes FAILED. Founder data (round 15: 24-hour target, 30-day outer deadline)
+   * supplied by the composition, never a code default; required so no export can sit PREPARING forever.
+   */
+  readonly failAfterMs: number;
+  /**
+   * REQUIRED, a positive whole number of milliseconds: a READY export is downloadable this long after
+   * `ready_at` (founder round 15: 7 days), enforced at download whatever the retention job has done.
+   */
+  readonly readyWindowMs: number;
 }
+
+/** The code-level ceiling on a download link's lifetime (security review of FIX-ID-006 Part C). */
+export const MAX_EXPORT_DOWNLOAD_LINK_SECONDS = 600;
 
 export interface CommandRuntime {
   readonly store: IdentityStore;
@@ -165,6 +183,25 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
     throw new TypeError(
       'createCommandRuntime: organizationInvitationLifetimeMs must be a positive integer when given',
     );
+  }
+  if (privacyExport !== undefined) {
+    if (
+      !isRecord(privacyExport) ||
+      !isRecord(privacyExport.storage) ||
+      !Number.isSafeInteger(privacyExport.storageTimeoutMs) ||
+      privacyExport.storageTimeoutMs < 1 ||
+      !Number.isSafeInteger(privacyExport.downloadLinkSeconds) ||
+      privacyExport.downloadLinkSeconds < 1 ||
+      privacyExport.downloadLinkSeconds > MAX_EXPORT_DOWNLOAD_LINK_SECONDS ||
+      !Number.isSafeInteger(privacyExport.failAfterMs) ||
+      privacyExport.failAfterMs < 1 ||
+      !Number.isSafeInteger(privacyExport.readyWindowMs) ||
+      privacyExport.readyWindowMs < 1
+    ) {
+      throw new TypeError(
+        `createCommandRuntime: privacyExport needs storage, storageTimeoutMs, downloadLinkSeconds (1 to ${String(MAX_EXPORT_DOWNLOAD_LINK_SECONDS)}), failAfterMs and readyWindowMs (positive), all explicit`,
+      );
+    }
   }
   if (!isRecord(store)) throw new TypeError('createCommandRuntime: store must be an IdentityStore');
   if (!isRecord(logger) || typeof logger.child !== 'function') {

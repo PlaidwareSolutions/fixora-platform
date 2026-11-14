@@ -37,8 +37,10 @@ CREATE UNIQUE INDEX export_requests_open_user_key
   ON identity.export_requests (user_id) WHERE state IN ('REQUESTED', 'PREPARING');
 CREATE INDEX export_requests_user_idx ON identity.export_requests (user_id, requested_at);
 CREATE INDEX export_requests_ready_idx ON identity.export_requests (ready_at) WHERE state = 'READY';
-CREATE INDEX export_requests_cleanup_idx ON identity.export_requests (expired_at)
-  WHERE state IN ('EXPIRED', 'FAILED') AND objects_deleted_at IS NULL;
+CREATE INDEX export_requests_cleanup_idx ON identity.export_requests (user_id)
+  WHERE objects_deleted_at IS NULL;
+CREATE INDEX export_requests_resweep_idx ON identity.export_requests (objects_deleted_at)
+  WHERE objects_deleted_at IS NOT NULL;
 
 CREATE FUNCTION identity.export_requests_guard() RETURNS trigger
 LANGUAGE plpgsql
@@ -64,9 +66,21 @@ BEGIN
     RAISE EXCEPTION 'identity.export_requests state move is not permitted'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'export_requests_state_move';
   END IF;
-  -- the object-deleted instant is set once and only after the objects are no longer downloadable
+  -- the instants and the size are frozen once set (HIGH review)
+  IF (OLD.ready_at IS NOT NULL AND NEW.ready_at IS DISTINCT FROM OLD.ready_at)
+    OR (OLD.bundle_bytes IS NOT NULL AND NEW.bundle_bytes IS DISTINCT FROM OLD.bundle_bytes)
+    OR (OLD.failed_at IS NOT NULL AND NEW.failed_at IS DISTINCT FROM OLD.failed_at)
+    OR (OLD.expired_at IS NOT NULL AND NEW.expired_at IS DISTINCT FROM OLD.expired_at) THEN
+    RAISE EXCEPTION 'identity.export_requests instants and size are fixed once set'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'export_requests_instants_fixed';
+  END IF;
+  -- the object-deleted instant is set once, and only once the objects are no longer to be downloaded:
+  -- the request is EXPIRED or FAILED, or its user has been erased (erasure dominates export: a READY
+  -- export of an erased user has its objects deleted too)
   IF NEW.objects_deleted_at IS DISTINCT FROM OLD.objects_deleted_at
-    AND (OLD.objects_deleted_at IS NOT NULL OR NEW.state NOT IN ('EXPIRED', 'FAILED')) THEN
+    AND (OLD.objects_deleted_at IS NOT NULL
+         OR (NEW.state NOT IN ('EXPIRED', 'FAILED')
+             AND NOT EXISTS (SELECT 1 FROM identity.users u WHERE u.id = NEW.user_id AND u.erased_at IS NOT NULL))) THEN
     RAISE EXCEPTION 'identity.export_requests objects are deleted once, after expiry or failure'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'export_requests_instants_fixed';
   END IF;

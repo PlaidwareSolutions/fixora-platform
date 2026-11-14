@@ -427,5 +427,5 @@ This amendment transcribes what FIX-HOME-007 builds in Home Intelligence under A
 
 **Recorded by the FIX-ID-006 plan (section 11, decisions C2 and C10) under founder round 15 (OD-W2-08); the text above is unchanged and reads together with it.**
 
-- **Section 10, Consumed events.** `PRIVACY_EXPORT_REQUESTED`: consumed by `home-intelligence.privacy-export`, which builds the requester's waitlist entries from this domain's own tables and writes it as a private object `exports/privacy/<export-id>/home-intelligence.json` through the storage port. Customer & Identity assembles the bundle; this domain reads no other domain's table and writes no table.
+- **Section 10, Consumed events.** `PRIVACY_EXPORT_REQUESTED`: consumed by `home-intelligence.privacy-export`, which builds the requester's waitlist entries from this domain's own tables and writes it as a private object `exports/privacy/<export-id>/home-intelligence.json` through the storage port. Customer & Identity assembles the bundle; this domain reads no other domain's table and writes no table. FIX-ID-006 Part C, founder round 15: consumes `PRIVACY_EXPORT_REQUESTED` (customer-identity) to write the requester's own export section as a private object via the storage port; the domain depends on the platform storage package (`@fixora/platform-storage`) for that port.
 
