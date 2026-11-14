@@ -35,6 +35,7 @@ import {
   FULFILLMENT_PORT_UNAVAILABLE,
   FULFILLMENT_REQUEST_INVALID,
 } from '../../domain/errors/fulfillment-application-errors.js';
+import type { JobRepository } from '../../infrastructure/repositories/job-repository.js';
 import type { CandidatePoolPort } from '../ports/candidate-pool.js';
 import type { FulfillmentPolicyPort, PolicyDecision, PolicyValues } from '../ports/policy.js';
 import type { TechnicianIdentityPort } from '../ports/technician-identity.js';
@@ -83,6 +84,8 @@ export interface FulfillmentRuntime {
   readonly operations: OperationRepository;
   readonly availability: RequestAvailabilityRepository;
   readonly reschedules: AppointmentRescheduleRepository;
+  /** Time-driven reads of the jobs and the consumers, and the exception list (FIX-FUL-004). */
+  readonly jobs: JobRepository;
   readonly technicians: TechnicianIdentityPort | undefined;
   readonly policy: FulfillmentPolicyPort | undefined;
   readonly pool: CandidatePoolPort | undefined;
@@ -155,6 +158,59 @@ export const offerExpiryJob = (
   operation: string,
   value: unknown,
 ): SystemActor => systemActorOf(runtime, OFFER_EXPIRY_JOB_KEY, operation, value);
+
+/** The three consumers that may withdraw candidacy (FIX-FUL-004 D-7, review item 5), by registry key. */
+export const WITHDRAW_CAPABLE_CONSUMER_KEYS: readonly string[] = Object.freeze([
+  'fulfillment.technician-suspended',
+  'fulfillment.eligibility-block-created',
+  'fulfillment.technician-availability-changed',
+]);
+
+/**
+ * One of the three removal consumers, by registry: a `system` actor of kind `consumer` whose key is in
+ * `WITHDRAW_CAPABLE_CONSUMER_KEYS`. No other Fulfillment consumer (the diagnostic-result consumer
+ * withdraws nothing) and no other system actor passes.
+ */
+export function withdrawConsumer(
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): SystemActor {
+  const registry = runtime.systemActors ?? SYSTEM_ACTORS;
+  const candidate = isRecord(value) ? value : {};
+  const id = candidate.id;
+  const entry =
+    typeof id === 'string'
+      ? registry.entries.find((e) => e.actor_id.toLowerCase() === id.toLowerCase())
+      : undefined;
+  if (
+    candidate.type !== 'system' ||
+    typeof id !== 'string' ||
+    actorViolation(candidate.type, id, registry) !== undefined ||
+    entry?.kind !== 'consumer' ||
+    !WITHDRAW_CAPABLE_CONSUMER_KEYS.includes(entry.key)
+  ) {
+    throw new TypeError(
+      `${operation}: actor must be a removal consumer of Fulfillment (FIX-FUL-004)`,
+    );
+  }
+  return Object.freeze({ type: 'system', id: id.toLowerCase() });
+}
+
+/** A user, the matching job or one of the three removal consumers: who may withdraw an admission. */
+export function userOrMatchingJobOrConsumer(
+  runtime: FulfillmentRuntime,
+  operation: string,
+  value: unknown,
+): Actor {
+  if (!isRecord(value) || value.type !== 'system') return userActor(value, operation);
+  const key = [...(runtime.systemActors ?? SYSTEM_ACTORS).entries].find(
+    (e) => typeof value.id === 'string' && e.actor_id.toLowerCase() === value.id.toLowerCase(),
+  )?.key;
+  return key === MATCHING_JOB_KEY
+    ? matchingJob(runtime, operation, value)
+    : withdrawConsumer(runtime, operation, value);
+}
 
 /** A user, or the matching job: the shape of the commands the jobs and the audited script share. */
 export function userOrMatchingJob(
@@ -287,14 +343,22 @@ export async function claimOperation(
   return false;
 }
 
+/**
+ * Hands the transition records of a command to the sink in the caller's transaction, naming who acted
+ * (ADR-0012 R2 to R5): the actor of the command, never a body field. Guard G-1 holds that every
+ * state-changing command calls it, and that every call passes the actor.
+ */
 export async function handOver(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   operation: string,
   records: readonly (TransitionRecord | undefined)[],
+  actor: Actor,
 ): Promise<void> {
   const present = records.filter((r): r is TransitionRecord => r !== undefined);
-  if (present.length > 0) await runtime.transitions.record(tx, present, { operation });
+  if (present.length > 0) {
+    await runtime.transitions.record(tx, present, { operation, actor: auditActor(actor) });
+  }
 }
 
 // policy ----------------------------------------------------------------------------------------

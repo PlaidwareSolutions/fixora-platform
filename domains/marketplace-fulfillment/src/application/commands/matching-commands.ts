@@ -135,7 +135,7 @@ export async function generateMatchCandidates(
         actor,
         at: runtime.clock(),
       });
-      await handOver(runtime, tx, operation, records);
+      await handOver(runtime, tx, operation, records, actor);
       const saved = await loadRequest(runtime, tx, requestId);
       return {
         outcome: 'changed',
@@ -276,7 +276,7 @@ export async function generateMatchCandidates(
       outcomeCode: 'CANDIDATES_GENERATED',
       attemptedAt: now,
     });
-    await handOver(runtime, tx, operation, [offeringMove.transition]);
+    await handOver(runtime, tx, operation, [offeringMove.transition], actor);
     return {
       outcome: 'changed',
       aggregateId: requestId,
@@ -347,7 +347,7 @@ export async function offerJob(
         actor,
         at: runtime.clock(),
       });
-      await handOver(runtime, tx, operation, records);
+      await handOver(runtime, tx, operation, records, actor);
       return view(reason, null, 'changed');
     };
 
@@ -449,7 +449,7 @@ export async function offerJob(
         outcomeCode: 'OFFERED',
         attemptedAt: now,
       });
-      await handOver(runtime, tx, operation, [sent.transition]);
+      await handOver(runtime, tx, operation, [sent.transition], actor);
       return view(null, toJobOfferDto(saved), 'changed');
     }
     return toManual('NO_ELIGIBLE_CANDIDATE');

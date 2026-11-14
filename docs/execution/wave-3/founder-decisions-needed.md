@@ -107,7 +107,7 @@ Founder answers (all the recommended options):
 
 Adopted by the lead, not founder answers (see the entries above): OD-SUP-003-01 option A, OD-SUP-003-02, OD-SUP-003-03 and the additions beside OD-W3-02 and OD-W3-11 (keep the refusals), and acceptance of the FIX-SUP-001 and FIX-SUP-003 specification amendments.
 
-Still open: OD-W3-01 to -06, -09, -10, -11, -12 and -13, and every money, legal or threshold value. **Round 14 (2026-11-11): OD-W3-01's approach is approved (wording pending); OD-W3-02, -03 and -09 have an approved approach but values pending.** Decided 2026-11-08 (round 8, section 5): OD-W3-08 is 7 days, and one organization may have more than one `contractor_admin` user.
+Still open: OD-W3-01 to -06, -09, -10, -11, -12 and -13, and every money, legal or threshold value. **Round 14 (2026-11-11): OD-W3-01's approach is approved (wording pending); OD-W3-02, -03 and -09 have an approved approach but values pending.** **Round 16 (2026-11-14, `docs/01-business/founder-decisions/founder-round-16.md`): owner interims adopted while counsel's returns are awaited — OD-W3-02 the published Texas licensing requirements (cited evidence file), OD-W3-03 $1M/$2M general liability, OD-W3-01 an agreement version labeled "INTERIM — pending counsel review" (owner-reviewed, test environments only); OD-W3-09 needs no interim (fail-closed keeps everything). Interims apply to Development, Staging and the internal alpha only; counsel's answers supersede them.** Decided 2026-11-08 (round 8, section 5): OD-W3-08 is 7 days, and one organization may have more than one `contractor_admin` user.
 
 ## 5. Founder round 8 (2026-11-08)
 

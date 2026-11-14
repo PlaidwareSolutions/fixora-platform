@@ -1,3 +1,4 @@
+import * as fulfillment from '@fixora/domain-marketplace-fulfillment/application';
 import * as supply from '@fixora/domain-marketplace-supply/application';
 import * as idempotency from '@fixora/platform-idempotency';
 import * as outbox from '@fixora/platform-outbox';
@@ -14,14 +15,12 @@ import {
 import { systemActorId } from '@fixora/platform-events';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import {
-  DEFAULT_WORKER_RETENTION,
-  RETENTION_BINDINGS,
-  activeRetentionBindings,
-} from './retention.js';
+import { DEFAULT_WORKER_RETENTION, RETENTION_BINDINGS } from './bootstrap.js';
+import { activeRetentionBindings } from './retention.js';
 
 /** The owner packages whose exports the registry names, by the registry's `owner`. */
 const OWNER_EXPORTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  '@fixora/domain-marketplace-fulfillment': fulfillment,
   '@fixora/domain-marketplace-supply': supply,
   '@fixora/platform-idempotency': idempotency,
   '@fixora/platform-outbox': outbox,
@@ -40,6 +39,7 @@ describe('fixora-worker retention bindings (FIX-DATA-007 AC-01, D2, D4)', () => 
       'resolved-job-failure',
       'consumer-dedupe-marker',
       'supply-aggregate-operation',
+      'fulfillment-aggregate-operation',
     ]);
     expect(Object.keys(RETENTION_BINDINGS).sort()).toEqual(active.map((entry) => entry.id).sort());
     for (const entry of active) {

@@ -11,6 +11,13 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
+  FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+  UNAVAILABLE_CANDIDATE_POOL,
+  UNAVAILABLE_TECHNICIAN_IDENTITY,
+  createFulfillmentWorker,
+} from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  SUPPLY_AGGREGATE_OPERATION_RETENTION,
   UNKNOWN_SERVICE_AREA,
   createSupplyWorker,
 } from '@fixora/domain-marketplace-supply/application';
@@ -56,6 +63,7 @@ import {
   redisSection,
 } from '@fixora/platform-queues';
 import {
+  type RetentionBindings,
   createRetentionExpiryJob,
   retentionExpirySection,
   retentionExpirySettingsFrom,
@@ -87,15 +95,37 @@ import {
   supplyExpirySection,
   supplyWarningWindowMsFrom,
 } from './supply-config.js';
+import {
+  FULFILLMENT_JOB_SETTINGS,
+  FULFILLMENT_MATCHING_WIRED,
+  FULFILLMENT_RETRY_SETTINGS,
+} from './fulfillment-config.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 import {
-  DEFAULT_WORKER_RETENTION,
+  PLATFORM_RETENTION_BINDINGS,
   type WorkerRetention,
   assertWorkerRetention,
+  workerRetentionOf,
 } from './retention.js';
+
+/**
+ * The retention classes this deployable expires, bound to their owner's operation by class id
+ * (FIX-DATA-007 D2, D4): the platform classes of `retention.ts` and, composed here because only a
+ * composition module may reach two domains' application entries, the operation keys of Marketplace
+ * Supply (FIX-SUP-004 D-12) and Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days).
+ * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
+ */
+export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
+  ...PLATFORM_RETENTION_BINDINGS,
+  'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
+  'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+});
+
+/** The registry and bindings the worker runs by default. */
+export const DEFAULT_WORKER_RETENTION: WorkerRetention = workerRetentionOf(RETENTION_BINDINGS);
 
 export interface WorkerBootstrapOptions {
   /** The environment the process reads its configuration from; `process.env` in production. */
@@ -371,10 +401,26 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           expiration: { ...SUPPLY_JOB_SETTINGS.expiration, warningWindowMs: supplyWarningWindowMs },
           recalculation: SUPPLY_JOB_SETTINGS.recalculation,
         });
+        // FIX-FUL-004 D-7, D-10 to D-12: the Fulfillment consumers and time-driven jobs. The eligibility
+        // ports are the fail-closed placeholders (D-11: the single-assembly guard keeps the real
+        // assembly in the API), so the two matching jobs are deferred; the consumers and the offer
+        // expiry need no outside port
+        const fulfillment = createFulfillmentWorker({
+          database,
+          logger,
+          telemetry,
+          outbox,
+          pool: UNAVAILABLE_CANDIDATE_POOL,
+          technicians: UNAVAILABLE_TECHNICIAN_IDENTITY,
+          matching: { wired: FULFILLMENT_MATCHING_WIRED },
+          jobs: FULFILLMENT_JOB_SETTINGS,
+          retry: FULFILLMENT_RETRY_SETTINGS,
+        });
         const eventConsumers = [
           ...customerIdentity.consumers,
           ...trustRisk.consumers,
           ...supply.consumers,
+          ...fulfillment.consumers,
         ];
         const router = createConsumerRouter({
           database,
@@ -420,6 +466,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             supply.credentialExpirationScan,
             supply.insuranceExpirationScan,
             supply.eligibilityRecalculationJob,
+            fulfillment.expireJobOffers,
+            fulfillment.matchServiceRequest,
+            fulfillment.dispatchRetry,
+            fulfillment.unfulfilledRequestEscalation,
             redispatchJob,
           ],
         });
@@ -480,6 +530,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               supply.credentialExpirationScan.name,
               supply.insuranceExpirationScan.name,
               supply.eligibilityRecalculationJob.name,
+              fulfillment.expireJobOffers.name,
+              fulfillment.matchServiceRequest.name,
+              fulfillment.dispatchRetry.name,
+              fulfillment.unfulfilledRequestEscalation.name,
               redispatchJob.name,
             ],
             interval_ms: retentionSettings.intervalMs,

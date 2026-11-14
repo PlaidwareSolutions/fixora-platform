@@ -20,7 +20,7 @@ import {
   observed,
   readId,
   requestInvalid,
-  userOrMatchingJob,
+  userOrMatchingJobOrConsumer,
 } from './runtime.js';
 
 /**
@@ -50,7 +50,7 @@ export async function withdrawAdmission(
   input: WithdrawAdmissionInput,
 ): Promise<CommandResult<WithdrawAdmissionResult>> {
   const operation = 'WithdrawAdmission';
-  userOrMatchingJob(runtime, operation, input.actor);
+  const actor = userOrMatchingJobOrConsumer(runtime, operation, input.actor);
   const requestId = readId(input.requestId, 'requestId');
   const candidateId = readId(input.candidateId, 'candidateId');
   readId(input.operationId, 'operationId');
@@ -102,7 +102,7 @@ export async function withdrawAdmission(
       reasonCodes: [input.reasonCode],
       evaluatedAt: now,
     });
-    await handOver(runtime, tx, operation, records);
+    await handOver(runtime, tx, operation, records, actor);
     return {
       outcome: 'changed',
       aggregateId: requestId,

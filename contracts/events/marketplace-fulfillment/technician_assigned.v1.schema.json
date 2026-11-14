@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:technician_assigned:v1",
+  "title": "fixora.marketplace_fulfillment.technician_assigned payload, version 1",
+  "description": "The one active assignment of a request was made, by an accepted offer or by manual dispatch. The handoff fact for Service Execution. Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assignment_id",
+    "service_request_id",
+    "technician_id",
+    "job_offer_id",
+    "assignment_source",
+    "assigned_at"
+  ],
+  "properties": {
+    "assignment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "job_offer_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "assignment_source": {
+      "type": "string",
+      "enum": ["OFFER_ACCEPTED", "MANUAL_DISPATCH"]
+    },
+    "assigned_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

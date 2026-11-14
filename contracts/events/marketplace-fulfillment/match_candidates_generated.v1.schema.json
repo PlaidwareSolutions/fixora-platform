@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:marketplace_fulfillment:match_candidates_generated:v1",
+  "title": "fixora.marketplace_fulfillment.match_candidates_generated payload, version 1",
+  "description": "Eligible candidates were admitted and the request moved to OFFERING (GenerateMatchCandidates). A count only: no technician list, no rank. Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service_request_id", "state", "candidate_count"],
+  "properties": {
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["OFFERING"]
+    },
+    "candidate_count": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

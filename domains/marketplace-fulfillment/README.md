@@ -14,18 +14,18 @@ schema), the aggregates and the domain-private repositories over it, the closed 
 stable errors and the type-only public contract. FIX-FUL-003
 ([plan](../../docs/implementation/FIX-FUL-003-plan.md)) adds the state machines and the invariant
 rules as pure functions in `src/domain/state-machines`. It holds no command or query (FIX-FUL-002),
-no HTTP route, no event (FIX-FUL-004) and no policy: those arrive with their own requirements.
+no HTTP route and no policy: those arrive with their own requirements. Since FIX-FUL-004 the domain publishes its fourteen canonical events through the outbox, consumes four events and runs four time-driven jobs.
 
 ## Layout
 
-| Path                              | Holds                                                                                          |
-| --------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `src/domain/value-objects`        | closed vocabularies (specification section 5), input checks, log context                       |
-| `src/domain/aggregates`           | aggregate types, repository interfaces, the DTOs of the public contract                        |
-| `src/domain/errors`               | the stable `FULFILLMENT_*` errors (repositories) and `FULFILLMENT_*` rule refusals             |
-| `src/domain/state-machines`       | transition tables and the pure operations of ServiceRequest, JobOffer, Assignment, Appointment |
-| `src/infrastructure/repositories` | PostgreSQL repositories, one per aggregate part, every call inside the caller's `Transaction`  |
-| `src/contracts/public.ts`         | vocabularies and DTO types only; `events.ts` stays empty until FIX-FUL-004                     |
+| Path                              | Holds                                                                                                                                        |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/value-objects`        | closed vocabularies (specification section 5), input checks, log context                                                                     |
+| `src/domain/aggregates`           | aggregate types, repository interfaces, the DTOs of the public contract                                                                      |
+| `src/domain/errors`               | the stable `FULFILLMENT_*` errors (repositories) and `FULFILLMENT_*` rule refusals                                                           |
+| `src/domain/state-machines`       | transition tables and the pure operations of ServiceRequest, JobOffer, Assignment, Appointment                                               |
+| `src/infrastructure/repositories` | PostgreSQL repositories, one per aggregate part, every call inside the caller's `Transaction`                                                |
+| `src/contracts/public.ts`         | vocabularies and DTO types only; `events.ts` (FIX-FUL-004): the fourteen event identities, producer, aggregates and the consumed event types |
 
 Admissions (plan D-3): a `MatchCandidate` is an _admission_ of a technician to a request, with its
 own id and a write-once `withdrawn_at`. The database guarantees **admission-binding integrity**: a

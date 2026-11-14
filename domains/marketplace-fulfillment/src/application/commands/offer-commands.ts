@@ -282,7 +282,7 @@ export async function acceptJobOffer(
       outcomeCode: 'ACCEPTED',
       attemptedAt: now,
     });
-    await handOver(runtime, tx, operation, records);
+    await handOver(runtime, tx, operation, records, user);
     return {
       outcome: 'changed',
       aggregateId: offerId,
@@ -335,7 +335,7 @@ export async function declineJobOffer(
       outcomeCode: 'DECLINED',
       attemptedAt: now,
     });
-    await handOver(runtime, tx, operation, [declined.transition]);
+    await handOver(runtime, tx, operation, [declined.transition], user);
     return {
       outcome: 'changed',
       aggregateId: offerId,
@@ -350,7 +350,7 @@ export async function expireJobOffer(
   input: OfferCommandInput,
 ): Promise<CommandResult<OfferStateResult>> {
   const operation = 'ExpireJobOffer';
-  offerExpiryJob(runtime, operation, input.actor);
+  const actor = offerExpiryJob(runtime, operation, input.actor);
   const offerId = readId(input.offerId, 'offerId');
   readId(input.operationId, 'operationId');
   return observed(runtime, operation, offerId, async () => {
@@ -381,7 +381,7 @@ export async function expireJobOffer(
       outcomeCode: 'EXPIRED',
       attemptedAt: now,
     });
-    await handOver(runtime, tx, operation, [expired.transition]);
+    await handOver(runtime, tx, operation, [expired.transition], actor);
     return { outcome: 'changed', aggregateId: offerId, data: { offer: toJobOfferDto(saved) } };
   });
 }
@@ -433,7 +433,7 @@ export async function withdrawJobOffer(
       attemptedAt: runtime.clock(),
       ...(actor.type === 'user' ? { actorUserId: actor.userId } : {}),
     });
-    await handOver(runtime, tx, operation, [withdrawn.transition]);
+    await handOver(runtime, tx, operation, [withdrawn.transition], actor);
     return { outcome: 'changed', aggregateId: offerId, data: { offer: toJobOfferDto(saved) } };
   });
 }

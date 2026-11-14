@@ -37,13 +37,15 @@ vi.mock('@fixora/platform-retention', async (importOriginal) => {
 
 describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fallback)', () => {
   test('the start-up check passes and only the classes still active are bound', async () => {
-    const { DEFAULT_WORKER_RETENTION, assertWorkerRetention } = await import('./retention.js');
+    const { assertWorkerRetention } = await import('./retention.js');
+    const { DEFAULT_WORKER_RETENTION } = await import('./bootstrap.js');
     expect(() => {
       assertWorkerRetention(DEFAULT_WORKER_RETENTION, 10);
     }).not.toThrow();
     expect(Object.keys(DEFAULT_WORKER_RETENTION.bindings).sort()).toEqual([
       'consumer-dedupe-marker',
       'delivered-outbox-event',
+      'fulfillment-aggregate-operation',
       'resolved-job-failure',
       'supply-aggregate-operation',
     ]);

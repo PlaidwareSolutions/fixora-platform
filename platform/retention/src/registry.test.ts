@@ -225,7 +225,7 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
         ...realBindings,
         'webhook-receipt-marker': operation,
       }),
-    ).toEqual([{ code: 'RETENTION_BINDING_UNKNOWN', classId: 'webhook-receipt-marker', index: 5 }]);
+    ).toEqual([{ code: 'RETENTION_BINDING_UNKNOWN', classId: 'webhook-receipt-marker', index: 6 }]);
   });
 
   test('activeRetentionClass returns an active class and refuses a deferred or unknown id', () => {
@@ -239,6 +239,7 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
       'resolved-job-failure',
       'consumer-dedupe-marker',
       'supply-aggregate-operation',
+      'fulfillment-aggregate-operation',
     ]);
     expect(activeRetentionClasses(registryOf(DEFERRED))).toEqual([]);
   });

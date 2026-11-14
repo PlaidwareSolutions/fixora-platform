@@ -350,7 +350,7 @@ export async function scheduleAppointment(
     await requireFreeCalendar(runtime, tx, technicianId, window, []);
     const records: TransitionRecord[] = [];
     const done = await openAndSchedule(runtime, tx, claimed, assignment, window, records);
-    await handOver(runtime, tx, operation, records);
+    await handOver(runtime, tx, operation, records, user);
     return {
       outcome: 'created',
       aggregateId: requestId,
@@ -447,7 +447,7 @@ export async function rescheduleAppointment(
       actorUserId: user.userId,
       requestedAt: now,
     });
-    await handOver(runtime, tx, operation, records);
+    await handOver(runtime, tx, operation, records, user);
     return {
       outcome: 'changed',
       aggregateId: appointmentId,
@@ -507,7 +507,7 @@ export async function cancelAppointment(
       reasonCodes: [`${side}_${input.reasonCode}`.slice(0, 64)],
       evaluatedAt: now,
     });
-    await handOver(runtime, tx, operation, [cancelled.transition]);
+    await handOver(runtime, tx, operation, [cancelled.transition], user);
     return {
       outcome: 'changed',
       aggregateId: appointmentId,
@@ -573,7 +573,7 @@ async function progress(
           : markArrivedRule(appointment, { request, actor, assignment, now });
     await runtime.requests.saveServiceRequest(tx, claimOf(request));
     const saved = await runtime.appointments.saveAppointment(tx, moved.change);
-    await handOver(runtime, tx, operation, [moved.transition]);
+    await handOver(runtime, tx, operation, [moved.transition], user);
     return {
       outcome: 'changed',
       aggregateId: appointmentId,

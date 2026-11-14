@@ -790,6 +790,8 @@ export async function startIdentityApi(
             database: faults,
             logger,
             telemetry: riskTelemetry,
+            outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
+
             // FIX-FUL-002 Part B: the signed-in user's own technician, through the real Supply facade
             technicians: createTechnicianIdentityAdapter(
               createMarketplaceSupplyFacade({ database: faults }),
