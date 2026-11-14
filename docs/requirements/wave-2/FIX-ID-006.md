@@ -189,8 +189,8 @@ Hold, missing section, step-up missing, duplicate.
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
 | OD-0011-2 | Deletion timing and whether closure is a deletion request | Founder with counsel | Real deletion |
-| OD-W2-08 | Export scope, format, deadline | Counsel then founder | Real export content |
-| OD-ID-006-02 | Retention of finished export files | Founder | Expiry value; default keeps nothing past a placeholder window flagged for the founder |
+| OD-W2-08 | Export scope, format, deadline — DECIDED 2026-11-14 (round 15): JSON archive (per-domain JSON + index, zip), async with 24h target / 30-day outer deadline; other household members' personal data excluded | Counsel then founder | Real export content |
+| OD-ID-006-02 | Retention of finished export files — DECIDED 2026-11-14 (round 15): 7 days | Founder | Expiry value |
 | OD-W2-11 | Hold protocol | Founder (ADR) | Deletion consumers |
 
 Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions-needed.md`. No value above is invented: where one is missing, a governed placeholder keeps the build going and stops only the part that depends on it.
