@@ -33,6 +33,7 @@ const WAVE_1_TABLES = [
   'communication_preferences',
   'consent_types',
   'consents',
+  'deletion_intents',
   'deletion_requests',
   'household_invitations',
   'household_members',
@@ -149,6 +150,7 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
     expect(
       rows.filter((row) => row.column_name === 'version').map((row) => row.table_name),
     ).toEqual([
+      'deletion_intents',
       'deletion_requests',
       'households',
       'organization_invitations',

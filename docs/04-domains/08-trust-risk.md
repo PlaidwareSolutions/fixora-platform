@@ -475,3 +475,9 @@ This amendment transcribes what FIX-DIAG-008 builds in Trust & Risk under ADR-00
 This amendment records the second deleting domain under ADR-0017, under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it.
 
 - **Section 10, Consumed events.** `HOME_WAITLIST_DELETION_REQUESTED`: consumed by `trust-risk.home-deletion-requested`, which runs the same decision as `trust-risk.deletion-requested` (the answer names the domain by `source_domain`, here `home-intelligence`). The sweep, the decision table and the three decision events are unchanged.
+
+# Amendment 2026-11-12: FIX-ID-006 Part B (the account erasure intent)
+
+This amendment records the third deleting domain under ADR-0017, under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it.
+
+- **Section 10, Consumed events.** `ACCOUNT_ERASURE_REQUESTED`: consumed by `trust-risk.identity-deletion-requested`, which runs the same decision as `trust-risk.deletion-requested` (the answer names the domain by `source_domain`, here `customer-identity`). The sweep, the decision table and the three decision events are unchanged.

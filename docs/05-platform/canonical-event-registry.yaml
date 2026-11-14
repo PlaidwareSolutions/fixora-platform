@@ -100,6 +100,11 @@ events:
   owner: customer-identity
   version: 1
   classification: business_fact
+- constant: ACCOUNT_ERASURE_REQUESTED
+  event_type: fixora.customer_identity.account_erasure_requested
+  owner: customer-identity
+  version: 1
+  classification: business_fact
 - constant: ORGANIZATION_MEMBERSHIP_STARTED
   event_type: fixora.customer_identity.organization_membership_started
   owner: customer-identity

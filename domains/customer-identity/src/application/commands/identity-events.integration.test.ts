@@ -834,18 +834,11 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
   });
 
   test('G: a schema-valid upper-case uuid in either consumer is applied, not retried to exhaustion', async () => {
-    const holdsAsked: string[] = [];
     const worker = createCustomerIdentityWorker({
       database: db(),
       logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
       telemetry: NOOP_TELEMETRY,
       outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
-      retentionHolds: {
-        isHeld: (subject: { id: string }) => {
-          holdsAsked.push(subject.id);
-          return Promise.resolve(false);
-        },
-      },
       accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
     });
     const consumerOf = (name: string) => {
@@ -879,15 +872,28 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
     );
     expect(grant.rows).toHaveLength(1);
     const gone = await userAt(h(), 'CLOSED');
-    const erased = await runWithContext({ correlation_id: randomUUID() }, () =>
+    // the workflow marks the request DUE before it publishes USER_DELETION_DUE
+    await db().transaction((tx) =>
+      tx.query(
+        "UPDATE identity.deletion_requests SET state = 'DUE', due_at = now() WHERE user_id = $1",
+        [gone.userId],
+      ),
+    );
+    const recorded = await runWithContext({ correlation_id: randomUUID() }, () =>
       db().transaction((tx) =>
-        consumerOf('customer-identity.account-deleted').handle(
+        consumerOf('customer-identity.deletion-due').handle(
           tx,
-          envelope({ user_id: gone.userId.toUpperCase() }),
+          envelope({
+            user_id: gone.userId.toUpperCase(),
+            effective_at: new Date().toISOString(),
+          }),
         ),
       ),
     );
-    expect(erased).toBe('applied');
-    expect(holdsAsked).toEqual([gone.userId]);
+    expect(recorded).toBe('applied');
+    const intents = await db().transaction((tx) =>
+      tx.query('SELECT 1 FROM identity.deletion_intents WHERE user_id = $1', [gone.userId]),
+    );
+    expect(intents.rows).toHaveLength(1);
   });
 });

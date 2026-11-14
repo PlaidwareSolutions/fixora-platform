@@ -115,6 +115,8 @@ publishes:
   # amendment of 2026-11-12 (FIX-ID-006 Part A; proposed amendment A-5)
   - ACCOUNT_DELETION_REQUESTED
   - ACCOUNT_DELETION_CANCELLED
+  # amendment of 2026-11-12 (FIX-ID-006 Part B, ADR-0017)
+  - ACCOUNT_ERASURE_REQUESTED
 # Section 10, and the amendment of 2026-11-03 (USER_DELETION_DUE)
 consumes:
   - PROPERTY_CREATED

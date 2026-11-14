@@ -515,3 +515,7 @@ A second deleting domain (FIX-HOME-007): `createHomeDeletionRequestedConsumer`
 decision through `recordDeletionRequest` (the `consumerKey` input names the calling consumer's actor);
 the decision names the domain by `source_domain` (`home-intelligence`). The sweep, the decision table
 and the three decision events are unchanged.
+
+A third deleting domain (FIX-ID-006 Part B): `createIdentityDeletionRequestedConsumer`
+(`trust-risk.identity-deletion-requested`, consuming `ACCOUNT_ERASURE_REQUESTED`) runs the same
+decision; `source_domain` is `customer-identity`. It reads no Customer & Identity table.

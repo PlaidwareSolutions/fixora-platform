@@ -361,6 +361,20 @@ export const IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE = defineError({
   description: 'The request has moved past REQUESTED. Raised with no details.',
 });
 
+/**
+ * A Trust & Risk re-open decision reached the erasure intent before the veto it follows
+ * (FIX-ID-006 Part B; the HOME_WAITLIST_DELETION_OUT_OF_ORDER precedent). Consumer-only, retryable:
+ * on no route list.
+ */
+export const IDENTITY_ERASURE_OUT_OF_ORDER = defineError({
+  code: 'IDENTITY_ERASURE_OUT_OF_ORDER',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A deletion decision arrived before the decision it follows. Try again.',
+  owner: 'FIX-ID-006',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,

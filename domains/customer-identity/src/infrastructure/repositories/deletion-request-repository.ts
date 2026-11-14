@@ -59,6 +59,9 @@ export const MARK_DUE_SQL = `UPDATE identity.deletion_requests SET state = 'DUE'
 /** The workflow's selection (plan D7): an open REQUESTED request of a CLOSED, not-erased user, both old enough. */
 export const SELECT_DUE_SQL =
   "SELECT r.id, r.user_id FROM identity.deletion_requests r JOIN identity.users u ON u.id = r.user_id WHERE r.state = 'REQUESTED' AND r.requested_at <= $1 AND u.status = 'CLOSED' AND u.erased_at IS NULL AND u.status_changed_at <= $1 ORDER BY r.requested_at, r.id LIMIT $2";
+export const HOLD_SQL = `UPDATE identity.deletion_requests SET state = 'HELD', version = version + 1, updated_at = now() WHERE id = $1 AND state = 'DUE' RETURNING ${COLUMNS}`;
+export const RELEASE_SQL = `UPDATE identity.deletion_requests SET state = 'DUE', version = version + 1, updated_at = now() WHERE id = $1 AND state = 'HELD' RETURNING ${COLUMNS}`;
+export const COMPLETE_SQL = `UPDATE identity.deletion_requests SET state = 'COMPLETED', completed_at = $2, version = version + 1, updated_at = now() WHERE id = $1 AND state IN ('DUE', 'HELD') RETURNING ${COLUMNS}`;
 export const LOCK_USER_SQL =
   'SELECT erased_at IS NOT NULL AS erased FROM identity.users WHERE id = $1 FOR SHARE';
 
@@ -173,6 +176,36 @@ export const deletionRequestRepository = Object.freeze({
     assertDate(input.dueAt, operation, 'dueAt');
     const result = await write<RequestRow>(tx, MARK_DUE_SQL, [input.id, input.dueAt.toISOString()]);
     const row = result.rows[0];
+    return row === undefined ? undefined : toRequest(row);
+  },
+
+  /** `DUE -> HELD`: Trust & Risk vetoed the erasure (Part B). `undefined` when not `DUE`. */
+  async hold(tx: Transaction, id: string): Promise<DeletionRequest | undefined> {
+    assertTransaction(tx, 'holdDeletionRequest');
+    assertUuid(id, 'holdDeletionRequest', 'id');
+    const row = (await write<RequestRow>(tx, HOLD_SQL, [id])).rows[0];
+    return row === undefined ? undefined : toRequest(row);
+  },
+
+  /** `HELD -> DUE`: the hold was released and the intent re-opened (Part B). */
+  async release(tx: Transaction, id: string): Promise<DeletionRequest | undefined> {
+    assertTransaction(tx, 'releaseDeletionRequest');
+    assertUuid(id, 'releaseDeletionRequest', 'id');
+    const row = (await write<RequestRow>(tx, RELEASE_SQL, [id])).rows[0];
+    return row === undefined ? undefined : toRequest(row);
+  },
+
+  /** `DUE | HELD -> COMPLETED`: the erasure happened (Part B). */
+  async complete(
+    tx: Transaction,
+    input: { readonly id: string; readonly completedAt: Date },
+  ): Promise<DeletionRequest | undefined> {
+    assertTransaction(tx, 'completeDeletionRequest');
+    assertUuid(input.id, 'completeDeletionRequest', 'id');
+    assertDate(input.completedAt, 'completeDeletionRequest', 'completedAt');
+    const row = (
+      await write<RequestRow>(tx, COMPLETE_SQL, [input.id, input.completedAt.toISOString()])
+    ).rows[0];
     return row === undefined ? undefined : toRequest(row);
   },
 

@@ -111,8 +111,10 @@ the loaded event contracts, then handed to every consumer registered for its typ
 transaction under `consumeOnce`, with the event's correlation and the event as causation. A final
 failure writes `platform.job_failures`; a job that is not a valid dispatched envelope, or is well formed but has no matching row in `platform.outbox_events` (same id, type, version, aggregate and payload), is recorded at once under `event-router` and never applied (Redis is not authoritative). If the failure record itself cannot be written the job is delayed and delivered again, never completed. A type no consumer handles completes with no effect.
 Registered consumers: `customer-identity.property-created` (grants the household named in
-`PROPERTY_CREATED` access, through the registered schema) and `customer-identity.account-deleted`
-(asks the Trust & Risk hold query, then erases through the identity erase operation) and
+`PROPERTY_CREATED` access, through the registered schema), the four Customer & Identity erasure consumers
+(FIX-ID-006 Part B, ADR-0017: `customer-identity.deletion-due` records an erasure intent; `.deletion-cleared`,
+`.deletion-vetoed` and `.deletion-reopened` apply Trust & Risk's decisions; the erasing pass is
+owner-cued and unscheduled) and
 `trust-risk.safety-escalated` (FIX-RISK-006: one risk finding per `SAFETY_ESCALATED` event, with its audit
 row and `RISK_FINDING_CREATED`, in one Trust & Risk transaction).
 `AccountDeletionWorkflow` runs on the in-process scheduler; while founder decision OD-0011-2 is
