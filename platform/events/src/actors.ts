@@ -351,6 +351,8 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 18,
       description:
         'The Trust & Risk consumer of ACCOUNT_ERASURE_REQUESTED (FIX-ID-006 Part B, ADR-0017 phase 2): records a veto or a pending clearance in its own schema, as for any deleting domain.',
+    }),
+    Object.freeze({
       key: 'fulfillment.technician-suspended',
       actor_id: '3f43f26a-94dd-45cd-b6a0-4eb0f00502fd',
       kind: 'consumer',
