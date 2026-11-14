@@ -100,7 +100,12 @@ import {
   revokeRole,
 } from '../application/commands/roles.js';
 import { IDENTITY_STORE } from '../application/commands/store.js';
-import { createAccountDeletedConsumer } from '../application/commands/account-deleted-consumer.js';
+import { createErasureConsumers } from '../application/commands/erasure-consumers.js';
+import {
+  type ErasureHardDeleteOptions,
+  type ErasureHardDeleteSummary,
+  runErasureHardDeletePass,
+} from '../application/commands/erasure-operations.js';
 import {
   type AccountDeletionSettings,
   type FixtureDeletionRule,
@@ -576,7 +581,14 @@ export {
   UNRESOLVED_RETENTION_HOLDS,
   isRetentionHoldPort,
 } from '../application/ports/retention-holds.js';
-export { ACCOUNT_DELETED_CONSUMER } from '../application/commands/account-deleted-consumer.js';
+export {
+  DELETION_CLEARED_CONSUMER,
+  DELETION_DUE_CONSUMER,
+  DELETION_REOPENED_CONSUMER,
+  DELETION_VETOED_CONSUMER,
+  HARD_DELETE_ACTOR_KEY as ERASURE_HARD_DELETE_ACTOR_KEY,
+} from '../domain/value-objects/erasure.js';
+export type { ErasureHardDeleteOptions, ErasureHardDeleteSummary };
 export {
   PROPERTY_CREATED_CONSUMER,
   PROPERTY_CREATED_EVENT_TYPE,
@@ -606,10 +618,10 @@ export interface CustomerIdentityWorkerOptions {
   /** The worker's one outbox (FIX-HOME-004 H-2): the consumers' and the workflow's events. */
   readonly outbox: Outbox;
   /**
-   * The hold port of the deletion consumer (D11): production passes `UNRESOLVED_RETENTION_HOLDS`
-   * until OD-RISK-002-04 is decided; tests pass the real adapter over the Trust & Risk facade.
+   * Accepted and ignored since FIX-ID-006 Part B: the check-then-act hold port is retired (ADR-0017
+   * moved the hold check into Trust & Risk's own consumer). Kept optional so no caller changes.
    */
-  readonly retentionHolds: RetentionHoldPort;
+  readonly retentionHolds?: RetentionHoldPort;
   readonly accountDeletion: AccountDeletionSettings;
   /**
    * FIX-ID-007 step 6: the organization invitation lifetime (OD-W3-08) and the expiry job's
@@ -629,10 +641,18 @@ export interface CustomerIdentityWorkerOptions {
 
 /** What `fixora-worker` runs for Customer & Identity (FIX-ID-004 D8 to D11). */
 export interface CustomerIdentityWorker {
-  /** `customer-identity.property-created` and `customer-identity.account-deleted`. */
+  /** `customer-identity.property-created` and the four erasure consumers (ADR-0017). */
   readonly consumers: readonly EventConsumer[];
   /** `AccountDeletionWorkflow`, for the FIX-DATA-007 scheduler. */
   readonly accountDeletionJob: ScheduledJob;
+  /**
+   * Phase 3 (ADR-0017): erases the users of cleared intents past their veto window. Not scheduled by
+   * any composition (runbook: owner-cued); the caller supplies the registered
+   * `customer-identity.hard-delete` actor.
+   */
+  readonly runErasureHardDeletePass: (
+    options: ErasureHardDeleteOptions,
+  ) => Promise<ErasureHardDeleteSummary>;
   /** `ExpireOrganizationInvitations`; present only when the lifetime setting is (FIX-ID-007 AC-06). */
   readonly organizationInvitationExpiryJob?: ScheduledJob;
 }
@@ -653,7 +673,7 @@ export function createCustomerIdentityWorker(
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError('createCustomerIdentityWorker: database must be a Database');
   }
-  if (!isRetentionHoldPort(options.retentionHolds)) {
+  if (options.retentionHolds !== undefined && !isRetentionHoldPort(options.retentionHolds)) {
     throw new TypeError('createCustomerIdentityWorker: retentionHolds must be a RetentionHoldPort');
   }
   const runtime = createCommandRuntime({
@@ -670,8 +690,10 @@ export function createCustomerIdentityWorker(
   return Object.freeze({
     consumers: Object.freeze([
       createPropertyCreatedConsumer(runtime),
-      createAccountDeletedConsumer(runtime, options.retentionHolds),
+      ...createErasureConsumers(runtime),
     ]),
+    runErasureHardDeletePass: (passOptions: ErasureHardDeleteOptions) =>
+      runErasureHardDeletePass(runtime, database, passOptions),
     accountDeletionJob: createAccountDeletionWorkflowJob({
       runtime,
       database,

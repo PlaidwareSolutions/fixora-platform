@@ -60,6 +60,11 @@ export const HOME_DELETION_REQUESTED_CONSUMER = 'trust-risk.home-deletion-reques
 export const HOME_DELETION_REQUESTED_EVENT_TYPE =
   'fixora.home_intelligence.home_waitlist_deletion_requested';
 
+/** FIX-ID-006 Part B: the third deleting domain, Customer & Identity's account erasure intent (ADR-0017). */
+export const IDENTITY_DELETION_REQUESTED_CONSUMER = 'trust-risk.identity-deletion-requested';
+export const IDENTITY_DELETION_REQUESTED_EVENT_TYPE =
+  'fixora.customer_identity.account_erasure_requested';
+
 export const TRUST_RISK_DELETION_VETOED = Object.freeze({
   constant: 'TRUST_RISK_DELETION_VETOED',
   eventType: 'fixora.trust_risk.trust_risk_deletion_vetoed',
@@ -287,6 +292,15 @@ export function createHomeDeletionRequestedConsumer(deps: DeletionDeps): EventCo
     deps,
     HOME_DELETION_REQUESTED_CONSUMER,
     HOME_DELETION_REQUESTED_EVENT_TYPE,
+  );
+}
+
+/** FIX-ID-006 Part B: the same decision for the Customer & Identity erasure intent. */
+export function createIdentityDeletionRequestedConsumer(deps: DeletionDeps): EventConsumer {
+  return createRequestConsumer(
+    deps,
+    IDENTITY_DELETION_REQUESTED_CONSUMER,
+    IDENTITY_DELETION_REQUESTED_EVENT_TYPE,
   );
 }
 

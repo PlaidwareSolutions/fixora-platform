@@ -8,7 +8,6 @@ import {
   UNRESOLVED_RETENTION_HOLDS,
 } from '@fixora/domain-customer-identity/application';
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
-import { createDeclaredPolicies, createTrustRiskFacade } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import { DECISION_POOL_SETTINGS, type Database, createDatabase } from '@fixora/platform-database';
@@ -50,7 +49,6 @@ import { type TestQueueHarness, createTestQueueHarness } from '@fixora/platform-
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createConsumerRouter } from './consumers.js';
-import { createRetentionHoldAdapter } from './retention-holds.js';
 
 /**
  * FIX-ID-004 AC-05 to AC-13 against a real PostgreSQL and Redis: `PROPERTY_CREATED` through the real
@@ -823,7 +821,7 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     }
   });
 
-  test('AC-13: the workflow publishes nothing while OD-0011-2 is open; with a fixture rule the consumer erases, except while a hold is active or the hold query fails', async () => {
+  test('AC-13: the workflow publishes nothing while OD-0011-2 is open; with a fixture rule it publishes USER_DELETION_DUE and the consumer records an erasure intent, erasing nothing', async () => {
     if (decision === undefined) throw new Error('not initialised');
     const deletion = { intervalMs: 3_600_000, runBoundMs: 60_000 };
     const job = (rule?: { delayMs: number }, holds = UNRESOLVED_RETENTION_HOLDS) =>
@@ -886,76 +884,40 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     expect(published.outcome).toBe('succeeded');
     for (const userId of [held, free, failing]) expect(await dueEvents(userId)).toHaveLength(1);
 
-    // a real hold on one user, through the real Trust & Risk facade on the decision pool
-    await ta().rows(
-      "INSERT INTO risk.retention_holds (subject_type, subject_id, kind, reason, placed_by_actor_type, placed_by_actor_id) VALUES ('user', $1, 'legal', 'Fixture legal hold', 'user', $2)",
-      [held, randomUUID()],
+    // ADR-0017 (FIX-ID-006 Part B): the DUE event records an erasure intent; nothing is erased until
+    // Trust & Risk clears it (the whole protocol is proved in identity-deletion.integration.test.ts)
+    const consumer = job().consumers.find(
+      (candidate) => candidate.name === 'customer-identity.deletion-due',
     );
-    const facade = createTrustRiskFacade({
-      database: decision,
-      declared: createDeclaredPolicies([]),
+    expect(consumer).toBeDefined();
+    const router = createConsumerRouter({
+      database: db(),
+      contracts,
+      consumers: consumer === undefined ? [] : [consumer],
       logger,
       telemetry: NOOP_TELEMETRY,
-      serviceVersion: 'test',
+      statementTimeoutMs: SETTINGS.jobTimeoutMs,
     });
-    const realHolds = createRetentionHoldAdapter(facade);
-    const throwingHolds = { isHeld: () => Promise.reject(new Error('hold query unavailable')) };
-    const consumerOf = (holds: typeof realHolds) =>
-      job(undefined, holds).consumers.find(
-        (consumer) => consumer.name === 'customer-identity.account-deleted',
-      ) ?? defineEventConsumerNever();
-    const routerOf = (holds: typeof realHolds) =>
-      createConsumerRouter({
-        database: db(),
-        contracts,
-        consumers: [consumerOf(holds)],
-        logger,
-        telemetry: NOOP_TELEMETRY,
-        statementTimeoutMs: SETTINGS.jobTimeoutMs,
-      });
-    const deliver = async (userId: string, holds: typeof realHolds) => {
+    for (const userId of [held, free, failing]) {
       const [event] = await dueEvents(userId);
       const [row] = await ta().rows<{ envelope: unknown }>(ENVELOPE_SQL, [event?.id ?? '']);
-      return routerOf(holds).process({
+      await router.process({
         id: event?.id ?? '',
         name: 'event.dispatch',
         data: row?.envelope,
         attempt: 1,
         final: false,
       });
-    };
-    await deliver(held, realHolds);
-    expect(await erased(held)).toBe(false);
-    await expect(deliver(failing, throwingHolds)).rejects.toThrow('hold query unavailable');
-    expect(await erased(failing)).toBe(false);
-    // the production port fails closed too (OD-RISK-002-04)
-    await expect(deliver(failing, UNRESOLVED_RETENTION_HOLDS)).rejects.toMatchObject({
-      code: 'POLICY_UNRESOLVED',
-    });
-    expect(await erased(failing)).toBe(false);
-    const auditsBefore = await ta().rows(
-      'SELECT 1 FROM platform.audit_events WHERE actor_id = $1',
-      [free],
-    );
-    await deliver(free, realHolds);
-    expect(await erased(free)).toBe(true);
-    // the anonymous User id and every audit row stay; the links to the person are gone
-    expect(await ta().rows('SELECT 1 FROM identity.users WHERE id = $1', [free])).toHaveLength(1);
-    expect(
-      await ta().rows('SELECT 1 FROM platform.audit_events WHERE actor_id = $1', [free]),
-    ).toHaveLength(auditsBefore.length);
-    expect(
-      await ta().rows('SELECT 1 FROM identity.auth_identity_references WHERE user_id = $1', [free]),
-    ).toEqual([]);
-    expect(
-      await ta().rows('SELECT 1 FROM identity.user_profiles WHERE user_id = $1', [free]),
-    ).toEqual([]);
+      expect(
+        await ta().rows(
+          "SELECT 1 FROM identity.deletion_intents WHERE user_id = $1 AND state = 'REQUESTED'",
+          [userId],
+        ),
+      ).toHaveLength(1);
+      expect(await erased(userId)).toBe(false);
+    }
   });
 });
 
 const ENVELOPE_SQL =
   "SELECT jsonb_build_object('event_id', id, 'event_type', event_type, 'event_version', event_version, 'aggregate_type', aggregate_type, 'aggregate_id', aggregate_id, 'occurred_at', to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'recorded_at', to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'actor_type', actor_type, 'actor_id', actor_id, 'market_id', market_id, 'correlation_id', correlation_id, 'causation_id', causation_id, 'payload', payload_json, 'metadata', metadata_json) AS envelope FROM platform.outbox_events WHERE id = $1";
-
-function defineEventConsumerNever(): never {
-  throw new Error('the account-deleted consumer is not registered');
-}

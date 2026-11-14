@@ -428,3 +428,11 @@ Passkey registration and removal happen at the identity provider, so the API off
 - **Section 9, Published canonical events.** `ACCOUNT_DELETION_CANCELLED` v1, published through the outbox with the request id, the user id and the instant, nothing else.
 - **Section 16, Background jobs.** `AccountDeletionWorkflow` selects a user for `USER_DELETION_DUE` only when the user has an open `REQUESTED` deletion request, the account is `CLOSED` and both are older than the delay; it moves the request to `DUE` in the same transaction. The delay stays the governed placeholder (OD-0011-2: no value returned by counsel), so nothing is ever due in a real environment.
 - **Requirements.** FIX-ID-006 implements Part A; Part B (the ADR-0017 intent protocol for the Identity erasure) and Part C (the export) follow.
+
+# Amendment 2026-11-12: Account erasure under the two-phase protocol, Part B (FIX-ID-006)
+
+**Recorded by the FIX-ID-006 plan (section 10) for Part B. It implements ADR-0017 for the Identity erasure and retires the check-then-act consumer; the text above is unchanged and reads together with it.**
+
+- **Section 9, Published canonical events.** `ACCOUNT_ERASURE_REQUESTED` v1, published through the outbox when an erasure intent is recorded (and again, with the next generation, when a released hold re-opens it): the intent id, its generation, the user id, the closed reason `ACCOUNT_DELETION` and the instant, nothing else.
+- **Section 10, Consumed events.** `USER_DELETION_DUE` (Customer & Identity's own event) now records the erasure intent instead of asking a hold port and erasing. Trust & Risk's decisions (`TRUST_RISK_DELETION_CLEARED`, `_VETOED`, `_REOPENED`) are applied to the intent and move the deletion request (`DUE`, `HELD`, `COMPLETED`).
+- **Section 16, Background jobs.** The erasure pass erases the personal data of users whose intent is cleared and past its veto window, through `EraseUserPersonalData`. Trust & Risk owns the veto window (`trust-risk.deletion-veto-window`); Customer & Identity never computes it.

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:account_erasure_requested:v1",
+  "title": "fixora.customer_identity.account_erasure_requested payload, version 1",
+  "description": "Customer & Identity recorded an erasure intent for a user whose deletion request became due (ADR-0017 phase 1). Nothing is erased yet: Trust & Risk answers with a veto or a clearance. A re-opened intent is published again with the next generation. Registered by FIX-ID-006 Part B. Identifiers and closed values only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intent_id", "generation", "user_id", "trigger", "requested_at"],
+  "properties": {
+    "intent_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "trigger": {
+      "type": "string",
+      "enum": ["ACCOUNT_DELETION"]
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
