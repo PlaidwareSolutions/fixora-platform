@@ -80,6 +80,15 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
   // FIX-SUP-002 (0032): the technician reads its company and itself and starts and submits its own
   // profile; it holds no decision key
   technician: [
+    // FIX-FUL-002 Part B (0048): the eight technician keys of the offer and appointment routes
+    'job-offer.read',
+    'job-offer.respond',
+    'technician.appointment.read',
+    'technician.appointment.schedule',
+    'technician.appointment.reschedule',
+    'technician.appointment.cancel',
+    'technician.appointment.progress',
+    'technician.location.update',
     'contractor.read',
     'technician.self.profile.create',
     'technician.self.profile.submit',
@@ -140,6 +149,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'dispatch.match',
     'dispatch.escalate',
     'dispatch.exception.read',
+    // FIX-FUL-002 Part B (0048): manual dispatch, platform_admin only
+    'dispatch.assign',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',
@@ -197,6 +208,9 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'service-request.create',
     'service-request.read',
     'service-request.cancel',
+    // FIX-FUL-002 Part B (0048): an owner reschedules and cancels an appointment
+    'appointment.reschedule',
+    'appointment.cancel',
   ],
   // OD-ID-005-01; OD-HOME-002-01 keeps create, activate and archive denied
   member: [

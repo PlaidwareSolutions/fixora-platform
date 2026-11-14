@@ -68,8 +68,8 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 53 routes under /manage, every one authenticated', () => {
-    expect(staff).toHaveLength(53);
+  test('the staff routes are the 54 routes under /manage, every one authenticated', () => {
+    expect(staff).toHaveLength(54);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

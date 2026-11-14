@@ -104,6 +104,7 @@ export const appointment = (
   id: APPOINTMENT_ID,
   serviceRequestId: REQUEST_ID,
   assignmentId: ASSIGNMENT_ID,
+  technicianId: TECH_A,
   state,
   stateChangedAt: EARLIER,
   windowStartsAt: state === 'UNSCHEDULED' ? null : LATER,

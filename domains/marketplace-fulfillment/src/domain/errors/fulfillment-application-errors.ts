@@ -85,6 +85,50 @@ export const FULFILLMENT_IDEMPOTENCY_MISMATCH = defineError({
   owner: OWNER,
 });
 
+export const FULFILLMENT_ELIGIBILITY_STALE = defineError({
+  code: 'FULFILLMENT_ELIGIBILITY_STALE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The eligibility answer is too old to act on.',
+  owner: OWNER,
+  description:
+    'The finding is older than the decided freshness policy allows (OD-W4-14); nothing is written. details.ops_review is true.',
+});
+
+export const FULFILLMENT_APPOINTMENT_WINDOW_INVALID = defineError({
+  code: 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'That appointment window cannot be booked.',
+  owner: OWNER,
+  description:
+    'details.reason is one of LENGTH, IN_THE_PAST, OUTSIDE_HOMEOWNER_WINDOWS, OUTSIDE_TECHNICIAN_AVAILABILITY, TOO_SOON, TOO_FAR.',
+});
+
+export const FULFILLMENT_APPOINTMENT_OVERLAP = defineError({
+  code: 'FULFILLMENT_APPOINTMENT_OVERLAP',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The technician already has an appointment at that time.',
+  owner: OWNER,
+  description:
+    'Pre-checked under the technician-calendar lock and held by the database exclusion constraint appointments_technician_no_overlap.',
+});
+
+export const FULFILLMENT_RESCHEDULE_LIMIT = defineError({
+  code: 'FULFILLMENT_RESCHEDULE_LIMIT',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This appointment cannot be rescheduled again; please contact support.',
+  owner: OWNER,
+  description:
+    'The side already used its decided reschedule allowance (lead ruling 10): refused, never silently accepted; the response points to support.',
+});
+
 export const FULFILLMENT_APPLICATION_ERRORS = Object.freeze([
   FULFILLMENT_REQUEST_INVALID,
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
@@ -94,4 +138,8 @@ export const FULFILLMENT_APPLICATION_ERRORS = Object.freeze([
   FULFILLMENT_POLICY_UNAVAILABLE,
   FULFILLMENT_PORT_UNAVAILABLE,
   FULFILLMENT_IDEMPOTENCY_MISMATCH,
+  FULFILLMENT_ELIGIBILITY_STALE,
+  FULFILLMENT_APPOINTMENT_WINDOW_INVALID,
+  FULFILLMENT_APPOINTMENT_OVERLAP,
+  FULFILLMENT_RESCHEDULE_LIMIT,
 ]);
