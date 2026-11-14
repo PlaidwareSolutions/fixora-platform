@@ -850,6 +850,12 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     };
     const closedUser = async (): Promise<string> => {
       const owner = await householdOwner();
+      // FIX-ID-006 D7: a deletion request is what makes a closed user due
+      await inContext(() =>
+        db().transaction((tx) =>
+          app().commands.requestAccountDeletion(tx, { actor: as(owner.userId) }),
+        ),
+      );
       await inContext(() =>
         db().transaction((tx) =>
           app().commands.closeOwnAccount(tx, {

@@ -967,7 +967,7 @@ paths:
     get:
       operationId: getAccountDeletionStatus
       summary: Own deletion request status
-      description: 'GetAccountDeletionStatus (FIX-ID-006): the acting user''s most recent deletion request, or null when there has never been one. A request held by Trust & Risk is reported as DUE, with no sign of a hold. Permission account.deletion.read.'
+      description: "GetAccountDeletionStatus (FIX-ID-006): the acting user's most recent deletion request, or null when there has never been one. A request held by Trust & Risk is reported as DUE, with no sign of a hold. Permission account.deletion.read."
       security:
         - bearerAuth: []
       responses:
@@ -1014,7 +1014,7 @@ paths:
     post:
       operationId: requestAccountDeletion
       summary: Request account deletion
-      description: 'RequestAccountDeletion (FIX-ID-006): records the acting user''s own request for deletion and returns it (201); a repeat while a request is open returns the earlier one (200). Erases nothing and does not close the account. Needs a sign-in within 15 minutes (ADR-0014). Open to a suspended account (R18 mark). Permission account.deletion.request.'
+      description: "RequestAccountDeletion (FIX-ID-006): records the acting user's own request for deletion and returns it (201); a repeat while a request is open returns the earlier one (200). Erases nothing and does not close the account. Needs a sign-in within 15 minutes (ADR-0014). Open to a suspended account (R18 mark). Permission account.deletion.request."
       security:
         - bearerAuth: []
       parameters:
@@ -1102,7 +1102,7 @@ paths:
     post:
       operationId: cancelAccountDeletion
       summary: Cancel account deletion request
-      description: 'CancelAccountDeletion (FIX-ID-006): cancels the acting user''s own request while it is still REQUESTED; one that is due is refused (409). A closed account is refused by the authorizer. Open to a suspended account (R18 mark). Permission account.deletion.cancel.'
+      description: "CancelAccountDeletion (FIX-ID-006): cancels the acting user's own request while it is still REQUESTED; one that is due is refused (409). A closed account is refused by the authorizer. Open to a suspended account (R18 mark). Permission account.deletion.cancel."
       security:
         - bearerAuth: []
       parameters:
