@@ -132,6 +132,7 @@ test('AC: a contractor administrator lands in their organization, with the role 
     'Company profile', // FIX-CON-002: the administrator's third entry
     'Service areas', // FIX-CON-007: the administrator's fourth entry
     'Credentials', // FIX-CON-005
+    'Insurance', // FIX-CON-006
     'Team and roles', // FIX-CON-011: the administrator's fifth entry
   ]);
   await checkAccessibility();

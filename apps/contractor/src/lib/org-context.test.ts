@@ -151,6 +151,7 @@ describe('navigation (D-8)', () => {
       '/profile',
       '/service-zones',
       '/credentials',
+      '/insurance',
       '/team',
     ]);
     expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
@@ -165,6 +166,11 @@ describe('navigation (D-8)', () => {
   it('offers the credentials to the administrator only, from the same table as the menu (FIX-CON-005)', () => {
     expect(offersSection('contractor_admin', '/credentials')).toBe(true);
     expect(offersSection('technician', '/credentials')).toBe(false);
+  });
+
+  it('offers the insurance records to the administrator only, from the same table as the menu (FIX-CON-006)', () => {
+    expect(offersSection('contractor_admin', '/insurance')).toBe(true);
+    expect(offersSection('technician', '/insurance')).toBe(false);
   });
 
   it('offers availability to the administrator only, from the same table as the menu (FIX-CON-008)', () => {

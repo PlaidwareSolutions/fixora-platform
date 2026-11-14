@@ -5,6 +5,7 @@ import type {
   SupplyCredentialResponse,
   TechnicianCredentialsResponse,
 } from '@fixora/api-client';
+import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -32,6 +33,7 @@ import {
   dateOf,
   labelOf,
 } from '../lib/technician-status';
+import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { putObject, xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
@@ -50,7 +52,7 @@ export type CredentialScope =
   | { readonly kind: 'technician'; readonly technicianId: string };
 
 /** The server accepts a document only for a credential still under review; no other row offers one. */
-const UPLOADABLE: ReadonlySet<string> = new Set(['SUBMITTED', 'VERIFYING']);
+export const UPLOADABLE: ReadonlySet<string> = new Set(['SUBMITTED', 'VERIFYING']);
 
 export function CredentialRows({
   credentials,
@@ -78,7 +80,14 @@ export function CredentialRows({
                 Reason code <code>{reason}</code>
               </span>
             )}
-            {UPLOADABLE.has(credential.status) ? renderUpload?.(credential) : null}
+            {credential.kind === 'INSURANCE' ? (
+              <span data-testid="insurance-hint">
+                {' '}
+                <Link href={ROUTES.insurance}>Manage insurance</Link>
+              </span>
+            ) : UPLOADABLE.has(credential.status) ? (
+              renderUpload?.(credential)
+            ) : null}
           </li>
         );
       })}
@@ -183,7 +192,7 @@ export function AddCredentialForm({
   );
 }
 
-type UploadState =
+export type UploadState =
   | { readonly phase: 'idle' }
   | { readonly phase: 'working' }
   | { readonly phase: 'received' }
@@ -219,9 +228,10 @@ export function UploadStatus({ state }: { readonly state: UploadState }) {
  * One document for one credential: request a private upload link, send the file to it, then ask the
  * server to confirm what it stored. The link lives in this function only for the attempt.
  */
-function UploadControl({
+export function UploadControl({
   credentialId,
   code,
+  uploadedEvent,
   route,
   state,
   setState,
@@ -229,6 +239,8 @@ function UploadControl({
 }: {
   readonly credentialId: string;
   readonly code: string;
+  /** The funnel event of a received document (names only) and the screen it happened on. */
+  readonly uploadedEvent?: (typeof FUNNEL_EVENTS)[number];
   readonly route: string;
   /** Held by the panel: a reload of the list unmounts the rows and must not lose the result. */
   readonly state: UploadState;
@@ -303,7 +315,7 @@ function UploadControl({
     setState({ phase: 'received' });
     reporter.report({
       kind: 'funnel',
-      name: 'credential_document_uploaded',
+      name: uploadedEvent ?? 'credential_document_uploaded',
       route,
     });
     onReceived();
