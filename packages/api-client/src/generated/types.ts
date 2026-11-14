@@ -1416,6 +1416,12 @@ export type SupplyCredentialResponse = {
   readonly version: number;
 };
 
+/** The credentials the company itself holds. */
+export type ContractorCredentialsResponse = {
+  readonly contractor_id: string;
+  readonly credentials: readonly SupplyCredentialResponse[];
+};
+
 /** The credentials held by a technician. */
 export type TechnicianCredentialsResponse = {
   readonly technician_id: string;
@@ -1687,6 +1693,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AcceptContractorAgreementRequest;
     readonly data: ContractorAgreementResponse;
+  };
+  readonly listContractorCredentials: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorCredentialsResponse;
   };
   readonly submitContractorCredential: {
     readonly params: { readonly contractorId: string; };

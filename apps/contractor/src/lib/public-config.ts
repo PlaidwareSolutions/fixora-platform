@@ -29,6 +29,13 @@ export const contractorPublicSection = definePublicSection('contractor', {
       owner: 'FIX-CON-001',
     })
     .optional(),
+  PUBLIC_STORAGE_ORIGIN: field
+    .string({
+      description:
+        'The origin credential documents are uploaded to (https; http only on loopback in development); the only origin the page adds to its connect-src beyond the API and the provider. Unset: the document upload is not offered.',
+      owner: 'FIX-CON-005',
+    })
+    .optional(),
   PUBLIC_TECHNICIAN_APP_ORIGIN: field
     .string({
       description:

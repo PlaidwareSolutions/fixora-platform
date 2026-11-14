@@ -1,6 +1,6 @@
 # FIX-CON-005 - Credential/license management
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 16 (approved 2026-11-07)  
 **Priority:** P0  
@@ -64,8 +64,8 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 ## Acceptance Criteria
 
-- [ ] Upload completion never shows as approval.
-- [ ] A rejected credential shows its reason code only.
+- [x] Upload completion never shows as approval.
+- [x] A rejected credential shows its reason code only.
 
 ## Tests
 

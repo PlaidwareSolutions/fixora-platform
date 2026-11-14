@@ -20,6 +20,7 @@ import type { SupplyRuntime } from '../commands/runtime.js';
 import {
   type AvailabilityResponse,
   type ContractorAgreementResponse,
+  type ContractorCredentialsResponse,
   type CredentialsResponse,
   type EligibilityResponse,
   type ServiceZonesResponse,
@@ -29,6 +30,7 @@ import {
   type TechnicianView,
   toAgreementResponse,
   toAvailabilityResponse,
+  toContractorCredentialsResponse,
   toCredentialsResponse,
   toEligibilityResponse,
   toServiceZonesResponse,
@@ -68,6 +70,12 @@ export interface SupplyQueries {
   listTrades(): Promise<TradesResponse>;
   getCredentialStatus(credentialId: string): Promise<CredentialDto>;
   listTechnicianCredentials(technicianId: string): Promise<CredentialsResponse>;
+  /**
+   * The credentials the company itself holds, oldest first (FIX-CON-005). Technician-held rows are
+   * not here (`listTechnicianCredentials`). Org-scoped by the contractor id alone; an unknown
+   * company is `SUPPLY_CONTRACTOR_NOT_FOUND`.
+   */
+  listContractorCredentials(contractorId: string): Promise<ContractorCredentialsResponse>;
   getTechnicianEligibility(technicianId: string): Promise<EligibilityResponse>;
   contractorOfTechnician(technicianId: string): Promise<string | undefined>;
   contractorOfCredential(credentialId: string): Promise<string | undefined>;
@@ -178,6 +186,18 @@ export function createSupplyQueries(
         return toCredentialsResponse(
           technician.technician.id,
           await runtime.credentials.listCredentialsForTechnician(tx, technician.technician.id),
+        );
+      }),
+
+    listContractorCredentials: (contractorId) =>
+      read(async (tx) => {
+        const found = isUuid(contractorId)
+          ? await runtime.contractors.loadContractor(tx, contractorId)
+          : undefined;
+        if (found === undefined) throw new AppError(SUPPLY_CONTRACTOR_NOT_FOUND);
+        return toContractorCredentialsResponse(
+          found.id,
+          await runtime.credentials.listCredentialsForContractor(tx, found.id),
         );
       }),
 

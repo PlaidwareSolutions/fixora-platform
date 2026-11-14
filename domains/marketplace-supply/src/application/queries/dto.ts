@@ -149,6 +149,21 @@ export const toCredentialsResponse = (
     credentials: Object.freeze(credentials.map(toCredentialDto)),
   });
 
+export interface ContractorCredentialsResponse {
+  readonly contractor_id: string;
+  readonly credentials: readonly CredentialDto[];
+}
+
+/** The credentials the company itself holds (a licence, insurance, another credential): FIX-CON-005. */
+export const toContractorCredentialsResponse = (
+  contractorId: string,
+  credentials: readonly Credential[],
+): ContractorCredentialsResponse =>
+  Object.freeze({
+    contractor_id: contractorId,
+    credentials: Object.freeze(credentials.map(toCredentialDto)),
+  });
+
 export interface EligibilityResponse {
   readonly technician_id: string;
   readonly eligible: boolean;

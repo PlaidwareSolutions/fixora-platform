@@ -7579,6 +7579,66 @@ paths:
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
   /api/v1/contractors/{contractorId}/credentials:
+    get:
+      operationId: listContractorCredentials
+      summary: 'List the credentials a contractor holds'
+      description: 'ListContractorCredentials (FIX-CON-005): the credentials the company itself holds (a licence, insurance or another credential), oldest first, each as getCredential answers it: status, expiry and, for a rejected credential, its reason code. No licence or policy number, decider or document key; technician-held credentials are listTechnicianCredentials. The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission credential.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The credentials.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContractorCredentialsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_CONTRACTOR_NOT_FOUND
+        - SUPPLY_REQUEST_INVALID
     post:
       operationId: submitContractorCredential
       summary: 'Submit a credential held by the contractor'
@@ -16814,6 +16874,21 @@ components:
           type: [string, 'null']
         version:
           type: integer
+    ContractorCredentialsResponse:
+      description: The credentials the company itself holds.
+      type: object
+      required:
+        - contractor_id
+        - credentials
+      additionalProperties: false
+      properties:
+        contractor_id:
+          type: string
+          format: uuid
+        credentials:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupplyCredentialResponse'
     TechnicianCredentialsResponse:
       description: The credentials held by a technician.
       type: object
