@@ -1,6 +1,6 @@
 # Runbook: Home waitlist deletion (FIX-HOME-007, ADR-0017)
 
-Status: built, **switched off**. Nothing in any real environment records, vetoes, clears or deletes a waitlist entry through this path until the owner completes the steps in "Switching it on". OD-0011-2 (erasure timing and semantics, founder with counsel) must be answered first. `LeaveWaitlist` (a homeowner deleting their own entry) is unchanged and immediate.
+Status: built, **switched off**. Nothing in any real environment records, vetoes, clears or deletes a waitlist entry through this path until the owner completes the steps in "Switching it on". OD-0011-2 (erasure timing and semantics) is ANSWERED: counsel approved the implemented default on 2026-11-11 (round 14); activation now waits only on the owner executing the steps in "Switching it on". `LeaveWaitlist` (a homeowner deleting their own entry) is unchanged and immediate.
 
 ## What happens, in order
 
@@ -10,7 +10,7 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 
 ## Switching it on (owner actions, in this order; none is done by the build)
 
-1. Counsel answers OD-0011-2; the founder confirms the erasure semantics.
+1. Done (round 14, 2026-11-11): counsel approved the implemented erasure semantics (OD-0011-2; closing an account is a deletion request). No action left in this step.
 2. The owner creates, approves and activates a `trust-risk.deletion-veto-window` policy version (initial value 24 hours). **Until a version is ACTIVE no intent can clear**, whatever else is composed.
 3. A deployment change composes, in `fixora-worker`: the five Home consumers (`createWaitlistDeletionConsumers`), the Trust & Risk consumer (`createHomeDeletionRequestedConsumer`) with their event routes, the sweep job (shared with Diagnosis) and a scheduled job for `runWaitlistHardDeletePass` (no storage variables needed).
 
