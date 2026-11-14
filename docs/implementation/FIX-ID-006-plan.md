@@ -111,3 +111,37 @@ Shared with concurrent lanes: `contracts/events/registry.json`, `platform/events
 **Fix round (lead ruling):** closure opens a deletion request (migration column `origin`, `account-status.ts`), cancel and read became own-context keys (homeowner links 19), closed-state screen shows the pending request with cancel, tests and census updated.
 
 **Deviations:** (1) identity specification amended by a dated amendment (the manifest validator pins the manifest to the specification); (2) `POST /me/close` gained the recent sign-in rule (a behaviour change of an existing route); (3) staff status view and request-age observability are not in Part A (Parts B and C).
+
+## 10. Part B plan (Identity's ADR-0017 intent protocol; AC-07)
+
+**Branch:** `req/FIX-ID-006-part-b`, stacked on Part A (`32fcf03d`). Review tier HIGH (it erases personal data). Nothing here is live: the due delay stays `unresolved('OD-0011-2')`, the veto window is read as decided policy data (`trust-risk.deletion-veto-window`, no value in code), and no production composition wires the Trust & Risk consumer or the hard-delete pass (runbook step, as FIX-DIAG-008 and FIX-HOME-007).
+
+### Decisions
+
+| ID | Decision | Basis |
+| --- | --- | --- |
+| B1 | Identity follows the FIX-HOME-007 pattern exactly: intent (tombstone in `identity.deletion_intents`) and outbox event, veto or clearance by Trust & Risk in its own schema, hard delete by a second pass that re-reads the intent under its row lock | ADR-0017 |
+| B2 | The trigger is `USER_DELETION_DUE` (Part A's workflow, `DUE` request). New Identity consumer `customer-identity.deletion-due` records one intent per user (one open per user) linked to the user's `DUE` request, and publishes the new event `ACCOUNT_ERASURE_REQUESTED` (intent id, generation, user id, reason `ACCOUNT_DELETION`, requested-at; ids only) | ADR-0017 phase 1 |
+| B3 | Trust & Risk gets a third request consumer `trust-risk.identity-deletion-requested` calling the existing `recordDeletionRequest` (source domain is the event producer). **The veto window is enforced there and in the sweep, unchanged**: no ACTIVE version means a retryable `RISK_INPUT_SOURCE_UNAVAILABLE`, nothing clears. It reads no Identity table (T3) | DIAG-008, HOME-007 |
+| B4 | Identity consumers `customer-identity.deletion-cleared`, `.deletion-vetoed`, `.deletion-reopened` store Trust & Risk's decisions (decisions of another `source_domain`, or of another generation, are skipped; a re-open that overtook its veto throws the retryable `IDENTITY_ERASURE_OUT_OF_ORDER`) | HOME-007 |
+| B5 | Request states follow the intent in the same transaction: veto moves the request `DUE` to `HELD`, a re-open `HELD` to `DUE`, the hard delete `DUE` or `HELD` to `COMPLETED`. The person sees `HELD` as due (Part A DTO) | requirement state machine, AC-07 |
+| B6 | Hard-delete pass `runErasureHardDeletePass` (system actor `customer-identity.hard-delete`): per CLEARED intent past its window on the injected clock, own transaction, lock intent `FOR UPDATE`, re-read, call the existing `EraseUserPersonalData`, mark the intent `DELETED`, the request `COMPLETED`, audit; any failure rolls back and retains. The user row and its anonymous id stay (FD-14 statement 3), so the intent keeps its user link | ADR-0017 phase 3 |
+| B7 | The old hold-port consumer `customer-identity.account-deleted` (check-then-act, ADR-0017 rejected it) is retired from the worker composition and its source deleted; the registry actor entry stays (append-only). `createCustomerIdentityWorker` keeps its `retentionHolds` option as accepted-and-ignored (documented) so no caller changes | ADR-0017 context |
+| B8 | New system actors (registry v18, append-only): `customer-identity.deletion-due` (consumer), `customer-identity.deletion-reopened` (consumer), `customer-identity.hard-delete` (job), `trust-risk.identity-deletion-requested` (consumer). `ERASE_USER_SYSTEM_ACTOR_KEYS` becomes `['customer-identity.hard-delete']` | ADR-0012 R4 |
+| B9 | Nothing wired in production beyond the Identity consumers (inert: nothing publishes `USER_DELETION_DUE`); Trust & Risk's consumer and the pass are composed by the owner-cued deployment change in the runbook | OD-0011-2 |
+
+### Migration `0050_identity-deletion-intents.sql` (additive)
+
+`identity.deletion_intents` (id, user_id FK, deletion_request_id FK, generation, state `REQUESTED|CLEARED|VETOED|DELETED`, requested_at, window_ends_at, decided_at, deleted_at, version, timestamps); one open intent per user (unique index); guard trigger (identity columns fixed, state moves as `home.waitlist_deletion_intents`, window/decision instants only on clearance or re-open, final once DELETED); delete and truncate refused.
+
+### Event flow
+
+1. Workflow (Identity, job `customer-identity.account-deletion-workflow`) publishes `USER_DELETION_DUE` and marks the request `DUE` (Part A).
+2. Identity consumer `customer-identity.deletion-due` records the intent and publishes `ACCOUNT_ERASURE_REQUESTED` (outbox, same transaction).
+3. Trust & Risk consumer `trust-risk.identity-deletion-requested` reads the decided veto window and the subject's holds in its own schema: held, a veto event; not held, a pending decision. The sweep `trust-risk.deletion-sweep` re-checks at the window end and publishes `TRUST_RISK_DELETION_CLEARED` or `_VETOED`, and `_REOPENED` when a hold was released.
+4. Identity consumers apply the decision to the intent and the request.
+5. `runErasureHardDeletePass` erases only a CLEARED intent past its window. **The veto window is enforced in Trust & Risk (step 3); Identity never computes it.**
+
+### Test plan
+
+Identity integration (intent record, idempotence, one per user, request moves, decision application incl. stale and out-of-order, hard delete erases and only then, rollback on a fault, database guard); T&R unit/architecture scan for the new consumer; worker end-to-end `identity-deletion.integration.test.ts` (fail closed with no window; clear then erase after the window; veto by a hold then nothing erased and request `HELD`; release then re-open then erase; hold read failing); registry, census and manifest tests; full battery on the final head.
