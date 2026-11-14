@@ -73,6 +73,6 @@ Not run by hand: "skip the verify call" (the activation step would fail on `CRED
 
 **Suite:** `technician-onboarding.integration.test.ts` 15 tests pass on `fixora_test_vs3`; eslint, tsc and prettier clean.
 
-**Battery** (`lane-battery.sh`, first run on commit `e674e4cc`, before the fix round which changes only the new test file and docs): lint, format:check, typecheck, test:architecture, test, build, bundles:check, contracts:validate, test:contract, events:validate, db:validate, test:integration (api 61 files, 514 passed, 1 todo; worker 55; ai-worker 60), test:integration:recovery, planning check and PG18 integration (same counts): exit 0 each. `pnpm test`: api 771, identity 201, trust-risk 813, supply 157, contractor-web 212, architecture 194, all passed. E2E: see the final report.
+**Battery** (`lane-battery.sh`, first run on commit `e674e4cc`, before the fix round which changes only the new test file and docs): lint, format:check, typecheck, test:architecture, test, build, bundles:check, contracts:validate, test:contract, events:validate, db:validate, test:integration (api 61 files, 514 passed, 1 todo; worker 55; ai-worker 60), test:integration:recovery, planning check and PG18 integration (same counts): exit 0 each. `pnpm test`: api 771, identity 201, trust-risk 813, supply 157, contractor-web 212, architecture 194, all passed. E2E: exit 0 — `@fixora/e2e-tests` 231 passed (5.4m), operations-web 53 passed.
 
 **Open:** Part 2 as in D-11.
