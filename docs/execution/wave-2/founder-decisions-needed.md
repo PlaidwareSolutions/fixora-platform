@@ -12,7 +12,7 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 | Subject | Decision | Source |
 | --- | --- | --- |
 | Launch corridor | West / Southwest Greater Houston (Katy, Fulshear, Richmond, Sugar Land); two pilot communities, one newer master-planned with an HOA and one established; same corridor; named before Wave 3 supply onboarding; a service zone is a ZIP list; the communities and ZIPs were named on 2026-11-08: the six-community Richmond cluster, ZIPs 77406 and 77407 (FD-01 record) | FD-01 statements 1 to 6 and the 2026-11-08 naming |
-| Out-of-area homeowners | Account plus waitlist; keeping details follows FD-14 | FD-01 statement 7; ADR-0011 OD-0011-3 |
+| Out-of-area homeowners | Account plus waitlist; keeping details follows FD-14 | FD-01 statement 7; ADR-0011 OD-0011-3 | **Counsel approved the implemented default (round 14, 2026-11-11); OD-0011-3 waitlist consent wording and the retention default are approved as implemented.**
 | Consents | Four separate, individually withdrawable consents (media capture, audio narration, AI training and evaluation, marketing) plus a fifth for the waitlist; without media capture a homeowner can still book without video intake; without AI training consent the data serves only that customer | FD-14 statement 1 and the amendment of 2026-11-02 |
 | Account deletion | Personal data and personal media deleted; the property keeps anonymised service history; legally required records kept with personal data removed where possible | FD-14 statement 2 |
 | Audit records | Unchanged; the identity link is erased on deletion | FD-14 statement 3 |
@@ -29,7 +29,7 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 | Policy self-approval | Sole `platform_admin` in Development only | ADR-0010 OD-0010-1 |
 | Release path | Sandbox, internal alpha, invited homeowner beta, controlled paid pilot | `docs/01-business/master-business-plan.md` section 14.1 |
 | Homeowner diagnosis screens | FIX-HO-004 to 007 are Wave 2; FIX-ID-006 and FIX-RISK-006 are Wave 2 rows | Wave 1 execution sequence, founder decisions of 2026-11-02 |
-| FIX-HOME-005 part B | Ships in Wave 2 with FIX-ID-006, after OD-0011-2 and OD-RISK-002-04 | Wave 1 execution sequence, 2026-11-03 Q4 |
+| FIX-HOME-005 part B | Ships in Wave 2 with FIX-ID-006, after OD-0011-2 and OD-RISK-002-04 | Wave 1 execution sequence, 2026-11-03 Q4 | **OD-0011-2 answered (counsel round 14, 2026-11-11): gate cleared.**
 | Signed-upload smoke | FIX-HO-005 adds the Staging signed-upload check (OD-DEP-007-04) | `docs/implementation/FIX-DEP-007-plan.md` D8 |
 | Hosting | Railway Development and Staging in the existing workspace, $50 monthly monitored budget; Cloudflare account of solutions@plaidware.com | Progress report; Railway decisions of 2026-11-01 |
 | Contractor roles (proposed default only) | One `contractor_admin` per organization, a sole proprietor holds both roles: proposed in ADR-0012 OD-0012-2, not yet decided | ADR-0012 (listed in section 4 as OD-W3-07) |
@@ -62,7 +62,7 @@ Register IDs: `OD-W2-nn` for Wave 2, `OD-W3-nn` for Wave 3. Existing IDs (FD-nn,
 | Password and passkey only for FIX-HO-021 (OD-HO-021-01 and -02; round 6 item 5) | FIX-HO-021 delivers password and passkeys only. The owner turns on Stytch `Manage user data` at the lead's cue. Google and Apple come later (OD-HO-021-01 stays open: credentials, and Apple's paid membership is a spend decision) | Founder decision round 6, 2026-11-07, item 5 |
 | Two new catalog rows (round 7 item 1) | `FIX-SEC-004` (Wave 2) and `FIX-ID-007` (Wave 3, W3-C1) added; catalog 227 rows, Wave 2 = 21, Wave 3 = 26 | Founder decision round 7, 2026-11-07, item 1 |
 | Invitation delivery (OD-W3-14, option A; round 7 item 2) | The inviter copies a one-time link and sends it themselves: no vendor, no spend. The invitation lifetime (OD-W3-08) stays a placeholder setting, undecided | Founder decision round 7, 2026-11-07, item 2 |
-| Counsel brief (OD-W2-07; round 7 item 3) | The lead updates the brief (done: the Wave 2 additions and one new question, 2026-11-07). The owner chooses the lawyer and sends it | Founder decision round 7, 2026-11-07, item 3 |
+| Counsel brief (OD-W2-07; round 7 item 3) | The lead updates the brief (done: the Wave 2 additions and one new question, 2026-11-07). The owner chooses the lawyer and sends it | Founder decision round 7, 2026-11-07, item 3 | **Sent and reviewed: counsel approved the platform approach and its safe defaults on 2026-11-11 (round 14, `docs/01-business/founder-decisions/counsel-round-14.md`).**
 | AI vendor evidence (OD-W2-01, in part; round 7 item 4) | The lead prepares an evidence table with no recommendation and no spend; the owner then picks who enters the bake-off. No vendor is chosen | Founder decision round 7, 2026-11-07, item 4 |
 | Adopted by the lead under the owner's standing auto-adopt rule (2026-11-07). **Not founder answers** | OD-SUP-003-01 option A: a `REVOKED` credential state, built later and before any real technician. OD-SUP-003-02: a suspended technician returns to `ACTIVE` through a person with a recorded reason after the same eligibility check; inactive and rejected start a new onboarding; before the paid pilot. OD-SUP-003-03 and the additions beside OD-W3-02 and OD-W3-11: keep the refusals. The FIX-SUP-001 and FIX-SUP-003 specification amendments are accepted. OD-OPSW-005-03 (b): a hand-over by a second administrator with a reason, audited, and the named-reviewer check on `completeHumanReview`; not built. The founder may overrule any of these | Lead, 2026-11-07, under `owner-auto-adopt-recommended`; see the Wave 3 register |
 
@@ -154,7 +154,9 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Recommendation.** A for Wave 2.
 - **Decided 2026-11-03 (founder, round 1, item 4).** Option A: the versioned estimate record is built (FIX-DIAG-001 to 003) and no figure is shown in Wave 2 (FIX-HO-007). Options B and C are not taken for Wave 2.
 
-### OD-W2-07 Counsel's questions for Wave 2 (counsel)
+### OD-W2-07 Counsel's questions for Wave 2 (counsel) — DECIDED 2026-11-11 (round 14: approach and implemented defaults approved; concrete value lists still to come)
+
+> **Counsel approved the implemented default (round 14, 2026-11-11).** Counsel reviewed the privacy brief (ten questions) and approved the approach and every implemented safe default as they stand. See `docs/01-business/founder-decisions/counsel-round-14.md`. OD-0011-2 (erasure semantics; closing an account is a deletion request, as recorded) is answered; OD-0011-3 (waitlist consent wording and retention) and the FD-14 follow-ups (F-1 review, F-6 hold placement) are approved as implemented.
 
 - **Question.** The answers a lawyer must give before invited homeowners upload media. The existing brief (`docs/01-business/founder-decisions/counsel-brief-2026-11.md`) covers eight questions; Wave 2 makes four of them urgent and needs additions.
 - **Who.** Counsel; the founder records the answers.
@@ -171,6 +173,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-08 Data export: scope, format, deadline (counsel, then founder)
 
+> **Counsel approved the implemented default (round 14, 2026-11-11).** The rights list and the export approach are approved as implemented. The row stays OPEN only for any concrete deadline or format value counsel returns later; the placeholder export is not changed by this note.
+
 - **Question.** What does "a copy of my data" contain, in what format, and how quickly?
 - **Why it matters.** FIX-ID-006 builds it; `PrivacyExportPreparation` is named in the Customer & Identity specification (section 16) but its content and timing are not. The export has to reach several domains, which is a design question (see proposed amendment A-5 in the Wave 2 execution sequence).
 - **Blocks.** FIX-ID-006's export part.
@@ -184,6 +188,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Recommendation.** Make the signed terms a hard entry condition of the invited beta, recorded as a checklist item in FIX-VS-002.
 
 ### OD-W2-10 Items already due to be revisited before the invited beta (founder)
+
+> **Round 14 (2026-11-11):** neither item below is counsel-gated (the ADR-0013 transport and OD-0011-1 registration screening are founder choices), so both stay OPEN; counsel's approval of the privacy approach does not answer them.
 
 - ADR-0013: keep Bearer transport, move to the cookie mode or a backend-for-frontend (ADR-0013 consequence 3). **Staff consoles settled 2026-11-07 (option C, backend-for-frontend; ADR-0013 amendment); the homeowner app's choice stays open.**
 - ADR-0011 OD-0011-1: is registration screened by risk before beta.
@@ -261,6 +267,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Blocks.** (a) invited users (hand-off H-13f); (b) a clean ending for a stranded review (H-13b, H-13e).
   - **Recommendation.** (a) Decide with counsel before invited users; until then the screen says what really happens. (b) A hand-over by a second administrator with a reason, audited, and the named-reviewer check as the other two commands have it; neither built.
   - **2026-11-07.** (b) adopted by the lead under the owner's standing auto-adopt rule (not a founder answer; not built). (a) stays open for the founder and counsel, and is now a question in the counsel brief (section 10).
+  - **2026-11-11 (round 14).** Counsel approved the implemented default (round 14, 2026-11-11): question (a), the household wording and record for a close with no safety concern, is approved as implemented (OD-OPSW-005-03 (a) DECIDED on that basis). Counsel-approved template and recommendation-code lists for invited users are still to come and stay fail-closed.
 
 ### OD-W2-12 AI monthly spend ceiling (founder; spend)
 
@@ -290,6 +297,8 @@ The ZIP codes and the pilot communities (FD-01 F-1, F-4) were named on 2026-11-0
 
 ### OD-W3-01 Contractor legal classification (FD-05, counsel)
 
+> **Counsel approved the implemented default (round 14, 2026-11-11) — approach approved.** The independent-contractor classification approach is approved; the agreement wording still arrives as a governed version (`agreementVersion`), so no wording exists in code and the acceptance stays fail-closed until it does. Round 14: DECIDED as to approach; wording pending.
+
 - **Question.** Are contractors independent businesses, and what agreement binds them?
 - **Why.** It shapes the invitation flow, the terms shown, who is the account holder and what Fixora may control (business plan section 16). Counsel must agree before supply activation.
 - **Blocks.** FIX-CON-001, 002, FIX-SUP activation, FIX-VS-003.
@@ -298,10 +307,14 @@ The ZIP codes and the pilot communities (FD-01 F-1, F-4) were named on 2026-11-0
 
 ### OD-W3-02 Licence and credential requirements by trade and jurisdiction (FD-06, founder with counsel)
 
+> **Counsel approved the implemented default (round 14, 2026-11-11) — approach approved, VALUES PENDING.** The concrete list (credentials per trade / insurance minimums / retention periods) has not been returned by counsel or the broker; the gate stays OPEN and fail-closed (no active policy, nobody eligible; nothing deleted).
+
 - **Blocks.** The policy version behind credential eligibility (FIX-RISK-010, 013), FIX-CON-005, FIX-SUP-003 states.
 - **Recommendation.** Founder lists required credentials per supported trade (depends on OD-W2-03). Software enforces the configuration; engineering invents none.
 
 ### OD-W3-03 Insurance minimums and additional-insured status (FD-07, founder with counsel and broker)
+
+> **Counsel approved the implemented default (round 14, 2026-11-11) — approach approved, VALUES PENDING.** The concrete list (credentials per trade / insurance minimums / retention periods) has not been returned by counsel or the broker; the gate stays OPEN and fail-closed (no active policy, nobody eligible; nothing deleted).
 
 - **Question.** What coverage must a contractor hold? The business plan only records the owner exhibit's proposal; broker and counsel approval is required.
 - **Blocks.** FIX-CON-006, FIX-RISK-013, activation. Needed before the paid pilot per the register; needed earlier if any real technician is activated.
@@ -351,6 +364,8 @@ The ZIP codes and the pilot communities (FD-01 F-1, F-4) were named on 2026-11-0
 
 ### OD-W3-09 Retention of credential and insurance documents (FD-14 F-4, founder with counsel)
 
+> **Counsel approved the implemented default (round 14, 2026-11-11) — approach approved, VALUES PENDING.** The concrete list (credentials per trade / insurance minimums / retention periods) has not been returned by counsel or the broker; the gate stays OPEN and fail-closed (no active policy, nobody eligible; nothing deleted).
+
 - **Question.** How long are licence, insurance and background-check documents kept, and what happens when a technician leaves?
 - **Blocks.** The retention class for `contractors/*/credentials` and `technicians/*/credentials` objects; deletion rules for technicians (they are users too).
 - **Recommendation.** Keep, delete nothing, until the founder decides (the safe default used in Wave 1).
@@ -385,7 +400,7 @@ The ZIP codes and the pilot communities (FD-01 F-1, F-4) were named on 2026-11-0
 
 ## 5. Asks in order
 
-1. Send the counsel engagement now (OD-W2-07), because counsel is the longest lead time. The brief is updated (2026-11-07); the owner chooses the lawyer and sends it.
+1. Send the counsel engagement now (OD-W2-07), because counsel is the longest lead time. The brief is updated (2026-11-07); the owner chooses the lawyer and sends it. **Done: counsel reviewed and approved the approach and defaults on 2026-11-11 (round 14).**
 2. Round B: OD-W2-01 and OD-W2-02 together; OD-W2-12 right after.
 3. Round C: OD-W2-03, OD-W2-04. OD-W2-05 and OD-W2-06 are decided (2026-11-03, section 1).
 4. Round D: OD-W3-01 to OD-W3-14, starting with OD-W3-12, OD-W3-07, OD-W3-06. Rounds 6 and 7 (2026-11-07) settled OD-W3-07, OD-W3-14 and OD-SUP-001-02 and approved the sequence; the rest of round D stays to ask.
