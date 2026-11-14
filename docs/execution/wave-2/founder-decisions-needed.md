@@ -171,9 +171,11 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
   7. **Added to the brief 2026-11-07:** what a household reads, and what is recorded, when a reviewer closes a case with no safety concern (OD-OPSW-005-03 (a)). A question only; no legal wording is written.
 - **Recommendation.** One counsel engagement, as the brief already suggests, sent as soon as the founder agrees; the brief's own priority order above.
 
-### OD-W2-08 Data export: scope, format, deadline (counsel, then founder)
+### OD-W2-08 Data export: scope, format, deadline (counsel, then founder) — DECIDED 2026-11-14 (round 15)
 
-> **Counsel approved the implemented default (round 14, 2026-11-11).** The rights list and the export approach are approved as implemented. The row stays OPEN only for any concrete deadline or format value counsel returns later; the placeholder export is not changed by this note.
+> **Counsel approved the implemented default (round 14, 2026-11-11).** The rights list and the export approach are approved as implemented.
+>
+> **Round 15 (owner, 2026-11-14) set the concrete values** (`docs/01-business/founder-decisions/founder-round-15.md`): one zip archive of per-domain JSON files plus an index; generated asynchronously with a 24-hour target and a 30-day outer deadline; other household members' personal data excluded (only the references the requester already sees). Export file retention is 7 days (OD-ID-006-02). FIX-ID-006 Part C builds to these values.
 
 - **Question.** What does "a copy of my data" contain, in what format, and how quickly?
 - **Why it matters.** FIX-ID-006 builds it; `PrivacyExportPreparation` is named in the Customer & Identity specification (section 16) but its content and timing are not. The export has to reach several domains, which is a design question (see proposed amendment A-5 in the Wave 2 execution sequence).
