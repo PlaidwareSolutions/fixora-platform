@@ -535,26 +535,9 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
         );
       const results = await Promise.allSettled([book(one.requestId), book(two.requestId)]);
       expect(fulfilled(results), `round ${String(round)}`).toHaveLength(1);
-      // The loser is the terminal overlap refusal, or first a retryable serialization failure
-      // when the race trips the row ordering instead of the constraint (the same legitimate
-      // loser interleaving FUL-003's battery recorded, fixed test-only in 6f56849): a retry of
-      // that loser runs alone and must then land on the terminal refusal.
-      const loserCode = codeOf(
-        results.find((r) => r.status === 'rejected') as PromiseSettledResult<unknown>,
-      );
-      expect(['FULFILLMENT_APPOINTMENT_OVERLAP', 'DATABASE_SERIALIZATION_FAILURE']).toContain(
-        loserCode,
-      );
-      if (loserCode === 'DATABASE_SERIALIZATION_FAILURE') {
-        const loserRequestId =
-          results.find((r) => r.status === 'rejected') === results.at(0)
-            ? one.requestId
-            : two.requestId;
-        const retried = await Promise.allSettled([book(loserRequestId)]);
-        expect(codeOf(retried[0] as PromiseSettledResult<unknown>)).toBe(
-          'FULFILLMENT_APPOINTMENT_OVERLAP',
-        );
-      }
+      expect(
+        codeOf(results.find((r) => r.status === 'rejected') as PromiseSettledResult<unknown>),
+      ).toBe('FULFILLMENT_APPOINTMENT_OVERLAP');
       const live = await inTx((tx) =>
         appointmentRepository.listLiveAppointmentsForTechnician(tx, t.technicianId),
       );
@@ -583,9 +566,17 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
       });
     const rawResults = await Promise.allSettled([raw(one.requestId), raw(two.requestId)]);
     expect(fulfilled(rawResults)).toHaveLength(1);
-    expect(
+    // Without the calendar lock each constraint check can wait on the other's in-flight row, so
+    // the loser is the exclusion refusal or a deadlock casualty (the FUL-003 loser-interleaving
+    // class, 6f56849; CI runs 43542919675 and 43543958448 hit the deadlock). Either way exactly
+    // one appointment exists; the locked command path above stays deterministic.
+    expect(['FULFILLMENT_APPOINTMENT_OVERLAP', 'DATABASE_SERIALIZATION_FAILURE']).toContain(
       codeOf(rawResults.find((r) => r.status === 'rejected') as PromiseSettledResult<unknown>),
-    ).toBe('FULFILLMENT_APPOINTMENT_OVERLAP');
+    );
+    const rawLive = await inTx((tx) =>
+      appointmentRepository.listLiveAppointmentsForTechnician(tx, t.technicianId),
+    );
+    expect(rawLive).toHaveLength(1);
   });
 
   test('T-C10: two reschedules by one side at count 1 of 2 race: exactly one succeeds; the allowance is then used up', async () => {
