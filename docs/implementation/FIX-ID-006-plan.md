@@ -87,6 +87,14 @@ The new register row is **not built here**. Finding: the data it needs already l
 
 Shared with concurrent lanes: `contracts/events/registry.json`, `platform/events/src/actors.ts` (not touched in A), OpenAPI, route-count tests. Migration number renumbered at merge. Risk: the `USER_DELETION_DUE` consumer path (hold-port, unwired) is untouched; no production composition changes.
 
-## 9. Completion
+## 9. Completion (Part A)
 
-Filled in at the end of Part A (section 10 below).
+**Status:** requirement IN PROGRESS (Part A built; B and C not built). Review tier HIGH; review chain and `/security-review` are the lead's.
+
+**Built:** migration `0049_identity-deletion-requests.sql` (table, guard, delete/truncate refusal, three permissions granted to `homeowner`); repository, commands `RequestAccountDeletion` / `CancelAccountDeletion`, queries `GetAccountDeletionStatus` / `GetConsentHistory`; workflow predicate (D7); four routes (`GET /me/consents/history`, `GET|POST /me/deletion-request`, `POST /me/deletion-request/cancel`) and the recent sign-in declaration on `POST /me/close` and `POST /me/deletion-request`; two events (`ACCOUNT_DELETION_REQUESTED`, `ACCOUNT_DELETION_CANCELLED`); OpenAPI and generated client; identity spec amendment of 2026-11-12 (needed by the manifest validator), manifest; `/account/privacy` screen, Privacy nav link; e2e `ho-privacy.spec.ts`.
+
+**Evidence (lane battery, db `fixora_test_id6`, Redis 11):** lint, typecheck, architecture, unit (`pnpm test`), build, bundles, contracts:validate, test:contract, events:validate, db:validate, recovery, planning, PostgreSQL 18 integration and e2e (232 passed) green. The first integration pass had three census failures (route count 162 to 166, homeowner permission links, the worker workflow fixture needing a request) and a format finding on `openapi.yaml`; all fixed in the next commit and re-run individually green (api matrix and bootstrap, worker consumers, format:check, contracts:validate). New tests: identity integration 7 (deletion requests, history, guard, workflow), API integration 4, homeowner view 7, e2e 1.
+
+**AC status:** AC-01, AC-02, AC-03, AC-08 (deletion), AC-09, AC-10, AC-11 proved for Part A; AC-04 to AC-07 are Parts B and C.
+
+**Deviations:** (1) identity specification amended by a dated amendment (the manifest validator pins the manifest to the specification); (2) `POST /me/close` gained the recent sign-in rule (a behaviour change of an existing route); (3) staff status view and request-age observability are not in Part A (Parts B and C).
