@@ -133,6 +133,70 @@ Shared files with other lanes: `contracts/events/registry.json`, `platform/event
 6. **Outbox ordering.** Rows of one transaction are not ordered (FIX-DIAG-004 critique 6); tests compare groups as sets. `APPOINTMENT_RESCHEDULED` names its replacement so a consumer needs no order.
 7. **Event timing against `observed`.** The sink runs inside the command's transaction, after every write and before the result is built; a failing append rolls the command back and the caller sees the error.
 
-## 8. Break-by-hand table and as built
+## 8. Break-by-hand table
 
-(Filled in at completion.)
+Each key rule was broken once in the source, the named suite run against PostgreSQL 16 (database `fixora_test_ful4`), and the change reverted (`git checkout`); every row failed as it must.
+
+| # | Rule broken | Mutation | Named test that failed |
+| --- | --- | --- | --- |
+| 1 | A failing append rolls the state change back | the sink swallows the append error | `fulfillment-events.integration.test.ts`: "atomicity: a failing append rolls the state change back" |
+| 2 | Every event of section 9 is announced by a record | `sendOffer` classified "no event" | `fulfillment-events.contract.test.ts`: "every event of section 9 is announced by at least one record" and "the records with no event are exactly the ones section 9 names no event for" |
+| 3 | A redelivery after the marker is gone changes nothing | the durable operation key is ignored | `consumers.integration.test.ts`: "D-9: an assigned technician is flagged for a person" (second decision) |
+| 4 | A stale availability event only removes | an event that still has windows removes candidacy | `consumers.integration.test.ts`: "a stale availability event only removes" |
+| 5 | An offer expires on schedule, not before | the due query selects offers not yet due | `jobs.integration.test.ts`: "AC-05" |
+| 6 | A failing request backs off | the backoff check removed | `jobs.integration.test.ts`: "AC-06" |
+| 7 | A terminal failure reaches a person | the failure limit raised past reach | `jobs.integration.test.ts`: "AC-06" |
+| 8 | An unresolved threshold defers | the placeholder is ignored | `jobs.integration.test.ts`: "D-13" |
+| 9 | A suspension withdraws only that technician's candidacy | the technician filter removed | `consumers.integration.test.ts`: "a technician block withdraws candidacy" and "AC-03" |
+| 10 | No postal code in a payload | the request event carries the ZIP | `fulfillment-events.contract.test.ts`: the three payload tests |
+| 11 | Every `handOver` names the actor | an actor argument removed | `guards.test.ts`: "G-1b" |
+| 12 | An event never cancels a request | the sweep acts on a request that is not `CANCELLED` | `consumers.integration.test.ts`: "D-3" |
+| 13 | Only `retention-expiry` may expire | the actor check removed | `retention.integration.test.ts`: "only the registered retention-expiry actor may expire" |
+
+## 9. As built
+
+### 9.1 Deltas from the plan
+
+- **Worker retention composition.** `ARCH_ROUTE_SINGLE_APPLICATION` refuses a module that reaches two domains' application entries, and `apps/worker/src/retention.ts` would have reached Supply's and Fulfillment's. The architecture rule was **not** loosened. `retention.ts` now holds only the platform bindings (`PLATFORM_RETENTION_BINDINGS`) and `workerRetentionOf`; the composition module `bootstrap.ts` merges the Supply and Fulfillment operations and exports `RETENTION_BINDINGS` and `DEFAULT_WORKER_RETENTION`. The tests that imported them from `retention.ts` now import from `bootstrap.ts`.
+- **Event reading in tests.** The architecture rule `ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE` scans domain test files, so the suites read stored events through `readOutboxEvents` of `@fixora/platform-outbox/testing` (injected into the test world, because the `/testing` entry may only be imported by test files).
+- **The domain gained `jobs` on its runtime** (`FulfillmentRuntime.jobs`) so `ListOpenDispatchExceptions` can read the third source; `createFulfillmentWorker` shares `createRuntime` with the application.
+- **`derivedOperationId` lives in the domain layer** (`domain/value-objects/operation-ids.ts`) so the application layer writes no layout number (guard G-6).
+- **The application-layer import allowlist** of `boundary-scan.test-support.ts` gained `platform-outbox`, `platform-idempotency`, `platform-scheduler`, `platform-retention` and `event-types`, exactly the packages the new files import.
+- **No migration**, as planned (D-14). The numbers `0050` (FIX-ID-006 Part B) and above are untouched by this requirement.
+
+### 9.2 Registry and census
+
+- System-actor registry **version 19** (appended on FIX-ID-006 Part B's version 18; 38 entries, 5 added, `since` 19): `fulfillment.technician-suspended`, `fulfillment.eligibility-block-created`, `fulfillment.technician-availability-changed`, `fulfillment.diagnostic-result-ready`, `fulfillment.service-request-cancelled` (all kind `consumer`). The jobs reuse `fulfillment.matching-job` and `fulfillment.offer-expiry-job`; no new job actor.
+- Event registry: 14 entries `pending` -> `registered` (85 registered contracts, was 61 + others on `main`), 28 new schema and example files.
+- Retention registry: one active class added (`fulfillment-aggregate-operation`, 30 days); the worker now binds six active classes (`maxBatchesPerRun` budget unchanged).
+- Route counts: unchanged (no route was added). `apps/api/src/api.contract.test.ts` and `bootstrap.integration.test.ts` counts are untouched.
+
+### 9.3 Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-1 | A-1: `SERVICE_REQUEST_CANCELLED` is not registered (D-3). Amend section 9 (and the canonical registry, FIX-REPO-004's open finding) to make the consumer reachable, or confirm the event is never needed | lead |
+| H-2 | The worker cannot hold the real candidate pool, policy port or technician port: guard `fulfillment-eligibility-assembly.test.ts` keeps the assembly in `apps/api` alone, so `MatchServiceRequest` and `DispatchRetry` are `deferred` in `fixora-worker` (D-11). Widen the guard (or move the assembly to a shared module under it) and flip `FULFILLMENT_MATCHING_WIRED` in `apps/worker/src/fulfillment-config.ts`; the jobs are fully tested over injected ports | lead; FIX-FUL-005 or FIX-VS-004 |
+| H-3 | Until H-2, the audited script of OD-W4-01 (`StartMatching` -> `GenerateMatchCandidates` -> `OfferJob`) is how a created request advances in a real environment; `ExpireJobOffers` and the consumers run for real | FIX-FUL-005 (fallback test) |
+| H-4 | A `contractor`-subject `ELIGIBILITY_BLOCK_CREATED` is not expanded to technicians (Fulfillment may not read Supply): the offer-time fresh assessment catches it. A read model of technicians per contractor would make the consumer exact | FIX-FUL-005 |
+| H-5 | `DIAGNOSTIC_RESULT_READY` only records a decision on open requests of the case. Whether a newer non-final result should move a booked request is a product decision | founder (with OD-W4-12) |
+| H-6 | `RecalculateETA` is not built: OD-W4-06. `ETA_SOURCE = unresolved('OD-W4-06')` | founder |
+| H-7 | `AppointmentReminderProjection` is not built: OD-W4-07 and Engagement (Wave 7). `REMINDER_LEAD = unresolved('OD-W4-07')` | founder; Wave 7 |
+| H-8 | A request in `CREATED` has no edge to `MANUAL_DISPATCH` (FIX-FUL-003): a step that fails terminally there keeps recording `JOB_ERROR_START` at the capped backoff and is logged, but is not a dispatch exception. A table row needs a source | FIX-FUL-003 follow-up (OD-W4-10) |
+| H-9 | An assigned technician who is suspended or blocked is flagged and listed, never reassigned: the machines have no way out of `ASSIGNED` (A-9). A re-assignment path needs a source | OD-W4-10; FIX-FUL-003 follow-up |
+| H-10 | `UnfulfilledRequestEscalation` waits for OD-W4-10 (`UNFULFILLED_AFTER`); `markUnfulfilled` is still not invoked by any job | founder |
+| H-11 | The jobs' cadence, page size and retry numbers are engineering constants in `apps/worker/src/fulfillment-config.ts` (one minute, 45 s bound, 100 per page, three failures, one to fifteen minutes backoff), not founder values; the lead may adjust | lead |
+| H-12 | The layout validator admits only `commands`, `queries` and `ports` under `src/application/`; the jobs and consumers therefore sit in `commands/` (FIX-SUP-004 H-15) | tooling |
+| H-13 | The worker's `RETENTION_BINDINGS` and `DEFAULT_WORKER_RETENTION` moved to `bootstrap.ts` (9.1); a later domain's class binding joins there | every domain that registers a retention class |
+
+## 10. Completion record (2026-11-14)
+
+**Status: complete on this branch; DONE only by the reconciliation after merge.**
+
+- **AC-01, all fourteen events registered and valid, written in the transaction of their state change: met.** Fourteen events registered (one `CONFIDENTIAL`, thirteen `INTERNAL`); every record kind is classified; the real outbox validates each against its schema in the integration suite; a command rolled back after it appended writes no event, a failing append rolls the state change back, a replay and a refusal append nothing.
+- **AC-02, duplicate delivery changes nothing: met** for all five consumers: sequential, concurrent and with the marker gone (the durable operation key).
+- **AC-03, a suspension withdraws open offers to that technician: met**, and only theirs; a stale availability event only removes; an assigned technician is flagged, never reassigned.
+- **AC-05, an unanswered offer expires on schedule and the request is re-offered or escalated: met** over injected ports (`ExpireJobOffers` then `DispatchRetry`, then manual dispatch when the candidates are used up); in the real worker the matching jobs are deferred (H-2).
+- **AC-06, a terminal job failure creates a dispatch exception: met** (backoff, `JOB_ERROR` attempts, `MANUAL_DISPATCH` with `JOB_FAILED`, listed by `ListOpenDispatchExceptions`), for requests that can reach manual dispatch (H-8).
+- **Placeholders, each failing closed with its register ID:** OD-W4-10 (`UNFULFILLED_AFTER`, deferred), OD-W4-06 (`ETA_SOURCE`, job not built), OD-W4-07 (`REMINDER_LEAD`, job not built), OD-W4-02 and OD-W4-14 (read from the policies, unchanged), A-1 (event unregistered, consumer unreachable).
+- **Validation:** unit tests on PostgreSQL 16 scratch database `fixora_test_ful4`, Redis database 13: Fulfillment 290 (was 253), worker 75, api 783, platform-events 54, platform-retention 61; Fulfillment integration 177 in 14 files (146 in 10 before, plus 31 new); the architecture suite 27; the root node tests 1331. The full lane battery on the final head is reported in the hand-back and re-run by CI on the exact merged head.
