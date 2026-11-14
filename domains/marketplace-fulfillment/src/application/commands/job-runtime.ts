@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
-
 import type { Database } from '@fixora/platform-database';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 
+import { derivedOperationId } from '../../domain/value-objects/operation-ids.js';
 import type { JobRepository } from '../../infrastructure/repositories/job-repository.js';
 import type { FulfillmentRuntime, SystemActor } from './runtime.js';
 
@@ -17,18 +16,6 @@ export interface FulfillmentJobRuntime {
   readonly database: Pick<Database, 'transaction'>;
 }
 
-/**
- * A stable operation id: the same `(scope, parts)` always gives the same uuid, so a retry of a unit of
- * work that already committed replays (the command answers `unchanged`, a consumer's claim finds its
- * key) instead of acting twice. Not a secret, not random.
- */
-export function derivedOperationId(scope: string, ...parts: readonly string[]): string {
-  const hex = createHash('sha256')
-    .update(`fulfillment:${scope}:${parts.join(':')}`)
-    .digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-}
-
 /** The registered system actor of a Fulfillment job or consumer, by registry key. */
 export function systemActorOf(runtime: FulfillmentRuntime, key: string): SystemActor {
   return Object.freeze({
@@ -36,6 +23,8 @@ export function systemActorOf(runtime: FulfillmentRuntime, key: string): SystemA
     id: systemActorId(key, runtime.systemActors ?? SYSTEM_ACTORS),
   });
 }
+
+export { derivedOperationId };
 
 /** An engineering bound on a loop that re-reads a list until it is empty. */
 export const MAX_SWEEP_PAGES = 100;

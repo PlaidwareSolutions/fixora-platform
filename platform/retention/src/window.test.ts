@@ -35,6 +35,7 @@ describe('the window reading (FIX-DATA-007 D3)', () => {
       'resolved-job-failure': { years: 1, days: 0 },
       'consumer-dedupe-marker': { years: 0, days: 30 },
       'supply-aggregate-operation': { years: 0, days: 30 },
+      'fulfillment-aggregate-operation': { years: 0, days: 30 },
     });
     expect(Object.isFrozen(windowParams({ days: 30 }))).toBe(true);
   });

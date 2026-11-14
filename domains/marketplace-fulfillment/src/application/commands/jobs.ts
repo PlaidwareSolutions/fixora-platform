@@ -103,8 +103,12 @@ async function failureTail(
   return { failures, lastAt, attempts: attempts.length };
 }
 
-const backoffMs = (retry: RetrySettings, failures: number): number =>
-  Math.min(retry.backoffMaxMs, retry.backoffBaseMs * 2 ** (failures - 1));
+/** base, doubled after every further failure, never past the cap. */
+function backoffMs(retry: RetrySettings, failures: number): number {
+  let delay = retry.backoffBaseMs;
+  for (let i = 1; i < failures && delay < retry.backoffMaxMs; i += 1) delay += delay;
+  return Math.min(retry.backoffMaxMs, delay);
+}
 
 /**
  * One guarded step on a request: honours the backoff, runs the step in its own transaction, and on a
@@ -291,13 +295,13 @@ export function createMatchServiceRequest(options: {
     if (!mode.wired) return deferredResult(deps, name, ELIGIBILITY_NOT_WIRED);
     const counts = newCounts();
     const actor = systemActorOf(runtime, MATCHING_JOB_KEY);
-    const phases: readonly { readonly state: ServiceRequestState; readonly step: Step }[] = [
-      { state: 'CREATED', step: 'START' },
-      { state: 'MATCHING', step: 'GENERATE' },
+    const phases: readonly { readonly from: ServiceRequestState; readonly step: Step }[] = [
+      { from: 'CREATED', step: 'START' },
+      { from: 'MATCHING', step: 'GENERATE' },
     ];
     for (const phase of phases) {
       const requests = await database.transaction((tx) =>
-        jobs.listRequestsInState(tx, { state: phase.state, limit: settings.pageSize }),
+        jobs.listRequestsInState(tx, { state: phase.from, limit: settings.pageSize }),
       );
       for (const request of requests) {
         if (stopped(context)) return resultOf(context, counts, name, deps);

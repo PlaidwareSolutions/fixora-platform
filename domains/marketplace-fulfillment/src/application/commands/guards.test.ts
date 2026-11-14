@@ -123,14 +123,52 @@ describe('G-1: every state-changing command hands its transitions to the sink', 
   });
 });
 
-describe('G-2: the transition sink is pending until FIX-FUL-004 composes the outbox writer', () => {
-  test('the default composition uses the pending sink (FIX-FUL-004 flips this assertion)', () => {
-    const logger = createLogger({
-      identity: { service_name: 'fixora-api', service_version: 't', environment: 'development' },
-      sink: createMemorySink(),
-      level: 'debug',
-    });
-    expect(composeFulfillmentApplication({ logger }).transitionSink.kind).toBe('PENDING');
+describe('G-2: the composition writes events through the outbox sink (FIX-FUL-004 D-17)', () => {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 't', environment: 'development' },
+    sink: createMemorySink(),
+    level: 'debug',
+  });
+
+  test('a composition with an outbox uses the outbox sink, never the pending one', () => {
+    const outbox = { append: () => Promise.reject(new Error('not used')) };
+    expect(composeFulfillmentApplication({ logger, outbox }).transitionSink.kind).toBe('OUTBOX');
+  });
+
+  test('a composition with neither an outbox nor a test sink is refused: no silent event gap', () => {
+    expect(() => composeFulfillmentApplication({ logger })).toThrow(TypeError);
+  });
+
+  test('no deployable composes the pending sink', () => {
+    const roots = ['api', 'worker'].map((app) =>
+      fileURLToPath(new URL(`../../../../../apps/${app}/src/`, import.meta.url)),
+    );
+    const users = roots
+      .flatMap((root) =>
+        readdirSync(root, { recursive: true, encoding: 'utf8' }).map((name) => `${root}${name}`),
+      )
+      .filter((path) => path.endsWith('.ts') && !/\.test\.ts$|test-support/.test(path))
+      .filter((path) => /createPendingTransitionSink/.test(readFileSync(path, 'utf8')));
+    expect(users).toEqual([]);
+  });
+});
+
+describe('G-1b: every handOver names the actor of the command (FIX-FUL-004 D-2)', () => {
+  test('each call passes a fifth argument', () => {
+    for (const { name, text } of commandFiles) {
+      for (const call of text.matchAll(/handOver\(([^;]*?)\);/gs)) {
+        const args = call[1] ?? '';
+        // runtime, tx, operation, records, actor: four top-level commas at least
+        let depth = 0;
+        let commas = 0;
+        for (const ch of args) {
+          if ('([{'.includes(ch)) depth += 1;
+          else if (')]}'.includes(ch)) depth -= 1;
+          else if (ch === ',' && depth === 0) commas += 1;
+        }
+        expect(commas, `${name}: handOver(${args.slice(0, 40)}...)`).toBeGreaterThanOrEqual(4);
+      }
+    }
   });
 });
 

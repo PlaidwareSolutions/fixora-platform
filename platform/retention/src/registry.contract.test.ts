@@ -68,6 +68,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'fulfillment-aggregate-operation',
+        'active',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.aggregate_operations',
+        'INTERNAL',
+      ],
+      [
         'webhook-receipt-marker',
         'deferred',
         '@fixora/platform-idempotency',
@@ -97,6 +104,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         { days: 30 },
         'FD-14 statement 8',
         'SUPPLY_AGGREGATE_OPERATION_RETENTION',
+      ],
+      [
+        'fulfillment-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'FULFILLMENT_AGGREGATE_OPERATION_RETENTION',
       ],
     ]);
     for (const entry of active) {

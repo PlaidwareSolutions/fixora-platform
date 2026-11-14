@@ -109,7 +109,7 @@ export function serviceRequestedEvent(
     diagnostic_case_id: saved.diagnosticCaseId,
     trade_code: saved.tradeCode,
     service_region_id: saved.serviceRegionId,
-    state: 'CREATED',
+    state: saved.state,
     requested_at: iso(saved.requestedAt),
   });
 }
@@ -126,7 +126,7 @@ export function matchingStartedEvent(
     saved.stateChangedAt,
     {
       service_request_id: saved.id,
-      state: 'MATCHING',
+      state: saved.state,
     },
   );
 }
@@ -145,7 +145,7 @@ export function matchCandidatesGeneratedEvent(
     MATCH_CANDIDATES_GENERATED,
     { type: REQUEST, id: saved.id },
     saved.stateChangedAt,
-    { service_request_id: saved.id, state: 'OFFERING', candidate_count: candidateCount },
+    { service_request_id: saved.id, state: saved.state, candidate_count: candidateCount },
   );
 }
 
@@ -162,7 +162,7 @@ export function manualDispatchRequiredEvent(
     saved.stateChangedAt,
     {
       service_request_id: saved.id,
-      state: 'MANUAL_DISPATCH',
+      state: saved.state,
       reason_code: reasonCode,
       escalated_at: iso(saved.stateChangedAt),
     },

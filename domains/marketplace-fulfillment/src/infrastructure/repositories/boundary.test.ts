@@ -98,19 +98,14 @@ describe('FIX-FUL-001 D-9: nothing writes a position or an ETA before OD-W4-05 a
   });
 });
 
-describe('FIX-FUL-001 D-13: expiry of the idempotency key and of the position', () => {
+describe('FIX-FUL-001 D-13, FIX-FUL-004 D-16: expiry of the idempotency key and of the position', () => {
   /**
-   * Both tables need a retention class (FD-14 statement 8 for the key; OD-W4-05 for the position).
-   * Registering them is FIX-FUL-004's (the key) and the requirement that decides OD-W4-05 (the
-   * position). Until then they are named here as pending; the day the retention registry
-   * registers one, this test fails until its entry is removed, and a registered table cannot also
-   * be pending. HONEST LIMIT: this list cannot detect FIX-FUL-004 never registering. That
-   * obligation is carried by the FIX-FUL-004 hand-off in the plan, not by this test.
+   * Both tables need a retention class (FD-14 statement 8 for the key; OD-W4-05 for the position). The
+   * key's class was registered by FIX-FUL-004 (D-16); the position's is the requirement that decides
+   * OD-W4-05's, so it stays named here as pending: the day the retention registry registers it, this
+   * test fails until its entry is removed, and a registered table cannot also be pending.
    */
-  const PENDING_EXPIRY = [
-    'fulfillment.aggregate_operations',
-    'fulfillment.technician_operational_locations',
-  ] as const;
+  const PENDING_EXPIRY = ['fulfillment.technician_operational_locations'] as const;
   const registered = new Set(RETENTION_CLASSES.map((entry) => entry.table));
 
   test('a pending table is not yet registered, and a registered one is not pending', () => {
@@ -121,13 +116,14 @@ describe('FIX-FUL-001 D-13: expiry of the idempotency key and of the position', 
     }
   });
 
-  test('the precedent is registered and the pending list is exactly the two tables', () => {
+  test('the operation keys are registered (30 days), the precedent too, and only the position is pending', () => {
     expect(RETENTION_CLASSES.filter((e) => e.table === 'supply.aggregate_operations')).toHaveLength(
       1,
     );
-    expect([...PENDING_EXPIRY]).toEqual([
-      'fulfillment.aggregate_operations',
-      'fulfillment.technician_operational_locations',
+    const keys = RETENTION_CLASSES.filter((e) => e.table === 'fulfillment.aggregate_operations');
+    expect(keys.map((e) => [e.id, e.status, e.status === 'active' ? e.window : null])).toEqual([
+      ['fulfillment-aggregate-operation', 'active', { days: 30 }],
     ]);
+    expect([...PENDING_EXPIRY]).toEqual(['fulfillment.technician_operational_locations']);
   });
 });

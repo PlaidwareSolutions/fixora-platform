@@ -5,7 +5,10 @@ import type { Transaction } from '@fixora/platform-database';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { composeFulfillmentApplication } from '../../contracts/application.js';
+import {
+  composeFulfillmentApplication,
+  createPendingTransitionSink,
+} from '../../contracts/application.js';
 import {
   createRequestWithCandidates,
   evaluatedAt,
@@ -29,7 +32,12 @@ describe('ListOpenDispatchExceptions (F3)', () => {
     level: 'debug',
   });
   const app = (clock: () => Date = () => evaluatedAt) =>
-    composeFulfillmentApplication({ logger, database: db(), clock });
+    composeFulfillmentApplication({
+      logger,
+      database: db(),
+      clock,
+      transitions: createPendingTransitionSink(),
+    });
   const tech = '00000000-0000-4000-8000-000000000001';
   const expiry = new Date(evaluatedAt.getTime() + 3_600_000);
 

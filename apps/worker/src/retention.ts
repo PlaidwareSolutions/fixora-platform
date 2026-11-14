@@ -1,3 +1,4 @@
+import { FULFILLMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-marketplace-fulfillment/application';
 import { SUPPLY_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-marketplace-supply/application';
 import {
   CONSUMER_MARKER_RETENTION,
@@ -34,6 +35,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'consumer-dedupe-marker': CONSUMER_MARKER_RETENTION,
   // FIX-SUP-004 D-12: the Supply operation keys (FD-14 statement 8, 30 days)
   'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
+  // FIX-FUL-004 D-16: the Fulfillment operation keys (FD-14 statement 8, 30 days)
+  'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
 });
 
 /**

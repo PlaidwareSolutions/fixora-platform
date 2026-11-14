@@ -49,7 +49,7 @@ export function importFindings(source: string, layer: 'inner' | 'application' = 
   const allowed =
     layer === 'inner'
       ? /^@fixora\/(platform-database|platform-errors|shared-types)$/
-      : /^@fixora\/(platform-database|platform-errors|shared-types|platform-audit|platform-auth|platform-events|platform-observability|platform-policy)$/;
+      : /^@fixora\/(platform-database|platform-errors|shared-types|platform-audit|platform-auth|platform-events|platform-observability|platform-policy|platform-outbox|platform-idempotency|platform-scheduler|platform-retention|event-types)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

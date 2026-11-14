@@ -322,6 +322,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       database,
       logger,
       telemetry,
+      outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
       policy: createFulfillmentPolicyAdapter(trustRiskFacade),
       technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
       pool: createCandidatePoolAdapter({

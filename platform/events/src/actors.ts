@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 17,
+  version: 18,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -315,6 +315,51 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 17,
       description:
         "The offer-expiry job of fixora-worker (FIX-FUL-002 Part B, ADR-0012 R4; the job itself is FIX-FUL-004's): the only system actor ExpireJobOffer accepts, closing an offer whose expiry time has passed; it evaluates no policy, bumps the request's version as the claim and appends one dispatch attempt, and writes no other aggregate.",
+    }),
+    Object.freeze({
+      key: 'fulfillment.technician-suspended',
+      actor_id: '3f43f26a-94dd-45cd-b6a0-4eb0f00502fd',
+      kind: 'consumer',
+      owner: 'FIX-FUL-004',
+      since: 18,
+      description:
+        "The Fulfillment consumer of TECHNICIAN_SUSPENDED (FIX-FUL-004, ADR-0012 R4): Withdraws the technician's open admissions and offers and flags an assigned request for a person (decisions D-8, D-9); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.",
+    }),
+    Object.freeze({
+      key: 'fulfillment.eligibility-block-created',
+      actor_id: 'fb41eb56-136a-494b-8a6d-efd05fcf9ae9',
+      kind: 'consumer',
+      owner: 'FIX-FUL-004',
+      since: 18,
+      description:
+        'The Fulfillment consumer of ELIGIBILITY_BLOCK_CREATED (FIX-FUL-004, ADR-0012 R4): Does the same for a technician-subject eligibility block; a contractor-subject block is skipped (decision D-8); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.',
+    }),
+    Object.freeze({
+      key: 'fulfillment.technician-availability-changed',
+      actor_id: '22bd748b-6b42-45f2-891b-6b4d459b5550',
+      kind: 'consumer',
+      owner: 'FIX-FUL-004',
+      since: 18,
+      description:
+        "The Fulfillment consumer of TECHNICIAN_AVAILABILITY_CHANGED (FIX-FUL-004, ADR-0012 R4): Withdraws the technician's open admissions and offers only when no availability window remains; a stale event never adds candidacy (decision D-8); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.",
+    }),
+    Object.freeze({
+      key: 'fulfillment.diagnostic-result-ready',
+      actor_id: '3d5a449f-718a-41cb-957a-cddc62b2f9f9',
+      kind: 'consumer',
+      owner: 'FIX-FUL-004',
+      since: 18,
+      description:
+        'The Fulfillment consumer of DIAGNOSTIC_RESULT_READY (FIX-FUL-004, ADR-0012 R4): Records one decision on each open request of the diagnostic case and changes nothing else (decision D-8); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.',
+    }),
+    Object.freeze({
+      key: 'fulfillment.service-request-cancelled',
+      actor_id: '3406d004-4126-45b2-af6d-df0d8f55a609',
+      kind: 'consumer',
+      owner: 'FIX-FUL-004',
+      since: 18,
+      description:
+        'The Fulfillment consumer of SERVICE_REQUEST_CANCELLED (FIX-FUL-004, ADR-0012 R4): Registered and unreachable until a producer exists (A-1, decision D-3): sweeps an already CANCELLED request of any open offer, active assignment and live appointment; writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.',
     }),
   ]),
 });

@@ -239,6 +239,7 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
       'resolved-job-failure',
       'consumer-dedupe-marker',
       'supply-aggregate-operation',
+      'fulfillment-aggregate-operation',
     ]);
     expect(activeRetentionClasses(registryOf(DEFERRED))).toEqual([]);
   });
