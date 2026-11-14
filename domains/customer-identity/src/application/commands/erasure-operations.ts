@@ -50,9 +50,11 @@ function actorOf(
   if (
     candidate.type !== 'system' ||
     typeof id !== 'string' ||
-    actorViolation(candidate.type, id, registry) !== undefined ||
-    id.toLowerCase() !== expected
+    actorViolation(candidate.type, id, registry) !== undefined
   ) {
+    throw new TypeError(`${where}: actor must be the registered system actor ${key} (ADR-0012)`);
+  }
+  if (id.toLowerCase() !== expected) {
     throw new TypeError(`${where}: actor must be the registered system actor ${key} (ADR-0012)`);
   }
   return Object.freeze({ type: 'system' as const, id: expected });
