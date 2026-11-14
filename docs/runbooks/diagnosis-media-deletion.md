@@ -43,3 +43,7 @@ Every hop is an outbox event consumed under `consumeOnce`, so every step is safe
 ## Never do
 
 Delete an object or a media row by hand, or update `diagnosis.deletion_intents` or `risk.deletion_decisions`: the guards refuse it, and a hold could be lost. A legal or claim hold is placed through Trust & Risk (`PlaceRetentionHold`), which a veto reads.
+
+## Operator notes (added with FIX-HOME-007)
+
+- The hard-delete pass takes the oldest cleared intents first, so an intent whose storage call keeps failing can crowd a batch: **watch the retained count** of each pass summary.

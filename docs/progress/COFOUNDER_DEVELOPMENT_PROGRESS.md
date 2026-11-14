@@ -4,10 +4,10 @@
 
 | Report identity | |
 |---|---|
-| Last updated | 2026-11-11 |
+| Last updated | 2026-11-14 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `e9a0a3c0851fff0ad320ff6e15a65de8d80aea53` |
-| Prepared on | branch `docs/reconcile-batch-310`, at `main` `e9a0a3c`, the merge of pull request #310 (FIX-DIAG-008). This copy records the day's batch: ADR-0017 (#305, the deletion protocol, founder round 13), FIX-FUL-002 Part A merged with the requirement honestly IN PROGRESS (#306), two tooling fixes the batch exposed (#307 a test flake, #308 the status parser), the CI timeout raised for the grown suite (#309), and FIX-DIAG-008 (#310, migrations 0044 and 0045, everything switched off), with the batch smoke at the final head |
+| As of `main` commit | `b1c5f1427343865850aaf993f5e30b399d783362` |
+| Prepared on | branch `req/FIX-HOME-007-waitlist-removal-b`, at `main` `b1c5f14`, the merge of pull request #313 (counsel round 14 records). This copy carries FIX-HOME-007 (automatic waitlist removal under the ADR-0017 deletion protocol, migration 0046, switched off), build and reviews complete, awaiting merge; the Actions event outage of 2026-11-11 to 2026-11-13 delayed the merge train |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
 This report is a **derived management view**. It never decides architecture, requirements, sequencing, domain ownership, commercial policy, legal matters or security policy. Where it disagrees with an authoritative document, the authoritative document wins and this report is corrected.
@@ -15,16 +15,16 @@ This report is a **derived management view**. It never decides architecture, req
 **How this report is organised.** Sections 1 to 4 are the current picture: the snapshot, the founder decisions, progress by wave, and the recent and next requirements. Sections 5 to 10 are the plan: the roadmap, the current wave ledger, decisions, risks, metrics and the recent change log. The appendices are reference material that rarely changes: vision, strategy, product surfaces, architecture, completed work in detail, glossary and report rules.
 
 <!-- progress-metrics
-main_sha: e9a0a3c0851fff0ad320ff6e15a65de8d80aea53
+main_sha: b1c5f1427343865850aaf993f5e30b399d783362
 catalog_total: 227
 wave_totals: 0=41,1=21,2=21,3=21,4=14,5=23,6=12,7=14,8=30,9=15,10=6,11=9
 wave_0_done: 41
 total_done: 99
 done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DATA-006,FIX-DEP-001,FIX-DEP-002,FIX-DEP-004,FIX-DEP-005,FIX-DEP-006,FIX-DEP-007,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003,FIX-DATA-007,FIX-HO-001,FIX-HO-002,FIX-HO-003,FIX-HOME-001,FIX-HOME-002,FIX-HOME-003,FIX-HOME-004,FIX-HOME-005,FIX-HOME-006,FIX-ID-001,FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-RISK-001,FIX-RISK-002,FIX-RISK-003,FIX-RISK-004,FIX-RISK-005,FIX-VS-001,FIX-DIAG-001,FIX-DIAG-002,FIX-DIAG-003,FIX-DIAG-004,FIX-DIAG-005,FIX-DIAG-006,FIX-DIAG-007,FIX-DIAG-008,FIX-EVT-003B,FIX-HO-004,FIX-HO-005,FIX-HO-006,FIX-HO-007,FIX-HO-021,FIX-OPSW-001,FIX-OPSW-005,FIX-RISK-006,FIX-SEC-004,FIX-CON-001,FIX-CON-002,FIX-CON-003,FIX-CON-004,FIX-CON-007,FIX-CON-008,FIX-CON-011,FIX-ID-007,FIX-RISK-010,FIX-RISK-012,FIX-RISK-013,FIX-SUP-001,FIX-SUP-002,FIX-SUP-003,FIX-SUP-004,FIX-SUP-005,FIX-TECH-001,FIX-FUL-001,FIX-FUL-003
 in_progress: FIX-FUL-002
-awaiting_merge: none
+awaiting_merge: FIX-HOME-007
 blocked: none
-next: FIX-HOME-007
+next: FIX-ID-006
 last_completed: FIX-DIAG-008
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
 not_implementation: 183592ba000c37bb0a0a563e48b871869acfd92d
@@ -260,7 +260,7 @@ The ledger below is the complete record for the current wave: every requirement 
 | 12 | FIX-HO-021 | Password sign-up, email verification, password reset and passkey registration | DONE | merged via pull request #240 on 2026-11-08 (UTC) at 04:56 UTC (merge commit `68ff3b6`, completion record `74350d1`); no migration, no new Railway variables; independent HIGH review and `/security-review` method, a re-review of the fixes (accepted with notes) and a six-item final round read by the lead; battery 16 of 16 (run 3) and CI green on the exact head; passkeys are offered to ACTIVE accounts only, at the navigation, the screen and the server; the server recency check before passkey registration is advisory (hand-off H1); AC-11, the live proof against the real sign-in service, is pending and unblocked (Stytch settings applied 2026-11-08); smoke check 50 of 50 on Development and Staging at `68ff3b6`, ledger 0029 |
 | 13 | FIX-DIAG-007 | Diagnosis & AI: AI provider adapters and orchestrator (Part C) | DONE | part 1 merged through pull request #223 on 2026-11-06 (`af4963a`), with no vendor; part 2, the real Anthropic adapter (ADR-0016), merged via pull request #293 on 2026-11-10 at 00:17 UTC (merge commit `3ac3362`, completion record `370abfd`), switched off everywhere: derived-images-only egress, consent re-read inside the per-case lease before every attempt, cost in micro-USD from a sourced price list reproducing the bake-off total, and a mechanical no-live-call guard failing any worker test that touches the network; independent HIGH review CHANGES REQUIRED (the guard made mechanical, three other majors fixed) then accepted, security review clean; activation is plan section 13.5 — the owner's key seal and the provider flip, after OD-W2-09 |
 | 14 | FIX-DIAG-008 | Diagnosis & AI: raw-media retention and deletion (Part D) | DONE | merged via pull request #310 on 2026-11-11 (UTC), merge commit `e9a0a3c`, after founder round 13 decided the hold protocol as ADR-0017; migrations 0044 and 0045; the full two-phase protocol merged switched off — activation waits on counsel's OD-0011-2 answer and the owner's veto-window policy activation (runbook `docs/runbooks/diagnosis-media-deletion.md`); security review clean, the HIGH review's two liveness Majors fixed and pinned; smoke check 50 of 50 on both at `e9a0a3c`, ledger 0045 |
-| 15 | FIX-HOME-007 | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | NOT STARTED | newly startable: ADR-0017 (round 13) decided OD-RISK-002-04; the next lane |
+| 15 | FIX-HOME-007 | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | IN PROGRESS | build and reviews complete on branch `req/FIX-HOME-007-waitlist-removal-b` (HIGH review, two Majors fixed: the `entries_cutoff_at` cutoff split with its DB-enforced advance-only guard, and the protocol reset for repeat withdrawals), switched off under ADR-0017; awaiting merge; not DONE until merged and reconciled |
 | 16 | FIX-ID-006 | Customer & Identity: homeowner privacy controls and data export | NOT STARTED | unblocked in sequence behind FIX-DIAG-008 (merged); OD-W2-08 remains open for its export half |
 | 17 | FIX-EVT-003B | Events: redispatch of a job lost from Redis after publication | DONE | merged via pull request #208 on 2026-11-04 (UTC) at 23:53 UTC (merge commit `ce69f84`); migration through 0022; smoke check 50 of 50 on Development and Staging at `ce69f84` |
 | 18 | FIX-OPSW-001 | Authentication/role-gated shell (moved from Wave 8) | DONE | merged via pull request #224 on 2026-11-06 (UTC) at 03:33 UTC (merge commit `0263419`, completion record `23b603c`), out of sequence order in a parallel lane the founder asked for on 2026-11-05; no migration, no new Railway variables; independent HIGH review (one blocker, sign-in could not complete in a browser, fixed and proved in a real browser) and re-review; the last round read by the lead and a security pass, not re-reviewed at HIGH; `/security-review` method twice, nothing at threshold; battery 16 of 16 at `abed47e`; AC-13 not fully met, axe waived until the first data screen; proved against stubs only; smoke check 50 of 50 on Development and Staging at `0263419`, ledger 0028 |

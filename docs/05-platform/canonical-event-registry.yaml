@@ -180,6 +180,11 @@ events:
   owner: home-intelligence
   version: 1
   classification: business_fact
+- constant: HOME_WAITLIST_DELETION_REQUESTED
+  event_type: fixora.home_intelligence.home_waitlist_deletion_requested
+  owner: home-intelligence
+  version: 1
+  classification: business_fact
 - constant: DIAGNOSTIC_CASE_CREATED
   event_type: fixora.diagnosis_ai.diagnostic_case_created
   owner: diagnosis-ai

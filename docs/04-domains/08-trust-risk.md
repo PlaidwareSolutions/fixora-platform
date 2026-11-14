@@ -469,3 +469,9 @@ This amendment transcribes what FIX-DIAG-008 builds in Trust & Risk under ADR-00
 - **Section 9, Published events.** `TRUST_RISK_DELETION_CLEARED`: no hold at or after the end of the veto window (with `window_ends_at`).
 - **Section 9, Published events.** `TRUST_RISK_DELETION_REOPENED`: the hold behind a veto was released; the owning domain re-opens with a fresh generation.
 - **Section 10, Consumed events.** `DIAGNOSIS_MEDIA_DELETION_REQUESTED`: consumed by `trust-risk.deletion-requested` (other deleting domains will add their own request events; the answer names the domain by `source_domain`).
+
+# Amendment 2026-11-10: FIX-HOME-007 (the waitlist deletion intent)
+
+This amendment records the second deleting domain under ADR-0017, under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it.
+
+- **Section 10, Consumed events.** `HOME_WAITLIST_DELETION_REQUESTED`: consumed by `trust-risk.home-deletion-requested`, which runs the same decision as `trust-risk.deletion-requested` (the answer names the domain by `source_domain`, here `home-intelligence`). The sweep, the decision table and the three decision events are unchanged.

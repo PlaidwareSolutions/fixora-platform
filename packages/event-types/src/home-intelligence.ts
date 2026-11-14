@@ -105,3 +105,15 @@ export interface PropertyFactSupersededPayloadV1 extends PropertyEventPayloadV1 
   readonly subject: FactSubjectV1;
   readonly attribute: string;
 }
+
+/** Why a user's waitlist entries are to be erased (FIX-HOME-007, ADR-0017). */
+export type WaitlistDeletionReasonV1 = 'CONSENT_WITHDRAWN' | 'ACCOUNT_DELETION';
+
+/** `HOME_WAITLIST_DELETION_REQUESTED` (FIX-HOME-007): ADR-0017 phase 1, nothing deleted yet. */
+export interface HomeWaitlistDeletionRequestedPayloadV1 {
+  readonly intent_id: string;
+  readonly generation: number;
+  readonly user_id: string;
+  readonly reason: WaitlistDeletionReasonV1;
+  readonly requested_at: string;
+}

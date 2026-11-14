@@ -653,6 +653,9 @@ importers:
       '@fixora/domain-diagnosis-ai':
         specifier: workspace:*
         version: link:../../domains/diagnosis-ai
+      '@fixora/domain-home-intelligence':
+        specifier: workspace:*
+        version: link:../../domains/home-intelligence
       '@fixora/domain-marketplace-fulfillment':
         specifier: workspace:*
         version: link:../../domains/marketplace-fulfillment
@@ -941,6 +944,9 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
