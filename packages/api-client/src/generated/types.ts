@@ -115,6 +115,36 @@ export type EffectiveConsentResponse = {
   }>;
 };
 
+/** Every consent record of the acting user, oldest first. */
+export type ConsentHistoryResponse = {
+  readonly history: ReadonlyArray<{
+    readonly consent_type: string;
+    readonly scope: string;
+    readonly status: "GRANTED" | "WITHDRAWN";
+    readonly policy_or_terms_version: string | null;
+    readonly effective_at: string;
+    readonly recorded_at: string;
+  }>;
+};
+
+/** A deletion request of the acting user. HELD is never shown; it reads as DUE. */
+export type DeletionRequestResponse = {
+  readonly deletion_request_id: string;
+  readonly state: "REQUESTED" | "CANCELLED" | "DUE" | "COMPLETED";
+  readonly requested_at: string;
+  readonly version: number;
+};
+
+/** The acting user's most recent deletion request, or null. */
+export type AccountDeletionStatusResponse = {
+  readonly request: {
+    readonly deletion_request_id: string;
+    readonly state: "REQUESTED" | "CANCELLED" | "DUE" | "COMPLETED";
+    readonly requested_at: string;
+    readonly version: number;
+  } | null;
+};
+
 /** A consent grant or withdrawal; the body may be empty. */
 export type ConsentRequest = {
   readonly policy_or_terms_version?: string;
@@ -2234,6 +2264,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: EffectiveConsentResponse;
   };
+  readonly getConsentHistory: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ConsentHistoryResponse;
+  };
   readonly grantConsent: {
     readonly params: { readonly consentType: string; };
     readonly query: undefined;
@@ -2245,6 +2281,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ConsentRequest;
     readonly data: ConsentStateResponse;
+  };
+  readonly getAccountDeletionStatus: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AccountDeletionStatusResponse;
+  };
+  readonly requestAccountDeletion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DeletionRequestResponse;
+  };
+  readonly cancelAccountDeletion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: DeletionRequestResponse;
   };
   readonly getOrganizationMemberships: {
     readonly params: undefined;

@@ -339,6 +339,28 @@ export const IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND = defineError({
   owner: ORGANIZATION_OWNER,
 });
 
+/** The user has no open deletion request to cancel (FIX-ID-006). */
+export const IDENTITY_DELETION_REQUEST_NOT_FOUND = defineError({
+  code: 'IDENTITY_DELETION_REQUEST_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'There is no open deletion request.',
+  owner: 'FIX-ID-006',
+  description: 'Raised with no details.',
+});
+
+/** The open request can no longer be cancelled: it is already due or held (FIX-ID-006). */
+export const IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE = defineError({
+  code: 'IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This deletion request can no longer be cancelled.',
+  owner: 'FIX-ID-006',
+  description: 'The request has moved past REQUESTED. Raised with no details.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -369,4 +391,6 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ORGANIZATION_ADMIN_REQUIRED,
   IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND,
   IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND,
+  IDENTITY_DELETION_REQUEST_NOT_FOUND,
+  IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE,
 ] as const);

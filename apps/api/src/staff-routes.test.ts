@@ -158,9 +158,14 @@ describe('the staff-route declaration (AC-01)', () => {
 
 /**
  * The homeowner routes that declare a recent sign-in themselves (OD-HO-001-04 item 6 for the
- * homeowner): FIX-HO-021 D7's gate route. They declare neither staff rule.
+ * homeowner): FIX-HO-021 D7's gate route, and (FIX-ID-006, ADR-0014 decision 2) closing one's own
+ * account and asking for its deletion. They declare neither staff rule.
  */
-const HOMEOWNER_RECENT_ROUTES: readonly string[] = ['confirmRecentSignIn'];
+const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
+  'confirmRecentSignIn',
+  'closeOwnAccount',
+  'requestAccountDeletion',
+];
 
 /** The pipeline's clock, so session ages are exact. */
 const NOW = new Date('2026-11-07T18:00:00.000Z');

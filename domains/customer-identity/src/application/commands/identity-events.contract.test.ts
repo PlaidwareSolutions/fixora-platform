@@ -193,10 +193,26 @@ const PRODUCED: readonly (readonly [IdentityEventFacts, EventActor])[] = [
     }),
     WORKFLOW,
   ],
+  [
+    facts('ACCOUNT_DELETION_REQUESTED', 'deletion_request', R, {
+      deletion_request_id: R,
+      user_id: U,
+      requested_at: '2026-11-12T09:15:00.000Z',
+    }),
+    USER,
+  ],
+  [
+    facts('ACCOUNT_DELETION_CANCELLED', 'deletion_request', R, {
+      deletion_request_id: R,
+      user_id: U,
+      cancelled_at: '2026-11-12T10:15:00.000Z',
+    }),
+    USER,
+  ],
 ];
 
 describe('the registered contracts (AC-01)', () => {
-  test('all eighteen events are registered with a schema, examples and both registry fields (D5)', () => {
+  test('all twenty-four events are registered with a schema, examples and both registry fields (D5)', () => {
     expect(entries.map((entry) => entry.constant)).toEqual(
       CUSTOMER_IDENTITY_EVENTS.map((event) => event.constant),
     );
@@ -235,7 +251,7 @@ describe('the registered contracts (AC-01)', () => {
 
 describe('producers (AC-01 producer contract, AC-02)', () => {
   test('every event the commands produce passes the real outbox validation as a full envelope', async () => {
-    expect(new Set(PRODUCED.map(([candidate]) => candidate.eventType)).size).toBe(16);
+    expect(new Set(PRODUCED.map(([candidate]) => candidate.eventType)).size).toBe(18);
     const outbox = createOutbox({ contracts });
     for (const [candidate, actor] of PRODUCED) {
       const input = identityEvent(candidate, actor, new Date('2026-11-05T09:15:00.000Z'));

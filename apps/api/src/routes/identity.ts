@@ -10,6 +10,9 @@ import type { JsonValue } from '@fixora/shared-types';
 
 import {
   ACCOUNT_CLOSE,
+  ACCOUNT_DELETION_CANCEL,
+  ACCOUNT_DELETION_READ,
+  ACCOUNT_DELETION_REQUEST,
   ACCOUNT_READ,
   ACCOUNT_REGISTER,
   COMMUNICATION_PREFERENCE_READ,
@@ -96,6 +99,8 @@ const INVITATIONS_UNAVAILABLE = identityError('IDENTITY_INVITATIONS_UNAVAILABLE'
 const ROLE_NOT_FOUND = identityError('IDENTITY_ROLE_NOT_FOUND');
 const ROLE_SCOPE_NOT_ALLOWED = identityError('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
 const GRANT_NOT_FOUND = identityError('IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND');
+const DELETION_REQUEST_NOT_FOUND = identityError('IDENTITY_DELETION_REQUEST_NOT_FOUND');
+const DELETION_REQUEST_NOT_CANCELLABLE = identityError('IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE');
 
 /** What every command of an account can answer: its body, the FIX-ID-003 guards and its writes. */
 const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
@@ -379,6 +384,14 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       handle: async (request) => ok(await queries.getEffectiveConsent(actingUser(request).userId)),
     }),
     route({
+      method: 'GET',
+      path: '/me/consents/history',
+      operationId: 'getConsentHistory',
+      access: access(CONSENT_READ, self),
+      errors: [STATE_INVALID],
+      handle: async (request) => ok(await queries.getConsentHistory(actingUser(request).userId)),
+    }),
+    route({
       method: 'POST',
       path: '/me/consents/:consentType/grant',
       operationId: 'grantConsent',
@@ -462,13 +475,53 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       body: 'json',
       idempotency: 'required',
       concurrency: 'expected-version',
-      access: access(ACCOUNT_CLOSE, self),
+      // FIX-ID-006 AC-02 (ADR-0014 decision 2): closing one's own account needs a sign-in within 15 minutes
+      access: access(ACCOUNT_CLOSE, self, false, true),
       errors: ACCOUNT_ERRORS,
       handle: async (request) =>
         answer(
           await commands.closeOwnAccount(transactionOf(request), {
             actor: actingUser(request),
             body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/me/deletion-request',
+      operationId: 'getAccountDeletionStatus',
+      access: access(ACCOUNT_DELETION_READ, self),
+      errors: [STATE_INVALID],
+      handle: async (request) =>
+        ok(await queries.getAccountDeletionStatus(actingUser(request).userId)),
+    }),
+    // FIX-ID-006 Part A: asking for deletion needs a sign-in within 15 minutes (ADR-0014); cancelling
+    // does not (it only withdraws the request)
+    route({
+      method: 'POST',
+      path: '/me/deletion-request',
+      operationId: 'requestAccountDeletion',
+      idempotency: 'required',
+      access: access(ACCOUNT_DELETION_REQUEST, self, false, true),
+      errors: COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.requestAccountDeletion(transactionOf(request), {
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/me/deletion-request/cancel',
+      operationId: 'cancelAccountDeletion',
+      idempotency: 'required',
+      access: access(ACCOUNT_DELETION_CANCEL, self),
+      errors: [...COMMAND_ERRORS, DELETION_REQUEST_NOT_FOUND, DELETION_REQUEST_NOT_CANCELLABLE],
+      handle: async (request) =>
+        answer(
+          await commands.cancelAccountDeletion(transactionOf(request), {
+            actor: actingUser(request),
           }),
         ),
     }),

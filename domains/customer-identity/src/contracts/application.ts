@@ -24,6 +24,13 @@ import {
   TERMS_ACCEPT,
 } from '../application/commands/accept-terms.js';
 import {
+  ACCOUNT_DELETION_CANCEL,
+  ACCOUNT_DELETION_REQUEST,
+  type AccountDeletionInput,
+  cancelAccountDeletion,
+  requestAccountDeletion,
+} from '../application/commands/account-deletion-request.js';
+import {
   ACCOUNT_CLOSE,
   type CloseOwnAccountInput,
   type PrivilegedAccountInput,
@@ -129,7 +136,15 @@ import {
   COMMUNICATION_PREFERENCE_READ,
   getCommunicationPreferences,
 } from '../application/queries/communication-preferences.js';
-import { CONSENT_READ, getEffectiveConsent } from '../application/queries/consents.js';
+import {
+  ACCOUNT_DELETION_READ,
+  getAccountDeletionStatus,
+} from '../application/queries/account-deletion.js';
+import {
+  CONSENT_READ,
+  getConsentHistory,
+  getEffectiveConsent,
+} from '../application/queries/consents.js';
 import { ACCOUNT_READ, getCurrentUserContext } from '../application/queries/current-user.js';
 import {
   HOUSEHOLD_MEMBER_LIST,
@@ -233,10 +248,18 @@ export type {
   PropertyAccessDto,
   PropertyAccessGrantHolder,
 } from '../application/queries/property-access.js';
-export type { EffectiveConsentDto } from '../application/queries/consents.js';
+export type { ConsentHistoryDto, EffectiveConsentDto } from '../application/queries/consents.js';
+export type { AccountDeletionStatusDto } from '../application/queries/account-deletion.js';
+export type {
+  AccountDeletionInput,
+  DeletionRequestDto,
+} from '../application/commands/account-deletion-request.js';
 export type { CommunicationPreferencesDto } from '../application/queries/communication-preferences.js';
 export {
   ACCOUNT_CLOSE,
+  ACCOUNT_DELETION_CANCEL,
+  ACCOUNT_DELETION_READ,
+  ACCOUNT_DELETION_REQUEST,
   ACCOUNT_READ,
   ACCOUNT_REGISTER,
   COMMUNICATION_PREFERENCE_READ,
@@ -280,6 +303,9 @@ export const IDENTITY_PERMISSIONS: readonly IdentityPermission[] = Object.freeze
   ACCOUNT_REGISTER,
   ACCOUNT_READ,
   ACCOUNT_CLOSE,
+  ACCOUNT_DELETION_REQUEST,
+  ACCOUNT_DELETION_CANCEL,
+  ACCOUNT_DELETION_READ,
   PERMISSION_LIST,
   PROPERTY_ACCESS_LIST,
   CONSENT_READ,
@@ -356,6 +382,14 @@ export interface CustomerIdentityCommands {
     PrivilegedAccountInput,
     Awaited<ReturnType<typeof closeUserAccount>>
   >;
+  readonly requestAccountDeletion: Command<
+    AccountDeletionInput,
+    Awaited<ReturnType<typeof requestAccountDeletion>>
+  >;
+  readonly cancelAccountDeletion: Command<
+    AccountDeletionInput,
+    Awaited<ReturnType<typeof cancelAccountDeletion>>
+  >;
   readonly createHousehold: Command<
     CreateHouseholdCommandInput,
     Awaited<ReturnType<typeof createHousehold>>
@@ -424,6 +458,12 @@ export interface CustomerIdentityQueries {
   readonly listHouseholdMembers: (householdId: string) => ReturnType<typeof listHouseholdMembers>;
   readonly getPropertyAccess: (userId: string) => ReturnType<typeof getPropertyAccess>;
   readonly getEffectiveConsent: (userId: string) => ReturnType<typeof getEffectiveConsent>;
+  /** `GetConsentHistory` (FIX-ID-006): the append-only ledger of the acting user's consents. */
+  readonly getConsentHistory: (userId: string) => ReturnType<typeof getConsentHistory>;
+  /** `GetAccountDeletionStatus` (FIX-ID-006): the acting user's own deletion request, if any. */
+  readonly getAccountDeletionStatus: (
+    userId: string,
+  ) => ReturnType<typeof getAccountDeletionStatus>;
   readonly getCommunicationPreferences: (
     userId: string,
   ) => ReturnType<typeof getCommunicationPreferences>;
@@ -486,6 +526,8 @@ export function createCustomerIdentityApplication(
     reinstateUser: (tx, input) => reinstateUser(runtime, tx, input),
     closeOwnAccount: (tx, input) => closeOwnAccount(runtime, tx, input),
     closeUserAccount: (tx, input) => closeUserAccount(runtime, tx, input),
+    requestAccountDeletion: (tx, input) => requestAccountDeletion(runtime, tx, input),
+    cancelAccountDeletion: (tx, input) => cancelAccountDeletion(runtime, tx, input),
     createHousehold: (tx, input) => createHousehold(runtime, tx, input),
     inviteHouseholdMember: () => inviteHouseholdMember(runtime),
     acceptHouseholdInvitation: () => acceptHouseholdInvitation(runtime),
@@ -511,6 +553,8 @@ export function createCustomerIdentityApplication(
     listHouseholdMembers: (householdId) => listHouseholdMembers(database, householdId),
     getPropertyAccess: (userId) => getPropertyAccess(database, userId),
     getEffectiveConsent: (userId) => getEffectiveConsent(database, userId),
+    getConsentHistory: (userId) => getConsentHistory(database, userId),
+    getAccountDeletionStatus: (userId) => getAccountDeletionStatus(database, userId),
     getCommunicationPreferences: (userId) => getCommunicationPreferences(database, userId),
     getOrganizationMemberships: (userId) => getOrganizationMemberships(database, userId),
     listOrganizationMembers: (organizationId) => listOrganizationMembers(database, organizationId),

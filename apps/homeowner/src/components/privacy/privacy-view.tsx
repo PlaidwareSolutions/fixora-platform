@@ -1,0 +1,186 @@
+import type { ReactNode } from 'react';
+
+import {
+  CLOSE_COPY,
+  CONSENT_COPY,
+  CONSENT_TYPES,
+  DELETION_COPY,
+  NOT_FOR_RELEASE,
+  STEP_UP_COPY,
+} from '../../lib/privacy/copy';
+
+/**
+ * The Account / Privacy screen as a pure view (FIX-ID-006 Part A; Homeowner App Specification
+ * sections 4, 10 and 17). Everything it shows comes from the server through its props (client state
+ * is never authoritative); every action is a callback. All wording is the governed placeholder of
+ * `lib/privacy/copy.ts`, marked "not for release".
+ */
+
+export type ConsentStatus = 'GRANTED' | 'WITHDRAWN' | 'NOT_GRANTED';
+
+export interface ConsentRecordView {
+  readonly consent_type: string;
+  readonly status: string;
+  readonly recorded_at: string;
+}
+
+export type DeletionState = 'REQUESTED' | 'CANCELLED' | 'DUE' | 'COMPLETED';
+
+export interface PrivacyViewProps {
+  readonly consents: readonly { readonly consent_type: string; readonly status: string }[];
+  readonly history: readonly ConsentRecordView[];
+  readonly accountStatus: string;
+  readonly deletion: { readonly state: DeletionState } | null;
+  /** The action in flight, so its button is disabled. */
+  readonly pending: string | undefined;
+  readonly stepUp: boolean;
+  readonly notice: string | undefined;
+  readonly failure: ReactNode;
+  readonly onGrant: (consentType: string) => void;
+  readonly onWithdraw: (consentType: string) => void;
+  readonly onClose: () => void;
+  readonly onRequestDeletion: () => void;
+  readonly onCancelDeletion: () => void;
+}
+
+const statusOf = (consents: PrivacyViewProps['consents'], type: string): ConsentStatus => {
+  const found = consents.find((consent) => consent.consent_type === type)?.status;
+  return found === 'GRANTED' || found === 'WITHDRAWN' ? found : 'NOT_GRANTED';
+};
+
+const STATUS_TEXT: Readonly<Record<ConsentStatus, string>> = {
+  GRANTED: 'Given',
+  WITHDRAWN: 'Withdrawn',
+  NOT_GRANTED: 'Not given',
+};
+
+function ConsentSection(props: PrivacyViewProps) {
+  return (
+    <section aria-labelledby="consents-heading" data-testid="consents">
+      <h2 id="consents-heading">Your consents</h2>
+      <p data-testid="not-for-release">{NOT_FOR_RELEASE}</p>
+      <ul>
+        {CONSENT_TYPES.map((type) => {
+          const status = statusOf(props.consents, type);
+          const records = props.history.filter((record) => record.consent_type === type);
+          const copy = CONSENT_COPY[type];
+          return (
+            <li key={type} data-consent={type}>
+              <h3>{copy.name}</h3>
+              <p>{copy.purpose}</p>
+              <p>
+                Current state:{' '}
+                <strong data-testid={`consent-state-${type}`}>{STATUS_TEXT[status]}</strong>
+              </p>
+              {status === 'GRANTED' ? (
+                <button
+                  type="button"
+                  disabled={props.pending !== undefined}
+                  onClick={() => {
+                    props.onWithdraw(type);
+                  }}
+                >
+                  Withdraw {copy.name}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={props.pending !== undefined}
+                  onClick={() => {
+                    props.onGrant(type);
+                  }}
+                >
+                  Give {copy.name}
+                </button>
+              )}
+              <details>
+                <summary>History of {copy.name}</summary>
+                {records.length === 0 ? (
+                  <p>Nothing recorded yet.</p>
+                ) : (
+                  <ol aria-label={`History of ${copy.name}`}>
+                    {records.map((record) => (
+                      <li key={`${record.recorded_at}-${record.status}`}>
+                        {record.status === 'GRANTED' ? 'Given' : 'Withdrawn'} on{' '}
+                        <time dateTime={record.recorded_at}>{record.recorded_at.slice(0, 10)}</time>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </details>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function PrivacyView(props: PrivacyViewProps) {
+  const closed = props.accountStatus === 'CLOSED';
+  const open = props.deletion?.state === 'REQUESTED';
+  return (
+    <>
+      <h1>Privacy</h1>
+      {props.stepUp ? (
+        <section data-state="step_up" role="alert" aria-labelledby="step-up-heading">
+          <h2 id="step-up-heading">{STEP_UP_COPY.heading}</h2>
+          <p>{STEP_UP_COPY.body}</p>
+        </section>
+      ) : null}
+      {props.failure}
+      {props.notice === undefined ? null : <p role="status">{props.notice}</p>}
+      {closed ? null : <ConsentSection {...props} />}
+      {closed ? (
+        <section aria-labelledby="closed-heading" data-state="closed">
+          <h2 id="closed-heading">Your account is closed</h2>
+          <p>{NOT_FOR_RELEASE}</p>
+        </section>
+      ) : (
+        <>
+          <section aria-labelledby="deletion-heading" data-testid="deletion">
+            <h2 id="deletion-heading">{DELETION_COPY.heading}</h2>
+            <p>{DELETION_COPY.body}</p>
+            <p>{NOT_FOR_RELEASE}</p>
+            {props.deletion === null || props.deletion.state === 'CANCELLED' ? (
+              <button
+                type="button"
+                disabled={props.pending !== undefined}
+                onClick={props.onRequestDeletion}
+              >
+                {DELETION_COPY.request}
+              </button>
+            ) : null}
+            {open ? (
+              <>
+                <p data-testid="deletion-state">{DELETION_COPY.requested}</p>
+                <p>{DELETION_COPY.needsClosure}</p>
+                <button
+                  type="button"
+                  disabled={props.pending !== undefined}
+                  onClick={props.onCancelDeletion}
+                >
+                  {DELETION_COPY.cancel}
+                </button>
+              </>
+            ) : null}
+            {props.deletion?.state === 'DUE' ? (
+              <p data-testid="deletion-state">{DELETION_COPY.due}</p>
+            ) : null}
+            {props.deletion?.state === 'COMPLETED' ? (
+              <p data-testid="deletion-state">{DELETION_COPY.completed}</p>
+            ) : null}
+          </section>
+          <section aria-labelledby="close-heading" data-testid="close">
+            <h2 id="close-heading">{CLOSE_COPY.heading}</h2>
+            <p>{CLOSE_COPY.body}</p>
+            <p>{NOT_FOR_RELEASE}</p>
+            <button type="button" disabled={props.pending !== undefined} onClick={props.onClose}>
+              {CLOSE_COPY.confirm}
+            </button>
+          </section>
+        </>
+      )}
+    </>
+  );
+}

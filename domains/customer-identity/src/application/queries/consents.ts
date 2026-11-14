@@ -27,6 +27,48 @@ export interface EffectiveConsentDto {
   }[];
 }
 
+/** One ledger record as the person sees it: what was recorded, when, never anyone else's data. */
+export interface ConsentHistoryDto {
+  readonly history: readonly {
+    readonly consent_type: string;
+    readonly scope: string;
+    /** `GRANTED` or `WITHDRAWN`. */
+    readonly status: string;
+    readonly policy_or_terms_version: string | null;
+    readonly effective_at: string;
+    readonly recorded_at: string;
+  }[];
+}
+
+/**
+ * `GetConsentHistory` (FIX-ID-006 Part A, plan D3): the append-only consent ledger of the acting
+ * user, oldest first. Withdrawal never rewrites the past (invariant 3): the list shows every grant
+ * and withdrawal. Permission `consent.read`.
+ */
+export async function getConsentHistory(
+  database: Database,
+  userId: string,
+): Promise<ConsentHistoryDto> {
+  const id = assertUserId(userId, 'GetConsentHistory');
+  return database.transaction(async (tx) => {
+    const records = await consentLedgerRepository.listConsents(tx, id);
+    return Object.freeze({
+      history: Object.freeze(
+        records.map((record) =>
+          Object.freeze({
+            consent_type: record.consentType,
+            scope: record.scope,
+            status: record.status,
+            policy_or_terms_version: record.policyOrTermsVersion,
+            effective_at: record.effectiveAt.toISOString(),
+            recorded_at: record.recordedAt.toISOString(),
+          }),
+        ),
+      ),
+    });
+  });
+}
+
 export async function getEffectiveConsent(
   database: Database,
   userId: string,

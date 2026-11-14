@@ -15,12 +15,14 @@ import { appendCommandEvents } from './identity-events.js';
  * `customer-identity.account-deletion-workflow`. Each domain that holds the user's data consumes the
  * event and deletes or anonymises its own rows (FD-14 statement 2).
  *
- * When deletion is due, and what counts as a deletion request (whether `CloseAccount` does), is
- * founder decision OD-0011-2. Both the delay and the selection rule are therefore the governed
+ * What triggers deletion is the user's own request (FIX-ID-006 Part A, plan D5 and D7:
+ * `RequestAccountDeletion`; closing an account is not one, OD-ID-006-03). The delay before a request
+ * is due is founder data counsel has not returned a value for (OD-0011-2), so it stays the governed
  * placeholder `unresolved('OD-0011-2')`: every run logs `deferred`, publishes nothing and deletes
- * nothing, in every environment. Tests pass a fixture rule (`fixtureDeletionRule`: `CLOSED`,
- * not-erased users closed at least `delayMs` ago), which is not a reading of OD-0011-2; the
- * production composition passes none.
+ * nothing, in every environment. Tests pass a fixture rule (`fixtureDeletionRule`: an open
+ * `REQUESTED` request of a `CLOSED`, not-erased user, both older than `delayMs`), which is not a
+ * reading of OD-0011-2; the production composition passes none. A selected request moves to `DUE` in
+ * the transaction that appends the event.
  *
  * With a rule, one run selects at most `ACCOUNT_DELETION_BATCH` due users and appends one event per
  * user in a transaction of its own with its audit row, stopping between users on the signal or the
@@ -98,7 +100,7 @@ export function createAccountDeletionWorkflowJob(deps: AccountDeletionWorkflowDe
     const asOf = runtime.clock();
     const closedBefore = new Date(asOf.getTime() - fixtureDeletionRule.delayMs);
     const due = await database.transaction((tx) =>
-      runtime.store.listClosedUnerasedUsers(tx, closedBefore, ACCOUNT_DELETION_BATCH),
+      runtime.store.listDueDeletionRequests(tx, closedBefore, ACCOUNT_DELETION_BATCH),
     );
     let published = 0;
     let failed = 0;
@@ -113,12 +115,18 @@ export function createAccountDeletionWorkflowJob(deps: AccountDeletionWorkflowDe
           // re-read under a share lock: a user erased meanwhile is no longer due
           const [locked] = await runtime.store.lockUsersForShare(tx, [candidate.userId]);
           if (locked === undefined || locked.erased || locked.status !== 'CLOSED') return false;
+          // FIX-ID-006 D7: the request is what makes the user due; one cancelled meanwhile is not
+          const marked = await runtime.store.markDeletionRequestDue(tx, {
+            id: candidate.requestId,
+            dueAt: asOf,
+          });
+          if (marked === undefined) return false;
           await audit(runtime, tx, {
             actor,
             action: 'identity.user.deletion_due',
             resource: { type: 'user', id: candidate.userId },
-            before: { deletion_due: false },
-            after: { deletion_due: true },
+            before: { deletion_due: false, deletion_request_state: 'REQUESTED' },
+            after: { deletion_due: true, deletion_request_state: 'DUE' },
           });
           await appendCommandEvents(runtime, tx, actor, {
             outcome: 'changed',

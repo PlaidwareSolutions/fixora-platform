@@ -33,6 +33,7 @@ const WAVE_1_TABLES = [
   'communication_preferences',
   'consent_types',
   'consents',
+  'deletion_requests',
   'household_invitations',
   'household_members',
   'household_role_permissions',
@@ -147,7 +148,13 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
     // two organization tables, whose rows carry a version (requirement, Concurrency)
     expect(
       rows.filter((row) => row.column_name === 'version').map((row) => row.table_name),
-    ).toEqual(['households', 'organization_invitations', 'organization_memberships', 'users']);
+    ).toEqual([
+      'deletion_requests',
+      'households',
+      'organization_invitations',
+      'organization_memberships',
+      'users',
+    ]);
     // no personal field on the profile in Wave 1 (D7); no secret column for invitations yet
     expect(
       rows.filter((row) => row.table_name === 'user_profiles').map((row) => row.column_name),

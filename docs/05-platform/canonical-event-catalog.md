@@ -179,6 +179,8 @@ Use IDs/object references.
 | `ROLE_ASSIGNED` | `customer-identity` | v1 | Business fact |
 | `ROLE_REVOKED` | `customer-identity` | v1 | Business fact |
 | `USER_DELETION_DUE` | `customer-identity` | v1 | Business fact |
+| `ACCOUNT_DELETION_REQUESTED` | `customer-identity` | v1 | Business fact |
+| `ACCOUNT_DELETION_CANCELLED` | `customer-identity` | v1 | Business fact |
 | `ORGANIZATION_MEMBERSHIP_STARTED` | `customer-identity` | v1 | Business fact |
 | `ORGANIZATION_MEMBERSHIP_ENDED` | `customer-identity` | v1 | Business fact |
 | `ORGANIZATION_INVITATION_CREATED` | `customer-identity` | v1 | Business fact |

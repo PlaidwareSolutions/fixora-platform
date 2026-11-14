@@ -272,6 +272,10 @@ Latent follow-up under OD-0011-2: a held user stays closed, unerased and due, so
 run; 100 or more held users (`ACCOUNT_DELETION_BATCH`, a code constant) would starve those behind them.
 The production predicate must decide how held users leave the batch; nothing publishes today.
 
+## Privacy controls, Part A (FIX-ID-006)
+
+`RequestAccountDeletion`, `CancelAccountDeletion` (commands, no body) and `GetAccountDeletionStatus`, `GetConsentHistory` (queries) over `identity.deletion_requests` (migration `0049`): states `REQUESTED`, `CANCELLED`, `DUE`, `HELD`, `COMPLETED`; Part A moves `REQUESTED` to `CANCELLED` (the user) or `DUE` (the workflow). A request erases nothing and does not close the account. `AccountDeletionWorkflow` selects only a closed, not-erased user with an open `REQUESTED` request past the delay; the delay is the governed placeholder `OD-0011-2`, so nothing is due in any real environment. `POST /me/close` and `POST /me/deletion-request` need a sign-in within 15 minutes (ADR-0014). Events `ACCOUNT_DELETION_REQUESTED` and `ACCOUNT_DELETION_CANCELLED` carry ids and an instant only. Parts B (the ADR-0017 intent protocol for the erasure) and C (the export) are planned in `docs/implementation/FIX-ID-006-plan.md`.
+
 ## Errors
 
 `src/domain/errors/identity-errors.ts` (`IDENTITY_ERRORS`): `IDENTITY_ALREADY_MAPPED`,

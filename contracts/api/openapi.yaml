@@ -832,7 +832,7 @@ paths:
     post:
       operationId: closeOwnAccount
       summary: Close own account
-      description: 'CloseAccount of the acting user at the version the client read: sets CLOSED and deletes nothing; ends household memberships and, for a last owner, promotes the earliest remaining member (ADR-0012 R20). Open to a suspended account (R18 mark). Permission account.close.'
+      description: 'CloseAccount of the acting user at the version the client read: sets CLOSED and deletes nothing; ends household memberships and, for a last owner, promotes the earliest remaining member (ADR-0012 R20). Needs a sign-in within 15 minutes (ADR-0014; FIX-ID-006). Open to a suspended account (R18 mark). Permission account.close.'
       security:
         - bearerAuth: []
       parameters:
@@ -892,6 +892,7 @@ paths:
         - AUTH_FORBIDDEN
         - AUTH_MULTI_FACTOR_REQUIRED
         - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
         - AUTH_REQUIRED
         - AUTH_SESSION_TOO_OLD
         - DATABASE_COMMIT_UNKNOWN
@@ -914,6 +915,263 @@ paths:
         - IDENTITY_WRITE_REJECTED
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/me/consents/history:
+    get:
+      operationId: getConsentHistory
+      summary: Own consent history
+      description: 'GetConsentHistory (FIX-ID-006): every grant and withdrawal recorded for the acting user, oldest first, from the append-only ledger. Withdrawal never rewrites the past. Permission consent.read.'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The consent history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ConsentHistoryResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/me/deletion-request:
+    get:
+      operationId: getAccountDeletionStatus
+      summary: Own deletion request status
+      description: 'GetAccountDeletionStatus (FIX-ID-006): the acting user''s most recent deletion request, or null when there has never been one. A request held by Trust & Risk is reported as DUE, with no sign of a hold. Permission account.deletion.read.'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccountDeletionStatusResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
+    post:
+      operationId: requestAccountDeletion
+      summary: Request account deletion
+      description: 'RequestAccountDeletion (FIX-ID-006): records the acting user''s own request for deletion and returns it (201); a repeat while a request is open returns the earlier one (200). Erases nothing and does not close the account. Needs a sign-in within 15 minutes (ADR-0014). Open to a suspended account (R18 mark). Permission account.deletion.request.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DeletionRequestResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '200':
+          description: The earlier open request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DeletionRequestResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
+  /api/v1/me/deletion-request/cancel:
+    post:
+      operationId: cancelAccountDeletion
+      summary: Cancel account deletion request
+      description: 'CancelAccountDeletion (FIX-ID-006): cancels the acting user''s own request while it is still REQUESTED; one that is due is refused (409). A closed account is refused by the authorizer. Open to a suspended account (R18 mark). Permission account.deletion.cancel.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The cancelled request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DeletionRequestResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE
+        - IDENTITY_DELETION_REQUEST_NOT_FOUND
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
   /api/v1/households:
     post:
       operationId: createHousehold
@@ -12956,6 +13214,100 @@ components:
                   - GRANTED
                   - WITHDRAWN
                   - NOT_GRANTED
+    ConsentHistoryResponse:
+      description: Every consent record of the acting user, oldest first.
+      type: object
+      required:
+        - history
+      additionalProperties: false
+      properties:
+        history:
+          type: array
+          items:
+            type: object
+            required:
+              - consent_type
+              - scope
+              - status
+              - policy_or_terms_version
+              - effective_at
+              - recorded_at
+            additionalProperties: false
+            properties:
+              consent_type:
+                type: string
+              scope:
+                type: string
+              status:
+                type: string
+                enum:
+                  - GRANTED
+                  - WITHDRAWN
+              policy_or_terms_version:
+                type: [string, 'null']
+              effective_at:
+                type: string
+                format: date-time
+              recorded_at:
+                type: string
+                format: date-time
+    DeletionRequestResponse:
+      description: A deletion request of the acting user. HELD is never shown; it reads as DUE.
+      type: object
+      required:
+        - deletion_request_id
+        - state
+        - requested_at
+        - version
+      additionalProperties: false
+      properties:
+        deletion_request_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+            - REQUESTED
+            - CANCELLED
+            - DUE
+            - COMPLETED
+        requested_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+    AccountDeletionStatusResponse:
+      description: The acting user's most recent deletion request, or null.
+      type: object
+      required:
+        - request
+      additionalProperties: false
+      properties:
+        request:
+          description: The request, or null when there has never been one. Same fields as DeletionRequestResponse.
+          type: [object, 'null']
+          required:
+            - deletion_request_id
+            - state
+            - requested_at
+            - version
+          additionalProperties: false
+          properties:
+            deletion_request_id:
+              type: string
+              format: uuid
+            state:
+              type: string
+              enum:
+                - REQUESTED
+                - CANCELLED
+                - DUE
+                - COMPLETED
+            requested_at:
+              type: string
+              format: date-time
+            version:
+              type: integer
     ConsentRequest:
       description: A consent grant or withdrawal; the body may be empty.
       type: object

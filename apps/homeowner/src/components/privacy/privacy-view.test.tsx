@@ -1,0 +1,93 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import { CONSENT_TYPES, NOT_FOR_RELEASE } from '../../lib/privacy/copy';
+import { PrivacyView, type PrivacyViewProps } from './privacy-view';
+
+const noop = () => undefined;
+const base: PrivacyViewProps = {
+  consents: CONSENT_TYPES.map((consent_type) => ({ consent_type, status: 'NOT_GRANTED' })),
+  history: [],
+  accountStatus: 'ACTIVE',
+  deletion: null,
+  pending: undefined,
+  stepUp: false,
+  notice: undefined,
+  failure: null,
+  onGrant: noop,
+  onWithdraw: noop,
+  onClose: noop,
+  onRequestDeletion: noop,
+  onCancelDeletion: noop,
+};
+const render = (props: Partial<PrivacyViewProps> = {}): string =>
+  renderToStaticMarkup(<PrivacyView {...base} {...props} />);
+
+describe('FIX-ID-006 Part A privacy screen', () => {
+  it('AC-01: shows all five consents with state and history, each with its own action', () => {
+    const html = render({
+      consents: [
+        { consent_type: 'media_capture', status: 'GRANTED' },
+        { consent_type: 'marketing', status: 'WITHDRAWN' },
+      ],
+      history: [
+        { consent_type: 'media_capture', status: 'GRANTED', recorded_at: '2026-11-01T10:00:00Z' },
+        { consent_type: 'marketing', status: 'GRANTED', recorded_at: '2026-11-01T10:00:00Z' },
+        { consent_type: 'marketing', status: 'WITHDRAWN', recorded_at: '2026-11-02T10:00:00Z' },
+      ],
+    });
+    for (const type of CONSENT_TYPES) expect(html).toContain(`data-consent="${type}"`);
+    expect(html).toContain('Withdraw Photos and video');
+    expect(html).toContain('Give Marketing messages');
+    expect(html).toContain('Give Audio narration');
+    expect(html).toContain('Given on');
+    expect(html).toContain('Withdrawn on');
+  });
+
+  it('AC-11: every explanation carries the not-for-release marker', () => {
+    const html = render();
+    expect(html).toContain(NOT_FOR_RELEASE);
+    expect(html.split(NOT_FOR_RELEASE).length - 1).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows the deletion states: none, requested with cancel, due without cancel, completed', () => {
+    expect(render()).toContain('Request deletion');
+    const requested = render({ deletion: { state: 'REQUESTED' } });
+    expect(requested).toContain('Cancel the deletion request');
+    expect(requested).not.toContain('>Request deletion<');
+    const due = render({ deletion: { state: 'DUE' } });
+    expect(due).toContain('can no longer be cancelled here');
+    expect(due).not.toContain('Cancel the deletion request');
+    expect(render({ deletion: { state: 'COMPLETED' } })).toContain('request is complete');
+    expect(render({ deletion: { state: 'CANCELLED' } })).toContain('Request deletion');
+  });
+
+  it('AC-02: the step-up panel shows when the server asked for a fresh sign-in', () => {
+    const html = render({ stepUp: true });
+    expect(html).toContain('Sign in again to continue');
+    expect(html).toContain('role="alert"');
+    expect(render()).not.toContain('Sign in again to continue');
+  });
+
+  it('a closed account shows only that it is closed: no consent, close or deletion action (the server refuses them)', () => {
+    const html = render({ accountStatus: 'CLOSED' });
+    expect(html).toContain('Your account is closed');
+    expect(html).not.toContain('Close my account');
+    expect(html).not.toContain('Request deletion');
+    expect(html).not.toContain('data-consent=');
+  });
+
+  it('disables every action while one is in flight', () => {
+    const html = render({ pending: 'close' });
+    expect(html).toContain('disabled=""');
+    expect(html).not.toMatch(/<button type="button">/);
+  });
+
+  it('the copy states no period, deadline or right (nothing invented)', () => {
+    const copy = readFileSync(join(__dirname, '../../lib/privacy/copy.ts'), 'utf8');
+    expect(copy).not.toMatch(/\b\d+\s*(day|days|hour|hours|week|weeks|month|months|year)\b/i);
+  });
+});

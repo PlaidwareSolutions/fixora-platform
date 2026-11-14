@@ -966,6 +966,9 @@ export const SELF_SERVICE_KEYS: readonly string[] = Object.freeze([
   'communication-preference.read',
   'communication-preference.update',
   'account.close',
+  'account.deletion.request',
+  'account.deletion.cancel',
+  'account.deletion.read',
   'household.create',
   'household-invitation.accept',
 ]);

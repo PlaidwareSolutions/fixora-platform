@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:account_deletion_cancelled:v1",
+  "title": "fixora.customer_identity.account_deletion_cancelled payload, version 1",
+  "description": "A user cancelled their own deletion request before it was due (CancelAccountDeletion, FIX-ID-006 Part A). Registered by FIX-ID-006. Identifiers and the instant only (Canonical Event Catalog section 12; FD-14 statement 3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["deletion_request_id", "user_id", "cancelled_at"],
+  "properties": {
+    "deletion_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "cancelled_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -82,6 +82,8 @@ export type {
   UserAccountPayloadV1,
   UserClosedPayloadV1,
   UserDeletionDuePayloadV1,
+  AccountDeletionRequestedPayloadV1,
+  AccountDeletionCancelledPayloadV1,
 } from './customer-identity.js';
 
 // FIX-HOME-004 D4: the seven registered Home Intelligence payloads
