@@ -1,6 +1,6 @@
 # FIX-FUL-004 - Marketplace Fulfillment: canonical events and consumers
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 04 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P0  

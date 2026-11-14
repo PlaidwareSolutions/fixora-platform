@@ -506,7 +506,15 @@ export function compute(root, options = {}) {
         message: `status DONE on ${main.ref} but no implementation commit is reachable`,
       });
     }
-    if (mergedWithoutClosure(mainStatus, mergedCommits.length)) {
+    // Closure in flight: a tree whose own status closes the requirement (DONE, IN_PROGRESS or
+    // BLOCKED) is the closing pull request, so the main-side mismatch is not reported against it —
+    // otherwise a merge that landed with READY (the FIX-FUL-004 incident of 2026-11-14) deadlocks
+    // every pull request, including the one that repairs the status. On main's own runs the tree
+    // and the ref are the same text, so the discrepancy stays fully enforced there.
+    if (
+      mergedWithoutClosure(mainStatus, mergedCommits.length) &&
+      mergedWithoutClosure(worktreeStatus ?? mainStatus, mergedCommits.length)
+    ) {
       discrepancies.push({
         code: 'MERGED_COMMIT_WITHOUT_DONE_STATUS',
         id,
