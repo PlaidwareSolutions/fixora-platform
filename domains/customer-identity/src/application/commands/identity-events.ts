@@ -176,7 +176,12 @@ const EVENT_SPECS: Readonly<Record<string, EventSpec>> = Object.freeze({
   // FIX-ID-006 Part A: identifiers and the instant only
   ACCOUNT_DELETION_REQUESTED: spec(
     ACCOUNT_DELETION_REQUESTED,
-    pick('ACCOUNT_DELETION_REQUESTED', ['deletion_request_id', 'user_id', 'requested_at']),
+    pick('ACCOUNT_DELETION_REQUESTED', [
+      'deletion_request_id',
+      'user_id',
+      'origin',
+      'requested_at',
+    ]),
   ),
   ACCOUNT_DELETION_CANCELLED: spec(
     ACCOUNT_DELETION_CANCELLED,

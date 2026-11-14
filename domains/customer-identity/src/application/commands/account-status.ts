@@ -345,6 +345,7 @@ async function close(
           facts: {
             deletion_request_id: recorded.request.id,
             user_id: userId,
+            origin: 'CLOSURE',
             requested_at: recorded.request.requestedAt.toISOString(),
           },
         },

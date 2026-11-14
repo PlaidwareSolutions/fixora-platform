@@ -150,8 +150,20 @@ export function PrivacyView(props: PrivacyViewProps) {
           {props.deletion?.state === 'DUE' ? (
             <p data-testid="deletion-state">{DELETION_COPY.due}</p>
           ) : null}
-          {props.deletion?.state === 'CANCELLED' ? (
-            <p data-testid="deletion-state">Your deletion request was cancelled.</p>
+          {props.deletion === null || props.deletion.state === 'CANCELLED' ? (
+            <>
+              {props.deletion === null ? null : (
+                <p data-testid="deletion-state">Your deletion request was cancelled.</p>
+              )}
+              <p>{DELETION_COPY.closedAskAgain}</p>
+              <button
+                type="button"
+                disabled={props.pending !== undefined}
+                onClick={props.onRequestDeletion}
+              >
+                {DELETION_COPY.request}
+              </button>
+            </>
           ) : null}
         </section>
       ) : (

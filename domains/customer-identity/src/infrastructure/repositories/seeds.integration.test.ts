@@ -93,7 +93,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     // technician also holds contractor.read) and three technician self keys; FIX-RISK-010's
     // identity-eligibility-block-permissions adds the three eligibility-block keys, platform_admin
     // only (apps/api risk-permissions suite); FIX-RISK-012's identity-manual-override-permissions
-    // adds the two manual-override keys, platform_admin only (same suite); FIX-CON-002's identity-contractor-profile-permissions adds contractor.update (contractor_admin and platform_admin) and contractor.agreement.accept (contractor_admin only); FIX-CON-011's identity-organization-multi-admin adds organization-member.roles.change (contractor_admin and platform_admin); FIX-FUL-002's identity-fulfillment-permissions adds service-request.create, .read and .cancel (property-typed; household owner and member) and dispatch.match, dispatch.escalate and dispatch.exception.read (platform_admin); FIX-FUL-002 Part B's identity-fulfillment-part-b-permissions adds appointment.reschedule and .cancel (property-typed; household owner), eight organization-typed technician keys (technician) and dispatch.assign (platform_admin); FIX-ID-006's identity-deletion-requests adds account.deletion.request (homeowner) and the own-context account.deletion.cancel and .read (no role link)
+    // adds the two manual-override keys, platform_admin only (same suite); FIX-CON-002's identity-contractor-profile-permissions adds contractor.update (contractor_admin and platform_admin) and contractor.agreement.accept (contractor_admin only); FIX-CON-011's identity-organization-multi-admin adds organization-member.roles.change (contractor_admin and platform_admin); FIX-FUL-002's identity-fulfillment-permissions adds service-request.create, .read and .cancel (property-typed; household owner and member) and dispatch.match, dispatch.escalate and dispatch.exception.read (platform_admin); FIX-FUL-002 Part B's identity-fulfillment-part-b-permissions adds appointment.reschedule and .cancel (property-typed; household owner), eight organization-typed technician keys (technician) and dispatch.assign (platform_admin); FIX-ID-006's identity-deletion-requests adds the own-context account.deletion.request, .cancel and .read (no role link)
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
@@ -104,7 +104,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     );
     expect(linked).toEqual([
       { role: 'contractor_admin', links: 18 },
-      { role: 'homeowner', links: 19 },
+      { role: 'homeowner', links: 18 },
       { role: 'platform_admin', links: 73 },
       { role: 'technician', links: 12 },
     ]);

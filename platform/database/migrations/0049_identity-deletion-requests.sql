@@ -90,22 +90,14 @@ CREATE TRIGGER deletion_requests_reject_truncate
 COMMENT ON TABLE identity.deletion_requests IS
   'A user''s own account-deletion request and its state (FIX-ID-006). Internal id and instants only; never deleted.';
 
--- Permissions: keys with no resource type. account.deletion.request carries the R18 recovery mark
--- and is granted to homeowner. account.deletion.cancel and account.deletion.read are OWN-CONTEXT keys
--- like account.read (ADR-0012 FIX-ID-005 D3): the Authorizer allows them to the acting user on their
--- own request in every account status, a CLOSED account included (closing opens a deletion request,
--- so its holder must be able to see and cancel it), so they are linked to no role.
+-- Permissions: three keys with no resource type, ALL own-context (the Authorizer allows them to the
+-- acting user on their own request in every account status, a CLOSED account included, FIX-ID-005 D3
+-- pattern), so they are linked to no role. Closing an account opens a deletion request (counsel round
+-- 14), so a closed holder must be able to see it, cancel it and ask again after cancelling (HIGH
+-- review finding 2). account.deletion.request and .cancel carry the R18 recovery mark.
 INSERT INTO identity.permissions (key, resource_type, recovery_allowed)
 VALUES
   ('account.deletion.request', NULL, true),
   ('account.deletion.cancel', NULL, true),
   ('account.deletion.read', NULL, false)
 ON CONFLICT (key) DO NOTHING;
-
-INSERT INTO identity.role_permissions (role_id, permission_id)
-SELECT r.id, p.id
-FROM identity.roles r
-CROSS JOIN identity.permissions p
-WHERE r.key = 'homeowner'
-  AND p.key = 'account.deletion.request'
-ON CONFLICT (role_id, permission_id) DO NOTHING;

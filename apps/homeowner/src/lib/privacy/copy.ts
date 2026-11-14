@@ -63,6 +63,7 @@ export const DELETION_COPY = Object.freeze({
   completed: 'Your deletion request is complete.',
   needsClosure:
     'A deletion request goes ahead only once your account is closed. Closing is permanent.',
+  closedAskAgain: 'You can ask for deletion again. Your account stays closed either way.',
   closedPending:
     'Closing your account opened a deletion request. You can cancel it until it is due; cancelling does not reopen the account.',
 });

@@ -72,12 +72,13 @@ describe('FIX-ID-006 Part A privacy screen', () => {
     expect(render()).not.toContain('Sign in again to continue');
   });
 
-  it('a closed account shows only that it is closed: no consent, close or deletion action (the server refuses them)', () => {
+  it('a closed account shows no consent or close action (the server refuses them) and can ask for deletion', () => {
     const html = render({ accountStatus: 'CLOSED' });
     expect(html).toContain('Your account is closed');
     expect(html).not.toContain('Close my account');
-    expect(html).not.toContain('Request deletion');
     expect(html).not.toContain('data-consent=');
+    // with no request open (a closed account always has one, unless cancelled) it can ask again
+    expect(html).toContain('Request deletion');
   });
 
   it('a closed account shows the deletion request its closure opened, with cancel while it is only requested', () => {
@@ -87,9 +88,10 @@ describe('FIX-ID-006 Part A privacy screen', () => {
     expect(requested).toContain('does not reopen');
     const due = render({ accountStatus: 'CLOSED', deletion: { state: 'DUE' } });
     expect(due).not.toContain('Cancel the deletion request');
-    expect(render({ accountStatus: 'CLOSED', deletion: { state: 'CANCELLED' } })).toContain(
-      'was cancelled',
-    );
+    const cancelled = render({ accountStatus: 'CLOSED', deletion: { state: 'CANCELLED' } });
+    expect(cancelled).toContain('was cancelled');
+    // no dead end: a closed holder can ask again (HIGH review finding 2)
+    expect(cancelled).toContain('Request deletion');
   });
 
   it('disables every action while one is in flight', () => {

@@ -85,6 +85,9 @@ test('AC-01, AC-02, AC-03, AC-10, AC-11: consents, a deletion request with step-
   await expect(page.getByTestId('deletion-state')).toContainText('Closing your account opened');
   await page.getByRole('button', { name: 'Cancel the deletion request' }).click();
   await expect(page.getByTestId('deletion-state')).toContainText('was cancelled');
+  // HIGH review finding 2: no dead end, a closed holder can ask again
+  await page.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(page.getByTestId('deletion-state')).toContainText('Closing your account opened');
   await expect(page.getByRole('heading', { name: 'Your account is closed' })).toBeVisible();
   await checkAccessibility();
 });

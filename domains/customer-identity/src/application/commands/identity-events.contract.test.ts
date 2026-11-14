@@ -197,6 +197,7 @@ const PRODUCED: readonly (readonly [IdentityEventFacts, EventActor])[] = [
     facts('ACCOUNT_DELETION_REQUESTED', 'deletion_request', R, {
       deletion_request_id: R,
       user_id: U,
+      origin: 'REQUEST',
       requested_at: '2026-11-12T09:15:00.000Z',
     }),
     USER,

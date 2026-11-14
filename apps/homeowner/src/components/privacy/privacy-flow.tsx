@@ -81,6 +81,22 @@ export function PrivacyFlow() {
         deletion.retry();
       } else setFailure({ state: outcome.state, failure: outcome.failure });
     };
+    const requestClosed = async () => {
+      setFailure(undefined);
+      setNotice(undefined);
+      setStepUp(false);
+      const outcome = await commands.run('request-deletion', 'request-deletion', (intent) =>
+        api.call('requestAccountDeletion', {
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      );
+      if (outcome.ok) {
+        setNotice('Your deletion request is recorded.');
+        deletion.retry();
+      } else if (outcome.state === 'session_expired') setStepUp(true);
+      else setFailure({ state: outcome.state, failure: outcome.failure });
+    };
     return (
       <PrivacyView
         consents={[]}
@@ -88,7 +104,7 @@ export function PrivacyFlow() {
         accountStatus="CLOSED"
         deletion={deletion.result.data.request}
         pending={commands.pending}
-        stepUp={false}
+        stepUp={stepUp && status === 'session_expired'}
         notice={notice}
         failure={
           failure === undefined ? null : (
@@ -98,7 +114,7 @@ export function PrivacyFlow() {
         onGrant={() => undefined}
         onWithdraw={() => undefined}
         onClose={() => undefined}
-        onRequestDeletion={() => undefined}
+        onRequestDeletion={() => void requestClosed()}
         onCancelDeletion={() => void cancelClosed()}
       />
     );

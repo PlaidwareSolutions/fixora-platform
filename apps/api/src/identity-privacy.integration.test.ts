@@ -177,7 +177,7 @@ describe('FIX-ID-006 Part A privacy controls through the API', () => {
     expect(JSON.stringify(audit)).not.toMatch(/@/);
   });
 
-  test('counsel round 14: closing opens a deletion request; a CLOSED holder holds exactly the two own-context deletion keys and can cancel; everything else stays denied', async () => {
+  test('counsel round 14: closing opens a deletion request; a CLOSED holder holds exactly the three own-context deletion keys, can cancel and ask again; everything else stays denied', async () => {
     const user: Person = await activeUser(a());
     const closed = await call('closeOwnAccount', 'POST', '/api/v1/me/close', user.principal, {
       expected_version: user.version,
@@ -192,8 +192,8 @@ describe('FIX-ID-006 Part A privacy controls through the API', () => {
     expect(origin[0]?.origin).toBe('CLOSURE');
     // the request the closure opened is visible to its holder
     expect((await status(user.principal)).data.request).toMatchObject({ state: 'REQUESTED' });
-    // a further request is refused (not own-context), as is every other read and write
-    expect((await request(user.principal)).status).toBe(403);
+    // a further request while one is open returns the earlier one; every other read and write is refused
+    expect((await request(user.principal)).status).toBe(200);
     const consents = await call(
       'getEffectiveConsent',
       'GET',
@@ -224,17 +224,51 @@ describe('FIX-ID-006 Part A privacy controls through the API', () => {
     );
     expect(account?.status).toBe('CLOSED');
     expect(await requests(user.userId)).toEqual([{ state: 'CANCELLED' }]);
+    // HIGH review finding 2: no dead end, the closed holder can ask again
+    const again = await request(user.principal);
+    expect([again.status, again.data.state]).toEqual([201, 'REQUESTED']);
+    expect(await requests(user.userId)).toEqual([{ state: 'CANCELLED' }, { state: 'REQUESTED' }]);
   });
 
-  test('an unregistered principal is refused the own-context deletion routes (the key allows any principal; the pipeline requires a registered actor)', async () => {
+  test('an unregistered principal and an erased one are refused the three own-context deletion routes with API_ACTOR_NOT_REGISTERED (the keys allow any principal; the pipeline requires a registered actor)', async () => {
     const outsider = a().principal();
-    for (const [op, method, path] of [
-      ['getAccountDeletionStatus', 'GET', '/api/v1/me/deletion-request'],
-      ['cancelAccountDeletion', 'POST', '/api/v1/me/deletion-request/cancel'],
-    ] as const) {
-      const answered = await call(op, method, path, outsider);
-      expect([op, answered.status]).not.toEqual([op, 200]);
-      expect(answered.status).toBeGreaterThanOrEqual(400);
+    // an erased user: the erase deletes the provider reference, so the principal resolves as unmapped
+    const erased: Person = await activeUser(a());
+    await call('closeOwnAccount', 'POST', '/api/v1/me/close', erased.principal, {
+      expected_version: erased.version,
+    });
+    for (const sqlText of [
+      'DELETE FROM identity.auth_identity_references WHERE user_id = $1',
+      'DELETE FROM identity.communication_preferences WHERE user_id = $1',
+      'DELETE FROM identity.user_profiles WHERE user_id = $1',
+      'UPDATE identity.users SET erased_at = now(), updated_at = now(), version = version + 1 WHERE id = $1',
+    ]) {
+      await sql(sqlText, [erased.userId]);
     }
+    for (const who of [outsider, erased.principal]) {
+      for (const [op, method, path] of [
+        ['getAccountDeletionStatus', 'GET', '/api/v1/me/deletion-request'],
+        ['requestAccountDeletion', 'POST', '/api/v1/me/deletion-request'],
+        ['cancelAccountDeletion', 'POST', '/api/v1/me/deletion-request/cancel'],
+      ] as const) {
+        const answered = await call(op, method, path, who);
+        expect([op, answered.status, answered.code]).toEqual([op, 403, 'API_ACTOR_NOT_REGISTERED']);
+      }
+    }
+  });
+
+  test('HIGH review: cancelling a request that is already due is refused with IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE', async () => {
+    const user: Person = await activeUser(a());
+    expect((await request(user.principal)).status).toBe(201);
+    await sql(
+      "UPDATE identity.deletion_requests SET state = 'DUE', due_at = now() WHERE user_id = $1",
+      [user.userId],
+    );
+    const refused = await cancel(user.principal);
+    expect([refused.status, refused.code]).toEqual([
+      409,
+      'IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE',
+    ]);
+    expect(await requests(user.userId)).toEqual([{ state: 'DUE' }]);
   });
 });

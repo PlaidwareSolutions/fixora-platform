@@ -134,19 +134,69 @@ describe('FIX-ID-006 Part A deletion requests and consent history against a real
     expect(after.rows[0]).toMatchObject({ status: 'ACTIVE', erased_at: null });
   });
 
-  test('closing opens a deletion request; a closed account is refused a further request; a cancel with no open request is NOT_FOUND', async () => {
+  test('closing opens a deletion request (origin CLOSURE, event origin CLOSURE); a closed holder who cancels it can ask again; a cancel with no open request is NOT_FOUND', async () => {
     const closed = await userAt(h(), 'CLOSED');
-    const refused = await h().run((tx) =>
+    expect(await states(closed.userId)).toEqual(['REQUESTED']);
+    // a request while one is open returns the earlier one and writes nothing
+    const again = await h().run((tx) =>
       h().app.commands.requestAccountDeletion(tx, { actor: as(closed.userId) }),
     );
-    expect(codeOf(refused)).toBe('IDENTITY_ACCOUNT_RESTRICTED');
-    // closing opened the request (counsel round 14), so the refused request left only that one
+    expect(valueOf(again).outcome).toBe('unchanged');
     expect(await states(closed.userId)).toEqual(['REQUESTED']);
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.cancelAccountDeletion(tx, { actor: as(closed.userId) }),
+      ),
+    );
+    const reasked = valueOf(
+      await h().run((tx) =>
+        h().app.commands.requestAccountDeletion(tx, { actor: as(closed.userId) }),
+      ),
+    );
+    expect(reasked.outcome).toBe('created');
+    expect(await states(closed.userId)).toEqual(['CANCELLED', 'REQUESTED']);
+    const events = await readOutboxEvents(db(), { aggregateId: reasked.data.deletion_request_id });
+    expect(events.map((event) => (event.payload_json as { origin?: string }).origin)).toEqual([
+      'REQUEST',
+    ]);
     const active = await userAt(h(), 'ACTIVE');
     const none = await h().run((tx) =>
       h().app.commands.cancelAccountDeletion(tx, { actor: as(active.userId) }),
     );
     expect(codeOf(none)).toBe('IDENTITY_DELETION_REQUEST_NOT_FOUND');
+  });
+
+  test('HIGH review: closing while an explicit request is open keeps exactly one request, writes no second audit row and no second event', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    const made = valueOf(
+      await h().run((tx) =>
+        h().app.commands.requestAccountDeletion(tx, { actor: as(user.userId) }),
+      ),
+    );
+    const requestAudits = async () =>
+      (await readAuditEvents(db(), { actorId: user.userId })).filter(
+        (row) => row.action === 'identity.deletion_request.request',
+      ).length;
+    const requestEvents = async () =>
+      (await readOutboxEvents(db(), { aggregateId: made.data.deletion_request_id })).length;
+    expect([await requestAudits(), await requestEvents()]).toEqual([1, 1]);
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.closeOwnAccount(tx, {
+          actor: as(user.userId),
+          body: { expected_version: user.version },
+        }),
+      ),
+    );
+    expect(await states(user.userId)).toEqual(['REQUESTED']);
+    expect([await requestAudits(), await requestEvents()]).toEqual([1, 1]);
+    const origin = await db().transaction((tx) =>
+      tx.query<{ origin: string }>(
+        'SELECT origin FROM identity.deletion_requests WHERE user_id = $1',
+        [user.userId],
+      ),
+    );
+    expect(origin.rows).toEqual([{ origin: 'REQUEST' }]);
   });
 
   test('a request can be cancelled before it is due, then asked for again; the body must be empty', async () => {

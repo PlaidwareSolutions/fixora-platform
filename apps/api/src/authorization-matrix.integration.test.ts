@@ -51,8 +51,6 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-ID-007 (0030): accepting an invitation and one's own memberships
     'organization-invitation.accept',
     'organization-membership.list',
-    // FIX-ID-006 Part A (0049): asking for deletion; cancel and read are own-context, linked to no role
-    'account.deletion.request',
   ],
   // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
   // holds none until the requirements that own the technician routes declare them (R16)
@@ -349,14 +347,19 @@ describe('FIX-ID-005 the authorization matrix (D12; AC-12, AC-14)', () => {
     const ownContext = IDENTITY_PERMISSIONS.filter((declared) => declared.ownContext)
       .map((declared) => declared.permission.key)
       .sort(byCodePoint);
-    // FIX-ID-006: the two deletion-request keys are own-context so a CLOSED holder can read and
+    // FIX-ID-006: the three deletion-request keys are own-context so a CLOSED holder can read and
     // cancel the request their closure opened, but their routes do not allow an unregistered
     // principal: the pipeline refuses an unmapped actor first
-    const registeredOnly = ['account.deletion.cancel', 'account.deletion.read'];
+    const registeredOnly = [
+      'account.deletion.cancel',
+      'account.deletion.read',
+      'account.deletion.request',
+    ];
     expect(unregistered).toEqual(ownContext.filter((key) => !registeredOnly.includes(key)));
     expect(ownContext).toEqual([
       'account.deletion.cancel',
       'account.deletion.read',
+      'account.deletion.request',
       'account.read',
       'account.register',
     ]);

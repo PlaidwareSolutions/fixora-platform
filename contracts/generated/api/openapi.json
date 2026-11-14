@@ -1386,7 +1386,7 @@
       "post": {
         "operationId": "requestAccountDeletion",
         "summary": "Request account deletion",
-        "description": "RequestAccountDeletion (FIX-ID-006): records the acting user's own request for deletion and returns it (201); a repeat while a request is open returns the earlier one (200). Erases nothing and does not close the account. Needs a sign-in within 15 minutes (ADR-0014). Open to a suspended account (R18 mark). Permission account.deletion.request.",
+        "description": "RequestAccountDeletion (FIX-ID-006): records the acting user's own request for deletion and returns it (201); a repeat while a request is open returns the earlier one (200). Erases nothing and does not close the account. Needs a sign-in within 15 minutes (ADR-0014). An own-context permission: open to a suspended or closed account, so a closed holder who cancelled the request their closure opened can ask again. Permission account.deletion.request.",
         "security": [
           {
             "bearerAuth": []

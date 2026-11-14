@@ -21,6 +21,7 @@ import { isRecord } from '@fixora/shared-types';
 import {
   ACCOUNT_DELETION_CANCEL,
   ACCOUNT_DELETION_READ,
+  ACCOUNT_DELETION_REQUEST,
 } from '../commands/account-deletion-request.js';
 import { ACCOUNT_READ } from './current-user.js';
 import type { Permission } from '../../domain/aggregates/role-catalog.js';
@@ -43,8 +44,8 @@ import { ACCOUNT_REGISTER } from '../commands/register-user.js';
  * 1. The principal is resolved through `AuthIdentityReference` to its User; an unmapped or erased
  *    principal is unmapped. Nothing in provider claims is read: the request carries provider and
  *    subject only (R1).
- * 2. **Own context** (D3): `account.register`, `account.read` and, since FIX-ID-006, the two
- *    deletion-request keys `account.deletion.cancel` and `account.deletion.read` (closing an account
+ * 2. **Own context** (D3): `account.register`, `account.read` and, since FIX-ID-006, the three
+ *    deletion-request keys `account.deletion.request`, `.cancel` and `.read` (closing an account
  *    opens a deletion request, so a `CLOSED` holder must see and cancel it; a `CLOSED` account holds
  *    no other key), the declarations marked `ownContext`, are allowed to every authenticated principal, mapped or not, in every status, on
  *    no resource or on `user:<own id>`. An unmapped principal is allowed nothing else.
@@ -118,7 +119,13 @@ export const IDENTITY_AUTHORIZATION_DURATION = defineHistogram({
 
 /** The own-context keys (D3): the declarations marked `ownContext`, never literals. */
 export const OWN_CONTEXT_PERMISSION_KEYS: ReadonlySet<string> = new Set(
-  [ACCOUNT_REGISTER, ACCOUNT_READ, ACCOUNT_DELETION_CANCEL, ACCOUNT_DELETION_READ]
+  [
+    ACCOUNT_REGISTER,
+    ACCOUNT_READ,
+    ACCOUNT_DELETION_REQUEST,
+    ACCOUNT_DELETION_CANCEL,
+    ACCOUNT_DELETION_READ,
+  ]
     .filter((declared) => declared.ownContext)
     .map((declared) => declared.permission.key),
 );

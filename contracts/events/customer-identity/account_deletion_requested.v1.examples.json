@@ -15,7 +15,8 @@
     "payload": {
       "deletion_request_id": "5e3d2c2b-1d0f-4b80-9f3c-000000006001",
       "user_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000004001",
-      "requested_at": "2026-11-12T09:15:00Z"
+      "requested_at": "2026-11-12T09:15:00Z",
+      "origin": "REQUEST"
     },
     "metadata": {
       "producer": "customer-identity",

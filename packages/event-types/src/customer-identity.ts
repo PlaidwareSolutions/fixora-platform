@@ -153,6 +153,8 @@ export interface UserDeletionDuePayloadV1 {
 export interface AccountDeletionRequestedPayloadV1 {
   readonly deletion_request_id: string;
   readonly user_id: string;
+  /** `REQUEST`: the user asked; `CLOSURE`: closing the account opened it (counsel round 14). */
+  readonly origin: 'REQUEST' | 'CLOSURE';
   readonly requested_at: string;
 }
 

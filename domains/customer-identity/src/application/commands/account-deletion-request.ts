@@ -3,7 +3,6 @@ import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import {
-  IDENTITY_ACCOUNT_RESTRICTED,
   IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE,
   IDENTITY_DELETION_REQUEST_NOT_FOUND,
   IDENTITY_USER_ERASED,
@@ -41,9 +40,10 @@ import { declareIdentityPermission } from './permission.js';
 
 export const ACCOUNT_DELETION_REQUEST = declareIdentityPermission({
   key: 'account.deletion.request',
+  ownContext: true,
   recoveryAllowed: true,
   description:
-    "Ask for one's own account to be deleted (RequestAccountDeletion). Carries the ADR-0012 R18 mark: open to a suspended account.",
+    "Ask for one's own account to be deleted (RequestAccountDeletion). Own-context (the Authorizer allows it to the acting user in every account status): a CLOSED holder who cancelled the request their closure opened must be able to ask again (HIGH review finding 2).",
 });
 
 export const ACCOUNT_DELETION_CANCEL = declareIdentityPermission({
@@ -108,14 +108,6 @@ export function requestAccountDeletion(
       const actor = assertUserActor(input.actor, 'RequestAccountDeletion');
       readBody(input.body, []);
       await lockedUser(runtime, tx, actor.userId);
-      const account = await runtime.store.loadAccount(tx, actor.userId);
-      // the authorizer denies a closed account first; this is the backstop (plan D6)
-      if (account === undefined) throw new AppError(IDENTITY_USER_NOT_FOUND);
-      if (account.user.status === 'CLOSED') {
-        throw new AppError(IDENTITY_ACCOUNT_RESTRICTED, {
-          details: { operation: 'RequestAccountDeletion', account_status: 'CLOSED' },
-        });
-      }
       const now = runtime.clock();
       const { request, created } = await runtime.store.recordDeletionRequest(tx, {
         userId: actor.userId,
@@ -147,6 +139,7 @@ export function requestAccountDeletion(
             facts: {
               deletion_request_id: request.id,
               user_id: actor.userId,
+              origin: 'REQUEST',
               requested_at: iso(request.requestedAt),
             },
           },
