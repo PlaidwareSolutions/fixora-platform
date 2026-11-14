@@ -278,4 +278,7 @@ appends its entry to the registry in its own pull request; entries are never rem
   which no domain specification publishes and the canonical event registry does not contain. It is
   not transcribed into `consumes` and not added to the registry; the manifest carries no field for
   it because Day-4 section 57 defines none. Recorded in `docs/implementation/FIX-REPO-004-plan.md`.
-  Reconciliation belongs to the specification and registry owners.
+  Reconciliation belongs to the specification and registry owners. FIX-FUL-004's review ruling
+  (2026-11-14): exactly fourteen events, the entry is marked reserved with no producer in
+  section 10, nothing consumes it; any future trigger is a request-to-cancel event owned by the
+  requesting domain.

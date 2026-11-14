@@ -159,12 +159,19 @@ export const offerExpiryJob = (
   value: unknown,
 ): SystemActor => systemActorOf(runtime, OFFER_EXPIRY_JOB_KEY, operation, value);
 
+/** The three consumers that may withdraw candidacy (FIX-FUL-004 D-7, review item 5), by registry key. */
+export const WITHDRAW_CAPABLE_CONSUMER_KEYS: readonly string[] = Object.freeze([
+  'fulfillment.technician-suspended',
+  'fulfillment.eligibility-block-created',
+  'fulfillment.technician-availability-changed',
+]);
+
 /**
- * A registered Fulfillment consumer actor (FIX-FUL-004 D-7): a `system` actor whose registry entry is
- * of kind `consumer` and whose key is in this domain's namespace. The only system actors, beside the
- * matching job, that `WithdrawAdmission` accepts.
+ * One of the three removal consumers, by registry: a `system` actor of kind `consumer` whose key is in
+ * `WITHDRAW_CAPABLE_CONSUMER_KEYS`. No other Fulfillment consumer (the diagnostic-result consumer
+ * withdraws nothing) and no other system actor passes.
  */
-export function fulfillmentConsumer(
+export function withdrawConsumer(
   runtime: FulfillmentRuntime,
   operation: string,
   value: unknown,
@@ -181,16 +188,16 @@ export function fulfillmentConsumer(
     typeof id !== 'string' ||
     actorViolation(candidate.type, id, registry) !== undefined ||
     entry?.kind !== 'consumer' ||
-    !entry.key.startsWith('fulfillment.')
+    !WITHDRAW_CAPABLE_CONSUMER_KEYS.includes(entry.key)
   ) {
     throw new TypeError(
-      `${operation}: actor must be a registered Fulfillment consumer (FIX-FUL-004)`,
+      `${operation}: actor must be a removal consumer of Fulfillment (FIX-FUL-004)`,
     );
   }
   return Object.freeze({ type: 'system', id: id.toLowerCase() });
 }
 
-/** A user, the matching job or a Fulfillment consumer: who may withdraw an admission. */
+/** A user, the matching job or one of the three removal consumers: who may withdraw an admission. */
 export function userOrMatchingJobOrConsumer(
   runtime: FulfillmentRuntime,
   operation: string,
@@ -202,7 +209,7 @@ export function userOrMatchingJobOrConsumer(
   )?.key;
   return key === MATCHING_JOB_KEY
     ? matchingJob(runtime, operation, value)
-    : fulfillmentConsumer(runtime, operation, value);
+    : withdrawConsumer(runtime, operation, value);
 }
 
 /** A user, or the matching job: the shape of the commands the jobs and the audited script share. */

@@ -14,7 +14,7 @@ schema), the aggregates and the domain-private repositories over it, the closed 
 stable errors and the type-only public contract. FIX-FUL-003
 ([plan](../../docs/implementation/FIX-FUL-003-plan.md)) adds the state machines and the invariant
 rules as pure functions in `src/domain/state-machines`. It holds no command or query (FIX-FUL-002),
-no HTTP route and no policy: those arrive with their own requirements. Since FIX-FUL-004 the domain publishes its fourteen canonical events through the outbox, consumes five events and runs four time-driven jobs.
+no HTTP route and no policy: those arrive with their own requirements. Since FIX-FUL-004 the domain publishes its fourteen canonical events through the outbox, consumes four events and runs four time-driven jobs.
 
 ## Layout
 

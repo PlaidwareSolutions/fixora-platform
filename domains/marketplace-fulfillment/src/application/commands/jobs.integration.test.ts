@@ -264,7 +264,7 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     expect(await attemptsOf(seeded.requestId)).toEqual(['JOB_ERROR_OFFER']);
     expect(await world.offersOf(seeded.requestId)).toEqual([]);
     // backoff: the next run, with no time passed, leaves the request alone
-    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ backoff: 1, failed: 0 });
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ scanned: 0, failed: 0 });
     expect(await attemptsOf(seeded.requestId)).toEqual(['JOB_ERROR_OFFER']);
 
     // the base delay (one minute) passes: failure 2
@@ -273,7 +273,7 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     expect(await attemptsOf(seeded.requestId)).toEqual(['JOB_ERROR_OFFER', 'JOB_ERROR_OFFER']);
     // twice the base (two minutes after failure 2) is not over yet
     world.setNow(new Date(NOW.getTime() + 3 * MIN));
-    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ backoff: 1 });
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ scanned: 0 });
 
     // failure 3 is terminal: the request goes to a person with the reason JOB_FAILED
     world.setNow(new Date(NOW.getTime() + 5 * MIN));
@@ -294,6 +294,63 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     // nothing more happens to it
     expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ scanned: 0 });
     world.resetClock();
+  });
+
+  test('review items 2 and 3: a CREATED request that fails past the limit gets one JOB_FAILED marker, is listed, and stops accumulating errors', async () => {
+    const t = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, t.technicianId);
+    const { app } = world.build();
+    const created = await inTx((tx) =>
+      app.commands.createServiceRequest(tx, {
+        actor: user(randomUUID()),
+        operationId: randomUUID(),
+        propertyId: randomUUID(),
+        diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
+        urgency: 'STANDARD',
+        windows: [HOMEOWNER_WINDOW],
+        postalCode: '77406',
+        scope: SCOPE,
+      }),
+    );
+    const id = created.aggregateId;
+    // the start command's unit of work fails late, so it rolls back
+    const failing = {
+      transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+        db().transaction(async (tx) => {
+          let touched = false;
+          const watched: Transaction = {
+            query: (sql, params) => {
+              if (sql.includes('UPDATE fulfillment.service_requests')) touched = true;
+              return tx.query(sql, params);
+            },
+          };
+          const result = await work(watched);
+          if (touched as boolean) throw new Error('the start failed after its statements');
+          return result;
+        }),
+    };
+    const worker = world.buildWorker({ database: failing });
+    for (const minutes of [0, 2, 5]) {
+      world.setNow(new Date(NOW.getTime() + minutes * MIN));
+      await run(worker.matchServiceRequest);
+    }
+    expect(await attemptsOf(id)).toEqual(['JOB_ERROR_START', 'JOB_ERROR_START', 'JOB_ERROR_START']);
+    expect(await stateOf(id)).toBe('CREATED');
+    expect(
+      await countRows(
+        "SELECT count(*) AS n FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = 'JOB_FAILED'",
+        [id],
+      ),
+    ).toBe(1);
+    const listed = await app.queries.listOpenDispatchExceptions();
+    expect(listed.find((e) => e.service_request_id === id)).toMatchObject({
+      state: 'CREATED',
+      reason: 'JOB_FAILED',
+    });
+    // the marker excludes it in SQL: later runs scan nothing and record nothing more
+    world.setNow(new Date(NOW.getTime() + 600 * MIN));
+    expect(summaryOf(await run(worker.matchServiceRequest))).toMatchObject({ scanned: 0 });
+    expect(await attemptsOf(id)).toHaveLength(3);
   });
 
   test('D-13: UnfulfilledRequestEscalation is deferred while OD-W4-10 is unresolved; a fixture threshold proves the mechanics', async () => {

@@ -11,15 +11,10 @@ import { isRecord } from '@fixora/shared-types';
 import {
   DIAGNOSTIC_RESULT_READY_EVENT_TYPE,
   ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE,
-  SERVICE_REQUEST_CANCELLED_EVENT_TYPE,
   TECHNICIAN_AVAILABILITY_CHANGED_EVENT_TYPE,
   TECHNICIAN_SUSPENDED_EVENT_TYPE,
 } from '../../contracts/events.js';
 import { FULFILLMENT_ACTIVE_ASSIGNMENT_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
-import type { TransitionRecord } from '../../domain/state-machines/common.js';
-import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
-import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
-import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import type { ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
@@ -30,10 +25,10 @@ import {
   systemActorOf,
 } from './job-runtime.js';
 import { withdrawAdmission } from './withdraw-admission.js';
-import { claimOf, claimOperation, handOver } from './runtime.js';
+import { claimOperation } from './runtime.js';
 
 /**
- * The five Fulfillment consumers (FIX-FUL-004 D-7, D-8, D-9; specification section 10; ADR-0011 T3,
+ * The four Fulfillment consumers (FIX-FUL-004 D-7, D-8, D-9; specification section 10; ADR-0011 T3,
  * E1, S4). Each runs inside `consumeOnce` in the runner's transaction, as its OWN registered consumer
  * actor, and writes only `fulfillment` rows through the owning commands and repositories. It reads no
  * other schema. Dedupe is twofold: the platform marker refuses a redelivery before the handler, and
@@ -51,7 +46,6 @@ export const ELIGIBILITY_BLOCK_CREATED_CONSUMER = 'fulfillment.eligibility-block
 export const TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER =
   'fulfillment.technician-availability-changed';
 export const DIAGNOSTIC_RESULT_READY_CONSUMER = 'fulfillment.diagnostic-result-ready';
-export const SERVICE_REQUEST_CANCELLED_CONSUMER = 'fulfillment.service-request-cancelled';
 
 /** The consumers' registry keys are their names (system-actor registry: "a consumer's key is its consumer name"). */
 export const FULFILLMENT_CONSUMER_NAMES = Object.freeze([
@@ -59,7 +53,6 @@ export const FULFILLMENT_CONSUMER_NAMES = Object.freeze([
   ELIGIBILITY_BLOCK_CREATED_CONSUMER,
   TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
   DIAGNOSTIC_RESULT_READY_CONSUMER,
-  SERVICE_REQUEST_CANCELLED_CONSUMER,
 ] as const);
 
 /** The closed codes the consumers record (decision rows and withdrawal reasons). */
@@ -198,57 +191,6 @@ function consumer(
   return defineEventConsumer({ name, eventType, versions: [version], handle });
 }
 
-/**
- * The sweep of a request that is already `CANCELLED` (decision D-3): withdraws any open offer, ends the
- * active assignment and cancels any live appointment, request claim first. An event never cancels a
- * request: that is the owning command's change of state, so any other state is `skipped`.
- */
-async function sweepCancelledRequest(
-  deps: FulfillmentJobRuntime,
-  tx: Transaction,
-  input: { readonly consumer: string; readonly eventId: string; readonly requestId: string },
-): Promise<ConsumerEffect> {
-  const { runtime } = deps;
-  const actor = systemActorOf(runtime, input.consumer);
-  const request = await runtime.requests.loadServiceRequest(tx, input.requestId);
-  if (request?.state !== 'CANCELLED') return 'skipped';
-  const recorded = await claimOperation(
-    runtime,
-    tx,
-    { type: 'ServiceRequest', id: request.id },
-    derivedOperationId(input.consumer, input.eventId, request.id),
-    'SweepCancelledRequest',
-  );
-  if (!recorded) return 'skipped';
-  const now = runtime.clock();
-  const offers = (await runtime.offers.listOffersForRequest(tx, request.id)).filter(isOpenOffer);
-  const active = await runtime.assignments.loadActiveAssignment(tx, request.id);
-  const appointments = (
-    await runtime.appointments.listAppointmentsForRequest(tx, request.id)
-  ).filter((a) => a.state === 'UNSCHEDULED' || a.state === 'SCHEDULED' || a.state === 'CONFIRMED');
-  if (offers.length === 0 && active === undefined && appointments.length === 0) return 'skipped';
-  // the claim first (plan section 5.2), then offers, assignment and appointments
-  const saved = await runtime.requests.saveServiceRequest(tx, claimOf(request));
-  const records: TransitionRecord[] = [];
-  for (const offer of offers) {
-    const withdrawal = withdrawOffer(offer, { reasonCode: 'REQUEST_CANCELLED' });
-    await runtime.offers.saveJobOffer(tx, withdrawal.change);
-    records.push(withdrawal.transition);
-  }
-  if (active !== undefined) {
-    const ended = endAssignment(active, { request: saved, endedAt: now });
-    await runtime.assignments.endAssignment(tx, ended.end);
-    records.push(ended.transition);
-  }
-  for (const appointment of appointments) {
-    const cancelled = cancelAppointment(appointment, { request: saved, now });
-    await runtime.appointments.saveAppointment(tx, cancelled.change);
-    records.push(cancelled.transition);
-  }
-  await handOver(runtime, tx, 'SweepCancelledRequest', records, actor);
-  return 'applied';
-}
-
 export function createFulfillmentConsumers(deps: FulfillmentJobRuntime): readonly EventConsumer[] {
   const { runtime, jobs } = deps;
 
@@ -338,23 +280,6 @@ export function createFulfillmentConsumers(deps: FulfillmentJobRuntime): readonl
           changed = true;
         }
         return changed ? 'applied' : 'skipped';
-      },
-    ),
-
-    consumer(
-      SERVICE_REQUEST_CANCELLED_CONSUMER,
-      SERVICE_REQUEST_CANCELLED_EVENT_TYPE,
-      1,
-      (tx, event) => {
-        // registered and unreachable (A-1, D-3): reads the envelope only, never a payload field
-        if (event.aggregate_type !== 'ServiceRequest' || !isUuid(event.aggregate_id)) {
-          return Promise.resolve('skipped');
-        }
-        return sweepCancelledRequest(deps, tx, {
-          consumer: SERVICE_REQUEST_CANCELLED_CONSUMER,
-          eventId: eventIdOf(SERVICE_REQUEST_CANCELLED_CONSUMER, event),
-          requestId: event.aggregate_id,
-        });
       },
     ),
   ]);

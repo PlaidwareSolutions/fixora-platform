@@ -35,6 +35,17 @@ export interface OpenAdmission {
   readonly requestState: ServiceRequestState;
 }
 
+/**
+ * What a job's list query needs to leave out the requests that wait out their backoff or already carry
+ * the terminal marker (FIX-FUL-004 review item 2): so a row that fails forever can never fill a page and
+ * starve the rows behind it.
+ */
+export interface BackoffFilter {
+  readonly now: Date;
+  readonly baseMs: number;
+  readonly maxMs: number;
+}
+
 export interface JobRepository {
   /** Sent offers whose expiry has passed, soonest expiry first (the partial index `job_offers_open_expiry_idx`). */
   listDueOffers(
@@ -43,12 +54,17 @@ export interface JobRepository {
       readonly offered: JobOfferState;
       readonly asOf: Date;
       readonly limit: number;
+      readonly backoff: BackoffFilter;
     },
   ): Promise<readonly DueOffer[]>;
   /** Requests in one state, oldest state change first (`service_requests_state_changed_idx`). */
   listRequestsInState(
     tx: Transaction,
-    input: { readonly state: ServiceRequestState; readonly limit: number },
+    input: {
+      readonly state: ServiceRequestState;
+      readonly limit: number;
+      readonly backoff: BackoffFilter;
+    },
   ): Promise<readonly RequestStub[]>;
   /** Requests in any of the states that changed state at or before the cutoff, oldest first. */
   listRequestsStalledSince(
@@ -57,6 +73,7 @@ export interface JobRepository {
       readonly states: readonly ServiceRequestState[];
       readonly cutoff: Date;
       readonly limit: number;
+      readonly backoff: BackoffFilter;
     },
   ): Promise<readonly RequestStub[]>;
   /**
@@ -70,6 +87,7 @@ export interface JobRepository {
       readonly offering: ServiceRequestState;
       readonly live: readonly JobOfferState[];
       readonly limit: number;
+      readonly backoff: BackoffFilter;
     },
   ): Promise<readonly RequestStub[]>;
   /** The technician's current admissions on requests in the given states (`match_candidates_technician_idx`). */
@@ -100,10 +118,23 @@ export interface JobRepository {
     },
   ): Promise<readonly RequestStub[]>;
   /**
-   * Requests in the given states whose LATEST decision carries the code: the assigned-technician
-   * exception of decision D-9, which the dispatch exception list shows.
+   * Requests whose ACTIVE assignment is to a technician for whom a decision with the code was recorded
+   * at or after that assignment was made (decision D-9, review item 1): the flag follows the assignment,
+   * so only a reassignment clears it and no later decision row hides it.
    */
-  listRequestsWithLatestDecision(
+  listAssignedRequestsFlagged(
+    tx: Transaction,
+    input: {
+      readonly states: readonly ServiceRequestState[];
+      readonly decisionCode: string;
+      readonly limit: number;
+    },
+  ): Promise<readonly RequestStub[]>;
+  /**
+   * Requests in the given states with a decision carrying the code: the write-once terminal marker of a
+   * job that failed past its limit on a request with no edge to manual dispatch (review item 3).
+   */
+  listRequestsWithDecision(
     tx: Transaction,
     input: {
       readonly states: readonly ServiceRequestState[];
@@ -140,6 +171,43 @@ const assertStates = (states: readonly string[], operation: string): void => {
   );
 };
 
+/**
+ * A request is left out while it waits out its backoff (its latest attempt is a `JOB_ERROR_*` made less
+ * than `min(max, base x 2^(consecutive errors - 1))` ago) or once it carries the terminal `JOB_FAILED`
+ * marker. `$n` is `now`, `$n+1` the base and `$n+2` the cap, in milliseconds; `id` is the request id
+ * column of the outer query.
+ */
+const backoffClause = (id: string, n: number): string => `
+  AND NOT EXISTS (SELECT 1 FROM fulfillment.fulfillment_decisions t
+                  WHERE t.service_request_id = ${id} AND t.decision_code = 'JOB_FAILED')
+  AND NOT EXISTS (
+    SELECT 1 FROM fulfillment.dispatch_attempts l
+    WHERE l.service_request_id = ${id}
+      AND l.attempt_number = (SELECT max(m.attempt_number) FROM fulfillment.dispatch_attempts m
+                              WHERE m.service_request_id = ${id})
+      AND l.outcome_code LIKE 'JOB\\_ERROR\\_%'
+      AND l.attempted_at + (least($${String(n + 2)}::double precision,
+            $${String(n + 1)}::double precision * power(2, least(30, greatest(0, (
+              SELECT count(*) FROM fulfillment.dispatch_attempts e
+              WHERE e.service_request_id = ${id}
+                AND e.attempt_number > coalesce((SELECT max(o.attempt_number)
+                      FROM fulfillment.dispatch_attempts o
+                      WHERE o.service_request_id = ${id}
+                        AND o.outcome_code NOT LIKE 'JOB\\_ERROR\\_%'), 0)) - 1))))
+          * interval '1 millisecond') > $${String(n)}::timestamptz)`;
+
+const backoffParams = (b: BackoffFilter): [Date, number, number] => [b.now, b.baseMs, b.maxMs];
+
+const assertBackoff = (b: BackoffFilter, operation: string): void => {
+  assertThat(isDate(b.now), operation, 'backoff.now', 'a valid Date');
+  assertThat(
+    Number.isFinite(b.baseMs) && b.baseMs >= 0 && Number.isFinite(b.maxMs) && b.maxMs >= 0,
+    operation,
+    'backoff',
+    'non-negative numbers',
+  );
+};
+
 export function createJobRepository(): JobRepository {
   return Object.freeze<JobRepository>({
     async listDueOffers(tx, input) {
@@ -147,6 +215,7 @@ export function createJobRepository(): JobRepository {
       assertTransaction(tx, operation);
       assertThat(isDate(input.asOf), operation, 'asOf', 'a valid Date');
       const limit = assertLimit(input.limit, operation);
+      assertBackoff(input.backoff, operation);
       const { rows } = await tx.query<
         QueryRow & {
           readonly id: string;
@@ -156,9 +225,9 @@ export function createJobRepository(): JobRepository {
         }
       >(
         `SELECT id, service_request_id, technician_id, expires_at FROM fulfillment.job_offers
-         WHERE state = $1 AND expires_at <= $2
+         WHERE state = $1 AND expires_at <= $2 ${backoffClause('service_request_id', 4)}
          ORDER BY expires_at, id LIMIT $3`,
-        [input.offered, input.asOf, limit],
+        [input.offered, input.asOf, limit, ...backoffParams(input.backoff)],
       );
       return Object.freeze(
         rows.map((row) =>
@@ -177,10 +246,11 @@ export function createJobRepository(): JobRepository {
       assertTransaction(tx, operation);
       assertStates([input.state], operation);
       const limit = assertLimit(input.limit, operation);
+      assertBackoff(input.backoff, operation);
       const { rows } = await tx.query<RequestStubRow>(
-        `SELECT id, state, state_changed_at FROM fulfillment.service_requests
-         WHERE state = $1 ORDER BY state_changed_at, id LIMIT $2`,
-        [input.state, limit],
+        `SELECT r.id, r.state, r.state_changed_at FROM fulfillment.service_requests r
+         WHERE r.state = $1 ${backoffClause('r.id', 3)} ORDER BY r.state_changed_at, r.id LIMIT $2`,
+        [input.state, limit, ...backoffParams(input.backoff)],
       );
       return Object.freeze(rows.map(toStub));
     },
@@ -191,11 +261,12 @@ export function createJobRepository(): JobRepository {
       assertStates(input.states, operation);
       assertThat(isDate(input.cutoff), operation, 'cutoff', 'a valid Date');
       const limit = assertLimit(input.limit, operation);
+      assertBackoff(input.backoff, operation);
       const { rows } = await tx.query<RequestStubRow>(
-        `SELECT id, state, state_changed_at FROM fulfillment.service_requests
-         WHERE state = ANY($1::text[]) AND state_changed_at <= $2
-         ORDER BY state_changed_at, id LIMIT $3`,
-        [[...input.states], input.cutoff, limit],
+        `SELECT r.id, r.state, r.state_changed_at FROM fulfillment.service_requests r
+         WHERE r.state = ANY($1::text[]) AND r.state_changed_at <= $2 ${backoffClause('r.id', 4)}
+         ORDER BY r.state_changed_at, r.id LIMIT $3`,
+        [[...input.states], input.cutoff, limit, ...backoffParams(input.backoff)],
       );
       return Object.freeze(rows.map(toStub));
     },
@@ -206,13 +277,15 @@ export function createJobRepository(): JobRepository {
       assertStates([input.offering], operation);
       assertThat(input.live.length > 0, operation, 'live', 'a non-empty list of offer states');
       const limit = assertLimit(input.limit, operation);
+      assertBackoff(input.backoff, operation);
       const { rows } = await tx.query<RequestStubRow>(
         `SELECT r.id, r.state, r.state_changed_at FROM fulfillment.service_requests r
          WHERE r.state = $1 AND NOT EXISTS (
            SELECT 1 FROM fulfillment.job_offers o
            WHERE o.service_request_id = r.id AND o.state = ANY($2::text[]))
+           ${backoffClause('r.id', 4)}
          ORDER BY r.state_changed_at, r.id LIMIT $3`,
-        [input.offering, [...input.live], limit],
+        [input.offering, [...input.live], limit, ...backoffParams(input.backoff)],
       );
       return Object.freeze(rows.map(toStub));
     },
@@ -280,8 +353,28 @@ export function createJobRepository(): JobRepository {
       return Object.freeze(rows.map(toStub));
     },
 
-    async listRequestsWithLatestDecision(tx, input) {
-      const operation = 'listRequestsWithLatestDecision';
+    async listAssignedRequestsFlagged(tx, input) {
+      const operation = 'listAssignedRequestsFlagged';
+      assertTransaction(tx, operation);
+      assertStates(input.states, operation);
+      assertThat(isCode(input.decisionCode), operation, 'decisionCode', 'an upper-case code');
+      const limit = assertLimit(input.limit, operation);
+      const { rows } = await tx.query<RequestStubRow>(
+        `SELECT r.id, r.state, r.state_changed_at
+         FROM fulfillment.service_requests r
+         JOIN fulfillment.assignments a ON a.service_request_id = r.id AND a.ended_at IS NULL
+         WHERE r.state = ANY($1::text[])
+           AND EXISTS (SELECT 1 FROM fulfillment.fulfillment_decisions d
+                       WHERE d.service_request_id = r.id AND d.decision_code = $2
+                         AND d.technician_id = a.technician_id AND d.evaluated_at >= a.assigned_at)
+         ORDER BY r.state_changed_at, r.id LIMIT $3`,
+        [[...input.states], input.decisionCode, limit],
+      );
+      return Object.freeze(rows.map(toStub));
+    },
+
+    async listRequestsWithDecision(tx, input) {
+      const operation = 'listRequestsWithDecision';
       assertTransaction(tx, operation);
       assertStates(input.states, operation);
       assertThat(isCode(input.decisionCode), operation, 'decisionCode', 'an upper-case code');
@@ -289,9 +382,8 @@ export function createJobRepository(): JobRepository {
       const { rows } = await tx.query<RequestStubRow>(
         `SELECT r.id, r.state, r.state_changed_at FROM fulfillment.service_requests r
          WHERE r.state = ANY($1::text[])
-           AND (SELECT d.decision_code FROM fulfillment.fulfillment_decisions d
-                WHERE d.service_request_id = r.id
-                ORDER BY d.evaluated_at DESC, d.created_at DESC, d.id DESC LIMIT 1) = $2
+           AND EXISTS (SELECT 1 FROM fulfillment.fulfillment_decisions d
+                       WHERE d.service_request_id = r.id AND d.decision_code = $2)
          ORDER BY r.state_changed_at, r.id LIMIT $3`,
         [[...input.states], input.decisionCode, limit],
       );

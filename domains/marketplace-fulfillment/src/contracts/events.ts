@@ -11,8 +11,9 @@
  * Every event is appended by the outbox transition sink in the transaction of the state change that
  * names it, from the `TransitionRecord`s the commands hand over. Fulfillment consumes
  * `DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_AVAILABILITY_CHANGED`, `TECHNICIAN_SUSPENDED` and
- * `ELIGIBILITY_BLOCK_CREATED`, and registers (unreachable, decision D-3) the consumer of
- * `SERVICE_REQUEST_CANCELLED`. `ELIGIBILITY_BLOCK_CLEARED` is deliberately not consumed (D-4).
+ * `ELIGIBILITY_BLOCK_CREATED`. `SERVICE_REQUEST_CANCELLED` is neither published nor consumed (A-1,
+ * ruling of the FIX-FUL-004 review: exactly fourteen events, no consumer without a producer);
+ * `ELIGIBILITY_BLOCK_CLEARED` is deliberately not consumed (D-4).
  */
 
 export type {
@@ -96,6 +97,3 @@ export const TECHNICIAN_AVAILABILITY_CHANGED_EVENT_TYPE =
   'fixora.marketplace_supply.technician_availability_changed';
 export const TECHNICIAN_SUSPENDED_EVENT_TYPE = 'fixora.marketplace_supply.technician_suspended';
 export const ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE = 'fixora.trust_risk.eligibility_block_created';
-/** Not registered and produced by no specification (A-1, decision D-3): the consumer is unreachable. */
-export const SERVICE_REQUEST_CANCELLED_EVENT_TYPE =
-  'fixora.marketplace_fulfillment.service_request_cancelled';

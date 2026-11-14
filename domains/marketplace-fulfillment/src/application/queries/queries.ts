@@ -28,6 +28,9 @@ import {
  */
 
 const ASSIGNED_STATES: readonly ServiceRequestState[] = ['ASSIGNED', 'SCHEDULED'];
+const CREATED_STATES: readonly ServiceRequestState[] = ['CREATED'];
+/** The terminal marker of a job that failed past its limit (FIX-FUL-004 review item 3). */
+const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
 
 /** A page bound for list queries (input hygiene, not a business value). */
 export const LIST_LIMIT = 50;
@@ -113,14 +116,22 @@ export async function listOpenDispatchExceptions(
   ];
   // FIX-FUL-004 D-9: an assigned request whose technician was suspended or blocked is a third source;
   // the machines have no way out of ASSIGNED (A-9), so a person decides and the list shows it
-  const flagged = await runtime.jobs.listRequestsWithLatestDecision(tx, {
-    states: ASSIGNED_STATES,
-    decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
-    limit: LIST_LIMIT,
-  });
+  const flagged = [
+    ...(await runtime.jobs.listAssignedRequestsFlagged(tx, {
+      states: ASSIGNED_STATES,
+      decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
+      limit: LIST_LIMIT,
+    })),
+    // a request no state edge can send to a person (CREATED) that a job failed past its limit on
+    ...(await runtime.jobs.listRequestsWithDecision(tx, {
+      states: CREATED_STATES,
+      decisionCode: JOB_FAILED_REASON_CODE,
+      limit: LIST_LIMIT,
+    })),
+  ];
   for (const stub of flagged) {
     const request = await runtime.requests.loadServiceRequest(tx, stub.id);
-    if (request !== undefined) requests.push(request);
+    if (request !== undefined && !requests.some((r) => r.id === request.id)) requests.push(request);
   }
   requests.sort(
     (a, b) =>

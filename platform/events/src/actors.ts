@@ -359,7 +359,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-FUL-004',
       since: 19,
       description:
-        "The Fulfillment consumer of TECHNICIAN_SUSPENDED (FIX-FUL-004, ADR-0012 R4): Withdraws the technician's open admissions and offers and flags an assigned request for a person (decisions D-8, D-9); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.",
+        "The Fulfillment consumer of TECHNICIAN_SUSPENDED (FIX-FUL-004, ADR-0012 R4): withdraws the technician's open admissions and offers and records a decision on each request already assigned to them for a person to see (decisions D-8, D-9); writes only fulfillment rows. One of the three consumer actors WithdrawAdmission accepts.",
     }),
     Object.freeze({
       key: 'fulfillment.eligibility-block-created',
@@ -368,7 +368,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-FUL-004',
       since: 19,
       description:
-        'The Fulfillment consumer of ELIGIBILITY_BLOCK_CREATED (FIX-FUL-004, ADR-0012 R4): Does the same for a technician-subject eligibility block; a contractor-subject block is skipped (decision D-8); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.',
+        "The Fulfillment consumer of ELIGIBILITY_BLOCK_CREATED (FIX-FUL-004, ADR-0012 R4): for a technician-subject block, withdraws the technician's open admissions and offers and records a decision on each request already assigned to them; a contractor-subject block is skipped (decision D-8); writes only fulfillment rows. One of the three consumer actors WithdrawAdmission accepts.",
     }),
     Object.freeze({
       key: 'fulfillment.technician-availability-changed',
@@ -377,7 +377,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-FUL-004',
       since: 19,
       description:
-        "The Fulfillment consumer of TECHNICIAN_AVAILABILITY_CHANGED (FIX-FUL-004, ADR-0012 R4): Withdraws the technician's open admissions and offers only when no availability window remains; a stale event never adds candidacy (decision D-8); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.",
+        "The Fulfillment consumer of TECHNICIAN_AVAILABILITY_CHANGED (FIX-FUL-004, ADR-0012 R4): withdraws the technician's open admissions and offers only when no availability window is left; a changed non-empty availability changes nothing here (decision D-8); writes only fulfillment rows. One of the three consumer actors WithdrawAdmission accepts.",
     }),
     Object.freeze({
       key: 'fulfillment.diagnostic-result-ready',
@@ -386,16 +386,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-FUL-004',
       since: 19,
       description:
-        'The Fulfillment consumer of DIAGNOSTIC_RESULT_READY (FIX-FUL-004, ADR-0012 R4): Records one decision on each open request of the diagnostic case and changes nothing else (decision D-8); writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.',
-    }),
-    Object.freeze({
-      key: 'fulfillment.service-request-cancelled',
-      actor_id: '3406d004-4126-45b2-af6d-df0d8f55a609',
-      kind: 'consumer',
-      owner: 'FIX-FUL-004',
-      since: 19,
-      description:
-        'The Fulfillment consumer of SERVICE_REQUEST_CANCELLED (FIX-FUL-004, ADR-0012 R4): Registered and unreachable until a producer exists (A-1, decision D-3): sweeps an already CANCELLED request of any open offer, active assignment and live appointment; writes only fulfillment rows, and is one of the Fulfillment consumer actors that WithdrawAdmission accepts.',
+        'The Fulfillment consumer of DIAGNOSTIC_RESULT_READY (FIX-FUL-004, ADR-0012 R4): records one decision on each open request of the diagnostic case and changes nothing else (decision D-8); writes only fulfillment rows. It withdraws nothing and is not accepted by WithdrawAdmission.',
     }),
   ]),
 });

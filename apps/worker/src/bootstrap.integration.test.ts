@@ -262,7 +262,6 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment.eligibility-block-created',
         'fulfillment.technician-availability-changed',
         'fulfillment.diagnostic-result-ready',
-        'fulfillment.service-request-cancelled',
       ]) as string[],
     });
     expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(

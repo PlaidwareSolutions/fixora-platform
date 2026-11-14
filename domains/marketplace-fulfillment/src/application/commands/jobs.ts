@@ -8,7 +8,7 @@ import type { JobOfferState, ServiceRequestState } from '../../domain/value-obje
 import { type FulfillmentJobRuntime, derivedOperationId, systemActorOf } from './job-runtime.js';
 import { generateMatchCandidates, offerJob } from './matching-commands.js';
 import { expireJobOffer } from './offer-commands.js';
-import { MATCHING_JOB_KEY, OFFER_EXPIRY_JOB_KEY } from './runtime.js';
+import { MATCHING_JOB_KEY, OFFER_EXPIRY_JOB_KEY, claimOperation } from './runtime.js';
 import { escalateManualDispatch, startMatching } from './request-commands.js';
 
 /**
@@ -103,11 +103,43 @@ async function failureTail(
   return { failures, lastAt, attempts: attempts.length };
 }
 
+/** What the list queries leave out in SQL: requests waiting out their backoff or already marked terminal. */
+const backoffOf = (now: Date, retry: RetrySettings) => ({
+  now,
+  baseMs: retry.backoffBaseMs,
+  maxMs: retry.backoffMaxMs,
+});
+
 /** base, doubled after every further failure, never past the cap. */
 function backoffMs(retry: RetrySettings, failures: number): number {
   let delay = retry.backoffBaseMs;
   for (let i = 1; i < failures && delay < retry.backoffMaxMs; i += 1) delay += delay;
   return Math.min(retry.backoffMaxMs, delay);
+}
+
+/** The write-once `JOB_FAILED` decision: a request no state edge can send to a person is still listed. */
+async function markTerminal(
+  deps: FulfillmentJobRuntime,
+  job: string,
+  requestId: string,
+): Promise<void> {
+  const { runtime, database } = deps;
+  await database.transaction(async (tx) => {
+    const first = await claimOperation(
+      runtime,
+      tx,
+      { type: 'ServiceRequest', id: requestId },
+      derivedOperationId(job, 'terminal-marker', requestId),
+      'RecordTerminalJobFailure',
+    );
+    if (!first) return;
+    await runtime.decisions.appendDecision(tx, {
+      serviceRequestId: requestId,
+      decisionCode: JOB_FAILED_REASON,
+      reasonCodes: [JOB_FAILED_REASON],
+      evaluatedAt: runtime.clock(),
+    });
+  });
 }
 
 /**
@@ -192,7 +224,15 @@ async function guarded(
       failures,
     });
   } catch (error) {
-    // a request in CREATED has no edge to manual dispatch (FIX-FUL-003): counted, never silent
+    // a request in CREATED has no edge to manual dispatch (FIX-FUL-003): a write-once terminal marker
+    // makes it a dispatch exception and stops further JOB_ERROR accumulation (review item 3)
+    await markTerminal(deps, job, requestId).catch((markError: unknown) => {
+      logger.error('fulfillment job could not record its terminal marker', {
+        service_request_id: requestId,
+        ...describeError(markError),
+      });
+    });
+    counts.escalated += 1;
     logger.error('fulfillment job failed terminally and could not route the request', {
       service_request_id: requestId,
       step,
@@ -254,6 +294,7 @@ export function createExpireJobOffers(options: {
             offered: 'OFFERED',
             asOf: runtime.clock(),
             limit: settings.pageSize,
+            backoff: backoffOf(runtime.clock(), retry),
           }),
         )
       ).filter((offer) => !seen.has(offer.id));
@@ -301,7 +342,11 @@ export function createMatchServiceRequest(options: {
     ];
     for (const phase of phases) {
       const requests = await database.transaction((tx) =>
-        jobs.listRequestsInState(tx, { state: phase.from, limit: settings.pageSize }),
+        jobs.listRequestsInState(tx, {
+          state: phase.from,
+          limit: settings.pageSize,
+          backoff: backoffOf(runtime.clock(), retry),
+        }),
       );
       for (const request of requests) {
         if (stopped(context)) return resultOf(context, counts, name, deps);
@@ -343,6 +388,7 @@ export function createDispatchRetry(options: {
         offering: 'OFFERING',
         live: LIVE_OFFER,
         limit: settings.pageSize,
+        backoff: backoffOf(runtime.clock(), retry),
       }),
     );
     for (const request of requests) {
@@ -390,6 +436,7 @@ export function createUnfulfilledRequestEscalation(options: {
         states: STALLED_STATES,
         cutoff,
         limit: settings.pageSize,
+        backoff: backoffOf(runtime.clock(), retry),
       }),
     );
     for (const request of requests) {
