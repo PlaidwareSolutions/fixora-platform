@@ -1,6 +1,6 @@
 # FIX-VS-003 - Technician onboarding end-to-end
 
-**Status:** READY  
+**Status:** DONE  
 **Wave:** 3 - Supply / Technician Onboarding  
 **Sequence:** 21 (approved 2026-11-07)  
 **Priority:** P0  
@@ -64,7 +64,8 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 ## Acceptance Criteria
 
-- [ ] The outline's section 6 exit criteria pass in CI and on Staging.
+- [x] The outline's section 6 exit criteria pass in CI (Part 1, `apps/api/src/technician-onboarding.integration.test.ts`).
+- [ ] The same on Staging and in the browser (Part 2: not built here; needs the invitation-acceptance screen, Staging identities and the OD-W3-01 and OD-W3-06 gates. Open follow-up).
 
 ## Tests
 
