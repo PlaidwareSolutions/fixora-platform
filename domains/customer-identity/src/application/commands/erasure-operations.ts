@@ -70,7 +70,7 @@ export async function recordErasureIntent(
   if (!isUuid(input.userId)) throw new TypeError('recordErasureIntent: userId must be a uuid');
   const account = await runtime.store.loadAccount(tx, input.userId);
   // an unknown or already erased user has nothing to erase
-  if (account === undefined || account.user.erasedAt !== null) return 'skipped';
+  if (account?.user.erasedAt !== null) return 'skipped';
   const request = await deletionRequestRepository.findOpen(tx, input.userId, true);
   // the event is only ever published for a DUE request; anything else is stale or forged
   if (request?.state !== 'DUE') return 'skipped';

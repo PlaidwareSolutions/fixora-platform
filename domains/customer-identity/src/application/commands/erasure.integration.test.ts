@@ -314,7 +314,7 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol', () =>
     const intent = await intentOf(userId);
     const attempt = (text: string) =>
       db()
-        .transaction((tx) => tx.query(text, [intent?.id]))
+        .transaction((tx) => tx.query(text, [intent?.id ?? '']))
         .then(
           () => 'accepted',
           () => 'refused',
