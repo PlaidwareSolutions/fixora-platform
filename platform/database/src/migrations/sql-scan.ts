@@ -264,6 +264,17 @@ const RECOGNISED: readonly RecognisedForm[] = [
     ),
     target: 'object',
   },
+  /**
+   * The one extension a migration may create: `btree_gist`, so an exclusion constraint can mix `=`
+   * with a range overlap (FIX-FUL-002 Part B, lead ruling 8; the technician calendar guard). It is
+   * trusted from PostgreSQL 13, so it needs no superuser. Any other extension stays unclassified:
+   * an extension is database-wide and outside the owner model (FIX-RISK-001 D7), so each one is a
+   * named, reviewed exception, never a general form.
+   */
+  {
+    pattern: re(String.raw`^CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+btree_gist$`),
+    target: null,
+  },
   { pattern: re(String.raw`^INSERT\s+INTO\s+${NAME}${END}`), target: 'object' },
   { pattern: re(String.raw`^UPDATE\s+(?:ONLY\s+)?${NAME}${END}`), target: 'object' },
   {

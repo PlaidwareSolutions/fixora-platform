@@ -237,16 +237,28 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
         }),
       );
       const listed = await inTx((tx) =>
-        jobOfferRepository.listOffersForTechnician(tx, technicianId, ['OFFERED'], 10),
+        jobOfferRepository.listOffersForTechnician(tx, [technicianId], ['OFFERED'], 10),
       );
       expect(listed.map((o) => o.id)).toEqual([o2.id, o1.id]);
+      // an offer whose expiry is not after `liveAt` is excluded IN SQL, before the limit (a limit of 1
+      // still returns the live one), and several technician rows are one IN list
+      const live = await inTx((tx) =>
+        jobOfferRepository.listOffersForTechnician(
+          tx,
+          [technicianId, newId()],
+          ['OFFERED'],
+          1,
+          later,
+        ),
+      );
+      expect(live.map((o) => o.id)).toEqual([o1.id]);
       expect(
         await inTx((tx) =>
-          jobOfferRepository.listOffersForTechnician(tx, technicianId, ['EXPIRED'], 10),
+          jobOfferRepository.listOffersForTechnician(tx, [technicianId], ['EXPIRED'], 10),
         ),
       ).toEqual([]);
       await expect(
-        inTx((tx) => jobOfferRepository.listOffersForTechnician(tx, technicianId, [], 10)),
+        inTx((tx) => jobOfferRepository.listOffersForTechnician(tx, [technicianId], [], 10)),
       ).rejects.toThrow(TypeError);
       const swapped = await rejection(
         inTx((tx) =>

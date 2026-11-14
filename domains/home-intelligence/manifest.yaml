@@ -108,6 +108,8 @@ publishes:
   - MAINTENANCE_DUE
   - MAINTENANCE_COMPLETED
   - PROPERTY_DOCUMENT_ATTACHED
+  # Amendment 2026-11-10 (FIX-HOME-007, ADR-0017): the waitlist deletion intent
+  - HOME_WAITLIST_DELETION_REQUESTED
 # Section 10
 consumes:
   - WORK_COMPLETED
@@ -115,6 +117,13 @@ consumes:
   - PART_INSTALLED
   - SERVICE_OUTCOME_RECORDED
   - DIAGNOSTIC_RESULT_READY
+  # Amendment 2026-11-10 (FIX-HOME-007, ADR-0017): waitlist removal on consent withdrawal and account
+  # deletion, and the decisions of Trust & Risk on the deletion intent
+  - USER_DELETION_DUE
+  - CONSENT_WITHDRAWN
+  - TRUST_RISK_DELETION_CLEARED
+  - TRUST_RISK_DELETION_VETOED
+  - TRUST_RISK_DELETION_REOPENED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

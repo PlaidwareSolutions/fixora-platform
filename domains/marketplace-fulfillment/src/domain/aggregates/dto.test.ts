@@ -65,6 +65,7 @@ describe('the DTOs (FIX-FUL-001; specification section 8)', () => {
           id,
           serviceRequestId: id,
           assignmentId: id,
+          technicianId: id,
           state: 'SCHEDULED',
           stateChangedAt: at,
           windowStartsAt: at,

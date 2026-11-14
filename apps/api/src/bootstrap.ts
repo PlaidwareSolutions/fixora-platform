@@ -41,6 +41,7 @@ import {
   composeFulfillmentApplication,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  createTechnicianIdentityAdapter,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import {
@@ -316,13 +317,15 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // cross-domain eligibility Fulfillment needs. Supply's plain facts, Trust & Risk's requirement set
     // and block state, and Home Intelligence's region check are each read at depth 1 on the decision
     // pool; the policy port is Trust & Risk's own facade.
+    const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
     const fulfillment = composeFulfillmentApplication({
       database,
       logger,
       telemetry,
       policy: createFulfillmentPolicyAdapter(trustRiskFacade),
+      technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
       pool: createCandidatePoolAdapter({
-        supply: createMarketplaceSupplyFacade({ database: decisionDatabase }),
+        supply: fulfillmentSupply,
         requirements: createComplianceRequirementsReader({
           database: decisionDatabase,
           declared: declaredPolicies,
@@ -376,6 +379,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           },
           fulfillment: {
             application: fulfillment,
+            // S4: the organization of a technician route comes from the RESOURCE's technician row
+            // (resolve-then-authorize), or the user's first working row for the list routes
+            contractorOfTechnician: async (technicianId) =>
+              (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+            contractorsOfUser: async (userId) =>
+              (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             // S4: the case a booking is made from; `undefined` when unknown
             diagnosisCase: async (caseId) => {
               try {

@@ -70,6 +70,19 @@ export interface MarketplaceSupplyFacade {
    * that is not a uuid; a failed read rejects and is never read as false (ADR-0011 S6).
    */
   isTechnicianOfContractor(contractorId: string, userId: string): Promise<boolean>;
+  /**
+   * Every working technician row of the user (FIX-FUL-002 Part B; ids and status only): `ACTIVE` or
+   * `SUSPENDED` rows, none for a user who is no technician or an id that is not a uuid. A user in two
+   * companies has two rows; the caller resolves identity per resource and never collapses them. A
+   * failed read rejects and is never read as "no technician" (ADR-0011 S6).
+   */
+  techniciansOfUser(userId: string): Promise<
+    readonly {
+      readonly technicianId: string;
+      readonly contractorId: string;
+      readonly status: string;
+    }[]
+  >;
   technicianAffiliation(technicianId: string): Promise<{
     readonly contractorId: string;
     readonly userId: string | null;
@@ -171,6 +184,17 @@ export function createMarketplaceSupplyFacade(options: {
       if (!isUuid(contractorId) || !isUuid(userId)) return false;
       return database.transaction((tx) =>
         technicianRepository.isTechnicianOf(tx, contractorId, userId),
+      );
+    },
+    async techniciansOfUser(userId: string) {
+      if (!isUuid(userId)) return Object.freeze([]);
+      const rows = await database.transaction((tx) =>
+        technicianRepository.findWorkingTechniciansOfUser(tx, userId),
+      );
+      return Object.freeze(
+        rows.map((r) =>
+          Object.freeze({ technicianId: r.id, contractorId: r.contractorId, status: r.status }),
+        ),
       );
     },
     async technicianAffiliation(technicianId: string) {

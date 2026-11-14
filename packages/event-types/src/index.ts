@@ -97,6 +97,9 @@ export type {
   PropertyStatusV1,
   PropertySystemAddedPayloadV1,
   PropertyUpdatedPayloadV1,
+  // FIX-HOME-007: the waitlist deletion intent
+  HomeWaitlistDeletionRequestedPayloadV1,
+  WaitlistDeletionReasonV1,
 } from './home-intelligence.js';
 
 // FIX-DIAG-004 D-7: the fourteen registered Diagnosis & AI payloads

@@ -108,6 +108,8 @@ consumes:
   - REVIEW_SUBMITTED
   # Amendment 2026-11-10 (FIX-DIAG-008, ADR-0017): a deletion intent of a deleting domain
   - DIAGNOSIS_MEDIA_DELETION_REQUESTED
+  # Amendment 2026-11-10 (FIX-HOME-007, ADR-0017): the waitlist deletion intent of Home Intelligence
+  - HOME_WAITLIST_DELETION_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
