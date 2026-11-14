@@ -92,7 +92,7 @@ export function createAppointmentRepository(): AppointmentRepository {
       assertThat(isUuid(input.assignmentId), operation, 'assignmentId', 'a lowercase uuid');
       const { rows } = await write<AppointmentRow>(
         tx,
-        // the technician is the assignment's own (0046 binds them by a composite foreign key)
+        // the technician is the assignment's own (0047 binds them by a composite foreign key)
         `INSERT INTO fulfillment.appointments (id, service_request_id, assignment_id, technician_id)
          VALUES ($1, $2, $3, (SELECT technician_id FROM fulfillment.assignments WHERE id = $3::uuid))
          RETURNING ${COLUMNS}`,

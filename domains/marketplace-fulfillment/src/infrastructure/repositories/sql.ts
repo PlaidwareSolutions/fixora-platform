@@ -75,7 +75,7 @@ export function assertTransaction(tx: unknown, operation: string): asserts tx is
 export function translateWriteFailure(error: unknown): unknown {
   if (isAppError(error) && REJECTED_WRITE_CODES.has(error.code)) {
     const constraint = constraintOf(error);
-    // the technician calendar's exclusion constraint (0046): a second live appointment at that time
+    // the technician calendar's exclusion constraint (0047): a second live appointment at that time
     if (constraint === 'appointments_technician_no_overlap') {
       return new AppError(FULFILLMENT_APPOINTMENT_OVERLAP, { cause: error });
     }

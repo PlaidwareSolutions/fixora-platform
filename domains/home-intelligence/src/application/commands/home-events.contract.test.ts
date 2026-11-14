@@ -186,9 +186,11 @@ function createdSource(): HomeEventSource {
 
 describe('the registered contracts (AC-01, AC-09)', () => {
   test('exactly the seven Wave 1 events are registered with both metadata fields; the other seven stay pending', () => {
-    expect(registered.map((entry) => entry.constant)).toEqual(
-      HOME_INTELLIGENCE_EVENTS.map((event) => event.constant),
-    );
+    // the seven of FIX-HOME-004, then the waitlist deletion intent of FIX-HOME-007 (ADR-0017)
+    expect(registered.map((entry) => entry.constant)).toEqual([
+      ...HOME_INTELLIGENCE_EVENTS.map((event) => event.constant),
+      'HOME_WAITLIST_DELETION_REQUESTED',
+    ]);
     for (const entry of registered) {
       expect(entry.pii_classification).toBe('INTERNAL');
       expect(entry.retention_class).toBe('delivered-outbox-event');
@@ -365,6 +367,8 @@ describe('redaction (AC-06; rule 3)', () => {
         if (types.includes('string')) {
           const closed =
             node.format === 'uuid' ||
+            // an instant carries no personal content (FIX-HOME-007's requested_at)
+            node.format === 'date-time' ||
             Array.isArray(node.enum) ||
             (node.pattern === ATTRIBUTE_PATTERN && node.maxLength === 64);
           expect(closed, path).toBe(true);

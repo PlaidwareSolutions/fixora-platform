@@ -295,6 +295,19 @@ export const HOME_POSTAL_CODE_COVERED = defineError({
   owner: GEOGRAPHY_OWNER,
 });
 
+/**
+ * A waitlist deletion re-open reached the intent before the veto it follows (FIX-HOME-007; the
+ * DIAGNOSIS_DELETION_OUT_OF_ORDER precedent). Consumer-only, retryable: on no route list.
+ */
+export const HOME_WAITLIST_DELETION_OUT_OF_ORDER = defineError({
+  code: 'HOME_WAITLIST_DELETION_OUT_OF_ORDER',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A deletion decision arrived before the decision it follows. Try again.',
+  owner: GEOGRAPHY_OWNER,
+});
+
 /** The FIX-HOME-006 definitions, in D4 order. */
 export const HOME_GEOGRAPHY_ERRORS = Object.freeze([
   HOME_WAITLIST_CONSENT_REQUIRED,

@@ -307,7 +307,7 @@ export interface Appointment {
   readonly id: string;
   readonly serviceRequestId: string;
   readonly assignmentId: string;
-  /** The assignment's technician, fixed at insert and held equal to it by the database (0046). */
+  /** The assignment's technician, fixed at insert and held equal to it by the database (0047). */
   readonly technicianId: string;
   readonly state: AppointmentState;
   readonly stateChangedAt: Date;
@@ -375,7 +375,7 @@ export interface AppointmentRepository {
   lockTechnicianCalendar(tx: Transaction, technicianId: string): Promise<void>;
 }
 
-/** Which side of an appointment asked for a reschedule (0046): counted per request and side. */
+/** Which side of an appointment asked for a reschedule (0047): counted per request and side. */
 export const RESCHEDULE_SIDES = Object.freeze(['HOMEOWNER', 'TECHNICIAN', 'OPERATIONS'] as const);
 export type RescheduleSide = (typeof RESCHEDULE_SIDES)[number];
 

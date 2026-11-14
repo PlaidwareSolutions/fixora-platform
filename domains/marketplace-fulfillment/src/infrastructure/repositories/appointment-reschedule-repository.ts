@@ -9,7 +9,7 @@ import { assertThat, isDate, isRecord, isUuid } from '../../domain/value-objects
 import { assertTransaction, write } from './sql.js';
 
 /**
- * The reschedule record (0046, append only): which side retired an appointment for a replacement.
+ * The reschedule record (0047, append only): which side retired an appointment for a replacement.
  * "Each side may reschedule twice" (founder round 12, OD-W4-04 A) is counted from it, under the
  * request claim; the allowance itself is a versioned policy value, never stored here.
  */

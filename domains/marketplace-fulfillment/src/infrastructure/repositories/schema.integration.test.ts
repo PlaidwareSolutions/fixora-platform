@@ -64,7 +64,7 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
         'aggregate_operations',
         // FIX-FUL-002 (0042): the homeowner availability windows of a request
         'request_availability_windows',
-        // FIX-FUL-002 Part B (0046): which side retired an appointment for a replacement
+        // FIX-FUL-002 Part B (0047): which side retired an appointment for a replacement
         'appointment_reschedules',
       ].sort(),
     );
@@ -274,7 +274,7 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
         'ends_at',
         'created_at',
       ],
-      // FIX-FUL-002 Part B (0046): a record of who rescheduled; the allowance is the policy's, not a column
+      // FIX-FUL-002 Part B (0047): a record of who rescheduled; the allowance is the policy's, not a column
       appointment_reschedules: [
         'id',
         'service_request_id',

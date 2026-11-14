@@ -55,6 +55,10 @@ export const DELETION_REQUESTED_CONSUMER = 'trust-risk.deletion-requested';
 export const DELETION_SWEEP_ACTOR_KEY = 'trust-risk.deletion-sweep';
 export const DELETION_REQUESTED_EVENT_TYPE =
   'fixora.diagnosis_ai.diagnosis_media_deletion_requested';
+/** FIX-HOME-007: the second deleting domain, Home Intelligence's waitlist intent (ADR-0017). */
+export const HOME_DELETION_REQUESTED_CONSUMER = 'trust-risk.home-deletion-requested';
+export const HOME_DELETION_REQUESTED_EVENT_TYPE =
+  'fixora.home_intelligence.home_waitlist_deletion_requested';
 
 export const TRUST_RISK_DELETION_VETOED = Object.freeze({
   constant: 'TRUST_RISK_DELETION_VETOED',
@@ -191,9 +195,16 @@ export async function recordDeletionRequest(
     readonly sourceDomain: string;
     readonly userId: string;
     readonly requestedAt: Date;
+    /** The registry key of the calling consumer; the Diagnosis consumer's by default. */
+    readonly consumerKey?: string;
   },
 ): Promise<'applied' | 'skipped'> {
-  const actor = actorOf(deps, DELETION_REQUESTED_CONSUMER, input.actor, 'recordDeletionRequest');
+  const actor = actorOf(
+    deps,
+    input.consumerKey ?? DELETION_REQUESTED_CONSUMER,
+    input.actor,
+    'recordDeletionRequest',
+  );
   if (!isUuid(input.intentId) || !isUuid(input.userId) || !Number.isSafeInteger(input.generation)) {
     throw new TypeError('recordDeletionRequest: the intent, user or generation is invalid');
   }
@@ -224,15 +235,19 @@ export async function recordDeletionRequest(
   return 'applied';
 }
 
-export function createDeletionRequestedConsumer(deps: DeletionDeps): EventConsumer {
+function createRequestConsumer(
+  deps: DeletionDeps,
+  consumer: string,
+  eventType: string,
+): EventConsumer {
   const registry = deps.registry ?? SYSTEM_ACTORS;
   const actor = {
     type: 'system' as const,
-    id: systemActorId(DELETION_REQUESTED_CONSUMER, registry),
+    id: systemActorId(consumer, registry),
   };
   return defineEventConsumer({
-    name: DELETION_REQUESTED_CONSUMER,
-    eventType: DELETION_REQUESTED_EVENT_TYPE,
+    name: consumer,
+    eventType,
     versions: [1],
     async handle(tx, event: EventEnvelope) {
       const payload: unknown = event.payload;
@@ -244,11 +259,13 @@ export function createDeletionRequestedConsumer(deps: DeletionDeps): EventConsum
         typeof payload.requested_at !== 'string' ||
         !Number.isFinite(new Date(payload.requested_at).getTime())
       ) {
-        throw new TypeError(`${DELETION_REQUESTED_CONSUMER}: the payload is invalid`);
+        throw new TypeError(`${consumer}: the payload is invalid`);
       }
+      // the three fields read are common to every deleting domain's intent event
       const typed = payload as unknown as DiagnosisMediaDeletionRequestedPayloadV1;
       return recordDeletionRequest(deps, tx, {
         actor,
+        consumerKey: consumer,
         intentId: typed.intent_id,
         generation: typed.generation,
         // the deleting domain is the event's producer, never a payload claim
@@ -258,6 +275,19 @@ export function createDeletionRequestedConsumer(deps: DeletionDeps): EventConsum
       });
     },
   });
+}
+
+export function createDeletionRequestedConsumer(deps: DeletionDeps): EventConsumer {
+  return createRequestConsumer(deps, DELETION_REQUESTED_CONSUMER, DELETION_REQUESTED_EVENT_TYPE);
+}
+
+/** FIX-HOME-007: the same decision for the Home Intelligence waitlist intent. */
+export function createHomeDeletionRequestedConsumer(deps: DeletionDeps): EventConsumer {
+  return createRequestConsumer(
+    deps,
+    HOME_DELETION_REQUESTED_CONSUMER,
+    HOME_DELETION_REQUESTED_EVENT_TYPE,
+  );
 }
 
 export interface DeletionSweepSummary {

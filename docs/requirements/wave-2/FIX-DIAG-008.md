@@ -24,7 +24,7 @@ No end-user actor. System actors: the retention intent operation, the deletion c
 
 - FIX-DIAG-004 (events), FIX-DIAG-006 (derivative lineage `source_asset_id`, retention classes on rows), FIX-DATA-007 (registry, audit contract D16), FIX-DATA-004 (storage adapter) and FIX-RISK-002 (holds, policy) are DONE.
 - ADR-0017 is Accepted (2026-11-10).
-- OD-0011-2 (deletion timing and erasure semantics, founder with counsel) is open: see "Policy Decisions".
+- OD-0011-2 (deletion timing and erasure semantics) is ANSWERED: counsel approved the implemented default (round 14, 2026-11-11); see "Policy Decisions".
 
 ## Trigger
 
@@ -143,7 +143,7 @@ Hold query failure, veto read failure, R2 delete failure, crash between R2 delet
 
 | ID | Decision | Owner | Blocks |
 | --- | --- | --- | --- |
-| OD-0011-2 | Deletion timing and erasure semantics | Founder with counsel | Any real deletion |
+| OD-0011-2 | Deletion timing and erasure semantics | ANSWERED: counsel approved the implemented default (round 14, 2026-11-11) | Activation now waits only on the owner executing the runbook steps |
 | OD-DIAG-001-02 | Extracted audio track (default deleted at one year) | Founder with counsel | Final class of the extracted track |
 | OD-DIAG-004-01 | What consent withdrawal does to stored media | Founder with counsel | The withdrawal consumer beyond "block new use" |
 
@@ -176,7 +176,7 @@ Deployment/config changes: none. No Railway variable, no service, no environment
 
 Security/observability: security review CLEAN; HIGH review findings fixed (M1, M2, minors). Private R2 only, no object key, link or person in any log, event or audit record; the hard delete re-checks the bucket and the confirmed row count. Counts and codes only; no new metric names beyond the retention job's (the class is deferred).
 
-Open decisions: OD-0011-2 (erasure timing and semantics, founder with counsel) blocks activation; OD-DIAG-001-02 (extracted audio track, default deleted at one year); OD-DIAG-004-01 (what withdrawal does to stored media, default keeps data and blocks new use).
+Decisions: OD-0011-2 (erasure timing and semantics) is answered (counsel round 14, 2026-11-11), so activation waits only on the owner executing the runbook steps; still open: OD-DIAG-001-02 (extracted audio track, default deleted at one year); OD-DIAG-004-01 (what withdrawal does to stored media, default keeps data and blocks new use).
 
 ADRs created/needed: none created; ADR-0017 applied. No new ADR needed.
 

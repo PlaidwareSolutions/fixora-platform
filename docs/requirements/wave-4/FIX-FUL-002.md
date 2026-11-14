@@ -85,7 +85,7 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 ## Completion record
 
-Both parts are built (`docs/implementation/FIX-FUL-002-plan.md`, Appendices D to G): commands 1 to 16 with the internal `withdrawAdmission`, `ConfirmAppointment`, `WithdrawJobOffer` and `ExpireJobOffer`, every query of the specification and the amendments, the technician, homeowner and staff routes, the OpenAPI operations, the permission rows (migrations `0043` and, provisionally, `0047`), the calendar and reschedule migration (provisionally `0046`, with `btree_gist`), and the concurrency battery T-C1 to T-C11. DONE here means built on the branch; the progress report marks it DONE only after the merge to `main`.
+Both parts are built (`docs/implementation/FIX-FUL-002-plan.md`, Appendices D to G): commands 1 to 16 with the internal `withdrawAdmission`, `ConfirmAppointment`, `WithdrawJobOffer` and `ExpireJobOffer`, every query of the specification and the amendments, the technician, homeowner and staff routes, the OpenAPI operations, the permission rows (migrations `0043` and `0048`), the calendar and reschedule migration (`0047`, with `btree_gist`), and the concurrency battery T-C1 to T-C11. DONE here means built on the branch; the progress report marks it DONE only after the merge to `main`.
 
 ## Tests
 
