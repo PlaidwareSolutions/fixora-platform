@@ -5,12 +5,7 @@
   "description": "A user asked for their account to be deleted (RequestAccountDeletion, FIX-ID-006 Part A). Records the request only: nothing is erased and the account is not closed. Registered by FIX-ID-006. Identifiers and the instant only (Canonical Event Catalog section 12; FD-14 statement 3).",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "deletion_request_id",
-    "user_id",
-    "requested_at",
-    "origin"
-  ],
+  "required": ["deletion_request_id", "user_id", "requested_at", "origin"],
   "properties": {
     "deletion_request_id": {
       "type": "string",
@@ -26,10 +21,7 @@
     },
     "origin": {
       "type": "string",
-      "enum": [
-        "REQUEST",
-        "CLOSURE"
-      ],
+      "enum": ["REQUEST", "CLOSURE"],
       "description": "How the request began: the user asked (REQUEST) or closing the account opened it (CLOSURE, counsel round 14)."
     }
   }
