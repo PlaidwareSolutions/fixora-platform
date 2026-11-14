@@ -11,6 +11,11 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
+  UNAVAILABLE_CANDIDATE_POOL,
+  UNAVAILABLE_TECHNICIAN_IDENTITY,
+  createFulfillmentWorker,
+} from '@fixora/domain-marketplace-fulfillment/application';
+import {
   UNKNOWN_SERVICE_AREA,
   createSupplyWorker,
 } from '@fixora/domain-marketplace-supply/application';
@@ -88,6 +93,11 @@ import {
   supplyExpirySection,
   supplyWarningWindowMsFrom,
 } from './supply-config.js';
+import {
+  FULFILLMENT_JOB_SETTINGS,
+  FULFILLMENT_MATCHING_WIRED,
+  FULFILLMENT_RETRY_SETTINGS,
+} from './fulfillment-config.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
@@ -372,10 +382,26 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           expiration: { ...SUPPLY_JOB_SETTINGS.expiration, warningWindowMs: supplyWarningWindowMs },
           recalculation: SUPPLY_JOB_SETTINGS.recalculation,
         });
+        // FIX-FUL-004 D-7, D-10 to D-12: the Fulfillment consumers and time-driven jobs. The eligibility
+        // ports are the fail-closed placeholders (D-11: the single-assembly guard keeps the real
+        // assembly in the API), so the two matching jobs are deferred; the consumers and the offer
+        // expiry need no outside port
+        const fulfillment = createFulfillmentWorker({
+          database,
+          logger,
+          telemetry,
+          outbox,
+          pool: UNAVAILABLE_CANDIDATE_POOL,
+          technicians: UNAVAILABLE_TECHNICIAN_IDENTITY,
+          matching: { wired: FULFILLMENT_MATCHING_WIRED },
+          jobs: FULFILLMENT_JOB_SETTINGS,
+          retry: FULFILLMENT_RETRY_SETTINGS,
+        });
         const eventConsumers = [
           ...customerIdentity.consumers,
           ...trustRisk.consumers,
           ...supply.consumers,
+          ...fulfillment.consumers,
         ];
         const router = createConsumerRouter({
           database,
@@ -421,6 +447,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             supply.credentialExpirationScan,
             supply.insuranceExpirationScan,
             supply.eligibilityRecalculationJob,
+            fulfillment.expireJobOffers,
+            fulfillment.matchServiceRequest,
+            fulfillment.dispatchRetry,
+            fulfillment.unfulfilledRequestEscalation,
             redispatchJob,
           ],
         });
@@ -481,6 +511,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               supply.credentialExpirationScan.name,
               supply.insuranceExpirationScan.name,
               supply.eligibilityRecalculationJob.name,
+              fulfillment.expireJobOffers.name,
+              fulfillment.matchServiceRequest.name,
+              fulfillment.dispatchRetry.name,
+              fulfillment.unfulfilledRequestEscalation.name,
               redispatchJob.name,
             ],
             interval_ms: retentionSettings.intervalMs,

@@ -258,6 +258,12 @@ describe('fixora-worker bootstrap against real services', () => {
         'supply.policy-version-activated',
         'supply.eligibility-block-created',
         'supply.eligibility-block-cleared',
+        // FIX-FUL-004: the five Fulfillment consumers
+        'fulfillment.technician-suspended',
+        'fulfillment.eligibility-block-created',
+        'fulfillment.technician-availability-changed',
+        'fulfillment.diagnostic-result-ready',
+        'fulfillment.service-request-cancelled',
       ]) as string[],
     });
     expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
@@ -266,6 +272,11 @@ describe('fixora-worker bootstrap against real services', () => {
           'supply-credential-expiration-scan',
           'supply-insurance-expiration-scan',
           'supply-eligibility-recalculation',
+          // FIX-FUL-004: the four Fulfillment jobs (two of them deferred until the ports are wired)
+          'fulfillment-expire-job-offers',
+          'fulfillment-match-service-request',
+          'fulfillment-dispatch-retry',
+          'fulfillment-unfulfilled-request-escalation',
         ]) as string[],
       },
     );
