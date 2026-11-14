@@ -6,7 +6,7 @@
 |---|---|
 | Last updated | 2026-11-14 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `9d36fa712b9a0fbe93257cd4ae88e8243494737c` |
+| As of `main` commit | `392a160e32ef49367b990262cbd082664e86afe9` |
 | Prepared on | branch `docs/reconcile-id006-ab`, at `main` `392a160e`, the merge of pull request #325 (founder round 15). This copy records the FIX-ID-006 batch: Part A (#323, the privacy controls) and Part B (#324, the account-erasure protocol, switched off) merged on 2026-11-14, Part C (the export) in build to the round-15 values, FIX-FUL-004 built and in its review fix round |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
