@@ -11,11 +11,13 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
+  FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   UNAVAILABLE_CANDIDATE_POOL,
   UNAVAILABLE_TECHNICIAN_IDENTITY,
   createFulfillmentWorker,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  SUPPLY_AGGREGATE_OPERATION_RETENTION,
   UNKNOWN_SERVICE_AREA,
   createSupplyWorker,
 } from '@fixora/domain-marketplace-supply/application';
@@ -62,6 +64,7 @@ import {
   redisSection,
 } from '@fixora/platform-queues';
 import {
+  type RetentionBindings,
   createRetentionExpiryJob,
   retentionExpirySection,
   retentionExpirySettingsFrom,
@@ -103,10 +106,27 @@ import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
 import { type WorkerHealthServer, startWorkerHealthServer } from './health.js';
 import {
-  DEFAULT_WORKER_RETENTION,
+  PLATFORM_RETENTION_BINDINGS,
   type WorkerRetention,
   assertWorkerRetention,
+  workerRetentionOf,
 } from './retention.js';
+
+/**
+ * The retention classes this deployable expires, bound to their owner's operation by class id
+ * (FIX-DATA-007 D2, D4): the platform classes of `retention.ts` and, composed here because only a
+ * composition module may reach two domains' application entries, the operation keys of Marketplace
+ * Supply (FIX-SUP-004 D-12) and Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days).
+ * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
+ */
+export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
+  ...PLATFORM_RETENTION_BINDINGS,
+  'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
+  'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+});
+
+/** The registry and bindings the worker runs by default. */
+export const DEFAULT_WORKER_RETENTION: WorkerRetention = workerRetentionOf(RETENTION_BINDINGS);
 
 export interface WorkerBootstrapOptions {
   /** The environment the process reads its configuration from; `process.env` in production. */

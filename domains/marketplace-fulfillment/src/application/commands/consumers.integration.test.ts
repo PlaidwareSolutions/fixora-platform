@@ -4,6 +4,7 @@ import type { EventEnvelope } from '@fixora/event-types';
 import * as testing from '@fixora/platform-database/testing';
 import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { findRepositoryRoot, loadEventContracts, SYSTEM_ACTORS } from '@fixora/platform-events';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { dirname } from 'node:path';
@@ -94,7 +95,7 @@ const diagnosticResult = (caseId: string) =>
 
 describe('FIX-FUL-004: the Fulfillment event consumers', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = createWorld({ db, bare, outbox });
+  const world = createWorld({ db, bare, outbox, readOutbox: readOutboxEvents });
   const { inTx } = world;
   const worker = () => world.buildWorker();
   const byName = (name: string): EventConsumer => {
@@ -123,12 +124,7 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
       'SELECT count(*) AS n FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = $2',
       [requestId, code],
     );
-  const outboxCount = (requestId: string) =>
-    countRows(
-      `SELECT count(*) AS n FROM platform.outbox_events
-       WHERE event_type LIKE 'fixora.marketplace_fulfillment.%' AND payload_json->>'service_request_id' = $1`,
-      [requestId],
-    );
+  const outboxCount = async (requestId: string) => (await world.eventsOfRequest(requestId)).length;
 
   test('the five consumers are declared for version 1, each under a registered consumer actor of the same name', () => {
     const consumers = worker().consumers;
@@ -315,17 +311,11 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
     ).toBe('skipped');
   });
 
-  test('a consumer reads no other schema: its transaction writes only fulfillment rows and the platform marker', async () => {
+  test('a withdrawal publishes no event: section 9 names none, and the consumers append nothing to the outbox', async () => {
     const a = world.technician();
-    await world.seedOffering([a.technicianId]);
-    const before = await countRows(
-      "SELECT count(*) AS n FROM platform.outbox_events WHERE event_type LIKE 'fixora.marketplace_fulfillment.%'",
-    );
+    const seeded = await world.seedOffering([a.technicianId]);
+    const before = await outboxCount(seeded.requestId);
     await deliver(byName(TECHNICIAN_SUSPENDED_CONSUMER), suspended(a.technicianId));
-    expect(
-      await countRows(
-        "SELECT count(*) AS n FROM platform.outbox_events WHERE event_type LIKE 'fixora.marketplace_fulfillment.%'",
-      ),
-    ).toBe(before);
+    expect(await outboxCount(seeded.requestId)).toBe(before);
   });
 });

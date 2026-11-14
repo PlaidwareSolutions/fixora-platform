@@ -6,6 +6,7 @@ import type { QueryRow } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { composeFulfillmentApplication } from '../../contracts/application.js';
@@ -40,7 +41,7 @@ interface Row extends QueryRow {
 
 describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional outbox', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = createWorld({ db, bare, outbox });
+  const world = createWorld({ db, bare, outbox, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];
   beforeAll(() => {
@@ -49,18 +50,14 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
 
   /** The Fulfillment events of one request, as stored (the outbox does not order rows of one transaction). */
   const eventsOf = async (requestId: string): Promise<readonly Row[]> =>
-    (
-      await db().transaction((tx) =>
-        tx.query<Row>(
-          `SELECT event_type, aggregate_type, aggregate_id, actor_type, actor_id, payload_json
-           FROM platform.outbox_events
-           WHERE event_type LIKE 'fixora.marketplace_fulfillment.%'
-             AND payload_json->>'service_request_id' = $1
-           ORDER BY recorded_at, id`,
-          [requestId],
-        ),
-      )
-    ).rows;
+    (await world.eventsOfRequest(requestId)).map((row) => ({
+      event_type: row.event_type,
+      aggregate_type: row.aggregate_type,
+      aggregate_id: row.aggregate_id,
+      actor_type: row.actor_type,
+      actor_id: row.actor_id,
+      payload_json: row.payload_json as Record<string, unknown>,
+    }));
   const names = (rows: readonly Row[]): string[] =>
     rows.map((r) => r.event_type.replace('fixora.marketplace_fulfillment.', '')).sort();
 

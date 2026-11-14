@@ -49,6 +49,17 @@ export const SYSTEM_MATCHING = (): { type: 'system'; id: string } => ({
 
 export const WIDE = [{ startsAt: at('2026-11-12T08:00:00Z'), endsAt: at('2026-11-12T18:00:00Z') }];
 
+/** The columns of a stored outbox row the suites assert on (what `readOutboxEvents` returns). */
+export interface StoredEvent {
+  readonly event_type: string;
+  readonly aggregate_type: string;
+  readonly aggregate_id: string;
+  readonly actor_type: string;
+  readonly actor_id: string;
+  readonly payload_json: unknown;
+  readonly recorded_at: Date;
+}
+
 export interface WorkerOptions extends WorldOptions {
   readonly wired?: boolean;
   /** A database wrapper (a test makes a unit of work fail late); the world's by default. */
@@ -70,6 +81,11 @@ export function createWorld(env: {
   readonly bare: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
   /** FIX-FUL-004: a real outbox; the app then writes its events instead of recording transitions. */
   readonly outbox?: Outbox;
+  /** `readOutboxEvents` of `@fixora/platform-outbox/testing`, injected by the test file (the /testing entry is test-only). */
+  readonly readOutbox?: (
+    database: Pick<Database, 'transaction'>,
+    filter: { readonly aggregateId: string },
+  ) => Promise<readonly StoredEvent[]>;
 }) {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -301,6 +317,32 @@ export function createWorld(env: {
       if (found === undefined) throw new Error('no request');
       return found;
     });
+  /**
+   * The Fulfillment events of one request, as stored, read through the platform's test reader (a domain
+   * names no platform table): the request's own aggregate, and its offers, assignments and appointments.
+   * Rows of one transaction are not ordered among themselves.
+   */
+  const eventsOfRequest = async (requestId: string): Promise<readonly StoredEvent[]> => {
+    const aggregateIds = await inTx(async (tx) => {
+      const ids = [requestId];
+      for (const table of ['job_offers', 'assignments', 'appointments']) {
+        const { rows } = await tx.query<{ id: string }>(
+          `SELECT id FROM fulfillment.${table} WHERE service_request_id = $1`,
+          [requestId],
+        );
+        ids.push(...rows.map((row) => row.id));
+      }
+      return ids;
+    });
+    const read = env.readOutbox;
+    if (read === undefined) throw new Error('eventsOfRequest needs readOutbox');
+    const rows = (
+      await Promise.all(aggregateIds.map((id) => read(env.db(), { aggregateId: id })))
+    ).flat();
+    return rows
+      .filter((row) => row.event_type.startsWith('fixora.marketplace_fulfillment.'))
+      .sort((a, b) => a.recorded_at.getTime() - b.recorded_at.getTime());
+  };
   const offersOf = (id: string) => inTx((tx) => jobOfferRepository.listOffersForRequest(tx, id));
 
   return {
@@ -315,6 +357,7 @@ export function createWorld(env: {
     seedOffering,
     seedAssigned,
     loadRequest,
+    eventsOfRequest,
     offersOf,
     records,
     calls,

@@ -17,8 +17,7 @@ import {
 } from '@fixora/platform-retention';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { startWorker } from './bootstrap.js';
-import { RETENTION_BINDINGS } from './retention.js';
+import { RETENTION_BINDINGS, startWorker } from './bootstrap.js';
 
 /**
  * The worker smoke test (FIX-EVT-003, decision D7): the real bootstrap against the PostgreSQL named by

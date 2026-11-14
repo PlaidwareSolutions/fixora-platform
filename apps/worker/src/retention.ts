@@ -1,5 +1,3 @@
-import { FULFILLMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-marketplace-fulfillment/application';
-import { SUPPLY_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-marketplace-supply/application';
 import {
   CONSUMER_MARKER_RETENTION,
   HTTP_IDEMPOTENCY_RETENTION,
@@ -19,24 +17,22 @@ import {
 } from '@fixora/platform-retention';
 
 /**
- * The retention classes this deployable expires, bound to their owner's operation by class id
- * (FIX-DATA-007, decisions D2 and D4): exactly one per active class of `RETENTION_CLASSES`, none
- * for a deferred class. Each binding is the export the registry names in its owner package
- * (`bindings.test.ts`). A Wave 2 class adds one registry entry and one line here; the job and the
- * scheduler do not change. The worker runs these through `activeRetentionBindings`, so marking a
- * class deferred in the registry (the requirement's Ops Fallback) stops its expiry without an edit
- * here.
+ * The retention classes of the platform packages this deployable expires, bound to their owner's
+ * operation by class id (FIX-DATA-007, decisions D2 and D4). The classes owned by a DOMAIN (Supply's and
+ * Fulfillment's operation keys) are bound in `bootstrap.ts`, the composition module: this module holds
+ * no domain's application entry, so the architecture rule that no module reaches two domains'
+ * application entries (`ARCH_ROUTE_SINGLE_APPLICATION`, ADR-0011 T1) stays whole. The merged
+ * `RETENTION_BINDINGS` and `DEFAULT_WORKER_RETENTION` are exported from there. Each binding is the
+ * export the registry names in its owner package (`bindings.test.ts`); the worker runs them through
+ * `activeRetentionBindings`, so marking a class deferred in the registry (the requirement's Ops
+ * Fallback) stops its expiry without an edit here.
  */
-export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
+export const PLATFORM_RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'http-idempotency-key': HTTP_IDEMPOTENCY_RETENTION,
   'delivered-outbox-event': DELIVERED_OUTBOX_RETENTION,
   'resolved-job-failure': RESOLVED_JOB_FAILURE_RETENTION,
   // FIX-ID-004 D13: the consumer markers, activated with the first consumer runner
   'consumer-dedupe-marker': CONSUMER_MARKER_RETENTION,
-  // FIX-SUP-004 D-12: the Supply operation keys (FD-14 statement 8, 30 days)
-  'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
-  // FIX-FUL-004 D-16: the Fulfillment operation keys (FD-14 statement 8, 30 days)
-  'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
 });
 
 /**
@@ -63,10 +59,13 @@ export interface WorkerRetention {
   readonly bindings: RetentionBindings;
 }
 
-export const DEFAULT_WORKER_RETENTION: WorkerRetention = Object.freeze({
-  registry: RETENTION_CLASSES,
-  bindings: activeRetentionBindings(RETENTION_CLASSES, RETENTION_BINDINGS),
-});
+/** The real registry with the active classes of `bindings`: the worker's default, merged in `bootstrap.ts`. */
+export function workerRetentionOf(bindings: RetentionBindings): WorkerRetention {
+  return Object.freeze({
+    registry: RETENTION_CLASSES,
+    bindings: activeRetentionBindings(RETENTION_CLASSES, bindings),
+  });
+}
 
 /**
  * The start-up check of decision D2: every finding of the registry, then of the bindings and the

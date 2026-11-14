@@ -15,11 +15,8 @@ import {
 import { systemActorId } from '@fixora/platform-events';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import {
-  DEFAULT_WORKER_RETENTION,
-  RETENTION_BINDINGS,
-  activeRetentionBindings,
-} from './retention.js';
+import { DEFAULT_WORKER_RETENTION, RETENTION_BINDINGS } from './bootstrap.js';
+import { activeRetentionBindings } from './retention.js';
 
 /** The owner packages whose exports the registry names, by the registry's `owner`. */
 const OWNER_EXPORTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {

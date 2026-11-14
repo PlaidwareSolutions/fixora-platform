@@ -7,6 +7,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import type { JobRunContext, ScheduledJob } from '@fixora/platform-scheduler';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -51,7 +52,7 @@ const summaryOf = (result: Awaited<ReturnType<typeof run>>): Record<string, Json
 
 describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = createWorld({ db, bare, outbox });
+  const world = createWorld({ db, bare, outbox, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
 
   // the jobs scan every request: each test starts from a store with no open work of an earlier test
@@ -73,15 +74,7 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
       (await db().transaction((tx) => tx.query<{ n: string }>(sql, params as never[]))).rows[0]?.n,
     );
   const eventNames = async (requestId: string): Promise<string[]> =>
-    (
-      await db().transaction((tx) =>
-        tx.query<{ event_type: string }>(
-          `SELECT event_type FROM platform.outbox_events
-           WHERE event_type LIKE 'fixora.marketplace_fulfillment.%' AND payload_json->>'service_request_id' = $1`,
-          [requestId],
-        ),
-      )
-    ).rows
+    (await world.eventsOfRequest(requestId))
       .map((r) => r.event_type.replace('fixora.marketplace_fulfillment.', ''))
       .sort();
   const attemptsOf = async (requestId: string): Promise<string[]> =>
@@ -216,15 +209,13 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
       'matching_started',
       'service_requested',
     ]);
-    const actors = (
-      await db().transaction((tx) =>
-        tx.query<{ actor_id: string }>(
-          `SELECT DISTINCT actor_id FROM platform.outbox_events
-           WHERE payload_json->>'service_request_id' = $1 AND event_type NOT LIKE '%service_requested'`,
-          [id],
-        ),
-      )
-    ).rows.map((r) => r.actor_id);
+    const actors = [
+      ...new Set(
+        (await world.eventsOfRequest(id))
+          .filter((r) => !r.event_type.endsWith('service_requested'))
+          .map((r) => r.actor_id),
+      ),
+    ];
     expect(actors).toEqual([SYSTEM_MATCHING().id]);
     // a repeat run starts nothing again
     expect(summaryOf(await run(worker.matchServiceRequest))).toMatchObject({ scanned: 0 });

@@ -6,6 +6,7 @@ import {
   systemActorId,
 } from '@fixora/platform-events';
 import {
+  MAX_RETENTION_BATCH_SIZE,
   RETENTION_EXPIRY_ACTOR_KEY,
   type RetentionExpireInput,
   type RetentionOperation,
@@ -66,6 +67,15 @@ export function createFulfillmentAggregateOperationRetention(
       const where = 'FULFILLMENT_AGGREGATE_OPERATION_RETENTION.expire';
       assertActor(isRecord(input) ? input.actor : undefined, where, registry);
       assertTimes(input, where);
+      if (
+        !Number.isSafeInteger(input.batchSize) ||
+        input.batchSize < 1 ||
+        input.batchSize > MAX_RETENTION_BATCH_SIZE
+      ) {
+        throw new TypeError(
+          `${where}: batchSize must be an integer from 1 to ${String(MAX_RETENTION_BATCH_SIZE)}`,
+        );
+      }
       const deleted = await repository.expireOperations(tx, input.cutoff, input.batchSize);
       return Object.freeze({ deleted });
     },
