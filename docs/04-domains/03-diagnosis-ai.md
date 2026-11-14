@@ -504,3 +504,10 @@ This amendment transcribes what FIX-DIAG-008 builds in the Diagnosis domain unde
 - **Section 10, Consumed events.** `TRUST_RISK_DELETION_REOPENED`: re-opens the intent at the next generation (consumer `diagnosis.deletion-reopened`).
 - **A-48, the hold port.** Diagnosis no longer asks Trust & Risk whether a subject is held: the hold check is Trust & Risk's own consumer (ADR-0017). The `RetentionHoldPort` of FIX-DIAG-002 stays declared and unused.
 - **A-48, not switched on.** The retention class `diagnosis-raw-media` is registered deferred (blocked by OD-0011-2 and by the owner activating a veto-window policy version), and the consumers, the sweep and the hard-delete pass are composable units that no deployable composes. See `docs/runbooks/diagnosis-media-deletion.md`.
+
+# Amendment 2026-11-14: The privacy export section (FIX-ID-006 Part C)
+
+**Recorded by the FIX-ID-006 plan (section 11, decisions C2 and C10) under founder round 15 (OD-W2-08); the text above is unchanged and reads together with it.**
+
+- **Section 10, Consumed events.** `PRIVACY_EXPORT_REQUESTED`: consumed by `diagnosis-ai.privacy-export`, which builds the requester's cases and a list of their media assets (id, type, size, state; never an object key, a link or the bytes) from this domain's own tables and writes it as a private object `exports/privacy/<export-id>/diagnosis-ai.json` through the storage port. Customer & Identity assembles the bundle; this domain reads no other domain's table and writes no table.
+

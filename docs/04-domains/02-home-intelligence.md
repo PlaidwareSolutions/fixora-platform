@@ -422,3 +422,10 @@ This amendment transcribes what FIX-HOME-007 builds in Home Intelligence under A
 - **The hold port.** Home does not ask Trust & Risk whether a subject is held: the hold check is Trust & Risk's own consumer (ADR-0017), which supersedes the hold-query port of the FIX-HOME-007 requirement text.
 - **Not built, open.** Clearing a deleted account's household reference and the person link of provenance (FIX-HOME-005 AC-13, second half) needs the user's households from Customer & Identity and a rule for households that keep other members: open decision `OD-HOME-007-01`; nothing is cleared meanwhile.
 - **Not switched on.** The consumers, the sweep and the hard-delete pass are composable units that no deployable composes. See `docs/runbooks/home-waitlist-deletion.md`.
+
+# Amendment 2026-11-14: The privacy export section (FIX-ID-006 Part C)
+
+**Recorded by the FIX-ID-006 plan (section 11, decisions C2 and C10) under founder round 15 (OD-W2-08); the text above is unchanged and reads together with it.**
+
+- **Section 10, Consumed events.** `PRIVACY_EXPORT_REQUESTED`: consumed by `home-intelligence.privacy-export`, which builds the requester's waitlist entries from this domain's own tables and writes it as a private object `exports/privacy/<export-id>/home-intelligence.json` through the storage port. Customer & Identity assembles the bundle; this domain reads no other domain's table and writes no table.
+
