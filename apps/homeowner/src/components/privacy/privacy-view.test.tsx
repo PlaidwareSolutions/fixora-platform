@@ -80,6 +80,18 @@ describe('FIX-ID-006 Part A privacy screen', () => {
     expect(html).not.toContain('data-consent=');
   });
 
+  it('a closed account shows the deletion request its closure opened, with cancel while it is only requested', () => {
+    const requested = render({ accountStatus: 'CLOSED', deletion: { state: 'REQUESTED' } });
+    expect(requested).toContain('Closing your account opened a deletion request');
+    expect(requested).toContain('Cancel the deletion request');
+    expect(requested).toContain('does not reopen');
+    const due = render({ accountStatus: 'CLOSED', deletion: { state: 'DUE' } });
+    expect(due).not.toContain('Cancel the deletion request');
+    expect(render({ accountStatus: 'CLOSED', deletion: { state: 'CANCELLED' } })).toContain(
+      'was cancelled',
+    );
+  });
+
   it('disables every action while one is in flight', () => {
     const html = render({ pending: 'close' });
     expect(html).toContain('disabled=""');

@@ -134,13 +134,14 @@ describe('FIX-ID-006 Part A deletion requests and consent history against a real
     expect(after.rows[0]).toMatchObject({ status: 'ACTIVE', erased_at: null });
   });
 
-  test('a closed account is refused a request; a cancel with no open request is NOT_FOUND', async () => {
+  test('closing opens a deletion request; a closed account is refused a further request; a cancel with no open request is NOT_FOUND', async () => {
     const closed = await userAt(h(), 'CLOSED');
     const refused = await h().run((tx) =>
       h().app.commands.requestAccountDeletion(tx, { actor: as(closed.userId) }),
     );
     expect(codeOf(refused)).toBe('IDENTITY_ACCOUNT_RESTRICTED');
-    expect(await states(closed.userId)).toEqual([]);
+    // closing opened the request (counsel round 14), so the refused request left only that one
+    expect(await states(closed.userId)).toEqual(['REQUESTED']);
     const active = await userAt(h(), 'ACTIVE');
     const none = await h().run((tx) =>
       h().app.commands.cancelAccountDeletion(tx, { actor: as(active.userId) }),
@@ -236,7 +237,7 @@ describe('FIX-ID-006 Part A deletion requests and consent history against a real
     expect(codeOf(cancel)).toBe('IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE');
   });
 
-  test('AC-03 and plan D7: with no rule the workflow publishes nothing; with the fixture rule only a closed user with an open request becomes due, and the request moves to DUE', async () => {
+  test('AC-03 and plan D7: with no rule the workflow publishes nothing; with the fixture rule only a closed user with an open request, whether asked for or opened by closing, becomes due, and the request moves to DUE', async () => {
     const worker = (rule?: { delayMs: number }) =>
       createCustomerIdentityWorker({
         database: db(),
@@ -282,25 +283,15 @@ describe('FIX-ID-006 Part A deletion requests and consent history against a real
         h().app.commands.requestAccountDeletion(tx, { actor: as(openNotClosed) }),
       ),
     );
-    const closedNoRequest = (await userAt(h(), 'CLOSED')).userId;
-    const cancelledThenClosed = await (async () => {
-      const u = await userAt(h(), 'ACTIVE');
-      valueOf(
-        await h().run((tx) => h().app.commands.requestAccountDeletion(tx, { actor: as(u.userId) })),
-      );
-      valueOf(
-        await h().run((tx) => h().app.commands.cancelAccountDeletion(tx, { actor: as(u.userId) })),
-      );
-      valueOf(
-        await h().run((tx) =>
-          h().app.commands.closeOwnAccount(tx, {
-            actor: as(u.userId),
-            body: { expected_version: u.version },
-          }),
-        ),
-      );
-      return u.userId;
-    })();
+    // counsel round 14: closing alone opens the request (origin CLOSURE)
+    const closureOnly = (await userAt(h(), 'CLOSED')).userId;
+    // a closed holder cancels the request their closure opened: the account stays closed, never due
+    const closedThenCancelled = (await userAt(h(), 'CLOSED')).userId;
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.cancelAccountDeletion(tx, { actor: as(closedThenCancelled) }),
+      ),
+    );
 
     const deferred = await run();
     expect(deferred.summary).toEqual({ deferred: 'OD-0011-2' });
@@ -310,11 +301,24 @@ describe('FIX-ID-006 Part A deletion requests and consent history against a real
     expect(published.outcome).toBe('succeeded');
     expect(await due(requested)).toHaveLength(1);
     expect(await states(requested)).toEqual(['DUE']);
-    for (const other of [openNotClosed, closedNoRequest, cancelledThenClosed]) {
+    expect(await due(closureOnly)).toHaveLength(1);
+    expect(await states(closureOnly)).toEqual(['DUE']);
+    for (const other of [openNotClosed, closedThenCancelled]) {
       expect(await due(other)).toEqual([]);
     }
     expect(await states(openNotClosed)).toEqual(['REQUESTED']);
-    expect(await states(cancelledThenClosed)).toEqual(['CANCELLED']);
+    expect(await states(closedThenCancelled)).toEqual(['CANCELLED']);
+    const origins = async (userId: string) =>
+      (
+        await db().transaction((tx) =>
+          tx.query<{ origin: string }>(
+            'SELECT origin FROM identity.deletion_requests WHERE user_id = $1',
+            [userId],
+          ),
+        )
+      ).rows.map((row) => row.origin);
+    expect(await origins(requested)).toEqual(['REQUEST']);
+    expect(await origins(closureOnly)).toEqual(['CLOSURE']);
     // a second run publishes nothing more: the request is no longer REQUESTED
     await run({ delayMs: 0 });
     expect(await due(requested)).toHaveLength(1);

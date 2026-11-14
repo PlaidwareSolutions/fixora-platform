@@ -49,7 +49,7 @@ export const CONSENT_COPY: Readonly<
 export const CLOSE_COPY = Object.freeze({
   heading: 'Close your account',
   /** What closing does today (ADR-0011 "Account closure"): it changes the account state and deletes nothing. */
-  body: 'Closing your account changes its state and deletes nothing yet. If you are the only owner of a household, the member who joined first becomes its owner.',
+  body: 'Closing your account counts as a request to delete it. Closing changes its state and deletes nothing yet, and you can cancel the request. If you are the only owner of a household, the member who joined first becomes its owner.',
   confirm: 'Close my account',
 });
 
@@ -63,6 +63,8 @@ export const DELETION_COPY = Object.freeze({
   completed: 'Your deletion request is complete.',
   needsClosure:
     'A deletion request goes ahead only once your account is closed. Closing is permanent.',
+  closedPending:
+    'Closing your account opened a deletion request. You can cancel it until it is due; cancelling does not reopen the account.',
 });
 
 export const STEP_UP_COPY = Object.freeze({

@@ -21,8 +21,11 @@ export const DELETION_REQUEST_STATES = Object.freeze([
 
 export type DeletionRequestState = (typeof DELETION_REQUEST_STATES)[number];
 
+export type DeletionRequestOrigin = 'REQUEST' | 'CLOSURE';
+
 export interface DeletionRequest {
   readonly id: string;
+  readonly origin: DeletionRequestOrigin;
   readonly userId: string;
   readonly state: DeletionRequestState;
   readonly requestedAt: Date;
@@ -35,6 +38,7 @@ export interface DeletionRequest {
 interface RequestRow extends QueryRow {
   readonly id: string;
   readonly user_id: string;
+  readonly origin: DeletionRequestOrigin;
   readonly state: DeletionRequestState;
   readonly requested_at: Date;
   readonly cancelled_at: Date | null;
@@ -43,9 +47,10 @@ interface RequestRow extends QueryRow {
   readonly version: number;
 }
 
-const COLUMNS = 'id, user_id, state, requested_at, cancelled_at, due_at, completed_at, version';
+const COLUMNS =
+  'id, user_id, origin, state, requested_at, cancelled_at, due_at, completed_at, version';
 
-export const INSERT_REQUEST_SQL = `INSERT INTO identity.deletion_requests (user_id, requested_at) VALUES ($1, $2) ON CONFLICT (user_id) WHERE state IN ('REQUESTED', 'DUE', 'HELD') DO NOTHING RETURNING ${COLUMNS}`;
+export const INSERT_REQUEST_SQL = `INSERT INTO identity.deletion_requests (user_id, requested_at, origin) VALUES ($1, $2, $3) ON CONFLICT (user_id) WHERE state IN ('REQUESTED', 'DUE', 'HELD') DO NOTHING RETURNING ${COLUMNS}`;
 export const SELECT_OPEN_SQL = `SELECT ${COLUMNS} FROM identity.deletion_requests WHERE user_id = $1 AND state IN ('REQUESTED', 'DUE', 'HELD')`;
 export const SELECT_OPEN_FOR_UPDATE_SQL = `${SELECT_OPEN_SQL} FOR UPDATE`;
 export const SELECT_LATEST_SQL = `SELECT ${COLUMNS} FROM identity.deletion_requests WHERE user_id = $1 ORDER BY requested_at DESC, id DESC LIMIT 1`;
@@ -60,6 +65,7 @@ export const LOCK_USER_SQL =
 function toRequest(row: RequestRow): DeletionRequest {
   return Object.freeze({
     id: row.id,
+    origin: row.origin,
     userId: row.user_id,
     state: row.state,
     requestedAt: row.requested_at,
@@ -89,7 +95,11 @@ export const deletionRequestRepository = Object.freeze({
    */
   async record(
     tx: Transaction,
-    input: { readonly userId: string; readonly requestedAt: Date },
+    input: {
+      readonly userId: string;
+      readonly requestedAt: Date;
+      readonly origin?: DeletionRequestOrigin;
+    },
   ): Promise<RecordedRequest> {
     const operation = 'recordDeletionRequest';
     assertTransaction(tx, operation);
@@ -98,6 +108,7 @@ export const deletionRequestRepository = Object.freeze({
     const inserted = await write<RequestRow>(tx, INSERT_REQUEST_SQL, [
       input.userId,
       input.requestedAt.toISOString(),
+      input.origin ?? 'REQUEST',
     ]);
     const row = inserted.rows[0];
     if (row !== undefined) return Object.freeze({ request: toRequest(row), created: true });

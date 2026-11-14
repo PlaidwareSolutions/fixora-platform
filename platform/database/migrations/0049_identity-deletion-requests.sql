@@ -20,6 +20,10 @@ CREATE TABLE identity.deletion_requests (
   user_id uuid NOT NULL REFERENCES identity.users (id),
   state text NOT NULL DEFAULT 'REQUESTED' CONSTRAINT deletion_requests_state_check
     CHECK (state IN ('REQUESTED', 'CANCELLED', 'DUE', 'HELD', 'COMPLETED')),
+  -- how the request began: the person asked (REQUEST) or closing the account opened it (CLOSURE;
+  -- counsel round 14: closing an account is a deletion request)
+  origin text NOT NULL DEFAULT 'REQUEST' CONSTRAINT deletion_requests_origin_check
+    CHECK (origin IN ('REQUEST', 'CLOSURE')),
   requested_at timestamptz NOT NULL,
   cancelled_at timestamptz,
   due_at timestamptz,
@@ -44,6 +48,7 @@ BEGIN
   IF NEW.id IS DISTINCT FROM OLD.id
     OR NEW.user_id IS DISTINCT FROM OLD.user_id
     OR NEW.requested_at IS DISTINCT FROM OLD.requested_at
+    OR NEW.origin IS DISTINCT FROM OLD.origin
     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'identity.deletion_requests identity columns are fixed'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'deletion_requests_identity_fixed';
@@ -85,8 +90,11 @@ CREATE TRIGGER deletion_requests_reject_truncate
 COMMENT ON TABLE identity.deletion_requests IS
   'A user''s own account-deletion request and its state (FIX-ID-006). Internal id and instants only; never deleted.';
 
--- Permissions: ordinary keys with no resource type; request and cancel carry the R18 recovery mark
--- (a suspended account may still ask and cancel); read does not. Granted to homeowner.
+-- Permissions: keys with no resource type. account.deletion.request carries the R18 recovery mark
+-- and is granted to homeowner. account.deletion.cancel and account.deletion.read are OWN-CONTEXT keys
+-- like account.read (ADR-0012 FIX-ID-005 D3): the Authorizer allows them to the acting user on their
+-- own request in every account status, a CLOSED account included (closing opens a deletion request,
+-- so its holder must be able to see and cancel it), so they are linked to no role.
 INSERT INTO identity.permissions (key, resource_type, recovery_allowed)
 VALUES
   ('account.deletion.request', NULL, true),
@@ -99,5 +107,5 @@ SELECT r.id, p.id
 FROM identity.roles r
 CROSS JOIN identity.permissions p
 WHERE r.key = 'homeowner'
-  AND p.key IN ('account.deletion.request', 'account.deletion.cancel', 'account.deletion.read')
+  AND p.key = 'account.deletion.request'
 ON CONFLICT (role_id, permission_id) DO NOTHING;

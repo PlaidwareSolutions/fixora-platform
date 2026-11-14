@@ -33,7 +33,8 @@ import { type UserAccountDto, userAccountDto } from './register-user.js';
  * read; a stale version is FIX-API-004's `VERSION_CONFLICT`, any other refusal its FIX-ID-003 code,
  * a repeat included (`ReinstateUser` on `ACTIVE`, `CloseAccount` on `CLOSED`). Closure erases
  * nothing and, for a household's last owner, promotes the earliest remaining member in the same
- * transaction (ADR-0012 R20); the audit summary names both.
+ * transaction (ADR-0012 R20); the audit summary names both. Since FIX-ID-006 closing also opens a
+ * deletion request (counsel round 14, OD-0011-2), erasing nothing.
  */
 
 export const USER_SUSPEND = declareIdentityPermission({
@@ -318,6 +319,37 @@ async function close(
       revoked_organization_invitations: result.state.organizations.revokedInvitationIds.length,
     },
   });
+  // Counsel round 14 (OD-0011-2): closing an account is a deletion request. The same transaction
+  // opens one (origin CLOSURE) unless the user already has an open request; nothing is erased and
+  // nothing is due while the delay is the governed placeholder (FIX-ID-006 plan D5, D7).
+  const recorded = await runtime.store.recordDeletionRequest(tx, {
+    userId,
+    requestedAt: runtime.clock(),
+    origin: 'CLOSURE',
+  });
+  if (recorded.created) {
+    await audit(runtime, tx, {
+      actor: { type: 'user', id: actor.userId },
+      action: 'identity.deletion_request.request',
+      resource: { type: 'deletion_request', id: recorded.request.id },
+      before: { state: 'NONE' },
+      after: { state: recorded.request.state, origin: 'CLOSURE' },
+    });
+  }
+  const deletionRequestEvents = recorded.created
+    ? [
+        {
+          eventType: 'ACCOUNT_DELETION_REQUESTED',
+          aggregateType: 'deletion_request',
+          aggregateId: recorded.request.id,
+          facts: {
+            deletion_request_id: recorded.request.id,
+            user_id: userId,
+            requested_at: recorded.request.requestedAt.toISOString(),
+          },
+        },
+      ]
+    : [];
   const organizationEvents = [
     ...result.state.organizations.revokedRoles.map((role) => ({
       eventType: 'ROLE_REVOKED',
@@ -368,6 +400,7 @@ async function close(
         })),
         // FIX-ID-007 AC-09: the roles end before the memberships, as the rows did
         ...organizationEvents,
+        ...deletionRequestEvents,
       ],
       event: {
         eventType: 'USER_CLOSED',

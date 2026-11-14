@@ -361,8 +361,8 @@ describe('FIX-ID-005 AC-10: audit coverage of every identity command', () => {
       ['RevokeRole', 1],
       ['SuspendUser', 1],
       ['ReinstateUser', 1],
-      ['CloseUserAccount', 1],
-      ['CloseOwnAccount', 1],
+      ['CloseUserAccount', 2],
+      ['CloseOwnAccount', 2],
     ]);
   });
 });

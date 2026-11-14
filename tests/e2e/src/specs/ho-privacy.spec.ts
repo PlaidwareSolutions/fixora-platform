@@ -81,4 +81,10 @@ test('AC-01, AC-02, AC-03, AC-10, AC-11: consents, a deletion request with step-
   await page.getByRole('button', { name: 'Close my account' }).click();
   await expect(page.getByRole('heading', { name: 'Your account is closed' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close my account' })).toHaveCount(0);
+  // counsel round 14: closing opened a deletion request, shown with its cancel; cancelling keeps it closed
+  await expect(page.getByTestId('deletion-state')).toContainText('Closing your account opened');
+  await page.getByRole('button', { name: 'Cancel the deletion request' }).click();
+  await expect(page.getByTestId('deletion-state')).toContainText('was cancelled');
+  await expect(page.getByRole('heading', { name: 'Your account is closed' })).toBeVisible();
+  await checkAccessibility();
 });

@@ -177,15 +177,64 @@ describe('FIX-ID-006 Part A privacy controls through the API', () => {
     expect(JSON.stringify(audit)).not.toMatch(/@/);
   });
 
-  test('closure with a recent sign-in still works, and a closed account can no longer ask for deletion', async () => {
+  test('counsel round 14: closing opens a deletion request; a CLOSED holder holds exactly the two own-context deletion keys and can cancel; everything else stays denied', async () => {
     const user: Person = await activeUser(a());
     const closed = await call('closeOwnAccount', 'POST', '/api/v1/me/close', user.principal, {
       expected_version: user.version,
     });
     expect(closed.status).toBe(200);
     expect(closed.data.account_status).toBe('CLOSED');
-    const refused = await request(user.principal);
-    expect(refused.status).toBe(403);
-    expect(await requests(user.userId)).toEqual([]);
+    expect(await requests(user.userId)).toEqual([{ state: 'REQUESTED' }]);
+    const origin = await sql<{ origin: string }>(
+      'SELECT origin FROM identity.deletion_requests WHERE user_id = $1',
+      [user.userId],
+    );
+    expect(origin[0]?.origin).toBe('CLOSURE');
+    // the request the closure opened is visible to its holder
+    expect((await status(user.principal)).data.request).toMatchObject({ state: 'REQUESTED' });
+    // a further request is refused (not own-context), as is every other read and write
+    expect((await request(user.principal)).status).toBe(403);
+    const consents = await call(
+      'getEffectiveConsent',
+      'GET',
+      '/api/v1/me/consents',
+      user.principal,
+    );
+    expect(consents.status).toBe(403);
+    const history = await call(
+      'getConsentHistory',
+      'GET',
+      '/api/v1/me/consents/history',
+      user.principal,
+    );
+    expect(history.status).toBe(403);
+    const household = await call('createHousehold', 'POST', '/api/v1/households', user.principal);
+    expect(household.status).toBe(403);
+    // another user's session cannot see or cancel it
+    const stranger: Person = await activeUser(a());
+    expect((await status(stranger.principal)).data.request).toBeNull();
+    expect((await cancel(stranger.principal)).status).toBe(404);
+    // the closed holder cancels; the account is not reopened
+    const cancelled = await cancel(user.principal);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.data.state).toBe('CANCELLED');
+    const [account] = await sql<{ status: string }>(
+      'SELECT status FROM identity.users WHERE id = $1',
+      [user.userId],
+    );
+    expect(account?.status).toBe('CLOSED');
+    expect(await requests(user.userId)).toEqual([{ state: 'CANCELLED' }]);
+  });
+
+  test('an unregistered principal is refused the own-context deletion routes (the key allows any principal; the pipeline requires a registered actor)', async () => {
+    const outsider = a().principal();
+    for (const [op, method, path] of [
+      ['getAccountDeletionStatus', 'GET', '/api/v1/me/deletion-request'],
+      ['cancelAccountDeletion', 'POST', '/api/v1/me/deletion-request/cancel'],
+    ] as const) {
+      const answered = await call(op, method, path, outsider);
+      expect([op, answered.status]).not.toEqual([op, 200]);
+      expect(answered.status).toBeGreaterThanOrEqual(400);
+    }
   });
 });

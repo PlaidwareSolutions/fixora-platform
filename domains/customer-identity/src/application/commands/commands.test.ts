@@ -408,6 +408,22 @@ describe('Account commands (D6, D10; AC-05, AC-07, AC-18, AC-19)', () => {
             { user_id: USER_ID, status: 'CLOSED' },
           ),
         ),
+      // counsel round 14: closing opens a deletion request
+      recordDeletionRequest: () =>
+        Promise.resolve({
+          created: true,
+          request: {
+            id: HOUSEHOLD_ID,
+            origin: 'CLOSURE',
+            userId: USER_ID,
+            state: 'REQUESTED',
+            requestedAt: new Date('2026-11-12T00:00:00Z'),
+            cancelledAt: null,
+            dueAt: null,
+            completedAt: null,
+            version: 1,
+          },
+        }),
     });
     const { tx, audits } = fakeTransaction();
     const result = await inContext(() =>

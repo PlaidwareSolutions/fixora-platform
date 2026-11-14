@@ -135,6 +135,24 @@ export function PrivacyView(props: PrivacyViewProps) {
         <section aria-labelledby="closed-heading" data-state="closed">
           <h2 id="closed-heading">Your account is closed</h2>
           <p>{NOT_FOR_RELEASE}</p>
+          {props.deletion?.state === 'REQUESTED' ? (
+            <>
+              <p data-testid="deletion-state">{DELETION_COPY.closedPending}</p>
+              <button
+                type="button"
+                disabled={props.pending !== undefined}
+                onClick={props.onCancelDeletion}
+              >
+                {DELETION_COPY.cancel}
+              </button>
+            </>
+          ) : null}
+          {props.deletion?.state === 'DUE' ? (
+            <p data-testid="deletion-state">{DELETION_COPY.due}</p>
+          ) : null}
+          {props.deletion?.state === 'CANCELLED' ? (
+            <p data-testid="deletion-state">Your deletion request was cancelled.</p>
+          ) : null}
         </section>
       ) : (
         <>

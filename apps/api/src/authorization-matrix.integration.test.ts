@@ -51,10 +51,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-ID-007 (0030): accepting an invitation and one's own memberships
     'organization-invitation.accept',
     'organization-membership.list',
-    // FIX-ID-006 Part A (0049): own deletion request
+    // FIX-ID-006 Part A (0049): asking for deletion; cancel and read are own-context, linked to no role
     'account.deletion.request',
-    'account.deletion.cancel',
-    'account.deletion.read',
   ],
   // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
   // holds none until the requirements that own the technician routes declare them (R16)

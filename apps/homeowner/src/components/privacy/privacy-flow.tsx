@@ -53,25 +53,55 @@ export function PrivacyFlow() {
   // set from the server's own answer to the closure: a closed account may read nothing but itself
   const [closedNow, setClosedNow] = useState(false);
 
-  const closedView = (
-    <PrivacyView
-      consents={[]}
-      history={[]}
-      accountStatus="CLOSED"
-      deletion={null}
-      pending={undefined}
-      stepUp={false}
-      notice={notice}
-      failure={null}
-      onGrant={() => undefined}
-      onWithdraw={() => undefined}
-      onClose={() => undefined}
-      onRequestDeletion={() => undefined}
-      onCancelDeletion={() => undefined}
-    />
-  );
-  if (closedNow || (me.result.phase === 'success' && me.result.data.account_status === 'CLOSED')) {
-    return closedView;
+  const isClosed =
+    closedNow || (me.result.phase === 'success' && me.result.data.account_status === 'CLOSED');
+  if (isClosed) {
+    // a closed account may read and cancel only its own deletion request (closing opened it)
+    if (deletion.result.phase === 'error') {
+      return (
+        <StateView
+          state={deletion.result.state}
+          reference={deletion.result.failure.correlationId}
+          onRetry={deletion.retry}
+        />
+      );
+    }
+    if (deletion.result.phase !== 'success') return <StateView state="loading" />;
+    const cancelClosed = async () => {
+      setFailure(undefined);
+      setNotice(undefined);
+      const outcome = await commands.run('cancel-deletion', 'cancel-deletion', (intent) =>
+        api.call('cancelAccountDeletion', {
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      );
+      if (outcome.ok) {
+        setNotice('Your deletion request was cancelled. Your account stays closed.');
+        deletion.retry();
+      } else setFailure({ state: outcome.state, failure: outcome.failure });
+    };
+    return (
+      <PrivacyView
+        consents={[]}
+        history={[]}
+        accountStatus="CLOSED"
+        deletion={deletion.result.data.request}
+        pending={commands.pending}
+        stepUp={false}
+        notice={notice}
+        failure={
+          failure === undefined ? null : (
+            <StateView state={failure.state} reference={failure.failure.correlationId} />
+          )
+        }
+        onGrant={() => undefined}
+        onWithdraw={() => undefined}
+        onClose={() => undefined}
+        onRequestDeletion={() => undefined}
+        onCancelDeletion={() => void cancelClosed()}
+      />
+    );
   }
 
   const loads = [me, consents, history, deletion];
@@ -113,8 +143,10 @@ export function PrivacyFlow() {
     const outcome = await commands.run(step, step, send);
     if (outcome.ok) {
       setNotice(done);
-      if (closes) setClosedNow(true);
-      else reload();
+      if (closes) {
+        setClosedNow(true);
+        deletion.retry();
+      } else reload();
       return;
     }
     // a stale sign-in is a session_expired answer: the session controller flags it and the in-place

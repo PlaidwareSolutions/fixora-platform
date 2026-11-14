@@ -753,13 +753,7 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
 
   test('AC-02: the deletion workflow appends USER_DELETION_DUE with its audit row, and a fault after the append rolls both back', async () => {
     const closed = await userAt(h(), 'CLOSED');
-    // FIX-ID-006 D7: only a user's own open request makes the workflow publish
-    await db().transaction((tx) =>
-      tx.query(
-        'INSERT INTO identity.deletion_requests (user_id, requested_at) VALUES ($1, now())',
-        [closed.userId],
-      ),
-    );
+    // closing opened the deletion request (counsel round 14), which is what makes the user due
     let sawAppend = false;
     // a database whose transactions fail after the outbox insert, as a lost connection would
     const faulting = {

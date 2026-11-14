@@ -48,14 +48,17 @@ export const ACCOUNT_DELETION_REQUEST = declareIdentityPermission({
 
 export const ACCOUNT_DELETION_CANCEL = declareIdentityPermission({
   key: 'account.deletion.cancel',
+  ownContext: true,
   recoveryAllowed: true,
   description:
-    "Cancel one's own deletion request while it is still only requested (CancelAccountDeletion). Carries the ADR-0012 R18 mark.",
+    "Cancel one's own deletion request while it is still only requested (CancelAccountDeletion). Own-context (the Authorizer allows it to the acting user in every account status): closing an account opens a request, so a CLOSED holder must be able to cancel it.",
 });
 
 export const ACCOUNT_DELETION_READ = declareIdentityPermission({
   key: 'account.deletion.read',
-  description: "Read the state of one's own deletion request (GetAccountDeletionStatus).",
+  ownContext: true,
+  description:
+    "Read the state of one's own deletion request (GetAccountDeletionStatus). Own-context: a CLOSED holder must see the request their closure opened.",
 });
 
 /**
