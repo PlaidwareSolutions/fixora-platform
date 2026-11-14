@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import {
   CLOSE_COPY,
+  EXPORT_COPY,
   CONSENT_COPY,
   CONSENT_TYPES,
   DELETION_COPY,
@@ -26,7 +27,13 @@ export interface ConsentRecordView {
 
 export type DeletionState = 'REQUESTED' | 'CANCELLED' | 'DUE' | 'COMPLETED';
 
+export type ExportState = 'REQUESTED' | 'PREPARING' | 'READY' | 'FAILED' | 'EXPIRED';
+
 export interface PrivacyViewProps {
+  /** The latest data export request (FIX-ID-006 Part C), or none. */
+  readonly dataExport?: { readonly state: ExportState } | null;
+  readonly onRequestExport?: () => void;
+  readonly onDownloadExport?: () => void;
   readonly consents: readonly { readonly consent_type: string; readonly status: string }[];
   readonly history: readonly ConsentRecordView[];
   readonly accountStatus: string;
@@ -53,6 +60,42 @@ const STATUS_TEXT: Readonly<Record<ConsentStatus, string>> = {
   WITHDRAWN: 'Withdrawn',
   NOT_GRANTED: 'Not given',
 };
+
+function ExportSection(props: PrivacyViewProps) {
+  const state = props.dataExport?.state;
+  const open = state === 'REQUESTED' || state === 'PREPARING';
+  return (
+    <section aria-labelledby="export-heading" data-testid="export">
+      <h2 id="export-heading">{EXPORT_COPY.heading}</h2>
+      <p>{EXPORT_COPY.body}</p>
+      <p>{NOT_FOR_RELEASE}</p>
+      {open ? <p data-testid="export-state">{EXPORT_COPY.preparing}</p> : null}
+      {state === 'READY' ? (
+        <>
+          <p data-testid="export-state">{EXPORT_COPY.ready}</p>
+          <button
+            type="button"
+            disabled={props.pending !== undefined}
+            onClick={props.onDownloadExport}
+          >
+            {EXPORT_COPY.download}
+          </button>
+        </>
+      ) : null}
+      {state === 'FAILED' ? <p data-testid="export-state">{EXPORT_COPY.failed}</p> : null}
+      {state === 'EXPIRED' ? <p data-testid="export-state">{EXPORT_COPY.expired}</p> : null}
+      {open ? null : (
+        <button
+          type="button"
+          disabled={props.pending !== undefined}
+          onClick={props.onRequestExport}
+        >
+          {state === undefined ? EXPORT_COPY.request : EXPORT_COPY.requestAgain}
+        </button>
+      )}
+    </section>
+  );
+}
 
 function ConsentSection(props: PrivacyViewProps) {
   return (
@@ -131,6 +174,7 @@ export function PrivacyView(props: PrivacyViewProps) {
       {props.failure}
       {props.notice === undefined ? null : <p role="status">{props.notice}</p>}
       {closed ? null : <ConsentSection {...props} />}
+      {props.dataExport === undefined ? null : <ExportSection {...props} />}
       {closed ? (
         <section aria-labelledby="closed-heading" data-state="closed">
           <h2 id="closed-heading">Your account is closed</h2>

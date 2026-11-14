@@ -354,6 +354,9 @@ describe('FIX-ID-005 the authorization matrix (D12; AC-12, AC-14)', () => {
       'account.deletion.cancel',
       'account.deletion.read',
       'account.deletion.request',
+      'data-export.download',
+      'data-export.read',
+      'data-export.request',
     ];
     expect(unregistered).toEqual(ownContext.filter((key) => !registeredOnly.includes(key)));
     expect(ownContext).toEqual([
@@ -362,6 +365,9 @@ describe('FIX-ID-005 the authorization matrix (D12; AC-12, AC-14)', () => {
       'account.deletion.request',
       'account.read',
       'account.register',
+      'data-export.download',
+      'data-export.read',
+      'data-export.request',
     ]);
   });
 });

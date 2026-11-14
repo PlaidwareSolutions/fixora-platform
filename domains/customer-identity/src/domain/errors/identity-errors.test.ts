@@ -28,7 +28,7 @@ import {
 } from './identity-errors.js';
 
 describe('FIX-ID-001 identity errors', () => {
-  test('the thirty definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, two of FIX-ID-006', () => {
+  test('the thirty-two definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, four of FIX-ID-006', () => {
     const catalog = createErrorCatalog(IDENTITY_ERRORS);
     expect(IDENTITY_ERRORS.map((definition) => definition.code)).toEqual([
       'IDENTITY_ALREADY_MAPPED',
@@ -61,6 +61,8 @@ describe('FIX-ID-001 identity errors', () => {
       'IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND',
       'IDENTITY_DELETION_REQUEST_NOT_FOUND',
       'IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE',
+      'IDENTITY_EXPORT_UNAVAILABLE',
+      'IDENTITY_EXPORT_NOT_FOUND',
     ]);
     IDENTITY_ERRORS.forEach((definition, index) => {
       expect(catalog.get(definition.code)).toBe(definition);

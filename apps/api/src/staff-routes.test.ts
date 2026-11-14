@@ -165,6 +165,9 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   'confirmRecentSignIn',
   'closeOwnAccount',
   'requestAccountDeletion',
+  // FIX-ID-006 Part C: the data export request and its download link
+  'requestDataExport',
+  'issueExportDownloadLink',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

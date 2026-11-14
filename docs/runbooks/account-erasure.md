@@ -41,3 +41,27 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 ## What not to do
 
 Edit `identity.deletion_intents`, `identity.deletion_requests` or `risk.deletion_decisions` by hand, or erase a user by hand: the guards refuse the first two and a hold could be lost by the last. A hold is placed through Trust & Risk (`PlaceRetentionHold`).
+
+# Privacy export (FIX-ID-006 Part C; founder round 15)
+
+Status: built, **switched off**. The Customer & Identity application composes no export storage in any production process, so `POST /api/v1/me/data-export` and the download link answer 503 `IDENTITY_EXPORT_UNAVAILABLE` and write nothing; the preparation job and the cleanup pass are composed nowhere. Round 15 (`docs/01-business/founder-decisions/founder-round-15.md`) set the values: one zip of per-domain JSON files plus an index, generated asynchronously with a 24-hour target and a 30-day outer deadline, other members' personal data never included, the finished bundle kept 7 days.
+
+## What happens, in order
+
+1. **Request (Customer & Identity).** `RequestDataExport` records an `identity.export_requests` row (one open per user) and publishes `PRIVACY_EXPORT_REQUESTED` (ids only). It needs a sign-in within 15 minutes; a closed account may still ask.
+2. **Sections (the contributing domains).** `home-intelligence.privacy-export` and `diagnosis-ai.privacy-export` each build the requester's own section from their own tables and write a private object `exports/privacy/<export-id>/<domain>.json` through the storage port. No media bytes or links, no other member's record.
+3. **Assembly (Customer & Identity).** `PrivacyExportPreparation` writes Identity's own section, checks that every other section exists and only then builds `bundle.zip` (the sections plus `index.json`), marks the request `READY` and publishes `PRIVACY_EXPORT_READY`. **An export is COMPLETE or FAILED, never partial:** a request still missing a section after the job's `failAfterMs` setting becomes `FAILED` and nothing is downloadable.
+4. **Download.** `IssueExportDownloadLink` hands the requester a short-lived signed read after a recent sign-in; the audit row never holds the link; the route is not idempotent so no stored response keeps the link.
+5. **Expiry.** The retention class `identity-privacy-export` (7 days after ready; registered deferred, see below) marks `READY` requests `EXPIRED`; `runExportObjectCleanupPass` (actor `customer-identity.export-cleanup`) deletes the section and bundle objects through the store's confirmed delete and records `objects_deleted_at`. A failed export's objects are cleaned the same way.
+
+## Switching it on (owner-cued deployment change; none of it is done by the build)
+
+Compose, in this order: the export object storage (a private bucket path `exports/privacy/`, never public) in the API process (for the download link) and in the process that runs the jobs; the Home and Diagnosis consumers (`createPrivacyExportConsumer`) with the `PRIVACY_EXPORT_REQUESTED` route; the preparation job with its `failAfterMs` (founder data: the 24-hour target and 30-day outer deadline are round 15's, not code); the cleanup pass; then flip the retention class to active (one reviewed registry change with `{ days: 7 }` and source round 15, plus its binding in `apps/worker/src/retention.ts`) and pass the storage to the API composition so the request stops answering 503. Until then nothing can be requested.
+
+## Watching it
+
+Requests by state (`identity.export_requests`), the age of `PREPARING` requests, the retained count of the cleanup pass, `platform.job_failures` rows `event-consumer:home-intelligence.privacy-export` and `event-consumer:diagnosis-ai.privacy-export` (a failing section means the export stays `PREPARING` and later `FAILED`).
+
+## Not done here
+
+The notification when the copy is ready (Wave 7 Engagement consumes `PRIVACY_EXPORT_READY`); the screen tells the person to return to the page.

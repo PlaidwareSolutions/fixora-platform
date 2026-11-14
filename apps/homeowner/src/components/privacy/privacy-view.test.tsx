@@ -94,6 +94,27 @@ describe('FIX-ID-006 Part A privacy screen', () => {
     expect(cancelled).toContain('Request deletion');
   });
 
+  it('FIX-ID-006 Part C: the export section offers a request, shows preparing, ready with a download, failed and expired states', () => {
+    expect(render()).not.toContain('Get a copy of your data'); // not wired by the caller: nothing shown
+    const none = render({ dataExport: null });
+    expect(none).toContain('Get a copy of your data');
+    expect(none).toContain('Request a copy');
+    expect(none).not.toContain('Download my copy');
+    const preparing = render({ dataExport: { state: 'PREPARING' } });
+    expect(preparing).toContain('being prepared');
+    expect(preparing).not.toContain('Request a copy');
+    expect(preparing).not.toContain('Download my copy');
+    const ready = render({ dataExport: { state: 'READY' } });
+    expect(ready).toContain('Download my copy');
+    expect(ready).toContain('Request a new copy');
+    const failed = render({ dataExport: { state: 'FAILED' } });
+    expect(failed).toContain('Nothing partial is offered');
+    expect(failed).not.toContain('Download my copy');
+    expect(render({ dataExport: { state: 'EXPIRED' } })).toContain('no longer available');
+    // a closed account can still ask for a copy
+    expect(render({ accountStatus: 'CLOSED', dataExport: null })).toContain('Request a copy');
+  });
+
   it('disables every action while one is in flight', () => {
     const html = render({ pending: 'close' });
     expect(html).toContain('disabled=""');

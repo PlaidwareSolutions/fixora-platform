@@ -15,6 +15,7 @@ import {
   HOUSEHOLD_MEMBER_JOINED,
   HOUSEHOLD_OWNER_PROMOTED,
   ORGANIZATION_INVITATION_ACCEPTED,
+  PRIVACY_EXPORT_REQUESTED,
   ORGANIZATION_INVITATION_CREATED,
   ORGANIZATION_MEMBERSHIP_ENDED,
   ORGANIZATION_MEMBERSHIP_STARTED,
@@ -187,6 +188,11 @@ const EVENT_SPECS: Readonly<Record<string, EventSpec>> = Object.freeze({
     ACCOUNT_DELETION_CANCELLED,
     pick('ACCOUNT_DELETION_CANCELLED', ['deletion_request_id', 'user_id', 'cancelled_at']),
   ),
+  // FIX-ID-006 Part C: identifiers and the instant only
+  PRIVACY_EXPORT_REQUESTED: spec(
+    PRIVACY_EXPORT_REQUESTED,
+    pick('PRIVACY_EXPORT_REQUESTED', ['export_id', 'user_id', 'requested_at']),
+  ),
   // FIX-ID-007: identifiers, role keys and the expiry only; no event ever carries the link or secret
   ORGANIZATION_MEMBERSHIP_STARTED: spec(
     ORGANIZATION_MEMBERSHIP_STARTED,
@@ -235,6 +241,7 @@ const AGGREGATE_TYPES: Readonly<Record<string, string>> = Object.freeze({
   consent: 'Consent',
   terms_acceptance: 'TermsAcceptance',
   deletion_request: 'DeletionRequest',
+  export_request: 'ExportRequest',
   communication_preference: 'CommunicationPreference',
   role_assignment: 'RoleAssignment',
   property_access_grant: 'PropertyAccessGrant',

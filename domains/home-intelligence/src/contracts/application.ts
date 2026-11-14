@@ -391,3 +391,11 @@ export {
   HARD_DELETE_ACTOR_KEY as WAITLIST_HARD_DELETE_ACTOR_KEY,
   WAITLIST_CONSENT_TYPE,
 } from '../domain/value-objects/waitlist-deletion.js';
+
+// FIX-ID-006 Part C: the privacy-export section consumer (not composed by any production deployable yet).
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+} from '../application/commands/privacy-export-section.js';

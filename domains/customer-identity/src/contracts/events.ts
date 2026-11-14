@@ -33,6 +33,8 @@ export type {
   UserDeletionDuePayloadV1,
   AccountDeletionRequestedPayloadV1,
   AccountDeletionCancelledPayloadV1,
+  PrivacyExportRequestedPayloadV1,
+  PrivacyExportReadyPayloadV1,
 } from '@fixora/event-types';
 
 /** The identity of a registered event: its catalog constant, type and payload version. */
@@ -76,6 +78,10 @@ export const USER_DELETION_DUE = identity('USER_DELETION_DUE');
 export const ACCOUNT_DELETION_REQUESTED = identity('ACCOUNT_DELETION_REQUESTED');
 /** ADR-0017 phase 1 (FIX-ID-006 Part B): an erasure intent for a due deletion request; nothing is erased yet. */
 export const ACCOUNT_ERASURE_REQUESTED = identity('ACCOUNT_ERASURE_REQUESTED');
+/** `RequestDataExport` (FIX-ID-006 Part C): fans out to the contributing domains. Ids and an instant only. */
+export const PRIVACY_EXPORT_REQUESTED = identity('PRIVACY_EXPORT_REQUESTED');
+/** The bundle is complete (FIX-ID-006 Part C): the hook for the notification of Wave 7. Ids and an instant only. */
+export const PRIVACY_EXPORT_READY = identity('PRIVACY_EXPORT_READY');
 /** `CancelAccountDeletion` (FIX-ID-006 Part A, proposed amendment A-5). */
 export const ACCOUNT_DELETION_CANCELLED = identity('ACCOUNT_DELETION_CANCELLED');
 
@@ -88,7 +94,7 @@ export const ORGANIZATION_INVITATION_CREATED = identity('ORGANIZATION_INVITATION
 /** `AcceptOrganizationInvitation` (FIX-ID-007; amendment of 2026-11-07). */
 export const ORGANIZATION_INVITATION_ACCEPTED = identity('ORGANIZATION_INVITATION_ACCEPTED');
 
-/** The twenty-five registered events, in registry order. */
+/** The twenty-seven registered events, in registry order. */
 export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] = Object.freeze([
   USER_REGISTERED,
   USER_VERIFIED,
@@ -111,6 +117,8 @@ export const CUSTOMER_IDENTITY_EVENTS: readonly CustomerIdentityEventIdentity[] 
   ACCOUNT_DELETION_REQUESTED,
   ACCOUNT_DELETION_CANCELLED,
   ACCOUNT_ERASURE_REQUESTED,
+  PRIVACY_EXPORT_REQUESTED,
+  PRIVACY_EXPORT_READY,
   ORGANIZATION_MEMBERSHIP_STARTED,
   ORGANIZATION_MEMBERSHIP_ENDED,
   ORGANIZATION_INVITATION_CREATED,

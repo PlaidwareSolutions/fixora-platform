@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   type CustomerIdentityApplication,
+  type PrivacyExportRuntime,
   type SystemActorsOverride,
   createCustomerIdentityApplication,
 } from '@fixora/domain-customer-identity/application';
@@ -420,6 +421,8 @@ export interface StartIdentityApiOptions {
   readonly organizationInvitationLifetimeMs?: number;
   /** FIX-ID-007: a controllable clock for the identity application (invitation expiry). */
   readonly clock?: () => Date;
+  /** FIX-ID-006 Part C: the export storage of the identity application; absent, the export is unavailable (the production default). */
+  readonly privacyExport?: PrivacyExportRuntime;
   /**
    * FIX-SUP-005: the clock of the real Trust & Risk policy evaluation behind Supply's `'real'`
    * ports, so a suite can move past a policy version's window. The system clock by default.
@@ -555,6 +558,7 @@ export async function startIdentityApi(
       ? {}
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
   });
   // FIX-ID-007: the Supply confirmation on the decision pool, counted and switchable to a failure
   const confirmation = composeOrganizationConfirmation({ decisionDatabase: decision });

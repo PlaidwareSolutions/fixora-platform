@@ -570,3 +570,11 @@ export function createDiagnosisApplication(
     retentionHold: options.retentionHold,
   });
 }
+
+// FIX-ID-006 Part C: the privacy-export section consumer (not composed by any production deployable yet).
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+} from '../application/commands/privacy-export-section.js';

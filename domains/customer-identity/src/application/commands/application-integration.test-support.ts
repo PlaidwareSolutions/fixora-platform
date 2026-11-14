@@ -15,6 +15,7 @@ import { createOutbox } from '@fixora/platform-outbox';
 import { IDENTITY, TEST_SYSTEM_ACTORS, TEST_SYSTEM_ACTOR_ID } from './application.test-support.js';
 import {
   type CustomerIdentityApplication,
+  type PrivacyExportRuntime,
   createCustomerIdentityApplication,
 } from '../../contracts/application.js';
 
@@ -61,6 +62,8 @@ export interface HarnessOptions {
   readonly organizationInvitationLifetimeMs?: number;
   /** A controllable clock for expiry. */
   readonly clock?: () => Date;
+  /** FIX-ID-006 Part C: the export storage; absent, the export is unavailable (the production default). */
+  readonly privacyExport?: PrivacyExportRuntime;
 }
 
 export function createHarness(recording: WriteRecorder, options: HarnessOptions = {}): Harness {
@@ -76,6 +79,7 @@ export function createHarness(recording: WriteRecorder, options: HarnessOptions 
       ? {}
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
   });
   return {
     app,

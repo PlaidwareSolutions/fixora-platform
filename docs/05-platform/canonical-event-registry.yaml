@@ -105,6 +105,16 @@ events:
   owner: customer-identity
   version: 1
   classification: business_fact
+- constant: PRIVACY_EXPORT_REQUESTED
+  event_type: fixora.customer_identity.privacy_export_requested
+  owner: customer-identity
+  version: 1
+  classification: business_fact
+- constant: PRIVACY_EXPORT_READY
+  event_type: fixora.customer_identity.privacy_export_ready
+  owner: customer-identity
+  version: 1
+  classification: business_fact
 - constant: ORGANIZATION_MEMBERSHIP_STARTED
   event_type: fixora.customer_identity.organization_membership_started
   owner: customer-identity

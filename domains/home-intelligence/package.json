@@ -38,6 +38,7 @@
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-storage": "workspace:*",
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },

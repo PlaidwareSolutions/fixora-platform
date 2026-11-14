@@ -159,6 +159,8 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'markDeletionRequestDue',
     'listDueDeletionRequests',
     'lockUserForDeletionRequest',
+    'recordExportRequest',
+    'findLatestReadyExport',
     'loadHousehold',
     'lockUsersForShare',
     'actorRefusal',

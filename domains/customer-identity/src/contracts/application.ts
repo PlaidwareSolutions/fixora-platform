@@ -46,9 +46,23 @@ import {
   verifyUser,
 } from '../application/commands/account-status.js';
 import {
+  type PrivacyExportRuntime,
   type SystemActorsOverride,
   createCommandRuntime,
 } from '../application/commands/command-support.js';
+import {
+  DATA_EXPORT_DOWNLOAD,
+  DATA_EXPORT_REQUEST,
+  type DataExportInput,
+  issueExportDownloadLink,
+  requestDataExport,
+} from '../application/commands/privacy-export.js';
+import {
+  type ExportCleanupSummary,
+  type PrivacyExportSettings,
+  createPrivacyExportPreparationJob,
+  runExportObjectCleanupPass,
+} from '../application/commands/privacy-export-preparation.js';
 import {
   COMMUNICATION_PREFERENCE_UPDATE,
   type UpdateCommunicationPreferenceInput,
@@ -145,6 +159,7 @@ import {
   ACCOUNT_DELETION_READ,
   getAccountDeletionStatus,
 } from '../application/queries/account-deletion.js';
+import { DATA_EXPORT_READ, getPrivacyExportStatus } from '../application/queries/privacy-export.js';
 import {
   CONSENT_READ,
   getConsentHistory,
@@ -255,6 +270,26 @@ export type {
 } from '../application/queries/property-access.js';
 export type { ConsentHistoryDto, EffectiveConsentDto } from '../application/queries/consents.js';
 export type { AccountDeletionStatusDto } from '../application/queries/account-deletion.js';
+export type { PrivacyExportStatusDto } from '../application/queries/privacy-export.js';
+export type {
+  DataExportInput,
+  ExportDownloadDto,
+  ExportRequestDto,
+} from '../application/commands/privacy-export.js';
+export type { PrivacyExportRuntime } from '../application/commands/command-support.js';
+export type {
+  ExportCleanupSummary,
+  PrivacyExportSettings,
+} from '../application/commands/privacy-export-preparation.js';
+export {
+  EXPORT_SECTION_DOMAINS,
+  PRIVACY_EXPORT_ASSEMBLY_ACTOR_KEY,
+  PRIVACY_EXPORT_CLASS_ID,
+  PRIVACY_EXPORT_CLEANUP_ACTOR_KEY,
+  PRIVACY_EXPORT_JOB_NAME,
+  PRIVACY_EXPORT_RETENTION,
+  createPrivacyExportRetention,
+} from '../application/commands/privacy-export-preparation.js';
 export type {
   AccountDeletionInput,
   DeletionRequestDto,
@@ -267,6 +302,9 @@ export {
   ACCOUNT_DELETION_REQUEST,
   ACCOUNT_READ,
   ACCOUNT_REGISTER,
+  DATA_EXPORT_DOWNLOAD,
+  DATA_EXPORT_READ,
+  DATA_EXPORT_REQUEST,
   COMMUNICATION_PREFERENCE_READ,
   COMMUNICATION_PREFERENCE_UPDATE,
   CONSENT_GRANT,
@@ -311,6 +349,9 @@ export const IDENTITY_PERMISSIONS: readonly IdentityPermission[] = Object.freeze
   ACCOUNT_DELETION_REQUEST,
   ACCOUNT_DELETION_CANCEL,
   ACCOUNT_DELETION_READ,
+  DATA_EXPORT_REQUEST,
+  DATA_EXPORT_READ,
+  DATA_EXPORT_DOWNLOAD,
   PERMISSION_LIST,
   PROPERTY_ACCESS_LIST,
   CONSENT_READ,
@@ -366,6 +407,11 @@ export interface CustomerIdentityApplicationOptions {
    * `VerifyUser` and the system `GrantPropertyAccess`. Production compositions never pass it.
    */
   readonly systemActors?: SystemActorsOverride;
+  /**
+   * FIX-ID-006 Part C (plan C9): the private export-object storage. Absent, `RequestDataExport` and
+   * `IssueExportDownloadLink` fail closed with `IDENTITY_EXPORT_UNAVAILABLE`.
+   */
+  readonly privacyExport?: PrivacyExportRuntime;
 }
 
 type Command<I, R> = (tx: Transaction, input: I) => Promise<R>;
@@ -394,6 +440,10 @@ export interface CustomerIdentityCommands {
   readonly cancelAccountDeletion: Command<
     AccountDeletionInput,
     Awaited<ReturnType<typeof cancelAccountDeletion>>
+  >;
+  readonly requestDataExport: Command<
+    DataExportInput,
+    Awaited<ReturnType<typeof requestDataExport>>
   >;
   readonly createHousehold: Command<
     CreateHouseholdCommandInput,
@@ -463,6 +513,16 @@ export interface CustomerIdentityQueries {
   readonly listHouseholdMembers: (householdId: string) => ReturnType<typeof listHouseholdMembers>;
   readonly getPropertyAccess: (userId: string) => ReturnType<typeof getPropertyAccess>;
   readonly getEffectiveConsent: (userId: string) => ReturnType<typeof getEffectiveConsent>;
+  /**
+   * `IssueExportDownloadLink` (FIX-ID-006 Part C): audited, in a transaction of its own. A query-shaped
+   * operation on purpose: the route is not idempotent (a stored response would keep the bearer link for
+   * 30 days), so it has no request transaction.
+   */
+  readonly issueExportDownloadLink: (
+    userId: string,
+  ) => Promise<Awaited<ReturnType<typeof issueExportDownloadLink>>['data']>;
+  /** `GetPrivacyExportStatus` (FIX-ID-006 Part C): the acting user's latest export request, if any. */
+  readonly getPrivacyExportStatus: (userId: string) => ReturnType<typeof getPrivacyExportStatus>;
   /** `GetConsentHistory` (FIX-ID-006): the append-only ledger of the acting user's consents. */
   readonly getConsentHistory: (userId: string) => ReturnType<typeof getConsentHistory>;
   /** `GetAccountDeletionStatus` (FIX-ID-006): the acting user's own deletion request, if any. */
@@ -523,6 +583,7 @@ export function createCustomerIdentityApplication(
       ? {}
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+    ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
   });
   const commands: CustomerIdentityCommands = {
     registerUser: (tx, input) => registerUser(runtime, tx, input),
@@ -533,6 +594,7 @@ export function createCustomerIdentityApplication(
     closeUserAccount: (tx, input) => closeUserAccount(runtime, tx, input),
     requestAccountDeletion: (tx, input) => requestAccountDeletion(runtime, tx, input),
     cancelAccountDeletion: (tx, input) => cancelAccountDeletion(runtime, tx, input),
+    requestDataExport: (tx, input) => requestDataExport(runtime, tx, input),
     createHousehold: (tx, input) => createHousehold(runtime, tx, input),
     inviteHouseholdMember: () => inviteHouseholdMember(runtime),
     acceptHouseholdInvitation: () => acceptHouseholdInvitation(runtime),
@@ -558,6 +620,13 @@ export function createCustomerIdentityApplication(
     listHouseholdMembers: (householdId) => listHouseholdMembers(database, householdId),
     getPropertyAccess: (userId) => getPropertyAccess(database, userId),
     getEffectiveConsent: (userId) => getEffectiveConsent(database, userId),
+    getPrivacyExportStatus: (userId) => getPrivacyExportStatus(database, userId),
+    issueExportDownloadLink: async (userId) =>
+      (
+        await database.transaction((tx) =>
+          issueExportDownloadLink(runtime, tx, { actor: { type: 'user', userId } }),
+        )
+      ).data,
     getConsentHistory: (userId) => getConsentHistory(database, userId),
     getAccountDeletionStatus: (userId) => getAccountDeletionStatus(database, userId),
     getCommunicationPreferences: (userId) => getCommunicationPreferences(database, userId),
@@ -637,6 +706,13 @@ export interface CustomerIdentityWorkerOptions {
   readonly clock?: () => Date;
   /** Test-only: a registry replacing `SYSTEM_ACTORS` (D10). Production passes none. */
   readonly systemActors?: SystemActorsOverride;
+  /**
+   * FIX-ID-006 Part C: the export storage and the preparation job's settings. Absent (every
+   * production composition until the owner-cued deployment change), the preparation job reports
+   * `deferred` and the cleanup pass does nothing.
+   */
+  readonly privacyExport?: PrivacyExportRuntime;
+  readonly privacyExportJob?: PrivacyExportSettings;
 }
 
 /** What `fixora-worker` runs for Customer & Identity (FIX-ID-004 D8 to D11). */
@@ -653,6 +729,14 @@ export interface CustomerIdentityWorker {
   readonly runErasureHardDeletePass: (
     options: ErasureHardDeleteOptions,
   ) => Promise<ErasureHardDeleteSummary>;
+  /** `PrivacyExportPreparation` (FIX-ID-006 Part C), for the FIX-DATA-007 scheduler; unscheduled by any production composition. */
+  readonly privacyExportPreparationJob?: ScheduledJob;
+  /** The cleanup pass of expired or failed export objects (actor `customer-identity.export-cleanup`). */
+  readonly runExportObjectCleanupPass: (options: {
+    readonly actor: unknown;
+    readonly batchSize: number;
+    readonly signal?: AbortSignal;
+  }) => Promise<ExportCleanupSummary>;
   /** `ExpireOrganizationInvitations`; present only when the lifetime setting is (FIX-ID-007 AC-06). */
   readonly organizationInvitationExpiryJob?: ScheduledJob;
 }
@@ -686,12 +770,27 @@ export function createCustomerIdentityWorker(
       ? {}
       : { organizationInvitationLifetimeMs: options.organizationInvitations.lifetimeMs }),
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+    ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
   });
   return Object.freeze({
     consumers: Object.freeze([
       createPropertyCreatedConsumer(runtime),
       ...createErasureConsumers(runtime),
     ]),
+    ...(options.privacyExportJob === undefined
+      ? {}
+      : {
+          privacyExportPreparationJob: createPrivacyExportPreparationJob({
+            runtime,
+            database,
+            settings: options.privacyExportJob,
+          }),
+        }),
+    runExportObjectCleanupPass: (passOptions: {
+      readonly actor: unknown;
+      readonly batchSize: number;
+      readonly signal?: AbortSignal;
+    }) => runExportObjectCleanupPass(runtime, database, passOptions),
     runErasureHardDeletePass: (passOptions: ErasureHardDeleteOptions) =>
       runErasureHardDeletePass(runtime, database, passOptions),
     accountDeletionJob: createAccountDeletionWorkflowJob({

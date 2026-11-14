@@ -20,6 +20,9 @@ import {
   CONSENT_GRANT,
   CONSENT_READ,
   CONSENT_WITHDRAW,
+  DATA_EXPORT_DOWNLOAD,
+  DATA_EXPORT_READ,
+  DATA_EXPORT_REQUEST,
   type CommandResult,
   type CustomerIdentityApplication,
   HOUSEHOLD_CREATE,
@@ -99,6 +102,8 @@ const INVITATIONS_UNAVAILABLE = identityError('IDENTITY_INVITATIONS_UNAVAILABLE'
 const ROLE_NOT_FOUND = identityError('IDENTITY_ROLE_NOT_FOUND');
 const ROLE_SCOPE_NOT_ALLOWED = identityError('IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
 const GRANT_NOT_FOUND = identityError('IDENTITY_PROPERTY_ACCESS_GRANT_NOT_FOUND');
+const EXPORT_UNAVAILABLE = identityError('IDENTITY_EXPORT_UNAVAILABLE');
+const EXPORT_NOT_FOUND = identityError('IDENTITY_EXPORT_NOT_FOUND');
 const DELETION_REQUEST_NOT_FOUND = identityError('IDENTITY_DELETION_REQUEST_NOT_FOUND');
 const DELETION_REQUEST_NOT_CANCELLABLE = identityError('IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE');
 
@@ -524,6 +529,42 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
             actor: actingUser(request),
           }),
         ),
+    }),
+    // FIX-ID-006 Part C (founder round 15): the privacy export. Asking for it and downloading it need a
+    // sign-in within 15 minutes (ADR-0014, plan C5); the status read does not. The three keys are
+    // own-context: a closed account holder may still ask for a copy of their data.
+    route({
+      method: 'GET',
+      path: '/me/data-export',
+      operationId: 'getPrivacyExportStatus',
+      access: access(DATA_EXPORT_READ, self),
+      errors: [STATE_INVALID],
+      handle: async (request) =>
+        ok(await queries.getPrivacyExportStatus(actingUser(request).userId)),
+    }),
+    route({
+      method: 'POST',
+      path: '/me/data-export',
+      operationId: 'requestDataExport',
+      idempotency: 'required',
+      access: access(DATA_EXPORT_REQUEST, self, false, true),
+      errors: [...COMMAND_ERRORS, EXPORT_UNAVAILABLE],
+      handle: async (request) =>
+        answer(
+          await commands.requestDataExport(transactionOf(request), {
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+    // not idempotent on purpose: a stored idempotent response would keep the bearer link for 30 days
+    route({
+      method: 'POST',
+      path: '/me/data-export/download-link',
+      operationId: 'issueExportDownloadLink',
+      access: access(DATA_EXPORT_DOWNLOAD, self, false, true),
+      errors: [...COMMAND_ERRORS, EXPORT_UNAVAILABLE, EXPORT_NOT_FOUND],
+      handle: async (request) =>
+        ok(await queries.issueExportDownloadLink(actingUser(request).userId)),
     }),
     route({
       method: 'POST',

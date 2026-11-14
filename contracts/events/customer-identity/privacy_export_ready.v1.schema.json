@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:privacy_export_ready:v1",
+  "title": "fixora.customer_identity.privacy_export_ready payload, version 1",
+  "description": "The user's export bundle is complete (FIX-ID-006 Part C): every contributing section was present. The hook for the Wave 7 notification. Identifiers and the instant only: never a key, a link or any content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["export_id", "user_id", "ready_at"],
+  "properties": {
+    "export_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ready_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

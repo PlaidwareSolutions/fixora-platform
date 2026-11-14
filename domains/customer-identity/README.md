@@ -280,6 +280,10 @@ The production predicate must decide how held users leave the batch; nothing pub
 
 `USER_DELETION_DUE` (published by `AccountDeletionWorkflow` for a `DUE` request) is consumed by `customer-identity.deletion-due`, which records one intent in `identity.deletion_intents` (migration `0050`) and publishes `ACCOUNT_ERASURE_REQUESTED`. Trust & Risk's `trust-risk.identity-deletion-requested` and sweep decide (the veto window `trust-risk.deletion-veto-window` is enforced there, never here); `customer-identity.deletion-cleared`, `.deletion-vetoed` and `.deletion-reopened` apply the answer to the intent and move the request (`HELD` on a veto, back to `DUE` on a re-open). `runErasureHardDeletePass` (`customer-identity.hard-delete`, exposed on the worker object, scheduled by no composition) erases only a cleared intent past its window through `EraseUserPersonalData`, then marks the intent `DELETED` and the request `COMPLETED`. The old consumer that asked a hold port then erased is retired; `createCustomerIdentityWorker` still accepts and ignores `retentionHolds`.
 
+## Privacy export (FIX-ID-006 Part C)
+
+`RequestDataExport`, `IssueExportDownloadLink` and `GetPrivacyExportStatus` over `identity.export_requests` (migration `0051`; states `REQUESTED`, `PREPARING`, `READY`, `FAILED`, `EXPIRED`). The request publishes `PRIVACY_EXPORT_REQUESTED`; Home Intelligence and Diagnosis & AI write their own sections as private objects; `PrivacyExportPreparation` assembles one zip (sections plus `index.json`) only when every section exists, so an export is COMPLETE or FAILED, never partial; `PRIVACY_EXPORT_READY` is the hook for the Wave 7 notification. The three permissions are own-context keys. Without a composed export storage the application answers `IDENTITY_EXPORT_UNAVAILABLE` and writes nothing. See `docs/runbooks/account-erasure.md`.
+
 ## Errors
 
 `src/domain/errors/identity-errors.ts` (`IDENTITY_ERRORS`): `IDENTITY_ALREADY_MAPPED`,

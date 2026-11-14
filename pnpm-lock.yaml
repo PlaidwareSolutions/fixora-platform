@@ -750,6 +750,9 @@ importers:
       '@fixora/event-types':
         specifier: workspace:*
         version: link:../../packages/event-types
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../../platform/adapters
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -777,9 +780,15 @@ importers:
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
       '@fixora/platform-scheduler':
         specifier: workspace:*
         version: link:../../platform/scheduler
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -953,6 +962,9 @@ importers:
       '@fixora/platform-outbox':
         specifier: workspace:*
         version: link:../../platform/outbox
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

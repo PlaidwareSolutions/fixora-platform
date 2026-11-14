@@ -15,6 +15,7 @@ import {
   defineCounter,
 } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
+import type { PrivacyExportStorage } from '@fixora/platform-storage';
 import { type JsonObject, isRecord } from '@fixora/shared-types';
 
 import {
@@ -116,6 +117,20 @@ export interface CommandRuntimeOptions {
    * configuration; the suites pass a test-only value.
    */
   readonly organizationInvitationLifetimeMs?: number;
+  /**
+   * FIX-ID-006 Part C (plan C9): the private export-object storage. Absent, `RequestDataExport` fails
+   * closed with `IDENTITY_EXPORT_UNAVAILABLE` and nothing is written; production compositions pass none
+   * until the owner-cued deployment change (runbook `account-erasure.md`, export section).
+   */
+  readonly privacyExport?: PrivacyExportRuntime;
+}
+
+/** The export storage and the bound on one storage call (an engineering bound, not a business value). */
+export interface PrivacyExportRuntime {
+  readonly storage: PrivacyExportStorage;
+  readonly storageTimeoutMs: number;
+  /** The download link's lifetime; the store's configured lifetime when absent. */
+  readonly downloadLinkSeconds?: number;
 }
 
 export interface CommandRuntime {
@@ -127,6 +142,7 @@ export interface CommandRuntime {
   readonly systemActors: SystemActorsOverride | undefined;
   /** Milliseconds, or `undefined` while OD-W3-08 is open. */
   readonly organizationInvitationLifetimeMs: number | undefined;
+  readonly privacyExport: PrivacyExportRuntime | undefined;
 }
 
 export function createCommandRuntime(options: CommandRuntimeOptions): CommandRuntime {
@@ -139,6 +155,7 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
     outbox,
     clock,
     organizationInvitationLifetimeMs,
+    privacyExport,
   } = options;
   if (
     organizationInvitationLifetimeMs !== undefined &&
@@ -179,6 +196,7 @@ export function createCommandRuntime(options: CommandRuntimeOptions): CommandRun
     clock: clock ?? (() => new Date()),
     systemActors,
     organizationInvitationLifetimeMs,
+    privacyExport,
   });
 }
 

@@ -30,6 +30,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
@@ -38,6 +40,7 @@
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-storage": "workspace:*",
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
     "@fixora/platform-scheduler": "workspace:*",

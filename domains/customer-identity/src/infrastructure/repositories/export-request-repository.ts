@@ -1,0 +1,237 @@
+import type { QueryRow, Transaction } from '@fixora/platform-database';
+
+import { assertTransaction, assertUuid, write } from './sql.js';
+
+/**
+ * The records of migration `0051` (FIX-ID-006 Part C; version provisional): the privacy-export
+ * requests. Domain-private. It opens no transaction, logs nothing, binds every value and names only
+ * `identity.*` tables (T1). The database guard is the backstop of the state moves.
+ */
+
+export const EXPORT_REQUEST_STATES = Object.freeze([
+  'REQUESTED',
+  'PREPARING',
+  'READY',
+  'FAILED',
+  'EXPIRED',
+] as const);
+export type ExportRequestState = (typeof EXPORT_REQUEST_STATES)[number];
+
+export interface ExportRequest {
+  readonly id: string;
+  readonly userId: string;
+  readonly state: ExportRequestState;
+  readonly requestedAt: Date;
+  readonly readyAt: Date | null;
+  readonly failedAt: Date | null;
+  readonly expiredAt: Date | null;
+  readonly objectsDeletedAt: Date | null;
+  readonly bundleBytes: number | null;
+  readonly version: number;
+}
+
+interface Row extends QueryRow {
+  readonly id: string;
+  readonly user_id: string;
+  readonly state: ExportRequestState;
+  readonly requested_at: Date;
+  readonly ready_at: Date | null;
+  readonly failed_at: Date | null;
+  readonly expired_at: Date | null;
+  readonly objects_deleted_at: Date | null;
+  readonly bundle_bytes: string | number | null;
+  readonly version: number;
+}
+
+const COLUMNS =
+  'id, user_id, state, requested_at, ready_at, failed_at, expired_at, objects_deleted_at, bundle_bytes, version';
+
+const toRequest = (row: Row): ExportRequest =>
+  Object.freeze({
+    id: row.id,
+    userId: row.user_id,
+    state: row.state,
+    requestedAt: row.requested_at,
+    readyAt: row.ready_at,
+    failedAt: row.failed_at,
+    expiredAt: row.expired_at,
+    objectsDeletedAt: row.objects_deleted_at,
+    bundleBytes: row.bundle_bytes === null ? null : Number(row.bundle_bytes),
+    version: row.version,
+  });
+
+const first = (rows: readonly Row[]): ExportRequest | undefined => {
+  const row = rows[0];
+  return row === undefined ? undefined : toRequest(row);
+};
+
+const OPEN = "state IN ('REQUESTED', 'PREPARING')";
+
+export const exportRequestRepository = Object.freeze({
+  /** Records the user's request, or returns the open one (a repeat). */
+  async record(
+    tx: Transaction,
+    input: { readonly userId: string; readonly requestedAt: Date },
+  ): Promise<{ readonly request: ExportRequest; readonly created: boolean }> {
+    assertTransaction(tx, 'ExportRequestRepository.record');
+    assertUuid(input.userId, 'ExportRequestRepository.record', 'userId');
+    const inserted = await write<Row>(
+      tx,
+      `INSERT INTO identity.export_requests (user_id, requested_at) VALUES ($1, $2)
+       ON CONFLICT (user_id) WHERE ${OPEN} DO NOTHING RETURNING ${COLUMNS}`,
+      [input.userId, input.requestedAt.toISOString()],
+    );
+    const created = first(inserted.rows);
+    if (created !== undefined) return Object.freeze({ request: created, created: true });
+    const open = await tx.query<Row>(
+      `SELECT ${COLUMNS} FROM identity.export_requests WHERE user_id = $1 AND ${OPEN}`,
+      [input.userId],
+    );
+    const request = first(open.rows);
+    if (request === undefined) throw new Error('record: no open export request after a conflict');
+    return Object.freeze({ request, created: false });
+  },
+
+  async findLatest(tx: Transaction, userId: string): Promise<ExportRequest | undefined> {
+    assertTransaction(tx, 'ExportRequestRepository.findLatest');
+    assertUuid(userId, 'ExportRequestRepository.findLatest', 'userId');
+    const result = await tx.query<Row>(
+      `SELECT ${COLUMNS} FROM identity.export_requests WHERE user_id = $1 ORDER BY requested_at DESC, id DESC LIMIT 1`,
+      [userId],
+    );
+    return first(result.rows);
+  },
+
+  /** The user's most recent READY request: the one a download serves. */
+  async findLatestReady(tx: Transaction, userId: string): Promise<ExportRequest | undefined> {
+    assertTransaction(tx, 'ExportRequestRepository.findLatestReady');
+    assertUuid(userId, 'ExportRequestRepository.findLatestReady', 'userId');
+    const result = await tx.query<Row>(
+      `SELECT ${COLUMNS} FROM identity.export_requests WHERE user_id = $1 AND state = 'READY' ORDER BY ready_at DESC, id DESC LIMIT 1`,
+      [userId],
+    );
+    return first(result.rows);
+  },
+
+  async listForUser(tx: Transaction, userId: string): Promise<readonly ExportRequest[]> {
+    assertTransaction(tx, 'ExportRequestRepository.listForUser');
+    assertUuid(userId, 'ExportRequestRepository.listForUser', 'userId');
+    const result = await tx.query<Row>(
+      `SELECT ${COLUMNS} FROM identity.export_requests WHERE user_id = $1 ORDER BY requested_at, id`,
+      [userId],
+    );
+    return Object.freeze(result.rows.map(toRequest));
+  },
+
+  async find(tx: Transaction, id: string, lock = false): Promise<ExportRequest | undefined> {
+    assertTransaction(tx, 'ExportRequestRepository.find');
+    const result = await tx.query<Row>(
+      `SELECT ${COLUMNS} FROM identity.export_requests WHERE id = $1${lock ? ' FOR UPDATE' : ''}`,
+      [id],
+    );
+    return first(result.rows);
+  },
+
+  /** Open requests, oldest first, for the preparation job (not locked). */
+  async listOpen(tx: Transaction, limit: number): Promise<readonly string[]> {
+    assertTransaction(tx, 'ExportRequestRepository.listOpen');
+    const result = await tx.query<QueryRow & { id: string }>(
+      `SELECT id FROM identity.export_requests WHERE ${OPEN} ORDER BY requested_at, id LIMIT $1`,
+      [limit],
+    );
+    return Object.freeze(result.rows.map((row) => row.id));
+  },
+
+  async markPreparing(tx: Transaction, id: string): Promise<ExportRequest | undefined> {
+    assertTransaction(tx, 'ExportRequestRepository.markPreparing');
+    const result = await write<Row>(
+      tx,
+      `UPDATE identity.export_requests SET state = 'PREPARING', version = version + 1, updated_at = now()
+        WHERE id = $1 AND state = 'REQUESTED' RETURNING ${COLUMNS}`,
+      [id],
+    );
+    return first(result.rows);
+  },
+
+  async markReady(
+    tx: Transaction,
+    input: { readonly id: string; readonly readyAt: Date; readonly bundleBytes: number },
+  ): Promise<ExportRequest | undefined> {
+    assertTransaction(tx, 'ExportRequestRepository.markReady');
+    const result = await write<Row>(
+      tx,
+      `UPDATE identity.export_requests
+          SET state = 'READY', ready_at = $2, bundle_bytes = $3, version = version + 1, updated_at = now()
+        WHERE id = $1 AND state = 'PREPARING' RETURNING ${COLUMNS}`,
+      [input.id, input.readyAt.toISOString(), input.bundleBytes],
+    );
+    return first(result.rows);
+  },
+
+  async markFailed(
+    tx: Transaction,
+    input: { readonly id: string; readonly failedAt: Date },
+  ): Promise<ExportRequest | undefined> {
+    assertTransaction(tx, 'ExportRequestRepository.markFailed');
+    const result = await write<Row>(
+      tx,
+      `UPDATE identity.export_requests SET state = 'FAILED', failed_at = $2, version = version + 1, updated_at = now()
+        WHERE id = $1 AND state IN ('REQUESTED', 'PREPARING') RETURNING ${COLUMNS}`,
+      [input.id, input.failedAt.toISOString()],
+    );
+    return first(result.rows);
+  },
+
+  /** The retention class: READY requests whose ready_at is at or before the cutoff become EXPIRED. */
+  async expireReady(
+    tx: Transaction,
+    input: { readonly cutoff: Date; readonly asOf: Date; readonly batchSize: number },
+  ): Promise<number> {
+    assertTransaction(tx, 'ExportRequestRepository.expireReady');
+    const result = await write<QueryRow & { id: string }>(
+      tx,
+      `UPDATE identity.export_requests SET state = 'EXPIRED', expired_at = $2, version = version + 1, updated_at = now()
+        WHERE id IN (
+          SELECT id FROM identity.export_requests WHERE state = 'READY' AND ready_at <= $1
+           ORDER BY ready_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
+      RETURNING id`,
+      [input.cutoff.toISOString(), input.asOf.toISOString(), input.batchSize],
+    );
+    return result.rows.length;
+  },
+
+  async oldestOverdueReady(tx: Transaction, cutoff: Date): Promise<Date | null> {
+    assertTransaction(tx, 'ExportRequestRepository.oldestOverdueReady');
+    const result = await tx.query<QueryRow & { ready_at: Date }>(
+      "SELECT min(ready_at) AS ready_at FROM identity.export_requests WHERE state = 'READY' AND ready_at <= $1",
+      [cutoff.toISOString()],
+    );
+    return result.rows[0]?.ready_at ?? null;
+  },
+
+  /** EXPIRED or FAILED requests whose objects are not yet deleted, oldest first. */
+  async listCleanup(tx: Transaction, limit: number): Promise<readonly string[]> {
+    assertTransaction(tx, 'ExportRequestRepository.listCleanup');
+    const result = await tx.query<QueryRow & { id: string }>(
+      `SELECT id FROM identity.export_requests
+        WHERE state IN ('EXPIRED', 'FAILED') AND objects_deleted_at IS NULL
+        ORDER BY coalesce(expired_at, failed_at), id LIMIT $1`,
+      [limit],
+    );
+    return Object.freeze(result.rows.map((row) => row.id));
+  },
+
+  async markObjectsDeleted(
+    tx: Transaction,
+    input: { readonly id: string; readonly at: Date },
+  ): Promise<ExportRequest | undefined> {
+    assertTransaction(tx, 'ExportRequestRepository.markObjectsDeleted');
+    const result = await write<Row>(
+      tx,
+      `UPDATE identity.export_requests SET objects_deleted_at = $2, version = version + 1, updated_at = now()
+        WHERE id = $1 AND state IN ('EXPIRED', 'FAILED') AND objects_deleted_at IS NULL RETURNING ${COLUMNS}`,
+      [input.id, input.at.toISOString()],
+    );
+    return first(result.rows);
+  },
+});

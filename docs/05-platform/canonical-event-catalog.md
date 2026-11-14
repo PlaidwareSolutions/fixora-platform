@@ -182,6 +182,8 @@ Use IDs/object references.
 | `ACCOUNT_DELETION_REQUESTED` | `customer-identity` | v1 | Business fact |
 | `ACCOUNT_DELETION_CANCELLED` | `customer-identity` | v1 | Business fact |
 | `ACCOUNT_ERASURE_REQUESTED` | `customer-identity` | v1 | Business fact |
+| `PRIVACY_EXPORT_REQUESTED` | `customer-identity` | v1 | Business fact |
+| `PRIVACY_EXPORT_READY` | `customer-identity` | v1 | Business fact |
 | `ORGANIZATION_MEMBERSHIP_STARTED` | `customer-identity` | v1 | Business fact |
 | `ORGANIZATION_MEMBERSHIP_ENDED` | `customer-identity` | v1 | Business fact |
 | `ORGANIZATION_INVITATION_CREATED` | `customer-identity` | v1 | Business fact |
