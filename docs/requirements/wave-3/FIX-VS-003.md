@@ -65,7 +65,8 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 ## Acceptance Criteria
 
 - [x] The outline's section 6 exit criteria pass in CI (Part 1, `apps/api/src/technician-onboarding.integration.test.ts`).
-- [ ] The same on Staging and in the browser (Part 2: not built here; needs the invitation-acceptance screen, Staging identities and the OD-W3-01 and OD-W3-06 gates. Open follow-up).
+- [x] The same in the browser on the local stack, nothing mocked (Part 2a, `tests/e2e/src/specs/vs-003-onboarding.spec.ts`; plan section 7).
+- [ ] The same on Staging (Part 2b: the checklist is in the plan, section 7.1; gated on the owner's Staging sign-in sealing, the technician-web public token cue and the Staging identities. Open follow-up).
 
 ## Tests
 
