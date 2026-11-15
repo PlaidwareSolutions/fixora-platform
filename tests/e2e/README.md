@@ -62,3 +62,20 @@ its own specs.
   the client `rowsByCorrelation(id)`. `specs/vs-001-slice.spec.ts` uses them for the browser end of
   AC-02 (and AC-04, AC-05). The composition has no worker process or Redis, so the queue hops stay with
   the part 1 integration suite and the Staging run.
+
+## FIX-VS-003 part 2a additions
+
+- The E2E composition now runs the **real** Marketplace Supply and Trust & Risk compositions of the
+  bootstrap (same adapters over the decision pool) and the real override scope, instead of the stub
+  Supply routes. Test-only differences: loopback evidence store and E2E evidence limits, a one-hour
+  invitation lifetime (the real value is `ORGANIZATION_INVITATION_LIFETIME_MS`, OD-W3-08: 7 days in the development and staging manifests), and the interim agreement
+  version the environment serves outside production. The loopback storage's CORS names the
+  requesting origin when it is one of `E2E_WEB_ORIGIN`'s listed origins.
+- Fail-closed by default (no policy version, the real step gate undetermined). Control endpoints:
+  `POST /supply/fixture-policy {codes}` (a FIXTURE `technician.compliance` version through Trust &
+  Risk's own commands), `POST /supply/step-gate {allow}`, `POST /supply/blocks {token, technician_id}`.
+- `harness/supply-fixtures.ts`: `seedContractorAdmin()` (staff creates the company and issues the
+  administrator's link; the administrator accepts it, all over the real API; closes FIX-CON-004
+  hand-off H-D), `confirmServiceZone`, `activateFixturePolicy`, `setStepGateFixture`, `placeBlock`,
+  `tokenOf`, `data`.
+- `specs/vs-003-onboarding.spec.ts`: the ten-step journey, nothing mocked (plan section 7).

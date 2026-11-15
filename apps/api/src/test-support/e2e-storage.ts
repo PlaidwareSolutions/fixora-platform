@@ -77,18 +77,26 @@ export function createE2eStorage(options: {
       memory.delete(key, context),
   });
 
-  const cors = {
-    'access-control-allow-origin': options.webOrigin,
-    'access-control-allow-methods': 'PUT',
-    'access-control-allow-headers': 'content-type, if-none-match',
-    'access-control-max-age': '3600',
+  // FIX-VS-003 part 2a: `webOrigin` may name several app origins (comma separated); the answer
+  // names the requesting one when it is listed, so the contractor app can upload too
+  const allowed = options.webOrigin.split(',').map((origin) => origin.trim());
+  const corsFor = (request: IncomingMessage) => {
+    const asked = request.headers.origin;
+    return {
+      'access-control-allow-origin':
+        asked !== undefined && allowed.includes(asked) ? asked : (allowed[0] ?? ''),
+      vary: 'Origin',
+      'access-control-allow-methods': 'PUT',
+      'access-control-allow-headers': 'content-type, if-none-match',
+      'access-control-max-age': '3600',
+    };
   };
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     const match = /^\/upload\/([0-9a-f-]{36})$/.exec(url.pathname);
     if (request.method === 'OPTIONS') {
-      response.writeHead(204, cors).end();
+      response.writeHead(204, corsFor(request)).end();
       return;
     }
     const link = match === null ? undefined : links.get(match[1] ?? '');
@@ -122,11 +130,11 @@ export function createE2eStorage(options: {
     try {
       memory.put(link.key, { contentType: type, sizeBytes: received });
     } catch {
-      response.writeHead(412, cors).end();
+      response.writeHead(412, corsFor(request)).end();
       return;
     }
     sizes.push(received);
-    response.writeHead(200, cors).end();
+    response.writeHead(200, corsFor(request)).end();
   };
 
   const server = createServer((request, response) => {

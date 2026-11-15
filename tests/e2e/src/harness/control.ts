@@ -33,7 +33,7 @@ async function post(path: string, body?: unknown): Promise<Response> {
 
 /** What a test may say about one sign-in (FIX-HO-021): the factor, the verified fact and its age. */
 export interface SignInFacts {
-  readonly factors?: readonly ('email_code' | 'password' | 'passkey')[];
+  readonly factors?: readonly ('email_code' | 'password' | 'passkey' | 'totp')[];
   readonly emailVerified?: boolean;
   readonly authenticatedMinutesAgo?: number;
 }

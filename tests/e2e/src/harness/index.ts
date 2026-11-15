@@ -55,3 +55,13 @@ export {
   startReview,
 } from './review-flow.js';
 export type { ReviewData } from './review-flow.js';
+export {
+  activateFixturePolicy,
+  confirmServiceZone,
+  data,
+  placeBlock,
+  seedContractorAdmin,
+  setStepGateFixture,
+  tokenOf,
+} from './supply-fixtures.js';
+export type { Company } from './supply-fixtures.js';
