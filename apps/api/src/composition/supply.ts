@@ -17,6 +17,7 @@ import {
   type TrustRiskFacade,
   isRequirementSet,
 } from '@fixora/domain-trust-risk';
+import type { AppEnvironment } from '@fixora/platform-config';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
@@ -203,7 +204,7 @@ export interface SupplyCompositionDependencies {
 export const INTERIM_AGREEMENT_VERSION = 'INTERIM-2026-11';
 
 /** The version the environment serves: the interim label everywhere except production. */
-export function interimAgreementVersion(appEnv: string): string | null {
+export function interimAgreementVersion(appEnv: AppEnvironment): string | null {
   return appEnv === 'production' ? null : INTERIM_AGREEMENT_VERSION;
 }
 
