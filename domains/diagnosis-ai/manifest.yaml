@@ -71,8 +71,6 @@ operations:
     - GetPreliminaryResult
     - GetDiagnosticEvidence
     - GetTechnicianDiagnosticBrief
-    # Amendment A-49 (2026-11-15): the technician brief's media links (off until OD-W4-15)
-    - GetTechnicianBriefMedia
     - GetAITrace
     - ListHumanReviewQueue
     # Amendment A-17 (2026-11-05): the governed intake question set of FIX-HO-004
@@ -84,6 +82,8 @@ operations:
     # Amendments A-32 and A-33 (2026-11-06): the household's status (GetAnalysisStatus routed and
     # extended) and the open cases of a property, for FIX-HO-006
     - ListDiagnosticCases
+    # Amendment A-49 (2026-11-15): the technician brief's media links (off until OD-W4-15)
+    - GetTechnicianBriefMedia
   # Section 16
   jobs:
     - ValidateMedia

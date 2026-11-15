@@ -1,9 +1,28 @@
-import type { DiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
 import { DIAGNOSIS_APPLICATION_ERRORS } from '@fixora/domain-diagnosis-ai/application';
-import type { HomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import { type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 
-import type { TechnicianBriefReaders } from '../routes/fulfillment.js';
+import type {
+  BriefMediaResult,
+  BriefPropertyContext,
+  BriefResult,
+  TechnicianBriefReaders,
+} from '../routes/technician-brief-types.js';
+
+/** The facade queries this composition calls, by shape: it imports one domain only (ARCH_ROUTE_SINGLE_APPLICATION). */
+export interface BriefDiagnosisQueries {
+  getTechnicianDiagnosticBrief(caseId: string): Promise<BriefResult>;
+  getTechnicianBriefMedia(input: {
+    readonly caseId: string;
+    readonly actor: { readonly type: 'user'; readonly userId: string };
+    readonly serviceRequestId: string;
+  }): Promise<BriefMediaResult>;
+}
+export interface BriefHomeQueries {
+  getPropertyContextForTechnician(
+    propertyId: string,
+    equipmentId: string | null,
+  ): Promise<BriefPropertyContext>;
+}
 
 /**
  * The technician diagnostic brief composition (FIX-TECH-006 D1; ADR-0011 R1, S4, P2): the three
@@ -16,8 +35,8 @@ import type { TechnicianBriefReaders } from '../routes/fulfillment.js';
 const DECLARED = ['DIAGNOSIS_RESULT_NOT_READY', 'DIAGNOSIS_STORAGE_UNAVAILABLE'] as const;
 
 export function composeTechnicianBrief(deps: {
-  readonly diagnosis: Pick<DiagnosisApplication, 'queries'>;
-  readonly home: Pick<HomeIntelligenceApplication, 'queries'>;
+  readonly diagnosis: { readonly queries: BriefDiagnosisQueries };
+  readonly home: { readonly queries: BriefHomeQueries };
 }): TechnicianBriefReaders {
   const errors: ErrorDefinition[] = DECLARED.map((code) => {
     const found = DIAGNOSIS_APPLICATION_ERRORS.find((definition) => definition.code === code);

@@ -1393,17 +1393,22 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     reader: ReturnType<typeof briefReader>,
     input: Parameters<ReturnType<typeof briefReader>['queries']['getTechnicianBriefMedia']>[0],
   ) => unit(() => reader.queries.getTechnicianBriefMedia(input));
-  const technician = () => ({ type: 'user', userId: newId() }) as const;
+  const technicianIds = new Set<string>();
+  const technician = () => {
+    const userId = newId();
+    technicianIds.add(userId);
+    return { type: 'user', userId } as const;
+  };
+  const mediaAuditRows = async (caseId: string) =>
+    (await Promise.all([...technicianIds].map((actorId) => readAuditEvents(db(), { actorId }))))
+      .flat()
+      .filter((r) => r.resource_id === caseId && r.action === 'technician-brief.media-read');
   const mediaInput = (caseId: string) => ({
     caseId,
     actor: technician(),
     serviceRequestId: newId(),
   });
-  const mediaAuditCount = (caseId: string) =>
-    count(
-      "SELECT count(*)::int AS n FROM platform.audit_events WHERE resource_id = $1 AND action = 'technician-brief.media-read'",
-      [caseId],
-    );
+  const mediaAuditCount = async (caseId: string) => (await mediaAuditRows(caseId)).length;
 
   test('TECH-006 AC: the brief serves governed words only: no raw code, case id, property id, scope prose or homeowner-voiced sentence', async () => {
     const c = await writtenResult();
@@ -1590,19 +1595,14 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     expect(seconds).toBeGreaterThan(250);
     expect(seconds).toBeLessThanOrEqual(300);
     // the audit row names the technician and the request, and holds no link
-    const rows = await inTx((tx) =>
-      tx.query<{ actor_id: string; after_summary: Record<string, unknown> }>(
-        "SELECT actor_id, after_summary FROM platform.audit_events WHERE resource_id = $1 AND action = 'technician-brief.media-read'",
-        [c.caseId],
-      ),
-    );
-    expect(rows.rows).toHaveLength(1);
-    expect(rows.rows[0]?.actor_id).toBe(input.actor.userId);
-    expect(rows.rows[0]?.after_summary).toEqual({
+    const rows = await mediaAuditRows(c.caseId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.actor_id).toBe(input.actor.userId);
+    expect(rows[0]?.after_summary).toEqual({
       asset_count: 1,
       service_request_id: input.serviceRequestId,
     });
-    expect(JSON.stringify(rows.rows)).not.toContain('memory://');
+    expect(JSON.stringify(rows)).not.toContain('memory://');
 
     // an unverified, rejected or deleted upload never gets a link
     for (const change of [
