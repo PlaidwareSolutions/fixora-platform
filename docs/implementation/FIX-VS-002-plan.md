@@ -68,6 +68,6 @@ Not run by hand: the real consumer not running (J4 would time out waiting for th
 
 **Suite:** `diagnosis-journey.integration.test.ts`, 7 tests (J1 to J6 and the log scan), pass on `fixora_test_vs2` (Redis DB 5); eslint, tsc and prettier clean. No production file, route, migration, event, actor or contract changed; the system-actor registry stays v20; no route-count census changed.
 
-**Battery:** see the hand-back record.
+**Battery** (`lane-battery.sh`, on commit `6734df27`; this record commit changes only this plan): lint, format:check, typecheck, test:architecture, test, build, bundles:check, contracts:validate, test:contract, events:validate, db:validate, test:integration --concurrency=1, test:integration:recovery, planning check, PostgreSQL 18 integration and e2e: exit 0 each. The new suite passes on PostgreSQL 16 and 18 (7 tests).
 
 **Open (Part 2):** as in the delivery split above.
