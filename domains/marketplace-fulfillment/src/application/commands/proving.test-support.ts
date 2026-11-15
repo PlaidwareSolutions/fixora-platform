@@ -50,37 +50,10 @@ export const countRows =
       (await db().transaction((tx) => tx.query<{ n: string }>(sql, params as never[]))).rows[0]?.n,
     );
 
-export interface AuditRow extends Record<string, unknown> {
-  readonly actor_type: string;
-  readonly actor_id: string;
-  readonly action: string;
-  readonly resource_type: string;
-  readonly resource_id: string;
-  readonly reason: string | null;
-  readonly before_summary: Record<string, unknown> | null;
-  readonly after_summary: Record<string, unknown> | null;
-  readonly request_id: string | null;
-  readonly correlation_id: string | null;
-}
-
-export const auditOf =
-  (db: () => Database) =>
-  async (resourceId: string): Promise<readonly AuditRow[]> =>
-    (
-      await db().transaction((tx) =>
-        tx.query<AuditRow>(
-          `SELECT actor_type, actor_id, action, resource_type, resource_id, reason, before_summary,
-                  after_summary, request_id, correlation_id
-             FROM platform.audit_events WHERE resource_id = $1 ORDER BY occurred_at, audit_id`,
-          [resourceId],
-        ),
-      )
-    ).rows;
-
 /**
  * What a request may have written, scoped to one request id and everything that hangs off it
  * (plan D-4): states and versions of the request, its offers, candidates, assignments and
- * appointments, plus the counts of the append-only tables and the audit rows. Equal before and
+ * appointments, plus the counts of the append-only tables (the audit rows are read through the platform's reader by the audit suite: a domain names no platform table). Equal before and
  * after = nothing was written.
  */
 export const fingerprint =
@@ -111,7 +84,6 @@ export const fingerprint =
         operations: await q(
           'SELECT count(*) AS n FROM fulfillment.aggregate_operations WHERE aggregate_id = $1',
         ),
-        audit: await q('SELECT count(*) AS n FROM platform.audit_events WHERE resource_id = $1'),
       };
     });
     return JSON.stringify(rows);

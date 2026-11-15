@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import * as testing from '@fixora/platform-database/testing';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -11,7 +12,7 @@ import {
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { HOMEOWNER_WINDOW, NOW } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
-import { auditOf, fingerprint, proofWorld } from './proving.test-support.js';
+import { fingerprint, proofWorld } from './proving.test-support.js';
 
 /**
  * FIX-FUL-005 (plan D-6, D-7): the audit trail of every manual action, on a real PostgreSQL.
@@ -24,7 +25,22 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
   const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
-  const audit = auditOf(db);
+  /** Every actor this file used: the audit reader of the platform reads by actor, then the resource is filtered. */
+  const actors: string[] = [];
+  const person = (): string => {
+    const id = randomUUID();
+    actors.push(id);
+    return id;
+  };
+  const audit = async (resourceId: string) =>
+    (await Promise.all(actors.map((actorId) => readAuditEvents(db(), { actorId }))))
+      .flat()
+      .filter((row) => row.resource_id === resourceId)
+      .map((row) => ({
+        ...row,
+        before_summary: row.before_summary as Record<string, unknown> | null,
+        after_summary: row.after_summary as Record<string, unknown> | null,
+      }));
   const print = fingerprint(db);
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];
   beforeAll(() => {
@@ -48,11 +64,11 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
   };
 
   test('the audited script path: each staff step writes one row with actor, authority, reason, before and after', async () => {
-    const staff = randomUUID();
+    const staff = person();
     const t = world.technician();
     world.poolCandidates.length = 0;
     world.poolCandidates.push(t.technicianId);
-    const requestId = await create(randomUUID());
+    const requestId = await create(person());
     // creation by the homeowner is not a manual action; the matching job leaves no audit row either
     expect(await audit(requestId)).toEqual([]);
 
@@ -142,7 +158,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
   });
 
   test('the matching job is a system actor: it changes the request and writes no staff audit row', async () => {
-    const requestId = await create(randomUUID());
+    const requestId = await create(person());
     await inTx((tx) =>
       app.commands.startMatching(tx, {
         actor: SYSTEM_MATCHING(),
@@ -154,8 +170,8 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
   });
 
   test('a replay of a staff step writes no second audit row', async () => {
-    const staff = randomUUID();
-    const requestId = await create(randomUUID());
+    const staff = person();
+    const requestId = await create(person());
     const operationId = randomUUID();
     const step = () =>
       inTx((tx) => app.commands.startMatching(tx, { actor: user(staff), operationId, requestId }));
@@ -166,7 +182,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
   });
 
   test('a homeowner cancellation is audited with the requester as actor, the reason, before and after', async () => {
-    const requester = randomUUID();
+    const requester = person();
     const requestId = await create(requester);
     await inTx((tx) =>
       app.commands.cancelServiceRequest(tx, {
@@ -187,7 +203,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
   });
 
   test('a refused manual dispatch writes no audit row, no state and no event: ineligible, undetermined, self-dispatch, wrong state', async () => {
-    const staff = randomUUID();
+    const staff = person();
     const t = world.technician();
     const bad = world.technician();
     const seeded = await world.seedOffering([t.technicianId]);
@@ -242,12 +258,13 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
 
   test('there is no override path: the switch is off and an ineligible technician is never assigned, so no override audit row exists', async () => {
     expect(OVERRIDE_PATH_AUTHORIZED).toBe(false);
-    const rows = await db().transaction((tx) =>
-      tx.query<{ n: string }>(
-        "SELECT count(*) AS n FROM platform.audit_events WHERE action LIKE 'service_request.%' AND (action ILIKE '%override%' OR reason ILIKE '%OVERRIDE%')",
-      ),
-    );
-    expect(Number(rows.rows[0]?.n)).toBe(0);
+    const rows = (
+      await Promise.all(actors.map((actorId) => readAuditEvents(db(), { actorId })))
+    ).flat();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(
+      rows.filter((r) => /override/i.test(r.action) || /OVERRIDE/i.test(r.reason ?? '')),
+    ).toEqual([]);
     const overridden = await db().transaction((tx) =>
       tx.query<{ n: string }>(
         "SELECT count(*) AS n FROM fulfillment.match_candidates WHERE eligibility_result = 'OVERRIDDEN'",
@@ -257,8 +274,8 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
   });
 
   test('no audit, decision, attempt, operation or event row of a whole flow holds an address, a contact or coordinates', async () => {
-    const staff = randomUUID();
-    const requester = randomUUID();
+    const staff = person();
+    const requester = person();
     const t = world.technician();
     world.poolCandidates.length = 0;
     world.poolCandidates.push(t.technicianId);

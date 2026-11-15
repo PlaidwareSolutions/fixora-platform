@@ -332,6 +332,29 @@ export async function auditedStaffRun<
   return result;
 }
 
+/** `observed` for a staff-runnable dispatch step: the audit row of `auditedStaffRun` is written inside the observed work. */
+export async function observedStaffRun<
+  T extends {
+    readonly request: { readonly state: string; readonly version: number };
+    readonly reason?: string | null;
+  },
+>(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  spec: {
+    readonly operation: string;
+    readonly actor: unknown;
+    readonly requestId: string;
+    readonly action: string;
+    readonly authority: string;
+  },
+  work: () => Promise<CommandResult<T>>,
+): Promise<CommandResult<T>> {
+  return observed(runtime, spec.operation, spec.requestId, () =>
+    auditedStaffRun(runtime, tx, spec, work),
+  );
+}
+
 /** Counts and logs the outcome of a command, whatever it was; telemetry never fails the work. */
 export async function observed<T>(
   runtime: FulfillmentRuntime,

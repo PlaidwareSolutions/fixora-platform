@@ -33,7 +33,7 @@ import {
   type FulfillmentRuntime,
   actorNotPermitted,
   audit,
-  auditedStaffRun,
+  observedStaffRun,
   claimOperation,
   evaluatePolicy,
   handOver,
@@ -248,7 +248,7 @@ export interface StartMatchingInput {
   readonly requestId: string;
 }
 
-async function startMatchingStep(
+export async function startMatching(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   input: StartMatchingInput,
@@ -257,46 +257,38 @@ async function startMatchingStep(
   const actor = userOrMatchingJob(runtime, operation, input.actor);
   const requestId = readId(input.requestId, 'requestId');
   readId(input.operationId, 'operationId');
-  return observed(runtime, operation, requestId, async () => {
-    if (
-      !(await claimOperation(
-        runtime,
-        tx,
-        { type: 'ServiceRequest', id: requestId },
-        input.operationId,
-        operation,
-      ))
-    ) {
-      return {
-        outcome: 'unchanged',
-        aggregateId: requestId,
-        data: toResult(await loadOrThrow(runtime, tx, requestId)),
-      };
-    }
-    const request = await loadOrThrow(runtime, tx, requestId);
-    const move = startMatchingRule(request);
-    const saved = await runtime.requests.saveServiceRequest(tx, move.change);
-    await handOver(runtime, tx, operation, [move.transition], actor);
-    return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
-  });
-}
-
-/** Staff-run steps write an audit row (FIX-FUL-005 F-2); the matching job is a system actor and does not. */
-export async function startMatching(
-  runtime: FulfillmentRuntime,
-  tx: Transaction,
-  input: StartMatchingInput,
-): Promise<CommandResult<ServiceRequestResult>> {
-  return auditedStaffRun(
+  return observedStaffRun(
     runtime,
     tx,
     {
+      operation,
       actor: input.actor,
-      requestId: input.requestId,
+      requestId,
       action: 'service_request.start_matching',
       authority: 'dispatch.match',
     },
-    () => startMatchingStep(runtime, tx, input),
+    async () => {
+      if (
+        !(await claimOperation(
+          runtime,
+          tx,
+          { type: 'ServiceRequest', id: requestId },
+          input.operationId,
+          operation,
+        ))
+      ) {
+        return {
+          outcome: 'unchanged',
+          aggregateId: requestId,
+          data: toResult(await loadOrThrow(runtime, tx, requestId)),
+        };
+      }
+      const request = await loadOrThrow(runtime, tx, requestId);
+      const move = startMatchingRule(request);
+      const saved = await runtime.requests.saveServiceRequest(tx, move.change);
+      await handOver(runtime, tx, operation, [move.transition], actor);
+      return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
+    },
   );
 }
 
@@ -347,7 +339,10 @@ export async function escalateManualDispatch(
         resource: { type: 'service_request', id: requestId },
         reason: input.reasonCode,
         before: { state: request.state, version: request.version },
-        after: { state: 'MANUAL_DISPATCH', authority: 'dispatch.escalate' },
+        after: {
+          state: records.find((r) => r.aggregate === 'ServiceRequest')?.to ?? null,
+          authority: 'dispatch.escalate',
+        },
       });
     }
     await handOver(runtime, tx, operation, records, actor);
