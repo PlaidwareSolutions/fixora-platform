@@ -38,6 +38,9 @@ export default defineConfig({
     {
       name: 'technician',
       testMatch: /tech-\d+-.*\.spec\.ts$/,
+      // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
+      // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
+      dependencies: ['chromium'],
       use: { ...devices['Desktop Chrome'], baseURL: TECHNICIAN_WEB_ORIGIN },
     },
   ],

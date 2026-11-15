@@ -113,6 +113,13 @@ export const CLOSED_COPY: Readonly<Record<string, string>> = Object.freeze({
 });
 export const CLOSED_FALLBACK = 'No longer open.';
 
+/** The copy of a server state word; a word that is not an own key (e.g. "__proto__") gets the fallback. */
+export function closedCopy(state: string): string {
+  return Object.hasOwn(CLOSED_COPY, state)
+    ? (CLOSED_COPY[state] ?? CLOSED_FALLBACK)
+    : CLOSED_FALLBACK;
+}
+
 /** The closed state of an offer that was on screen and left the list, from `getJobOffer`; undefined if unreadable. */
 export async function loadClosedState(
   api: Reader,

@@ -65,3 +65,10 @@ export {
   tokenOf,
 } from './supply-fixtures.js';
 export type { Company } from './supply-fixtures.js';
+export {
+  FULFILLMENT_CREDENTIAL,
+  activateFulfillmentPolicies,
+  fulfillmentRows,
+  seedOffers,
+} from './fulfillment-fixtures.js';
+export type { FulfillmentRows, SeededOffer, SeededRequest } from './fulfillment-fixtures.js';
