@@ -33,6 +33,7 @@ import {
   type FulfillmentRuntime,
   actorNotPermitted,
   audit,
+  auditedStaffRun,
   claimOperation,
   evaluatePolicy,
   handOver,
@@ -247,7 +248,7 @@ export interface StartMatchingInput {
   readonly requestId: string;
 }
 
-export async function startMatching(
+async function startMatchingStep(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   input: StartMatchingInput,
@@ -278,6 +279,26 @@ export async function startMatching(
     await handOver(runtime, tx, operation, [move.transition], actor);
     return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
   });
+}
+
+
+/** Staff-run steps write an audit row (FIX-FUL-005 F-2); the matching job is a system actor and does not. */
+export async function startMatching(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: StartMatchingInput,
+): Promise<CommandResult<ServiceRequestResult>> {
+  return auditedStaffRun(
+    runtime,
+    tx,
+    {
+      actor: input.actor,
+      requestId: input.requestId,
+      action: 'service_request.start_matching',
+      authority: 'dispatch.match',
+    },
+    () => startMatchingStep(runtime, tx, input),
+  );
 }
 
 export interface EscalateManualDispatchInput {
@@ -326,6 +347,8 @@ export async function escalateManualDispatch(
         action: 'service_request.escalate',
         resource: { type: 'service_request', id: requestId },
         reason: input.reasonCode,
+        before: { state: request.state, version: request.version },
+        after: { state: 'MANUAL_DISPATCH', authority: 'dispatch.escalate' },
       });
     }
     await handOver(runtime, tx, operation, records, actor);
@@ -427,6 +450,8 @@ export async function cancelServiceRequest(
       action: 'service_request.cancel',
       resource: { type: 'service_request', id: requestId },
       reason: input.reasonCode,
+      before: { state: request.state, version: request.version },
+      after: { state: saved.state, version: saved.version, authority: 'service-request.cancel' },
     });
     await handOver(runtime, tx, operation, records, actor);
     return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };

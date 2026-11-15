@@ -32,6 +32,7 @@ import {
   type CommandResult,
   type FulfillmentRuntime,
   evaluatePolicy,
+  auditedStaffRun,
   claimOperation,
   handOver,
   observed,
@@ -87,7 +88,7 @@ const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
   postalCode: request.postalCode,
 });
 
-export async function generateMatchCandidates(
+async function generateMatchCandidatesStep(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   input: MatchingInput,
@@ -292,7 +293,27 @@ export async function generateMatchCandidates(
 
 const CLOSED_OFFER_STATES: readonly string[] = ['DECLINED', 'EXPIRED'];
 
-export async function offerJob(
+
+/** Staff-run steps write an audit row (FIX-FUL-005 F-2); the matching job is a system actor and does not. */
+export async function generateMatchCandidates(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: MatchingInput,
+): Promise<CommandResult<MatchingResult>> {
+  return auditedStaffRun(
+    runtime,
+    tx,
+    {
+      actor: input.actor,
+      requestId: input.requestId,
+      action: 'service_request.generate_candidates',
+      authority: 'dispatch.match',
+    },
+    () => generateMatchCandidatesStep(runtime, tx, input),
+  );
+}
+
+async function offerJobStep(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   input: MatchingInput,
@@ -454,4 +475,24 @@ export async function offerJob(
     }
     return toManual('NO_ELIGIBLE_CANDIDATE');
   });
+}
+
+
+/** Staff-run steps write an audit row (FIX-FUL-005 F-2); the matching job is a system actor and does not. */
+export async function offerJob(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  input: MatchingInput,
+): Promise<CommandResult<OfferJobResult>> {
+  return auditedStaffRun(
+    runtime,
+    tx,
+    {
+      actor: input.actor,
+      requestId: input.requestId,
+      action: 'service_request.offer',
+      authority: 'dispatch.match',
+    },
+    () => offerJobStep(runtime, tx, input),
+  );
 }
