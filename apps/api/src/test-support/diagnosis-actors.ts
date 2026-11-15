@@ -263,3 +263,42 @@ export async function addProcessedMedia(api: IdentityApi, caseId: string): Promi
   );
   return id;
 }
+
+/**
+ * A case a reviewer concluded with a result (CUSTOMER_DECISION, one HUMAN_REVIEWED recommendation,
+ * one processed upload row), over HTTP as the household and the reviewer would (FIX-TECH-006: the
+ * brief reads a published result). `scopeProse` is reviewer free text the brief must never serve.
+ */
+export async function publishedCase(
+  api: IdentityApi,
+  fixtures: DiagnosisActors,
+  scopeProse = 'needle-reviewer-prose-about-the-blower',
+): Promise<{ readonly caseId: string; readonly reviewId: string; readonly assetId: string }> {
+  const held = await mediaProcessingCase(api, fixtures, UNRESOLVED_POLICY());
+  const assetId = await addProcessedMedia(api, held.caseId);
+  const reviewer = fixtures.actors.reviewer.principal;
+  if (reviewer === undefined) throw new Error('no reviewer');
+  const M = '/api/v1/manage';
+  const post = (operationId: string, path: string, body: unknown) =>
+    api.call({ operationId, method: 'POST', path, principal: reviewer, body });
+  const routed = await post(
+    'routeHeldCaseToReview',
+    `${M}/diagnostics/${held.caseId}/route-to-review`,
+    { expected_version: held.version },
+  );
+  const reviewId = String(routed.data.review_id);
+  const started = await post('startHumanReview', `${M}/diagnostic-reviews/${reviewId}/start`, {
+    expected_version: routed.data.version,
+  });
+  const done = await post(
+    'concludeHeldCaseWithResult',
+    `${M}/diagnostic-reviews/${reviewId}/conclude-with-result`,
+    {
+      expected_version: Number(started.data.case_version),
+      recommendation_code: 'TEST_INSPECT_BLOWER',
+      scope_content: { summary: scopeProse },
+    },
+  );
+  if (done.status !== 200) throw new Error('conclude answered ' + done.status.toString());
+  return { caseId: held.caseId, reviewId, assetId };
+}

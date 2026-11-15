@@ -86,6 +86,7 @@ import {
   interimAgreementVersion,
   supplyApplicationOptions,
 } from '../composition/supply.js';
+import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from '../fulfillment-policy-definitions.js';
@@ -707,6 +708,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
+            technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
             // booking is not driven from this composition: a request is seeded, never created by a route
             diagnosisCase: async (caseId) => {
               try {

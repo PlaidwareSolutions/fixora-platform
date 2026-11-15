@@ -1661,6 +1661,61 @@ export type JobOfferListResponse = {
   readonly offers: readonly TechnicianOfferResponse[];
 };
 
+/** The technician diagnostic brief (FIX-TECH-006): governed words, equipment, area and allowlisted property context. The server decides state; no price, address, household, requester, case id, property id or raw code. media.assets is empty unless state is AVAILABLE; links are signed, short-lived and never stored. */
+export type TechnicianDiagnosticBriefResponse = {
+  readonly state: "READY" | "STOPPED";
+  readonly label: "PRELIMINARY";
+  readonly technician_confirmed: false;
+  readonly request_id: string;
+  readonly safety: {
+    readonly notice: string;
+  };
+  readonly recommendations: ReadonlyArray<{
+    readonly text: string;
+    readonly source_type: string;
+    readonly confidence: number | null;
+  }>;
+  readonly presentation: {
+    readonly wording_set_id: string;
+    readonly wording_version: number;
+    readonly release_status: string;
+    readonly preliminary_label: string;
+    readonly confidence_notice: string;
+    readonly limitations_notice: string;
+    readonly reviewed_notice: string | null;
+  } | null;
+  readonly scope: null;
+  readonly equipment: {
+    readonly category_key: string;
+    readonly model: string | null;
+    readonly serial: string | null;
+  } | null;
+  readonly area: {
+    readonly postal_code: string | null;
+    readonly service_region_id: string | null;
+  };
+  readonly property_context: {
+    readonly systems: ReadonlyArray<{
+      readonly category_key: string;
+    }>;
+    readonly facts: ReadonlyArray<{
+      readonly subject: "property" | "system" | "equipment";
+      readonly attribute: string;
+      readonly value: string | number | boolean | null;
+      readonly status: string;
+    }>;
+  };
+  readonly media: {
+    readonly state: "AVAILABLE" | "NOT_RELEASED";
+    readonly assets: ReadonlyArray<{
+      readonly asset_id: string;
+      readonly content_type: string;
+      readonly read_url: string;
+      readonly expires_at: string;
+    }>;
+  };
+};
+
 /** An assignment as its technician sees it: ids, times, area and the homeowner windows. */
 export type TechnicianAssignmentResponse = {
   readonly id: string;
@@ -2612,6 +2667,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianAssignmentResponse;
+  };
+  readonly getTechnicianDiagnosticBrief: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianDiagnosticBriefResponse;
   };
   readonly getTechnician: {
     readonly params: { readonly technicianId: string; };

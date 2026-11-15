@@ -96,6 +96,7 @@ import {
   createRequirementsAdapter,
   createStepGateAdapter,
 } from '../composition/supply.js';
+import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -807,6 +808,7 @@ export async function startIdentityApi(
             (
               await createMarketplaceSupplyFacade({ database: faults }).techniciansOfUser(userId)
             ).map((row) => row.contractorId),
+          technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
           diagnosisCase: async (caseId) => {
             try {
               const found = await diagnosis.application.queries.getDiagnosticCase(caseId);

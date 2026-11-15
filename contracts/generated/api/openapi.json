@@ -17085,6 +17085,94 @@
         ]
       }
     },
+    "/api/v1/technician/service-requests/{requestId}/diagnostic-brief": {
+      "get": {
+        "operationId": "getTechnicianDiagnosticBrief",
+        "summary": "The diagnostic brief of my request",
+        "description": "The preliminary diagnostic brief of a request, for its assigned technician only and only while the assignment is live (FIX-TECH-006). Permission technician.diagnostic-brief.read, then the assignment itself. Every request that is not the caller live assignment answers the same 403. A stopped case is a 200 in state STOPPED with the safety notice alone. Nothing here is a price, an address, a name, a contact, a case id or a property id.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianDiagnosticBriefResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_RESULT_NOT_READY",
+          "DIAGNOSIS_STORAGE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/technician/service-requests/{requestId}/appointment": {
       "post": {
         "operationId": "scheduleAppointment",
@@ -24802,6 +24890,295 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TechnicianOfferResponse"
+            }
+          }
+        }
+      },
+      "TechnicianDiagnosticBriefResponse": {
+        "description": "The technician diagnostic brief (FIX-TECH-006): governed words, equipment, area and allowlisted property context. The server decides state; no price, address, household, requester, case id, property id or raw code. media.assets is empty unless state is AVAILABLE; links are signed, short-lived and never stored.",
+        "type": "object",
+        "required": [
+          "state",
+          "label",
+          "technician_confirmed",
+          "request_id",
+          "safety",
+          "recommendations",
+          "presentation",
+          "scope",
+          "equipment",
+          "area",
+          "property_context",
+          "media"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "STOPPED"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "PRELIMINARY"
+            ]
+          },
+          "technician_confirmed": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "safety": {
+            "type": "object",
+            "required": [
+              "notice"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "notice": {
+                "type": "string"
+              }
+            }
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "text",
+                "source_type",
+                "confidence"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "source_type": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "presentation": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "wording_set_id",
+              "wording_version",
+              "release_status",
+              "preliminary_label",
+              "confidence_notice",
+              "limitations_notice",
+              "reviewed_notice"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "wording_set_id": {
+                "type": "string"
+              },
+              "wording_version": {
+                "type": "integer"
+              },
+              "release_status": {
+                "type": "string"
+              },
+              "preliminary_label": {
+                "type": "string"
+              },
+              "confidence_notice": {
+                "type": "string"
+              },
+              "limitations_notice": {
+                "type": "string"
+              },
+              "reviewed_notice": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "scope": {
+            "description": "Never served to a technician (ruling D5).",
+            "type": "null"
+          },
+          "equipment": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "category_key",
+              "model",
+              "serial"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "category_key": {
+                "type": "string"
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "serial": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "area": {
+            "type": "object",
+            "required": [
+              "postal_code",
+              "service_region_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "postal_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "service_region_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            }
+          },
+          "property_context": {
+            "type": "object",
+            "required": [
+              "systems",
+              "facts"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "systems": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "category_key"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "category_key": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "facts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "subject",
+                    "attribute",
+                    "value",
+                    "status"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "enum": [
+                        "property",
+                        "system",
+                        "equipment"
+                      ]
+                    },
+                    "attribute": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "media": {
+            "type": "object",
+            "required": [
+              "state",
+              "assets"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "AVAILABLE",
+                  "NOT_RELEASED"
+                ]
+              },
+              "assets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "asset_id",
+                    "content_type",
+                    "read_url",
+                    "expires_at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "asset_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "content_type": {
+                      "type": "string"
+                    },
+                    "read_url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
             }
           }
         }

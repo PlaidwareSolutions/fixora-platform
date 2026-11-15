@@ -23,6 +23,7 @@ import {
   TECHNICIAN_APPOINTMENT_READ,
   TECHNICIAN_APPOINTMENT_RESCHEDULE,
   TECHNICIAN_APPOINTMENT_SCHEDULE,
+  TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
   TECHNICIAN_LOCATION_UPDATE,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -76,6 +77,68 @@ export interface FulfillmentRoutesOptions {
   readonly contractorOfTechnician: (technicianId: string) => Promise<string | undefined>;
   /** The contractors of the user's working technician rows, for the routes with no single resource. */
   readonly contractorsOfUser: (userId: string) => Promise<readonly string[]>;
+  /** Built by the bootstrap over Diagnosis and Home Intelligence (S4, R1): the technician diagnostic brief. */
+  readonly technicianBrief: TechnicianBriefReaders;
+}
+
+/** What Diagnosis answers for the brief (the facade's DTO, by shape: no other domain is imported here). */
+export interface BriefResult {
+  readonly state: 'READY' | 'STOPPED';
+  readonly safety: { readonly notice: string };
+  readonly recommendations: readonly {
+    readonly text: string;
+    readonly source_type: string;
+    readonly confidence: number | null;
+  }[];
+  readonly presentation: Readonly<Record<string, unknown>> | null;
+  readonly equipment_id: string | null;
+}
+
+export interface BriefMediaResult {
+  readonly state: 'AVAILABLE' | 'NOT_RELEASED';
+  readonly assets: readonly {
+    readonly asset_id: string;
+    readonly content_type: string;
+    readonly read_url: string;
+    readonly expires_at: string;
+  }[];
+}
+
+export interface BriefPropertyContext {
+  readonly equipment: {
+    readonly category_key: string;
+    readonly model: string | null;
+    readonly serial: string | null;
+  } | null;
+  readonly systems: readonly { readonly category_key: string }[];
+  readonly facts: readonly {
+    readonly subject: string;
+    readonly attribute: string;
+    readonly value: string | number | boolean | null;
+    readonly status: string;
+  }[];
+}
+
+/**
+ * The three owner-domain reads behind `getTechnicianDiagnosticBrief` (FIX-TECH-006 D1: composed in the
+ * API layer, ADR-0011 R1/S4, each on its own connection). `errors` are the Diagnosis definitions the
+ * route declares (`DIAGNOSIS_RESULT_NOT_READY`, `DIAGNOSIS_STORAGE_UNAVAILABLE`), passed in so this
+ * module imports one domain only.
+ */
+export interface TechnicianBriefReaders {
+  readonly errors: readonly ErrorDefinition[];
+  /** `undefined` when the case is unknown. */
+  readonly brief: (caseId: string) => Promise<BriefResult | undefined>;
+  readonly media: (input: {
+    readonly caseId: string;
+    readonly userId: string;
+    readonly requestId: string;
+  }) => Promise<BriefMediaResult>;
+  /** `undefined` when the property is unknown or archived. */
+  readonly propertyContext: (
+    propertyId: string,
+    equipmentId: string | null,
+  ) => Promise<BriefPropertyContext | undefined>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -158,8 +221,14 @@ function access(declared: Holder, resource?: RouteAccess['resource']): RouteAcce
 }
 
 export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefinition[] {
-  const { application, diagnosisCase, propertyArea, contractorOfTechnician, contractorsOfUser } =
-    options;
+  const {
+    application,
+    diagnosisCase,
+    propertyArea,
+    contractorOfTechnician,
+    contractorsOfUser,
+    technicianBrief,
+  } = options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -176,7 +245,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
      * age: ADR-0014's technician rule (12 hours) is declared by the `technician.self.*` surface only, and
      * extending it to these routes is the lead's call (recorded in plan Appendix F).
      */
-    readonly technician?: 'offer' | 'appointment' | 'request' | 'self';
+    readonly technician?: 'offer' | 'appointment' | 'request' | 'assigned' | 'self';
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse> | ApiResponse;
   }): RouteDefinition {
@@ -207,9 +276,21 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
    * another company's.
    */
   function organizationOf(
-    kind: 'offer' | 'appointment' | 'request' | 'self',
+    kind: 'offer' | 'appointment' | 'request' | 'assigned' | 'self',
   ): (request: ApiRequest) => Promise<string | undefined> {
     return async (request) => {
+      if (kind === 'assigned') {
+        // FIX-TECH-006: the live assignment is proved BEFORE the organization is named, with the one
+        // `FULFILLMENT_ACTOR_NOT_PERMITTED` for every case that is not the caller's own live
+        // assignment (unknown request, no live assignment, an ended one, a colleague's, another
+        // company's, a user who is no technician): no existence oracle, byte-identical bodies.
+        const actor = request.actor;
+        if (actor?.kind !== 'user') return undefined;
+        const requestId = pathId(request, 'requestId', 'request_id');
+        await queries.getAssignment(actor.id, requestId);
+        const technicianId = await lookups.technicianOfRequest(requestId);
+        return technicianId === undefined ? undefined : contractorOfTechnician(technicianId);
+      }
       if (kind === 'self') {
         const actor = request.actor;
         if (actor?.kind !== 'user') return undefined;
@@ -639,6 +720,68 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
             pathId(request, 'requestId', 'request_id'),
           ),
         ),
+    }),
+    route({
+      method: 'GET',
+      path: '/technician/service-requests/:requestId/diagnostic-brief',
+      operationId: 'getTechnicianDiagnosticBrief',
+      permission: TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
+      technician: 'assigned',
+      errors: [
+        REQUEST_INVALID,
+        error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        ...technicianBrief.errors,
+      ],
+      handle: async (request) => {
+        const userId = actingUser(request).userId;
+        const requestId = pathId(request, 'requestId', 'request_id');
+        // the route proved the live assignment and the permission in its contractor; the handler
+        // proves the assignment again at read time, right before any data is read (a gap of one
+        // request at most). Every non-assigned case answers the one `FULFILLMENT_ACTOR_NOT_PERMITTED`.
+        await queries.getAssignment(userId, requestId);
+        const facts = await lookups.requestFacts(requestId);
+        if (facts === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        const brief = await technicianBrief.brief(facts.diagnosticCaseId);
+        if (brief === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        const stopped = brief.state === 'STOPPED';
+        const context = stopped
+          ? undefined
+          : await technicianBrief.propertyContext(facts.propertyId, brief.equipment_id);
+        if (!stopped && context === undefined) {
+          throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        }
+        const media: BriefMediaResult = stopped
+          ? { state: 'NOT_RELEASED', assets: [] }
+          : await technicianBrief.media({
+              caseId: facts.diagnosticCaseId,
+              userId,
+              requestId,
+            });
+        // no case id, property id, address, household, requester, price or raw code is ever part of it
+        return ok({
+          state: brief.state,
+          label: 'PRELIMINARY',
+          technician_confirmed: false,
+          request_id: requestId,
+          safety: { notice: brief.safety.notice },
+          recommendations: brief.recommendations.map((r) => ({
+            text: r.text,
+            source_type: r.source_type,
+            confidence: r.confidence,
+          })),
+          presentation: brief.presentation,
+          scope: null,
+          equipment: context?.equipment ?? null,
+          area: stopped
+            ? { postal_code: null, service_region_id: null }
+            : { postal_code: facts.postalCode, service_region_id: facts.serviceRegionId },
+          property_context: {
+            systems: context?.systems ?? [],
+            facts: context?.facts ?? [],
+          },
+          media: { state: media.state, assets: media.assets },
+        });
+      },
     }),
     route({
       method: 'POST',

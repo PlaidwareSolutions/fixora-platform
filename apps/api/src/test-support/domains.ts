@@ -76,6 +76,12 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
     propertyArea: refuse('property'),
     contractorOfTechnician: refuse('technician'),
     contractorsOfUser: refuse('technician'),
+    technicianBrief: Object.freeze({
+      errors: [],
+      brief: refuse('case'),
+      media: refuse('media'),
+      propertyContext: refuse('property'),
+    }),
   });
 }
 
