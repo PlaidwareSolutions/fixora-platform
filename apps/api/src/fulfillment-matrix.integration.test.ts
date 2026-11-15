@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { fulfillmentRoutes } from './routes/fulfillment.js';
-import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
+import { ADDRESS, createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, sessionAs, startIdentityApi } from './test-support/identity-api.js';
 import { stubFulfillmentRoutes } from './test-support/domains.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
@@ -66,6 +66,7 @@ const SESSIONS = {
 } as const;
 
 interface Seed {
+  readonly caseId: string;
   readonly requestId: string;
   readonly candidateId: string;
   readonly offerId: string;
@@ -181,6 +182,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
   /** A fresh request in `state` with the pieces the route needs, written the way the domain suites seed them. */
   async function seed(spec: SeedState): Promise<Seed> {
     visit += 1;
+    const caseId = randomUUID();
     const requestId = randomUUID();
     const candidateId = randomUUID();
     const offerId = randomUUID();
@@ -190,7 +192,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       `INSERT INTO fulfillment.service_requests
          (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
        VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', $5)`,
-      [requestId, ownerUserId, propertyId, randomUUID(), spec.state],
+      [requestId, ownerUserId, propertyId, caseId, spec.state],
     );
     if (spec.candidate !== false) {
       await sql(
@@ -222,7 +224,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         [appointmentId, requestId, assignmentId, technicianId, spec.appointment, String(10 + visit)],
       );
     }
-    return { requestId, candidateId, offerId, assignmentId, appointmentId };
+    return { caseId, requestId, candidateId, offerId, assignmentId, appointmentId };
   }
 
   /** Everything a call on this fixture could have written (plan D-4): equal before and after = nothing written. */
@@ -595,5 +597,206 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
     const allowed = ROWS.reduce((n, r) => n + r.allow.who.length, 0);
     expect(executed.allow).toBe(allowed);
     expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
+  });
+
+  // ---- beyond the cross product ------------------------------------------------------------------
+  const auditRowsOf = (id: string) =>
+    sql<{
+      actor_type: string;
+      actor_id: string;
+      action: string;
+      reason: string | null;
+      before_summary: { state?: string } | null;
+      after_summary: { state?: string; authority?: string } | null;
+      request_id: string | null;
+      correlation_id: string | null;
+    }>(
+      'SELECT actor_type, actor_id, action, reason, before_summary, after_summary, request_id, correlation_id FROM platform.audit_events WHERE resource_id = $1 ORDER BY occurred_at, audit_id',
+      [id],
+    );
+
+  test('a suspended account is refused on every mutating route its role otherwise allows, and nothing is written', async () => {
+    const mismatches: string[] = [];
+    for (const row of ROWS.filter((r) => r.method === 'POST')) {
+      const kind = row.allow.who[0] ?? 'owner';
+      const who = people[kind];
+      if (who === undefined) continue;
+      const seeded = await seed(row.seed);
+      const before = await fingerprint(seeded);
+      await sql("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [who.userId]);
+      try {
+        const got = await call(row, seeded, kind);
+        if (got.status !== 403 && got.status !== 401) {
+          mismatches.push(`${row.operationId} (${kind}) answered ${String(got.status)} ${String(got.code)}`);
+        }
+      } finally {
+        await sql("UPDATE identity.users SET status = 'ACTIVE' WHERE id = $1", [who.userId]);
+      }
+      if ((await fingerprint(seeded)) !== before) mismatches.push(`${row.operationId} wrote while suspended`);
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  test('a technician whose membership ended is refused on every technician route (the grant is the membership, not the technician row)', async () => {
+    const removed = await world.member(companyA.id, 'technician');
+    const removedId = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [removedId, companyA.id, removed.userId],
+    );
+    await sql(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND scope_id = $2',
+      [removed.userId, companyA.id],
+    );
+    await world.endMembership(companyA.id, removed.userId);
+    const mismatches: string[] = [];
+    for (const row of ROWS.filter((r) => r.allow.who.includes('tech'))) {
+      const seeded = await seed(row.seed);
+      const before = await fingerprint(seeded);
+      const got = await a().call({
+        operationId: row.operationId,
+        method: row.method,
+        path: `/api/v1${row.path(seeded)}`,
+        principal: removed.principal,
+        ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
+      });
+      if (got.status !== 403) mismatches.push(`${row.operationId}: ${String(got.status)} ${String(got.code)}`);
+      if ((await fingerprint(seeded)) !== before) mismatches.push(`${row.operationId} wrote`);
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) over HTTP, and nothing is written', async () => {
+    const staffTech = await world.staffUser();
+    const ownRow = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [ownRow, companyA.id, staffTech.userId],
+    );
+    const seeded = await seed({ state: 'MANUAL_DISPATCH' });
+    const before = await fingerprint(seeded);
+    const got = await a().call({
+      operationId: 'assignTechnician',
+      method: 'POST',
+      path: `/api/v1/manage/service-requests/${seeded.requestId}/assign`,
+      principal: staffTech.principal,
+      key: randomUUID(),
+      body: { assignee_technician_id: ownRow },
+    });
+    expect([got.status, got.code]).toEqual([403, 'FULFILLMENT_ACTOR_NOT_PERMITTED']);
+    expect(await fingerprint(seeded)).toBe(before);
+    // and not the colleague's row of the same company either: the check is on the assignee's own user only
+    const other = await call(
+      { ...ROWS.find((r) => r.operationId === 'assignTechnician')!, body: () => ({ assignee_technician_id: colleagueTechnicianId }) },
+      seeded,
+      'staff',
+    );
+    expect(other.status).toBe(422); // authorised, then the eligibility source (none composed) refuses
+  });
+
+  test('no technician-facing response holds the requester, the property, the diagnostic case, the street address or a coordinate (OD-W4-09); staff responses hold no address or contact', async () => {
+    const technicianRows = ROWS.filter((r) => !r.staff && r.allow.who.includes('tech'));
+    const staffRows = ROWS.filter((r) => r.staff);
+    const scan = async (rows: readonly Row[], kind: Kind) => {
+      for (const row of rows) {
+        const seeded = await seed(row.seed);
+        const got = await call(row, seeded, kind);
+        const text = JSON.stringify(got.body);
+        for (const secret of [
+          ownerUserId,
+          propertyId,
+          seeded.caseId,
+          ADDRESS.line1,
+          ADDRESS.line2,
+          ADDRESS.city,
+        ]) {
+          expect(text, `${row.operationId} leaked ${secret}`).not.toContain(secret);
+        }
+        expect(text, row.operationId).not.toMatch(/latitude|longitude|coordinates|street|e-?mail|phone/i);
+        if (kind === 'tech') {
+          expect(text, row.operationId).not.toMatch(/requester|property_id|diagnostic_case|display_name/i);
+        }
+      }
+    };
+    await scan(technicianRows, 'tech');
+    await scan(staffRows, 'staff');
+  });
+
+  test('H-S1 retry: the same Idempotency-Key replays the stored answer once; the same key with another body is refused; one audit row', async () => {
+    const seeded = await seed({ state: 'OFFERING', offer: 'OFFERED' });
+    const key = randomUUID();
+    const send = (body: unknown) =>
+      a().call({
+        operationId: 'escalateManualDispatch',
+        method: 'POST',
+        path: `/api/v1/manage/service-requests/${seeded.requestId}/escalate`,
+        principal: people.staff!.principal,
+        key,
+        body,
+      });
+    const first = await send({ reason_code: 'STAFF_ESCALATION' });
+    expect(first.status).toBe(200);
+    const replay = await send({ reason_code: 'STAFF_ESCALATION' });
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get('idempotency-replayed')).toBe('true');
+    expect(replay.data).toEqual(first.data);
+    const reused = await send({ reason_code: 'ANOTHER_REASON' });
+    expect([reused.status, reused.code]).toEqual([409, 'IDEMPOTENCY_KEY_REUSED']);
+    expect((await auditRowsOf(seeded.requestId)).filter((r) => r.action === 'service_request.escalate')).toHaveLength(1);
+    expect(
+      (await sql<{ n: string }>('SELECT count(*) AS n FROM fulfillment.dispatch_attempts WHERE service_request_id = $1', [seeded.requestId]))[0]?.n,
+    ).toBe('1');
+  });
+
+  test('the ops fallback (OD-W4-01, H-3): automation that cannot match leaves a request the staff list shows, the audited script path is audited with the signed-in staff member, and nobody is silently assigned', async () => {
+    const seeded = await seed({ state: 'CREATED', candidate: false });
+    const staff = people.staff!;
+    const step = (operationId: string, path: string, body?: unknown) =>
+      a().call({
+        operationId,
+        method: 'POST',
+        path: `/api/v1/manage/service-requests/${seeded.requestId}/${path}`,
+        principal: staff.principal,
+        key: randomUUID(),
+        body: body ?? {},
+      });
+    expect((await step('startMatching', 'start-matching')).status).toBe(200);
+    const generated = await step('generateMatchCandidates', 'generate-candidates');
+    expect(generated.status).toBe(200);
+    // no policy and no candidate pool are composed: the request is routed to a person, with a closed reason
+    expect(generated.data).toMatchObject({ routed_to: 'MANUAL_DISPATCH' });
+    expect(String(generated.data.reason)).toMatch(/^[A-Z][A-Z0-9_]*$/);
+    expect(generated.data.offer).toBeUndefined();
+
+    const listed = await a().call({
+      operationId: 'listOpenDispatchExceptions',
+      method: 'GET',
+      path: '/api/v1/manage/dispatch-exceptions',
+      principal: staff.principal,
+    });
+    const found = (listed.data.exceptions as { service_request_id: string; state: string }[]).find(
+      (e) => e.service_request_id === seeded.requestId,
+    );
+    expect(found).toMatchObject({ state: 'MANUAL_DISPATCH' });
+
+    // the script's next move runs the same eligibility checks (none composed): refused, still in manual dispatch
+    const assign = await step('assignTechnician', 'assign', { assignee_technician_id: technicianId });
+    expect([assign.status, assign.code]).toEqual([422, 'FULFILLMENT_ELIGIBILITY_UNDETERMINED']);
+    expect((await fingerprint(seeded)).includes('"MANUAL_DISPATCH"')).toBe(true);
+
+    const rows = await auditRowsOf(seeded.requestId);
+    expect(rows.map((r) => r.action)).toEqual([
+      'service_request.start_matching',
+      'service_request.generate_candidates',
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({ actor_type: 'user', actor_id: staff.userId });
+      expect(row.request_id).not.toBeNull();
+      expect(row.correlation_id).not.toBeNull();
+      expect(row.before_summary).toHaveProperty('state');
+      expect(row.after_summary).toHaveProperty('state');
+    }
+    expect(rows.map((r) => r.after_summary?.authority)).toEqual(['dispatch.match', 'dispatch.match']);
+    expect(rows[1]?.reason).toBe(generated.data.reason);
   });
 });
