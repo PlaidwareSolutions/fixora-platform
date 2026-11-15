@@ -1,6 +1,11 @@
 'use client';
 
-import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
+import {
+  type ApiResult,
+  type ClientState,
+  classifyFailure,
+  createCorrelation,
+} from '@fixora/api-client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -12,12 +17,14 @@ import {
   type OfferView,
   POLL_INTERVAL_MS,
   loadClosedState,
+  hasExpiry,
   loadOffers,
   nextExpiryMs,
   phaseOf,
   remainingText,
   vanished,
 } from '../lib/offers';
+import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -85,7 +92,7 @@ export function OfferCard({
             {phase === 'open' ? 'Open' : phase === 'expired' ? 'Expired' : 'No longer open'}
           </span>
         </dd>
-        {offer.expiresAt !== null ? (
+        {hasExpiry(offer.expiresAt) ? (
           <>
             <dt>{phase === 'open' ? 'Open until' : 'Was open until'}</dt>
             <dd>
@@ -94,6 +101,11 @@ export function OfferCard({
               </time>
               {left === '' ? null : <span data-testid="offer-remaining"> ({left})</span>}
             </dd>
+          </>
+        ) : phase === 'open' ? (
+          <>
+            <dt>Open until</dt>
+            <dd data-testid="offer-expiry-unknown">Expiry unknown</dd>
           </>
         ) : null}
         {offer.windows.length > 0 ? (
@@ -140,6 +152,34 @@ type Phase =
       readonly context: TechnicianContext | undefined;
     };
 
+/** What one poll brings back: the list answer, the technician context that explains a refusal, and the id to log under. */
+interface Polled {
+  readonly answer: ApiResult<OfferInbox>;
+  readonly correlationId: string;
+}
+
+const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+
+/** When the screen last had a good answer, and a visible notice when the latest poll failed. */
+function Freshness({
+  updatedAt,
+  failedAt,
+}: {
+  readonly updatedAt: number;
+  readonly failedAt: number | null;
+}) {
+  return (
+    <>
+      <p data-testid="last-updated">Last updated {CLOCK.format(updatedAt)}</p>
+      {failedAt === null ? null : (
+        <p className="notice" role="status" data-testid="refresh-failed">
+          Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
+        </p>
+      )}
+    </>
+  );
+}
+
 /** The job-offer inbox: polls the server, shows what it says (plan D1 to D5). */
 export function JobOffersScreen() {
   const { api, session, reporter } = useServices();
@@ -147,24 +187,42 @@ export function JobOffersScreen() {
   const [gone, setGone] = useState<readonly Gone[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(() => Date.now());
+  const [failedAt, setFailedAt] = useState<number | null>(null);
   const shown = useRef<readonly OfferView[]>([]);
-  const live = useRef(true);
-  const inFlight = useRef(false);
   const contextRef = useRef<TechnicianContext | undefined>(undefined);
+  const pollerRef = useRef<Poller | undefined>(undefined);
 
-  const isLive = (): boolean => live.current;
-  const refresh = useCallback(async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setRefreshing(true);
-    const { correlationId } = createCorrelation();
-    try {
+  const refresh = useCallback(() => {
+    void pollerRef.current?.refresh();
+  }, []);
+
+  // first load, polling while visible, refetch when the page becomes visible again
+  useEffect(() => {
+    const load = async (): Promise<Polled> => {
+      const { correlationId } = createCorrelation();
       const answer = await session.withRenewal(
         () => loadOffers(api, correlationId),
         isExpiredAnswer,
       );
-      if (!isLive()) return;
-      setNowMs(Date.now());
+      if (answer.ok) {
+        // the technician status explains a refusal or an empty inbox; read on the first answer and
+        // whenever the list is refused (later polls reuse it)
+        const refused = answer.data.kind === 'refused';
+        if (contextRef.current === undefined || refused) {
+          const ctx = await loadTechnicianContext(api, correlationId);
+          if (ctx.ok) contextRef.current = ctx.data;
+          // a refusal we cannot explain is not "no technician profile": the self read failed, so
+          // the whole answer is a failure (an outage, a timeout or an expired session)
+          else if (refused && contextRef.current === undefined)
+            return { answer: ctx, correlationId };
+        }
+      }
+      return { answer, correlationId };
+    };
+    const apply = ({ answer, correlationId }: Polled): void => {
+      const at = Date.now();
+      setNowMs(at);
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({
@@ -174,7 +232,8 @@ export function JobOffersScreen() {
           state,
           correlationId,
         });
-        // an earlier good answer stays on screen under a failed poll; only a first failure is a screen
+        // an earlier good answer stays on screen under a failed poll, with a notice; only a first failure is a screen
+        setFailedAt(at);
         setView((current) =>
           current.phase === 'ready'
             ? current
@@ -186,15 +245,9 @@ export function JobOffersScreen() {
       const fresh = inbox.kind === 'offers' ? inbox.offers : [];
       const left = vanished(shown.current, fresh);
       shown.current = fresh;
-      // the technician status explains a refusal or an empty inbox; a failed read hides nothing
-      // (read on the first answer and whenever the list is refused; later polls reuse it)
-      if (contextRef.current === undefined || inbox.kind === 'refused') {
-        const ctx = await loadTechnicianContext(api, correlationId);
-        if (ctx.ok) contextRef.current = ctx.data;
-      }
-      const context = contextRef.current;
-      if (!isLive()) return;
-      setView({ phase: 'ready', inbox, context });
+      setFailedAt(null);
+      setUpdatedAt(at);
+      setView({ phase: 'ready', inbox, context: contextRef.current });
       if (left.length > 0) {
         setGone((previous) => [
           ...left
@@ -204,36 +257,32 @@ export function JobOffersScreen() {
         ]);
         for (const offer of left) {
           void loadClosedState(api, offer.id, correlationId).then((state) => {
-            if (!live.current) return;
+            if (!pollerRef.current?.isLive()) return;
             setGone((previous) =>
               previous.map((p) => (p.offer.id === offer.id ? { ...p, state: state ?? '' } : p)),
             );
           });
         }
       }
-    } finally {
-      inFlight.current = false;
-      if (live.current) setRefreshing(false);
-    }
-  }, [api, session, reporter]);
-
-  // first load, polling while visible, refetch when the page becomes visible again
-  useEffect(() => {
-    live.current = true;
-    void refresh();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh();
-    }, POLL_INTERVAL_MS);
+    };
+    const poller = createPoller({
+      intervalMs: POLL_INTERVAL_MS,
+      isVisible: () => document.visibilityState === 'visible',
+      load,
+      apply,
+      onBusy: setRefreshing,
+    });
+    pollerRef.current = poller;
+    poller.start();
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState === 'visible') void poller.refresh();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      live.current = false;
-      clearInterval(timer);
+      poller.stop();
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [refresh]);
+  }, [api, session, reporter]);
 
   // the countdown ticks on the device clock (display only); an open row reaching its instant asks the server again
   useEffect(() => {
@@ -248,13 +297,14 @@ export function JobOffersScreen() {
     () => (view.phase === 'ready' && view.inbox.kind === 'offers' ? view.inbox.offers : []),
     [view],
   );
-  const due = nextExpiryMs(offers, 0);
+  // from the device clock: an instant already past never holds the timer back from a later one
+  const due = nextExpiryMs(offers, nowMs);
   useEffect(() => {
     if (due === undefined) return undefined;
     const wait = Math.max(0, due - Date.now()) + 1000;
     const timer = setTimeout(() => {
       setNowMs(Date.now());
-      void refresh();
+      refresh();
     }, wait);
     return () => {
       clearTimeout(timer);
@@ -269,17 +319,12 @@ export function JobOffersScreen() {
   if (view.phase === 'loading') return <StateView state="loading" />;
   if (view.phase === 'error') {
     return (
-      <StateView
-        state={view.state}
-        reference={view.reference}
-        onRetry={() => void refresh()}
-        alwaysRetry
-      />
+      <StateView state={view.state} reference={view.reference} onRetry={refresh} alwaysRetry />
     );
   }
   const { inbox, context } = view;
   const refreshButton = (
-    <button type="button" onClick={() => void refresh()} disabled={refreshing}>
+    <button type="button" onClick={refresh} disabled={refreshing}>
       {refreshing ? 'Refreshing' : 'Refresh'}
     </button>
   );
@@ -308,6 +353,7 @@ export function JobOffersScreen() {
             ) : null}
           </section>
           {refreshButton}
+          <Freshness updatedAt={updatedAt} failedAt={failedAt} />
         </>
       );
     }
@@ -330,6 +376,7 @@ export function JobOffersScreen() {
         {String(POLL_INTERVAL_MS / 1000)} seconds. Fixora does not send offer notifications yet.
       </p>
       <p>{refreshButton}</p>
+      <Freshness updatedAt={updatedAt} failedAt={failedAt} />
       {offers.length === 0 ? (
         <section className="state" data-state="empty" role="status" aria-labelledby="empty">
           <h2 id="empty">No offers right now</h2>

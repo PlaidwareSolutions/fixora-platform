@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLOSED_COPY,
   OFFER_OPERATIONS,
+  hasExpiry,
   loadClosedState,
   loadOffers,
   nextExpiryMs,
@@ -99,6 +100,22 @@ describe('remainingText and nextExpiryMs', () => {
     ];
     expect(nextExpiryMs(rows, NOW)).toBe(Date.parse('2026-11-20T12:10:00Z'));
     expect(nextExpiryMs([], NOW)).toBeUndefined();
+  });
+  it('once the earliest instant has passed, the next later offer gets the timer', () => {
+    const rows = [
+      toView(offer({ id: 'a', expires_at: '2026-11-20T12:10:00Z' })),
+      toView(offer({ id: 'b', expires_at: '2026-11-20T12:40:00Z' })),
+    ];
+    const later = Date.parse('2026-11-20T12:15:00Z');
+    expect(nextExpiryMs(rows, later)).toBe(Date.parse('2026-11-20T12:40:00Z'));
+    expect(nextExpiryMs(rows, Date.parse('2026-11-20T12:41:00Z'))).toBeUndefined();
+    // a wait from the device clock never lands on the past instant
+    expect(nextExpiryMs(rows, NOW)).toBe(Date.parse('2026-11-20T12:10:00Z'));
+  });
+  it('knows whether an expiry is usable', () => {
+    expect(hasExpiry('2026-11-20T12:10:00Z')).toBe(true);
+    expect(hasExpiry(null)).toBe(false);
+    expect(hasExpiry('not a time')).toBe(false);
   });
 });
 

@@ -56,6 +56,11 @@ export function phaseOf(offer: OfferView, nowMs: number): OfferPhase {
   return at <= nowMs ? 'expired' : 'open';
 }
 
+/** Whether the server gave a usable expiry instant (a null or unparseable one is "expiry unknown"). */
+export function hasExpiry(expiresAt: string | null): expiresAt is string {
+  return expiresAt !== null && !Number.isNaN(Date.parse(expiresAt));
+}
+
 /** "1 h 52 min left", "under a minute left"; empty when there is nothing to count down. */
 export function remainingText(expiresAt: string | null, nowMs: number): string {
   if (expiresAt === null) return '';

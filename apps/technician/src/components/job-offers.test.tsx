@@ -46,6 +46,15 @@ describe('OfferCard (FIX-TECH-002)', () => {
     const unknown = renderToStaticMarkup(<OfferCard offer={row()} nowMs={NOW} closedState="" />);
     expect(unknown).toContain('No longer open.');
   });
+  it('an open row with a null or unparseable expiry says the expiry is unknown', () => {
+    for (const expiresAt of [null, 'garbage']) {
+      const html = renderToStaticMarkup(<OfferCard offer={row({ expiresAt })} nowMs={NOW} />);
+      expect(html).toContain('Expiry unknown');
+      expect(html).not.toContain('offer-remaining');
+      expect(html).not.toContain('garbage');
+      expect(html).not.toContain('<button');
+    }
+  });
   it('renders no address, price, distance or earnings label', () => {
     const html = renderToStaticMarkup(<OfferCard offer={row()} nowMs={NOW} />);
     expect(html).not.toMatch(/street|address|\$|price|earn|distance|miles/i);

@@ -239,6 +239,67 @@ test('a signed-in person with no technician profile sees that state, not an erro
   await checkAccessibility();
 });
 
+test('a refused list whose status read fails is a retryable error, never "No technician profile"', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const seen = await mockInbox(page, {
+    status: 'SUSPENDED',
+    list: (route) => answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED')),
+  });
+  let memberships = 0;
+  // the later route wins: the self read is down for the first ask, then answers again
+  await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    memberships += 1;
+    if (memberships <= 1) return answer(route, 503, error('DATABASE_UNAVAILABLE'));
+    return route.fallback();
+  });
+  await page.goto('/offers');
+  await expect(page.locator('[data-state="unavailable"]')).toBeVisible();
+  await expect(page.locator('[data-state="no_technician_profile"]')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'No technician profile' })).toHaveCount(0);
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('[data-state="offers_blocked"]')).toBeVisible();
+  await expect(page.getByTestId('status-notice')).toContainText('SUSPENDED');
+  expect(seen).toContain('/api/v1/technician/job-offers');
+});
+
+test('a failed refresh keeps the last list, says so, and a later good answer clears it', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  let calls = 0;
+  await mockInbox(page, {
+    list: (route) => {
+      calls += 1;
+      return calls === 2
+        ? answer(route, 503, error('DATABASE_UNAVAILABLE'))
+        : answer(route, 200, { data: { offers: [offer('o-1', 90)] } });
+    },
+  });
+  await page.goto('/offers');
+  const cards = page.getByTestId('offer-list').getByRole('article');
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByTestId('last-updated')).toContainText('Last updated');
+  await expect(page.getByTestId('refresh-failed')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const notice = page.getByRole('status').filter({ hasText: 'Could not refresh at' });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Showing the last answer');
+  await expect(cards).toHaveCount(1); // the last answer stays
+  await expect(page.getByTestId('last-updated')).toBeVisible();
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('refresh-failed')).toHaveCount(0);
+  await expect(cards).toHaveCount(1);
+});
+
 test('an outage is a retryable error, never an empty inbox', async ({
   page,
   signInAs,

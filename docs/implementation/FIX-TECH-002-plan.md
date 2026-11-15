@@ -11,11 +11,11 @@ One new authenticated screen in the technician app, `/offers`: the technician's 
 
 ### 1.2 Routes the inbox drives (no new route, no migration, registry v20 unchanged)
 
-| Operation (existing) | Path | Permission | Use |
-|---|---|---|---|
-| `listMyJobOffers` | `GET /technician/job-offers` | `job-offer.read` | the open offers, soonest expiry first, area level only |
-| `getJobOffer` | `GET /technician/job-offers/{offerId}` | `job-offer.read` | only for an offer that was on screen and has left the list, to learn its closed state (expired, withdrawn, accepted elsewhere) |
-| `getOrganizationMemberships`, `getMyTechnician`, `getContractor` | FIX-TECH-001's three self reads (`loadTechnicianContext`) | as TECH-001 | the technician status that explains a blocked or empty inbox |
+| Operation (existing)                                             | Path                                                      | Permission       | Use                                                                                                                            |
+| ---------------------------------------------------------------- | --------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `listMyJobOffers`                                                | `GET /technician/job-offers`                              | `job-offer.read` | the open offers, soonest expiry first, area level only                                                                         |
+| `getJobOffer`                                                    | `GET /technician/job-offers/{offerId}`                    | `job-offer.read` | only for an offer that was on screen and has left the list, to learn its closed state (expired, withdrawn, accepted elsewhere) |
+| `getOrganizationMemberships`, `getMyTechnician`, `getContractor` | FIX-TECH-001's three self reads (`loadTechnicianContext`) | as TECH-001      | the technician status that explains a blocked or empty inbox                                                                   |
 
 The A-5 list query (`ListMyJobOffers`) already exists from FUL-002 Part B; nothing is amended. Accept and decline (`acceptJobOffer`, `declineJobOffer`) are FIX-TECH-003 and are **not** called here (a source scan pins it).
 
@@ -30,10 +30,10 @@ The A-5 list query (`ListMyJobOffers`) already exists from FUL-002 Part B; nothi
   - list answered with offers: the list, plus, when the status is not `ACTIVE`, a notice naming the server status (the server decided what to return);
   - list answered empty: **empty**, plain, "normal while matching is not switched on", with the pull-based note (no notifications yet);
   - any other failure: the shared retryable state view with the support reference; an expired session keeps the screen mounted (TECH-001 `useLoad` rules).
-  The eligibility reason codes and credential alerts remain TECH-001 hand-off H-1 (server read for technicians); this requirement does not close it and says so.
+    The eligibility reason codes and credential alerts remain TECH-001 hand-off H-1 (server read for technicians); this requirement does not close it and says so.
 - **D5 Area only.** Per OD-W4-09 (fails closed) the DTO carries trade code, postal code (area), service region id and the homeowner availability windows. The screen renders the trade, the postal code and the windows. It renders **no** street address, name, contact, coordinate, price, distance or earnings (none is in the DTO, OD-W4-03/08), no service-request id and no region id (opaque). Source and e2e scans pin it; the e2e also asserts the rendered DOM and the network answer contain none of a planted address-like field (the mock includes none, so the scan is on the allowlist the screen reads: the view model copies only the named fields).
 - **D6 Contractor administrator.** Not special-cased: the list route is `technician: 'self'` and `job-offer.read`; an administrator who is not a technician gets 403 and sees "no technician profile". No client role comparison (ADR-0012 R10).
-- **D7 Accessibility.** One `h1`; the list is a `<ul>` of `<article>`s with headings; state by text, never colour alone; the countdown text sits in a `<time datetime>` element and is **not** a live region (no per-tick announcements); the refresh result and state changes use the shared `role=status/alert` regions; 44px targets; axe on every state.
+- **D7 Accessibility.** One `h1`; the list is a `<ul>` of `<article>`s with headings; state by text, never colour alone; the countdown text sits in a `<time datetime>` element and is **not** a live region (no per-tick announcements); the refresh result and state changes use the shared `role=status/alert` regions; 44px targets; axe on the main states.
 - **D8 Reporting.** New funnel event `job_offers_viewed` (name only, no ids); `load_failed` via `useLoad`/the poll, redacting reporter unchanged.
 - **D9 Navigation.** A "Job offers" link in the app shell (signed-in only; never an access decision).
 
@@ -43,14 +43,14 @@ The A-5 list query (`ListMyJobOffers`) already exists from FUL-002 Part B; nothi
 
 ### 1.5 Acceptance criteria mapped to tests
 
-| Criterion | Test |
-|---|---|
-| Open offers render with server-stated expiry; expired are inert | unit `offers.test.ts` (view state from `state` and `expires_at`; an `OFFERED` row past expiry is `expired`; non-`OFFERED` is never open); component test (expired row has no action and says Expired); e2e (open offer shows expiry time and remaining; a short-expiry offer flips to Expired and triggers a refetch) |
-| Blocked and empty states render with the server's reason | e2e: 403 with a `SUSPENDED` profile shows the status code and meaning; empty list shows the empty state; unit: state selection |
-| No address beyond the allowance in DOM, network, logs | unit: the view model contains exactly the allowlisted keys; source scan: no address-like field names, no `service_request_id`, no `console.` of offers; e2e: DOM text of an offer with extra hostile fields in the mocked answer shows none of them |
-| Accessibility and responsive baseline | e2e axe on list, empty, blocked (x2), error, no-profile and closed-row states; narrow viewport has no horizontal scroll |
-| Only the read routes are used | source scan: the operations named in the offers modules are exactly `listMyJobOffers`, `getJobOffer` plus TECH-001's three; `acceptJobOffer`/`declineJobOffer` appear nowhere |
-| Polling does not become truth / unmount stops polling | unit: the poll hook's interval is cleared; a later answer replaces, never merges, the list |
+| Criterion                                                       | Test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open offers render with server-stated expiry; expired are inert | unit `offers.test.ts` (view state from `state` and `expires_at`; an `OFFERED` row past expiry is `expired`; non-`OFFERED` is never open); component test (expired row has no action and says Expired); the intermediate device-clock flip to Expired is unit-covered (`OfferCard` at a fixed `nowMs`, and `nextExpiryMs` from the current time); e2e covers the server side (an offer that reaches its instant triggers a refetch and is then shown as a closed row with the server's state); e2e also covers the open offer showing expiry time and remaining; an open row with a null or unparseable expiry reads "Expiry unknown" (unit) |
+| Blocked and empty states render with the server's reason        | e2e: 403 with a `SUSPENDED` profile shows the status code and meaning; empty list shows the empty state; unit: state selection                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| No address beyond the allowance in DOM, network, logs           | unit: the view model contains exactly the allowlisted keys; source scan: no address-like field names, no `service_request_id`, no `console.` of offers; e2e: DOM text of an offer with extra hostile fields in the mocked answer shows none of them                                                                                                                                                                                                                                                                                                                                                                                         |
+| Accessibility and responsive baseline                           | e2e axe on the main states (list, empty, blocked x2, error, no-profile, closed-row, status-read outage, failed refresh); the refresh-replace and narrow-viewport tests have no axe check; narrow viewport has no horizontal scroll                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Only the read routes are used                                   | source scan: the operations named in the offers modules are exactly `listMyJobOffers`, `getJobOffer` plus TECH-001's three; `acceptJobOffer`/`declineJobOffer` appear nowhere                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Polling does not become truth / unmount stops polling           | unit `poller.test.ts` (fake timers, the poll loop is `lib/poller.ts`, plain code, because the technician app has no DOM test library, D15): unmount (`stop`) clears the interval and ignores a late answer; a re-start does not double intervals; each answer is handed over whole and replaces; e2e: manual refresh replaces the list; a failed poll keeps the last list under a `role=status` notice                                                                                                                                                                                                                                      |
 
 Each key rule is broken by hand once and the named test must fail (record in section 3).
 
@@ -69,17 +69,17 @@ Each key rule is broken by hand once and the named test must fail (record in sec
 
 ### 3.2 Tests
 
-- Unit (apps/technician): 82 passed + 1 todo in 10 files (added: `offers.test.ts` 12, `job-offers.test.tsx` 4, source-scan +1, reporting funnel list updated).
-- E2E: `tech-002-offers.spec.ts`, 10 tests in the `technician` project (signed-out redirect, open list with area-only DOM check and reads-only, expiry then server-closed row, empty, blocked x2, no profile, outage and retry, manual refresh replacing the list, 320 px no horizontal scroll), axe on every state.
+- Unit (apps/technician): 90 passed + 1 todo in 11 files after the fix round (added: `offers.test.ts` 14, `job-offers.test.tsx` 5, `poller.test.ts` 5, source-scan +1, reporting funnel list updated).
+- E2E: `tech-002-offers.spec.ts`, 12 tests in the `technician` project (signed-out redirect, open list with area-only DOM check and reads-only, expiry then server-closed row, empty, blocked x2, no profile, status-read outage on a refused list, failed refresh notice, outage and retry, manual refresh replacing the list, 320 px no horizontal scroll), axe on the main states.
 
 ### 3.3 Break-by-hand (each restored from a copy)
 
-| Rule broken | How | Test that failed |
-|---|---|---|
-| A non-OFFERED row is never open | state check removed from `phaseOf` | `offers.test.ts` "never open, whatever the clock says" |
-| Only allowlisted fields are copied | `...offer` spread in `toView` | `offers.test.ts` "copies exactly the allowlisted area-level fields" |
-| No accept/decline from the inbox | `acceptJobOffer` named in `offers.ts` | `source-scan.test.ts` FIX-TECH-002 scan |
-| Device clock closes an expired row | clock comparison removed | `offers.test.ts` phaseOf and `job-offers.test.tsx` expired card |
+| Rule broken                        | How                                   | Test that failed                                                    |
+| ---------------------------------- | ------------------------------------- | ------------------------------------------------------------------- |
+| A non-OFFERED row is never open    | state check removed from `phaseOf`    | `offers.test.ts` "never open, whatever the clock says"              |
+| Only allowlisted fields are copied | `...offer` spread in `toView`         | `offers.test.ts` "copies exactly the allowlisted area-level fields" |
+| No accept/decline from the inbox   | `acceptJobOffer` named in `offers.ts` | `source-scan.test.ts` FIX-TECH-002 scan                             |
+| Device clock closes an expired row | clock comparison removed              | `offers.test.ts` phaseOf and `job-offers.test.tsx` expired card     |
 
 ### 3.4 Not done / follow-ups
 
@@ -88,3 +88,12 @@ Each key rule is broken by hand once and the named test must fail (record in sec
 - Notifications (OD-W4-07, Wave 7): the inbox is pull-based and says so on screen.
 - Accept and decline: FIX-TECH-003.
 
+### 3.5 Fix round (STANDARD review: ACCEPT WITH MINORS)
+
+1. **False "no profile" on outage.** A refused list whose technician self read fails (and no earlier read is held) is now a failure of the whole answer, so the first poll shows the retryable error state and a later poll keeps the last answer under the failure notice; it is never "No technician profile". E2E: 403 on the list plus 503 on the memberships read shows the error state, Try again then reaches the blocked state.
+2. **Failed polls are visible.** After a good answer, a failed poll or Refresh keeps the last list and adds a `role=status` notice ("Could not refresh at HH:MM. Showing the last answer."); "Last updated HH:MM" always renders; a later good poll clears the notice. E2E covers it (with axe).
+3. **Expiry timer.** The expiry refetch is scheduled from the current device time, so an instant already past no longer hides a later offer's timer. Unit: `nextExpiryMs` after the earliest instant picks the next one.
+4. **Poll loop tests.** The loop moved into `lib/poller.ts` (plain code; the technician app has no DOM test library, D15) with fake-timer unit tests: unmount clears the interval and ignores a late answer, a re-start does not double intervals, each answer replaces and never merges, one request at a time, no poll while hidden.
+5. **Plan honesty.** Section 1.5 now says the intermediate device-clock flip is unit-covered and the e2e covers the server-closed row.
+6. **Defensive expiry.** An open row with a null or unparseable `expires_at` reads "Expiry unknown" (unit, `hasExpiry`).
+7. **Wording.** "axe on the main states" (the refresh-replace and narrow-viewport tests have no axe check).
