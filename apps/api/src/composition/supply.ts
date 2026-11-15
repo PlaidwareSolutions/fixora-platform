@@ -185,6 +185,26 @@ export interface SupplyCompositionDependencies {
   readonly outbox: Outbox;
   /** Composed only where a deployment wires the storage section (FIX-DIAG-002 D-17 pattern). */
   readonly objectStore?: ObjectStore;
+  /**
+   * The active contractor-agreement version source (OD-W3-01). Absent, no version is active and
+   * every acceptance is refused (FIX-CON-002 D-5). The bootstrap passes
+   * `interimAgreementVersion(APP_ENV)`, so production always reads as not available.
+   */
+  readonly agreementVersion?: () => string | null;
+}
+
+/**
+ * The interim contractor-agreement version (founder round 16; the owner reviewed the wording in
+ * `docs/01-business/founder-decisions/contractor-agreement-interim-2026-11.md` and merged it as
+ * pull request #328). Active in Development, Staging and tests only; production reads null, so the
+ * agreement stays not available there and no real contractor can be offered interim wording.
+ * Counsel's wording supersedes this label as the next governed version.
+ */
+export const INTERIM_AGREEMENT_VERSION = 'INTERIM-2026-11';
+
+/** The version the environment serves: the interim label everywhere except production. */
+export function interimAgreementVersion(appEnv: string): string | null {
+  return appEnv === 'production' ? null : INTERIM_AGREEMENT_VERSION;
 }
 
 /**
@@ -207,9 +227,10 @@ export function supplyApplicationOptions(
     outbox: deps.outbox,
     backgroundCheck: refusingBackgroundCheckPort,
     evidenceLimits: null,
-    // OD-W3-01: no agreement version is active until counsel's wording is adopted; every
-    // acceptance is refused and the agreement reads as not available (FIX-CON-002 D-5)
-    agreementVersion: () => null,
+    // OD-W3-01: counsel's wording is still pending; outside production the round-16 interim
+    // version is served when the bootstrap passes it, and with no source every acceptance is
+    // refused and the agreement reads as not available (FIX-CON-002 D-5)
+    agreementVersion: deps.agreementVersion ?? (() => null),
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
   });
 }

@@ -50,7 +50,7 @@ What the code does today (sources: `domains/marketplace-supply/src/contracts/app
 | Item | Fact |
 | --- | --- |
 | Version label | Supplied by the Supply application option `agreementVersion` (a function returning the label or null). The label must match `VERSION_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/`. `INTERIM-2026-11` fits. A throwing or malformed source reads as "none". |
-| Current wiring | `apps/api/src/composition/supply.ts:212` sets `agreementVersion: () => null`, so the agreement reads `NOT_AVAILABLE`. No environment switch exists. |
+| Current wiring | The bootstrap passes `interimAgreementVersion(APP_ENV)` (`apps/api/src/composition/supply.ts`): `INTERIM-2026-11` outside production, `null` in production, where the agreement stays `NOT_AVAILABLE`. Wired 2026-11-15 after the owner's review merge (#328). |
 | Activation | A reviewed change to the composition that returns `INTERIM-2026-11` only when the environment is not production (Development, Staging, tests), and keeps `null` in production. Production must keep refusing; no real contractor may be offered it. |
 | Read route | `GET /contractors/:contractorId/agreement` (`getContractorAgreement`, permission `contractor.read`). Answers `NOT_AVAILABLE`, `PENDING` or `ACCEPTED`, the active label and the latest acceptance. Never carries wording. |
 | Accept route | `POST /contractors/:contractorId/agreement/acceptance` (`acceptContractorAgreement`, permission `contractor.agreement.accept`, held only by the contractor administrator; staff cannot accept for a company). With no active version: 422 `SUPPLY_AGREEMENT_NOT_AVAILABLE`, nothing written. A label that is not the active one: `SUPPLY_AGREEMENT_VERSION_STALE`. |

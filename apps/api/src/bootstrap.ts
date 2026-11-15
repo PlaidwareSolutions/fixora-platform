@@ -55,6 +55,7 @@ import {
   composeSupply,
   createEligibilityBlockAdapter,
   createDeciderScopeAdapter,
+  interimAgreementVersion,
   createRequirementsAdapter,
   createRegionExists,
   createServiceAreaAdapter,
@@ -312,6 +313,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
       ),
       outbox,
+      // OD-W3-01 (founder round 16): the interim agreement version outside production; null in
+      // production, where the agreement stays not available until counsel's wording arrives
+      agreementVersion: () => interimAgreementVersion(config.runtime.APP_ENV),
     });
     // FIX-FUL-002 Part A (ADR-0011 S2, S4, P1; lead ruling 2026-11-10): the one assembly point of the
     // cross-domain eligibility Fulfillment needs. Supply's plain facts, Trust & Risk's requirement set
