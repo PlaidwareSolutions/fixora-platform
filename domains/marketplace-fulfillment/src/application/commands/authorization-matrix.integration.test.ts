@@ -514,7 +514,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
     } catch (error) {
       // the refused actor SHAPE, by its message: not any throw (a crash elsewhere must not pass as a refusal)
       if (error instanceof TypeError) {
-        return /actor must be/.test(error.message) ? 'TypeError' : `TypeError:${error.message}`;
+        return error.message.includes('actor must be') ? 'TypeError' : `TypeError:${error.message}`;
       }
       const code = (error as { code?: unknown }).code;
       return typeof code === 'string' ? code : `UNKNOWN:${String(error)}`;
