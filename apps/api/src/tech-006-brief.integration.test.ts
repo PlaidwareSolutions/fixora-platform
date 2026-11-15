@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
-import type { Outbox } from '@fixora/platform-outbox';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -148,7 +147,7 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
       ...(who === undefined ? {} : { principal: who.principal }),
     });
   const refusalBytes = (got: CallResult): string => {
-    const { meta: _meta, ...rest } = got.body as { meta?: unknown };
+    const rest = Object.fromEntries(Object.entries(got.body).filter(([key]) => key !== 'meta'));
     return JSON.stringify([got.status, rest]);
   };
   const counts = async () => ({
@@ -388,9 +387,7 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
     const reading = (allowlist: readonly string[]) =>
       createHomeIntelligenceApplication({
         database: a().database,
-        outbox: Object.freeze({
-          append: () => Promise.reject(new Error('no events')),
-        }) as unknown as Outbox,
+        outbox: { append: () => Promise.reject(new Error('no events')) },
         logger: createLogger({
           identity: {
             service_name: 'fixora-api',
