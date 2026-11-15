@@ -28,6 +28,7 @@ import {
   createTrustRiskFacade,
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
+import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
@@ -65,6 +66,13 @@ import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
 import { createMediaConsentAdapter } from '../composition/diagnosis.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import {
+  FULFILLMENT_DECIDED_VALUE_POLICIES,
+  composeFulfillmentApplication,
+  createCandidatePoolAdapter,
+  createFulfillmentPolicyAdapter,
+  createTechnicianIdentityAdapter,
+} from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
@@ -80,11 +88,12 @@ import {
 } from '../composition/supply.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
+import { FULFILLMENT_POLICY_DEFINITIONS } from '../fulfillment-policy-definitions.js';
 import { parseCorsOrigins } from '../http/cors.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
-import { stubFulfillmentRoutes } from './domains.js';
 import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createE2eStorage } from './e2e-storage.js';
+import { fulfillmentRows, seedFulfillmentWorld } from './e2e-fulfillment.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
@@ -502,7 +511,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // version is the interim label the environment serves outside production (OD-W3-01); the
   // technician compliance requirements stay unset until a test authors a FIXTURE policy version
   // through the control server, so the fail-closed state is the default.
-  const declaredPolicies = createDeclaredPolicies(POLICY_DEFINITIONS);
+  // FIX-TECH-003: the Fulfillment definitions join the declared set, as the bootstrap's do
+  const declaredPolicies = createDeclaredPolicies([
+    ...POLICY_DEFINITIONS,
+    ...FULFILLMENT_POLICY_DEFINITIONS,
+  ]);
   const trustRisk = composeTrustRisk({
     database,
     declared: declaredPolicies,
@@ -523,6 +536,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     logger,
     telemetry: NOOP_TELEMETRY,
     serviceVersion: IDENTITY.service_version,
+    // as the bootstrap (FIX-FUL-002): the decided values of these three Fulfillment policies may be read
+    decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
   });
   // OD-W3-10 (the onboarding step policies) is undefined, so the REAL step gate answers "undetermined"
   // and every step confirmation fails closed. A test may switch the gate to a fixture "allow" through
@@ -566,6 +581,33 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     }),
     evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
   });
+  // FIX-TECH-003 (closes the TECH-002 hand-off F-1): the REAL Marketplace Fulfillment application and
+  // routes, composed as the bootstrap composes them (real policy adapter over the Trust & Risk
+  // facade, real candidate pool over the Supply facade and the Trust & Risk readers). Only the
+  // INPUTS no route creates yet (a service request, its offers, the technician's eligibility facts)
+  // are seeded by the control server below; every read and write under test is the real route.
+  const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
+  const fulfillment = composeFulfillmentApplication({
+    database,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    policy: createFulfillmentPolicyAdapter(trustRiskFacade),
+    technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
+    pool: createCandidatePoolAdapter({
+      supply: fulfillmentSupply,
+      requirements: createComplianceRequirementsReader({
+        database: decisionDatabase,
+        declared: declaredPolicies,
+        logger,
+        telemetry: NOOP_TELEMETRY,
+        serviceVersion: IDENTITY.service_version,
+      }),
+      blocks: createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      regionKnown: createRegionExists(homeGeography),
+      listLimit: 200,
+    }),
+  });
   const overrideScope = composeOverrideScope({
     decisionDatabase,
     blockSubject: (blockId) => trustRiskReads.queries.getEligibilityBlockSubject(blockId),
@@ -586,13 +628,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
    * too); it is not the API route's 'development', which only labels the override route, and no
    * approval rule in this composition keys on it.
    */
-  const activateFixturePolicy = (codes: readonly string[]): Promise<void> =>
+  const activateVersion = (policyName: string, values: Record<string, unknown>): Promise<void> =>
     inContext(async () => {
       const created = await database.transaction((tx) =>
         risk.createPolicyVersion(tx, {
-          policyName: technicianCompliancePolicy.name,
+          policyName,
           scope: {},
-          values: { requiredCredentialCodes: [...codes], requiredSkillIds: [] },
+          values,
           effectiveFrom: null,
           effectiveTo: null,
           actor: policyCreator,
@@ -624,6 +666,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         }),
       );
     });
+  const activateFixturePolicy = (codes: readonly string[]): Promise<void> =>
+    activateVersion(technicianCompliancePolicy.name, {
+      requiredCredentialCodes: [...codes],
+      requiredSkillIds: [],
+    });
   /** A staff block on a technician (the block feed's input); the clear is the real override route. */
   const createFixtureBlock = (technicianId: string, staffUserId: string): Promise<string> =>
     inContext(async () => {
@@ -654,7 +701,42 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             regionExists: createRegionExists(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
           },
-          fulfillment: stubFulfillmentRoutes(),
+          fulfillment: {
+            application: fulfillment,
+            contractorOfTechnician: async (technicianId) =>
+              (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+            contractorsOfUser: async (userId) =>
+              (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
+            // booking is not driven from this composition: a request is seeded, never created by a route
+            diagnosisCase: async (caseId) => {
+              try {
+                const found = await diagnosis.application.queries.getDiagnosticCase(caseId);
+                return { propertyId: found.property_id, status: found.status };
+              } catch (error) {
+                if (isAppError(error) && error.code === 'DIAGNOSIS_CASE_NOT_FOUND')
+                  return undefined;
+                throw error;
+              }
+            },
+            propertyArea: async (propertyId) => {
+              let property;
+              try {
+                property = await home.queries.getProperty(propertyId);
+              } catch (error) {
+                if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
+                throw error;
+              }
+              const regionId = property.geography.service_region_id;
+              const node = regionId ?? property.geography.market_id;
+              const path = node === null ? undefined : await homeGeography.getGeographyPath(node);
+              return {
+                serviceRegionId: regionId,
+                postalCode: property.address?.postal_code ?? null,
+                scope: { geography: path?.found === true ? path.path : {} },
+                archived: property.status === 'ARCHIVED',
+              };
+            },
+          },
           customerIdentity: application,
           organization: {
             application,
@@ -890,6 +972,60 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             return;
           }
           send(response, 201, { block_id: await createFixtureBlock(technicianId, staffUserId) });
+          return;
+        }
+        // FIX-TECH-003: the FIXTURE eligibility-freshness version (the shape OD-W4-14 decided: 5
+        // minutes), authored through Trust & Risk's own commands; until a test calls this every
+        // acceptance fails closed on "no active policy"
+        if (request.method === 'POST' && url.pathname === '/fulfillment/policy') {
+          await activateVersion('fulfillment.eligibility-freshness', {
+            eligibilityFindingMaxAgeSeconds: 300,
+          });
+          send(response, 204, {});
+          return;
+        }
+        // FIX-TECH-003: the inputs no route creates yet (see `e2e-fulfillment.ts`)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/offers') {
+          const body = (await readJson(request)) as {
+            contractor_id?: unknown;
+            tokens?: unknown;
+            expires_in_seconds?: unknown;
+            credential_code?: unknown;
+          };
+          const tokens = Array.isArray(body.tokens)
+            ? body.tokens.filter((t): t is string => typeof t === 'string')
+            : [];
+          const subjects = tokens.map((t) => provider.subjectOf(t));
+          if (
+            typeof body.contractor_id !== 'string' ||
+            typeof body.credential_code !== 'string' ||
+            tokens.length === 0 ||
+            subjects.some((s) => s === undefined)
+          ) {
+            send(response, 400, {});
+            return;
+          }
+          send(
+            response,
+            201,
+            await seedFulfillmentWorld(database, {
+              contractorId: body.contractor_id,
+              subjects: subjects as string[],
+              credentialCode: body.credential_code,
+              expiresInSeconds:
+                typeof body.expires_in_seconds === 'number' ? body.expires_in_seconds : 7200,
+            }),
+          );
+          return;
+        }
+        // FIX-TECH-003: counts the browser run left (assignments and offer states), ids and counts only
+        if (request.method === 'GET' && url.pathname === '/fulfillment/rows') {
+          const requestId = url.searchParams.get('request_id') ?? '';
+          if (!/^[0-9a-f-]{36}$/.test(requestId)) {
+            send(response, 400, {});
+            return;
+          }
+          send(response, 200, await fulfillmentRows(database, requestId));
           return;
         }
         if (request.method === 'GET' && url.pathname === '/ready') {
