@@ -47,6 +47,25 @@ describe('FIX-HO-009 source scans', () => {
       ).toBe(false);
     }
   });
+  it('writes no ETA, estimate, countdown or promise of a time in any copy (FIX-HO-010, OD-W4-06)', () => {
+    const words =
+      /\beta\b|estimated|arrival estimate|arrives? (in|by|at)|will arrive|\bminutes?\b|\bmins?\b|\bsoon\b|\bshortly\b|\bcountdown\b|\bnearby\b|\bmiles?\b|\bmap\b/i;
+    for (const f of files) {
+      const t = code(f);
+      for (const m of t.matchAll(/(['"`])((?:(?!\1)[^\\]|\\.)*)\1|>([^<>{}]+)</g))
+        expect(words.test((m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, '')), `${f}: ${m[0]}`).toBe(
+          false,
+        );
+    }
+  });
+  it('never calls the ETA read and reads no eta or position field (FIX-HO-010)', () => {
+    for (const f of files) {
+      const t = code(f);
+      expect(/getTechnicianEta|raw\.eta|\.eta\b|\.position\b|\.technician\b/.test(t), f).toBe(
+        false,
+      );
+    }
+  });
   it('stores nothing and makes no call outside the generated client', () => {
     for (const f of files) {
       const t = code(f);

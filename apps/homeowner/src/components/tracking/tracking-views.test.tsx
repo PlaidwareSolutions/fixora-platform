@@ -48,7 +48,8 @@ const panel = (
 const OUTCOMES: AppointmentOutcome[] = [
   'unscheduled',
   'scheduled',
-  'underway',
+  'enroute',
+  'arrived',
   'replaced',
   'cancelled',
   'closed',
@@ -134,8 +135,34 @@ describe('copy that must not mislead (m2, m7, m9)', () => {
     expect(text('replaced')).not.toMatch(/reload/i);
     expect(text('replaced')).toContain('request screen shows the current state');
     expect(text('neutral')).not.toMatch(/try again/i);
-    expect(text('underway')).not.toMatch(/started/i);
-    expect(text('underway')).toContain('on the way');
+    expect(panel(model('enroute', false))).toContain('Your technician is on the way');
+    expect(text('enroute')).toContain('not live tracking');
+    expect(panel(model('arrived', false))).toContain('Your technician has arrived');
+    expect(text('scheduled')).not.toMatch(/on the way|arrived/i);
+  });
+  it('FIX-HO-010: no outcome promises a time, a count of minutes or a position', () => {
+    const ETA =
+      /\beta\b|estimated|arrives? (in|by|at)|\bminutes?\b|\bsoon\b|\bshortly\b|\bmiles?\b|\bmap\b/i;
+    for (const o of OUTCOMES) expect(ETA.test(panel(model(o, false))), o).toBe(false);
+  });
+  it('FIX-HO-010: en route and arrived show no action even when the model carries an allowance', () => {
+    for (const o of ['enroute', 'arrived'] as const) {
+      const html = panel(model(o, true));
+      expect(html).toContain(`data-outcome="${o}"`);
+      expect(html).not.toContain('reschedule-open');
+      expect(html).not.toContain('cancel-open');
+    }
+  });
+  it('FIX-HO-010: a stale visit says it has no recent update; a stale card keeps its own words', () => {
+    const stale = (o: AppointmentOutcome) => panel(model(o, false), 'view', { stale: true });
+    expect(stale('enroute')).toContain('We don&#x27;t have a recent update on this visit');
+    expect(stale('arrived')).toContain('the last we received');
+    expect(stale('scheduled')).toContain('This may be out of date.');
+    expect(panel(model('enroute', false))).not.toContain('appointment-stale');
+  });
+  it('FIX-HO-010: dark by default, an unknown outcome shows no progress claim', () => {
+    const html = panel(model('neutral', false));
+    expect(html).not.toMatch(/on the way|has arrived/);
   });
 });
 

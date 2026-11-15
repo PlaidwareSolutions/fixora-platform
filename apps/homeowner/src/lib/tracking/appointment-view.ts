@@ -5,15 +5,22 @@
  * arrived; an unknown state is neutral; an action exists only when the server's answer lists it.
  */
 export type AppointmentOutcome =
-  'unscheduled' | 'scheduled' | 'underway' | 'replaced' | 'cancelled' | 'closed' | 'neutral';
+  | 'unscheduled'
+  | 'scheduled'
+  | 'enroute'
+  | 'arrived'
+  | 'replaced'
+  | 'cancelled'
+  | 'closed'
+  | 'neutral';
 
 const OUTCOMES: Readonly<Record<string, AppointmentOutcome>> = Object.freeze({
   UNSCHEDULED: 'unscheduled',
   SCHEDULED: 'scheduled',
   CONFIRMED: 'scheduled',
-  // progress words belong to FIX-HO-010; here the visit is only "under way"
-  EN_ROUTE: 'underway',
-  ARRIVED: 'underway',
+  // FIX-HO-010: the two progress words come from the appointment's own state and nothing else
+  EN_ROUTE: 'enroute',
+  ARRIVED: 'arrived',
   RESCHEDULED: 'replaced',
   CANCELLED: 'cancelled',
   NO_SHOW: 'closed',
@@ -23,6 +30,10 @@ export function appointmentOutcomeOf(state: unknown): AppointmentOutcome {
   if (typeof state !== 'string' || !Object.hasOwn(OUTCOMES, state)) return 'neutral';
   return OUTCOMES[state] ?? 'neutral';
 }
+
+/** The visit is under way (the server says so): the screen shows progress, never an action. */
+export const isUnderway = (outcome: AppointmentOutcome): boolean =>
+  outcome === 'enroute' || outcome === 'arrived';
 
 /** Only a scheduled appointment can be changed; every other outcome shows no action whatever the server lists. */
 export const canChange = (outcome: AppointmentOutcome): boolean => outcome === 'scheduled';
