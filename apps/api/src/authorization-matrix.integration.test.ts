@@ -89,6 +89,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.appointment.cancel',
     'technician.appointment.progress',
     'technician.location.update',
+    // FIX-TECH-006 (0052): the technician diagnostic brief
+    'technician.diagnostic-brief.read',
     'contractor.read',
     'technician.self.profile.create',
     'technician.self.profile.submit',
