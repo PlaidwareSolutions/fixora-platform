@@ -267,6 +267,11 @@ test('AC: a stale version is not overwritten; the latest set is shown with a con
   await mockServer(page, world, 'contractor_admin');
   await signIn(page);
   await openZones(page);
+  // The heading shows before the options and the zone set have loaded; the editor carries the
+  // version it read. Wait for it, or the change below can land before the app's own read and the
+  // app would then hold the new version (no conflict). Flaked in CI runs 43656353659 (PR #336) and
+  // 43675631063 (main f9d24183); reproduced by delaying the zone read.
+  await expect(page.locator('[data-version="4"]')).toBeVisible();
   // someone else (or a technician's zone write, which bumps the same version) changed things
   world.company = [{ trade_id: null, service_region_id: REGION, postal_code: '55502' }];
   world.version = 6;
