@@ -22,6 +22,8 @@ import { parseUtcInput } from './time';
 export const APPOINTMENT_ACTION_OPERATIONS = Object.freeze([
   'rescheduleAppointmentAsTechnician',
   'cancelAppointmentAsTechnician',
+  'markTechnicianEnRoute',
+  'markTechnicianArrived',
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
@@ -126,10 +128,50 @@ export function sendCancel(
   );
 }
 
+/**
+ * The en-route and arrival taps (FIX-TECH-005). The request body is empty by contract
+ * (`DispatchCommandRequest`: "no input beyond the path"; no location, OD-W4-05), so there is no
+ * field to carry an offline tap's original time: a queued tap is sent as a fresh command and the
+ * server's time is its own (hand-off H1). The stored key goes out unchanged on every retry.
+ */
+export function sendProgress(
+  api: Caller,
+  session: Renewal,
+  appointmentId: string,
+  intent: ActionIntent,
+  options: RunCommandOptions = {},
+): Promise<CommandOutcome<AppointmentCommandResponse>> {
+  const key: Intent = {
+    idempotencyKey: intent.idempotencyKey,
+    correlationId: intent.correlationId,
+  };
+  return runCommand<AppointmentCommandResponse>(
+    (next) =>
+      session.withRenewal(() => {
+        const input = {
+          params: { appointmentId },
+          body: {},
+          idempotencyKey: next.idempotencyKey,
+          correlationId: next.correlationId,
+        };
+        return intent.action === 'arrived'
+          ? api.call('markTechnicianArrived', input)
+          : api.call('markTechnicianEnRoute', input);
+      }, sessionExpired),
+    { ...options, intent: key },
+  );
+}
+
 /** What the screen shows once the server has answered (or could not be reached). */
 export type Settled =
   | { readonly kind: 'rescheduled'; readonly appointment: AppointmentView }
   | { readonly kind: 'cancelled'; readonly appointment: AppointmentView }
+  | { readonly kind: 'en_route'; readonly appointment: AppointmentView }
+  | { readonly kind: 'arrived'; readonly appointment: AppointmentView }
+  /** `FULFILLMENT_INVALID_STATE_TRANSITION`: the server does not allow this step in the state it holds; the state is re-read. */
+  | { readonly kind: 'not_allowed'; readonly appointment?: AppointmentView | undefined }
+  /** `FULFILLMENT_PRECONDITION_NOT_MET`: a condition the step depends on is not met; no condition is named. */
+  | { readonly kind: 'precondition'; readonly appointment?: AppointmentView | undefined }
   /** `FULFILLMENT_RESCHEDULE_LIMIT`: the server's allowance is used up. */
   | { readonly kind: 'limit' }
   /** `FULFILLMENT_APPOINTMENT_OVERLAP`: the window overlaps another appointment of yours. */
@@ -166,6 +208,28 @@ export function settleReschedule(outcome: CommandOutcome<AppointmentCommandRespo
 
 export function settleCancel(outcome: CommandOutcome<AppointmentCommandResponse>): Settled {
   if (outcome.ok) return { kind: 'cancelled', appointment: toView(outcome.data.appointment) };
+  return settleFailure(outcome);
+}
+
+/** A refusal of a progress tap that is re-read to show the server's state, not guessed. */
+export function isProgressRefusal(settled: Settled): boolean {
+  return settled.kind === 'not_allowed' || settled.kind === 'precondition';
+}
+
+export function settleEnRoute(outcome: CommandOutcome<AppointmentCommandResponse>): Settled {
+  if (outcome.ok) return { kind: 'en_route', appointment: toView(outcome.data.appointment) };
+  return settleProgressFailure(outcome);
+}
+
+export function settleArrived(outcome: CommandOutcome<AppointmentCommandResponse>): Settled {
+  if (outcome.ok) return { kind: 'arrived', appointment: toView(outcome.data.appointment) };
+  return settleProgressFailure(outcome);
+}
+
+function settleProgressFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): Settled {
+  const code = outcome.failure.kind === 'api' ? outcome.failure.code : '';
+  if (code === 'FULFILLMENT_INVALID_STATE_TRANSITION') return { kind: 'not_allowed' };
+  if (code === 'FULFILLMENT_PRECONDITION_NOT_MET') return { kind: 'precondition' };
   return settleFailure(outcome);
 }
 

@@ -1,0 +1,547 @@
+import type { Page, Request, Route } from '@playwright/test';
+
+import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN, expect, test } from '../harness/index.js';
+
+/**
+ * FIX-TECH-005 in the browser: en route, arrival and the offline queue on the appointment detail.
+ * Same MOCKED API origin as FIX-TECH-004 (the E2E composition cannot seed a technician with
+ * appointments); server authorization is FIX-FUL-005's matrix, not this suite. No location is ever
+ * captured (OD-W4-05) and the navigation hand-off is a plain maps link by address (OD-W4-06).
+ * The allowance words `MARK_EN_ROUTE` and `MARK_ARRIVED` are PROVISIONAL (the contract carries no
+ * allowance): without them nothing is offered.
+ *
+ * The mock plumbing is the FIX-TECH-004 spec's.
+ */
+const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
+const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
+const APPT = '77777777-7777-4777-8777-777777777777';
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const CORS = {
+  'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
+};
+const INTENTS_KEY = 'fixora.technician.action-intents.v1';
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+const error = (code: string) => ({ error: { code, message: 'x', retryable: false, details: {} } });
+
+const appointment = (
+  state = 'SCHEDULED',
+  extra: Record<string, unknown> = {},
+  id = APPT,
+  start = '2030-01-05T15:00:00Z',
+) => ({
+  id,
+  service_request_id: REQUEST,
+  state,
+  window_starts_at: start,
+  window_ends_at: new Date(Date.parse(start) + 2 * 3_600_000).toISOString(),
+  version: 2,
+  ...extra,
+});
+const assignment = (extra: Record<string, unknown> = {}) => ({
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  service_request_id: REQUEST,
+  assigned_at: '2030-01-01T00:00:00Z',
+  ended_at: null,
+  trade_code: 'PLUMBING',
+  postal_code: '77406',
+  service_region_id: '88888888-8888-4888-8888-888888888888',
+  availability_windows: [],
+  version: 1,
+  ...extra,
+});
+
+type Handler = (route: Route) => Promise<void>;
+interface Mocks {
+  readonly list?: Handler;
+  readonly one?: Handler;
+  readonly assignment?: Handler;
+  readonly enRoute?: Handler;
+  readonly arrived?: Handler;
+}
+
+interface Posted {
+  readonly path: string;
+  readonly key: string | undefined;
+  readonly body: string | null;
+}
+
+/** Records every POST to the API (path, key, body). */
+function recordPosts(page: Page): Posted[] {
+  const posts: Posted[] = [];
+  page.on('request', (request: Request) => {
+    if (request.method() !== 'POST' || !request.url().startsWith(`${API_ORIGIN}/api/`)) return;
+    posts.push({
+      path: new URL(request.url()).pathname.replace('/api/v1', ''),
+      key: request.headers()['idempotency-key'],
+      body: request.postData(),
+    });
+  });
+  return posts;
+}
+
+/** One dispatcher over the API origin: the self reads, the schedule, the detail, the writes, availability. */
+async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
+  const seen: string[] = [];
+  await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    seen.push(`${method} ${path}`);
+    if (path === '/me/organization-memberships') {
+      return answer(route, 200, {
+        data: {
+          user_id: '44444444-4444-4444-8444-444444444444',
+          memberships: [
+            {
+              organization_membership_id: '55555555-5555-4555-8555-555555555555',
+              organization_id: CONTRACTOR,
+              started_at: '2026-11-01T00:00:00Z',
+              role_keys: ['opaque'],
+            },
+          ],
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+\/technicians\/me$/.test(path)) {
+      return answer(route, 200, {
+        data: {
+          id: TECHNICIAN,
+          contractor_id: CONTRACTOR,
+          status: 'ACTIVE',
+          status_changed_at: '2026-11-02T00:00:00Z',
+          version: 3,
+          service_profile_approved: true,
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+$/.test(path)) {
+      return answer(route, 200, {
+        data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 },
+      });
+    }
+    const fallback: Handler = (r) => answer(r, 500, error('INTERNAL_UNEXPECTED'));
+    if (path === '/technician/appointments' && method === 'GET') {
+      return (mocks.list ?? ((r) => answer(r, 200, { data: { appointments: [] } })))(route);
+    }
+    if (path === `/appointments/${APPT}` && method === 'GET') {
+      return (mocks.one ?? ((r) => answer(r, 200, { data: appointment() })))(route);
+    }
+    if (/^\/technician\/service-requests\/[^/]+\/assignment$/.test(path)) {
+      return (mocks.assignment ?? ((r) => answer(r, 200, { data: assignment() })))(route);
+    }
+    if (path === `/technician/appointments/${APPT}/en-route`)
+      return (mocks.enRoute ?? fallback)(route);
+    if (path === `/technician/appointments/${APPT}/arrived`)
+      return (mocks.arrived ?? fallback)(route);
+    return fallback(route);
+  });
+  return seen;
+}
+
+const ALLOW_EN_ROUTE = { allowed_actions: ['MARK_EN_ROUTE'] };
+const ALLOW_ARRIVED = { allowed_actions: ['MARK_ARRIVED'] };
+
+async function storedIntents(page: Page): Promise<Record<string, unknown>[]> {
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw === null ? [] : (JSON.parse(raw) as { intents: Record<string, unknown>[] }).intents;
+  }, INTENTS_KEY);
+}
+
+/** Counts every use of the geolocation API in the page; the app must make none (OD-W4-05). */
+async function watchGeolocation(page: Page): Promise<() => Promise<number>> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __geo: number };
+    w.__geo = 0;
+    for (const name of ['getCurrentPosition', 'watchPosition'] as const) {
+      const original = (navigator.geolocation as Geolocation | undefined)?.[name].bind(
+        navigator.geolocation,
+      );
+      if (original === undefined) continue;
+      navigator.geolocation[name] = ((...args: unknown[]) => {
+        w.__geo += 1;
+        return (original as (...a: unknown[]) => unknown)(...args);
+      }) as never;
+    }
+  });
+  return () => page.evaluate(() => (window as unknown as { __geo: number }).__geo);
+}
+
+test.describe('the offer: only when the server says the step is offered', () => {
+  test('no allowance, hostile words and state names offer neither tap, whatever the state', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    const cases: [string, Record<string, unknown>][] = [
+      ['CONFIRMED', {}],
+      ['CONFIRMED', { allowed_actions: [] }],
+      ['CONFIRMED', { allowed_actions: ['EN_ROUTE', 'ARRIVED', 'mark_en_route', '__proto__'] }],
+      ['EN_ROUTE', { allowed_actions: 'MARK_ARRIVED' }],
+      ['EN_ROUTE', { allowed_actions: { MARK_ARRIVED: true } }],
+    ];
+    for (const [state, extra] of cases) {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await mock(page, { one: (route) => answer(route, 200, { data: appointment(state, extra) }) });
+      await page.goto(`/schedule/${APPT}`);
+      await expect(page.getByTestId('no-actions')).toBeVisible();
+      await expect(page.getByTestId('en-route')).toHaveCount(0);
+      await expect(page.getByTestId('arrived')).toHaveCount(0);
+    }
+    expect(posts).toEqual([]);
+  });
+
+  test('a one-sided allowance offers exactly that tap', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('en-route')).toHaveText("I'm on my way");
+    await expect(page.getByTestId('arrived')).toHaveCount(0);
+    await checkAccessibility();
+  });
+});
+
+test.describe('en route and arrival round-trip, pending until the server confirms', () => {
+  test('en route then arrived: key stored first, empty body, server-confirmed states, no location', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const geo = await watchGeolocation(page);
+    const posts = recordPosts(page);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: async (route) => {
+        await gate;
+        await answer(route, 200, {
+          data: { appointment: appointment('EN_ROUTE', ALLOW_ARRIVED) },
+        });
+      },
+      arrived: (route) => answer(route, 200, { data: { appointment: appointment('ARRIVED') } }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="sending"]')).toContainText('not confirmed yet');
+    await expect(page.getByTestId('live-region')).toContainText('not confirmed yet');
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    const stored = await storedIntents(page);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ action: 'en_route', offline: false, sent: true });
+    await checkAccessibility();
+    release();
+    await expect(page.locator('[data-state="en_route"]')).toContainText(
+      'Marked en route. Fixora confirmed it.',
+    );
+    await expect(page.locator('[data-state="en_route"]')).toBeFocused();
+    await expect(page.getByTestId('appointment-state')).toHaveText('Marked en route.');
+    expect(await storedIntents(page)).toEqual([]);
+    await checkAccessibility();
+    // the arrival is offered only because the confirmed response allowed it
+    await page.getByTestId('arrived').click();
+    await expect(page.locator('[data-state="arrived"]')).toContainText(
+      'Marked arrived. Fixora confirmed it.',
+    );
+    await expect(page.getByTestId('appointment-state')).toHaveText('Marked arrived.');
+    await expect(page.getByTestId('arrived')).toHaveCount(0);
+    await checkAccessibility();
+    expect(posts.map((p) => p.path)).toEqual([
+      `/technician/appointments/${APPT}/en-route`,
+      `/technician/appointments/${APPT}/arrived`,
+    ]);
+    for (const p of posts) {
+      expect(JSON.parse(p.body ?? 'null')).toEqual({});
+      expect(p.key).toMatch(/^[0-9a-f-]{36}$/);
+    }
+    expect(posts[0]?.key).not.toBe(posts[1]?.key);
+    expect(await geo()).toBe(0);
+  });
+
+  test('a lost response is not final; the check resends the SAME key; the confirmed state shows', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let calls = 0;
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: async (route) => {
+        calls += 1;
+        if (calls <= 3) return route.abort('failed');
+        return answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } });
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText('It is not final');
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toHaveLength(1);
+    await page.getByTestId('check').click();
+    await expect(page.locator('[data-state="en_route"]')).toBeVisible();
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+});
+
+test.describe('a refused transition shows the honest copy of its code', () => {
+  test('FULFILLMENT_INVALID_STATE_TRANSITION: not allowed in the state the server holds, state re-read, intent resolved', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      one: (route) => {
+        reads += 1;
+        return answer(route, 200, {
+          data: reads === 1 ? appointment('CONFIRMED', ALLOW_EN_ROUTE) : appointment('CANCELLED'),
+        });
+      },
+      enRoute: (route) => answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION')),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    const refused = page.locator('[data-state="not_allowed"]');
+    await expect(refused).toContainText('Fixora does not allow that step now');
+    await expect(refused).toContainText('Nothing was changed');
+    await expect(refused).toBeFocused();
+    await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
+    await expect(page.getByTestId('en-route')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+    await checkAccessibility();
+  });
+
+  test('FULFILLMENT_PRECONDITION_NOT_MET names no condition; forbidden is neutral', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('EN_ROUTE', ALLOW_ARRIVED) }),
+      arrived: (route) =>
+        answer(route, 409, {
+          error: {
+            code: 'FULFILLMENT_PRECONDITION_NOT_MET',
+            message: 'ASSIGNMENT_ENDED details must not be shown',
+            retryable: false,
+            details: { precondition: 'ASSIGNMENT_ENDED' },
+          },
+        }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('arrived').click();
+    const refused = page.locator('[data-state="precondition"]');
+    await expect(refused).toContainText('A condition for that step is not met');
+    await expect(refused).toContainText('does not say which');
+    await expect(page.locator('main')).not.toContainText('ASSIGNMENT_ENDED');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('EN_ROUTE', ALLOW_ARRIVED) }),
+      arrived: (route) => answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED')),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('arrived').click();
+    await expect(page.locator('[data-state="forbidden"]')).toContainText('not available to you');
+  });
+});
+
+test.describe('the offline queue (journey 7)', () => {
+  test('queued offline with its original time, sent on reconnect, a stale tap is shown for review, not merged', async ({
+    page,
+    context,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let reads = 0;
+    await mock(page, {
+      one: (route) => {
+        reads += 1;
+        return answer(route, 200, {
+          data: reads === 1 ? appointment('CONFIRMED', ALLOW_EN_ROUTE) : appointment('CANCELLED'),
+        });
+      },
+      enRoute: (route) => answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION')),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await context.setOffline(true);
+    await page.getByTestId('en-route').click();
+    const queued = page.locator('[data-state="queued"]');
+    await expect(queued).toContainText('queued on this device');
+    await expect(queued).toContainText('not been sent');
+    await expect(queued).toContainText('UTC');
+    await expect(queued).toBeFocused();
+    await expect(page.getByTestId('live-region')).toContainText('queued on this device');
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    expect(posts).toEqual([]);
+    const held = await storedIntents(page);
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({ action: 'en_route', offline: true, sent: false });
+    await checkAccessibility();
+    // back online: the tap is sent, the server decides, the refusal is for review
+    await context.setOffline(false);
+    const refused = page.locator('[data-state="not_allowed"]');
+    await expect(refused).toContainText('Fixora does not allow that step now');
+    await expect(page.getByTestId('queued-refused-note')).toContainText('It was not merged');
+    await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    expect(posts).toHaveLength(1);
+    expect(await storedIntents(page)).toEqual([]);
+    await checkAccessibility();
+  });
+
+  test('a queued tap that the server still accepts is confirmed, with the honest time note', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await context.setOffline(true);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="queued"]')).toBeVisible();
+    await context.setOffline(false);
+    await expect(page.locator('[data-state="en_route"]')).toContainText('Fixora confirmed it');
+    await expect(page.getByTestId('queued-confirmed-note')).toContainText('which may be later');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0]?.body ?? 'null')).toEqual({});
+  });
+
+  test('a queued tap whose send gets no answer is not final: still its original time, the SAME key, and a reload sends nothing', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => route.abort('failed'),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await context.setOffline(true);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="queued"]')).toBeVisible();
+    const queuedAt = (await storedIntents(page))[0]?.createdAt;
+    await context.setOffline(false);
+    const lost = page.locator('[data-state="unconfirmed"]');
+    await expect(lost).toContainText('It is not final');
+    await expect(lost).toContainText('You tapped this while offline');
+    const held = await storedIntents(page);
+    expect(held[0]).toMatchObject({ offline: true, sent: true, createdAt: queuedAt });
+    const before = posts.length;
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
+      'You tapped this while offline',
+    );
+    await expect(page.getByTestId('en-route')).toHaveCount(0);
+    expect(posts.length).toBe(before);
+    expect((await storedIntents(page))[0]).toMatchObject({ createdAt: queuedAt });
+  });
+});
+
+test.describe('the navigation hand-off is a plain maps link, only when an address was sent', () => {
+  test('no address, no link; an address is encoded into the one query parameter, whatever it holds', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const geo = await watchGeolocation(page);
+    await mock(page, {
+      one: (route) =>
+        answer(route, 200, {
+          data: appointment('CONFIRMED', {
+            ...ALLOW_EN_ROUTE,
+            customer_disclosure: { contact_name: 'Pat' },
+          }),
+        }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('maps-link')).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    const hostile = '1 Elm St&query=evil"><script>alert(1)</script>#x';
+    await mock(page, {
+      one: (route) =>
+        answer(route, 200, {
+          data: appointment('CONFIRMED', {
+            ...ALLOW_EN_ROUTE,
+            customer_disclosure: { address: hostile },
+          }),
+        }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('appointment-address')).toHaveText(hostile);
+    const link = page.getByTestId('maps-link');
+    await expect(link).toBeVisible();
+    const href = (await link.getAttribute('href')) ?? '';
+    const url = new URL(href);
+    expect(url.origin).toBe('https://www.google.com');
+    expect([...url.searchParams.keys()]).toEqual(['api', 'query']);
+    expect(url.searchParams.get('query')).toBe(hostile);
+    expect(url.hash).toBe('');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(page.getByTestId('maps-note')).toContainText(
+      'does not read or send your location',
+    );
+    await checkAccessibility();
+    expect(await geo()).toBe(0);
+  });
+
+  test('an address that cannot be encoded (a lone surrogate) shows without a link and without crashing the screen', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const geo = await watchGeolocation(page);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await mock(page, {
+      one: (route) =>
+        answer(route, 200, {
+          data: appointment('CONFIRMED', {
+            ...ALLOW_EN_ROUTE,
+            customer_disclosure: { address: '1 Elm St \uD800' },
+          }),
+        }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    // the screen rendered (the offered tap is there) and the address text is shown, but no link was built
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await expect(page.getByTestId('appointment-address')).toBeVisible();
+    await expect(page.getByTestId('maps-link')).toHaveCount(0);
+    expect(errors).toEqual([]);
+    expect(await geo()).toBe(0);
+  });
+});

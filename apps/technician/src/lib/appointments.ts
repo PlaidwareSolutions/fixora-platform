@@ -17,7 +17,11 @@ export const APPOINTMENT_OPERATIONS = Object.freeze([
 
 type Reader = Pick<ApiClient, 'call'>;
 
-export type AppointmentAction = 'RESCHEDULE' | 'CANCEL';
+/**
+ * The server's allowance, by provisional wire word (OD-W4-10 and FIX-TECH-005): the two progress words
+ * are `MARK_EN_ROUTE` and `MARK_ARRIVED`, deliberately not the state names.
+ */
+export type AppointmentAction = 'RESCHEDULE' | 'CANCEL' | 'MARK_EN_ROUTE' | 'MARK_ARRIVED';
 
 /**
  * What the server chose to reveal of the customer, if anything. Provisional wire name
@@ -45,7 +49,7 @@ export interface AppointmentView {
 }
 
 const MAX_TEXT = 300;
-const ACTIONS: readonly string[] = ['RESCHEDULE', 'CANCEL'];
+const ACTIONS: readonly string[] = ['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE', 'MARK_ARRIVED'];
 
 function ownText(from: Record<string, unknown>, key: string): string | undefined {
   if (!Object.hasOwn(from, key)) return undefined;
