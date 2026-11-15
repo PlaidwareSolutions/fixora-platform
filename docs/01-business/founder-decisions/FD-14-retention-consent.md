@@ -7,7 +7,7 @@
 | Decided | 2026-11-01 |
 | Decided by | Founder (Nawaz) |
 | How | Structured interview: each question gave the background, the options and their trade-offs; the founder chose one option per question |
-| Status | DECIDED as the business position; counsel review recommended before beta (see Counsel status); amended 2026-11-02 (see the amendment at the end) |
+| Status | DECIDED as the business position; counsel review recommended before beta (see Counsel status); amended 2026-11-02 and 2026-11-14 (see the amendments at the end) |
 
 ## Background
 
@@ -92,3 +92,33 @@ Recommended before beta. The repository records no legal analysis of these quest
 **Decision.** A new, fifth consent is added to the separate, individually withdrawable consents of statement 1: the **waitlist** consent, whose purpose is "contact me when Fixora serves my area". It covers keeping an out-of-area homeowner's waitlist details, which the consequences table ("Waitlist entries") already required a consent for. Statement 1 above is not rewritten; it now reads together with this amendment.
 
 **Consequences (engineering reading).** FIX-ID-001 seeds the consent type with the other four; joining the waitlist (FIX-HOME-006, FIX-HO-002) works once the type exists and the homeowner has granted it; withdrawing it removes the homeowner's waitlist entries (FIX-HOME-005). The consent wording is legal text for counsel under F-1 and is not invented; until counsel reviews it, it is a governed placeholder marked "not for release".
+
+## Amendment 2026-11-14: statement 7, the vendor safety-flag exception
+
+| Record | |
+| --- | --- |
+| Amends | Statement 7 (AI vendors), which caps vendor retention of customer media at 30 days |
+| Decided | 2026-11-14 |
+| Decided by | Founder (Nawaz), in the owner session of 2026-11-14, choosing option 2 of the three options recorded in `anthropic-terms-review-2026-11-14.md` |
+| Related | OD-W2-09; ADR-0016; the filed Anthropic terms and DPA (`anthropic-commercial-terms-2025-06-17.pdf`, `anthropic-dpa-2025-02-24.pdf`) |
+
+**Decision.** Statement 7 reads, as amended: "An AI vendor may keep customer media for safety and
+abuse monitoring for at most 30 days, under contract, and never for training — except content
+flagged by the vendor's automated safety systems, which the vendor may retain longer under its
+contract terms. The privacy notice discloses both the 30-day rule and the flagged-content
+exception."
+
+**Why.** The selected vendor's published terms (OD-W2-09 review) delete API content within 30 days
+by default but retain safety-flagged content up to 2 years (classification scores up to 7 years),
+and the DPA's end-of-agreement deletion excepts data "necessary to combat harmful use of the
+Services" (H.1.b.iii) with no stated bound. The founder weighed obtaining a cap or zero-data
+retention, amending the statement to disclose the exception, or leaving the item open, and chose
+disclosure: it is honest, immediate, and the exception applies only to content the vendor's safety
+systems flag.
+
+**Consequences (engineering reading).** The "Media sent to AI vendors" row of the consequences
+table reads with this exception. The privacy-notice wording that discloses it follows the governed
+interim path of round 16 (owner-reviewed interim, counsel supersedes); follow-up 5 (counsel review
+of the statement-7 disclosure) now covers the exception too. No code changes: the vendor's
+retention is the vendor's; nothing in the platform stores a vendor retention value.
+
