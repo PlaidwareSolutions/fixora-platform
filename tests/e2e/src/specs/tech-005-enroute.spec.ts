@@ -518,4 +518,30 @@ test.describe('the navigation hand-off is a plain maps link, only when an addres
     await checkAccessibility();
     expect(await geo()).toBe(0);
   });
+
+  test('an address that cannot be encoded (a lone surrogate) shows without a link and without crashing the screen', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const geo = await watchGeolocation(page);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await mock(page, {
+      one: (route) =>
+        answer(route, 200, {
+          data: appointment('CONFIRMED', {
+            ...ALLOW_EN_ROUTE,
+            customer_disclosure: { address: '1 Elm St \uD800' },
+          }),
+        }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    // the screen rendered (the offered tap is there) and the address text is shown, but no link was built
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await expect(page.getByTestId('appointment-address')).toBeVisible();
+    await expect(page.getByTestId('maps-link')).toHaveCount(0);
+    expect(errors).toEqual([]);
+    expect(await geo()).toBe(0);
+  });
 });

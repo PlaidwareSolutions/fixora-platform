@@ -74,3 +74,15 @@ The detail gained the two taps, the maps link, the queued state and the refusal 
 | No time or position can ride in the body | body carries `createdAt` | `appointment-actions.test.ts` "no body field can carry a position or a time" |
 | No location API is ever used | a `getCurrentPosition` call added | `source-scan.test.ts` (the schedule files pin) |
 | An offline tap queues instead of sending | `isOnline()` always true | e2e the three offline-queue tests |
+
+## 4. Fix round (STANDARD review: accept with minors)
+
+| Finding | What changed |
+| --- | --- |
+| 1 (Major) `mapsLinkFor` threw `URIError` on a lone surrogate, in render | The helper refuses a string that is not well formed (`isWellFormed()`), and the encode is also wrapped in try/catch returning undefined, so render-time code never throws on server data. Unit hostile table gains `'1 A St \uD800'`, a lone low surrogate and others (all undefined, none throw); one e2e case renders a surrogate address with no maps link and no page error. |
+| m2 queued copy overclaimed | Now says it is sent when the device is back online with this screen open, or the next time the screen is opened. Component test asserts the words. |
+| m3 offline-review note only for two kinds | The note ("your tap from <time> ... made while you were offline. It was not merged.") renders for every non-success settled kind when `queuedAt` is set (limit, overlap, window_invalid, invalid, forbidden, changed/reread, precondition, not_allowed). Component test covers all of them and the success kinds. The `failed` state (a transport-level failure view, no server refusal) deliberately does not claim "not merged". |
+| m4 weak maps scan | Every technician source file (lib, components, src/app, proxy.ts) outside `lib/maps-link.ts` is banned from `https?://` literals (none existed, so no allowlist). The structural href pin is unchanged. |
+| m5 location scan bypasses | A bare `\bgeolocation\b` check (comments stripped) runs over the same widened file set; the only exception is `lib/security-headers.ts`, whose Permissions-Policy value DENIES it (`geolocation=()`). |
+| m6 auto-send on load took focus | The `sending` state carries an `initial` flag, set only when a stored unsent tap is sent by the load itself; `takesFocus` is false for it (as for unconfirmed). The settled answer still takes focus. Component test. |
+| 6, 7 (notes) | Finding 6 is an observation only. Finding 7 is addressed by m6. |
