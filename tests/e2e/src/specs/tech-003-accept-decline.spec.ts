@@ -227,7 +227,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await checkAccessibility();
   });
 
-  test('a generic conflict is read again: a withdrawn offer is lost', async ({
+  test('a generic conflict is read again: a withdrawn offer is withdrawn, never claimed as lost', async ({
     page,
     signInAs,
   }) => {
@@ -242,8 +242,31 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     });
     await page.goto(`/offers/${OFFER}`);
     await page.getByTestId('accept').click();
-    await expect(page.locator('[data-state="lost"]')).toBeVisible();
+    const withdrawn = page.locator('[data-state="withdrawn"]');
+    await expect(withdrawn).toContainText('another technician may have accepted');
+    await expect(withdrawn).toContainText('You were not assigned');
+    await expect(page.locator('[data-state="lost"]')).toHaveCount(0);
     expect(reads).toBe(2);
+  });
+
+  test('a generic conflict whose re-read is ACCEPTED shows the acceptance and its assignment, as the load path does', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mockDetail(page, {
+      read: (route) => {
+        reads += 1;
+        return answer(route, 200, { data: offer(reads === 1 ? 'OFFERED' : 'ACCEPTED') });
+      },
+      accept: (route) => answer(route, 409, error('VERSION_CONFLICT')),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="accepted"]')).toBeVisible();
+    await expect(page.getByTestId('assignment')).toBeVisible();
+    await expect(page.locator('[data-state="closed"]')).toHaveCount(0);
   });
 
   test('a conflict on an offer the server still shows as open is a conflict, not lost', async ({
@@ -464,13 +487,17 @@ test.describe
     const offerId = world.offers[0]?.offerId ?? '';
     const context = await browser.newContext();
     const page = await signInContext(context, world.offers[0]?.technician.token ?? '');
-    const seen: { key: string | undefined; replayed: string | undefined }[] = [];
+    // keys are taken from REQUEST events: the aborted first send has no response, but it has a request
+    const sentKeys: (string | undefined)[] = [];
+    const replayedAnswers: (string | undefined)[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url() === acceptOf(offerId)) {
+        sentKeys.push(request.headers()['idempotency-key']);
+      }
+    });
     page.on('response', (response) => {
       if (response.request().method() === 'POST' && response.url() === acceptOf(offerId)) {
-        seen.push({
-          key: response.request().headers()['idempotency-key'],
-          replayed: response.headers()['idempotency-replayed'],
-        });
+        replayedAnswers.push(response.headers()['idempotency-replayed']);
       }
     });
     let first = true;
@@ -484,9 +511,10 @@ test.describe
     await page.goto(`${TECHNICIAN_WEB_ORIGIN}/offers/${offerId}`);
     await page.getByTestId('accept').click();
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
-    const keys = new Set(seen.map((s) => s.key));
-    expect(keys.size).toBe(1); // the retry used the same key
-    expect(seen.some((s) => s.replayed === 'true')).toBe(true); // the prior result was returned
+    expect(sentKeys.length).toBeGreaterThanOrEqual(2); // the lost first send AND the retry
+    expect(sentKeys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set(sentKeys).size).toBe(1); // the retry used the same key
+    expect(replayedAnswers).toContain('true'); // the prior result was returned
     const rows = await fulfillmentRows(world.requestId);
     expect(rows.assignments).toBe(1);
     expect(rows.offers.map((o) => o.state)).toEqual(['ACCEPTED']);
@@ -569,11 +597,15 @@ test.describe
     await expect(pageB.getByTestId('accept')).toBeVisible();
     await Promise.all([pageA.getByTestId('accept').click(), pageB.getByTestId('accept').click()]);
     const won = (page: Page) => page.locator('[data-state="accepted"]');
+    // the loser is told by one of two specific paths: the server code OFFER_ALREADY_ACCEPTED ("lost"),
+    // or a 409 whose re-read shows WITHDRAWN ("withdrawn", which claims no winner)
     const lost = (page: Page) => page.locator('[data-state="lost"]');
-    await expect(won(pageA).or(lost(pageA))).toBeVisible();
-    await expect(won(pageB).or(lost(pageB))).toBeVisible();
+    const withdrawn = (page: Page) => page.locator('[data-state="withdrawn"]');
+    const beaten = (page: Page) => lost(page).or(withdrawn(page));
+    await expect(won(pageA).or(beaten(pageA))).toBeVisible();
+    await expect(won(pageB).or(beaten(pageB))).toBeVisible();
     const winners = [await won(pageA).count(), await won(pageB).count()];
-    const losers = [await lost(pageA).count(), await lost(pageB).count()];
+    const losers = [await beaten(pageA).count(), await beaten(pageB).count()];
     expect(winners.reduce((x, y) => x + y, 0)).toBe(1);
     expect(losers.reduce((x, y) => x + y, 0)).toBe(1);
     const rows = await fulfillmentRows(world.requestId);
@@ -584,12 +616,17 @@ test.describe
     const loserPage = winners[0] === 1 ? pageB : pageA;
     expect(await storedIntents(loserPage)).toEqual([]);
     await expect(loserPage.getByText('Accepted. Fixora confirmed it.')).toHaveCount(0);
+    if ((await lost(loserPage).count()) === 1) {
+      await expect(lost(loserPage)).toContainText('Another technician accepted first');
+    } else {
+      await expect(withdrawn(loserPage)).toContainText('You were not assigned');
+    }
     await axe(loserPage);
-    // reloading the loser's page tells the same truth, from the server
+    // reloading the loser's page tells the truth from the server: the offer reads WITHDRAWN, and
+    // the page claims no winner
     await loserPage.reload();
-    await expect(
-      loserPage.locator('[data-state="lost"], [data-state="closed"], [data-state="expired"]'),
-    ).toBeVisible();
+    await expect(withdrawn(loserPage)).toBeVisible();
+    await expect(lost(loserPage)).toHaveCount(0);
     await contextA.close();
     await contextB.close();
   });
@@ -619,15 +656,27 @@ test.describe
   test('a real expiry: the server refuses an acceptance after the instant and the page says expired', async ({
     browser,
   }) => {
+    const seededAfter = Date.now();
+    const pastInstant = seededAfter + 4500;
     const world = await seedOffers(1, { expiresInSeconds: 3 });
     const offerId = world.offers[0]?.offerId ?? '';
     const context = await browser.newContext();
     const page = await signInContext(context, world.offers[0]?.technician.token ?? '');
     await page.goto(`${TECHNICIAN_WEB_ORIGIN}/offers/${offerId}`);
     await expect(page.getByTestId('accept')).toBeVisible();
-    await page.waitForTimeout(4000); // past the instant; the device clock has not ticked the page yet
-    await page.getByTestId('accept').click();
-    await expect(page.locator('[data-state="expired"]')).toContainText('This offer has expired');
+    // Wait (not a fixed sleep) until the server's instant has passed: seeding happened after t0, so
+    // t0 + 3 s is a lower bound of the instant and t0 + 4.5 s is safely past it.
+    const expired = page.locator('[data-state="expired"]');
+    const accept = page.getByTestId('accept');
+    if (await accept.isVisible()) {
+      await expect.poll(() => Date.now() >= pastInstant, { timeout: 30_000 }).toBe(true);
+      await accept.click();
+      await expect(expired).toContainText('This offer has expired');
+    } else {
+      // a slow page load: the offer was already past its instant on arrival, so the page offers no
+      // action at all (fail safe); the refusal path is then covered by the other expiry tests
+      await expect(page.getByTestId('not-open')).toBeVisible();
+    }
     const rows = await fulfillmentRows(world.requestId);
     expect(rows.assignments).toBe(0);
     expect(await storedIntents(page)).toEqual([]);

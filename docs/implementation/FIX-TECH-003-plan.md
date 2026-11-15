@@ -33,7 +33,7 @@ The inbox (TECH-002) gains one link per **open** row to the detail; its own file
   3. A confirmed answer (200, replayed or not) or a **definitive** refusal (conflict, forbidden, not found, validation, key reused) **removes** the intent. A transient exhaustion keeps it (the state is "not confirmed").
   4. On load of the detail the stored intent is **reconciled** against `getJobOffer` (pure function `reconcile`): an intent with the offer `OFFERED` or (accept) `ACCEPTED` is resent with the stored key, which returns the prior result when the first request had committed (the server guarantees one assignment) and runs it once when it had not; a decline intent with the offer `DECLINED` is confirmed and removed; an intent with the offer `EXPIRED`, `WITHDRAWN` or any other state is removed and the server's state is shown. A second tab or a double tap finds the same stored intent and so the same key.
   5. The store holds the offer id, the action, the key and the creation time: no name, address or token. Entries older than 30 days (the idempotency retention of FD-14 statement 8, after which the server forgets the key) are dropped on read. The store is local and non-authoritative (Client Experience Standard sections 14 and 20); when storage is unavailable (private window, blocked) the screen works from memory and loses only the reload story, and the server state still wins on load. A different action is not started while an intent for the offer is unresolved.
-  6. A double tap is blocked twice: the button is disabled while a request is in flight, and a ref guard makes a second synchronous click a no-op. A new tap after a definitive refusal gets a new key.
+  6. Double tap. The button is removed while a request is in flight and a ref guard makes a second synchronous click a no-op; this client-side protection is **unverified UI polish** (the app has no DOM test library by design, TECH-002 D15, and the Playwright double click cannot reach the guard). The **proven** protection is server-side idempotency: the e2e shows one assignment for a double tap regardless of what the client does. A new tap after a definitive refusal gets a new key. Intents are keyed by offer, not by user (known limitation: on a shared device a stale entry for another person's offer waits for the 30-day drop; that person's request is refused by the server and is never resent).
 - **D7 Outcomes and their words (server codes, never message text).**
 
   | Server answer to Accept                                                                                  | State shown                                                                                                                                                                                          |
@@ -41,7 +41,7 @@ The inbox (TECH-002) gains one link per **open** row to the detail; its own file
   | 200                                                                                                      | `accepted` with the assignment from the answer                                                                                                                                                       |
   | `FULFILLMENT_OFFER_EXPIRED`                                                                              | `expired`                                                                                                                                                                                            |
   | `FULFILLMENT_OFFER_ALREADY_ACCEPTED`                                                                     | `lost`: another technician accepted first                                                                                                                                                            |
-  | any other 409 (`VERSION_CONFLICT`, `FULFILLMENT_WRITE_CONFLICT`, `FULFILLMENT_INVALID_STATE_TRANSITION`) | the offer is read again; its server state decides: `WITHDRAWN` -> `lost`, `EXPIRED` -> `expired`, `DECLINED`/`ACCEPTED`/other -> `closed`, still `OFFERED` -> `conflict` ("this changed; try again") |
+  | any other 409 (`VERSION_CONFLICT`, `FULFILLMENT_WRITE_CONFLICT`, `FULFILLMENT_INVALID_STATE_TRANSITION`) | the offer is read again; its server state decides: `WITHDRAWN` -> `withdrawn` (no winner claimed), `EXPIRED` -> `expired`, `ACCEPTED` -> `accepted` with the assignment (same path as load), `DECLINED`/other -> `closed`, still `OFFERED` -> `conflict` ("this changed; try again") |
   | `FULFILLMENT_NOT_ELIGIBLE`, `FULFILLMENT_ELIGIBILITY_STALE`, `FULFILLMENT_ELIGIBILITY_UNDETERMINED`      | `refused`: "Fixora could not confirm you for this job. Nothing was accepted." with the support reference                                                                                             |
   | 403                                                                                                      | `forbidden`                                                                                                                                                                                          |
   | timeout, offline, unavailable after the retries                                                          | `unconfirmed` (intent kept)                                                                                                                                                                          |
@@ -49,10 +49,12 @@ The inbox (TECH-002) gains one link per **open** row to the detail; its own file
 
   Every closed state (`lost`, `expired`, `closed`, `refused`) has a "Back to job offers" link; none is merged into another: a conflict is a conflict. Decline answers: 200 -> `declined`; the same table otherwise (`expired`/`closed` after a read).
 
+  `lost` renders only on the server code `FULFILLMENT_OFFER_ALREADY_ACCEPTED`. An offer read as `WITHDRAWN` (on load or after a re-read) is `withdrawn`, with neutral copy, because the server withdraws offers for several reasons (sibling accepted, request cancelled, admission withdrawn) and exposes none. Reconcile may conservatively show "not final" for a moment after a load read of `ACCEPTED` (a resend that returns no answer); that is honest, as it states only what the client could not confirm.
+
 - **D8 Open-offer rendering.** The detail polls nothing: it reads on load and after every action. The device clock may move an open offer to "Expired" for display (TECH-002 D2) and disables the actions then, but the server still decides: an accept sent at the edge is answered by the server.
 - **D9 Offline.** Accept and decline are not offline-queued (Client Experience Standard section 12: offline mutations are allowlisted by operation type; these are not). A request with no connection is `unconfirmed` and the intent waits for the person.
 - **D10 Reporting.** New funnel events `job_offer_opened`, `job_offer_accept_confirmed`, `job_offer_decline_confirmed` (names only, no ids); failures use the existing `load_failed`/error report.
-- **D11 Accessibility.** One `h1` (the page's); state by text; the pending, unconfirmed and result regions use `role="status"` / `role="alert"` (one live region per state change); buttons 44 px, labelled by text; the decline confirmation is an in-page region, not a modal; axe on the main states.
+- **D11 Accessibility.** One `h1` (the page's); state by text; one live region (`role="status"`) is mounted from the first render and only its text changes, so each state is announced; when the action buttons unmount, focus moves to the pending, unconfirmed, result or decline-confirmation region (`tabIndex=-1`); buttons 44 px, labelled by text; the decline confirmation is an in-page region, not a modal; axe on the main states.
 - **D12 Route.** `/offers/[offerId]` (Next dynamic route, `useParams`), protected.
 
 ### 1.4 States
@@ -83,6 +85,22 @@ Each key rule is broken by hand once and the named test must fail (section 3).
 - **H-1 decline reasons:** no closed list exists on the server (contract, DTO, domain). Decline sends no reason. A founder decision plus a contract and domain change is needed first; the requirement's "closed reason list the server provides" is satisfied vacuously and this record says so.
 - **H-2 OD-W4-09 and OD-W4-10** stay open and fail closed (no customer fields, no cancel or reschedule).
 - **H-3** The fixture eligibility-freshness version and the SQL-seeded supply facts exist only in the E2E composition; the real world's seeding is FIX-VS-004.
+
+## 2a. Fix round (STANDARD review: FIX ROUND REQUIRED)
+
+| Finding | What changed |
+| --- | --- |
+| M1 withdrawn shown as a lost race | `lost` only on `FULFILLMENT_OFFER_ALREADY_ACCEPTED`; `WITHDRAWN` (load or re-read) is a new `withdrawn` state ("Withdrawn. Fixora took this offer back — another technician may have accepted, or the request was closed. You were not assigned."); mocked e2e pins withdrawn, race e2e accepts the two specific states (`lost` or `withdrawn`) by path, never a catch-all; reload of the loser asserts `withdrawn` |
+| m1 spec ordering by luck | technician Playwright project `dependencies: ['chromium']` |
+| m2 double-tap guard untested | reworded (D6.6): unverified polish; server idempotency is the proof; no jsdom harness added |
+| m3 vacuous retry assertion | idempotency keys captured on `request` events (first and retry), asserted equal and at least two; replayed header and one assignment kept |
+| m4 reconcile shows "not final" after ACCEPTED read | no code change; noted in D7 |
+| m5 409 re-read ACCEPTED shown as closed | `settleAcceptedRead` is the one path for load and re-read; unit tests and a mocked e2e |
+| m6 eligibility copy | `refused` carries a cause; undetermined/stale read "could not be confirmed right now" with the support reference |
+| m7 accessibility | persistent live region with swapped text; focus moves to the status, pending or confirmation region; axe still run |
+| m8 store hardening | read-merge-write on begin, memory fallback aged like storage, keyed-by-offer limitation noted (D6.6); unit tests |
+| m9 flaky real expiry | no fixed sleep: waits (polling) until a bound past the server instant; a slow load ends in the fail-safe "not open" notice |
+| m10 prototype keys | `closedCopy` uses `Object.hasOwn` with the fallback; hostile state unit tests |
 
 ## 3. Implementation record
 
