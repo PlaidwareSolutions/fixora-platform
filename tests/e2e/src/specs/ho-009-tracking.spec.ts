@@ -1,0 +1,458 @@
+import type { Page, Route } from '@playwright/test';
+
+import { API_ORIGIN, expect, test } from '../harness/index.js';
+
+/**
+ * FIX-HO-009 against a STUBBED API origin for the service-request and appointment routes (the real
+ * server does not send an appointment id on a request, any technician field or an allowance: plan
+ * hand-offs H-1 to H-3). The session is the real fixture sign-in. The stub plays the server: it is
+ * the only truth, and a page that is reloaded shows what the stub holds. axe runs on every main state.
+ */
+test.describe.configure({ timeout: 60_000 });
+// the windows are formatted in the browser's zone: pin it so the day names below hold
+test.use({ timezoneId: 'UTC' });
+
+const REQUEST = '33333333-3333-4333-8333-333333333333';
+const APPT = '44444444-4444-4444-8444-444444444444';
+const APPT2 = '55555555-5555-4555-8555-555555555555';
+const OTHER_REQUEST = '66666666-6666-4666-8666-666666666666';
+const W = [1, 2, 3].map((day) => ({
+  starts_at: `2030-03-0${String(day)}T15:00:00.000Z`,
+  ends_at: `2030-03-0${String(day)}T17:00:00.000Z`,
+}));
+const CORS = {
+  'access-control-allow-origin': 'http://127.0.0.1:3101',
+  'access-control-expose-headers': 'x-correlation-id,idempotency-replayed',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': 'GET,POST,OPTIONS',
+};
+const PRICE =
+  /\$|\bprice|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|\bdeposit|\bfree\b|\bbill|\binvoice|\brefund/i;
+const ALLOWED = {
+  reschedule: { windows: [W[1], W[2]] },
+  cancel: { reason_codes: ['NO_LONGER_NEEDED', 'SCHEDULING_CONFLICT'] },
+};
+const error = (code: string) => ({
+  error: { code, message: 'MESSAGE WITH limit', retryable: false, details: {} },
+});
+
+interface Posted {
+  readonly path: string;
+  readonly key: string;
+  readonly body: Record<string, unknown>;
+}
+interface Stub {
+  requestState: string;
+  /** The appointments the server holds, by id. */
+  appointments: Record<string, Record<string, unknown>>;
+  /** One answer per POST, in order; the last repeats. `undefined` body means success. */
+  posts: { status: number; body?: unknown }[];
+  /** While set, a POST waits for it (so the pending state can be observed). */
+  hold?: Promise<void>;
+  readonly posted: Posted[];
+  /** Changes the server applied, one per distinct key. */
+  readonly applied: string[];
+}
+
+const appointment = (over: Record<string, unknown> = {}) => ({
+  id: APPT,
+  service_request_id: REQUEST,
+  state: 'SCHEDULED',
+  window_starts_at: W[0]?.starts_at,
+  window_ends_at: W[0]?.ends_at,
+  version: 1,
+  ...over,
+});
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+
+async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
+  const stub: Stub = {
+    requestState: 'SCHEDULED',
+    appointments: { [APPT]: appointment({ allowed_actions: ALLOWED }) },
+    posts: [{ status: 200 }],
+    posted: [],
+    applied: [],
+    ...over,
+  };
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) =>
+    answer(route, 200, {
+      data: {
+        id: REQUEST,
+        state: stub.requestState,
+        state_changed_at: '2030-01-01T00:00:00.000Z',
+        trade_code: 'TEST_TRADE',
+        postal_code: '77406',
+        version: 1,
+        price: '$99 HOSTILE',
+        technician_name: 'HOSTILE NAME',
+      },
+    }),
+  );
+  await page.route(`${API_ORIGIN}/api/v1/appointments/*`, (route) => {
+    const id = route.request().url().split('/').pop() ?? '';
+    const held = stub.appointments[id];
+    if (held === undefined) return answer(route, 403, error('AUTH_FORBIDDEN'));
+    return answer(route, 200, {
+      data: {
+        ...held,
+        technician_name: 'HOSTILE NAME',
+        technician: { display_name: 'HOSTILE PERSON', phone: '555-HOSTILE' },
+        eta: 'HOSTILE ETA',
+        position: { lat: 1, lng: 2 },
+        price: '$99 HOSTILE',
+        html: '<img src=x alt=HOSTILE>',
+      },
+    });
+  });
+  await page.route(`${API_ORIGIN}/api/v1/appointments/*/*`, async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    if (request.method() !== 'POST') return route.continue();
+    const path = request.url().split('/').pop() ?? '';
+    const key = request.headers()['idempotency-key'] ?? '';
+    const body = request.postDataJSON() as Record<string, unknown>;
+    stub.posted.push({ path, key, body });
+    if (stub.hold !== undefined) await stub.hold;
+    const next = stub.posts[Math.min(stub.posted.length - 1, stub.posts.length - 1)] ?? {
+      status: 200,
+    };
+    if (next.status !== 200) return answer(route, next.status, next.body);
+    // the server applies one change per key, as the real one does
+    if (!stub.applied.includes(key)) {
+      stub.applied.push(key);
+      if (path === 'reschedule') {
+        stub.appointments[APPT] = appointment({ state: 'RESCHEDULED' });
+        stub.appointments[APPT2] = appointment({
+          id: APPT2,
+          window_starts_at: body.starts_at,
+          window_ends_at: body.ends_at,
+          allowed_actions: { cancel: ALLOWED.cancel },
+        });
+      } else {
+        stub.appointments[APPT] = appointment({ state: 'CANCELLED' });
+      }
+    }
+    const id = path === 'reschedule' ? APPT2 : APPT;
+    return answer(route, 200, { data: { appointment: stub.appointments[id] } });
+  });
+  return stub;
+}
+
+const text = (page: Page) => page.locator('main, body').first().innerText();
+const open = (page: Page, appointment_: string | null = APPT) =>
+  page.goto(
+    `/diagnose/request?request=${REQUEST}${appointment_ === null ? '' : `&appointment=${appointment_}`}`,
+  );
+
+const STATES: [string, string, string][] = [
+  ['CREATED', 'matching', 'Looking for a technician'],
+  ['MATCHING', 'matching', 'Looking for a technician'],
+  ['OFFERING', 'matching', 'Looking for a technician'],
+  ['MANUAL_DISPATCH', 'manual', 'A person is looking at your request'],
+  ['ASSIGNED', 'assigned', 'A technician is assigned'],
+  ['SCHEDULED', 'scheduled', 'Your appointment is scheduled'],
+  ['UNFULFILLED', 'none', 'No technician is available'],
+  ['CANCELLED', 'cancelled', 'This request was cancelled'],
+  ['SOMETHING_NEW', 'neutral', 'We could not show this request'],
+];
+
+for (const [state, outcome, title] of STATES) {
+  test(`request state ${state} renders from the server and survives a reload`, async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await install(page, { requestState: state });
+    await open(page, null);
+    await expect(page.getByTestId('request-outcome')).toHaveAttribute('data-outcome', outcome);
+    await expect(page.getByTestId('request-title')).toHaveText(title);
+    await checkAccessibility();
+    await page.reload();
+    await expect(page.getByTestId('request-outcome')).toHaveAttribute('data-outcome', outcome);
+    await expect(page.getByTestId('request-title')).toHaveText(title);
+    // an honest manual state, never a promise
+    if (outcome === 'manual')
+      await expect(page.getByTestId('request-text')).toContainText(
+        'waiting for a person at Fixora',
+      );
+    // no appointment id in the address: no appointment is asked for or shown
+    await expect(page.getByTestId('appointment')).toHaveCount(0);
+  });
+}
+
+test('the appointment shows the server window and survives a reload; hostile fields never reach the page; no technician card, ETA or position', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  await open(page);
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'scheduled');
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
+  await expect(page.getByTestId('technician-card')).toHaveCount(0);
+  await checkAccessibility();
+  await page.reload();
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
+  const html = await page.content();
+  expect(html).not.toMatch(/HOSTILE|technician_name|555-/);
+  await expect(page.locator('img')).toHaveCount(0);
+  expect(await text(page)).not.toMatch(/\bETA\b|on the way|arrives?\b/i);
+});
+
+test('an appointment of another request, a malformed id and an unknown one never show a window', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, {
+    appointments: { [APPT]: appointment({ service_request_id: OTHER_REQUEST }) },
+  });
+  await open(page);
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'neutral');
+  await expect(page.getByTestId('appointment-window')).toHaveCount(0);
+  await open(page, 'not-an-id');
+  await expect(page.getByTestId('request-outcome')).toBeVisible();
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  await open(page, APPT2);
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  await expect(page.locator('[data-state]')).toBeVisible();
+});
+
+test('reschedule and cancel are hidden unless the server lists them and the appointment can change', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    appointments: { [APPT]: appointment() },
+  });
+  await open(page);
+  await expect(page.getByTestId('appointment')).toBeVisible();
+  await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
+  await expect(page.getByTestId('cancel-open')).toHaveCount(0);
+  await checkAccessibility();
+  // one action alone
+  stub.appointments[APPT] = appointment({ allowed_actions: { cancel: ALLOWED.cancel } });
+  await open(page);
+  await expect(page.getByTestId('cancel-open')).toBeVisible();
+  await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
+  // listed by a server that says the appointment is not in a state to change: still hidden
+  for (const state of [
+    'UNSCHEDULED',
+    'EN_ROUTE',
+    'ARRIVED',
+    'CANCELLED',
+    'RESCHEDULED',
+    'NO_SHOW',
+    'ODD',
+  ]) {
+    stub.appointments[APPT] = appointment({ state, allowed_actions: ALLOWED });
+    await open(page);
+    await expect(page.getByTestId('appointment')).toBeVisible();
+    await expect(page.getByTestId('reschedule-open'), state).toHaveCount(0);
+    await expect(page.getByTestId('cancel-open'), state).toHaveCount(0);
+  }
+  // a malformed allowance lists nothing
+  stub.appointments[APPT] = appointment({
+    allowed_actions: {
+      reschedule: { windows: [{ starts_at: 'x' }] },
+      cancel: { reason_codes: ['bad code'] },
+    },
+  });
+  await open(page);
+  await expect(page.getByTestId('appointment')).toBeVisible();
+  await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
+  await expect(page.getByTestId('cancel-open')).toHaveCount(0);
+  expect(stub.posted).toHaveLength(0);
+});
+
+test('a reschedule is pending until the server answers, then reads the replacement from the server and survives a reload', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  let release: () => void = () => undefined;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const stub = await install(page, { hold });
+  await open(page);
+  await page.getByTestId('reschedule-open').click();
+  await expect(page.getByRole('heading', { name: 'Your appointment', exact: true })).toBeFocused();
+  await expect(page.getByTestId('reschedule-window')).toHaveCount(2);
+  await checkAccessibility();
+  await page.getByTestId('reschedule-window').nth(1).check();
+  await page.getByTestId('reschedule-send').click();
+  await expect(page.getByTestId('appointment-status')).toHaveText(
+    'Sending your change. Please wait.',
+  );
+  // pending: nothing is confirmed and the old window still shows
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
+  await expect(page.getByTestId('appointment-status')).not.toContainText('confirmed');
+  expect(stub.applied).toHaveLength(0);
+  release();
+  await expect(page).toHaveURL(new RegExp(`appointment=${APPT2}$`));
+  await expect(page.getByTestId('appointment-status')).toHaveText('Fixora confirmed the new time.');
+  await expect(page.getByTestId('appointment-window')).toContainText('Sunday, March 3');
+  expect(stub.posted).toHaveLength(1);
+  expect(stub.posted[0]?.path).toBe('reschedule');
+  expect(stub.posted[0]?.key).not.toBe('');
+  expect(stub.posted[0]?.body).toEqual({ starts_at: W[2]?.starts_at, ends_at: W[2]?.ends_at });
+  await checkAccessibility();
+  await page.reload();
+  await expect(page.getByTestId('appointment-window')).toContainText('Sunday, March 3');
+  // the replacement carries its own allowance: cancel only
+  await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
+  await expect(page.getByTestId('cancel-open')).toBeVisible();
+});
+
+test('a retry after a 503 reuses the key and the server applies the change once', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    posts: [{ status: 503, body: error('DATABASE_UNAVAILABLE') }, { status: 200 }],
+  });
+  await open(page);
+  await page.getByTestId('reschedule-open').click();
+  await page.getByTestId('reschedule-window').first().check();
+  await page.getByTestId('reschedule-send').click();
+  await expect(page).toHaveURL(new RegExp(`appointment=${APPT2}$`));
+  expect(stub.posted).toHaveLength(2);
+  expect(stub.posted[1]?.key).toBe(stub.posted[0]?.key);
+  expect(stub.applied).toHaveLength(1);
+});
+
+test('a cancel sends a reason the server listed with a key, then reads the server state; no action remains', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await open(page);
+  await page.getByTestId('cancel-open').click();
+  await expect(page.getByTestId('cancel-reason')).toHaveCount(2);
+  await expect(page.getByTestId('cancel-form')).toContainText('I no longer need this');
+  await checkAccessibility();
+  // nothing is sent by opening, choosing or backing out
+  await page.getByTestId('cancel-reason').first().check();
+  await page.getByTestId('cancel-back').click();
+  expect(stub.posted).toHaveLength(0);
+  await page.getByTestId('cancel-open').click();
+  await page.getByTestId('cancel-reason').nth(1).check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
+  await expect(page.getByTestId('appointment-status')).toHaveText(
+    'Fixora confirmed the cancellation.',
+  );
+  expect(stub.posted).toHaveLength(1);
+  expect(stub.posted[0]?.path).toBe('cancel');
+  expect(stub.posted[0]?.body).toEqual({ reason_code: 'SCHEDULING_CONFLICT' });
+  expect(stub.posted[0]?.key).not.toBe('');
+  await expect(page.getByTestId('appointment-window')).toHaveCount(0);
+  await expect(page.getByTestId('cancel-open')).toHaveCount(0);
+  await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
+  await checkAccessibility();
+  await page.reload();
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'cancelled');
+});
+
+test('a refusal is read by code, neutral, changes nothing and a repeat is a new submission', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    posts: [
+      { status: 422, body: error('FULFILLMENT_RESCHEDULE_LIMIT') },
+      { status: 422, body: error('SOMETHING_UNLISTED') },
+      { status: 422, body: error('FULFILLMENT_INVALID_STATE_TRANSITION') },
+    ],
+  });
+  await open(page);
+  await page.getByTestId('reschedule-open').click();
+  await page.getByTestId('reschedule-window').first().check();
+  await page.getByTestId('reschedule-send').click();
+  await expect(page.getByTestId('action-refused')).toHaveAttribute('data-kind', 'limit');
+  await expect(page.getByTestId('action-refused-text')).toHaveText(
+    "This appointment can't be moved online any more. Nothing was changed.",
+  );
+  await expect(page.getByRole('heading', { name: 'We could not make this change' })).toBeFocused();
+  await checkAccessibility();
+  expect(stub.applied).toHaveLength(0);
+  // the message text ("limit") proved nothing: an unlisted code reads generically
+  await page.getByTestId('action-back').click();
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
+  await page.getByTestId('reschedule-open').click();
+  await page.getByTestId('reschedule-window').first().check();
+  await page.getByTestId('reschedule-send').click();
+  await expect(page.getByTestId('action-refused')).toHaveAttribute('data-kind', 'other');
+  await expect(page.getByTestId('action-refused')).not.toContainText(/limit|because|policy/i);
+  // a definitive refusal resolves the intent: the repeat carries a new key
+  expect(stub.posted).toHaveLength(2);
+  expect(stub.posted[1]?.key).not.toBe(stub.posted[0]?.key);
+  await page.getByTestId('action-back').click();
+  await page.getByTestId('cancel-open').click();
+  await page.getByTestId('cancel-reason').first().check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('action-refused')).toHaveAttribute('data-kind', 'state');
+  expect(stub.applied).toHaveLength(0);
+  expect(stub.posted).toHaveLength(3);
+});
+
+test('no screen of the flow shows a price, an estimate or a payment word', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    posts: [{ status: 422, body: error('FULFILLMENT_APPOINTMENT_OVERLAP') }],
+  });
+  const seen: string[] = [];
+  for (const state of [
+    'MATCHING',
+    'MANUAL_DISPATCH',
+    'ASSIGNED',
+    'SCHEDULED',
+    'UNFULFILLED',
+    'ODD',
+  ]) {
+    stub.requestState = state;
+    await open(page);
+    await expect(page.getByTestId('request-outcome')).toBeVisible();
+    seen.push(await text(page));
+  }
+  stub.requestState = 'SCHEDULED';
+  await open(page);
+  await page.getByTestId('reschedule-open').click();
+  seen.push(await text(page));
+  await page.getByTestId('reschedule-window').first().check();
+  await page.getByTestId('reschedule-send').click();
+  await expect(page.getByTestId('action-refused')).toBeVisible();
+  seen.push(await text(page));
+  await page.getByTestId('action-back').click();
+  await page.getByTestId('cancel-open').click();
+  seen.push(await text(page));
+  for (const state of ['UNSCHEDULED', 'EN_ROUTE', 'RESCHEDULED', 'CANCELLED', 'NO_SHOW', 'ODD']) {
+    stub.appointments[APPT] = appointment({ state });
+    await open(page);
+    await expect(page.getByTestId('appointment')).toBeVisible();
+    seen.push(await text(page));
+  }
+  for (const page_ of seen) expect(PRICE.test(page_), page_).toBe(false);
+});
