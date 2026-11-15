@@ -78,6 +78,12 @@ export interface FulfillmentRoutesOptions {
   readonly contractorOfTechnician: (technicianId: string) => Promise<string | undefined>;
   /** The contractors of the user's working technician rows, for the routes with no single resource. */
   readonly contractorsOfUser: (userId: string) => Promise<readonly string[]>;
+  /**
+   * The user's technician rows whose Supply status is exactly ACTIVE (FIX-TECH-006 M1). The brief is a
+   * privacy read and refuses a SUSPENDED technician until the founder's suspended-but-assigned rule
+   * decides otherwise; the shared `requireOwnTechnician` (ACTIVE or SUSPENDED) is not changed.
+   */
+  readonly activeTechnicianIdsOfUser: (userId: string) => Promise<readonly string[]>;
   /** Built by the bootstrap over Diagnosis and Home Intelligence (S4, R1): the technician diagnostic brief. */
   readonly technicianBrief: TechnicianBriefReaders;
 }
@@ -168,6 +174,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     propertyArea,
     contractorOfTechnician,
     contractorsOfUser,
+    activeTechnicianIdsOfUser,
     technicianBrief,
   } = options;
   const { commands, queries, lookups } = application;
@@ -212,6 +219,22 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
   }
 
   /**
+   * The brief's one assignment proof (FIX-TECH-006 M1): the caller holds the live assignment
+   * (`getAssignment`, own transaction) AND the assignee's Supply row is ACTIVE. A suspended or
+   * removed technician, an unknown request and every other non-assignee answer the same
+   * `FULFILLMENT_ACTOR_NOT_PERMITTED` (no oracle). Returns the assignee's technician id.
+   */
+  async function proveActiveAssignee(userId: string, requestId: string): Promise<string> {
+    await queries.getAssignment(userId, requestId);
+    const technicianId = await lookups.technicianOfRequest(requestId);
+    const active = await activeTechnicianIdsOfUser(userId);
+    if (technicianId === undefined || !active.includes(technicianId)) {
+      throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+    }
+    return technicianId;
+  }
+
+  /**
    * The organization of a technician route, resolved from the resource (resolve-then-authorize, the
    * shape of the property-typed routes). An unknown resource resolves to nothing, so it is denied like
    * another company's.
@@ -228,9 +251,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         const actor = request.actor;
         if (actor?.kind !== 'user') return undefined;
         const requestId = pathId(request, 'requestId', 'request_id');
-        await queries.getAssignment(actor.id, requestId);
-        const technicianId = await lookups.technicianOfRequest(requestId);
-        return technicianId === undefined ? undefined : contractorOfTechnician(technicianId);
+        const technicianId = await proveActiveAssignee(actor.id, requestId);
+        return contractorOfTechnician(technicianId);
       }
       if (kind === 'self') {
         const actor = request.actor;
@@ -676,10 +698,10 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       handle: async (request) => {
         const userId = actingUser(request).userId;
         const requestId = pathId(request, 'requestId', 'request_id');
-        // the route proved the live assignment and the permission in its contractor; the handler
-        // proves the assignment again at read time, right before any data is read (a gap of one
-        // request at most). Every non-assigned case answers the one `FULFILLMENT_ACTOR_NOT_PERMITTED`.
-        await queries.getAssignment(userId, requestId);
+        // the route proved the live assignment (and an ACTIVE assignee) and the permission in its
+        // contractor; the handler proves both again at read time, right before any data is read (a gap
+        // of one request at most). Every non-assigned case answers the one `FULFILLMENT_ACTOR_NOT_PERMITTED`.
+        await proveActiveAssignee(userId, requestId);
         const facts = await lookups.requestFacts(requestId);
         if (facts === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
         const brief = await technicianBrief.brief(facts.diagnosticCaseId);

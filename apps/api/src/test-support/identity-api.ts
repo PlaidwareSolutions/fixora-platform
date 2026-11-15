@@ -808,6 +808,10 @@ export async function startIdentityApi(
             (
               await createMarketplaceSupplyFacade({ database: faults }).techniciansOfUser(userId)
             ).map((row) => row.contractorId),
+          activeTechnicianIdsOfUser: async (userId) =>
+            (await createMarketplaceSupplyFacade({ database: faults }).techniciansOfUser(userId))
+              .filter((row) => row.status === 'ACTIVE')
+              .map((row) => row.technicianId),
           technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
           diagnosisCase: async (caseId) => {
             try {

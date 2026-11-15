@@ -242,6 +242,19 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
       ended,
     ]);
     const unknown = randomUUID();
+    // M1: a technician with a LIVE assignment of their own whose Supply row is SUSPENDED or INACTIVE
+    // (removed) is refused: the brief is a privacy read and needs an ACTIVE assignee
+    const standing = async (status: 'SUSPENDED' | 'INACTIVE') => {
+      const person = await world.member(companyA.id, 'technician');
+      const id = randomUUID();
+      await sql(
+        'INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, $4)',
+        [id, companyA.id, person.userId, status],
+      );
+      return { person, requestId: await seed({ technician: id }) };
+    };
+    const suspended = await standing('SUSPENDED');
+    const removed = await standing('INACTIVE');
     const who: readonly [string, Person, string][] = [
       ['colleague of the same company', colleague, mine],
       ['technician of another company', outsider.tech, mine],
@@ -250,6 +263,8 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
       ['an ended assignment', companyA.tech, ended],
       ['an unknown request', companyA.tech, unknown],
       ['a user with no technician row', world.reviewer, mine],
+      ['a suspended technician with a live assignment', suspended.person, suspended.requestId],
+      ['a removed (inactive) technician with a live assignment', removed.person, removed.requestId],
     ];
     const answers = new Set<string>();
     for (const [label, person, requestId] of who) {
@@ -261,7 +276,7 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
       ]);
       answers.add(refusalBytes(got));
     }
-    // seven different refusals, one body
+    // nine different refusals, one body
     expect(answers.size).toBe(1);
     // the homeowner who made the request is no technician either
     const owner = await a().call({
@@ -273,6 +288,46 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
     expect(refusalBytes(owner)).toBe([...answers][0]);
     // and anonymous is a 401, before anything is looked up
     expect((await brief(mine)).status).toBe(401);
+  });
+
+  test('a suspended technician reads again once ACTIVE: the refusal is the status, not the assignment', async () => {
+    const person = await world.member(companyA.id, 'technician');
+    const id = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'SUSPENDED')",
+      [id, companyA.id, person.userId],
+    );
+    const requestId = await seed({ technician: id });
+    expect((await brief(requestId, person)).status).toBe(403);
+    // the assignment itself is untouched and the shared assignment read is NOT narrowed (other routes do not move)
+    const assignment = await a().call({
+      operationId: 'getAssignment',
+      method: 'GET',
+      path: `/api/v1/technician/service-requests/${requestId}/assignment`,
+      principal: person.principal,
+    });
+    expect(assignment.status).toBe(200);
+    await sql("UPDATE supply.technicians SET status = 'ACTIVE' WHERE id = $1", [id]);
+    expect((await brief(requestId, person)).status).toBe(200);
+  });
+
+  test('a removed member (membership ended) of the company is refused by the authorizer; only the assignee sees that code', async () => {
+    const person = await world.member(companyA.id, 'technician');
+    const id = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [id, companyA.id, person.userId],
+    );
+    const requestId = await seed({ technician: id });
+    expect((await brief(requestId, person)).status).toBe(200);
+    await sql(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND scope_id = $2',
+      [person.userId, companyA.id],
+    );
+    await world.endMembership(companyA.id, person.userId);
+    const got = await brief(requestId, person);
+    expect([got.status, got.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(got.data.recommendations).toBeUndefined();
   });
 
   test('access ends with the assignment: the next read after it ends is the refusal, and no link is minted', async () => {

@@ -708,6 +708,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
+            activeTechnicianIdsOfUser: async (userId) =>
+              (await fulfillmentSupply.techniciansOfUser(userId))
+                .filter((row) => row.status === 'ACTIVE')
+                .map((row) => row.technicianId),
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
             // booking is not driven from this composition: a request is seeded, never created by a route
             diagnosisCase: async (caseId) => {

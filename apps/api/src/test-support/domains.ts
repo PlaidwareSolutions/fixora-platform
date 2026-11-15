@@ -77,6 +77,7 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
     propertyArea: refuse('property'),
     contractorOfTechnician: refuse('technician'),
     contractorsOfUser: refuse('technician'),
+    activeTechnicianIdsOfUser: refuse('technician'),
     // the real composition over refusing queries: the declared errors are the real definitions
     technicianBrief: composeTechnicianBrief({
       diagnosis: {

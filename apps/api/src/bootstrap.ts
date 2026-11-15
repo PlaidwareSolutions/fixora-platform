@@ -391,6 +391,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
+            // FIX-TECH-006 M1: the brief refuses a technician whose Supply row is not ACTIVE
+            activeTechnicianIdsOfUser: async (userId) =>
+              (await fulfillmentSupply.techniciansOfUser(userId))
+                .filter((row) => row.status === 'ACTIVE')
+                .map((row) => row.technicianId),
             // FIX-TECH-006 (R1, S4): the technician brief, composed over Diagnosis and Home Intelligence
             technicianBrief: composeTechnicianBrief({ diagnosis, home: homeIntelligence }),
             // S4: the case a booking is made from; `undefined` when unknown
