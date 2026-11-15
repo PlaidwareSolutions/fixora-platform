@@ -1,0 +1,130 @@
+/**
+ * What the tracking screen shows of an appointment (FIX-HO-009 D2, D4): a field allowlist over the
+ * server's `AppointmentResponse` and a total table from the server's state to an outcome. The
+ * client holds no number, no rule and no time of its own: the window is the server's, shown as it
+ * arrived; an unknown state is neutral; an action exists only when the server's answer lists it.
+ */
+export type AppointmentOutcome =
+  'unscheduled' | 'scheduled' | 'underway' | 'replaced' | 'cancelled' | 'closed' | 'neutral';
+
+const OUTCOMES: Readonly<Record<string, AppointmentOutcome>> = Object.freeze({
+  UNSCHEDULED: 'unscheduled',
+  SCHEDULED: 'scheduled',
+  CONFIRMED: 'scheduled',
+  // progress words belong to FIX-HO-010; here the visit is only "under way"
+  EN_ROUTE: 'underway',
+  ARRIVED: 'underway',
+  RESCHEDULED: 'replaced',
+  CANCELLED: 'cancelled',
+  NO_SHOW: 'closed',
+});
+
+export function appointmentOutcomeOf(state: unknown): AppointmentOutcome {
+  if (typeof state !== 'string' || !Object.hasOwn(OUTCOMES, state)) return 'neutral';
+  return OUTCOMES[state] ?? 'neutral';
+}
+
+/** Only a scheduled appointment can be changed; every other outcome shows no action whatever the server lists. */
+export const canChange = (outcome: AppointmentOutcome): boolean => outcome === 'scheduled';
+
+export interface ArrivalWindow {
+  readonly startsAt: string;
+  readonly endsAt: string;
+}
+
+/**
+ * The actions the server's answer allows. PROVISIONAL (hand-off H-1): `AppointmentResponse` does not
+ * carry this yet, as `booking_offer` did not in FIX-HO-008. It is read as `unknown`; with no such
+ * field, or any malformed part, there is no action at all. The client lists nothing itself: the
+ * replacement windows and the cancellation reasons are the server's.
+ */
+export interface Allowance {
+  readonly reschedule: readonly ArrivalWindow[];
+  readonly cancel: readonly string[];
+}
+
+export const NO_ALLOWANCE: Allowance = Object.freeze({ reschedule: [], cancel: [] });
+
+export interface AppointmentView {
+  readonly id: string;
+  readonly outcome: AppointmentOutcome;
+  readonly window: ArrivalWindow | undefined;
+  readonly allowance: Allowance;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CODE = /^[A-Z0-9_]{1,64}$/;
+const MAX_LISTED = 50;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const instant = (value: unknown): number | undefined => {
+  if (typeof value !== 'string' || value.length > 40) return undefined;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : at;
+};
+
+function readWindow(raw: unknown, startKey: string, endKey: string): ArrivalWindow | undefined {
+  if (!isRecord(raw)) return undefined;
+  const start = instant(raw[startKey]);
+  const end = instant(raw[endKey]);
+  if (start === undefined || end === undefined || end <= start) return undefined;
+  return { startsAt: raw[startKey] as string, endsAt: raw[endKey] as string };
+}
+
+/**
+ * A list the server gave, or `undefined` when it is not a list, is over the cap, has any malformed
+ * item or repeats an item (the whole list is dropped; the other list is unaffected).
+ */
+function readList<T>(
+  raw: unknown,
+  item: (one: unknown) => T | undefined,
+  keyOf: (read: T) => string,
+): readonly T[] | undefined {
+  if (!Array.isArray(raw) || raw.length > MAX_LISTED) return undefined;
+  const out: T[] = [];
+  const seen = new Set<string>();
+  for (const one of raw as unknown[]) {
+    const read = item(one);
+    if (read === undefined) return undefined;
+    const key = keyOf(read);
+    if (seen.has(key)) return undefined;
+    seen.add(key);
+    out.push(read);
+  }
+  return out;
+}
+
+export function readAllowance(raw: unknown): Allowance {
+  if (!isRecord(raw)) return NO_ALLOWANCE;
+  const reschedule = readList(
+    isRecord(raw.reschedule) ? raw.reschedule.windows : undefined,
+    (w) => readWindow(w, 'starts_at', 'ends_at'),
+    (w) => `${w.startsAt}|${w.endsAt}`,
+  );
+  const cancel = readList(
+    isRecord(raw.cancel) ? raw.cancel.reason_codes : undefined,
+    (c) => (typeof c === 'string' && CODE.test(c) ? c : undefined),
+    (c) => c,
+  );
+  return Object.freeze({ reschedule: reschedule ?? [], cancel: cancel ?? [] });
+}
+
+/**
+ * The appointment of the request on screen, or `undefined` (shown as neutral). It must belong to
+ * that request: an answer for another request is never shown.
+ */
+export function readAppointment(raw: unknown, requestId: string): AppointmentView | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { id, service_request_id, state } = raw;
+  if (typeof id !== 'string' || !UUID.test(id) || typeof state !== 'string') return undefined;
+  if (typeof service_request_id !== 'string' || service_request_id !== requestId) return undefined;
+  const outcome = appointmentOutcomeOf(state);
+  return Object.freeze({
+    id,
+    outcome,
+    window: readWindow(raw, 'window_starts_at', 'window_ends_at'),
+    allowance: canChange(outcome) ? readAllowance(raw.allowed_actions) : NO_ALLOWANCE,
+  });
+}

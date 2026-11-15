@@ -31,17 +31,17 @@ export function windowLabel(w: AllowedWindow): string {
   return `${day.format(new Date(w.startsAt))} to ${clock.format(new Date(w.endsAt))}`;
 }
 
+/** The first run takes focus only when asked to (`onMount`); every later run (a step change) always does. */
+export const takesFocus = (firstRun: boolean, onMount: boolean): boolean => !firstRun || onMount;
+
 /** Moves focus to the step heading when `step` changes, so keyboard and screen-reader users land on the new step. */
-function useStepFocus(step: string, onMount = false) {
+export function useStepFocus(step: string, onMount = false) {
   const ref = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    if (first.current && !onMount) {
-      first.current = false;
-      return;
-    }
+    const focus = takesFocus(first.current, onMount);
     first.current = false;
-    ref.current?.focus();
+    if (focus) ref.current?.focus();
   }, [step, onMount]);
   return ref;
 }
@@ -273,9 +273,13 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
     title: 'This request was cancelled',
     text: 'The request is closed and nothing further will happen on it.',
   },
-  moved_on: {
-    title: 'Your request has moved on',
-    text: 'This request is past the looking stage. Details are not shown on this screen yet.',
+  assigned: {
+    title: 'A technician is assigned',
+    text: 'A technician has been assigned to your request. The appointment time is not confirmed on this screen.',
+  },
+  scheduled: {
+    title: 'Your appointment is scheduled',
+    text: 'An appointment has been scheduled for your request.',
   },
   neutral: {
     title: 'We could not show this request',

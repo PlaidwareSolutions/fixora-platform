@@ -1,0 +1,343 @@
+'use client';
+
+import Link from 'next/link';
+import { useId, useState } from 'react';
+
+import { ROUTES } from '../../lib/routes';
+import type { ActionRefusalKind } from '../../lib/tracking/action-refusal';
+import type {
+  AppointmentOutcome,
+  AppointmentView as Model,
+  ArrivalWindow,
+} from '../../lib/tracking/appointment-view';
+import type { TechnicianRow } from '../../lib/tracking/technician';
+import { useStepFocus, windowLabel } from '../booking/booking-views';
+
+/**
+ * The views of the tracking flow (FIX-HO-009 D2 to D6). The words written here are plain chrome:
+ * what the server's state is and is not. Nothing here states a price, an ETA, a position or the name
+ * of a person; the technician rows and the windows are the server's own, from the allowlists.
+ * Every action is a prop the screen passes only when the server's answer allows it.
+ */
+
+const APPOINTMENT_COPY: Readonly<Record<AppointmentOutcome, { title: string; text: string }>> =
+  Object.freeze({
+    unscheduled: {
+      title: 'No appointment time yet',
+      text: 'A time has not been set for this appointment.',
+    },
+    scheduled: { title: 'Your appointment', text: 'Your technician is expected in this window.' },
+    underway: {
+      title: 'Your appointment is under way',
+      text: 'Your technician is on the way or has arrived.',
+    },
+    replaced: {
+      title: 'This appointment was replaced',
+      text: 'A new time was set for it. The request screen shows the current state.',
+    },
+    cancelled: {
+      title: 'This appointment was cancelled',
+      text: 'Nothing further will happen on it.',
+    },
+    closed: { title: 'This appointment is closed', text: 'Nothing further will happen on it.' },
+    neutral: {
+      title: 'We could not show this appointment',
+      text: 'We could not show this appointment.',
+    },
+  });
+
+export function TechnicianCard({ rows }: { readonly rows: readonly TechnicianRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <section data-testid="technician-card" aria-labelledby="technician-heading">
+      <h2 id="technician-heading">Your technician</h2>
+      <dl>
+        {rows.map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+const ACTION_REFUSAL: Readonly<Record<ActionRefusalKind, string>> = Object.freeze({
+  limit: "This appointment can't be moved online any more.",
+  time: "That time can't be used.",
+  state: "This can't be changed right now.",
+  unavailable: 'Changes are not available right now.',
+  other: "This can't be changed right now.",
+});
+
+export function ActionRefusalView({
+  kind,
+  reference,
+  onBack,
+}: {
+  readonly kind: ActionRefusalKind;
+  /** The correlation id of the refused call; shown with the reschedule limit, where support is the way on. */
+  readonly reference?: string;
+  readonly onBack: () => void;
+}) {
+  const heading = useStepFocus('refused', true);
+  return (
+    <section
+      role="alert"
+      data-testid="action-refused"
+      data-kind={kind}
+      aria-labelledby="action-refused-heading"
+    >
+      <h2 id="action-refused-heading" ref={heading} tabIndex={-1}>
+        We could not make this change
+      </h2>
+      <p data-testid="action-refused-text">{ACTION_REFUSAL[kind]} Nothing was changed.</p>
+      {kind === 'limit' && reference !== undefined ? (
+        <p>
+          Support reference: <code data-testid="support-reference">{reference}</code>.{' '}
+          <Link href={ROUTES.support}>Contact support</Link>
+        </p>
+      ) : null}
+      <p>
+        <button type="button" onClick={onBack} data-testid="action-back">
+          Back to your appointment
+        </button>
+      </p>
+    </section>
+  );
+}
+
+/** The labels of the cancellation reasons the server may list; an unlisted code reads neutrally. */
+const REASON_LABEL: Readonly<Record<string, string>> = Object.freeze({
+  NO_LONGER_NEEDED: 'I no longer need this',
+  FOUND_ANOTHER_PROVIDER: 'I found another provider',
+  SCHEDULING_CONFLICT: 'The time no longer works',
+  OTHER: 'Another reason',
+});
+export const reasonLabel = (code: string): string =>
+  Object.hasOwn(REASON_LABEL, code) ? (REASON_LABEL[code] ?? 'Another reason') : 'Another reason';
+
+export type Mode = 'view' | 'reschedule' | 'cancel';
+
+export function AppointmentPanelView({
+  model,
+  stale,
+  mode,
+  sending,
+  confirmed,
+  onMode,
+  onReschedule,
+  onCancel,
+  onRetry,
+  focusOnMount = false,
+}: {
+  readonly model: Model;
+  readonly stale: boolean;
+  readonly mode: Mode;
+  readonly sending: boolean;
+  readonly confirmed: 'rescheduled' | 'cancelled' | undefined;
+  readonly onMode: (mode: Mode) => void;
+  readonly onReschedule: (w: ArrivalWindow) => void;
+  readonly onCancel: (reasonCode: string) => void;
+  readonly onRetry: () => void;
+  /** True when the panel comes back from a refusal: the heading takes focus on that mount. */
+  readonly focusOnMount?: boolean;
+}) {
+  const copy = APPOINTMENT_COPY[model.outcome];
+  const heading = useStepFocus(mode, focusOnMount);
+  const hasReschedule = model.allowance.reschedule.length > 0;
+  const hasCancel = model.allowance.cancel.length > 0;
+  return (
+    <section
+      data-testid="appointment"
+      data-outcome={model.outcome}
+      aria-labelledby="appointment-heading"
+    >
+      <h2 id="appointment-heading" ref={heading} tabIndex={-1}>
+        {copy.title}
+      </h2>
+      {/* an empty polite region before any change, so a later message is announced */}
+      <p role="status" aria-live="polite" data-testid="appointment-status">
+        {sending
+          ? 'Sending your change. Please wait.'
+          : confirmed === 'rescheduled'
+            ? 'Fixora confirmed the new time.'
+            : confirmed === 'cancelled'
+              ? 'Fixora confirmed the cancellation.'
+              : ''}
+      </p>
+      <p data-testid="appointment-text">{copy.text}</p>
+      {model.window === undefined || model.outcome === 'cancelled' ? null : (
+        <p data-testid="appointment-window">{windowLabel(model.window)}</p>
+      )}
+      {stale ? (
+        <p data-testid="appointment-stale">
+          This may be out of date.{' '}
+          <button type="button" onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {mode === 'view' ? (
+        <p>
+          {hasReschedule ? (
+            <button
+              type="button"
+              onClick={() => {
+                onMode('reschedule');
+              }}
+              data-testid="reschedule-open"
+            >
+              Change the time
+            </button>
+          ) : null}{' '}
+          {hasCancel ? (
+            <button
+              type="button"
+              onClick={() => {
+                onMode('cancel');
+              }}
+              data-testid="cancel-open"
+            >
+              Cancel this appointment
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {mode === 'reschedule' && hasReschedule ? (
+        <RescheduleForm
+          windows={model.allowance.reschedule}
+          sending={sending}
+          onSend={onReschedule}
+          onBack={() => {
+            onMode('view');
+          }}
+        />
+      ) : null}
+      {mode === 'cancel' && hasCancel ? (
+        <CancelForm
+          reasons={model.allowance.cancel}
+          sending={sending}
+          onSend={onCancel}
+          onBack={() => {
+            onMode('view');
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function RescheduleForm({
+  windows,
+  sending,
+  onSend,
+  onBack,
+}: {
+  readonly windows: readonly ArrivalWindow[];
+  readonly sending: boolean;
+  readonly onSend: (w: ArrivalWindow) => void;
+  readonly onBack: () => void;
+}) {
+  const name = useId();
+  const [picked, setPicked] = useState<number | undefined>(undefined);
+  const chosen = picked === undefined ? undefined : windows[picked];
+  return (
+    <form
+      data-testid="reschedule-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!sending && chosen !== undefined) onSend(chosen);
+      }}
+    >
+      <fieldset>
+        <legend>Choose a new time</legend>
+        {windows.map((w, index) => (
+          <p key={`${w.startsAt}|${w.endsAt}`}>
+            <label>
+              <input
+                type="radio"
+                name={name}
+                checked={picked === index}
+                onChange={() => {
+                  setPicked(index);
+                }}
+                data-testid="reschedule-window"
+              />{' '}
+              {windowLabel(w)}
+            </label>
+          </p>
+        ))}
+      </fieldset>
+      <p>
+        <button
+          type="submit"
+          aria-disabled={sending || chosen === undefined}
+          data-testid="reschedule-send"
+        >
+          {sending ? 'Sending' : 'Ask for this time'}
+        </button>{' '}
+        <button type="button" onClick={onBack} disabled={sending} data-testid="reschedule-back">
+          Keep the current time
+        </button>
+      </p>
+    </form>
+  );
+}
+
+function CancelForm({
+  reasons,
+  sending,
+  onSend,
+  onBack,
+}: {
+  readonly reasons: readonly string[];
+  readonly sending: boolean;
+  readonly onSend: (reasonCode: string) => void;
+  readonly onBack: () => void;
+}) {
+  const name = useId();
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  return (
+    <form
+      data-testid="cancel-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!sending && picked !== undefined) onSend(picked);
+      }}
+    >
+      <fieldset>
+        <legend>Why are you cancelling this appointment?</legend>
+        {reasons.map((code) => (
+          <p key={code}>
+            <label>
+              <input
+                type="radio"
+                name={name}
+                checked={picked === code}
+                onChange={() => {
+                  setPicked(code);
+                }}
+                data-testid="cancel-reason"
+              />{' '}
+              {reasonLabel(code)}
+            </label>
+          </p>
+        ))}
+      </fieldset>
+      <p>
+        <button
+          type="submit"
+          aria-disabled={sending || picked === undefined}
+          data-testid="cancel-send"
+        >
+          {sending ? 'Sending' : 'Confirm cancellation'}
+        </button>{' '}
+        <button type="button" onClick={onBack} disabled={sending} data-testid="cancel-back">
+          Keep the appointment
+        </button>
+      </p>
+    </form>
+  );
+}

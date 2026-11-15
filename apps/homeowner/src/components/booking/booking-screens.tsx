@@ -7,23 +7,14 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import { type BookingOffer, readBookingOffer, sortedChoice } from '../../lib/booking/offer';
 import { refusalOf } from '../../lib/booking/refusal';
-import { createRefreshLoop } from '../../lib/booking/refresh-loop';
-import { changes, readRequest } from '../../lib/booking/request-view';
 import { useSend } from '../../lib/booking/use-booking';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { loadResult } from '../../lib/result/load';
 import { ROUTES } from '../../lib/routes';
-import { POLL } from '../../lib/status/polling';
 import { viewOf } from '../../lib/status/steps';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
-import {
-  BookingForm,
-  NoOfferView,
-  RefusalView,
-  RequestOutcomeView,
-  SentView,
-} from './booking-views';
+import { BookingForm, NoOfferView, RefusalView, SentView } from './booking-views';
 
 /**
  * `/diagnose/book?case=<uuid>` (FIX-HO-008): the offer is read from the server's result, never
@@ -171,82 +162,6 @@ export function BookPage() {
     <Protected>
       <Suspense fallback={<StateView state="loading" />}>
         <BookEntry />
-      </Suspense>
-    </Protected>
-  );
-}
-
-/** `/diagnose/request?request=<uuid>`: the server's state of one request, polled only while it can change. */
-function RequestScreen({ requestId }: { readonly requestId: string }) {
-  const { api, reporter } = useServices();
-  const { state, retry } = useRevalidatingLoad(async (correlationId) => {
-    const answer = await api.call('getServiceRequest', {
-      params: { requestId },
-      correlationId,
-    });
-    if (!answer.ok) return answer;
-    // the allowlist: only the id and the state's outcome leave this function
-    const view = readRequest(answer.data);
-    return {
-      ok: true,
-      data: view ?? { id: requestId, state: '', outcome: 'neutral' as const },
-    } as const;
-  }, `request:${requestId}`);
-  const reported = useRef<string | undefined>(undefined);
-  const outcome = state.phase === 'success' ? state.data.outcome : undefined;
-  useEffect(() => {
-    if (outcome === undefined || state.phase !== 'success' || state.stale) return;
-    if (reported.current === outcome) return;
-    reported.current = outcome;
-    reporter.report({
-      kind: 'funnel',
-      name: 'booking_outcome_viewed',
-      route: window.location.pathname,
-      state: outcome,
-    });
-  }, [outcome, state, reporter]);
-  useEffect(() => {
-    // refresh only while the outcome can still change; a non-matching terminal outcome stops it
-    if (outcome === undefined || !changes(outcome)) return;
-    const loop = createRefreshLoop({
-      delayMs: POLL.ceilingMs,
-      isVisible: () => document.visibilityState === 'visible',
-      refresh: retry,
-      setTimer: (run, ms) => window.setTimeout(run, ms),
-      clearTimer: (handle) => {
-        window.clearTimeout(handle as number);
-      },
-    });
-    const onVisible = (): void => {
-      loop.onVisibilityChange();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    loop.start();
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      loop.stop();
-    };
-  }, [outcome, state, retry]);
-  if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
-  if (state.phase === 'error') {
-    return (
-      <StateView state={state.state} reference={state.failure.correlationId} onRetry={retry} />
-    );
-  }
-  return <RequestOutcomeView outcome={state.data.outcome} stale={state.stale} onRetry={retry} />;
-}
-
-function RequestEntry() {
-  const requestId = useSearchParams().get('request');
-  if (requestId === null || !isUuid(requestId)) return <StateView state="not_found" />;
-  return <RequestScreen requestId={requestId} />;
-}
-
-export function RequestPage() {
-  return (
-    <Protected>
-      <Suspense fallback={<StateView state="loading" />}>
-        <RequestEntry />
       </Suspense>
     </Protected>
   );

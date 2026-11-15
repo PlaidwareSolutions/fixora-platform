@@ -314,11 +314,11 @@ Reached from the `READY` step of the progress screen. The case id is the only th
 - **Refusals create nothing** and are read by code: windows (choose again), trade or urgency
   (explained), policy unavailable (retry), precondition (waitlist and support).
 - **Outcomes from `getServiceRequest`:** matching, waiting for a person, no technician available,
-  cancelled; assigned or scheduled is "moved on" (FIX-HO-009); an unknown state is neutral. No cancel
+  cancelled; assigned and scheduled are tracked states (FIX-HO-009: appointment window, server-allowed reschedule and cancel); an unknown state is neutral. No cancel
   control (OD-W4-10), no price, estimate or payment text anywhere (OD-W2-06, OD-W4-08); the server's
   own commitment wording is shown as it arrives.
 - **Funnel events:** `booking_offer_viewed` (`offered`), `booking_request_sent` (`sent`),
-  `booking_outcome_viewed` (`matching`, `manual`, `none`, `cancelled`, `moved_on`, `neutral`); no id,
+  `booking_outcome_viewed` (`matching`, `manual`, `none`, `cancelled`, `assigned`, `scheduled`, `neutral`); no id,
   window, code or wording.
 - **Tests:** `src/lib/booking/*.test.ts`, `src/components/booking/booking-views.test.tsx`, and
   `tests/e2e/src/specs/ho-008-service-request.spec.ts` (stubbed routes; axe on each main state).
