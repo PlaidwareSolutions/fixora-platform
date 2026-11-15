@@ -106,6 +106,15 @@ export function settle(outcome: CommandOutcome<unknown>): Settled | 'retry' {
   return 'retry'; // an outage, an expired session or anything else: the secret is kept for another try
 }
 
+/**
+ * True when the answer says the signed-in person has no Fixora account yet (`API_ACTOR_NOT_REGISTERED`).
+ * The screen then registers them (one idempotent call, no body) and accepts again with the secret
+ * still in memory. The server decides everything: a refused registration is shown, never worked around.
+ */
+export function needsRegistration(outcome: CommandOutcome<unknown>): boolean {
+  return !outcome.ok && outcome.state === 'not_registered';
+}
+
 /** The secret in the shape of the request body; the only place the token is put on the wire. */
 export function acceptBody(token: string): { readonly token: string } {
   return { token };
