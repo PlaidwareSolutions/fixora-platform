@@ -1,6 +1,6 @@
 # FIX-VS-002 - Video-first Diagnose end-to-end
 
-**Status:** READY  
+**Status:** IN PROGRESS  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 20 of 20  
 **Priority:** P0  
@@ -37,6 +37,11 @@ The last Wave 2 requirement before it has merged.
 4. Part 4, privacy paths: consent withdrawal blocks upload; export includes the case; a deletion request stays pending where OD-0011-2 is open.
 5. Part 5, real provider (only after OD-W2-01 and OD-W2-09): a controlled run on non-customer media.
 6. Write `docs/runbooks/diagnosis-slice.md` and the beta entry checklist (below) and record the smoke check at the last Wave 2 merge.
+
+### Delivery in two parts (plan decision, as FIX-VS-001 and FIX-VS-003)
+
+- **Part 1, the CI half (built; `apps/api/src/diagnosis-journey.integration.test.ts`, plan `docs/implementation/FIX-VS-002-plan.md`):** Primary Flow step 1 (the server-side journey with one correlation identifier from the first request to the last row, on the fake provider and a stand-in for media processing), step 3 (the three safety paths: escalation with a risk finding through the real worker, provider failure, no active policy; plus a stored deny) and the consent-withdrawal half of step 4. AC-01, AC-04, AC-06 (CI half) and the consent half of AC-05 are met in CI. AC-03 is met in CI for the API, audit rows, outbox rows and the real worker's consumer; the AI job leg is a stand-in, proven by the orchestrator's own suite and by Part 2 on Staging.
+- **Part 2, real provider and Staging (not built; open):** step 2 (the Playwright mobile run on Staging with real storage), step 4's export and deletion-pending paths, step 5 (the controlled real-provider run on synthetic media), step 6 (`docs/runbooks/diagnosis-slice.md`, the beta entry checklist and the smoke record), AC-02, AC-07, AC-08, AC-09 and the Staging half of AC-03 and AC-06. Gated on the owner's remaining OD-W2-09 steps (US-residency configuration and key sealing; synthetic media only, founder round 16), OD-W2-01, OD-W2-10, the real orchestrator consuming the queue on Staging, and the H-Result mapping (an AI result to a recommendation code). H-Result gap to close first: `publishPreliminaryResult` on the worker path has figure and do-it-yourself guards but no approved-code check (the release gate covers only the reviewer's conclude path); the approved-code check must extend to any AI publish path before one is ever switched on. Because Part 2 is open, this requirement stays IN PROGRESS after Part 1 merges.
 
 ## Alternative Flows
 
