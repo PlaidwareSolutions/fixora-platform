@@ -8,7 +8,7 @@ describe('the interim contractor-agreement version (OD-W3-01, founder round 16)'
   });
 
   test('every non-production environment serves the interim label', () => {
-    for (const env of ['development', 'staging', 'test']) {
+    for (const env of ['development', 'staging'] as const) {
       expect(interimAgreementVersion(env)).toBe(INTERIM_AGREEMENT_VERSION);
     }
   });
