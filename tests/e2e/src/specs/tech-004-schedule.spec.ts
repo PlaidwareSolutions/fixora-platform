@@ -1,0 +1,842 @@
+import type { Page, Request, Route } from '@playwright/test';
+
+import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN, expect, test } from '../harness/index.js';
+
+/**
+ * FIX-TECH-004 in the browser: the schedule, the appointment detail, the technician-side
+ * reschedule and cancel, and the availability editor (OD-W4-11). Every state runs against a MOCKED
+ * API origin (the TECH-002 and TECH-003 precedent): the E2E composition mounts stub Fulfillment
+ * routes and cannot seed a Supply technician with appointments. Server authorization is
+ * FIX-FUL-005's matrix, not this suite. The signed-out redirect runs against the real app.
+ *
+ * The contract carries no address, contact or allowed-action field on an appointment today
+ * (OD-W4-09 and OD-W4-10 are open), so those tests mock the PROVISIONAL optional sections
+ * (`customer_disclosure`, `allowed_actions`) the screen reads, and prove that without them nothing
+ * is shown and no action is offered.
+ */
+const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
+const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
+const APPT = '77777777-7777-4777-8777-777777777777';
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const CORS = {
+  'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
+};
+const INTENTS_KEY = 'fixora.technician.action-intents.v1';
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+const error = (code: string) => ({ error: { code, message: 'x', retryable: false, details: {} } });
+
+const appointment = (
+  state = 'SCHEDULED',
+  extra: Record<string, unknown> = {},
+  id = APPT,
+  start = '2030-01-05T15:00:00Z',
+) => ({
+  id,
+  service_request_id: REQUEST,
+  state,
+  window_starts_at: start,
+  window_ends_at: new Date(Date.parse(start) + 2 * 3_600_000).toISOString(),
+  version: 2,
+  ...extra,
+});
+const assignment = (extra: Record<string, unknown> = {}) => ({
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  service_request_id: REQUEST,
+  assigned_at: '2030-01-01T00:00:00Z',
+  ended_at: null,
+  trade_code: 'PLUMBING',
+  postal_code: '77406',
+  service_region_id: '88888888-8888-4888-8888-888888888888',
+  availability_windows: [],
+  version: 1,
+  ...extra,
+});
+
+type Handler = (route: Route) => Promise<void>;
+interface Mocks {
+  readonly list?: Handler;
+  readonly one?: Handler;
+  readonly assignment?: Handler;
+  readonly reschedule?: Handler;
+  readonly cancel?: Handler;
+  readonly availabilityGet?: Handler;
+  readonly availabilitySet?: Handler;
+}
+
+interface Posted {
+  readonly path: string;
+  readonly key: string | undefined;
+  readonly body: string | null;
+}
+
+/** Records every POST to the API (path, key, body). */
+function recordPosts(page: Page): Posted[] {
+  const posts: Posted[] = [];
+  page.on('request', (request: Request) => {
+    if (request.method() !== 'POST' || !request.url().startsWith(`${API_ORIGIN}/api/`)) return;
+    posts.push({
+      path: new URL(request.url()).pathname.replace('/api/v1', ''),
+      key: request.headers()['idempotency-key'],
+      body: request.postData(),
+    });
+  });
+  return posts;
+}
+
+const heldAvailability = (version = 4, windows: unknown[] = []) => ({
+  data: { technician_id: TECHNICIAN, version, windows },
+});
+
+/** One dispatcher over the API origin: the self reads, the schedule, the detail, the writes, availability. */
+async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
+  const seen: string[] = [];
+  await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    seen.push(`${method} ${path}`);
+    if (path === '/me/organization-memberships') {
+      return answer(route, 200, {
+        data: {
+          user_id: '44444444-4444-4444-8444-444444444444',
+          memberships: [
+            {
+              organization_membership_id: '55555555-5555-4555-8555-555555555555',
+              organization_id: CONTRACTOR,
+              started_at: '2026-11-01T00:00:00Z',
+              role_keys: ['opaque'],
+            },
+          ],
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+\/technicians\/me$/.test(path)) {
+      return answer(route, 200, {
+        data: {
+          id: TECHNICIAN,
+          contractor_id: CONTRACTOR,
+          status: 'ACTIVE',
+          status_changed_at: '2026-11-02T00:00:00Z',
+          version: 3,
+          service_profile_approved: true,
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+$/.test(path)) {
+      return answer(route, 200, {
+        data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 },
+      });
+    }
+    const fallback: Handler = (r) => answer(r, 500, error('INTERNAL_UNEXPECTED'));
+    if (path === '/technician/appointments' && method === 'GET') {
+      return (mocks.list ?? ((r) => answer(r, 200, { data: { appointments: [] } })))(route);
+    }
+    if (path === `/appointments/${APPT}` && method === 'GET') {
+      return (mocks.one ?? ((r) => answer(r, 200, { data: appointment() })))(route);
+    }
+    if (/^\/technician\/service-requests\/[^/]+\/assignment$/.test(path)) {
+      return (mocks.assignment ?? ((r) => answer(r, 200, { data: assignment() })))(route);
+    }
+    if (path === `/technician/appointments/${APPT}/reschedule`)
+      return (mocks.reschedule ?? fallback)(route);
+    if (path === `/technician/appointments/${APPT}/cancel`)
+      return (mocks.cancel ?? fallback)(route);
+    if (path === `/technicians/${TECHNICIAN}/availability`) {
+      return method === 'GET'
+        ? (mocks.availabilityGet ?? ((r) => answer(r, 200, heldAvailability())))(route)
+        : (mocks.availabilitySet ?? fallback)(route);
+    }
+    return fallback(route);
+  });
+  return seen;
+}
+
+const ALLOW_BOTH = { allowed_actions: ['RESCHEDULE', 'CANCEL'] };
+
+async function storedIntents(page: Page): Promise<unknown> {
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw === null ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
+  }, INTENTS_KEY);
+}
+
+test('signed-out access redirects to sign-in and calls no API', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith(`${API_ORIGIN}/api/`)) calls.push(request.url());
+  });
+  for (const path of ['/schedule', `/schedule/${APPT}`, '/availability']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/sign-in$/);
+  }
+  expect(calls).toEqual([]);
+});
+
+test.describe('the schedule', () => {
+  test('renders the server states and windows in UTC, survives a reload, shows nothing hostile', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const hostile = { street_address: '1 Hostile Street', phone: '555-0100', price: 4242 };
+    await mock(page, {
+      list: (route) =>
+        answer(route, 200, {
+          data: {
+            appointments: [
+              appointment('SCHEDULED', hostile),
+              appointment(
+                'RESCHEDULED',
+                {},
+                'b0000000-0000-4000-8000-000000000001',
+                '2030-01-06T15:00:00Z',
+              ),
+              appointment(
+                'CANCELLED',
+                {},
+                'b0000000-0000-4000-8000-000000000002',
+                '2030-01-07T15:00:00Z',
+              ),
+              appointment(
+                '__proto__',
+                {},
+                'b0000000-0000-4000-8000-000000000003',
+                '2030-01-08T15:00:00Z',
+              ),
+            ],
+          },
+        }),
+    });
+    await page.goto('/schedule');
+    await expect(page.getByRole('heading', { name: 'Schedule', level: 1 })).toBeVisible();
+    const rows = page.getByTestId('appointment-list').getByRole('article');
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(0).getByTestId('appointment-window')).toContainText(
+      'Sat, Jan 5, 3:00 PM UTC to',
+    );
+    await expect(rows.nth(0).getByTestId('appointment-state')).toHaveText('Scheduled.');
+    await expect(rows.nth(1).getByTestId('appointment-state')).toContainText('Rescheduled');
+    await expect(rows.nth(2).getByTestId('appointment-state')).toHaveText('Cancelled.');
+    await expect(rows.nth(3).getByTestId('appointment-state')).toContainText('does not recognise');
+    await expect(page.getByTestId('last-updated')).toContainText('Last updated');
+    const text = await page.locator('main').innerText();
+    const html = await page.locator('main').innerHTML();
+    for (const body of [text, html])
+      expect(body).not.toMatch(/Hostile|555-0100|4242|99999999|__proto__/);
+    expect(await page.locator('main button:not(:has-text("Refresh"))').count()).toBe(0);
+    await checkAccessibility();
+    await page.reload();
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(2).getByTestId('appointment-state')).toHaveText('Cancelled.');
+  });
+
+  test('the refresh shows what the server now says; a failed poll keeps the last list and says so', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let calls = 0;
+    await mock(page, {
+      list: (route) => {
+        calls += 1;
+        if (calls === 2) return answer(route, 503, error('DATABASE_UNAVAILABLE'));
+        return answer(route, 200, {
+          data: { appointments: [appointment(calls === 1 ? 'SCHEDULED' : 'CONFIRMED')] },
+        });
+      },
+    });
+    await page.goto('/schedule');
+    const state = page.getByTestId('appointment-state');
+    await expect(state).toHaveText('Scheduled.');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    const notice = page.getByRole('status').filter({ hasText: 'Could not refresh at' });
+    await expect(notice).toBeVisible();
+    await expect(state).toHaveText('Scheduled.');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(state).toHaveText('Confirmed.');
+    await expect(page.getByTestId('refresh-failed')).toHaveCount(0);
+  });
+
+  test('empty, refused and an outage are three different states', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.goto('/schedule');
+    await expect(page.locator('[data-state="empty"]')).toContainText('No appointments');
+    await checkAccessibility();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await mock(page, { list: (route) => answer(route, 403, error('AUTH_FORBIDDEN')) });
+    await page.goto('/schedule');
+    await expect(page.locator('[data-state="schedule_blocked"]')).toBeVisible();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await mock(page, { list: (route) => answer(route, 503, error('DATABASE_UNAVAILABLE')) });
+    await page.goto('/schedule');
+    await expect(page.locator('[data-state="unavailable"]')).toBeVisible();
+    await expect(page.locator('[data-state="empty"]')).toHaveCount(0);
+  });
+
+  test('the header and the page link to the schedule and the availability editor', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.goto('/schedule');
+    await expect(
+      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Schedule' }),
+    ).toBeVisible();
+    await page.getByTestId('to-availability').click();
+    await expect(page).toHaveURL(/\/availability$/);
+  });
+});
+
+test.describe('the appointment detail: address and contact only when the response carries them', () => {
+  test('without a customer section nothing of the customer is shown, whatever else the response carries', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const hostile = {
+      street_address: '1 Hostile Street',
+      address: '2 Hostile Road',
+      contact_phone: '555-0100',
+      customer_name: 'Pat Hostile',
+      customer: { address: '3 Hostile Lane' },
+    };
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', hostile) }),
+      assignment: (route) =>
+        answer(route, 200, { data: assignment({ street_address: '4 Hostile Way' }) }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByRole('heading', { name: 'Appointment', level: 1 })).toBeVisible();
+    await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+    await expect(page.getByTestId('appointment-state')).toHaveText('Confirmed.');
+    await expect(page.getByTestId('appointment-area')).toHaveText('77406');
+    await expect(page.getByTestId('disclosure-note')).toBeVisible();
+    await expect(page.getByTestId('appointment-address')).toHaveCount(0);
+    await expect(page.getByTestId('appointment-contact-name')).toHaveCount(0);
+    await expect(page.getByTestId('appointment-contact-phone')).toHaveCount(0);
+    // no client rule: a CONFIRMED appointment with no allowance offers nothing
+    await expect(page.getByTestId('no-actions')).toBeVisible();
+    await expect(page.getByTestId('reschedule')).toHaveCount(0);
+    await expect(page.getByTestId('cancel')).toHaveCount(0);
+    for (const body of [
+      await page.locator('main').innerText(),
+      await page.locator('main').innerHTML(),
+    ]) {
+      expect(body).not.toMatch(/Hostile|555-0100|99999999/);
+    }
+    await checkAccessibility();
+  });
+
+  test('when the response carries a customer section, address and contact are shown as text and nothing else is', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      one: (route) =>
+        answer(route, 200, {
+          data: appointment('CONFIRMED', {
+            customer_disclosure: {
+              address: '12 <b>Elm</b> St, Richmond',
+              contact_name: 'Pat Doe',
+              contact_phone: '555-0199',
+              token: 'SECRET-TOKEN',
+              email: 'hostile@example.com',
+            },
+          }),
+        }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('appointment-address')).toHaveText('12 <b>Elm</b> St, Richmond');
+    await expect(page.getByTestId('appointment-contact-name')).toHaveText('Pat Doe');
+    await expect(page.getByTestId('appointment-contact-phone')).toHaveText('555-0199');
+    await expect(page.getByTestId('disclosure-note')).toHaveCount(0);
+    expect(await page.locator('main b').count()).toBe(0);
+    for (const body of [
+      await page.locator('main').innerText(),
+      await page.locator('main').innerHTML(),
+    ]) {
+      expect(body).not.toMatch(/SECRET-TOKEN|hostile@example/);
+    }
+    await checkAccessibility();
+  });
+
+  test('a technician refused the request-side read falls back to the own list; a row that is not there is not available', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const seen = await mock(page, {
+      one: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+      list: (route) => answer(route, 200, { data: { appointments: [appointment('SCHEDULED')] } }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('appointment-state')).toHaveText('Scheduled.');
+    expect(seen).toContain('GET /technician/appointments');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await mock(page, { one: (route) => answer(route, 403, error('AUTH_FORBIDDEN')) });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.locator('[data-state="forbidden"]')).toContainText('not available to you');
+  });
+
+  test('an unreadable assignment leaves the area stated as not stated, never guessed', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { assignment: (route) => answer(route, 403, error('AUTH_FORBIDDEN')) });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('appointment-area')).toHaveText('Area not stated');
+  });
+});
+
+test.describe('reschedule and cancel: only when the response allows, with the intent semantics', () => {
+  test('a response with no allowance offers no action, whatever the state (reads only)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    for (const state of ['UNSCHEDULED', 'SCHEDULED', 'CONFIRMED', 'EN_ROUTE']) {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: appointment(state, { allowed_actions: [] }) }),
+      });
+      await page.goto(`/schedule/${APPT}`);
+      await expect(page.getByTestId('no-actions')).toBeVisible();
+      await expect(page.locator('main button')).toHaveCount(0);
+    }
+    expect(posts).toEqual([]);
+  });
+
+  test('a one-sided allowance offers exactly that action', async ({ page, signInAs }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      one: (route) =>
+        answer(route, 200, {
+          data: appointment('SCHEDULED', { allowed_actions: ['CANCEL', 'DELETE'] }),
+        }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('cancel')).toBeVisible();
+    await expect(page.getByTestId('reschedule')).toHaveCount(0);
+  });
+
+  test('reschedule: pending until the server confirms, key stored before the send, then the server appointment', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+      reschedule: async (route) => {
+        await gate;
+        await answer(route, 200, {
+          data: { appointment: appointment('RESCHEDULED', {}, APPT, '2030-02-01T16:00:00Z') },
+        });
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('reschedule').click();
+    await expect(page.locator('[data-state="reschedule_form"]')).toBeFocused();
+    await checkAccessibility();
+    // structural checks only: an end before the start is not sent
+    await page.getByLabel('New start (UTC)').fill('2030-02-01T18:00');
+    await page.getByLabel('New end (UTC)').fill('2030-02-01T16:00');
+    await page.getByTestId('send-reschedule').click();
+    await expect(page.getByTestId('reschedule-problem')).toContainText('end must be after');
+    expect(posts).toEqual([]);
+    await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
+    await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+    await page.getByTestId('send-reschedule').click();
+    const sending = page.locator('[data-state="sending"]');
+    await expect(sending).toContainText('not confirmed yet');
+    await expect(page.getByTestId('live-region')).toContainText('not confirmed yet');
+    await expect(page.locator('[data-state="rescheduled"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toHaveLength(1);
+    await checkAccessibility();
+    release();
+    await expect(page.locator('[data-state="rescheduled"]')).toContainText(
+      'Rescheduled. Fixora confirmed it.',
+    );
+    await expect(page.locator('[data-state="rescheduled"]')).toBeFocused();
+    await expect(page.getByTestId('appointment-window')).toContainText('Feb 1, 4:00 PM UTC');
+    expect(await storedIntents(page)).toEqual([]);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.path).toBe(`/technician/appointments/${APPT}/reschedule`);
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+      starts_at: '2030-02-01T16:00:00.000Z',
+      ends_at: '2030-02-01T18:00:00.000Z',
+    });
+    expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    await checkAccessibility();
+  });
+
+  test('cancel: a lost response is not final; the check resends the SAME key and body; the confirmed cancellation shows', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let calls = 0;
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+      cancel: async (route) => {
+        calls += 1;
+        // the first three sends (the runner's own retries) never get an answer
+        if (calls <= 3) return route.abort('failed');
+        return answer(route, 200, { data: { appointment: appointment('CANCELLED') } });
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('cancel').click();
+    await page.getByTestId('send-cancel').click();
+    await expect(page.locator('[data-state="cancel_form"]')).toContainText('Choose a reason');
+    await page.getByLabel('I have a scheduling conflict').check();
+    await page.getByTestId('send-cancel').click();
+    const lost = page.locator('[data-state="unconfirmed"]');
+    await expect(lost).toContainText('It is not final');
+    await expect(page.locator('[data-state="cancelled"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toHaveLength(1);
+    await checkAccessibility();
+    await page.getByTestId('check').click();
+    await expect(page.locator('[data-state="cancelled"]')).toContainText(
+      'Cancelled. Fixora confirmed it.',
+    );
+    await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
+    expect(posts.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    for (const p of posts)
+      expect(JSON.parse(p.body ?? '{}')).toEqual({ reason_code: 'SCHEDULING_CONFLICT' });
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('a reload with an unresolved intent shows "not confirmed" and sends nothing by itself', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+      cancel: (route) => route.abort('failed'),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('cancel').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('send-cancel').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const before = posts.length;
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    await expect(page.getByTestId('cancel')).toHaveCount(0);
+    expect(posts.length).toBe(before);
+    expect(await storedIntents(page)).toHaveLength(1);
+  });
+
+  test('refusals are read by code and claim no reason the code does not prove', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const cases: [number, string, string, RegExp][] = [
+      [422, 'FULFILLMENT_RESCHEDULE_LIMIT', 'limit', /allowance is used up/],
+      [409, 'FULFILLMENT_APPOINTMENT_OVERLAP', 'overlap', /overlaps another appointment/],
+      [
+        422,
+        'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
+        'window_invalid',
+        /did not accept that window/,
+      ],
+    ];
+    for (const [status, code, kind, words] of cases) {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+        reschedule: (route) =>
+          answer(route, status, {
+            error: {
+              code,
+              message: 'TOO_SOON secret reason',
+              retryable: false,
+              details: { reason: 'TOO_SOON' },
+            },
+          }),
+      });
+      await page.goto(`/schedule/${APPT}`);
+      await page.getByTestId('reschedule').click();
+      await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
+      await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+      await page.getByTestId('send-reschedule').click();
+      const result = page.locator(`[data-state="${kind}"]`);
+      await expect(result).toContainText(words);
+      expect(await result.innerText()).not.toMatch(/TOO_SOON|secret/i);
+      expect(await storedIntents(page)).toEqual([]);
+    }
+    await checkAccessibility();
+  });
+
+  test('a conflict is read again: the server state is shown, with no reason claimed', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      one: (route) => {
+        reads += 1;
+        return answer(route, 200, {
+          data: reads === 1 ? appointment('SCHEDULED', ALLOW_BOTH) : appointment('CANCELLED'),
+        });
+      },
+      cancel: (route) => answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION')),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('cancel').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('send-cancel').click();
+    const changed = page.locator('[data-state="changed"]');
+    await expect(changed).toContainText('This appointment changed');
+    await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
+    expect(await changed.innerText()).not.toMatch(/because|homeowner|you cancelled/i);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+});
+
+test.describe('the availability editor (OD-W4-11)', () => {
+  const held = [{ starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T19:00:00Z' }];
+
+  test('says plainly that availability is intent and assigns nothing, and shows what the server holds', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)) });
+    await page.goto('/availability');
+    await expect(page.getByRole('heading', { name: 'Availability', level: 1 })).toBeVisible();
+    await expect(page.getByTestId('availability-intent-note')).toContainText(
+      'does not assign you a job',
+    );
+    await expect(page.getByTestId('availability-intent-note')).toContainText(
+      'does not create an appointment',
+    );
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
+    await expect(page.getByTestId('held-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
+    await expect(page.getByTestId('save')).toBeDisabled();
+    await checkAccessibility();
+  });
+
+  test('round-trips: pending until confirmed, key stored first, the complete list at the read version, then the server list', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let saved = false;
+    const afterSave = [
+      ...held,
+      { starts_at: '2030-01-06T15:00:00Z', ends_at: '2030-01-06T19:00:00Z' },
+    ];
+    await mock(page, {
+      availabilityGet: (route) =>
+        answer(route, 200, saved ? heldAvailability(5, afterSave) : heldAvailability(4, held)),
+      availabilitySet: async (route) => {
+        await gate;
+        saved = true;
+        await answer(route, 200, {
+          data: {
+            id: TECHNICIAN,
+            contractor_id: CONTRACTOR,
+            status: 'ACTIVE',
+            status_changed_at: '2026-11-02T00:00:00Z',
+            version: 5,
+            service_profile_approved: true,
+          },
+        });
+      },
+    });
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await expect(page.getByTestId('save')).toBeEnabled();
+    await page.getByTestId('save').click();
+    await expect(page.locator('[data-state="sending"]')).toContainText('not confirmed yet');
+    await expect(page.getByTestId('live-region')).toContainText('not confirmed yet');
+    await expect(page.getByTestId('held-window')).toHaveCount(1); // the server list is unchanged until it answers
+    expect(await storedIntents(page)).toHaveLength(1);
+    await checkAccessibility();
+    release();
+    await expect(page.getByTestId('save-notice')).toContainText('Fixora confirmed it');
+    await expect(page.getByTestId('held-window')).toHaveCount(2);
+    await expect(page.getByTestId('save')).toBeDisabled();
+    expect(await storedIntents(page)).toEqual([]);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.path).toBe(`/technicians/${TECHNICIAN}/availability`);
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+      expected_version: 4,
+      windows: [
+        { starts_at: '2030-01-05T15:00:00.000Z', ends_at: '2030-01-05T19:00:00.000Z' },
+        { starts_at: '2030-01-06T15:00:00.000Z', ends_at: '2030-01-06T19:00:00.000Z' },
+      ],
+    });
+    expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    await checkAccessibility();
+  });
+
+  test('a lost response is not final; the check resends the SAME key and body', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let calls = 0;
+    await mock(page, {
+      availabilitySet: async (route) => {
+        calls += 1;
+        if (calls <= 3) return route.abort('failed');
+        return answer(route, 200, {
+          data: {
+            id: TECHNICIAN,
+            contractor_id: CONTRACTOR,
+            status: 'ACTIVE',
+            status_changed_at: '2026-11-02T00:00:00Z',
+            version: 5,
+            service_profile_approved: true,
+          },
+        });
+      },
+    });
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 1 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText('It is not final');
+    await expect(page.getByTestId('save-notice')).toHaveCount(0);
+    expect(await storedIntents(page)).toHaveLength(1);
+    await page.getByTestId('check').click();
+    await expect(page.getByTestId('save-notice')).toContainText('Fixora confirmed it');
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+    expect(posts.length).toBeGreaterThanOrEqual(4);
+  });
+
+  test('a half-filled row is not sent; a refusal reads neutrally and keeps what was typed; a conflict loads the server list', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let mode: 'forbidden' | 'conflict' = 'forbidden';
+    await mock(page, {
+      availabilityGet: (route) =>
+        answer(
+          route,
+          200,
+          heldAvailability(mode === 'conflict' ? 9 : 4, mode === 'conflict' ? held : []),
+        ),
+      availabilitySet: (route) =>
+        mode === 'forbidden'
+          ? answer(route, 403, error('AUTH_FORBIDDEN'))
+          : answer(route, 409, error('VERSION_CONFLICT')),
+    });
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 1 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('save-notice')).toContainText('Enter a real start and end');
+    expect(posts).toEqual([]);
+    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    const refused = page.getByTestId('save-notice');
+    await expect(refused).toContainText('did not allow this');
+    expect(await refused.innerText()).not.toMatch(/because|eligible|suspend/i);
+    await expect(page.getByLabel('Window 1 ends (UTC)')).toHaveValue('2030-01-06T19:00');
+    await checkAccessibility();
+    mode = 'conflict';
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('save-notice')).toContainText('changed somewhere else');
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
+    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('an outage reading the availability is a retryable error, never an empty list', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let calls = 0;
+    await mock(page, {
+      availabilityGet: (route) => {
+        calls += 1;
+        return calls === 1
+          ? answer(route, 503, error('DATABASE_UNAVAILABLE'))
+          : answer(route, 200, heldAvailability(4, held));
+      },
+    });
+    await page.goto('/availability');
+    await expect(page.locator('[data-state="unavailable"]')).toBeVisible();
+    await expect(page.getByTestId('held-empty')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
+  });
+});
+
+test('responsive: a narrow screen has no horizontal scroll on the three screens', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mock(page, {
+    list: (route) =>
+      answer(route, 200, { data: { appointments: [appointment('SCHEDULED', ALLOW_BOTH)] } }),
+    one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of ['/schedule', `/schedule/${APPT}`, '/availability']) {
+    await page.goto(path);
+    await expect(page.locator('main h1')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+});
