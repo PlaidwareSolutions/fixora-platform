@@ -33,7 +33,10 @@ export function outcomeOf(state: unknown): Outcome {
  * assigned or scheduled request can still be rescheduled, cancelled or moved by the other side).
  */
 export const changes = (outcome: Outcome): boolean =>
-  outcome === 'matching' || outcome === 'assigned' || outcome === 'scheduled';
+  outcome === 'matching' ||
+  outcome === 'manual' ||
+  outcome === 'assigned' ||
+  outcome === 'scheduled';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

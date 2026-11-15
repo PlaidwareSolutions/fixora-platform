@@ -36,8 +36,10 @@ describe('the state table (FIX-HO-008 D7)', () => {
   });
 
   it('only a request that can still change refreshes by itself', () => {
-    for (const o of ['matching', 'assigned', 'scheduled'] as const) expect(changes(o)).toBe(true);
-    for (const o of ['manual', 'none', 'cancelled', 'neutral'] as const) {
+    for (const o of ['matching', 'manual', 'assigned', 'scheduled'] as const) {
+      expect(changes(o)).toBe(true);
+    }
+    for (const o of ['none', 'cancelled', 'neutral'] as const) {
       expect(changes(o)).toBe(false);
     }
   });
