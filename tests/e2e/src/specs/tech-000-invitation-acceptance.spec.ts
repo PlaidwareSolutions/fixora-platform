@@ -200,21 +200,90 @@ test('an already-member answer is its own calm state', async ({ page, signInAs }
   await expect(page.locator('[data-state="invitation_already_member"]')).toBeVisible();
 });
 
-test('an unregistered account is told honestly and keeps the invitation on the page', async ({
+test('an unregistered invitee is registered on the page, then accepts with the same secret (D6)', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const watched = watch(page);
+  // the acceptance POST is mocked (as above); the registration POST reaches the REAL API
+  const seen = await mockAccept(page, [reply(403, error('API_ACTOR_NOT_REGISTERED')), accepted]);
+  const registrations: { status: number; key: string | undefined }[] = [];
+  page.on('response', (response) => {
+    if (response.request().method() !== 'POST') return;
+    if (response.url() !== `${API_ORIGIN}/api/v1/registrations`) return;
+    registrations.push({
+      status: response.status(),
+      key: response.request().headers()['idempotency-key'],
+    });
+  });
+  const principal = await mintPrincipal('homeowner'); // signed in, not yet registered
+  await page.goto(LINK);
+  await page.getByLabel('Test sign-in token (development only)').fill(principal.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const ready = page.locator('[data-state="invitation_ready"]');
+  await expect(ready).toContainText('creates your Fixora account first');
+  await checkAccessibility();
+  expect(registrations).toEqual([]); // nothing is sent before the person confirms
+  await page.getByRole('button', { name: 'Accept invitation' }).click();
+  await expect(page.locator('[data-state="invitation_joined"]')).toBeVisible();
+  await checkAccessibility();
+  expect(registrations).toHaveLength(1);
+  expect([200, 201]).toContain(registrations[0]?.status);
+  // the acceptance was tried twice with ONE idempotency key and the same secret in the body
+  expect(seen.keys).toHaveLength(2);
+  expect(new Set(seen.keys).size).toBe(1);
+  expect(seen.bodies.map((body) => JSON.parse(body) as unknown)).toEqual([
+    { token: TOKEN },
+    { token: TOKEN },
+  ]);
+  expect(registrations[0]?.key).not.toBe(seen.keys[0]); // the registration is its own intent
+  expect(watched.urls.filter((url) => url.includes(TOKEN))).toEqual([]);
+  await expectSecretNowhere(page, watched.consoleLines);
+});
+
+test('a refused registration is shown, keeps the invitation, and never calls acceptance a second time', async ({
   page,
   signInAs,
   checkAccessibility,
 }) => {
-  await signInAs('homeowner');
+  await signInAs('registration-denied');
+  const watched = watch(page);
+  const registrations: number[] = [];
+  page.on('response', (response) => {
+    if (
+      response.request().method() === 'POST' &&
+      response.url() === `${API_ORIGIN}/api/v1/registrations`
+    )
+      registrations.push(response.status());
+  });
   const seen = await mockAccept(page, [reply(403, error('API_ACTOR_NOT_REGISTERED')), accepted]);
   await page.goto(LINK);
   await page.getByRole('button', { name: 'Accept invitation' }).click();
-  const state = page.locator('[data-state="invitation_no_account"]');
-  await expect(state).toBeVisible();
-  await expect(state).toContainText('technician account creation is not open');
+  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  expect(registrations).toHaveLength(1); // the registration POST was made...
+  expect(registrations[0]).toBeGreaterThanOrEqual(400); // ...and refused
+  await expect(page.locator('[data-state="invitation_joined"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Accept invitation' })).toBeEnabled();
   await checkAccessibility();
   expect(seen.keys).toHaveLength(1);
-  await expect(page.getByRole('button', { name: 'Accept invitation' })).toBeEnabled();
+  await expectSecretNowhere(page, watched.consoleLines);
+});
+
+test('a wrong account: the page says so, signing out forgets the invitation, and nothing was sent', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const seen = await mockAccept(page, [accepted]);
+  await page.goto(LINK);
+  const ready = page.locator('[data-state="invitation_ready"]');
+  await expect(ready).toContainText('Not you? Sign out first');
+  await expect(ready).toContainText('discards this invitation link');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  // the invitation is gone from this tab: the acceptance path now has no link to use
+  await page.goto('/organization-invitations/accept');
+  await expect(page.locator('[data-state="invitation_no_link"]')).toBeVisible();
+  expect(seen.keys).toEqual([]);
 });
 
 test('a reload or a bare visit drops the secret and says to open the link again', async ({

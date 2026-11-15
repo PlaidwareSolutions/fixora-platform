@@ -58,7 +58,7 @@
 - **G-2** How does an administrator tell which member is which technician (a display name, a join of technician to member)? Needs a decision on what person data the administrator may see.
 - **G-3** Tying a technician slot to its invitation (H-10) needs a Supply to Identity read port: ADR.
 - **G-5** (review m-2) If the invitation call fails and the administrator leaves, the `INVITED` slot is orphaned and the next attempt creates a second one. It resolves with the pending-invitation list route that the no-list hand-off already names (register section 6d).
-- **G-4** Which app hosts the acceptance screen, and how a not-yet-registered invitee reaches it.
+- **G-4** Which app hosts the acceptance screen, and how a not-yet-registered invitee reaches it. **Closed by section 6** (the screen already exists in the technician app; the registration hand-through is added there).
 
 ## 4a. Accepted notes (review)
 
@@ -75,3 +75,39 @@ Completion: pending independent review and merge; DONE only by reconciliation af
 ## Reviews (completion)
 
 Independent HIGH review (the one-time link is a credential-equivalent): first verdict **CHANGES REQUIRED** — the one major was honesty, not code: the copy told the administrator to send a link whose acceptance page exists in no application yet. Fixed at `a34e2998`/`7e4c3d67`: the panel and the intro now say plainly that the acceptance page is not available yet and the link must not be sent to anyone yet, with the sentence in D-11; the own-row warning no longer vanishes while the caller's memberships load (`identityOf`: self / other / unknown, with the honest unknown-state confirm copy); the orphan-slot case is a recorded hand-off; the plan drift is corrected; the reload decision is a pure, unit-tested function and the last-administrator browser proof asserts the list is unchanged. Lead read of the diff passed. Security review: **clean** — the link's containment verified end to end (stripped before any shared plumbing sees it, pattern-anchored before display, never an anchor, clipboard-API-only, irrecoverable on dismissal; the redacting reporter would refuse it by pattern regardless), removal id-bound from row to confirm, no personal data anywhere. Accepted notes in section 4a. The acceptance screen's sequencing (before any real invitation) stands as the lead item with the VS-003 planning. Coverage: pre-flight + CI gate (owner decision 2026-11-08).
+
+## 6. G-4 follow-up: the acceptance screen and the sign-up hand-through
+
+**Branch:** `req/FIX-CON-004-invitation-acceptance` (worktree `fixora-con4g`, from `origin/main` at `a71f42a7`). Review tier HIGH (token-handling screen). No founder, legal or commercial value is set. No route, migration, matrix row, registry version or count changes.
+
+### 6.1 Check before building: the lead's premise was stale
+
+D-11 says no acceptance screen exists in any app. That was true when this plan was written and is **not true on `main`**: the "Invitation acceptance" lane (PR #295, record `docs/implementation/INVITATION-ACCEPTANCE-record.md`, already HIGH + security reviewed) built the screen in `apps/technician` at `/organization-invitations/accept`, a bounce page in `apps/contractor` for links on the contractor origin (H-5), and the contractor link builder already prefers the technician origin (`PUBLIC_TECHNICIAN_APP_ORIGIN`). So **the technician app hosts the screen, not the contractor app**. Building a second screen in the contractor app would duplicate a reviewed token-handling surface; it is not done. What the lead's G-4 still lacked is the remaining gaps below.
+
+### 6.2 What the existing screen already does (verified in code and its 13 browser tests)
+
+Token handling: read once from the URL fragment (`#token=` plus exactly 43 base64url characters; a query-string secret is ignored), removed from the address bar with `history.replaceState(null, ...)` in a task after mount (so the framework's patched call also clears its own canonical URL), held only in a component ref, sent only in the POST body, never in storage, history state, cookies, title, console, reports or request URLs (source scan plus browser proof). A reload or sign-out drops it. Sign-in happens on the same page (email code never navigates), so the secret survives sign-in without storage (ADR-0013: the session credential stays in the session client's memory; this screen adds no transport of its own). One deliberate click, one intent (idempotency key) per secret.
+
+### 6.3 Decisions
+
+| ID | Topic | Adopted |
+| --- | --- | --- |
+| G4-1 | (a) Signed-in technician-to-be | Unchanged: "Accept invitation" (one click, shows the signed-in address), the server decides, success says "You have joined" and links to `/home` |
+| G4-2 | (b) Wrong account signed in | The page names the signed-in address and says "Not you? Sign out first"; signing out discards the invitation link on purpose (the next person on the tab opens their own), so the person opens the link again. The invitation is **not** bound to an email (ID-007: a bearer token), so the screen cannot know an account is wrong; the one-click confirm with the address shown is the control. Binding an invitation to an invitee email would be a protocol change (ADR-level) and is not made here. Recorded, not built |
+| G4-3 | (c) Not-yet-registered invitee | **Built.** The person signs in on the page with the email code (Stytch email-first, as FIX-HO-021's pattern: the code sign-in already creates the provider identity). If the acceptance answers `API_ACTOR_NOT_REGISTERED`, the same click calls `registerUser` (idempotent, no body, its own intent kept across retries) and then repeats the acceptance with the **same** secret and the **same** idempotency key. The server decides both; a refused registration is shown by its state, the secret and the button are kept, and acceptance is not called a second time. This replaces D6's dead-end "account creation is not open". Terms and consents for a technician-registered account are **not** collected on this page (no founder text decides them): recorded hand-off H-E. **Orphan-account side effect:** an invitee who registers here and never accepts holds a plain homeowner-role account with no household, no membership, no technician role and no terms record (the homeowner path collects terms after registration). Harmless today; counsel and product confirm with H-E. The key reuse is pinned by an API integration test (`organization.integration.test.ts`, "FIX-CON-004 G-4": 403 `API_ACTOR_NOT_REGISTERED`, no idempotency record, register, same key succeeds, verification flips to ACTIVE, membership binds `technician`; the harness now wires the account verifier as production does) |
+| G4-4 | (d) Expired, replayed, invalid token | Unchanged: the single `IDENTITY_INVITATION_NOT_VALID` state with no reason (no oracle); a malformed fragment is refused locally with no call; an `ALREADY_MEMBER` answer is its own calm state |
+| G4-5 | Screen states | `loading`, `no_link`, `malformed_link`, `sign_in`, `ready`/`accepting` (with in-place re-sign-in on an expired session and the retry state), `joined`, `already_member`, `not_valid`. The `invitation_no_account` state is removed (G4-3) |
+| G4-6 | Contractor invite copy | "The page where a technician accepts the invitation is not available yet" was false after #295. Replaced by "Technician sign-in is not open in the live environments yet, so do not send this link to anyone yet" (still cautious: sign-in stays off on Staging until the owner's sealing). The restriction lifts when that is switched on, a copy change only |
+| G4-7 | Server work | None. `acceptOrganizationInvitation` and `registerUser` exist; the technician source scan now allows exactly `registerUser` besides the accept and the three reads. No count changes |
+
+### 6.4 Hand-offs
+
+- **H-D (unchanged, FIX-VS-003 Part 2):** the real acceptance path against the real API in the browser. The harness has no fixture that seeds a contractor with an administrator principal and an issued link, so this lane mocks the acceptance POST (the suite's convention for this screen) and sends the registration POST to the real API. Part 2 builds the seeded real-API run.
+- **H-E:** terms and consent capture for a person registered through an invitation (the homeowner path puts terms after registration); needs a founder text.
+- **H-G:** the invitation is a bearer token with no email binding, so the screen cannot tell a wrong account from a right one (G4-2). Binding to an invitee email would be an ADR-level protocol change.
+- **H-B addition (Staging technician sign-in flip checklist):** when technician sign-in is switched on, flip the hardcoded "Technician sign-in is not open in the live environments yet, so do not send this link to anyone yet" copy in `apps/contractor/src/components/invite-technician.tsx` (the link panel, near line 62, and the intro, near line 270).
+- **H-F:** a redirect-style provider sign-in (leaves the page) would lose the secret; the page already says to open the link again. Unchanged.
+
+### 6.5 Tests
+
+Unit (technician-web, 66 passed + 1 todo): `needsRegistration` (true only for the not-registered state); the source scan lists `registerUser` as the one added operation. Contractor-web: 212 passed (copy change; no test pinned it). Browser (`tech-000`, 15 passed, three new): unregistered invitee registers once against the real API and accepts with one idempotency key and the secret only in the bodies; a refused registration (`registration-denied` profile) keeps the invitation and calls acceptance once; the signed-in-wrong-account guidance. The secret-nowhere assertions run on the new path too.

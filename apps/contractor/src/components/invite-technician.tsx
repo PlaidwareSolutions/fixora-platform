@@ -59,8 +59,8 @@ export function LinkPanel({
     <section aria-labelledby="link-heading" data-testid="invitation-link-panel">
       <h2 id="link-heading">Your one-time invitation link</h2>
       <p role="alert" data-testid="acceptance-unavailable">
-        The page where a technician accepts the invitation is not available yet, so do not send this
-        link to anyone yet.
+        Technician sign-in is not open in the live environments yet, so do not send this link to
+        anyone yet.
       </p>
       <p role="note">
         This link is shown <strong>only once</strong>. Copy it now and send it yourself. Anyone who
@@ -267,8 +267,8 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         <>
           <p>
             This adds a technician to your company in the invited state and gives you a one-time
-            link. Fixora does not email the link. The page where a technician accepts the invitation
-            is not available yet, so do not send this link to anyone yet.
+            link. Fixora does not email the link. Technician sign-in is not open in the live
+            environments yet, so do not send this link to anyone yet.
           </p>
           <button type="button" disabled={view.kind === 'working'} onClick={() => void start()}>
             Create invitation

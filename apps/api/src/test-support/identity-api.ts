@@ -848,6 +848,8 @@ export async function startIdentityApi(
     provider,
     authorizer,
     actorResolver: resolver,
+    // ADR-0014 decision 4 as in production; it acts only when a sign-in reports the email verified
+    accountVerifier: composition.accountVerifier,
     telemetry: riskTelemetry,
     settings: { bodyLimitBytes: 16_384, requestTimeoutMs: options.requestTimeoutMs ?? 10_000 },
   });

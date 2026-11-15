@@ -11,6 +11,7 @@ import {
   type LinkReading,
   type Settled,
   acceptBody,
+  needsRegistration,
   settle,
   stepOf,
   clearFragment,
@@ -38,6 +39,7 @@ export function InvitationAcceptance() {
   const status = useSessionStatus();
   const secret = useRef<string | undefined>(undefined);
   const intent = useRef<Intent | undefined>(undefined);
+  const registration = useRef<Intent | undefined>(undefined);
   const taken = useRef(false);
   const [link, setLink] = useState<LinkReading['kind'] | undefined>(undefined);
   const [accepting, setAccepting] = useState(false);
@@ -72,6 +74,7 @@ export function InvitationAcceptance() {
       session.onSignOut(() => {
         secret.current = undefined;
         intent.current = undefined;
+        registration.current = undefined;
         setLink('absent');
         setSettled(undefined);
         setRetryState(undefined);
@@ -84,20 +87,52 @@ export function InvitationAcceptance() {
     if (token === undefined || accepting) return;
     setAccepting(true);
     setRetryState(undefined);
-    void runCommand(
-      (next) =>
-        session.withRenewal(
-          () =>
-            api.call('acceptOrganizationInvitation', {
-              idempotencyKey: next.idempotencyKey,
-              correlationId: next.correlationId,
-              body: acceptBody(token),
-            }),
-          isExpiredAnswer,
-        ),
-      intent.current === undefined ? {} : { intent: intent.current },
-    ).then((outcome) => {
-      intent.current = outcome.intent;
+    const callAccept = () =>
+      runCommand(
+        (next) =>
+          session.withRenewal(
+            () =>
+              api.call('acceptOrganizationInvitation', {
+                idempotencyKey: next.idempotencyKey,
+                correlationId: next.correlationId,
+                body: acceptBody(token),
+              }),
+            isExpiredAnswer,
+          ),
+        intent.current === undefined ? {} : { intent: intent.current },
+      ).then((outcome) => {
+        intent.current = outcome.intent; // one intent per secret, kept across retries (D4)
+        return outcome;
+      });
+    // A signed-in person with no Fixora account yet is registered here, once (its own intent, no
+    // body), and the same acceptance is then repeated with the secret still in memory (D6). The
+    // server decides both; a refused registration is shown as its state and the secret is kept.
+    const attempt = async () => {
+      // The key is deliberately reused by the second `callAccept` below: the refusal for an
+      // unregistered actor happens before any idempotency record is written (errors are never
+      // stored), so the same key is still unused. Pinned by the API integration test
+      // "FIX-CON-004 G-4" in apps/api (organization.integration.test.ts).
+      const first = await callAccept();
+      if (!needsRegistration(first)) return first;
+      const registered = await runCommand(
+        (next) =>
+          session.withRenewal(
+            () =>
+              api.call('registerUser', {
+                idempotencyKey: next.idempotencyKey,
+                correlationId: next.correlationId,
+              }),
+            isExpiredAnswer,
+          ),
+        registration.current === undefined ? {} : { intent: registration.current },
+      );
+      registration.current = registered.intent;
+      if (!registered.ok) return registered;
+      reporter.report({ kind: 'funnel', name: 'invitation_registered', route: ACCEPT_PATH });
+      // same intent (same idempotency key) as the first attempt, on purpose: see above
+      return callAccept();
+    };
+    void attempt().then((outcome) => {
       setAccepting(false);
       const result = settle(outcome);
       if (result === 'retry') {
@@ -186,9 +221,8 @@ function Body({
             or reload this page, open the link from your email again.
           </p>
           <p>
-            We email you a one-time code to sign in. If you do not have a Fixora account yet and
-            cannot finish here, your company will tell you when account creation opens for
-            technicians.
+            We email you a one-time code to sign in. If you do not have a Fixora account yet,
+            signing in with the code and accepting creates it.
           </p>
           <SignInMethods idPrefix="invite" />
         </section>
@@ -210,8 +244,8 @@ function Body({
             <>
               <p>
                 {email === undefined ? 'You are signed in.' : `You are signed in as ${email}.`}{' '}
-                Accepting adds you to the company that invited you. Your company controls your
-                onboarding from there.
+                Accepting adds you to the company that invited you, and creates your Fixora account
+                first if you do not have one yet. Your company controls your onboarding from there.
               </p>
               <p>
                 Not you? Sign out first. Signing out discards this invitation link, so you would
@@ -220,17 +254,7 @@ function Body({
             </>
           )}
           {retry === undefined ||
-          (retry.state === 'session_expired' && !expired) ? null : retry.state ===
-            'not_registered' ? (
-            <section className="state" data-state="invitation_no_account" role="alert">
-              <h3>Your account is not set up yet</h3>
-              <p>
-                You are signed in, but there is no Fixora account for this sign-in yet, and
-                technician account creation is not open in this app yet. Your invitation is kept
-                while you stay on this page; your company will tell you when to try again.
-              </p>
-            </section>
-          ) : retry.state === 'key_reused' ? (
+          (retry.state === 'session_expired' && !expired) ? null : retry.state === 'key_reused' ? (
             <section className="state" data-state="key_reused" role="alert">
               <h3>Something went wrong</h3>
               <p>

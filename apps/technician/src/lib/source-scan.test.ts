@@ -46,15 +46,16 @@ describe('FIX-TECH-001 source scans', () => {
     expect(files.length).toBeGreaterThanOrEqual(15);
   });
 
-  it('calls no operation outside the three self-scoped reads and the one invitation acceptance', () => {
+  it('calls no operation outside the three self-scoped reads, the invitation acceptance and its registration', () => {
     const named = new Set<string>();
     for (const file of files) {
       for (const match of code(file).matchAll(/\.call\(\s*'([A-Za-z]+)'/g))
         named.add(match[1] ?? '');
     }
-    // the only write: accepting the person's own invitation (the invitation acceptance screen)
+    // the only writes: accepting the person's own invitation and, only when the server says the
+    // person has no account yet, registering that same person (the invitation acceptance screen)
     expect([...named].sort()).toEqual(
-      [...CONTEXT_OPERATIONS, 'acceptOrganizationInvitation'].sort(),
+      [...CONTEXT_OPERATIONS, 'acceptOrganizationInvitation', 'registerUser'].sort(),
     );
   });
 

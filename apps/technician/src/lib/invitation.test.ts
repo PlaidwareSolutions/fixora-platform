@@ -1,7 +1,15 @@
 import type { CommandOutcome } from '@fixora/api-client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ACCEPT_PATH, acceptBody, readFragment, settle, stepOf, takeLink } from './invitation';
+import {
+  ACCEPT_PATH,
+  acceptBody,
+  needsRegistration,
+  readFragment,
+  settle,
+  stepOf,
+  takeLink,
+} from './invitation';
 
 const TOKEN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP-_'.slice(0, 43);
 
@@ -115,5 +123,38 @@ describe('settle', () => {
 describe('acceptBody', () => {
   it('is only the token', () => {
     expect(acceptBody(TOKEN)).toEqual({ token: TOKEN });
+  });
+});
+
+describe('needsRegistration', () => {
+  const refused = (state: string): CommandOutcome<unknown> =>
+    ({
+      ok: false,
+      state,
+      intent: { idempotencyKey: 'k', correlationId: 'c' },
+      failure: {
+        kind: 'api',
+        status: 403,
+        code: 'X',
+        message: 'x',
+        retryable: false,
+        details: {},
+        correlationId: 'c',
+      },
+    }) as unknown as CommandOutcome<unknown>;
+  it('is true only for the not-registered state', () => {
+    expect(needsRegistration(refused('not_registered'))).toBe(true);
+    expect(needsRegistration(refused('forbidden'))).toBe(false);
+    expect(needsRegistration(refused('validation'))).toBe(false);
+  });
+  it('is false for a success', () => {
+    expect(
+      needsRegistration({
+        ok: true,
+        data: {},
+        replayed: false,
+        intent: { idempotencyKey: 'k', correlationId: 'c' },
+      }),
+    ).toBe(false);
   });
 });
