@@ -1,0 +1,149 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { DetailOffer } from '../lib/offer-actions';
+import { type Detail, DetailBody } from './job-offer-detail';
+
+const NOW = Date.parse('2026-11-20T12:00:00Z');
+const offer = (over: Partial<DetailOffer> = {}): DetailOffer => ({
+  id: 'o1',
+  requestId: 'REQUEST-ID-NEVER-SHOWN',
+  state: 'OFFERED',
+  expiresAt: '2026-11-20T13:52:00Z',
+  tradeCode: 'PLUMBING',
+  postalCode: '77406',
+  windows: [{ startsAt: '2026-11-22T15:00:00Z', endsAt: '2026-11-22T19:00:00Z' }],
+  ...over,
+});
+const handlers = {
+  accept: () => undefined,
+  decline: () => undefined,
+  confirmDecline: () => undefined,
+  keepOffer: () => undefined,
+  check: () => undefined,
+  reload: () => undefined,
+};
+const html = (detail: Detail, nowMs = NOW) =>
+  renderToStaticMarkup(<DetailBody detail={detail} nowMs={nowMs} handlers={handlers} />);
+
+describe('the offer detail states (FIX-TECH-003)', () => {
+  it('an open offer shows context, Accept and Decline, and no free-text field or reason picker', () => {
+    const out = html({ phase: 'ready', offer: offer(), confirmingDecline: false });
+    expect(out).toContain('Plumbing');
+    expect(out).toContain('77406');
+    expect(out).toContain('Accept this job');
+    expect(out).toContain('Decline');
+    expect(out).not.toMatch(/<textarea|<input|<select/);
+    expect(out).not.toContain('REQUEST-ID-NEVER-SHOWN');
+    expect(out).not.toMatch(/street|address|\$|price|earn|distance|miles/i);
+  });
+
+  it('decline asks one confirmation with no reason and no text field', () => {
+    const out = html({ phase: 'ready', offer: offer(), confirmingDecline: true });
+    expect(out).toContain('Decline this offer?');
+    expect(out).toContain('Confirm decline');
+    expect(out).toContain('Keep the offer');
+    expect(out).not.toMatch(/<textarea|<input|<select|reason:/i);
+    expect(out).not.toContain('Accept this job');
+  });
+
+  it('an offer past its instant offers no action', () => {
+    const out = html({
+      phase: 'ready',
+      offer: offer({ expiresAt: '2026-11-20T11:00:00Z' }),
+      confirmingDecline: false,
+    });
+    expect(out).toContain('not open any more');
+    expect(out).not.toContain('Accept this job');
+  });
+
+  it('sending is pending, not confirmed, and offers no action', () => {
+    const out = html({ phase: 'sending', offer: offer(), action: 'accept' });
+    expect(out).toContain('Sending your acceptance');
+    expect(out).toContain('not confirmed yet');
+    expect(out).not.toContain('Accept this job');
+    expect(out).not.toMatch(/Accepted\./);
+  });
+
+  it('unconfirmed says it is not final and offers the check with the same key', () => {
+    const out = html({ phase: 'unconfirmed', offer: offer(), action: 'accept' });
+    expect(out).toContain('We could not confirm your acceptance');
+    expect(out).toContain('not final');
+    expect(out).toContain('Check with Fixora');
+    expect(out).not.toMatch(/Accepted\./);
+  });
+
+  it('accepted shows the assignment as the server reveals it and nothing more', () => {
+    const out = html({
+      phase: 'settled',
+      offer: offer(),
+      settled: {
+        kind: 'accepted',
+        assignment: {
+          assignedAt: '2026-11-20T11:30:00Z',
+          tradeCode: 'PLUMBING',
+          postalCode: '77406',
+          windows: [{ startsAt: '2026-11-22T15:00:00Z', endsAt: '2026-11-22T19:00:00Z' }],
+        },
+      },
+    });
+    expect(out).toContain('Accepted. Fixora confirmed it.');
+    expect(out).toContain('data-testid="assignment"');
+    expect(out).toContain('Customer name, address and contact are not');
+    expect(out).toContain('Back to job offers');
+    expect(out).not.toContain('<button');
+  });
+
+  it('each closed state is its own, with a way back to the inbox', () => {
+    const states: [Parameters<typeof html>[0], string, string][] = [
+      [
+        { phase: 'settled', offer: undefined, settled: { kind: 'lost' } },
+        'lost',
+        'Another technician accepted first',
+      ],
+      [
+        { phase: 'settled', offer: undefined, settled: { kind: 'expired' } },
+        'expired',
+        'This offer has expired',
+      ],
+      [
+        { phase: 'settled', offer: undefined, settled: { kind: 'closed', state: 'WITHDRAWN' } },
+        'closed',
+        'Withdrawn',
+      ],
+      [
+        { phase: 'settled', offer: undefined, settled: { kind: 'declined' } },
+        'declined',
+        'Declined. Fixora confirmed it.',
+      ],
+      [
+        { phase: 'settled', offer: undefined, settled: { kind: 'refused', reference: 'ref-9' } },
+        'refused',
+        'ref-9',
+      ],
+      [
+        { phase: 'settled', offer: undefined, settled: { kind: 'forbidden' } },
+        'forbidden',
+        'not available to you',
+      ],
+      [
+        { phase: 'settled', offer: undefined, settled: { kind: 'conflict' } },
+        'conflict',
+        'This offer changed',
+      ],
+    ];
+    for (const [detail, state, text] of states) {
+      const out = html(detail);
+      expect(out, state).toContain(`data-state="${state}"`);
+      expect(out, state).toContain(text);
+      expect(out, state).toContain('Back to job offers');
+      expect(out, state).not.toContain('Accept this job');
+    }
+  });
+
+  it('an unreadable offer is the shared error state with the reference and a way back', () => {
+    const out = html({ phase: 'error', state: 'unavailable', reference: 'ref-3' });
+    expect(out).toContain('ref-3');
+    expect(out).toContain('Back to job offers');
+  });
+});

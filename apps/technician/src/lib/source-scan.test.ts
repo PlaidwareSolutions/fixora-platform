@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { CONTEXT_OPERATIONS } from './context';
+import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
 
 /**
@@ -59,6 +60,7 @@ describe('FIX-TECH-001 source scans', () => {
       [
         ...CONTEXT_OPERATIONS,
         ...OFFER_OPERATIONS,
+        ...OFFER_ACTION_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -74,7 +76,8 @@ describe('FIX-TECH-001 source scans', () => {
   });
 
   it('FIX-TECH-002: the inbox never accepts or declines and reads no address-like field', () => {
-    for (const file of files) {
+    // only the offer-actions module names the two writes (FIX-TECH-003)
+    for (const file of files.filter((f) => !f.endsWith(join('lib', 'offer-actions.ts')))) {
       const text = code(file);
       expect(text, file).not.toMatch(/acceptJobOffer|declineJobOffer/);
     }
@@ -87,10 +90,27 @@ describe('FIX-TECH-001 source scans', () => {
     }
   });
 
-  it('writes the profile to no storage', () => {
-    for (const file of files) {
+  it('writes the profile to no storage; only the offer-intent store touches localStorage', () => {
+    for (const file of files.filter((f) => !f.endsWith(join('lib', 'pending-intents.ts')))) {
       expect(code(file), file).not.toMatch(/localStorage|indexedDB|document\.cookie/);
     }
+  });
+
+  it('FIX-TECH-003: the detail has no free-text field, no address-like field, no cancel or reschedule, and logs nothing', () => {
+    const detail = code(join(SRC, 'components/job-offer-detail.tsx'));
+    const actions = code(join(SRC, 'lib/offer-actions.ts'));
+    const intents = code(join(SRC, 'lib/pending-intents.ts'));
+    for (const text of [detail, actions, intents]) {
+      expect(text).not.toMatch(
+        /street|address_line|latitude|longitude|\bprice|earning|distance|console\./i,
+      );
+      expect(text).not.toMatch(/cancel[A-Z]|reschedule[A-Z]|counter/i);
+    }
+    expect(detail).not.toMatch(/<textarea|<input|contentEditable/i);
+    // the request id is passed to one call and never put on the screen
+    expect(detail).not.toMatch(/\{[^}]*requestId[^}]*\}\s*</);
+    // the stored intent holds exactly these fields: no answer, no name, no address
+    expect(intents).not.toMatch(/assignment|postal|trade|phone|email|token/i);
   });
 
   it('keeps the invitation secret out of storage, reports and the router', () => {

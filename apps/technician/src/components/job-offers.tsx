@@ -6,6 +6,7 @@ import {
   classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -24,6 +25,7 @@ import {
   remainingText,
   vanished,
 } from '../lib/offers';
+import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -37,7 +39,7 @@ const WHEN = new Intl.DateTimeFormat('en-US', {
   minute: '2-digit',
   timeZoneName: 'short',
 });
-const when = (iso: string): string => {
+export const when = (iso: string): string => {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : WHEN.format(at);
 };
@@ -67,14 +69,17 @@ function StatusNotice({ context }: { readonly context: TechnicianContext | undef
   );
 }
 
-/** One offer row. Area level only; an expired or closed row has no action (accept is FIX-TECH-003). */
+/** One offer row. Area level only; only an open row links to the detail where accept and decline live (FIX-TECH-003). */
 export function OfferCard({
   offer,
   nowMs,
   closedState,
+  openHref,
 }: {
   readonly offer: OfferView;
   readonly nowMs: number;
+  /** Where an OPEN row leads (the TECH-003 detail); a closed or expired row never links. */
+  readonly openHref?: string;
   /** The server's closed state for a row that left the list; `''` when it could not be read. */
   readonly closedState?: string;
 }) {
@@ -123,6 +128,13 @@ export function OfferCard({
           </>
         ) : null}
       </dl>
+      {phase === 'open' && openHref !== undefined ? (
+        <p>
+          <Link href={openHref} data-testid="open-offer">
+            Open this offer
+          </Link>
+        </p>
+      ) : null}
       {phase === 'expired' && closedState === undefined ? (
         <p className="notice" data-testid="offer-note">
           This offer has expired. It cannot be acted on.
@@ -391,7 +403,7 @@ export function JobOffersScreen() {
           <ul className="plain" data-testid="offer-list">
             {offers.map((offer) => (
               <li key={offer.id}>
-                <OfferCard offer={offer} nowMs={nowMs} />
+                <OfferCard offer={offer} nowMs={nowMs} openHref={`${ROUTES.offers}/${offer.id}`} />
               </li>
             ))}
           </ul>
