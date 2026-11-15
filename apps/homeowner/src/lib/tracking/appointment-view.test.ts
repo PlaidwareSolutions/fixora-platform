@@ -165,7 +165,7 @@ describe("the allowance is the server's, fail closed (D5)", () => {
     expect(JSON.stringify(a)).not.toContain('HOSTILE');
   });
   it('more than 50 items drops the list; 50 are kept', () => {
-    const codes = (n: number) => Array.from({ length: n }, (_, i) => `C${i}`);
+    const codes = (n: number) => Array.from({ length: n }, (_, i) => `C${String(i)}`);
     expect(readAllowance({ cancel: { reason_codes: codes(50) } }).cancel).toHaveLength(50);
     expect(readAllowance({ cancel: { reason_codes: codes(51) } }).cancel).toEqual([]);
   });

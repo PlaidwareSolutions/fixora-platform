@@ -66,7 +66,7 @@ describe('FIX-HO-009 source scans', () => {
       ).toBe(false);
   });
   it('has no cancel of a whole request (OD-W4-10 is open)', () => {
-    for (const f of files) expect(/cancelServiceRequest/.test(code(f)), f).toBe(false);
+    for (const f of files) expect(code(f).includes('cancelServiceRequest'), f).toBe(false);
   });
   it('reads every copy table with Object.hasOwn', () => {
     for (const f of [
