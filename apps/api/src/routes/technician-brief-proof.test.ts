@@ -27,10 +27,10 @@ function build(options: { getAssignment: () => Promise<unknown>; active: readonl
       ...base.application,
       queries: {
         ...base.application.queries,
-        getAssignment: async () => {
+        getAssignment: (async () => {
           calls.getAssignment += 1;
           return options.getAssignment();
-        },
+        }) as never,
       },
       lookups: {
         ...base.application.lookups,
@@ -72,7 +72,7 @@ function build(options: { getAssignment: () => Promise<unknown>; active: readonl
     params: { requestId: REQUEST },
     actor: { kind: 'user', id: USER },
   } as unknown as ApiRequest;
-  const organization = route.access.organization;
+  const organization = route.access?.organization;
   if (organization === undefined) throw new Error('the brief declares an organization resolver');
   return { calls, route, request, organization };
 }
