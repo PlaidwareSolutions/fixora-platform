@@ -33,7 +33,7 @@ describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
   const world = proofWorld({ db, bare });
   const { inTx, user } = world;
 
-  const decisionsOf = async (requestId: string): Promise<DecisionRow[]> =>
+  const decisionsOf = async (requestId: string): Promise<readonly DecisionRow[]> =>
     (
       await db().transaction((tx) =>
         tx.query<DecisionRow>(
@@ -143,7 +143,7 @@ describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
 
   const manualWith = async (
     options: Parameters<typeof world.build>[0],
-    expectDecision: (rows: DecisionRow[]) => void,
+    expectDecision: (rows: readonly DecisionRow[]) => void,
   ) => {
     const { app } = world.build(options);
     const t = world.technician();

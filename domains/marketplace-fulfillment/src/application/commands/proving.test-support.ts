@@ -7,8 +7,8 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 
-import { HOMEOWNER_WINDOW, SCOPE } from './application.test-support.js';
-import { type World, createWorld } from './part-b.test-support.js';
+import { HOMEOWNER_WINDOW, SCOPE, at } from './application.test-support.js';
+import { SYSTEM_MATCHING, type World, createWorld } from './part-b.test-support.js';
 
 /**
  * Shared helpers of the FIX-FUL-005 proving suites (domain level). Test-only: excluded from the
@@ -62,7 +62,7 @@ export interface AuditRow extends Record<string, unknown> {
 
 export const auditOf =
   (db: () => Database) =>
-  async (resourceId: string): Promise<AuditRow[]> =>
+  async (resourceId: string): Promise<readonly AuditRow[]> =>
     (
       await db().transaction((tx) =>
         tx.query<AuditRow>(
@@ -117,3 +117,95 @@ export const fingerprint =
   };
 
 export { HOMEOWNER_WINDOW, SCOPE };
+
+export const A_START = at('2026-11-12T10:00:00Z');
+export const A_END = at('2026-11-12T12:00:00Z');
+
+/** One fresh request with the technicians and ids of its fixture (a cell of a matrix has its own). */
+export interface Ctx {
+  readonly requestId: string;
+  readonly requester: string;
+  readonly offeredTech: { technicianId: string; userId: string };
+  readonly otherTech: { technicianId: string; userId: string };
+  readonly offerId?: string;
+  readonly candidateId?: string;
+  readonly appointmentId?: string;
+}
+
+/** The states a proving suite needs a request in, built through the commands and the world's seeds. */
+export function createFixtures(world: World, app: () => ReturnType<World['build']>['app']) {
+  const { inTx, user } = world;
+  const technicians = () => ({ offeredTech: world.technician(), otherTech: world.technician() });
+
+  const offering = async (offers = true): Promise<Ctx> => {
+    const t = technicians();
+    const seeded = await world.seedOffering([t.offeredTech.technicianId], { offers });
+    return {
+      ...t,
+      requestId: seeded.requestId,
+      requester: seeded.requester,
+      ...(seeded.offers[0] === undefined ? {} : { offerId: seeded.offers[0].id }),
+    };
+  };
+  const manual = async (): Promise<Ctx> => {
+    const ctx = await offering();
+    await inTx((tx) =>
+      app().commands.escalateManualDispatch(tx, {
+        actor: SYSTEM_MATCHING(),
+        operationId: randomUUID(),
+        requestId: ctx.requestId,
+        reasonCode: 'TEST_ESCALATION',
+      }),
+    );
+    return ctx;
+  };
+  const assigned = async (): Promise<Ctx> => {
+    const t = technicians();
+    const seeded = await world.seedAssigned(t.offeredTech.technicianId);
+    return { ...t, requestId: seeded.requestId, requester: seeded.requester };
+  };
+  const scheduled = async (): Promise<Ctx> => {
+    const ctx = await assigned();
+    const result = await inTx((tx) =>
+      app().commands.scheduleAppointment(tx, {
+        actor: user(ctx.offeredTech.userId),
+        operationId: randomUUID(),
+        requestId: ctx.requestId,
+        windowStartsAt: A_START,
+        windowEndsAt: A_END,
+      }),
+    );
+    return { ...ctx, appointmentId: result.data.appointment.id };
+  };
+  const created = async (): Promise<Ctx> => {
+    const t = technicians();
+    const requester = randomUUID();
+    const made = await inTx((tx) =>
+      app().commands.createServiceRequest(tx, {
+        actor: user(requester),
+        operationId: randomUUID(),
+        propertyId: randomUUID(),
+        diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
+        urgency: 'STANDARD',
+        windows: [HOMEOWNER_WINDOW],
+        postalCode: '77406',
+        scope: { geography: {} },
+      }),
+    );
+    return { ...t, requestId: made.aggregateId, requester };
+  };
+  const matching = async (): Promise<Ctx> => {
+    const ctx = await created();
+    await inTx((tx) =>
+      app().commands.startMatching(tx, {
+        actor: SYSTEM_MATCHING(),
+        operationId: randomUUID(),
+        requestId: ctx.requestId,
+      }),
+    );
+    world.poolCandidates.length = 0;
+    world.poolCandidates.push(ctx.offeredTech.technicianId);
+    return ctx;
+  };
+  return { technicians, offering, manual, assigned, scheduled, created, matching };
+}

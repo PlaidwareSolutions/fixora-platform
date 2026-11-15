@@ -8,7 +8,7 @@ import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.t
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
 import { HOMEOWNER_WINDOW, NOW, at } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
-import { countRows, fingerprint, proofWorld } from './proving.test-support.js';
+import { A_END, A_START, type Ctx, countRows, createFixtures, fingerprint, proofWorld } from './proving.test-support.js';
 
 /**
  * FIX-FUL-005 (plan D-2, section 3.2): every Fulfillment command against every actor kind, at the
@@ -51,8 +51,6 @@ const KINDS: readonly Kind[] = [
 /** `ok`, a stable error code, or `TypeError` (a refused actor shape: a programming error, never a business outcome). */
 type Expect = 'ok' | 'TypeError' | string;
 
-const A_START = at('2026-11-12T10:00:00Z');
-const A_END = at('2026-11-12T12:00:00Z');
 const NOT_PERMITTED = 'FULFILLMENT_ACTOR_NOT_PERMITTED';
 const INVALID_STATE = 'FULFILLMENT_INVALID_STATE_TRANSITION';
 
@@ -66,16 +64,6 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
   beforeAll(() => {
     app = world.build().app;
   });
-
-  interface Ctx {
-    readonly requestId: string;
-    readonly requester: string;
-    readonly offeredTech: { technicianId: string; userId: string };
-    readonly otherTech: { technicianId: string; userId: string };
-    readonly offerId?: string;
-    readonly candidateId?: string;
-    readonly appointmentId?: string;
-  }
 
   const actorOf = (kind: Kind, ctx: Ctx): unknown => {
     switch (kind) {
@@ -104,78 +92,10 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
     }
   };
 
-  const technicians = () => ({ offeredTech: world.technician(), otherTech: world.technician() });
-
-  const offering = async (offers = true): Promise<Ctx> => {
-    const t = technicians();
-    const seeded = await world.seedOffering([t.offeredTech.technicianId], { offers });
-    return {
-      ...t,
-      requestId: seeded.requestId,
-      requester: seeded.requester,
-      offerId: seeded.offers[0]?.id,
-    } as Ctx;
-  };
-  const manual = async (): Promise<Ctx> => {
-    const ctx = await offering();
-    await inTx((tx) =>
-      app.commands.escalateManualDispatch(tx, {
-        actor: SYSTEM_MATCHING(),
-        operationId: randomUUID(),
-        requestId: ctx.requestId,
-        reasonCode: 'TEST_ESCALATION',
-      }),
-    );
-    return ctx;
-  };
-  const assigned = async (): Promise<Ctx> => {
-    const t = technicians();
-    const seeded = await world.seedAssigned(t.offeredTech.technicianId);
-    return { ...t, requestId: seeded.requestId, requester: seeded.requester };
-  };
-  const scheduled = async (): Promise<Ctx> => {
-    const ctx = await assigned();
-    const result = await inTx((tx) =>
-      app.commands.scheduleAppointment(tx, {
-        actor: user(ctx.offeredTech.userId),
-        operationId: randomUUID(),
-        requestId: ctx.requestId,
-        windowStartsAt: A_START,
-        windowEndsAt: A_END,
-      }),
-    );
-    return { ...ctx, appointmentId: result.data.appointment.id };
-  };
-  const created = async (): Promise<Ctx> => {
-    const t = technicians();
-    const requester = randomUUID();
-    const made = await inTx((tx) =>
-      app.commands.createServiceRequest(tx, {
-        actor: user(requester),
-        operationId: randomUUID(),
-        propertyId: randomUUID(),
-        diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
-        urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
-        postalCode: '77406',
-        scope: { geography: {} },
-      }),
-    );
-    return { ...t, requestId: made.aggregateId, requester };
-  };
-  const matching = async (): Promise<Ctx> => {
-    const ctx = await created();
-    await inTx((tx) =>
-      app.commands.startMatching(tx, {
-        actor: SYSTEM_MATCHING(),
-        operationId: randomUUID(),
-        requestId: ctx.requestId,
-      }),
-    );
-    world.poolCandidates.length = 0;
-    world.poolCandidates.push(ctx.offeredTech.technicianId);
-    return ctx;
-  };
+  const { offering, manual, assigned, scheduled, created, matching } = createFixtures(
+    world,
+    () => app,
+  );
 
   /** What a command's own layer lets each actor kind do. Anything not listed is refused as `otherwise`. */
   interface Row {
@@ -399,7 +319,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
         const candidate = (
           await inTx((tx) => matchCandidateRepository.listCandidates(tx, ctx.requestId))
         )[0];
-        return { ...ctx, candidateId: candidate?.id };
+        return candidate === undefined ? ctx : { ...ctx, candidateId: candidate.id };
       },
       run: (ctx, actor) =>
         inTx((tx) =>
