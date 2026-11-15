@@ -618,9 +618,10 @@ describe('FIX-DIAG-002: the application layer', () => {
 
     const trace = await app.queries.getAITrace(a.caseId);
     expect(trace.analyses).toHaveLength(1);
-    expect((await app.queries.getTechnicianDiagnosticBrief(a.caseId)).recommendation_codes).toEqual(
-      ['CHECK_PART'],
-    );
+    const brief = await app.queries.getTechnicianDiagnosticBrief(a.caseId);
+    expect(brief.state).toBe('READY');
+    // governed words, never the raw recommendation code (FIX-TECH-006)
+    expect(JSON.stringify(brief)).not.toContain('CHECK_PART');
 
     const closed = await inTx((tx) =>
       app.commands.closeDiagnosticCase(tx, {

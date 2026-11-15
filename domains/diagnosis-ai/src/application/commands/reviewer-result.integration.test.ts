@@ -1354,4 +1354,301 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     // the rest of the result is the same
     expect(released.recommendations[0]?.recommendation_code).toBe('TEST_BLOWER_MOTOR');
   });
+
+  // ---- FIX-TECH-006 Part A: the technician diagnostic brief (the Diagnosis side) ---------------
+
+  const denyNotice = placeholderIntakeQuestionSet().outcome_notices.find(
+    (n) => n.outcome === 'deny',
+  )?.text;
+  const briefReader = (
+    options: {
+      readonly released?: boolean;
+      readonly noStore?: boolean;
+      readonly store?: typeof store;
+      readonly audit?: (action: string) => void;
+    } = {},
+  ) =>
+    createDiagnosisApplication({
+      database: db(),
+      outbox: testOutbox(),
+      logger,
+      telemetry,
+      governance: {
+        settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+        mediaLimits: LIMITS,
+        resultWording: governedResult('GOV'),
+      },
+      consent,
+      safety,
+      ...(options.noStore === true ? {} : { objectStore: options.store ?? store }),
+      ...(options.released === true ? { technicianMediaReleased: true } : {}),
+      audit: (tx, input) => {
+        options.audit?.(input.action);
+        return recordAuditEvent(tx, input);
+      },
+    });
+  const unit = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
+  const mediaOf = (
+    reader: ReturnType<typeof briefReader>,
+    input: Parameters<ReturnType<typeof briefReader>['queries']['getTechnicianBriefMedia']>[0],
+  ) => unit(() => reader.queries.getTechnicianBriefMedia(input));
+  const technician = () => ({ type: 'user', userId: newId() }) as const;
+  const mediaInput = (caseId: string) => ({
+    caseId,
+    actor: technician(),
+    serviceRequestId: newId(),
+  });
+  const mediaAuditCount = (caseId: string) =>
+    count(
+      "SELECT count(*)::int AS n FROM platform.audit_events WHERE resource_id = $1 AND action = 'technician-brief.media-read'",
+      [caseId],
+    );
+
+  test('TECH-006 AC: the brief serves governed words only: no raw code, case id, property id, scope prose or homeowner-voiced sentence', async () => {
+    const c = await writtenResult();
+    const brief = await briefReader().queries.getTechnicianDiagnosticBrief(c.caseId);
+    expect(Object.keys(brief).sort()).toEqual(
+      [
+        'equipment_id',
+        'label',
+        'presentation',
+        'recommendations',
+        'safety',
+        'state',
+        'technician_confirmed',
+      ].sort(),
+    );
+    expect(brief).toMatchObject({
+      state: 'READY',
+      label: 'PRELIMINARY',
+      technician_confirmed: false,
+      safety: { notice: 'GOV safety' },
+      recommendations: [{ text: 'GOV blower', source_type: 'HUMAN_REVIEWED', confidence: null }],
+    });
+    expect(Object.keys(brief.presentation ?? {}).sort()).toEqual(
+      [
+        'confidence_notice',
+        'limitations_notice',
+        'preliminary_label',
+        'release_status',
+        'reviewed_notice',
+        'wording_set_id',
+        'wording_version',
+      ].sort(),
+    );
+    const text = JSON.stringify(brief);
+    for (const forbidden of [
+      c.caseId,
+      c.ctx.propertyId,
+      'TEST_BLOWER_MOTOR',
+      'inspect the blower assembly',
+      'GOV next',
+      'GOV booking',
+    ]) {
+      expect(text, forbidden).not.toContain(forbidden);
+    }
+    expect(text).not.toMatch(/price|estimate|\$\d/i);
+    // the placeholder wording is served as the placeholder, never as a raw code
+    const placeholder = await app.queries.getTechnicianDiagnosticBrief(c.caseId);
+    expect(placeholder.recommendations[0]?.text).toBe(placeholderResultWording().summary_notice);
+    expect(placeholder.presentation?.release_status).toBe('NOT_FOR_RELEASE');
+  });
+
+  test('TECH-006 A-46: a recorded stop after a result serves STOPPED with the safety notice alone, in each of the three branches', async () => {
+    const reader = briefReader();
+    const expectStopped = async (caseId: string) => {
+      const brief = await reader.queries.getTechnicianDiagnosticBrief(caseId);
+      expect(brief).toMatchObject({
+        state: 'STOPPED',
+        safety: { notice: denyNotice },
+        recommendations: [],
+        presentation: null,
+        equipment_id: null,
+      });
+      expect(JSON.stringify(brief)).not.toContain('GOV blower');
+      expect((await reader.queries.getAnalysisStatus(caseId)).step).toBe('STOPPED');
+    };
+    const byCheck = await writtenResult();
+    expect((await reader.queries.getTechnicianDiagnosticBrief(byCheck.caseId)).state).toBe('READY');
+    await inTx((tx) =>
+      tx.query(
+        `INSERT INTO diagnosis.safety_checks
+           (diagnostic_case_id, operation_id, policy_name, policy_version, decision_id, outcome, allows_result, reason_codes)
+         VALUES ($1, $2, 'diagnosis.safety-check', 9, $3, 'deny', false, ARRAY['TEST_REASON'])`,
+        [byCheck.caseId, newId(), newId()],
+      ),
+    );
+    await expectStopped(byCheck.caseId);
+
+    const byReview = await writtenResult();
+    await inTx((tx) =>
+      tx.query(
+        "UPDATE diagnosis.human_reviews SET outcome = 'SAFETY_ESCALATION' WHERE diagnostic_case_id = $1",
+        [byReview.caseId],
+      ),
+    );
+    await expectStopped(byReview.caseId);
+
+    const byAnalysis = await writtenResult();
+    const versions = await inTx((tx) => registerVersions(tx));
+    await inTx((tx) =>
+      tx.query(
+        `INSERT INTO diagnosis.ai_analyses
+           (diagnostic_case_id, provider_key, model_version_id, prompt_version_id, rule_version_id,
+            input_references, property_context_version, outcome, recorded_at)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, 3, 'SAFETY_ESCALATION', now())`,
+        [
+          byAnalysis.caseId,
+          versions.providerKey,
+          versions.modelVersionId,
+          versions.promptVersionId,
+          versions.ruleVersionId,
+          JSON.stringify([{ kind: 'intake_answer', id: newId() }]),
+        ],
+      ),
+    );
+    await expectStopped(byAnalysis.caseId);
+  });
+
+  test('TECH-006: a case with no readable result is not ready, and an unknown case is not found', async () => {
+    const early = await mediaProcessing(NO_POLICY, 1);
+    expect(
+      (
+        await refusal(
+          Promise.resolve().then(() => app.queries.getTechnicianDiagnosticBrief(early.caseId)),
+        )
+      ).code,
+    ).toBe('DIAGNOSIS_RESULT_NOT_READY');
+    expect(
+      (
+        await refusal(
+          Promise.resolve().then(() => app.queries.getTechnicianDiagnosticBrief(newId())),
+        )
+      ).code,
+    ).toBe('DIAGNOSIS_CASE_NOT_FOUND');
+  });
+
+  test('TECH-006 D2: the media are NOT_RELEASED by default: no link, no store call, no audit row', async () => {
+    const c = await writtenResult();
+    const signed: string[] = [];
+    const spy = {
+      ...store,
+      bucket: store.bucket,
+      signRead: (input: Parameters<typeof store.signRead>[0]) => {
+        signed.push(input.key);
+        return store.signRead(input);
+      },
+    } as typeof store;
+    const reader = briefReader({ store: spy });
+    expect(await mediaOf(reader, mediaInput(c.caseId))).toEqual({
+      state: 'NOT_RELEASED',
+      assets: [],
+    });
+    // and with no store composed at all, nothing is demanded of it while media are off
+    expect(await mediaOf(briefReader({ noStore: true }), mediaInput(c.caseId))).toEqual({
+      state: 'NOT_RELEASED',
+      assets: [],
+    });
+    expect(signed).toEqual([]);
+    expect(await mediaAuditCount(c.caseId)).toBe(0);
+  });
+
+  test("TECH-006 D2: when released, the audit row precedes every link, the lifetime is 300 seconds and the filter is the reviewer read's", async () => {
+    const c = await writtenResult();
+    const order: string[] = [];
+    const lifetimes: (number | undefined)[] = [];
+    const spy = {
+      ...store,
+      bucket: store.bucket,
+      signRead: (input: Parameters<typeof store.signRead>[0]) => {
+        order.push('sign');
+        lifetimes.push(input.expiresInSeconds);
+        return store.signRead(input);
+      },
+    } as typeof store;
+    const reader = briefReader({
+      released: true,
+      store: spy,
+      audit: (action) => {
+        if (action === 'technician-brief.media-read') order.push('audit');
+      },
+    });
+    const input = mediaInput(c.caseId);
+    const media = await mediaOf(reader, input);
+    expect(media.state).toBe('AVAILABLE');
+    expect(media.assets).toHaveLength(1);
+    expect(media.assets[0]?.asset_id).toBe(c.assetIds[0]);
+    expect(Object.keys(media.assets[0] ?? {}).sort()).toEqual(
+      ['asset_id', 'content_type', 'expires_at', 'read_url'].sort(),
+    );
+    expect(order).toEqual(['audit', 'sign']);
+    expect(lifetimes).toEqual([300]);
+    const seconds = (Date.parse(media.assets[0]?.expires_at ?? '') - Date.now()) / 1000;
+    expect(seconds).toBeGreaterThan(250);
+    expect(seconds).toBeLessThanOrEqual(300);
+    // the audit row names the technician and the request, and holds no link
+    const rows = await inTx((tx) =>
+      tx.query<{ actor_id: string; after_summary: Record<string, unknown> }>(
+        "SELECT actor_id, after_summary FROM platform.audit_events WHERE resource_id = $1 AND action = 'technician-brief.media-read'",
+        [c.caseId],
+      ),
+    );
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]?.actor_id).toBe(input.actor.userId);
+    expect(rows.rows[0]?.after_summary).toEqual({
+      asset_count: 1,
+      service_request_id: input.serviceRequestId,
+    });
+    expect(JSON.stringify(rows.rows)).not.toContain('memory://');
+
+    // an unverified, rejected or deleted upload never gets a link
+    for (const change of [
+      'verified_at = NULL',
+      "processing_status = 'REJECTED'",
+      "deletion_status = 'DELETION_PENDING'",
+    ]) {
+      const other = await writtenResult();
+      await inTx((tx) =>
+        tx.query(`UPDATE diagnosis.media_assets SET ${change} WHERE owner_entity_id = $1`, [
+          other.caseId,
+        ]),
+      );
+      expect((await mediaOf(reader, mediaInput(other.caseId))).assets, change).toEqual([]);
+    }
+  });
+
+  test('TECH-006 D2: when released, a stopped case mints nothing, a missing store fails closed, and a bad actor is a code defect', async () => {
+    const stopped = await writtenResult();
+    await inTx((tx) =>
+      tx.query(
+        "UPDATE diagnosis.human_reviews SET outcome = 'SAFETY_ESCALATION' WHERE diagnostic_case_id = $1",
+        [stopped.caseId],
+      ),
+    );
+    const reader = briefReader({ released: true });
+    expect(await mediaOf(reader, mediaInput(stopped.caseId))).toEqual({
+      state: 'NOT_RELEASED',
+      assets: [],
+    });
+    expect(await mediaAuditCount(stopped.caseId)).toBe(0);
+    const live = await writtenResult();
+    expect(
+      (
+        await refusal(
+          briefReader({ released: true, noStore: true }).queries.getTechnicianBriefMedia(
+            mediaInput(live.caseId),
+          ),
+        )
+      ).code,
+    ).toBe('DIAGNOSIS_STORAGE_UNAVAILABLE');
+    expect(await mediaAuditCount(live.caseId)).toBe(0);
+    expect(() =>
+      reader.queries.getTechnicianBriefMedia({
+        caseId: live.caseId,
+        actor: { type: 'system', id: newId() } as never,
+        serviceRequestId: newId(),
+      }),
+    ).toThrow(TypeError);
+  });
 });

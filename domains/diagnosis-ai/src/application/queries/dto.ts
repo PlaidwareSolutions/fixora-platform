@@ -187,13 +187,45 @@ export interface HumanReviewQueueResponse {
   readonly reviews: readonly HumanReviewQueueEntry[];
 }
 
+/**
+ * The result part of the technician diagnostic brief (FIX-TECH-006, ambiguity A-6): governed words
+ * only, never a raw recommendation code, a case id or a property id. `state` is the server's word:
+ * a recorded stop (A-46) is `STOPPED` and carries the safety notice alone. `equipment_id` is for the
+ * API composition, which asks Home Intelligence for the equipment's facts; it is never forwarded.
+ */
 export interface TechnicianDiagnosticBriefResponse {
+  readonly state: 'READY' | 'STOPPED';
   readonly label: 'PRELIMINARY';
   readonly technician_confirmed: false;
-  readonly diagnostic_case_id: string;
-  readonly property_id: string;
+  readonly safety: { readonly notice: string };
+  /** Empty when `STOPPED`. */
+  readonly recommendations: readonly {
+    readonly text: string;
+    readonly source_type: string;
+    readonly confidence: number | null;
+  }[];
+  /** The audience-neutral governed words of the result; `null` when `STOPPED`. */
+  readonly presentation: {
+    readonly wording_set_id: string;
+    readonly wording_version: number;
+    readonly release_status: string;
+    readonly preliminary_label: string;
+    readonly confidence_notice: string;
+    readonly limitations_notice: string;
+    readonly reviewed_notice: string | null;
+  } | null;
   readonly equipment_id: string | null;
-  readonly recommendation_codes: readonly string[];
+}
+
+/** The media of a brief: links only while released, short-lived and assignment-scoped (D2). */
+export interface TechnicianBriefMediaResponse {
+  readonly state: 'AVAILABLE' | 'NOT_RELEASED';
+  readonly assets: readonly {
+    readonly asset_id: string;
+    readonly content_type: string;
+    readonly read_url: string;
+    readonly expires_at: string;
+  }[];
 }
 
 export interface AnalysisRecordedResponse {

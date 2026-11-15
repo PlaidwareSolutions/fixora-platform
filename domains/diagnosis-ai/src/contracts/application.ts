@@ -115,6 +115,7 @@ import {
   getDiagnosticEvidence,
   getIntakeQuestions,
   getPreliminaryResult,
+  getTechnicianBriefMedia,
   getTechnicianDiagnosticBrief,
   CASE_STATE_AGE,
   listDiagnosticCases,
@@ -355,6 +356,12 @@ export interface DiagnosisApplicationOptions {
   readonly safety?: SafetyPolicyPort;
   readonly retentionHold?: RetentionHoldPort;
   readonly objectStore?: ObjectStore;
+  /**
+   * Whether a technician may be shown the homeowner's captured media (FIX-TECH-006, OD-W4-15).
+   * Absent means no: the brief's media is `NOT_RELEASED` and no link is ever minted. Flipping it is a
+   * decision's consequence, not a redesign.
+   */
+  readonly technicianMediaReleased?: boolean;
   /** Test-only: an audit writer wrapping `recordAuditEvent`. */
   readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   /** Test-only. */
@@ -421,6 +428,10 @@ export interface DiagnosisApplication {
     readonly getTechnicianDiagnosticBrief: (
       caseId: string,
     ) => ReturnType<typeof getTechnicianDiagnosticBrief>;
+    /** FIX-TECH-006: the brief's media; `NOT_RELEASED` with no link until OD-W4-15 is decided. */
+    readonly getTechnicianBriefMedia: (
+      input: Parameters<typeof getTechnicianBriefMedia>[2],
+    ) => ReturnType<typeof getTechnicianBriefMedia>;
   };
   /** The event consumers of this domain, for the composition's consumer runner (FIX-DIAG-006). */
   readonly consumers: readonly EventConsumer[];
@@ -509,6 +520,7 @@ export function createDiagnosisApplication(
     statusWording,
     resultWording,
     settings: governance.settings,
+    technicianMediaReleased: options.technicianMediaReleased === true,
     stateAge: telemetry.histogram(CASE_STATE_AGE),
   });
   type Tx = Transaction;
@@ -564,6 +576,8 @@ export function createDiagnosisApplication(
       getAITrace: (caseId: string) => getAITrace(deps, caseId),
       listHumanReviewQueue: (limit?: number) => listHumanReviewQueue(deps, limit),
       getTechnicianDiagnosticBrief: (caseId: string) => getTechnicianDiagnosticBrief(deps, caseId),
+      getTechnicianBriefMedia: (input: Parameters<typeof getTechnicianBriefMedia>[2]) =>
+        getTechnicianBriefMedia(deps, options.objectStore, input),
     }),
     consumers: Object.freeze([createMediaUploadedConsumer(runtime)]),
     permissions: DIAGNOSIS_PERMISSIONS,
