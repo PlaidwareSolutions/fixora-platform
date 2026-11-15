@@ -99,8 +99,66 @@ Commands: the 15 of section 7, `CancelServiceRequest`, `ExpireJobOffer`, `withdr
 
 ## 6. Findings and the small fixes the tests force
 
-(Filled in during the build; see the completion record.)
+Three real gaps were found by the tests and fixed, each in its own commit named for what it fixes (the only changes to behaviour in this requirement; each is also listed in the completion record). Observations follow.
+
+| ID | Finding | What was done |
+| --- | --- | --- |
+| F-1 | **Real gap, fixed.** The audit rows of `assignTechnician`, a staff `escalateManualDispatch` and `cancelServiceRequest` carried no `before` and no `after`, and no authority, though the requirement says manual dispatch audits "actor, authority, reason, before and after" and specification section 15 asks for the change summarised | Commit `FIX-FUL-005 fix: manual dispatch audit carries before and after`. Each row now carries `before: { state, version }` and `after: { state, version, authority }` (the permission key the route authorised). Ids and closed codes only |
+| F-2 | **Real gap, fixed.** A staff user running `StartMatching`, `GenerateMatchCandidates` or `OfferJob` (the audited script's path under OD-W4-01) wrote no audit row at all; only escalate, assign and cancel did. The "audited script" was unaudited for three of its five steps | Same commit. `auditedStaffRun` (runtime.ts) wraps the three commands: one row per changing call by a user actor (the matching job is a system actor and is recorded by its transitions), reason = the recorded routing reason or `STAFF_DISPATCH_STEP`, same before/after shape. A replay writes no second row |
+| F-3 | **Real gap, fixed.** `POST .../offer` answered `data.offer: null` when the request was routed to manual dispatch; the committed contract declares `offer` as an optional object, never null, so the response failed its own schema (the test harness validates every response against the contract: `ResponseSchemaMismatch`). A client reading the contract would have been told to expect an object | `apps/api/src/routes/fulfillment.ts`: a null offer is omitted, as the contract says. No contract change |
+| O-1 | Observation, by design. The command layer holds no role check for the staff-permission commands (`StartMatching`, `GenerateMatchCandidates`, `OfferJob`, `EscalateManualDispatch`, `AssignTechnician`, `WithdrawJobOffer`): the permission is the route's (ADR-0011 S5), and the command accepts any user or the registered job. The command-level matrix records this honestly (any user cell is `ok`) and the HTTP matrix proves the permission | Asserted as built |
+| O-2 | Observation. A colleague technician of the same company reaches the command of a resource-bound technician route (the resource's company is theirs) and is refused `403 FULFILLMENT_ACTOR_NOT_PERMITTED`; an unknown id answers `403 AUTH_FORBIDDEN`. A technician can therefore tell "an offer exists in my company that is not mine" from "no such id". Ids are unguessable UUIDs and the answer is inside one company; recorded, not changed (the founder-level question is whether a company's technicians may know of each other's offers at all) | Asserted as built; hand-off H-F5-2 |
+| O-3 | Observation. Staff session strength is enforced twice: the route declaration (`staffAccess`) and the grant floor (`requireStaffGrantStrength`, ADR-0014 H-S1). Breaking either alone leaves the matrix green, so the break-by-hand removes both (table row B12) | Recorded |
+| O-4 | Observation. The Fulfillment commands carry no per-port deadline. A dependency TIMEOUT reaches a command as a rejection (the composed adapters read on the decision pool with its own bound) and ends in manual dispatch or a refusal that writes nothing, as tested; a port that never settles is bounded only by the pipeline's request deadline (the transaction rolls back) and, for a job, by its run bound. No deadline value is invented here | Hand-off H-F5-1 |
+| O-5 | Observation. The list source of `GenerateMatchCandidates` names the technicians and each finding names its own, so "a finding for another technician" is meaningful only for the per-technician reads (offer, accept, assign, schedule), where it is refused; and an eligible finding with an empty availability does not block an offer at the command layer: the `AVAILABILITY` block is the composition adapter's, and the booking window checks the technician's windows at scheduling | Asserted as built |
+| O-6 | Observation. `ListMyServiceRequests` has a query but no route (FIX-HO-009 owns it); `GetTechnicianETA` answers `NO_ETA_SOURCE` (OD-W4-06). Neither is a gap here | Recorded |
+| O-7 | Observation. With no policy and no candidate pool composed (the API's production default until the values and ports exist) the happy path of accept, assign and schedule cannot be driven over HTTP; those are proved with fixture ports in the domain suites. HTTP proves that authorization passes and that the specified refusal follows | Recorded |
 
 ## 7. Break-by-hand table
 
-(Filled in at the end.)
+Each key rule was broken once in the source (a script applied one edit, rebuilt the package where the edit was in a built package, ran the named suite on PostgreSQL 16 and restored the file with `git checkout` semantics; the tree was clean afterwards). 13 of 13 failed as they must.
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | A staff-run dispatch step writes no audit row | audit: "the audited script path: each staff step writes one row ...", "a replay of a staff step writes no second audit row" |
+| B2 | Manual assign drops `before` from its audit row | audit: "the audited script path ..." |
+| B3 | The self-dispatch guard is removed from `assignTechnician` | authorization matrix: `assignTechnician` (offered technician cell) |
+| B4 | `cancelServiceRequest` ignores who the requester is | authorization matrix: `cancelServiceRequest` (four non-requester cells) |
+| B5 | `acceptJobOffer` does not check the offered technician | authorization matrix: `acceptJobOffer`, `declineJobOffer` |
+| B6 | A stale eligibility answer counts as fresh | failures: "stale finding: ... acceptance, dispatch and scheduling refuse and write nothing" |
+| B7 | An ineligible, foreign, future or unknown finding passes the eligibility rule | failures: seven pool-shape tests (finding for another technician, another request, from the future, ineligible, undetermined, malformed, ...) |
+| B8 | An unanswered matching policy does not route to a person | policy versions: "the policy source is unreachable ...", "a context the policy schema refuses ..." |
+| B9 | The decision keeps no version number | policy versions: booking, new version, deny outcome (4 tests) |
+| B10 | The operation claim never reports a replay | failures: eleven "a replay of the same operation changes nothing" tests |
+| B11 | The technician offer view carries the requester | queries matrix: "no technician-facing answer holds a requester ..." |
+| B12 | The staff strength rule is removed (both the route declaration and the grant floor, O-3) | HTTP matrix: the staff-one-factor and old-session cells of all seven staff routes |
+| B13 | `OfferJob` answers a null offer again (F-3) | HTTP matrix: `offerJob` row (response schema), and the leak scan |
+
+## 8. Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-F5-1 | A per-port deadline wrapper in the composition (O-4): no value is given here; the founder or the platform owner names it with the dependency budgets | composition / platform |
+| H-F5-2 | Whether a company's technicians may learn that a colleague's offer exists (O-2): a privacy question, low risk | founder (with OD-W4-09) |
+| H-F5-3 | The read model of technicians per contractor that would make the contractor-block consumer exact (FUL-004 H-4): the offer-time assessment is tested as the stop | next Supply or Fulfillment requirement |
+| H-F5-4 | The worker still defers the matching jobs (FUL-004 H-2), so the audited script of OD-W4-01 is how a created request advances in a real environment; its audit trail is now complete (F-1, F-2) | FIX-VS-004 (forced-failure run) |
+
+## 9. Completion record
+
+**Deliverable:** test evidence plus the three fixes F-1 to F-3. No route, event, contract, permission, screen or migration was added (the next migration number, 0052, is unused); the event registry stays version 20 and the route counts of `api.contract.test.ts` and `bootstrap.integration.test.ts` are unchanged (26 Fulfillment routes).
+
+| Suite | File | Tests |
+| --- | --- | ---: |
+| Command layer: 19 command rows x 11 actor kinds | `domains/marketplace-fulfillment/src/application/commands/authorization-matrix.integration.test.ts` | 22 |
+| Query layer and technician-facing leak scan | `.../queries-matrix.integration.test.ts` | 6 |
+| Policy versions, decisions and reason codes | `.../policy-versions.integration.test.ts` | 9 |
+| Audit of manual actions | `.../audit.integration.test.ts` | 7 |
+| Failure, timeout and unknown answers; retry and duplicate battery | `.../failures.integration.test.ts` | 29 |
+| HTTP matrix: 26 routes x 12 actor kinds (312 cells), inventory guard, suspended and removed actors, self-dispatch, leak scan, idempotent replay, ops fallback | `apps/api/src/fulfillment-matrix.integration.test.ts` | 34 |
+| Duplicate delivery over real PostgreSQL and Redis | `apps/worker/src/fulfillment-delivery.integration.test.ts` | 1 |
+
+New tests: 108 (domain integration 179 to 252, API +34, worker +1). Shared fixtures: `proving.test-support.ts`; two test-support additions (`policyPort` `version`, `createWorld` `pool`).
+
+**Acceptance criteria:** matrix covers every command and query of sections 7 and 8 with every denied cell tested (met; the six actor-taking queries and the four route-authorised ones are named); audit rows exist for each manual action and none holds an address or coordinates (met after F-1 and F-2); dependency failure, timeout and unknown answer each end in manual dispatch or a write-nothing refusal (met, 11 shapes); the retry and duplicate-delivery battery passes on a real PostgreSQL and Redis (met); architecture dependency tests pass (battery).
+
+**Open decisions:** OD-W4-01 (decided, option A: the audited script is now fully audited) and OD-W4-09 (open: technician DTOs are area level only, scanned for the values of the requester, property, case, address and coordinates, before and after acceptance). No value was invented.
