@@ -59,7 +59,7 @@ Each "broken by hand" row is run once and recorded in section 5.
 - J2 and J5: the real proof is the domain refusing analysis of a held case (`DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED`, hand-break 3); the provider counter of 0 is the stand-in's own behaviour.
 - J3: "malformed" is classified by the stand-in; the domain validator is proven by the unregistered-version control (hand-break 2).
 - J6: the upload-block half is the proven claim; the send-stop half tests the stand-in's own consent re-read (the orchestrator's suite proves the real one).
-- Each journey asserts the exact outbox event sequence and the exact audit actions, so a missing worker-leg or reviewer row fails. The log scan is order dependent (runs last).
+- Each journey asserts the exact multiset of outbox events (plus only the causally guaranteed pairwise orders; events written in one transaction are deliberately unordered) and the exact audit actions, so a missing worker-leg or reviewer row fails. The log scan is order dependent (runs last).
 
 ## 5. Completion
 

@@ -512,12 +512,38 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       'SELECT correlation_id, actor_type, action FROM platform.audit_events WHERE resource_id = ANY($1)',
       [[j.caseId, j.reviewId].filter((x) => x !== '')],
     );
-    // the exact audit actions: a missing worker-leg or reviewer row fails
+    // the exact audit actions as a multiset (order is not asserted): a missing row fails
     expect(audits.map((r) => r.action).sort()).toEqual([...expected.audits].sort());
     for (const row of audits) expect(row.correlation_id).toBe(j.corr);
     // every outbox row of the case, written by the API, the worker leg or the reviewer
     const rows = await outbox(j.caseId);
-    expect(await trail(j.caseId)).toEqual([...expected.events]);
+    // the exact multiset of events (nothing missing, nothing extra) ...
+    const seen = await trail(j.caseId);
+    expect([...seen].sort()).toEqual([...expected.events].sort());
+    // ... and only the causally guaranteed orders, each a separate commit after its cause.
+    // Deliberately UNORDERED: `safety_escalated` versus `ai_analysis_completed` (and the review
+    // request written beside them), and `human_review_completed` versus `diagnostic_result_ready`
+    // (and `preliminary_scope_created`) of the reviewer's conclude. Each group is written in one
+    // transaction, so the outbox read order inside it is not a guarantee.
+    const AFTER: readonly (readonly [string, string])[] = [
+      ['diagnostic_case_created', 'media_upload_authorized'],
+      ['media_upload_authorized', 'media_uploaded'],
+      ['media_uploaded', 'diagnostic_case_submitted'],
+      ['diagnostic_case_created', 'diagnostic_case_submitted'],
+      ['diagnostic_case_submitted', 'ai_analysis_started'],
+      ['diagnostic_case_submitted', 'human_review_requested'],
+      ['ai_analysis_started', 'ai_analysis_completed'],
+      ['ai_analysis_started', 'safety_escalated'],
+      ['ai_analysis_started', 'human_review_requested'],
+      ['ai_analysis_completed', 'diagnostic_result_ready'],
+      ['human_review_requested', 'human_review_completed'],
+      ['human_review_requested', 'diagnostic_case_safety_closed'],
+    ];
+    for (const [cause, effect] of AFTER) {
+      const c = seen.indexOf(cause);
+      const e = seen.indexOf(effect);
+      if (c >= 0 && e >= 0) expect(c, `${cause} before ${effect}`).toBeLessThan(e);
+    }
     for (const row of rows) expect(row.correlation_id).toBe(j.corr);
     // the case's rows never name a person by anything but an internal id
     for (const row of audits) expect(row.actor_type).toMatch(/^(user|system)$/);
