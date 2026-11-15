@@ -10,6 +10,7 @@ import {
   runSuspendUser,
   runVerifyUser,
 } from '../../infrastructure/repositories/account-transitions.js';
+import { exportRequestRepository } from '../../infrastructure/repositories/export-request-repository.js';
 import { deletionRequestRepository } from '../../infrastructure/repositories/deletion-request-repository.js';
 import { applicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import {
@@ -84,6 +85,8 @@ export interface IdentityStore {
   readonly markDeletionRequestDue: typeof deletionRequestRepository.markDue;
   readonly listDueDeletionRequests: typeof deletionRequestRepository.listDue;
   readonly lockUserForDeletionRequest: typeof deletionRequestRepository.lockUser;
+  readonly recordExportRequest: typeof exportRequestRepository.record;
+  readonly findLatestReadyExport: typeof exportRequestRepository.findLatestReady;
   readonly loadHousehold: typeof householdRepository.loadHousehold;
   readonly lockUsersForShare: typeof lockUsersForShare;
   readonly actorRefusal: typeof actorRefusal;
@@ -150,6 +153,10 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
     deletionRequestRepository.listDue(...args),
   lockUserForDeletionRequest: (...args: Parameters<typeof deletionRequestRepository.lockUser>) =>
     deletionRequestRepository.lockUser(...args),
+  recordExportRequest: (...args: Parameters<typeof exportRequestRepository.record>) =>
+    exportRequestRepository.record(...args),
+  findLatestReadyExport: (...args: Parameters<typeof exportRequestRepository.findLatestReady>) =>
+    exportRequestRepository.findLatestReady(...args),
   loadHousehold: (...args: Parameters<typeof householdRepository.loadHousehold>) =>
     householdRepository.loadHousehold(...args),
   lockUsersForShare,

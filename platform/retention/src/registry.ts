@@ -164,6 +164,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     blockedBy: 'the requirement that binds the first webhook provider (FD-11 open)',
   }),
   Object.freeze({
+    id: 'identity-privacy-export',
+    owner: '@fixora/domain-customer-identity',
+    table: 'identity.export_requests',
+    classification: 'RESTRICTED',
+    description:
+      'Finished privacy-export bundles (FIX-ID-006 Part C): a READY request whose ready_at is past the window becomes EXPIRED; the cleanup pass then deletes the private bundle and section objects. The row keeps ids, states and instants only.',
+    status: 'deferred',
+    reason:
+      'Founder round 15 (OD-ID-006-02) decided the window: the generated export bundle is deleted 7 days after it is ready, so the window is { days: 7 } and the operation is PRIVACY_EXPORT_RETENTION. The class stays dark because no export can exist until the owner-cued composition of the export storage (runbook account-erasure.md): it is activated by one reviewed registry change with the window and source, its binding in apps/worker/src/retention.ts, and that composition.',
+    blockedBy:
+      'the owner-cued composition of the privacy export storage and jobs (founder round 15 sets the 7-day window)',
+  }),
+  Object.freeze({
     id: 'diagnosis-raw-media',
     owner: '@fixora/domain-diagnosis-ai',
     table: 'diagnosis.media_assets',

@@ -235,11 +235,14 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'ChangeOrganizationMemberRoles',
       'RequestAccountDeletion',
       'CancelAccountDeletion',
+      'RequestDataExport',
+      'IssueExportDownloadLink',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 8), [
       'ListOrganizationMembers',
       'GetConsentHistory',
       'GetAccountDeletionStatus',
+      'GetPrivacyExportStatus',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 9), [
       'USER_REINSTATED',
@@ -252,6 +255,8 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'ACCOUNT_DELETION_REQUESTED',
       'ACCOUNT_DELETION_CANCELLED',
       'ACCOUNT_ERASURE_REQUESTED',
+      'PRIVACY_EXPORT_REQUESTED',
+      'PRIVACY_EXPORT_READY',
     ]);
   });
 

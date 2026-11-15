@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 19,
+  version: 20,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -387,6 +387,42 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 19,
       description:
         'The Fulfillment consumer of DIAGNOSTIC_RESULT_READY (FIX-FUL-004, ADR-0012 R4): records one decision on each open request of the diagnostic case and changes nothing else (decision D-8); writes only fulfillment rows. It withdraws nothing and is not accepted by WithdrawAdmission.',
+    }),
+    Object.freeze({
+      key: 'customer-identity.privacy-export-assembly',
+      actor_id: '1f092a8f-be08-4e8a-805c-45f47fb856cf',
+      kind: 'job',
+      owner: 'FIX-ID-006',
+      since: 20,
+      description:
+        "The Customer & Identity privacy-export preparation job (FIX-ID-006 Part C): writes Identity's own export section, assembles the bundle only when every section exists, marks the export ready or failed.",
+    }),
+    Object.freeze({
+      key: 'customer-identity.export-cleanup',
+      actor_id: 'fd7ddb55-34fa-4e96-adfd-4584fcdb4c6d',
+      kind: 'job',
+      owner: 'FIX-ID-006',
+      since: 20,
+      description:
+        "The Customer & Identity export object cleanup pass (FIX-ID-006 Part C): deletes the section and bundle objects of expired or failed exports through the store's confirmed delete.",
+    }),
+    Object.freeze({
+      key: 'home-intelligence.privacy-export',
+      actor_id: '0b4969b5-9a35-4c9e-a2c8-13a2fab57ec9',
+      kind: 'consumer',
+      owner: 'FIX-ID-006',
+      since: 20,
+      description:
+        "The Home Intelligence consumer of PRIVACY_EXPORT_REQUESTED (FIX-ID-006 Part C): writes the requester's own Home Intelligence export section as a private object.",
+    }),
+    Object.freeze({
+      key: 'diagnosis-ai.privacy-export',
+      actor_id: '1adae25b-51db-4929-809f-a99a1f34a157',
+      kind: 'consumer',
+      owner: 'FIX-ID-006',
+      since: 20,
+      description:
+        "The Diagnosis & AI consumer of PRIVACY_EXPORT_REQUESTED (FIX-ID-006 Part C): writes the requester's own diagnosis export section (cases and a media list, no media bytes) as a private object.",
     }),
   ]),
 });

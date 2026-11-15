@@ -20,6 +20,15 @@ export {
   readObjectMetadata,
 } from './metadata.js';
 export type { DataClassification, ObjectMetadata } from './metadata.js';
+export {
+  PRIVACY_EXPORT_BUNDLE,
+  PRIVACY_EXPORT_PREFIX,
+  type ObjectBytesStore,
+  type PrivacyExportStorage,
+  createPrivacyExportStorage,
+  privacyExportKey,
+  withObjectBytes,
+} from './bytes.js';
 export { createR2ObjectStore } from './r2.js';
 export type { R2ObjectStoreOptions } from './r2.js';
 export type {

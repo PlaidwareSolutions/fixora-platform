@@ -124,6 +124,8 @@ consumes:
   - TRUST_RISK_DELETION_CLEARED
   - TRUST_RISK_DELETION_VETOED
   - TRUST_RISK_DELETION_REOPENED
+  # Amendment 2026-11-14 (FIX-ID-006 Part C, founder round 15): the privacy export section
+  - PRIVACY_EXPORT_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

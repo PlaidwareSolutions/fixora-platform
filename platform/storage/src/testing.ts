@@ -1,6 +1,7 @@
 import { SecretValue } from '@fixora/platform-config';
 
 import { isObjectKey } from './keys.js';
+import type { ObjectBytesStore } from './bytes.js';
 import { isContentType, isSizeBytes } from './metadata.js';
 import type {
   ObjectStore,
@@ -124,4 +125,46 @@ export function createMemoryObjectStore(
       );
     },
   });
+}
+
+/**
+ * Test-only: a memory store with server-side bytes (`ObjectBytesStore`): `write` keeps the bytes
+ * (an existing object counts as written, as against R2), `read` returns them, and the signed links,
+ * `inspect` and `delete` are the memory store's.
+ */
+export interface MemoryObjectBytesStore extends MemoryObjectStore, ObjectBytesStore {}
+
+export function createMemoryObjectBytesStore(
+  options: Parameters<typeof createMemoryObjectStore>[0] = {},
+): MemoryObjectBytesStore {
+  const base = createMemoryObjectStore(options);
+  const bytes = new Map<string, Uint8Array>();
+  const store: MemoryObjectBytesStore = {
+    ...base,
+    delete(key: string): Promise<void> {
+      bytes.delete(key);
+      return base.delete(key, undefined as never);
+    },
+    remove(key: string): void {
+      bytes.delete(key);
+      base.remove(key);
+    },
+    write(key, object): Promise<void> {
+      if (!isObjectKey(key)) return Promise.reject(new TypeError('write: needs a valid key'));
+      if (!bytes.has(key)) {
+        base.put(key, {
+          contentType: object.contentType,
+          sizeBytes: Math.max(1, object.bytes.byteLength),
+        });
+        bytes.set(key, new Uint8Array(object.bytes));
+      }
+      return Promise.resolve();
+    },
+    read(key): Promise<Uint8Array | undefined> {
+      if (!isObjectKey(key)) return Promise.reject(new TypeError('read: needs a valid key'));
+      const found = bytes.get(key);
+      return Promise.resolve(found === undefined ? undefined : new Uint8Array(found));
+    },
+  };
+  return store;
 }

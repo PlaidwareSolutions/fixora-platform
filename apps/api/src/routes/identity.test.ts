@@ -107,6 +107,34 @@ const TABLE: readonly Row[] = [
     false,
     false,
   ],
+  [
+    'GET',
+    '/api/v1/me/data-export',
+    'getPrivacyExportStatus',
+    'data-export.read',
+    false,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/me/data-export',
+    'requestDataExport',
+    'data-export.request',
+    true,
+    false,
+    false,
+  ],
+  // not idempotent on purpose: a stored idempotent response would keep the bearer link for 30 days
+  [
+    'POST',
+    '/api/v1/me/data-export/download-link',
+    'issueExportDownloadLink',
+    'data-export.download',
+    false,
+    false,
+    false,
+  ],
   ['POST', '/api/v1/households', 'createHousehold', 'household.create', true, false, false],
   ['GET', '/api/v1/households/:householdId', 'getHousehold', 'household.read', false, false, false],
   [
@@ -265,7 +293,10 @@ describe('the Customer & Identity route table (AC-01)', () => {
     for (const route of ROUTES) {
       expect(route.auth, route.operationId).toBe('authenticated');
       expect(route.access, route.operationId).toBeDefined();
-      expect(route.idempotency === 'required', route.operationId).toBe(route.method !== 'GET');
+      // the download link is a POST that must not be idempotent (the stored response would hold the link)
+      expect(route.idempotency === 'required', route.operationId).toBe(
+        route.method !== 'GET' && route.operationId !== 'issueExportDownloadLink',
+      );
       expect(route.errors.length > 0 || route.method === 'GET', route.operationId).toBe(true);
     }
     expect(
@@ -289,6 +320,7 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'getCurrentUserContext',
       'getEffectiveConsent',
       'getHousehold',
+      'getPrivacyExportStatus',
       'getPropertyAccess',
       'listHouseholdMembers',
     ]);
@@ -310,8 +342,8 @@ describe('the Customer & Identity route table (AC-01)', () => {
     expect(
       new Set([...ROUTES, ...ORGANIZATION_ROUTES].map((route) => route.access?.permission.key))
         .size,
-    ).toBe(33);
-    expect(declared.size).toBe(33);
+    ).toBe(36);
+    expect(declared.size).toBe(36);
   });
 
   test('self-service routes pass the acting user; an unregistered principal has none', async () => {
@@ -331,6 +363,9 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'getAccountDeletionStatus',
       'requestAccountDeletion',
       'cancelAccountDeletion',
+      'getPrivacyExportStatus',
+      'requestDataExport',
+      'issueExportDownloadLink',
       'createHousehold',
     ]) {
       expect(await resourceOf(operationId, {}), operationId).toEqual({ type: 'user', id: USER });

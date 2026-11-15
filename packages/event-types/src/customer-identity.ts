@@ -173,3 +173,17 @@ export interface AccountErasureRequestedPayloadV1 {
   readonly trigger: 'ACCOUNT_DELETION';
   readonly requested_at: string;
 }
+
+/** `RequestDataExport` (FIX-ID-006 Part C). Identifiers and the instant only. */
+export interface PrivacyExportRequestedPayloadV1 {
+  readonly export_id: string;
+  readonly user_id: string;
+  readonly requested_at: string;
+}
+
+/** The export bundle is complete (FIX-ID-006 Part C). Identifiers and the instant only. */
+export interface PrivacyExportReadyPayloadV1 {
+  readonly export_id: string;
+  readonly user_id: string;
+  readonly ready_at: string;
+}

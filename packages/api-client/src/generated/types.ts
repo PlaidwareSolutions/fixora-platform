@@ -145,6 +145,31 @@ export type AccountDeletionStatusResponse = {
   } | null;
 };
 
+/** A data export request of the acting user. REQUESTED and PREPARING both mean the bundle is not ready. */
+export type ExportRequestResponse = {
+  readonly export_id: string;
+  readonly state: "REQUESTED" | "PREPARING" | "READY" | "FAILED" | "EXPIRED";
+  readonly requested_at: string;
+  readonly ready_at: string | null;
+};
+
+/** The acting user's most recent data export request, or null. */
+export type PrivacyExportStatusResponse = {
+  readonly request: {
+    readonly export_id: string;
+    readonly state: "REQUESTED" | "PREPARING" | "READY" | "FAILED" | "EXPIRED";
+    readonly requested_at: string;
+    readonly ready_at: string | null;
+  } | null;
+};
+
+/** A short-lived signed read of the finished export bundle. A bearer link, never stored or logged. */
+export type ExportDownloadResponse = {
+  readonly export_id: string;
+  readonly download_url: string;
+  readonly expires_at: string;
+};
+
 /** A consent grant or withdrawal; the body may be empty. */
 export type ConsentRequest = {
   readonly policy_or_terms_version?: string;
@@ -2281,6 +2306,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ConsentRequest;
     readonly data: ConsentStateResponse;
+  };
+  readonly getPrivacyExportStatus: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PrivacyExportStatusResponse;
+  };
+  readonly requestDataExport: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ExportRequestResponse;
+  };
+  readonly issueExportDownloadLink: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ExportDownloadResponse;
   };
   readonly getAccountDeletionStatus: {
     readonly params: undefined;

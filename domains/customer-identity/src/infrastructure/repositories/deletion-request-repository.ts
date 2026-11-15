@@ -209,6 +209,18 @@ export const deletionRequestRepository = Object.freeze({
     return row === undefined ? undefined : toRequest(row);
   },
 
+  /** Every request of the user, oldest first (the export's identity section). */
+  async listForUser(tx: Transaction, userId: string): Promise<readonly DeletionRequest[]> {
+    const operation = 'listDeletionRequestsForUser';
+    assertTransaction(tx, operation);
+    assertUuid(userId, operation, 'userId');
+    const result = await tx.query<RequestRow>(
+      `SELECT ${COLUMNS} FROM identity.deletion_requests WHERE user_id = $1 ORDER BY requested_at, id`,
+      [userId],
+    );
+    return Object.freeze(result.rows.map(toRequest));
+  },
+
   /** The requests due for the workflow: see `SELECT_DUE_SQL`. */
   async listDue(
     tx: Transaction,

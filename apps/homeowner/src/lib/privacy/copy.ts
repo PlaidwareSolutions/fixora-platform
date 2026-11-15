@@ -72,3 +72,23 @@ export const STEP_UP_COPY = Object.freeze({
   heading: 'Sign in again to continue',
   body: 'For your security, closing your account or asking for its deletion needs a sign-in from the last 15 minutes. Sign in again, then choose the action once more.',
 });
+
+/**
+ * The data export section (FIX-ID-006 Part C; founder round 15). The file format, timing and retention
+ * values are the founder's and are not restated here as promises: no period, deadline or size is
+ * written on the screen (a source scan holds that). Placeholder wording, not for release.
+ */
+export const EXPORT_COPY = Object.freeze({
+  heading: 'Get a copy of your data',
+  body: 'You can ask for a copy of your account data and your own records. Shared household records are not included. It is prepared as one archive of JSON files and is ready to download when this page says so.',
+  request: 'Request a copy',
+  requestAgain: 'Request a new copy',
+  preparing:
+    'Your copy is being prepared. Come back to this page: the download appears here once it is complete.',
+  ready: 'Your copy is ready.',
+  download: 'Download my copy',
+  failed:
+    'Your copy could not be completed. Nothing partial is offered. You can request it again or contact support.',
+  expired: 'Your earlier copy is no longer available. You can request a new one.',
+  unavailable: 'Requesting a copy is not available yet.',
+});

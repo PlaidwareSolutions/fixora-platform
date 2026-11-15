@@ -82,6 +82,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'identity-privacy-export',
+        'deferred',
+        '@fixora/domain-customer-identity',
+        'identity.export_requests',
+        'RESTRICTED',
+      ],
+      [
         'diagnosis-raw-media',
         'deferred',
         '@fixora/domain-diagnosis-ai',
@@ -123,11 +130,17 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     expect(deferred.map((entry) => [entry.id, entry.blockedBy])).toEqual([
       ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
       // FIX-DIAG-008 Q-8: decided (FD-14 statement 5) but dark until OD-0011-2 is answered
+      // FIX-ID-006 Part C: the 7-day window is decided (founder round 15) but the class is dark until the composition
+      ['identity-privacy-export', expect.stringContaining('privacy export')],
       ['diagnosis-raw-media', expect.stringContaining('OD-0011-2')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
-        entry.id === 'diagnosis-raw-media' ? /FD-14 statement 5/ : /redelivery horizon/,
+        entry.id === 'diagnosis-raw-media'
+          ? /FD-14 statement 5/
+          : entry.id === 'identity-privacy-export'
+            ? /round 15/
+            : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

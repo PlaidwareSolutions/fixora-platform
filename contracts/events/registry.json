@@ -258,6 +258,30 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "PRIVACY_EXPORT_REQUESTED",
+      "event_type": "fixora.customer_identity.privacy_export_requested",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/privacy_export_requested.v1.schema.json",
+      "examples": "customer-identity/privacy_export_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "PRIVACY_EXPORT_READY",
+      "event_type": "fixora.customer_identity.privacy_export_ready",
+      "owner": "customer-identity",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/privacy_export_ready.v1.schema.json",
+      "examples": "customer-identity/privacy_export_ready.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "ORGANIZATION_MEMBERSHIP_STARTED",
       "event_type": "fixora.customer_identity.organization_membership_started",
       "owner": "customer-identity",

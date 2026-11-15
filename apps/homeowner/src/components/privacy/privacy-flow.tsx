@@ -1,10 +1,16 @@
 'use client';
 
-import type { ApiFailure, ClientState } from '@fixora/api-client';
+import {
+  type ApiFailure,
+  type ClientState,
+  classifyFailure,
+  createCorrelation,
+} from '@fixora/api-client';
 import { useState } from 'react';
 
 import { useServices, useSessionStatus } from '../../lib/app-context';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
+import { isExpiredAnswer } from '../../lib/commands';
 import { useLoad } from '../../lib/use-server';
 import { StateView } from '../state-view';
 import { PrivacyView } from './privacy-view';
@@ -22,7 +28,7 @@ interface Failure {
  * changes nothing; the client never decides recency itself. Nothing is stored in the browser.
  */
 export function PrivacyFlow() {
-  const { api } = useServices();
+  const { api, session } = useServices();
   const status = useSessionStatus();
   const me = useLoad(
     (correlationId) => api.call('getCurrentUserContext', { correlationId }),
@@ -40,7 +46,12 @@ export function PrivacyFlow() {
     (correlationId) => api.call('getAccountDeletionStatus', { correlationId }),
     'privacy-deletion',
   );
+  const dataExport = useLoad(
+    (correlationId) => api.call('getPrivacyExportStatus', { correlationId }),
+    'privacy-export',
+  );
   const reload = () => {
+    dataExport.retry();
     me.retry();
     consents.retry();
     history.retry();
@@ -52,6 +63,51 @@ export function PrivacyFlow() {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   // set from the server's own answer to the closure: a closed account may read nothing but itself
   const [closedNow, setClosedNow] = useState(false);
+
+  const requestExport = async () => {
+    setFailure(undefined);
+    setStepUp(false);
+    setNotice(undefined);
+    const outcome = await commands.run('request-export', 'request-export', (intent) =>
+      api.call('requestDataExport', {
+        idempotencyKey: intent.idempotencyKey,
+        correlationId: intent.correlationId,
+      }),
+    );
+    if (outcome.ok) {
+      setNotice('Your request for a copy of your data is recorded.');
+      dataExport.retry();
+    } else if (outcome.state === 'session_expired') setStepUp(true);
+    else setFailure({ state: outcome.state, failure: outcome.failure });
+  };
+  const downloadExport = async () => {
+    setFailure(undefined);
+    setStepUp(false);
+    setNotice(undefined);
+    // the download link is not idempotent (a stored response would keep the bearer link): no key
+    const { correlationId } = createCorrelation();
+    const answer = await session.withRenewal(
+      () => api.call('issueExportDownloadLink', { correlationId }),
+      isExpiredAnswer,
+    );
+    if (answer.ok) {
+      // a short-lived signed read: opened once, never stored or logged by the app
+      window.location.assign(answer.data.download_url);
+      return;
+    }
+    const state = classifyFailure(answer.failure);
+    if (state === 'session_expired') setStepUp(true);
+    else if (state === 'not_found') dataExport.retry();
+    else setFailure({ state, failure: answer.failure });
+  };
+  const exportProps =
+    dataExport.result.phase === 'success'
+      ? {
+          dataExport: dataExport.result.data.request,
+          onRequestExport: () => void requestExport(),
+          onDownloadExport: () => void downloadExport(),
+        }
+      : {};
 
   const isClosed =
     closedNow || (me.result.phase === 'success' && me.result.data.account_status === 'CLOSED');
@@ -106,6 +162,7 @@ export function PrivacyFlow() {
         pending={commands.pending}
         stepUp={stepUp && status === 'session_expired'}
         notice={notice}
+        {...exportProps}
         failure={
           failure === undefined ? null : (
             <StateView state={failure.state} reference={failure.failure.correlationId} />
@@ -193,6 +250,7 @@ export function PrivacyFlow() {
       pending={commands.pending}
       stepUp={stepUp && status === 'session_expired'}
       notice={notice}
+      {...exportProps}
       failure={
         failure === undefined ? null : (
           <StateView

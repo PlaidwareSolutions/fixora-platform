@@ -361,6 +361,30 @@ export const IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE = defineError({
   description: 'The request has moved past REQUESTED. Raised with no details.',
 });
 
+/** No privacy-export storage is composed: nothing is written (FIX-ID-006 Part C, plan C9). */
+export const IDENTITY_EXPORT_UNAVAILABLE = defineError({
+  code: 'IDENTITY_EXPORT_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: false,
+  message: 'Data export is not available yet.',
+  owner: 'FIX-ID-006',
+  description:
+    'The deployment composes no export storage. Raised with no details; nothing was written.',
+});
+
+/** The user has no export that can be downloaded: none is ready, or it has expired (FIX-ID-006 Part C). */
+export const IDENTITY_EXPORT_NOT_FOUND = defineError({
+  code: 'IDENTITY_EXPORT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'There is no export ready to download.',
+  owner: 'FIX-ID-006',
+  description:
+    'Raised with no details: another user, a missing, a failed and an expired export are indistinguishable.',
+});
+
 /**
  * A Trust & Risk re-open decision reached the erasure intent before the veto it follows
  * (FIX-ID-006 Part B; the HOME_WAITLIST_DELETION_OUT_OF_ORDER precedent). Consumer-only, retryable:
@@ -407,4 +431,6 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND,
   IDENTITY_DELETION_REQUEST_NOT_FOUND,
   IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE,
+  IDENTITY_EXPORT_UNAVAILABLE,
+  IDENTITY_EXPORT_NOT_FOUND,
 ] as const);

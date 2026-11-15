@@ -62,6 +62,9 @@ operations:
     # amendment of 2026-11-12 (FIX-ID-006 Part A; proposed amendment A-5)
     - RequestAccountDeletion
     - CancelAccountDeletion
+    # amendment of 2026-11-14 (FIX-ID-006 Part C)
+    - RequestDataExport
+    - IssueExportDownloadLink
   # Section 8
   queries:
     - GetCurrentUserContext
@@ -77,6 +80,8 @@ operations:
     # amendment of 2026-11-12 (FIX-ID-006 Part A)
     - GetConsentHistory
     - GetAccountDeletionStatus
+    # amendment of 2026-11-14 (FIX-ID-006 Part C)
+    - GetPrivacyExportStatus
   # Section 16
   jobs:
     - ExpireHouseholdInvitations
@@ -117,6 +122,9 @@ publishes:
   - ACCOUNT_DELETION_CANCELLED
   # amendment of 2026-11-12 (FIX-ID-006 Part B, ADR-0017)
   - ACCOUNT_ERASURE_REQUESTED
+  # amendment of 2026-11-14 (FIX-ID-006 Part C, founder round 15)
+  - PRIVACY_EXPORT_REQUESTED
+  - PRIVACY_EXPORT_READY
 # Section 10, and the amendment of 2026-11-03 (USER_DELETION_DUE)
 consumes:
   - PROPERTY_CREATED

@@ -1,6 +1,6 @@
 # FIX-ID-006 - Customer & Identity: homeowner privacy controls and data export
 
-**Status:** IN PROGRESS (Part A on branch `req/FIX-ID-006-privacy-controls`; Parts B and C follow)  
+**Status:** IN PROGRESS (Parts A, B and C implemented and awaiting merge; DONE only by the reconciliation after the merge)  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 16 of 20  
 **Priority:** P0  
@@ -12,7 +12,7 @@
 
 **Early start (analysis, not an approval):** CANNOT START before the Wave 1 exit gate as a whole. Part of it could: the consent overview and withdrawal screens need only FIX-ID-005 and FIX-HO-001, but the screens live in `apps/homeowner` (the FIX-HO-001 file-ownership rule), and the export and deletion parts need counsel (OD-W2-07, OD-0011-2). The export of diagnosis media also needs FIX-DIAG-004. The catalog places it in Wave 2 "before the first invited homeowners". The owner has not approved any early start.
 
-**Plan amendments (2026-11-12, `docs/implementation/FIX-ID-006-plan.md`):** the requirement ships in three parts. **Part A** (consent overview and history, closure behind a recent sign-in, `RequestAccountDeletion` / `CancelAccountDeletion` / `GetAccountDeletionStatus`, the workflow predicate, the Account/Privacy screens): built. **Part B** (Identity's ADR-0017 intent protocol, AC-07): not built. **Part C** (export, AC-04 to AC-06): not built. Closing an account opens a deletion request (counsel round 14, plan D5); an explicit request does not close the account.
+**Plan amendments (2026-11-12, `docs/implementation/FIX-ID-006-plan.md`):** the requirement ships in three parts. **Part A** (consent overview and history, closure behind a recent sign-in, `RequestAccountDeletion` / `CancelAccountDeletion` / `GetAccountDeletionStatus`, the workflow predicate, the Account/Privacy screens): built. **Part B** (Identity's ADR-0017 intent protocol, AC-07): built. **Part C** (export, AC-04 to AC-06, with founder round 15's values): built, switched off until the owner-cued composition (`docs/runbooks/account-erasure.md`). Closing an account opens a deletion request (counsel round 14, plan D5); an explicit request does not close the account.
 
 ## Business Objective
 
