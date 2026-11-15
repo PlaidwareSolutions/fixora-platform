@@ -38,12 +38,13 @@ describe('the client reporter (FIX-TECH-001 D9)', () => {
     expect(seen).toEqual([]);
   });
 
-  it('lists the funnel events once each, and only the three of this app', () => {
+  it('lists the funnel events once each, and only the four of this app', () => {
     expect(new Set(FUNNEL_EVENTS).size).toBe(FUNNEL_EVENTS.length);
     expect([...FUNNEL_EVENTS]).toEqual([
       'sign_in_started',
       'sign_in_completed',
       'technician_context_viewed',
+      'job_offers_viewed',
     ]);
   });
 });

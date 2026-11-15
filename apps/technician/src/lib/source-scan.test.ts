@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { CONTEXT_OPERATIONS } from './context';
+import { OFFER_OPERATIONS } from './offers';
 
 /**
  * FIX-TECH-001 source scans: the app calls only the three self-scoped operations, decides from no
@@ -55,7 +56,12 @@ describe('FIX-TECH-001 source scans', () => {
     // the only writes: accepting the person's own invitation and, only when the server says the
     // person has no account yet, registering that same person (the invitation acceptance screen)
     expect([...named].sort()).toEqual(
-      [...CONTEXT_OPERATIONS, 'acceptOrganizationInvitation', 'registerUser'].sort(),
+      [
+        ...CONTEXT_OPERATIONS,
+        ...OFFER_OPERATIONS,
+        'acceptOrganizationInvitation',
+        'registerUser',
+      ].sort(),
     );
   });
 
@@ -64,6 +70,20 @@ describe('FIX-TECH-001 source scans', () => {
       const text = code(file);
       expect(text, file).not.toMatch(/role_keys|roleKeys|household_role/);
       expect(text, file).not.toMatch(/\/api\/v1\/(manage|contractors\/\{)/);
+    }
+  });
+
+  it('FIX-TECH-002: the inbox never accepts or declines and reads no address-like field', () => {
+    for (const file of files) {
+      const text = code(file);
+      expect(text, file).not.toMatch(/acceptJobOffer|declineJobOffer/);
+    }
+    for (const file of [join(SRC, 'lib/offers.ts'), join(SRC, 'components/job-offers.tsx')]) {
+      const text = code(file);
+      expect(text, file).not.toMatch(
+        /street|address_line|latitude|longitude|\bprice|earning|distance|console\./i,
+      );
+      expect(text, file).not.toMatch(/service_request_id|service_region_id|property_id/);
     }
   });
 
