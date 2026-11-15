@@ -1,6 +1,6 @@
 # FIX-FUL-005 - Marketplace Fulfillment: authorization, policy, audit and failure tests
 
-**Status:** IN PROGRESS  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 05 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P0  
