@@ -439,10 +439,7 @@ export function takesFocus(detail: Detail): boolean {
   if (detail.phase === 'unconfirmed' || detail.phase === 'queued' || detail.phase === 'sending') {
     return detail.initial !== true;
   }
-  return (
-    detail.phase === 'settled' ||
-    (detail.phase === 'ready' && detail.form !== 'none')
-  );
+  return detail.phase === 'settled' || (detail.phase === 'ready' && detail.form !== 'none');
 }
 
 const VISUALLY_HIDDEN = {
