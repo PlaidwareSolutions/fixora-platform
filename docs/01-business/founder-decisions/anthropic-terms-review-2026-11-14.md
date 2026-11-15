@@ -6,7 +6,7 @@
 | Action by | The owner (pulled and filed the terms), with the engineering checklist below (round 16 mechanism) |
 | Documents | `anthropic-commercial-terms-2025-06-17.pdf` (the Commercial Terms of Service, effective 2025-06-17, saved 2026-11-14) and `anthropic-dpa-2025-02-24.pdf` (the Data Processing Addendum the terms incorporate, effective 2025-02-24, saved 2026-11-14) |
 | Register | OD-W2-09 (owner self-review adopted, round 16); FD-14 statement 7; ADR-0016 |
-| Status | **Open.** The checklist below awaits the owner's acceptance record; the production gate in `apps/ai-worker/src/analysis/real-provider/config.ts` flips only with that evidence |
+| Status | **Accepted 2026-11-14**: the self-review is complete and the acceptance is recorded in `anthropic-terms-acceptance-2026-11-14.md`. The production gate in `apps/ai-worker/src/analysis/real-provider/config.ts` flips citing that record, in the sealing session |
 
 Round 16 (`founder-round-16.md`) replaced counsel review with owner self-review for this item:
 engineering prepares the checklist of the published terms against the five written criteria, and the
@@ -42,7 +42,7 @@ and a new subprocessor arrives with a 15-day objection window (DPA C.3; the list
    read.
 2. Done 2026-11-14: the flagged-content exception is decided (option 2; FD-14 Amendment
    2026-11-14).
-3. The owner accepts the terms under the Fixora account and records what was accepted, when and by
-   which account, in this folder.
+3. Done 2026-11-14: accepted under the Fixora organization (`solutions@plaidware.com`), recorded in
+   `anthropic-terms-acceptance-2026-11-14.md`.
 4. Engineering flips the signed-terms constant with that evidence; only then the production key is
    sealed and `DIAGNOSIS_AI_PROVIDER` set, at the lead's cue (ADR-0016).
