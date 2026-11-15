@@ -2,6 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { APPOINTMENT_ACTION_OPERATIONS } from './appointment-actions';
+import { APPOINTMENT_OPERATIONS } from './appointments';
+import { AVAILABILITY_OPERATIONS } from './availability';
 import { CONTEXT_OPERATIONS } from './context';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
@@ -61,6 +64,9 @@ describe('FIX-TECH-001 source scans', () => {
         ...CONTEXT_OPERATIONS,
         ...OFFER_OPERATIONS,
         ...OFFER_ACTION_OPERATIONS,
+        ...APPOINTMENT_OPERATIONS,
+        ...APPOINTMENT_ACTION_OPERATIONS,
+        ...AVAILABILITY_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -90,8 +96,9 @@ describe('FIX-TECH-001 source scans', () => {
     }
   });
 
-  it('writes the profile to no storage; only the offer-intent store touches localStorage', () => {
-    for (const file of files.filter((f) => !f.endsWith(join('lib', 'pending-intents.ts')))) {
+  it('writes the profile to no storage; only the two intent stores touch localStorage', () => {
+    const stores = [join('lib', 'pending-intents.ts'), join('lib', 'action-intents.ts')];
+    for (const file of files.filter((f) => !stores.some((s) => f.endsWith(s)))) {
       expect(code(file), file).not.toMatch(/localStorage|indexedDB|document\.cookie/);
     }
   });
@@ -129,6 +136,58 @@ describe('FIX-TECH-001 source scans', () => {
     // nested call such as report({ x: f(), token }) cannot slip past
     for (const span of callSpans(screen, 'report')) {
       expect(span).not.toMatch(/\b(token|secret)\b/);
+    }
+  });
+
+  it('FIX-TECH-004: the schedule files hold no policy, log nothing, and read address or contact only in the allowlist module', () => {
+    const names = [
+      'lib/appointments.ts',
+      'lib/appointment-actions.ts',
+      'lib/action-intents.ts',
+      'lib/availability.ts',
+      'lib/time.ts',
+      'components/appointments.tsx',
+      'components/appointment-detail.tsx',
+      'components/availability.tsx',
+    ];
+    for (const name of names) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(/console\./);
+      // no rule of the server is restated: lead time, allowance, overlap, window length
+      expect(text, name).not.toMatch(
+        /RESCHEDULE_LIMIT_REACHED|TOO_SOON|TOO_FAR|lead[ _-]?time|\b14 \* 24/i,
+      );
+      expect(text, name).not.toMatch(/latitude|longitude|\bprice|earning|distance|role_keys/i);
+      // the request id is passed to one call and never put on the screen
+      expect(text, name).not.toMatch(/\{[^}]*requestId[^}]*\}\s*</);
+    }
+    // address and contact are read from the response in exactly one place; no component names the field of a response
+    for (const name of names.filter((n) => n !== 'lib/appointments.ts')) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /customer_disclosure|allowed_actions|service_address/,
+      );
+    }
+    // an action is never derived from the state word
+    for (const name of ['components/appointment-detail.tsx', 'lib/appointment-actions.ts']) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /state\s*===\s*'(SCHEDULED|CONFIRMED|UNSCHEDULED)'/,
+      );
+    }
+    // the only free-entry controls are the typed times and the reason radios
+    const detail = code(join(SRC, 'components/appointment-detail.tsx'));
+    expect(detail).not.toMatch(/<textarea|contentEditable/i);
+  });
+
+  it('FIX-TECH-004: times are never rendered in a guessed zone', () => {
+    for (const name of [
+      'components/appointments.tsx',
+      'components/appointment-detail.tsx',
+      'components/availability.tsx',
+    ]) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /timeZone:\s*(?!\s*'UTC')|America\/|toLocale|getTimezoneOffset/,
+      );
     }
   });
 });
