@@ -151,12 +151,10 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
 const ALLOW_EN_ROUTE = { allowed_actions: ['MARK_EN_ROUTE'] };
 const ALLOW_ARRIVED = { allowed_actions: ['MARK_ARRIVED'] };
 
-async function storedIntents(page: Page): Promise<Array<Record<string, unknown>>> {
+async function storedIntents(page: Page): Promise<Record<string, unknown>[]> {
   return page.evaluate((key) => {
     const raw = localStorage.getItem(key);
-    return raw === null
-      ? []
-      : (JSON.parse(raw) as { intents: Array<Record<string, unknown>> }).intents;
+    return raw === null ? [] : (JSON.parse(raw) as { intents: Record<string, unknown>[] }).intents;
   }, INTENTS_KEY);
 }
 
@@ -166,7 +164,9 @@ async function watchGeolocation(page: Page): Promise<() => Promise<number>> {
     const w = window as unknown as { __geo: number };
     w.__geo = 0;
     for (const name of ['getCurrentPosition', 'watchPosition'] as const) {
-      const original = navigator.geolocation?.[name]?.bind(navigator.geolocation);
+      const original = (navigator.geolocation as Geolocation | undefined)?.[name].bind(
+        navigator.geolocation,
+      );
       if (original === undefined) continue;
       navigator.geolocation[name] = ((...args: unknown[]) => {
         w.__geo += 1;
@@ -184,7 +184,7 @@ test.describe('the offer: only when the server says the step is offered', () => 
   }) => {
     await signInAs('homeowner');
     const posts = recordPosts(page);
-    const cases: Array<[string, Record<string, unknown>]> = [
+    const cases: [string, Record<string, unknown>][] = [
       ['CONFIRMED', {}],
       ['CONFIRMED', { allowed_actions: [] }],
       ['CONFIRMED', { allowed_actions: ['EN_ROUTE', 'ARRIVED', 'mark_en_route', '__proto__'] }],
