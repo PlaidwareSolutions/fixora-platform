@@ -4,4 +4,6 @@ export const ROUTES = Object.freeze({
   signIn: '/sign-in',
   /** The technician context: who I am as a technician, my company and my status, from the server. */
   home: '/home',
+  /** The job-offer inbox (FIX-TECH-002). */
+  offers: '/offers',
 });

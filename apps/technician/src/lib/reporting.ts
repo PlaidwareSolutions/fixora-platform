@@ -12,6 +12,7 @@ export const FUNNEL_EVENTS = Object.freeze([
   'sign_in_started',
   'sign_in_completed',
   'technician_context_viewed',
+  'job_offers_viewed',
 ] as const);
 
 export interface ClientReport {

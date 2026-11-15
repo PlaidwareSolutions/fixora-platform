@@ -134,3 +134,28 @@ input {
 .steps li[aria-current='step'] {
   font-weight: 700;
 }
+
+/* FIX-TECH-002: offer rows; status by text, never by colour alone */
+ul.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.offer[data-phase='expired'],
+.offer[data-phase='closed'] {
+  border-style: dashed;
+}
+.offer h3 {
+  margin: 0 0 0.5rem;
+}
+.offer dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+@media (max-width: 30rem) {
+  .offer dl,
+  .profile dl {
+    grid-template-columns: 1fr;
+  }
+}
