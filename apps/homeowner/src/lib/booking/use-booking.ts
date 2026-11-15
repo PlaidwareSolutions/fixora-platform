@@ -10,6 +10,7 @@ import { submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
 import type { BookingOffer, AllowedWindow } from './offer';
 import { signatureOf } from './offer';
+import { settleIntent } from './refusal';
 
 export type SendState =
   | { readonly phase: 'idle' }
@@ -33,7 +34,7 @@ export function useSend(caseId: string, offer: BookingOffer) {
     ): Promise<ServiceRequestCommandResponse | undefined> => {
       const ran = await guard.current.run(async () => {
         setState({ phase: 'sending' });
-        const signature = signatureOf(caseId, windows);
+        const signature = signatureOf(caseId, offer, windows);
         const known = book.current.intentFor('create', signature);
         const outcome = await submitCommand({
           session,
@@ -54,7 +55,7 @@ export function useSend(caseId: string, offer: BookingOffer) {
               correlationId: intent.correlationId,
             }),
         });
-        book.current.record('create', signature, outcome);
+        settleIntent(book.current, 'create', signature, outcome);
         if (outcome.ok) {
           reporter.report({
             kind: 'funnel',

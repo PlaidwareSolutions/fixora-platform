@@ -5,7 +5,13 @@ import { readBookingOffer, windowId } from '../../lib/booking/offer';
 import { CASE, at, rawOffer, resultWith } from '../../lib/booking/fixtures.test-support';
 import type { Outcome } from '../../lib/booking/request-view';
 import { BookingEntry } from './booking-entry';
-import { BookingForm, NoOfferView, RefusalView, RequestOutcomeView } from './booking-views';
+import {
+  BookingForm,
+  NoOfferView,
+  RefusalView,
+  RequestOutcomeView,
+  SentView,
+} from './booking-views';
 
 const noop = () => undefined;
 const offer = readBookingOffer(resultWith(rawOffer()));
@@ -109,7 +115,7 @@ describe('outcomes and refusals', () => {
       renderToStaticMarkup(<RequestOutcomeView outcome="matching" stale onRetry={noop} />),
     ).toContain('request-stale');
   });
-  it('a refusal says nothing was sent and offers the alternative of its kind', () => {
+  it('a refusal says nothing was sent and offers the waitlist only as a conditional option', () => {
     const waitlist = renderToStaticMarkup(
       <RefusalView
         refusal={{ kind: 'precondition', alternative: 'waitlist' }}
@@ -119,6 +125,10 @@ describe('outcomes and refusals', () => {
     );
     expect(waitlist).toContain('Nothing was sent');
     expect(waitlist).toContain('href="/waitlist"');
+    expect(waitlist).toContain('can&#x27;t be created right now');
+    expect(waitlist).toContain('If Fixora doesn&#x27;t serve your area yet');
+    // no claim that this homeowner is out of area, and no "here"
+    expect(waitlist).not.toMatch(/out of (the |our )?area|cannot take|for this job here|\bhere\b/i);
     const none = renderToStaticMarkup(
       <RefusalView
         refusal={{ kind: 'trade', alternative: 'none' }}
@@ -128,6 +138,18 @@ describe('outcomes and refusals', () => {
     );
     expect(none).not.toContain('/waitlist');
     expect(none).toContain('href="/support"');
+  });
+  it('each refusal kind has its own neutral sentence with no geographic or capability claim', () => {
+    const text = (
+      kind: 'trade' | 'urgency' | 'windows' | 'unavailable' | 'precondition' | 'other',
+    ) =>
+      renderToStaticMarkup(
+        <RefusalView refusal={{ kind, alternative: 'none' }} onChooseAgain={noop} onRetry={noop} />,
+      );
+    expect(text('trade')).toContain('This job can&#x27;t be booked right now.');
+    expect(text('urgency')).toContain('urgency can&#x27;t be booked online right now.');
+    for (const k of ['trade', 'urgency', 'precondition', 'other'] as const)
+      expect(text(k)).not.toMatch(/\bhere\b|for this job|area|cannot take/i);
   });
   it('no state shows a price or payment word', () => {
     const pages = [
@@ -148,5 +170,37 @@ describe('outcomes and refusals', () => {
       ),
     ].map((h) => h.replace(/<[^>]*>/g, ' '));
     for (const text of pages) expect(PRICE.test(text), text).toBe(false);
+  });
+});
+
+describe('focus and announcement (m3)', () => {
+  it('each step heading is a programmatic focus target', () => {
+    for (const html of [form('choose', 1), form('review', 1)])
+      expect(html).toMatch(/<h1 id="booking-heading" tabindex="-1">/);
+    const refused = renderToStaticMarkup(
+      <RefusalView
+        refusal={{ kind: 'trade', alternative: 'none' }}
+        onChooseAgain={noop}
+        onRetry={noop}
+      />,
+    );
+    expect(refused).toMatch(/<h1 id="refusal-heading" tabindex="-1">/);
+    expect(renderToStaticMarkup(<SentView requestId={CASE} />)).toMatch(
+      /<h1 id="sent-heading" tabindex="-1">/,
+    );
+  });
+  it('while sending, a polite status is announced and the send button stays focusable', () => {
+    const sending = form('review', 1, true);
+    expect(sending).toMatch(/data-testid="booking-sending"[^>]*>Sending your request/);
+    expect(sending).toContain('aria-live="polite"');
+    expect(sending).toMatch(/aria-disabled="true"[^>]*data-testid="booking-send"/);
+    expect(/<button[^>]*\bdisabled=""[^>]*data-testid="booking-send"/.test(sending)).toBe(false);
+    // the status region exists, empty, before sending so the change is announced
+    expect(form('review', 1)).toMatch(/data-testid="booking-sending"[^>]*><\/p>/);
+  });
+  it('the sent view keeps a link to the request when the move on does not happen (m7)', () => {
+    const html = renderToStaticMarkup(<SentView requestId={CASE} />);
+    expect(html).toContain(`/diagnose/request?request=${CASE}`);
+    expect(html).toContain('No technician is booked yet');
   });
 });

@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { useEffect, useRef } from 'react';
 
 import { type AllowedWindow, type BookingOffer, windowId } from '../../lib/booking/offer';
 import type { Outcome } from '../../lib/booking/request-view';
@@ -28,6 +31,21 @@ export function windowLabel(w: AllowedWindow): string {
   return `${day.format(new Date(w.startsAt))} to ${clock.format(new Date(w.endsAt))}`;
 }
 
+/** Moves focus to the step heading when `step` changes, so keyboard and screen-reader users land on the new step. */
+function useStepFocus(step: string, onMount = false) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current && !onMount) {
+      first.current = false;
+      return;
+    }
+    first.current = false;
+    ref.current?.focus();
+  }, [step, onMount]);
+  return ref;
+}
+
 export function BookingForm({
   offer,
   chosen,
@@ -51,10 +69,13 @@ export function BookingForm({
 }) {
   const picked = offer.windows.filter((w) => chosen.has(windowId(w)));
   const atLimit = picked.length >= offer.maxWindows;
+  const heading = useStepFocus(step);
   if (step === 'review') {
     return (
       <section data-testid="booking-review" aria-labelledby="booking-heading">
-        <h1 id="booking-heading">Check your request</h1>
+        <h1 id="booking-heading" ref={heading} tabIndex={-1}>
+          Check your request
+        </h1>
         <h2>Times you are available</h2>
         <ul data-testid="booking-review-windows">
           {picked.map((w) => (
@@ -66,8 +87,18 @@ export function BookingForm({
           appointment time is confirmed.
         </p>
         {offer.notice === null ? null : <p data-testid="booking-notice">{offer.notice}</p>}
+        <p role="status" aria-live="polite" data-testid="booking-sending">
+          {sending ? 'Sending your request. Please wait.' : ''}
+        </p>
         <p>
-          <button type="button" onClick={onSend} disabled={sending} data-testid="booking-send">
+          <button
+            type="button"
+            onClick={() => {
+              if (!sending) onSend();
+            }}
+            aria-disabled={sending}
+            data-testid="booking-send"
+          >
             {sending ? 'Sending' : 'Send request'}
           </button>{' '}
           <button type="button" onClick={onBack} disabled={sending} data-testid="booking-back">
@@ -79,7 +110,9 @@ export function BookingForm({
   }
   return (
     <section data-testid="booking-choose" aria-labelledby="booking-heading">
-      <h1 id="booking-heading">Request a technician</h1>
+      <h1 id="booking-heading" ref={heading} tabIndex={-1}>
+        Request a technician
+      </h1>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -124,6 +157,19 @@ export function BookingForm({
   );
 }
 
+/**
+ * The neutral sentence for each refusal. Each says only what its code means and asserts no
+ * geographic or capability reason (fix round M1, m1).
+ */
+const REFUSAL_TEXT: Readonly<Record<Refusal['kind'], string>> = {
+  windows: 'One or more of the times you chose can no longer be used.',
+  trade: "This job can't be booked right now.",
+  urgency: "This request's urgency can't be booked online right now.",
+  unavailable: 'Requests are not available right now.',
+  precondition: "This request can't be created right now.",
+  other: "This request can't be created right now.",
+};
+
 /** Nothing was created. The alternative is the one the server's refusal calls for. */
 export function RefusalView({
   refusal,
@@ -134,6 +180,7 @@ export function RefusalView({
   readonly onChooseAgain: () => void;
   readonly onRetry: () => void;
 }) {
+  const heading = useStepFocus('refused', true);
   return (
     <section
       role="alert"
@@ -141,15 +188,19 @@ export function RefusalView({
       data-kind={refusal.kind}
       aria-labelledby="refusal-heading"
     >
-      <h1 id="refusal-heading">We could not send this request</h1>
-      <p data-testid="booking-refused-text">
-        {refusal.kind === 'windows'
-          ? 'One or more of the times you chose can no longer be used.'
-          : refusal.kind === 'unavailable'
-            ? 'Requests are not available right now.'
-            : 'We cannot take a request for this job here.'}{' '}
-        Nothing was sent.
-      </p>
+      <h1 id="refusal-heading" ref={heading} tabIndex={-1}>
+        We could not send this request
+      </h1>
+      <p data-testid="booking-refused-text">{REFUSAL_TEXT[refusal.kind]} Nothing was sent.</p>
+      {refusal.alternative === 'waitlist' ? (
+        <p data-testid="booking-waitlist-option">
+          If Fixora doesn&apos;t serve your area yet, you can{' '}
+          <Link href={ROUTES.waitlist} data-testid="booking-waitlist">
+            join the waitlist
+          </Link>
+          .
+        </p>
+      ) : null}
       <p>
         {refusal.alternative === 'choose_again' ? (
           <button type="button" onClick={onChooseAgain} data-testid="booking-choose-again">
@@ -160,14 +211,32 @@ export function RefusalView({
           <button type="button" onClick={onRetry} data-testid="booking-retry">
             Try again
           </button>
-        ) : null}
-        {refusal.alternative === 'waitlist' ? (
-          <Link href={ROUTES.waitlist} data-testid="booking-waitlist">
-            See the waitlist
-          </Link>
         ) : null}{' '}
         <Link href={ROUTES.support}>Contact support</Link> ·{' '}
         <Link href={ROUTES.home}>Back to home</Link>
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The server answered with an id: shown at once, before the move to the request page, and kept if
+ * that move does not happen, with the link as the way on (fix round m7).
+ */
+export function SentView({ requestId }: { readonly requestId: string }) {
+  const heading = useStepFocus('sent', true);
+  return (
+    <section data-testid="booking-sent" aria-labelledby="sent-heading">
+      <h1 id="sent-heading" ref={heading} tabIndex={-1}>
+        Your request was received
+      </h1>
+      <p role="status" aria-live="polite">
+        No technician is booked yet and no appointment time is confirmed.
+      </p>
+      <p>
+        <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="booking-sent-link">
+          See your request
+        </Link>
       </p>
     </section>
   );

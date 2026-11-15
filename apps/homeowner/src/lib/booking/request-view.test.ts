@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { changes, outcomeOf, readRequest } from './request-view';
-import { refusalOf } from './refusal';
+import { createIntentBook } from '../onboarding-property/intent-book';
+import { isDefinitiveRefusal, refusalOf, settleIntent } from './refusal';
 
 const ID = '33333333-3333-4333-8333-333333333333';
 
@@ -76,9 +77,40 @@ describe('the refusal table (FIX-HO-008 D6)', () => {
     expect(refusalOf(api('FULFILLMENT_TRADE_NOT_BOOKABLE'))?.kind).toBe('trade');
     expect(refusalOf(api('FULFILLMENT_URGENCY_NOT_SUPPORTED'))?.kind).toBe('urgency');
     expect(refusalOf(api('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE'))?.alternative).toBe('retry');
-    expect(refusalOf(api('FULFILLMENT_PRECONDITION_NOT_MET'))?.alternative).toBe('waitlist');
+    // the waitlist is offered only as a conditional option, never as a claim about the area
+    expect(refusalOf(api('FULFILLMENT_PRECONDITION_NOT_MET'))).toEqual({
+      kind: 'precondition',
+      alternative: 'waitlist',
+    });
     expect(refusalOf(api('SOMETHING_ELSE'))).toBeUndefined();
     expect(refusalOf({ kind: 'network', correlationId: 'c' })).toBeUndefined();
     expect(refusalOf(api('toString'))).toBeUndefined();
+  });
+});
+
+describe('the intent after a refusal (m4)', () => {
+  const failure = (status: number) =>
+    ({
+      kind: 'api',
+      status,
+      code: 'X',
+      message: 'm',
+      retryable: false,
+      details: {},
+      correlationId: 'c',
+    }) as const;
+  const intent = { idempotencyKey: 'k1', correlationId: 'c1' };
+  it('a definitive 4xx refusal is not definitive for timeout, early or rate-limit statuses', () => {
+    expect(isDefinitiveRefusal(failure(422))).toBe(true);
+    expect(isDefinitiveRefusal(failure(404))).toBe(true);
+    for (const s of [408, 425, 429, 500, 503]) expect(isDefinitiveRefusal(failure(s))).toBe(false);
+    expect(isDefinitiveRefusal({ kind: 'network', correlationId: 'c' })).toBe(false);
+  });
+  it('keeps the key after a transient failure and drops it after a definitive refusal', () => {
+    const book = createIntentBook();
+    settleIntent(book, 'create', 'sig', { ok: false, failure: failure(503), intent } as never);
+    expect(book.intentFor('create', 'sig')).toEqual(intent);
+    settleIntent(book, 'create', 'sig', { ok: false, failure: failure(422), intent } as never);
+    expect(book.intentFor('create', 'sig')).toBeUndefined();
   });
 });

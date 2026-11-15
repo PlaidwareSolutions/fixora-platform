@@ -19,7 +19,8 @@ export interface BookingOffer {
   readonly notice: string | null;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// the server's own rule (apps/api routes/fulfillment.ts): any 8-4-4-4-12 hex id, no RFC version or variant
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE = /^[A-Z0-9_]{1,64}$/;
 const MAX_NOTICE = 2000;
 const MAX_LISTED = 200;
@@ -90,7 +91,21 @@ export function sortedChoice(
 
 export const windowId = (w: AllowedWindow): string => `${w.startsAt}|${w.endsAt}`;
 
-/** One submission's identity for the intent book: the case and the sorted windows. */
-export function signatureOf(caseId: string, windows: readonly AllowedWindow[]): string {
-  return `${caseId}|${windows.map(windowId).join(',')}`;
+/**
+ * One submission's identity for the intent book: everything the create body carries, so a changed
+ * trade, urgency, property, case or window set is a new submission with a new key.
+ */
+export function signatureOf(
+  caseId: string,
+  offer: Pick<BookingOffer, 'propertyId' | 'tradeCode' | 'urgency'>,
+  windows: readonly AllowedWindow[],
+): string {
+  const sorted = windows.slice().sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  return [
+    caseId,
+    offer.propertyId,
+    offer.tradeCode,
+    offer.urgency,
+    sorted.map(windowId).join(','),
+  ].join('|');
 }

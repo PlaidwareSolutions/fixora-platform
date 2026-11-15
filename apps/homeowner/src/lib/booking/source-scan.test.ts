@@ -29,19 +29,28 @@ describe('FIX-HO-008 source scans', () => {
     expect(files.length).toBeGreaterThanOrEqual(9);
   });
   it('writes no price, estimate or payment word and no currency sign', () => {
+    // every string literal and every JSX text node, single words included (fix round m6)
     const words =
-      /\b(price|prices|cost|costs|estimate|quote|dollar|dollars|pay|payment|fee|fees|charge|deposit|free|billed|invoice|refund)\b|[$€£]/i;
+      /\b(price|prices|pricing|priced|estimate|estimates|estimated|cost|costs|fee|fees|pay|pays|paying|paid|payment|payments|deposit|deposits|charge|charges|charged|invoice|invoices|quote|quotes|dollar|dollars|free|billed|billing|refund|refunds)\b|[$€£]/i;
+    let scanned = 0;
     for (const f of files) {
-      for (const m of code(f).matchAll(/(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1|>([^<>{}]+)</g)) {
+      const t = code(f);
+      for (const m of t.matchAll(/(['"`])((?:(?!\1)[^\\]|\\.)*)\1|>([^<>{}]+)</g)) {
         const text = (m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, '');
-        if (!/[A-Za-z]\s+[A-Za-z]/.test(text) && !/^[A-Za-z]+$/.test(text)) continue;
-        // identifiers and codes are not sentences; sentences have a space
-        if (/\s/.test(text.trim())) expect(words.test(text), `${f}: ${text}`).toBe(false);
+        scanned += 1;
+        expect(words.test(text), `${f}: ${text}`).toBe(false);
       }
-      expect(
-        /\bprice|\bestimate|NumberFormat|currency|toFixed|toLocaleString\(/i.test(code(f)),
-        f,
-      ).toBe(false);
+      expect(/NumberFormat|currency|toFixed|toLocaleString\(/i.test(t), f).toBe(false);
+    }
+    expect(scanned).toBeGreaterThan(50);
+  });
+  it('the price scan catches a single word and a sentence', () => {
+    const words = /\b(free|pay|price)\b/i;
+    for (const sample of ['<b>Free</b>', '<button>Pay</button>', "const x = 'Pay';"]) {
+      const hit = [...sample.matchAll(/(['"`])((?:(?!\1)[^\\]|\\.)*)\1|>([^<>{}]+)</g)].some((m) =>
+        words.test(m[2] ?? m[3] ?? ''),
+      );
+      expect(hit, sample).toBe(true);
     }
   });
   it('has no cancel control and no call to cancel', () => {

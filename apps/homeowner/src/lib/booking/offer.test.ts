@@ -78,7 +78,7 @@ describe('the submission identity (retry creates one request)', () => {
       offer,
       new Set([windowId(at(offer.windows, 0)), windowId(at(offer.windows, 1))]),
     );
-    expect(signatureOf(CASE, a)).toBe(signatureOf(CASE, b));
+    expect(signatureOf(CASE, offer, a)).toBe(signatureOf(CASE, offer, b));
     expect(a.map((w) => w.startsAt)).toEqual([W1.starts_at, W2.starts_at]);
   });
   it('sorts by start even when the server lists the windows out of order', () => {
@@ -96,8 +96,37 @@ describe('the submission identity (retry creates one request)', () => {
   it('changes with the selection and the case', () => {
     const one = sortedChoice(offer, new Set([windowId(at(offer.windows, 0))]));
     const two = sortedChoice(offer, new Set([windowId(at(offer.windows, 2))]));
-    expect(signatureOf(CASE, one)).not.toBe(signatureOf(CASE, two));
-    expect(signatureOf(CASE, one)).not.toBe(signatureOf('other', one));
+    expect(signatureOf(CASE, offer, one)).not.toBe(signatureOf(CASE, offer, two));
+    expect(signatureOf(CASE, offer, one)).not.toBe(signatureOf('other', offer, one));
     expect(W3.starts_at).toBeTruthy();
+  });
+  it('changes with the trade, the urgency and the property (m4)', () => {
+    const one = sortedChoice(offer, new Set([windowId(at(offer.windows, 0))]));
+    const base = signatureOf(CASE, offer, one);
+    expect(signatureOf(CASE, { ...offer, tradeCode: 'OTHER_TRADE' }, one)).not.toBe(base);
+    expect(signatureOf(CASE, { ...offer, urgency: 'URGENT' }, one)).not.toBe(base);
+    expect(
+      signatureOf(CASE, { ...offer, propertyId: '33333333-3333-4333-8333-333333333333' }, one),
+    ).not.toBe(base);
+  });
+});
+
+describe('the offer ids follow the server rule (m5)', () => {
+  it('accepts any 8-4-4-4-12 hex id, with no version or variant requirement', () => {
+    for (const id of [
+      '00000000-0000-0000-0000-000000000000',
+      '12345678-1234-1234-1234-123456789abc',
+    ]) {
+      expect(readBookingOffer(resultWith(rawOffer({ property_id: id })))?.propertyId).toBe(id);
+    }
+  });
+  it('still refuses what is not an id', () => {
+    for (const id of [
+      'abc',
+      '1234567812341234123412345678',
+      'zzzzzzzz-1234-1234-1234-123456789abc',
+    ]) {
+      expect(readBookingOffer(resultWith(rawOffer({ property_id: id })))).toBeUndefined();
+    }
   });
 });

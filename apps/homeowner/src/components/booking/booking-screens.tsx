@@ -7,6 +7,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import { type BookingOffer, readBookingOffer, sortedChoice } from '../../lib/booking/offer';
 import { refusalOf } from '../../lib/booking/refusal';
+import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
 import { useSend } from '../../lib/booking/use-booking';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -16,7 +17,13 @@ import { POLL } from '../../lib/status/polling';
 import { viewOf } from '../../lib/status/steps';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
-import { BookingForm, NoOfferView, RefusalView, RequestOutcomeView } from './booking-views';
+import {
+  BookingForm,
+  NoOfferView,
+  RefusalView,
+  RequestOutcomeView,
+  SentView,
+} from './booking-views';
 
 /**
  * `/diagnose/book?case=<uuid>` (FIX-HO-008): the offer is read from the server's result, never
@@ -91,12 +98,16 @@ function Booking({
   readonly go: (requestId: string) => void;
 }) {
   const { state, send, reset } = useSend(caseId, offer);
+  const [sent, setSent] = useState<string | undefined>(undefined);
   const windows = sortedChoice(offer, chosen);
   const submit = async (): Promise<void> => {
     const created = await send(windows);
     // only a server answer moves on: the id is the server's
-    if (created !== undefined) go(created.request.id);
+    if (created === undefined) return;
+    setSent(created.request.id);
+    go(created.request.id);
   };
+  if (sent !== undefined) return <SentView requestId={sent} />;
   if (state.phase === 'failed') {
     const refusal = refusalOf(state.outcome.failure);
     if (refusal === undefined) {
@@ -195,12 +206,25 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     });
   }, [outcome, state, reporter]);
   useEffect(() => {
+    // refresh only while the outcome can still change; a non-matching terminal outcome stops it
     if (outcome === undefined || !changes(outcome)) return;
-    const timer = window.setTimeout(() => {
-      if (document.visibilityState === 'visible') retry();
-    }, POLL.ceilingMs);
+    const loop = createRefreshLoop({
+      delayMs: POLL.ceilingMs,
+      isVisible: () => document.visibilityState === 'visible',
+      refresh: retry,
+      setTimer: (run, ms) => window.setTimeout(run, ms),
+      clearTimer: (handle) => {
+        window.clearTimeout(handle as number);
+      },
+    });
+    const onVisible = (): void => {
+      loop.onVisibilityChange();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    loop.start();
     return () => {
-      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      loop.stop();
     };
   }, [outcome, state, retry]);
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
