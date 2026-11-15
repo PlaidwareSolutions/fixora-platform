@@ -21,6 +21,8 @@ const handlers = {
   closeForm: () => undefined,
   submitReschedule: () => undefined,
   submitCancel: () => undefined,
+  markEnRoute: () => undefined,
+  markArrived: () => undefined,
   check: () => undefined,
   reload: () => undefined,
 };
@@ -147,5 +149,110 @@ describe('the appointment detail (FIX-TECH-004)', () => {
         settled: { kind: '__proto__' } as never,
       }),
     ).toBe('');
+  });
+});
+
+describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
+  it('offers each tap only when the server allowed it, whatever the state', () => {
+    for (const state of ['CONFIRMED', 'EN_ROUTE', 'SCHEDULED']) {
+      const none = html(ready(appt({ state })));
+      expect(none, state).not.toMatch(/data-testid="(en-route|arrived)"/);
+    }
+    const out = html(ready(appt({ state: 'SCHEDULED', allowed: ['MARK_EN_ROUTE'] })));
+    expect(out).toContain('data-testid="en-route"');
+    expect(out).toContain('I&#x27;m on my way');
+    expect(out).not.toContain('data-testid="arrived"');
+    const both = html(ready(appt({ allowed: ['MARK_ARRIVED'] })));
+    expect(both).toContain('data-testid="arrived"');
+    expect(both).not.toContain('data-testid="en-route"');
+  });
+  it('the maps link exists only when an address was sent, and it carries the encoded address', () => {
+    const none = html(
+      ready(
+        appt({ disclosure: { address: undefined, contactName: 'A', contactPhone: undefined } }),
+      ),
+    );
+    expect(none).not.toContain('data-testid="maps-link"');
+    expect(html(ready())).not.toContain('maps-link');
+    const out = html(
+      ready(
+        appt({
+          disclosure: {
+            address: '1 A St&query=x"><b>',
+            contactName: undefined,
+            contactPhone: undefined,
+          },
+        }),
+      ),
+    );
+    expect(out).toContain('data-testid="maps-link"');
+    expect(out).toContain('query=1%20A%20St%26query%3Dx%22%3E%3Cb%3E');
+    expect(out).toContain('rel="noopener noreferrer"');
+    expect(out).toContain('Fixora does not read or send your location');
+  });
+  it('a queued tap says plainly it is queued, with its original UTC time, and is not confirmed', () => {
+    const detail: Detail = {
+      phase: 'queued',
+      appointment: appt(),
+      action: 'en_route',
+      queuedAt: Date.parse('2030-01-05T14:00:00Z'),
+    };
+    const out = html(detail);
+    expect(out).toContain('data-state="queued"');
+    expect(out).toContain('queued on this device');
+    expect(out).toContain('Sat, Jan 5, 2:00 PM UTC');
+    expect(out).toContain('not been sent');
+    expect(out).toContain('not confirmed');
+    expect(out).not.toMatch(/data-state="(en_route|arrived)"/);
+    expect(announcementOf(detail)).toContain('queued on this device');
+    expect(takesFocus(detail)).toBe(true);
+    expect(takesFocus({ ...detail, initial: true })).toBe(false);
+  });
+  it('a stale queued tap that the server refused is shown for review, never as a success', () => {
+    const settled: Settled = { kind: 'not_allowed', appointment: appt({ state: 'CANCELLED' }) };
+    const out = html({
+      phase: 'settled',
+      appointment: appt(),
+      settled,
+      queuedAt: Date.parse('2030-01-05T14:00:00Z'),
+    });
+    expect(out).toContain('Fixora does not allow that step now');
+    expect(out).toContain('data-testid="queued-refused-note"');
+    expect(out).toContain('It was not merged');
+    expect(out).toContain('Cancelled.');
+    expect(out).not.toContain('Fixora confirmed it');
+  });
+  it('a confirmed queued tap says the server recorded it when it received it', () => {
+    const out = html({
+      phase: 'settled',
+      appointment: appt(),
+      settled: {
+        kind: 'en_route',
+        appointment: appt({ state: 'EN_ROUTE', allowed: ['MARK_ARRIVED'] }),
+      },
+      queuedAt: Date.parse('2030-01-05T14:00:00Z'),
+    });
+    expect(out).toContain('Marked en route. Fixora confirmed it.');
+    expect(out).toContain('data-testid="queued-confirmed-note"');
+    expect(out).toContain('which may be later');
+    // the arrival is offered only because the confirmed response allows it
+    expect(out).toContain('data-testid="arrived"');
+  });
+  it('each refusal code reads in its own words with no reason it does not prove', () => {
+    const precondition = html({
+      phase: 'settled',
+      appointment: appt(),
+      settled: { kind: 'precondition' },
+    });
+    expect(precondition).toContain('A condition for that step is not met');
+    expect(precondition).toContain('does not say which');
+    expect(precondition).not.toMatch(/ended|cancelled by|too early|too late/i);
+  });
+  it('sending and unconfirmed use the tap words', () => {
+    expect(announcementOf({ phase: 'sending', appointment: appt(), action: 'arrived' })).toContain(
+      'arrival mark',
+    );
+    const lost = html({ phase: 'unconfirmed', appointment: appt(), action: 'en_route' });
+    expect(lost).toContain('en-route mark');
   });
 });

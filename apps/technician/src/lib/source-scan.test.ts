@@ -185,6 +185,8 @@ describe('FIX-TECH-001 source scans', () => {
       'lib/action-intents.ts',
       'lib/availability.ts',
       'lib/time.ts',
+      'lib/maps-link.ts',
+      'lib/connectivity.ts',
       'components/appointments.tsx',
       'components/appointment-detail.tsx',
       'components/availability.tsx',
@@ -220,10 +222,31 @@ describe('FIX-TECH-001 source scans', () => {
     // a disclosed address or contact is text only: the detail builds no tel:, mailto: or sms: link,
     // and its only hrefs are routes of this app
     expect(detail).not.toMatch(/\b(tel|mailto|sms):/i);
+    // FIX-TECH-005 narrows this deliberately: the ONE non-route href is `mapsHref`, and it is
+    // assigned only from the audited helper `mapsLinkFor`, fed only the disclosed address
+    let mapsHrefs = 0;
     for (const attribute of detail.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
-      expect(attribute[1] ?? '', attribute[0]).toMatch(/^ROUTES\./);
+      const value = attribute[1] ?? '';
+      if (value === 'mapsHref') mapsHrefs += 1;
+      else expect(value, attribute[0]).toMatch(/^ROUTES\./);
     }
+    expect(mapsHrefs).toBe(1);
+    expect(detail.match(/\bmapsHref\s*=(?!=)/g)).toHaveLength(1);
+    expect(detail).toMatch(/const mapsHref = mapsLinkFor\(d\?\.address\);/);
     expect(detail).not.toMatch(/href=\{[^}]*(disclosure|contactPhone|contactName|address)/);
+    // no other file builds a maps URL, and the helper never interpolates anything unencoded
+    for (const name of names.filter((n) => n !== 'lib/maps-link.ts')) {
+      expect(code(join(SRC, name)), name).not.toMatch(/google\.[a-z]+\/maps|maps\.apple|geo:/i);
+    }
+    const helper = code(join(SRC, 'lib/maps-link.ts'));
+    const interpolations = [...helper.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]);
+    expect(interpolations).toEqual(['MAPS_SEARCH', 'strictEncode(text)']);
+    // location is never read or requested (OD-W4-05): no geolocation, no permission prompt
+    for (const name of inFolders) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /navigator\.geolocation|getCurrentPosition|watchPosition|permissions\.query|UpdateOperationalLocation|updateOperationalLocation/,
+      );
+    }
   });
 
   it('FIX-TECH-004: times are never rendered in a guessed zone', () => {
