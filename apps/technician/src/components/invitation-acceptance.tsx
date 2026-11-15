@@ -108,6 +108,10 @@ export function InvitationAcceptance() {
     // body), and the same acceptance is then repeated with the secret still in memory (D6). The
     // server decides both; a refused registration is shown as its state and the secret is kept.
     const attempt = async () => {
+      // The key is deliberately reused by the second `callAccept` below: the refusal for an
+      // unregistered actor happens before any idempotency record is written (errors are never
+      // stored), so the same key is still unused. Pinned by the API integration test
+      // "FIX-CON-004 G-4" in apps/api (organization.integration.test.ts).
       const first = await callAccept();
       if (!needsRegistration(first)) return first;
       const registered = await runCommand(
@@ -125,6 +129,7 @@ export function InvitationAcceptance() {
       registration.current = registered.intent;
       if (!registered.ok) return registered;
       reporter.report({ kind: 'funnel', name: 'invitation_registered', route: ACCEPT_PATH });
+      // same intent (same idempotency key) as the first attempt, on purpose: see above
       return callAccept();
     };
     void attempt().then((outcome) => {

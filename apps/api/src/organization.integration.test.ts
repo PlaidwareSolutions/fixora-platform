@@ -9,6 +9,7 @@ import {
   type IdentityApi,
   type Principal,
   activeUser,
+  sessionAs,
   startIdentityApi,
 } from './test-support/identity-api.js';
 
@@ -93,6 +94,15 @@ describe('FIX-ID-007 organization routes through the API', () => {
     api = await startIdentityApi({
       organizationInvitationLifetimeMs: TEST_LIFETIME_MS,
       clock: () => current,
+      // a sign-in whose email the provider reports verified (the invitee-registers-on-the-page test)
+      sessions: {
+        'email-verified': {
+          authenticatedAt: new Date().toISOString(),
+          factors: ['email_code'],
+          emailVerified: true,
+          sessionStartedAt: new Date().toISOString(),
+        },
+      },
     });
     a().authorizer.useReal();
   });
@@ -165,6 +175,55 @@ describe('FIX-ID-007 organization routes through the API', () => {
     expect(accepted.status).toBe(200);
     return { organizationId, staff, administrator, accepted };
   };
+
+  test('FIX-CON-004 G-4: an unregistered invitee is refused, registers, and the same acceptance with the SAME idempotency key joins', async () => {
+    const mine = await company();
+    const created = await invite(mine.administrator, mine.organizationId, ['technician']);
+    expect(created.status).toBe(201);
+    const token = tokenOf(created);
+    // a verified, not-yet-registered principal (the technician app's "register on the page" path)
+    const invitee = a().principal();
+    const person = { ...invitee, token: sessionAs(invitee, 'email-verified').token };
+    const key = randomUUID();
+    const asPerson: Account = { principal: person, userId: '', version: 0 };
+    const idempotencyRows = () =>
+      sql<{ n: string }>('SELECT count(*)::text AS n FROM platform.idempotency_records');
+
+    const before = await idempotencyRows();
+    const refused = await accept(asPerson, token, key);
+    expect([refused.status, refused.code]).toEqual([403, 'API_ACTOR_NOT_REGISTERED']);
+    // the refusal came before any idempotency record: nothing was stored under the key
+    expect(await idempotencyRows()).toEqual(before);
+
+    const registered = await a().call({
+      operationId: 'registerUser',
+      method: 'POST',
+      path: '/api/v1/registrations',
+      principal: person,
+    });
+    expect(registered.status).toBe(201);
+    const userId = registered.data.user_id as string;
+    expect(registered.data.account_status).toBe('PENDING_VERIFICATION');
+
+    // the same acceptance, the same key: the per-request verification makes the account ACTIVE
+    // first, then the invitation binds the partner role
+    const joined = await accept(asPerson, token, key);
+    expect([joined.status, joined.code]).toEqual([200, undefined]);
+    expect(joined.data).toMatchObject({ role_keys: ['technician'], status: 'ACCEPTED' });
+    expect(
+      await sql<{ status: string }>('SELECT status FROM identity.users WHERE id = $1', [userId]),
+    ).toEqual([{ status: 'ACTIVE' }]);
+    const list = await members(mine.administrator, mine.organizationId);
+    expect(
+      (list.data.members as { user_id: string; role_keys: string[] }[])
+        .filter((m) => m.user_id === userId)
+        .map((m) => [m.user_id, m.role_keys]),
+    ).toEqual([[userId, ['technician']]]);
+    // and the key now replays that one result, not a second membership
+    const replay = await accept(asPerson, token, key);
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get('idempotency-replayed')).toBe('true');
+  });
 
   test('the journey: invite, copy the link, accept, act inside the company, be refused in another, be removed', async () => {
     const mine = await company();

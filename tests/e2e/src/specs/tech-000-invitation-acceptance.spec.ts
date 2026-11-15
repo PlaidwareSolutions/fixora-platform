@@ -248,12 +248,20 @@ test('a refused registration is shown, keeps the invitation, and never calls acc
 }) => {
   await signInAs('registration-denied');
   const watched = watch(page);
+  const registrations: number[] = [];
+  page.on('response', (response) => {
+    if (
+      response.request().method() === 'POST' &&
+      response.url() === `${API_ORIGIN}/api/v1/registrations`
+    )
+      registrations.push(response.status());
+  });
   const seen = await mockAccept(page, [reply(403, error('API_ACTOR_NOT_REGISTERED')), accepted]);
   await page.goto(LINK);
   await page.getByRole('button', { name: 'Accept invitation' }).click();
-  await expect(
-    page.locator('[data-state="forbidden"], [data-state="unexpected"]').first(),
-  ).toBeVisible();
+  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  expect(registrations).toHaveLength(1); // the registration POST was made...
+  expect(registrations[0]).toBeGreaterThanOrEqual(400); // ...and refused
   await expect(page.locator('[data-state="invitation_joined"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Accept invitation' })).toBeEnabled();
   await checkAccessibility();
@@ -261,15 +269,21 @@ test('a refused registration is shown, keeps the invitation, and never calls acc
   await expectSecretNowhere(page, watched.consoleLines);
 });
 
-test('a wrong account is the person to sign out of: the page names the account and sign-out forgets the invitation', async ({
+test('a wrong account: the page says so, signing out forgets the invitation, and nothing was sent', async ({
   page,
   signInAs,
 }) => {
   await signInAs('homeowner');
+  const seen = await mockAccept(page, [accepted]);
   await page.goto(LINK);
   const ready = page.locator('[data-state="invitation_ready"]');
   await expect(ready).toContainText('Not you? Sign out first');
   await expect(ready).toContainText('discards this invitation link');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  // the invitation is gone from this tab: the acceptance path now has no link to use
+  await page.goto('/organization-invitations/accept');
+  await expect(page.locator('[data-state="invitation_no_link"]')).toBeVisible();
+  expect(seen.keys).toEqual([]);
 });
 
 test('a reload or a bare visit drops the secret and says to open the link again', async ({
