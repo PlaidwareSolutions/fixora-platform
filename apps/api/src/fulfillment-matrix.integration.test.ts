@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { fulfillmentRoutes } from './routes/fulfillment.js';
+import { publishedCase, setUpDiagnosisActors } from './test-support/diagnosis-actors.js';
 import { ADDRESS, createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, sessionAs, startIdentityApi } from './test-support/identity-api.js';
 import { stubFulfillmentRoutes } from './test-support/domains.js';
@@ -11,7 +12,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-FUL-005 (plan D-1 to D-4, D-6, D-9, D-10; section 3.1): every Marketplace Fulfillment route
  * against every actor kind, over the real HTTP pipeline, the real PostgreSQL and the real Customer &
- * Identity `Authorizer` with the migrated seeds. One row per route (26). Every actor of the cast meets
+ * Identity `Authorizer` with the migrated seeds. One row per route (27). Every actor of the cast meets
  * every route: the row names who is ALLOWED and what an allowed call answers; everyone else is DENIED
  * (401 anonymous, 403 otherwise, the staff session rules on the staff routes) and every deny must leave
  * the fixture's fingerprint unchanged (nothing written). An allowed call is a success where the domain
@@ -82,6 +83,8 @@ interface SeedState {
   readonly assignment?: boolean;
   readonly appointment?: 'CONFIRMED' | 'EN_ROUTE';
   readonly candidate?: boolean;
+  /** The request is booked from a real published diagnostic case (FIX-TECH-006). */
+  readonly brief?: true;
 }
 
 interface Allow {
@@ -112,10 +115,14 @@ const TECHNICIAN_RESOURCE = new Set([
   'markTechnicianEnRoute',
   'markTechnicianArrived',
 ]);
+// FIX-TECH-006: the brief proves the live assignment BEFORE the pipeline authorizes, so every
+// authenticated non-assigned actor of every kind meets the one domain refusal, never AUTH_FORBIDDEN
+const ASSIGNMENT_PROVEN_FIRST = new Set(['getTechnicianDiagnosticBrief']);
 const WINDOW = { starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:00Z' };
 const SELF: readonly Kind[] = ['tech', 'colleague', 'otherTech'];
 
-describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor kinds)', () => {
+// the grid has had 13 actor kinds since FIX-FUL-005 (the old title said 12); FIX-TECH-006 added a row, not a kind
+describe('FIX-FUL-005 the Fulfillment authorization matrix (27 routes x 13 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -127,6 +134,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
   let technicianId = '';
   let propertyId = '';
   let ownerUserId = '';
+  let publishedCaseId = '';
   let colleagueTechnicianId = '';
   const executed = { allow: 0, deny: 0 };
   /** One technician may not hold two overlapping appointments (G-8): every fixture visit gets its own day. */
@@ -157,6 +165,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         [id, org, who.userId],
       );
     }
+    publishedCaseId = (await publishedCase(a(), await setUpDiagnosisActors(a()))).caseId;
     const owner = await homeowner(a());
     const other = await homeowner(a());
     // a household MEMBER holds service-request.read only (migration 0043): a widening of that seed is caught here
@@ -204,7 +213,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
   /** A fresh request in `state` with the pieces the route needs, written the way the domain suites seed them. */
   async function seed(spec: SeedState): Promise<Seed> {
     visit += 1;
-    const caseId = randomUUID();
+    const caseId = spec.brief === true ? publishedCaseId : randomUUID();
     const requestId = randomUUID();
     const candidateId = randomUUID();
     const offerId = randomUUID();
@@ -504,6 +513,15 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       allow: { who: ['tech'], status: 200 },
     },
     {
+      operationId: 'getTechnicianDiagnosticBrief',
+      permission: 'technician.diagnostic-brief.read',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'ASSIGNED', assignment: true, brief: true },
+      path: (s) => `/technician/service-requests/${s.requestId}/diagnostic-brief`,
+      allow: { who: ['tech'], status: 200 },
+    },
+    {
       operationId: 'scheduleAppointment',
       permission: 'technician.appointment.schedule',
       staff: false,
@@ -570,6 +588,9 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
     if (row.staff && kind === 'staffOneFactor')
       return { status: 401, code: 'AUTH_MULTI_FACTOR_REQUIRED' };
     if (row.staff && kind === 'staffTooOld') return { status: 401, code: 'AUTH_SESSION_TOO_OLD' };
+    if (ASSIGNMENT_PROVEN_FIRST.has(row.operationId)) {
+      return { status: 403, code: 'FULFILLMENT_ACTOR_NOT_PERMITTED' };
+    }
     // a colleague of the same company passes the organization check of a resource-bound technician route
     // (the resource's company is theirs) and is refused by the command: it is not their offer or visit
     if (kind === 'colleague' && TECHNICIAN_RESOURCE.has(row.operationId)) {
@@ -587,7 +608,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 26 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 27 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -595,13 +616,41 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    expect(ROWS).toHaveLength(26);
+    expect(ROWS).toHaveLength(27);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
       expect(route.path.includes('/manage/')).toBe(row?.staff);
     }
+  });
+
+  test('the technician diagnostic brief key is held by the technician role only: no staff role, no household role (FIX-TECH-006 D3)', async () => {
+    const key = 'technician.diagnostic-brief.read';
+    expect(
+      await sql<{ resource_type: string; recovery_allowed: boolean }>(
+        'SELECT resource_type, recovery_allowed FROM identity.permissions WHERE key = $1',
+        [key],
+      ),
+    ).toEqual([{ resource_type: 'organization', recovery_allowed: false }]);
+    expect(
+      (
+        await sql<{ role: string }>(
+          `SELECT r.key AS role FROM identity.role_permissions l
+             JOIN identity.roles r ON r.id = l.role_id
+             JOIN identity.permissions p ON p.id = l.permission_id
+            WHERE p.key = $1 ORDER BY r.key`,
+          [key],
+        )
+      ).map((row) => row.role),
+    ).toEqual(['technician']);
+    expect(
+      await sql(
+        `SELECT 1 FROM identity.household_role_permissions h
+           JOIN identity.permissions p ON p.id = h.permission_id WHERE p.key = $1`,
+        [key],
+      ),
+    ).toEqual([]);
   });
 
   for (const row of ROWS) {
@@ -632,7 +681,12 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         };
         const who = row.allow.who[0] ?? 'owner';
         const result = await call(row, unknown, who);
-        expect([result.status, result.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+        expect([result.status, result.code]).toEqual([
+          403,
+          ASSIGNMENT_PROVEN_FIRST.has(row.operationId)
+            ? 'FULFILLMENT_ACTOR_NOT_PERMITTED'
+            : 'AUTH_FORBIDDEN',
+        ]);
       }
       // then each allowed kind, on a fresh fixture of its own
       for (const kind of row.allow.who) {

@@ -82,6 +82,8 @@ operations:
     # Amendments A-32 and A-33 (2026-11-06): the household's status (GetAnalysisStatus routed and
     # extended) and the open cases of a property, for FIX-HO-006
     - ListDiagnosticCases
+    # Amendment A-50 (2026-11-15): the technician brief's media links (off until OD-W4-15)
+    - GetTechnicianBriefMedia
   # Section 16
   jobs:
     - ValidateMedia

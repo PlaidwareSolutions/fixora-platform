@@ -202,6 +202,8 @@ export type { AppointmentSide } from '../application/commands/appointment-comman
 export interface RequestFacts {
   readonly id: string;
   readonly propertyId: string;
+  /** The diagnostic case the request was booked from; read server-side only (FIX-TECH-006), never returned. */
+  readonly diagnosticCaseId: string;
   readonly requesterUserId: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
@@ -480,6 +482,7 @@ export function composeFulfillmentApplication(
           : Object.freeze({
               id: found.id,
               propertyId: found.propertyId,
+              diagnosticCaseId: found.diagnosticCaseId,
               requesterUserId: found.requesterUserId,
               serviceRegionId: found.serviceRegionId,
               postalCode: found.postalCode,

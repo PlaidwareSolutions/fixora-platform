@@ -19,6 +19,7 @@ import type { Database } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 
+import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
 import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import type { ApiDomains } from '../routes/index.js';
@@ -76,6 +77,17 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
     propertyArea: refuse('property'),
     contractorOfTechnician: refuse('technician'),
     contractorsOfUser: refuse('technician'),
+    activeTechnicianIdsOfUser: refuse('technician'),
+    // the real composition over refusing queries: the declared errors are the real definitions
+    technicianBrief: composeTechnicianBrief({
+      diagnosis: {
+        queries: {
+          getTechnicianDiagnosticBrief: refuse('case'),
+          getTechnicianBriefMedia: refuse('media'),
+        },
+      },
+      home: { queries: { getPropertyContextForTechnician: refuse('property') } },
+    }),
   });
 }
 

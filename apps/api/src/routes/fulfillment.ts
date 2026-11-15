@@ -23,6 +23,7 @@ import {
   TECHNICIAN_APPOINTMENT_READ,
   TECHNICIAN_APPOINTMENT_RESCHEDULE,
   TECHNICIAN_APPOINTMENT_SCHEDULE,
+  TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
   TECHNICIAN_LOCATION_UPDATE,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -38,6 +39,7 @@ import {
   defineRoute,
 } from '../http/router.js';
 import { staffAccess } from '../http/staff-access.js';
+import type { BriefMediaResult, TechnicianBriefReaders } from './technician-brief-types.js';
 
 /**
  * The Marketplace Fulfillment routes of FIX-FUL-002 Part A (plan sections 10 and 12; ADR-0011 S4,
@@ -76,6 +78,14 @@ export interface FulfillmentRoutesOptions {
   readonly contractorOfTechnician: (technicianId: string) => Promise<string | undefined>;
   /** The contractors of the user's working technician rows, for the routes with no single resource. */
   readonly contractorsOfUser: (userId: string) => Promise<readonly string[]>;
+  /**
+   * The user's technician rows whose Supply status is exactly ACTIVE (FIX-TECH-006 M1). The brief is a
+   * privacy read and refuses a SUSPENDED technician until the founder's suspended-but-assigned rule
+   * decides otherwise; the shared `requireOwnTechnician` (ACTIVE or SUSPENDED) is not changed.
+   */
+  readonly activeTechnicianIdsOfUser: (userId: string) => Promise<readonly string[]>;
+  /** Built by the bootstrap over Diagnosis and Home Intelligence (S4, R1): the technician diagnostic brief. */
+  readonly technicianBrief: TechnicianBriefReaders;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -158,8 +168,15 @@ function access(declared: Holder, resource?: RouteAccess['resource']): RouteAcce
 }
 
 export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefinition[] {
-  const { application, diagnosisCase, propertyArea, contractorOfTechnician, contractorsOfUser } =
-    options;
+  const {
+    application,
+    diagnosisCase,
+    propertyArea,
+    contractorOfTechnician,
+    contractorsOfUser,
+    activeTechnicianIdsOfUser,
+    technicianBrief,
+  } = options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -176,7 +193,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
      * age: ADR-0014's technician rule (12 hours) is declared by the `technician.self.*` surface only, and
      * extending it to these routes is the lead's call (recorded in plan Appendix F).
      */
-    readonly technician?: 'offer' | 'appointment' | 'request' | 'self';
+    readonly technician?: 'offer' | 'appointment' | 'request' | 'assigned' | 'self';
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse> | ApiResponse;
   }): RouteDefinition {
@@ -202,14 +219,41 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
   }
 
   /**
+   * The brief's one assignment proof (FIX-TECH-006 M1): the caller holds the live assignment
+   * (`getAssignment`, own transaction) AND the assignee's Supply row is ACTIVE. A suspended or
+   * removed technician, an unknown request and every other non-assignee answer the same
+   * `FULFILLMENT_ACTOR_NOT_PERMITTED` (no oracle). Returns the assignee's technician id.
+   */
+  async function proveActiveAssignee(userId: string, requestId: string): Promise<string> {
+    await queries.getAssignment(userId, requestId);
+    const technicianId = await lookups.technicianOfRequest(requestId);
+    const active = await activeTechnicianIdsOfUser(userId);
+    if (technicianId === undefined || !active.includes(technicianId)) {
+      throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+    }
+    return technicianId;
+  }
+
+  /**
    * The organization of a technician route, resolved from the resource (resolve-then-authorize, the
    * shape of the property-typed routes). An unknown resource resolves to nothing, so it is denied like
    * another company's.
    */
   function organizationOf(
-    kind: 'offer' | 'appointment' | 'request' | 'self',
+    kind: 'offer' | 'appointment' | 'request' | 'assigned' | 'self',
   ): (request: ApiRequest) => Promise<string | undefined> {
     return async (request) => {
+      if (kind === 'assigned') {
+        // FIX-TECH-006: the live assignment is proved BEFORE the organization is named, with the one
+        // `FULFILLMENT_ACTOR_NOT_PERMITTED` for every case that is not the caller's own live
+        // assignment (unknown request, no live assignment, an ended one, a colleague's, another
+        // company's, a user who is no technician): no existence oracle, byte-identical bodies.
+        const actor = request.actor;
+        if (actor?.kind !== 'user') return undefined;
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const technicianId = await proveActiveAssignee(actor.id, requestId);
+        return contractorOfTechnician(technicianId);
+      }
       if (kind === 'self') {
         const actor = request.actor;
         if (actor?.kind !== 'user') return undefined;
@@ -639,6 +683,68 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
             pathId(request, 'requestId', 'request_id'),
           ),
         ),
+    }),
+    route({
+      method: 'GET',
+      path: '/technician/service-requests/:requestId/diagnostic-brief',
+      operationId: 'getTechnicianDiagnosticBrief',
+      permission: TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
+      technician: 'assigned',
+      errors: [
+        REQUEST_INVALID,
+        error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        ...technicianBrief.errors,
+      ],
+      handle: async (request) => {
+        const userId = actingUser(request).userId;
+        const requestId = pathId(request, 'requestId', 'request_id');
+        // the route proved the live assignment (and an ACTIVE assignee) and the permission in its
+        // contractor; the handler proves both again at read time, right before any data is read (a gap
+        // of one request at most). Every non-assigned case answers the one `FULFILLMENT_ACTOR_NOT_PERMITTED`.
+        await proveActiveAssignee(userId, requestId);
+        const facts = await lookups.requestFacts(requestId);
+        if (facts === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        const brief = await technicianBrief.brief(facts.diagnosticCaseId);
+        if (brief === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        const stopped = brief.state === 'STOPPED';
+        const context = stopped
+          ? undefined
+          : await technicianBrief.propertyContext(facts.propertyId, brief.equipment_id);
+        if (!stopped && context === undefined) {
+          throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        }
+        const media: BriefMediaResult = stopped
+          ? { state: 'NOT_RELEASED', assets: [] }
+          : await technicianBrief.media({
+              caseId: facts.diagnosticCaseId,
+              userId,
+              requestId,
+            });
+        // no case id, property id, address, household, requester, price or raw code is ever part of it
+        return ok({
+          state: brief.state,
+          label: 'PRELIMINARY',
+          technician_confirmed: false,
+          request_id: requestId,
+          safety: { notice: brief.safety.notice },
+          recommendations: brief.recommendations.map((r) => ({
+            text: r.text,
+            source_type: r.source_type,
+            confidence: r.confidence,
+          })),
+          presentation: brief.presentation,
+          scope: null,
+          equipment: context?.equipment ?? null,
+          area: stopped
+            ? { postal_code: null, service_region_id: null }
+            : { postal_code: facts.postalCode, service_region_id: facts.serviceRegionId },
+          property_context: {
+            systems: context?.systems ?? [],
+            facts: context?.facts ?? [],
+          },
+          media: { state: media.state, assets: media.assets },
+        });
+      },
     }),
     route({
       method: 'POST',

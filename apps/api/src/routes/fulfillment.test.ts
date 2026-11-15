@@ -32,6 +32,7 @@ describe('fulfillmentRoutes', () => {
       'getJobOffer',
       'getMatchCandidates',
       'getServiceRequest',
+      'getTechnicianDiagnosticBrief',
       'getTechnicianEta',
       'listMyAppointments',
       'listMyJobOffers',
@@ -70,6 +71,7 @@ describe('fulfillmentRoutes', () => {
       declineJobOffer: 'job-offer.respond',
       listMyAppointments: 'technician.appointment.read',
       getAssignment: 'technician.appointment.read',
+      getTechnicianDiagnosticBrief: 'technician.diagnostic-brief.read',
       scheduleAppointment: 'technician.appointment.schedule',
       rescheduleAppointmentAsTechnician: 'technician.appointment.reschedule',
       cancelAppointmentAsTechnician: 'technician.appointment.cancel',
@@ -106,7 +108,7 @@ describe('fulfillmentRoutes', () => {
 
   test("every technician route is authorised in the actor's own technician's contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)", () => {
     const technician = ROUTES.filter((route) => route.path.startsWith('/api/v1/technician/'));
-    expect(technician).toHaveLength(12);
+    expect(technician).toHaveLength(13);
     for (const route of technician) {
       expect(route.access?.organization, route.operationId).toBeDefined();
       expect(route.access?.resource, route.operationId).toBeUndefined();

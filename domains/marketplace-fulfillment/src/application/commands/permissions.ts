@@ -82,6 +82,12 @@ export const TECHNICIAN_APPOINTMENT_READ = declare({
   description: "Read the caller's own assignments and appointments (technician).",
   resourceType: 'organization',
 });
+export const TECHNICIAN_DIAGNOSTIC_BRIEF_READ = declare({
+  key: 'technician.diagnostic-brief.read',
+  description:
+    'Read the preliminary diagnostic brief of a request the caller is assigned to, while the assignment is live (technician; FIX-TECH-006).',
+  resourceType: 'organization',
+});
 export const TECHNICIAN_APPOINTMENT_SCHEDULE = declare({
   key: 'technician.appointment.schedule',
   description: 'Schedule the arrival window of an assigned request (technician).',
@@ -121,6 +127,7 @@ export const FULFILLMENT_PERMISSIONS: readonly FulfillmentPermission[] = Object.
   JOB_OFFER_READ,
   JOB_OFFER_RESPOND,
   TECHNICIAN_APPOINTMENT_READ,
+  TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
   TECHNICIAN_APPOINTMENT_SCHEDULE,
   TECHNICIAN_APPOINTMENT_RESCHEDULE,
   TECHNICIAN_APPOINTMENT_CANCEL,

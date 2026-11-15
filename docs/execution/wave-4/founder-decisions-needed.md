@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 4
 
-**Status:** Drafted 2026-11-09. The owner approved the sequence and outline by merging pull request #291 on 2026-11-09. **Founder round 11 (2026-11-10) decided OD-W4-13 and OD-W4-01 and approved the early start of lane A (section 4). Round 12 (2026-11-10, section 5) decided OD-W4-02, 03, 04, 11 and 12 and the new OD-W4-14.** OD-W4-05 to 10 remain open, each with its fail-closed placeholder.
+**Status:** Drafted 2026-11-09. The owner approved the sequence and outline by merging pull request #291 on 2026-11-09. **Founder round 11 (2026-11-10) decided OD-W4-13 and OD-W4-01 and approved the early start of lane A (section 4). Round 12 (2026-11-10, section 5) decided OD-W4-02, 03, 04, 11 and 12 and the new OD-W4-14.** OD-W4-05 to 10 remain open, each with its fail-closed placeholder. **OD-W4-15 and OD-W4-16 were raised by the FIX-TECH-006 plan (2026-11-15) and are open, each with its fail-closed placeholder.**
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number is the founder's; each decision has options, a recommendation and a fail-closed placeholder.
 
 ## 1. What the founder must decide to open Wave 4 (needs-owner summary)
@@ -108,6 +108,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) Wave 4 records cancellations, no-shows and unfulfilled outcomes with a closed reason list and applies no fee and no penalty. (B) Apply consequences now (needs FD-09 thresholds and Commerce, which do not exist).
 - **Recommendation.** A: record everything, decide consequences later with real data.
 - **Placeholder until decided (fails closed).** No consequence is applied; reasons are recorded.
+- **Suspended-but-assigned (queued from FIX-FUL-004 H-9; the founder's rule is still open).** What a technician who is suspended or blocked may still do on a request they are already assigned to (the flag follows the assignment; no automatic reassignment). **Interim added by FIX-TECH-006 Part A (fix round, M1):** the technician diagnostic brief is a privacy read and refuses any technician whose Supply row is not `ACTIVE` (a `SUSPENDED` or removed technician meets the same `FULFILLMENT_ACTOR_NOT_PERMITTED` 403 as every non-assignee, byte for byte). Other technician routes are unchanged (they still admit a `SUSPENDED` row). The founder's rule may widen the brief's refusal; until then it fails closed.
 
 ### OD-W4-11 Where a technician's availability is set (founder (product mechanic; Wave 3 gap G-3))
 
@@ -146,6 +147,22 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Question.** How old may an eligibility finding be when an offer is created before it must be recomputed?
 - **Blocks.** FIX-FUL-002 (offer creation).
 - **Placeholder until decided (fails closed).** A finding with no stated age is refused and recomputed.
+
+### OD-W4-15 Whether an assigned technician may see the homeowner's captured media, and under which consent (founder with counsel; raised by the FIX-TECH-006 plan)
+
+- **Question.** The homeowner's photos, video and audio were captured under the `media_capture` and `audio_narration` consents, written for capture and analysis (FIX-DIAG-004). Does either consent, or a new one, cover showing that media to the technician assigned to the request, and for how long? FD-14 covers one-year retention of raw media, not onward viewing.
+- **Blocks.** Switching on media in the technician brief (FIX-TECH-006 Part A builds and tests the short-lived link path; Part B shows what the server releases). Nothing else.
+- **Options.** (A) A new, separate consent asked at booking ("share my photos and recordings with the technician assigned to my request") that the homeowner may decline without losing the booking; the technician then sees media only while the assignment is live. (B) Treat the existing capture consents as covering the assigned technician, with counsel-approved wording at capture. (C) Never show raw media to a technician: the brief carries the governed words only.
+- **Recommendation.** A: it asks for what is actually shared, at the moment it is shared, and a refusal costs the homeowner nothing. Counsel confirms the wording.
+- **Placeholder until decided (fails closed).** The brief returns `media.state = "NOT_RELEASED"` and no link is ever minted (`technicianMediaReleased` is off). Flipping it is the decision's consequence, together with a consent check in the release condition; it is not a redesign. Revisit at release time: the stop check and a future media read run in separate transactions, so a response of `state: READY` with `media: NOT_RELEASED` is a possible transient pairing (a stop committing between the two reads); the media read rechecks the stop and fails closed, so nothing leaks.
+
+### OD-W4-16 Which property facts an assigned technician may see (founder (privacy); raised by the FIX-TECH-006 plan)
+
+- **Question.** The requirement says the brief shows "the property context they are allowed to see". Which attributes of the Digital Twin are that context (for example equipment category, model, serial, age, last service, system type)? Which are never shown (for example anything about the household or the person)?
+- **Blocks.** Any fact, beyond the equipment's category, model and serial and the system categories, appearing in the technician brief.
+- **Options.** (A) A short allowlist of equipment and system facts a technician needs to arrive prepared, set as governed configuration, reviewed with OD-W4-09. The allowlist is keyed as (subject, attribute) PAIRS (for example `equipment` + `serial`), never by attribute name alone, so a name that exists on both a property and an equipment subject cannot expose both by accident. (B) The whole current twin without provenance. (C) Equipment identity only, no further facts.
+- **Recommendation.** A, starting from C and adding attributes the founder names; never provenance, actors or dispute detail.
+- **Placeholder until decided (fails closed).** The allowlist is empty: the brief shows the case's equipment (category, model, serial), the categories of the property's systems and the area, and no other fact. Adding an attribute is a configuration value (`technicianFactAllowlist`), not a redesign. When the allowlist is filled, also decide how a `DISPUTED` fact is treated: today `isCurrentStatus` lets a `DISPUTED` fact through with its `status` field (moot while the allowlist is empty; the register's own rule is never to show dispute detail).
 
 ## 3. Ambiguities in the sources the founder may wish to clarify
 

@@ -33,6 +33,7 @@ import {
   type HumanReviewQueueResponse,
   type OpenCasesResponse,
   type PreliminaryResultResponse,
+  type TechnicianBriefMediaResponse,
   type TechnicianDiagnosticBriefResponse,
   toCaseResponse,
   toReviewResponse,
@@ -68,6 +69,11 @@ export interface QueryDeps {
   readonly resultWording: ResultWording;
   /** The governed settings: `maxWaitSeconds` decides when a waiting case is "stuck" (A-32). */
   readonly settings: DiagnosisSettings;
+  /**
+   * Whether a technician may be shown the homeowner's captured media (FIX-TECH-006, OD-W4-15). False
+   * until the founder and counsel decide which consent covers it: no link is then ever minted.
+   */
+  readonly technicianMediaReleased?: boolean;
   /** Records the time in state of each status read; no identifier is a label (FIX-HO-006 D11). */
   readonly stateAge?: Histogram;
 }
@@ -257,6 +263,18 @@ export function listDiagnosticCases(
 
 const PUBLISHED = new Set(['CUSTOMER_DECISION', 'CLOSED']);
 
+/** A-46: a recorded stop (stored `deny` check, escalated analysis or review) overrides any result. */
+async function stopRecorded(deps: QueryDeps, tx: Transaction, caseId: string): Promise<boolean> {
+  const analyses = await deps.runtime.analyses.listAnalyses(tx, caseId);
+  const reviews = await deps.runtime.reviews.listReviewsForCase(tx, caseId);
+  const check = await deps.runtime.app.findLatestSafetyCheck(tx, caseId);
+  const outcomes = [
+    ...analyses.map((a) => a.analysis.outcome),
+    ...reviews.map((review) => review.outcome),
+  ];
+  return isStopRecorded(check?.outcome, outcomes);
+}
+
 /**
  * Labelled preliminary and not technician-confirmed; carries no figure (AC-08). FIX-HO-007 (A-45,
  * A-46): the governed words travel with it (`presentation`, and a `text` for each recommendation),
@@ -275,14 +293,7 @@ export const getPreliminaryResult = (
     if (recommendations.length === 0) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
     // A-46: safety overrides everything (invariant 3). The rule is the status read's own.
     const id = aggregate.case.id;
-    const analyses = await deps.runtime.analyses.listAnalyses(tx, id);
-    const reviews = await deps.runtime.reviews.listReviewsForCase(tx, id);
-    const check = await deps.runtime.app.findLatestSafetyCheck(tx, id);
-    const outcomes = [
-      ...analyses.map((a) => a.analysis.outcome),
-      ...reviews.map((review) => review.outcome),
-    ];
-    if (isStopRecorded(check?.outcome, outcomes)) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
+    if (await stopRecorded(deps, tx, id)) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
     const scopes = await deps.runtime.results.listPreliminaryScopes(tx, id);
     const scope = scopes.at(-1);
     const wording = deps.resultWording;
@@ -311,6 +322,41 @@ export const getPreliminaryResult = (
     });
   });
 
+type MediaAsset = NonNullable<
+  Awaited<ReturnType<DiagnosisRuntime['cases']['loadCase']>>
+>['mediaAssets'][number];
+
+/** The assets a reader may be given a link for: verified, accepted, active originals and audio. */
+function verifiedOriginals(assets: readonly MediaAsset[]): readonly MediaAsset[] {
+  return assets.filter(
+    (a) =>
+      a.sourceAssetId === null &&
+      a.verifiedAt !== null &&
+      // a rejected object (wrong type, corrupt) is never evidence, so it gets no signed link
+      a.processingStatus !== 'REJECTED' &&
+      a.deletionStatus === 'ACTIVE' &&
+      /\/(original|audio)\//.test(a.objectKey),
+  );
+}
+
+/** One signed read link with an explicit short lifetime (M3; the store may shorten it). */
+function signedAsset(store: ObjectStore, a: MediaAsset) {
+  const signed = withLifetime(
+    (expiresInSeconds) =>
+      store.signRead({
+        key: a.objectKey,
+        ...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
+      }),
+    EVIDENCE_LINK_SECONDS,
+  );
+  return {
+    asset_id: a.id,
+    content_type: a.contentType,
+    read_url: signed.url.reveal(),
+    expires_at: signed.expiresAt.toISOString(),
+  };
+}
+
 /** The reviewer evidence read (D-21): verified private media, short-lived links, audited. */
 export function getDiagnosticEvidence(
   deps: QueryDeps,
@@ -329,15 +375,7 @@ export function getDiagnosticEvidence(
     ) {
       throw new AppError(DIAGNOSIS_CASE_NOT_UNDER_REVIEW);
     }
-    const assets = aggregate.mediaAssets.filter(
-      (a) =>
-        a.sourceAssetId === null &&
-        a.verifiedAt !== null &&
-        // a rejected object (wrong type, corrupt) is never evidence, so it gets no signed link
-        a.processingStatus !== 'REJECTED' &&
-        a.deletionStatus === 'ACTIVE' &&
-        /\/(original|audio)\//.test(a.objectKey),
-    );
+    const assets = verifiedOriginals(aggregate.mediaAssets);
     await deps.runtime.audit(tx, {
       actor: auditActor(actor),
       action: 'diagnostic-evidence.read',
@@ -346,23 +384,7 @@ export function getDiagnosticEvidence(
     });
     return Object.freeze({
       diagnostic_case_id: aggregate.case.id,
-      assets: assets.map((a) => {
-        // M3: an explicit short lifetime (the store may shorten it)
-        const signed = withLifetime(
-          (expiresInSeconds) =>
-            store.signRead({
-              key: a.objectKey,
-              ...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
-            }),
-          EVIDENCE_LINK_SECONDS,
-        );
-        return {
-          asset_id: a.id,
-          content_type: a.contentType,
-          read_url: signed.url.reveal(),
-          expires_at: signed.expiresAt.toISOString(),
-        };
-      }),
+      assets: assets.map((a) => signedAsset(store, a)),
     });
   });
 }
@@ -417,25 +439,112 @@ export function listHumanReviewQueue(
   });
 }
 
-/** The DTO contract only: no consumer exists in Wave 2 (requirement step 8). */
+/**
+ * `GetTechnicianDiagnosticBrief` (FIX-TECH-006, A-6): the result part of the technician's brief. The
+ * caller (the API composition) has proved the assigned technician; this read decides nothing about
+ * access. A recorded stop (A-46) is served as `STOPPED` with the A-17 `deny` notice alone, never as a
+ * result and never as an error; a case with no readable result answers `DIAGNOSIS_RESULT_NOT_READY`.
+ * The words are the governed ones (HO-007), never a raw code; the homeowner-voiced next-step and
+ * booking sentences, scope prose, the case id and the property id are never part of it.
+ */
 export const getTechnicianDiagnosticBrief = (
   deps: QueryDeps,
   caseId: string,
 ): Promise<TechnicianDiagnosticBriefResponse> =>
   withCase(deps, caseId, async (tx, aggregate) => {
     if (!PUBLISHED.has(aggregate.case.status)) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
-    const recommendations = await deps.runtime.results.listRecommendations(tx, aggregate.case.id);
+    const id = aggregate.case.id;
+    const recommendations = await deps.runtime.results.listRecommendations(tx, id);
     // FIX-DIAG-005 A-12: a safety-closed case has no result to brief a technician on
     if (recommendations.length === 0) throw new AppError(DIAGNOSIS_RESULT_NOT_READY);
+    const wording = deps.resultWording;
+    if (await stopRecorded(deps, tx, id)) {
+      const deny = deps.intakeQuestions.outcome_notices.find((n) => n.outcome === 'deny')?.text;
+      return Object.freeze({
+        state: 'STOPPED' as const,
+        label: 'PRELIMINARY' as const,
+        technician_confirmed: false as const,
+        safety: Object.freeze({ notice: deny ?? wording.safety_instruction }),
+        recommendations: Object.freeze([]),
+        presentation: null,
+        equipment_id: null,
+      });
+    }
+    const presentation = resultPresentation(
+      wording,
+      recommendations.map((r) => r.sourceType),
+    );
     return Object.freeze({
+      state: 'READY' as const,
       label: 'PRELIMINARY' as const,
       technician_confirmed: false as const,
-      diagnostic_case_id: aggregate.case.id,
-      property_id: aggregate.case.propertyId,
+      safety: Object.freeze({ notice: wording.safety_instruction }),
+      recommendations: Object.freeze(
+        recommendations.map((r) =>
+          Object.freeze({
+            text: recommendationTextFor(wording, r.recommendationCode),
+            source_type: r.sourceType,
+            confidence: r.confidence,
+          }),
+        ),
+      ),
+      presentation: Object.freeze({
+        wording_set_id: presentation.wording_set_id,
+        wording_version: presentation.wording_version,
+        release_status: presentation.release_status,
+        preliminary_label: presentation.preliminary_label,
+        confidence_notice: presentation.confidence_notice,
+        limitations_notice: presentation.limitations_notice,
+        reviewed_notice: presentation.reviewed_notice,
+      }),
       equipment_id: aggregate.case.equipmentId,
-      recommendation_codes: recommendations.map((r) => r.recommendationCode),
     });
   });
+
+/**
+ * `GetTechnicianBriefMedia` (FIX-TECH-006, D2): the verified private media of a case as short-lived
+ * signed links, for a technician the caller has just proved assigned. Built and tested, and off
+ * until `technicianMediaReleased` (OD-W4-15): while off, or while the case is not a readable,
+ * un-stopped result, the answer is `NOT_RELEASED` with no link, no store call and no audit row. The
+ * asset filter, the 300-second lifetime and the audit-before-link order are the reviewer read's.
+ * Every call mints fresh links; nothing is stored or refreshable.
+ */
+export function getTechnicianBriefMedia(
+  deps: QueryDeps,
+  store: ObjectStore | undefined,
+  input: {
+    readonly caseId: string;
+    readonly actor: UserActor;
+    readonly serviceRequestId: string;
+  },
+): Promise<TechnicianBriefMediaResponse> {
+  const actor = assertUserActor(input.actor, 'GetTechnicianBriefMedia');
+  const serviceRequestId = readId(input.serviceRequestId, 'service_request_id');
+  const notReleased: TechnicianBriefMediaResponse = Object.freeze({
+    state: 'NOT_RELEASED' as const,
+    assets: Object.freeze([]),
+  });
+  if (deps.technicianMediaReleased !== true) return Promise.resolve(notReleased);
+  return withCase(deps, input.caseId, async (tx, aggregate) => {
+    if (!PUBLISHED.has(aggregate.case.status)) return notReleased;
+    const id = aggregate.case.id;
+    const recommendations = await deps.runtime.results.listRecommendations(tx, id);
+    if (recommendations.length === 0 || (await stopRecorded(deps, tx, id))) return notReleased;
+    if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
+    const assets = verifiedOriginals(aggregate.mediaAssets);
+    // the audit row is written in this read's own transaction before any link is returned
+    await deps.runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'technician-brief.media-read',
+      resource: { type: 'diagnostic_case', id },
+      after: { asset_count: assets.length, service_request_id: serviceRequestId },
+    });
+    return Object.freeze({
+      state: 'AVAILABLE' as const,
+      assets: Object.freeze(assets.map((a) => signedAsset(store, a))),
+    });
+  });
+}
 
 /** The case a review belongs to, for the reviewer routes' resource; `undefined` for an unknown review. */
 export function resolveReviewCase(deps: QueryDeps, reviewId: string): Promise<string | undefined> {

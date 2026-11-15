@@ -130,6 +130,28 @@ export interface PropertyTwinResponse {
   readonly facts: readonly FactResponse[];
 }
 
+/**
+ * The technician projection of the twin (FIX-TECH-006, ambiguity A-6): category, model and serial of
+ * the case's equipment, the categories of the property's systems, and the current facts whose
+ * attribute is on the governed allowlist (empty until OD-W4-16). No address, no household, no
+ * identifier of any record, no provenance and no dispute detail.
+ */
+export interface TechnicianPropertyContextResponse {
+  readonly equipment: {
+    readonly category_key: string;
+    readonly model: string | null;
+    readonly serial: string | null;
+  } | null;
+  readonly systems: readonly { readonly category_key: string }[];
+  readonly facts: readonly {
+    /** `property`, `system` or `equipment`. */
+    readonly subject: string;
+    readonly attribute: string;
+    readonly value: string | number | boolean | null;
+    readonly status: string;
+  }[];
+}
+
 export interface EquipmentListResponse {
   readonly property_id: string;
   readonly equipment: readonly EquipmentResponse[];
