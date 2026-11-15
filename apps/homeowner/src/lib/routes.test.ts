@@ -19,6 +19,12 @@ describe('the homeowner routes (K1)', () => {
     expect(ROUTES.propertyEquipmentItem(id, 'e1')).toBe(`/property/equipment/e1?property=${id}`);
   });
 
+  it('builds the FIX-HO-008 routes', () => {
+    expect(ROUTES.diagnoseBook(id)).toBe(`/diagnose/book?case=${id}`);
+    expect(ROUTES.diagnoseRequest(id)).toBe(`/diagnose/request?request=${id}`);
+    expect(ROUTES.diagnoseRequest('a&b=c')).toBe('/diagnose/request?request=a%26b%3Dc');
+  });
+
   it('encodes identifiers so they cannot add path or query parts', () => {
     expect(ROUTES.propertyOnboardEquipment('a&b=c')).toBe(
       '/property/onboard/equipment?property=a%26b%3Dc',

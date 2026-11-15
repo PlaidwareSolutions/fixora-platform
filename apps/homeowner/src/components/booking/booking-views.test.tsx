@@ -1,0 +1,152 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import { readBookingOffer, windowId } from '../../lib/booking/offer';
+import { CASE, at, rawOffer, resultWith } from '../../lib/booking/fixtures.test-support';
+import type { Outcome } from '../../lib/booking/request-view';
+import { BookingEntry } from './booking-entry';
+import { BookingForm, NoOfferView, RefusalView, RequestOutcomeView } from './booking-views';
+
+const noop = () => undefined;
+const offer = readBookingOffer(resultWith(rawOffer()));
+if (offer === undefined) throw new Error('fixture');
+const form = (step: 'choose' | 'review', picked: number, sending = false): string =>
+  renderToStaticMarkup(
+    <BookingForm
+      caseId={CASE}
+      offer={offer}
+      chosen={new Set(offer.windows.slice(0, picked).map(windowId))}
+      step={step}
+      sending={sending}
+      onToggle={noop}
+      onReview={noop}
+      onBack={noop}
+      onSend={noop}
+    />,
+  );
+const PRICE =
+  /\$|\bprice\b|\bcost\b|\bestimate\b|\bquote\b|\bpay(ment|ing)?\b|\bfee\b|\bcharge\b|\bdeposit\b|\bfree\b|\bbilled?\b/i;
+
+describe('the entry action (FIX-HO-008 D1)', () => {
+  it('is shown only when the server offers booking', () => {
+    const shown = renderToStaticMarkup(
+      <BookingEntry caseId={CASE} result={resultWith(rawOffer())} />,
+    );
+    expect(shown).toContain('data-testid="booking-entry"');
+    expect(shown).toContain(`/diagnose/book?case=${CASE}`);
+    for (const none of [{}, resultWith(null), resultWith(rawOffer({ max_windows: 0 }))]) {
+      expect(renderToStaticMarkup(<BookingEntry caseId={CASE} result={none} />)).toBe('');
+    }
+  });
+});
+
+describe('the form', () => {
+  it('lists only the windows the server listed, with a labelled group', () => {
+    const html = form('choose', 0);
+    expect(html.match(/data-testid="booking-window"/g)).toHaveLength(3);
+    expect(html).toContain('<legend>When are you available?</legend>');
+    expect(html).toContain('<button type="submit" disabled=""');
+  });
+  it('stops at the limit the server set', () => {
+    const html = form('choose', 2);
+    // exactly the one unticked box is disabled; the submit button stays enabled
+    expect(html.match(/disabled=""/g)).toHaveLength(1);
+  });
+  it('the review says what is not yet true and shows no created text while sending', () => {
+    const html = form('review', 1, true);
+    expect(html).toContain('No technician is booked yet');
+    expect(html).toContain('SERVER COMMITMENT NOTICE');
+    expect(html).toContain('Sending');
+    expect(html).not.toMatch(/\b(booked for|confirmed for|on its way|found a technician|success)/i);
+  });
+  it('shows no server notice when the server sent none', () => {
+    const none = readBookingOffer(resultWith(rawOffer({ notice: null })));
+    if (none === undefined) throw new Error('fixture');
+    const html = renderToStaticMarkup(
+      <BookingForm
+        caseId={CASE}
+        offer={none}
+        chosen={new Set([windowId(at(none.windows, 0))])}
+        step="review"
+        sending={false}
+        onToggle={noop}
+        onReview={noop}
+        onBack={noop}
+        onSend={noop}
+      />,
+    );
+    expect(html).not.toContain('booking-notice');
+  });
+});
+
+describe('outcomes and refusals', () => {
+  const outcomes: Outcome[] = ['matching', 'manual', 'none', 'cancelled', 'moved_on', 'neutral'];
+  it('each outcome has its own title, no cancel control and no waitlist', () => {
+    const titles = new Set<string>();
+    for (const o of outcomes) {
+      const html = renderToStaticMarkup(
+        <RequestOutcomeView outcome={o} stale={false} onRetry={noop} />,
+      );
+      expect(html).toContain(`data-outcome="${o}"`);
+      titles.add(/data-testid="request-title">([^<]*)</.exec(html)?.[1] ?? '');
+      expect(html).not.toMatch(/cancel (this|your) request|<button[^>]*>\s*Cancel/i);
+    }
+    expect(titles.size).toBe(outcomes.length);
+  });
+  it('only a matching request says it is looking, and none says a technician is booked', () => {
+    const text = (o: Outcome) =>
+      renderToStaticMarkup(<RequestOutcomeView outcome={o} stale={false} onRetry={noop} />);
+    expect(text('matching')).toContain('Looking for a technician');
+    for (const o of outcomes.filter((x) => x !== 'matching'))
+      expect(text(o)).not.toContain('Looking for');
+    for (const o of outcomes)
+      expect(
+        text(o).replace('No technician is booked yet and no appointment time is confirmed.', ''),
+      ).not.toMatch(/\bbooked\b|confirmed for/i);
+  });
+  it('a stale outcome is marked', () => {
+    expect(
+      renderToStaticMarkup(<RequestOutcomeView outcome="matching" stale onRetry={noop} />),
+    ).toContain('request-stale');
+  });
+  it('a refusal says nothing was sent and offers the alternative of its kind', () => {
+    const waitlist = renderToStaticMarkup(
+      <RefusalView
+        refusal={{ kind: 'precondition', alternative: 'waitlist' }}
+        onChooseAgain={noop}
+        onRetry={noop}
+      />,
+    );
+    expect(waitlist).toContain('Nothing was sent');
+    expect(waitlist).toContain('href="/waitlist"');
+    const none = renderToStaticMarkup(
+      <RefusalView
+        refusal={{ kind: 'trade', alternative: 'none' }}
+        onChooseAgain={noop}
+        onRetry={noop}
+      />,
+    );
+    expect(none).not.toContain('/waitlist');
+    expect(none).toContain('href="/support"');
+  });
+  it('no state shows a price or payment word', () => {
+    const pages = [
+      form('choose', 1),
+      form('review', 1),
+      renderToStaticMarkup(<NoOfferView caseId={CASE} />),
+      ...outcomes.map((o) =>
+        renderToStaticMarkup(<RequestOutcomeView outcome={o} stale onRetry={noop} />),
+      ),
+      ...(['windows', 'trade', 'urgency', 'unavailable', 'precondition'] as const).map((kind) =>
+        renderToStaticMarkup(
+          <RefusalView
+            refusal={{ kind, alternative: 'retry' }}
+            onChooseAgain={noop}
+            onRetry={noop}
+          />,
+        ),
+      ),
+    ].map((h) => h.replace(/<[^>]*>/g, ' '));
+    for (const text of pages) expect(PRICE.test(text), text).toBe(false);
+  });
+});

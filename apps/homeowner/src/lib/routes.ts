@@ -53,4 +53,9 @@ export const ROUTES = Object.freeze({
   diagnoseStatus: (caseId: string) => `/diagnose/status?case=${encodeURIComponent(caseId)}`,
   /** FIX-HO-007: the preliminary result of one case, reached from the `READY` step of the status page. */
   diagnoseResult: (caseId: string) => `/diagnose/result?case=${encodeURIComponent(caseId)}`,
+  /** FIX-HO-008: choose availability and send a service request, from a result the server offers booking for. */
+  diagnoseBook: (caseId: string) => `/diagnose/book?case=${encodeURIComponent(caseId)}`,
+  /** FIX-HO-008: where a service request stands, from the server's state. */
+  diagnoseRequest: (requestId: string) =>
+    `/diagnose/request?request=${encodeURIComponent(requestId)}`,
 });
