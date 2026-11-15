@@ -19,5 +19,12 @@ export function mapsLinkFor(address: string | undefined): string | undefined {
   if (address === undefined) return undefined;
   const text = address.trim();
   if (text === '' || text.length > MAX_ADDRESS) return undefined;
-  return `${MAPS_SEARCH}${strictEncode(text)}`;
+  // a lone surrogate cannot be encoded (it would throw a URIError): refuse it
+  if (!text.isWellFormed()) return undefined;
+  // belt and braces: render-time code never throws on data the server sent
+  try {
+    return `${MAPS_SEARCH}${strictEncode(text)}`;
+  } catch {
+    return undefined;
+  }
 }

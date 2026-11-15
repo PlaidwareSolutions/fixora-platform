@@ -15,6 +15,14 @@ describe('the maps hand-off link (FIX-TECH-005, OD-W4-06)', () => {
       expect(mapsLinkFor(none), String(none)).toBeUndefined();
     }
   });
+  it('an address that cannot be encoded (a lone surrogate) is refused, never thrown on', () => {
+    for (const bad of ['1 A St \uD800', '1 A St \uDC00', '\uDBFF 1 A St', '1 \uD800\uD800 A St']) {
+      expect(() => mapsLinkFor(bad), bad).not.toThrow();
+      expect(mapsLinkFor(bad), bad).toBeUndefined();
+    }
+    // a well-formed pair (an emoji) is still encoded
+    expect(mapsLinkFor('1 A St \uD83C\uDFE0')).toBe(`${PREFIX}1%20A%20St%20%F0%9F%8F%A0`);
+  });
   it('a hostile address is encoded and never breaks out of the query parameter', () => {
     const hostile = [
       '1 A St&query=evil&x=1',
