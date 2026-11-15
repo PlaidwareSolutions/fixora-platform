@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { APPOINTMENT_ACTION_OPERATIONS } from './appointment-actions';
@@ -234,18 +234,28 @@ describe('FIX-TECH-001 source scans', () => {
     expect(detail.match(/\bmapsHref\s*=(?!=)/g)).toHaveLength(1);
     expect(detail).toMatch(/const mapsHref = mapsLinkFor\(d\?\.address\);/);
     expect(detail).not.toMatch(/href=\{[^}]*(disclosure|contactPhone|contactName|address)/);
-    // no other file builds a maps URL, and the helper never interpolates anything unencoded
-    for (const name of names.filter((n) => n !== 'lib/maps-link.ts')) {
-      expect(code(join(SRC, name)), name).not.toMatch(/google\.[a-z]+\/maps|maps\.apple|geo:/i);
+    // no other file builds a maps URL: no absolute http(s) literal anywhere in the app source
+    // (pages and proxy included) outside the audited helper
+    const everySource = files.map((f) => relative(SRC, f).split(sep).join('/'));
+    expect(everySource).toContain('proxy.ts');
+    expect(everySource.some((f) => f.startsWith('app/'))).toBe(true);
+    for (const name of everySource.filter((n) => n !== 'lib/maps-link.ts')) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(/https?:\/\//i);
+      expect(text, name).not.toMatch(/google\.[a-z]+\/maps|maps\.apple|geo:/i);
     }
     const helper = code(join(SRC, 'lib/maps-link.ts'));
     const interpolations = [...helper.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1]);
     expect(interpolations).toEqual(['MAPS_SEARCH', 'strictEncode(text)']);
-    // location is never read or requested (OD-W4-05): no geolocation, no permission prompt
-    for (const name of inFolders) {
-      expect(code(join(SRC, name)), name).not.toMatch(
+    // location is never read or requested (OD-W4-05): no geolocation, no permission prompt. The bare
+    // word is banned too, which catches bracket access and destructuring; the one allowed file is the
+    // header that DENIES it (Permissions-Policy geolocation=())
+    for (const name of everySource) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
         /navigator\.geolocation|getCurrentPosition|watchPosition|permissions\.query|UpdateOperationalLocation|updateOperationalLocation/,
       );
+      if (name !== 'lib/security-headers.ts') expect(text, name).not.toMatch(/\bgeolocation\b/i);
     }
   });
 
