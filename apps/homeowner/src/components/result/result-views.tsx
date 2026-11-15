@@ -6,6 +6,7 @@ import { intakeUrl } from '../../lib/diagnose/flow';
 import { scopeParagraphs } from '../../lib/result/scope';
 import { ROUTES } from '../../lib/routes';
 import { viewOf } from '../../lib/status/steps';
+import { BookingEntry } from '../booking/booking-entry';
 import { StaleNotice, StopView } from '../status/status-views';
 
 /**
@@ -124,6 +125,8 @@ export function ResultView({
       <p data-testid="result-next-step">{p.next_step_notice}</p>
       <h2>Booking</h2>
       <p data-testid="result-booking">{p.booking_notice}</p>
+      {/* shown only when the server's response carries a booking offer (FIX-HO-008) */}
+      <BookingEntry caseId={caseId} result={data} />
       {updatedAt === undefined ? null : (
         <p data-testid="result-updated">Last updated {updatedAt.toLocaleTimeString()}.</p>
       )}

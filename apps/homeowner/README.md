@@ -296,6 +296,33 @@ Reached from the `READY` step of the progress screen. The case id is the only th
   (the ready result by clicking from the progress screen, the stop, the not-ready pages, another
   household, offline, reporting; axe on each state).
 
+## Service request / booking (FIX-HO-008)
+
+`/diagnose/book?case=<uuid>` (choose availability, review, send) and `/diagnose/request?request=<uuid>`
+(where the request stands). Record: `docs/implementation/FIX-HO-008-plan.md`.
+
+- **Eligibility is the server's.** The result screen shows "Request a technician" only when the
+  result response carries a valid `booking_offer` (read through a strict allowlist in
+  `src/lib/booking/offer.ts`; hand-off H-1: the server does not send it yet, so nothing is offered
+  in a real environment). A missing or malformed offer is no action and no form.
+- **Server-allowed choices only.** The offer lists the allowed arrival windows and the most that may
+  be chosen (OD-W4-04); the client computes no date, length or lead time and sends the offer's trade
+  and urgency back unchanged (OD-W4-12). No preferences are collected: the contract has none (H-2).
+- **One request per submission.** `createServiceRequest` goes through the shared command runner with
+  an `Idempotency-Key` kept across retries of the same case and windows (sorted, so tick order does
+  not matter); a changed selection gets a new key. Nothing is shown as created until the server answers.
+- **Refusals create nothing** and are read by code: windows (choose again), trade or urgency
+  (explained), policy unavailable (retry), precondition (waitlist and support).
+- **Outcomes from `getServiceRequest`:** matching, waiting for a person, no technician available,
+  cancelled; assigned or scheduled is "moved on" (FIX-HO-009); an unknown state is neutral. No cancel
+  control (OD-W4-10), no price, estimate or payment text anywhere (OD-W2-06, OD-W4-08); the server's
+  own commitment wording is shown as it arrives.
+- **Funnel events:** `booking_offer_viewed` (`offered`), `booking_request_sent` (`sent`),
+  `booking_outcome_viewed` (`matching`, `manual`, `none`, `cancelled`, `moved_on`, `neutral`); no id,
+  window, code or wording.
+- **Tests:** `src/lib/booking/*.test.ts`, `src/components/booking/booking-views.test.tsx`, and
+  `tests/e2e/src/specs/ho-008-service-request.spec.ts` (stubbed routes; axe on each main state).
+
 ## FIX-HO-021 (password sign-up, reset and passkeys)
 
 - **Sign-up is email first** (code, then password), so no account holds a password or a passkey before its address is proven; passkeys are managed only on an `ACTIVE` account (screen and server).

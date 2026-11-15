@@ -52,6 +52,10 @@ export const FUNNEL_EVENTS = Object.freeze([
   'diagnostic_result_viewed',
   'diagnostic_result_safety_shown',
   'diagnostic_result_next_step',
+  // FIX-HO-008 (service request): names and a closed state only, never an id, a window, a code or wording
+  'booking_offer_viewed',
+  'booking_request_sent',
+  'booking_outcome_viewed',
 ] as const);
 
 export interface ClientReport {

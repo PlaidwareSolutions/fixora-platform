@@ -77,6 +77,8 @@ Home
 | /diagnose/capture | Capture evidence | Video/photo/audio capture and upload |
 | /diagnose/status | Analysis status | Long-running AI/human review status |
 | /diagnose/result | Preliminary result | Explanation, confidence, safety, next action |
+| /diagnose/book | Request a technician | Availability windows, review, send (FIX-HO-008) |
+| /diagnose/request | Service request status | Matching, waiting for a person, no technician, cancelled (FIX-HO-008) |
 | /book | Book service | Request professional service |
 | /service/:id | Active service | Assignment, appointment, technician status |
 | /service/:id/scope | Scope | Technician-confirmed scope and approvals |

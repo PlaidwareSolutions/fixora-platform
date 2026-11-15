@@ -69,6 +69,6 @@ describe('the market field and the property funnel (K1)', () => {
     const { FUNNEL_EVENTS } = await import('./reporting');
     expect(new Set(FUNNEL_EVENTS).size).toBe(FUNNEL_EVENTS.length);
     // 14 until FIX-HO-004, which adds three diagnostic intake events ; FIX-HO-005 adds seven capture and upload events
-    expect(FUNNEL_EVENTS).toHaveLength(36);
+    expect(FUNNEL_EVENTS).toHaveLength(39);
   });
 });
