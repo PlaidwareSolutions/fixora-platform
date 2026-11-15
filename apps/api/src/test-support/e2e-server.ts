@@ -21,7 +21,14 @@ import { type IncomingMessage, type ServerResponse, createServer } from 'node:ht
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
-import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import {
+  createComplianceRequirementsReader,
+  createDeclaredPolicies,
+  createEligibilityBlockStateReader,
+  createTrustRiskFacade,
+  technicianCompliancePolicy,
+} from '@fixora/domain-trust-risk';
+import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
   UNRESOLVED_RETENTION_HOLDS,
@@ -45,7 +52,12 @@ import {
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
-import { NOOP_TELEMETRY, createLogger, createStdoutSink } from '@fixora/platform-observability';
+import {
+  NOOP_TELEMETRY,
+  createLogger,
+  createStdoutSink,
+  runWithContext,
+} from '@fixora/platform-observability';
 import { isAppError } from '@fixora/platform-errors';
 import { consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
@@ -55,12 +67,22 @@ import { createMediaConsentAdapter } from '../composition/diagnosis.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
-import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
+import { composeOverrideScope } from '../composition/override-scope.js';
+import {
+  createDeciderScopeAdapter,
+  createEligibilityBlockAdapter,
+  createRegionExists,
+  createRequirementsAdapter,
+  createServiceAreaAdapter,
+  createStepGateAdapter,
+  interimAgreementVersion,
+  supplyApplicationOptions,
+} from '../composition/supply.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { parseCorsOrigins } from '../http/cors.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
-import { stubFulfillmentRoutes, stubSupplyRoutes } from './domains.js';
+import { stubFulfillmentRoutes } from './domains.js';
 import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createE2eStorage } from './e2e-storage.js';
 import { createRouter } from '../http/router.js';
@@ -311,6 +333,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
+    // FIX-VS-003 part 2a: an E2E test value (one hour). The live value is OD-W3-08's setting, which
+    // is unset, so invitations stay fail-closed in every real environment.
+    organizationInvitationLifetimeMs: 3_600_000,
   });
   const application = composition.application;
   // as the bootstrap: the waitlist consent is read through the facade on its own pool (FIX-HOME-006 D8)
@@ -336,7 +361,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // reach, and E2E media limits (test data; the real limits are OD-W2-02 and are not set)
   const storagePort = port('E2E_STORAGE_PORT', 4312);
   const storage = createE2eStorage({
-    webOrigin: (process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101').split(',')[0] ?? '',
+    webOrigin: process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101',
     origin: () => `http://127.0.0.1:${String(storagePort)}`,
   });
   await storage.listen(storagePort);
@@ -467,6 +492,142 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     }
   })();
 
+  // FIX-VS-003 part 2a: the REAL Marketplace Supply and Trust & Risk compositions of the bootstrap
+  // (the same adapters over the decision pool), so a browser run reaches the real routes. The only
+  // differences from production, all test-side: the evidence store is the loopback storage and the
+  // evidence limits are E2E data (the real limits are OD-SUP-002-01 and are not set); the agreement
+  // version is the interim label the environment serves outside production (OD-W3-01); the
+  // technician compliance requirements stay unset until a test authors a FIXTURE policy version
+  // through the control server, so the fail-closed state is the default.
+  const declaredPolicies = createDeclaredPolicies(POLICY_DEFINITIONS);
+  const trustRisk = composeTrustRisk({
+    database,
+    declared: declaredPolicies,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+  });
+  const trustRiskReads = composeTrustRisk({
+    database: decisionDatabase,
+    declared: declaredPolicies,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+  });
+  const trustRiskFacade = createTrustRiskFacade({
+    database: decisionDatabase,
+    declared: declaredPolicies,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    serviceVersion: IDENTITY.service_version,
+  });
+  // OD-W3-10 (the onboarding step policies) is undefined, so the REAL step gate answers "undetermined"
+  // and every step confirmation fails closed. A test may switch the gate to a fixture "allow" through
+  // the control server (as the Part 1 suite's harness gate does) after proving the refusal.
+  const realStepGate = createStepGateAdapter(trustRiskFacade);
+  let stepGateFixtureAllow = false;
+  const stepGate: typeof realStepGate = {
+    evaluate: (request) =>
+      stepGateFixtureAllow
+        ? Promise.resolve({
+            policyName: request.policyName,
+            policyVersion: 1,
+            outcome: 'allow' as const,
+            reasonCodes: [],
+          })
+        : realStepGate.evaluate(request),
+  };
+  const supplyApplication = createSupplyApplication({
+    ...supplyApplicationOptions({
+      database,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      deciderScope: createDeciderScopeAdapter(identityFacade),
+      stepGate,
+      serviceArea: createServiceAreaAdapter(homeGeography),
+      requirements: createRequirementsAdapter(
+        createComplianceRequirementsReader({
+          database: decisionDatabase,
+          declared: declaredPolicies,
+          logger,
+          telemetry: NOOP_TELEMETRY,
+          serviceVersion: IDENTITY.service_version,
+        }),
+      ),
+      blocks: createEligibilityBlockAdapter(
+        createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      ),
+      outbox,
+      objectStore: storage.store,
+      agreementVersion: () => interimAgreementVersion(IDENTITY.environment),
+    }),
+    evidenceLimits: { allowedContentTypes: ['application/pdf'], maxSizeBytes: 1_000_000 },
+  });
+  const overrideScope = composeOverrideScope({
+    decisionDatabase,
+    blockSubject: (blockId) => trustRiskReads.queries.getEligibilityBlockSubject(blockId),
+    memberships: identityFacade,
+    logger,
+  });
+  // test-only actors of the fixture policy authoring (as the Part 1 suite's `creator` and `approver`)
+  const policyCreator = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' };
+  const policyApprover = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e2f' };
+  const inContext = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
+  const risk = trustRisk.commands;
+  /** Authors, validates, approves and activates a FIXTURE technician compliance version (opaque codes). */
+  const activateFixturePolicy = (codes: readonly string[]): Promise<void> =>
+    inContext(async () => {
+      const created = await database.transaction((tx) =>
+        risk.createPolicyVersion(tx, {
+          policyName: technicianCompliancePolicy.name,
+          scope: {},
+          values: { requiredCredentialCodes: [...codes], requiredSkillIds: [] },
+          effectiveFrom: null,
+          effectiveTo: null,
+          actor: policyCreator,
+        }),
+      );
+      const validated = await database.transaction((tx) =>
+        risk.validatePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: created.version,
+          actor: policyCreator,
+        }),
+      );
+      const approved = await database.transaction((tx) =>
+        risk.approvePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: validated.version,
+          reason: 'E2E fixture policy',
+          environment: 'staging',
+          approverIsSoleHolder: false,
+          actor: policyApprover,
+        }),
+      );
+      await database.transaction((tx) =>
+        risk.activatePolicyVersion(tx, {
+          versionId: approved.policy_version_id,
+          expectedVersion: approved.version,
+          reason: 'E2E fixture policy',
+          actor: policyApprover,
+        }),
+      );
+    });
+  /** A staff block on a technician (the block feed's input); the clear is the real override route. */
+  const createFixtureBlock = (technicianId: string, staffUserId: string): Promise<string> =>
+    inContext(async () => {
+      const made = await database.transaction((tx) =>
+        risk.createEligibilityBlock(tx, {
+          subject: { type: 'technician', id: technicianId },
+          reasonCode: 'MANUAL_STAFF_BLOCK',
+          operationId: randomUUID(),
+          actor: { type: 'user', id: staffUserId },
+        }),
+      );
+      return made.block.id;
+    });
+
   const authorizer = createE2eAuthorizer({
     real: composition.authorizer,
     profileOf: (subject) => provider.profileOf(subject),
@@ -478,7 +639,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         IDENTITY,
         { checks: [], checkTimeoutMs: 1000, draining: () => false },
         {
-          supply: stubSupplyRoutes(),
+          supply: {
+            application: supplyApplication,
+            regionExists: createRegionExists(homeGeography),
+            listServiceRegions: () => homeGeography.listServiceRegions(),
+          },
           fulfillment: stubFulfillmentRoutes(),
           customerIdentity: application,
           organization: {
@@ -488,17 +653,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
           diagnosis,
           trustRisk: {
-            application: composeTrustRisk({
-              database,
-              declared: createDeclaredPolicies(POLICY_DEFINITIONS),
-              logger,
-              telemetry: NOOP_TELEMETRY,
-              outbox,
-            }),
+            application: trustRisk,
             geography: (id) => homeGeography.getGeographyPath(id),
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
-            overrideScope: REFUSING_OVERRIDE_SCOPE,
+            overrideScope,
             environment: 'development',
             telemetry: NOOP_TELEMETRY,
           },
@@ -670,6 +829,57 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             return { audit: audit.rows, outbox: outbox.rows };
           });
           send(response, 200, rows);
+          return;
+        }
+        // FIX-VS-003 part 2a: the FIXTURE technician compliance version (opaque codes, no founder value)
+        // authored through Trust & Risk's own commands; until a test calls this nobody is eligible.
+        if (request.method === 'POST' && url.pathname === '/supply/fixture-policy') {
+          const body = (await readJson(request)) as { codes?: unknown };
+          const codes = Array.isArray(body.codes)
+            ? body.codes.filter(
+                (c): c is string => typeof c === 'string' && /^[A-Z0-9_]{3,64}$/.test(c),
+              )
+            : [];
+          if (codes.length === 0) {
+            send(response, 400, {});
+            return;
+          }
+          await activateFixturePolicy(codes);
+          send(response, 204, {});
+          return;
+        }
+        // FIX-VS-003 part 2a: the fixture step gate (OD-W3-10 undefined): `allow` true switches it on
+        if (request.method === 'POST' && url.pathname === '/supply/step-gate') {
+          const body = (await readJson(request)) as { allow?: unknown };
+          if (typeof body.allow !== 'boolean') {
+            send(response, 400, {});
+            return;
+          }
+          stepGateFixtureAllow = body.allow;
+          send(response, 204, {});
+          return;
+        }
+        // FIX-VS-003 part 2a: one staff block on a technician (the override route is the real one)
+        if (request.method === 'POST' && url.pathname === '/supply/blocks') {
+          const body = (await readJson(request)) as { technician_id?: unknown; token?: unknown };
+          const subject =
+            typeof body.token === 'string' ? provider.subjectOf(body.token) : undefined;
+          const technicianId = body.technician_id;
+          if (subject === undefined || typeof technicianId !== 'string') {
+            send(response, 400, {});
+            return;
+          }
+          const users = await database.transaction((tx) =>
+            tx.query('SELECT user_id FROM identity.auth_identity_references WHERE subject = $1', [
+              subject,
+            ]),
+          );
+          const staffUserId = (users.rows[0] as { user_id?: string } | undefined)?.user_id;
+          if (staffUserId === undefined) {
+            send(response, 404, {});
+            return;
+          }
+          send(response, 201, { block_id: await createFixtureBlock(technicianId, staffUserId) });
           return;
         }
         if (request.method === 'GET' && url.pathname === '/ready') {
