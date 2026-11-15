@@ -1,6 +1,6 @@
 # FIX-ID-006 - Customer & Identity: homeowner privacy controls and data export
 
-**Status:** IMPLEMENTED / AWAITING MERGE (Parts A, B and C; DONE only by the reconciliation after the merge)  
+**Status:** IN PROGRESS (Parts A, B and C implemented and awaiting merge; DONE only by the reconciliation after the merge)  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 16 of 20  
 **Priority:** P0  
