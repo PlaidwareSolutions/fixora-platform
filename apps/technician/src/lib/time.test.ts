@@ -7,8 +7,10 @@ describe('times are UTC and say so (FIX-TECH-004 A1)', () => {
     expect(whenUtc('2030-01-05T15:00:00Z')).toBe('Sat, Jan 5, 3:00 PM UTC');
     expect(whenUtc('2030-01-05T15:00:00-06:00')).toBe('Sat, Jan 5, 9:00 PM UTC');
   });
-  it('shows an unparseable instant as the server sent it', () => {
-    expect(whenUtc('soon')).toBe('soon');
+  it('an unparseable instant is a neutral "time unavailable", never a bare unlabeled time', () => {
+    expect(whenUtc('soon')).toBe('Time unavailable');
+    expect(whenUtc('')).toBe('Time unavailable');
+    expect(whenUtc('2030-13-45T99:00:00Z')).not.toMatch(/2030|13|99/);
   });
   it('reads a typed minute as UTC and rejects anything that is not a real minute', () => {
     expect(parseUtcInput('2030-01-05T15:00')).toBe('2030-01-05T15:00:00.000Z');

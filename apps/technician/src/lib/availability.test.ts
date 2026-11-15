@@ -146,6 +146,16 @@ describe('the complete replacement list (D10)', () => {
     ).toBe(true);
     expect(isDirty([{ start: 'x', end: '' }], held)).toBe(true);
   });
+  it('a held window with seconds is not dirty on load (both sides compare at the minute)', () => {
+    const withSeconds = {
+      ...held,
+      windows: [{ startsAt: '2030-01-05T15:00:30.250Z', endsAt: '2030-01-05T19:00:59Z' }],
+    };
+    expect(isDirty(draftOf(withSeconds), withSeconds)).toBe(false);
+    expect(isDirty([{ start: '2030-01-05T15:01', end: '2030-01-05T19:00' }], withSeconds)).toBe(
+      true,
+    );
+  });
 });
 
 describe('the write: stored key and stored body, pending until the server answers', () => {
@@ -196,12 +206,47 @@ describe('the write: stored key and stored body, pending until the server answer
     expect(await settle(failure(403, 'AUTH_FORBIDDEN'))).toEqual({ kind: 'forbidden' });
     expect(await settle(failure(400, 'X_INVALID'))).toEqual({ kind: 'invalid' });
     expect(await settle(down('network'))).toEqual({ kind: 'unconfirmed' });
-    expect(await settle(failure(500, 'INTERNAL_UNEXPECTED'))).toEqual({
+    expect(await settle(failure(404, 'SUPPLY_TECHNICIAN_NOT_FOUND'))).toEqual({
       kind: 'failed',
-      state: 'unexpected',
+      state: 'not_found',
       reference: 'ref-1',
     });
     expect(resolvesSave({ kind: 'unconfirmed' })).toBe(false);
     expect(resolvesSave({ kind: 'conflict' })).toBe(true);
+  });
+  it('only VERSION_CONFLICT claims the list changed; any other 409 is not accepted and keeps the draft', async () => {
+    const settle = async (answer: ApiResult<unknown>) =>
+      settleSave(
+        await sendAvailability(scripted(answer).api, session, 't1', stored(payload), {
+          ...instant,
+          attempts: 2,
+        }),
+      );
+    expect(await settle(failure(409, 'SUPPLY_WRITE_CONFLICT'))).toEqual({ kind: 'not_accepted' });
+    expect(await settle(failure(409, 'SUPPLY_IDEMPOTENCY_MISMATCH'))).toEqual({
+      kind: 'not_accepted',
+    });
+    expect(await settle(failure(409, 'SOMETHING_UNKNOWN'))).toEqual({ kind: 'not_accepted' });
+    expect(resolvesSave({ kind: 'not_accepted' })).toBe(true);
+  });
+  it('an unreadable answer (malformed 2xx, 5xx, abort) is UNKNOWN: unconfirmed, the key is kept', async () => {
+    const settle = async (answer: ApiResult<unknown>) =>
+      settleSave(
+        await sendAvailability(scripted(answer).api, session, 't1', stored(payload), {
+          ...instant,
+          attempts: 1,
+        }),
+      );
+    const malformed: ApiResult<never> = {
+      ok: false,
+      failure: { kind: 'malformed', status: 200, correlationId: 'ref-1' },
+    };
+    const aborted: ApiResult<never> = {
+      ok: false,
+      failure: { kind: 'aborted', correlationId: 'ref-1' },
+    };
+    expect(await settle(malformed)).toEqual({ kind: 'unconfirmed' });
+    expect(await settle(aborted)).toEqual({ kind: 'unconfirmed' });
+    expect(await settle(failure(500, 'INTERNAL_UNEXPECTED'))).toEqual({ kind: 'unconfirmed' });
   });
 });

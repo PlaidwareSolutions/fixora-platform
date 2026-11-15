@@ -96,14 +96,15 @@ export function buildSave(draft: readonly DraftRow[], version: number): SaveBuil
   return { ok: true, payload: { expected_version: version, windows } };
 }
 
+const minuteOf = (iso: string): string => toUtcInput(iso);
+
 /** Whether the draft differs from what the server holds (a comparison of the built lists). */
 export function isDirty(draft: readonly DraftRow[], view: AvailabilityView): boolean {
   const built = buildSave(draft, view.version);
   if (!built.ok) return true;
-  const held = view.windows.map(
-    (w) => `${new Date(w.startsAt).toISOString()}|${new Date(w.endsAt).toISOString()}`,
-  );
-  const mine = built.payload.windows.map((w) => `${w.starts_at}|${w.ends_at}`);
+  // both sides at the precision the editor shows (the UTC minute), so a held window with seconds is not "dirty" on load
+  const held = view.windows.map((w) => `${minuteOf(w.startsAt)}|${minuteOf(w.endsAt)}`);
+  const mine = built.payload.windows.map((w) => `${minuteOf(w.starts_at)}|${minuteOf(w.ends_at)}`);
   return held.length !== mine.length || held.some((value, i) => value !== mine[i]);
 }
 
@@ -163,8 +164,10 @@ export function sendAvailability(
 export type SaveSettled =
   /** The server confirmed; the list it now holds is read again and shown. */
   | { readonly kind: 'saved' }
-  /** `VERSION_CONFLICT`: the list changed since it was read; nothing was saved. */
+  /** `VERSION_CONFLICT` (the platform-database code the Supply route declares), the one code that proves the list changed since it was read. */
   | { readonly kind: 'conflict' }
+  /** Any other conflict (write conflict, idempotency mismatch, unknown): not accepted, cause unclaimed, draft kept. */
+  | { readonly kind: 'not_accepted' }
   | { readonly kind: 'forbidden' }
   | { readonly kind: 'invalid' }
   /** No answer could be had: NOT final, the key is kept. */
@@ -178,13 +181,17 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'in_progress',
   'rate_limited',
   'session_expired',
+  // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
+  'unexpected',
+  'aborted',
 ]);
 
 export function settleSave(outcome: CommandOutcome<TechnicianResponse>): SaveSettled {
   if (outcome.ok) return { kind: 'saved' };
   const { failure, state } = outcome;
   const code = failure.kind === 'api' ? failure.code : '';
-  if (state === 'conflict' || code === 'VERSION_CONFLICT') return { kind: 'conflict' };
+  if (code === 'VERSION_CONFLICT') return { kind: 'conflict' };
+  if (state === 'conflict') return { kind: 'not_accepted' };
   if (state === 'forbidden') return { kind: 'forbidden' };
   if (state === 'validation') return { kind: 'invalid' };
   if (NO_ANSWER.has(state)) return { kind: 'unconfirmed' };

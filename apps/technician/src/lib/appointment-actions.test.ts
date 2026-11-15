@@ -189,7 +189,7 @@ describe('settled states by code only (D8)', () => {
     );
     expect(JSON.stringify(settled)).not.toMatch(/TOO_SOON|SOON|lead/i);
   });
-  it('a conflict, whatever its code, is read again and never guessed', async () => {
+  it('a conflict, whatever its code, is read again and never guessed (the state is reread; its title claims no cause)', async () => {
     for (const code of [
       'VERSION_CONFLICT',
       'FULFILLMENT_INVALID_STATE_TRANSITION',
@@ -208,6 +208,14 @@ describe('settled states by code only (D8)', () => {
     expect(await settle(down('timeout'))).toEqual({ kind: 'unconfirmed' });
     expect(await settle(failure(503, 'DATABASE_UNAVAILABLE'))).toEqual({ kind: 'unconfirmed' });
     expect(await settle(failure(401, 'AUTH_CREDENTIAL_EXPIRED'))).toEqual({ kind: 'unconfirmed' });
+    // an unreadable answer is an unknown outcome too: the key stays
+    expect(await settle(failure(500, 'INTERNAL_UNEXPECTED'))).toEqual({ kind: 'unconfirmed' });
+    expect(
+      await settle({ ok: false, failure: { kind: 'malformed', status: 200, correlationId: 'r' } }),
+    ).toEqual({ kind: 'unconfirmed' });
+    expect(await settle({ ok: false, failure: { kind: 'aborted', correlationId: 'r' } })).toEqual({
+      kind: 'unconfirmed',
+    });
     expect(resolvesIntent({ kind: 'unconfirmed' })).toBe(false);
     for (const kind of [
       'limit',
@@ -220,9 +228,9 @@ describe('settled states by code only (D8)', () => {
       expect(resolvesIntent({ kind }), kind).toBe(true);
     }
   });
-  it('an unknown failure is shown as a failure with its support reference, never its message', async () => {
-    const settled = await settle(failure(500, 'INTERNAL_UNEXPECTED'));
-    expect(settled).toEqual({ kind: 'failed', state: 'unexpected', reference: 'ref-1' });
+  it('a definitive unknown failure is shown with its support reference, never its message', async () => {
+    const settled = await settle(failure(404, 'FULFILLMENT_APPOINTMENT_NOT_FOUND'));
+    expect(settled).toEqual({ kind: 'failed', state: 'not_found', reference: 'ref-1' });
     expect(JSON.stringify(settled)).not.toContain('SERVER TEXT');
   });
 });

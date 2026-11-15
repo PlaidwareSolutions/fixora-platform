@@ -14,10 +14,10 @@ const WHEN_UTC = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 });
 
-/** "Sat, Jan 5, 3:00 PM UTC"; an instant that does not parse is shown as the server sent it. */
+/** "Sat, Jan 5, 3:00 PM UTC"; an instant that does not parse is "Time unavailable", never a bare unlabeled time. */
 export function whenUtc(iso: string): string {
   const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? iso : WHEN_UTC.format(at);
+  return Number.isNaN(at.getTime()) ? 'Time unavailable' : WHEN_UTC.format(at);
 }
 
 const INPUT_SHAPE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
