@@ -11,3 +11,7 @@ export const ROUTES = Object.freeze({
   /** The technician's own availability (FIX-TECH-004, OD-W4-11). */
   availability: '/availability',
 });
+
+/** The diagnostic brief of an assigned request (FIX-TECH-006): the id is encoded into one path segment. */
+export const briefPath = (requestId: string): string =>
+  `/jobs/${encodeURIComponent(requestId)}/brief`;

@@ -262,3 +262,27 @@ The Fulfillment authorization grid has had 13 actor kinds since FIX-FUL-005; the
 | **m6** | Log scan marked deferred. |
 | **m9** | Narrative corrected above. |
 | **Security observation (Wave 5)** | Hand-off recorded above. |
+
+## 10. Build record, Part B (2026-11-15)
+
+Part B is built on branch `req/FIX-TECH-006-brief-screen`, stacked on `main` after Part A (PR #355). Files: `apps/technician/src/lib/brief.ts` (the allowlist parse and the one read), `components/brief.tsx` (the screen), `app/jobs/[requestId]/brief/page.tsx`, `lib/routes.ts` (`briefPath`), a link from the appointment detail, unit tests for the parse and the renderings, scan pins in `lib/source-scan.test.ts`, and the e2e spec `tests/e2e/src/specs/tech-006-brief.spec.ts`.
+
+**Rules applied.**
+- Copy comes only from codes that prove it. Any 403 (the byte-identical `FULFILLMENT_ACTOR_NOT_PERMITTED`, and `AUTH_FORBIDDEN`) is one neutral "This brief is not available to you" with no reason and no retry. A 409 `DIAGNOSIS_RESULT_NOT_READY` is a calm not-ready state with a retry. Any other failure stays an ordinary failure state. "Preliminary, not a confirmed finding and not a scope" is stated only because `label = PRELIMINARY` and `technician_confirmed = false` are both present exactly; otherwise the body is unreadable and nothing from it shows.
+- `STOPPED` reads the safety notice and nothing else of the body; the view is the notice and a way back.
+- Media is dark unless `media.state = AVAILABLE` and every asset is valid in full (uuid id, `image|video|audio` content type, https link without credentials, parseable and unexpired `expires_at`); otherwise no tile, heading or placeholder exists. The link is held in memory for one render and appears only as the `src` of a media element; it is never reported, stored, logged or put in a route.
+- No href is built from server data. The contract carries no address, so `lib/maps-link.ts` does not exist in this app and is not needed. The only links are routes of this app.
+- No time is rendered, so no UTC label applies (the only time field, `expires_at`, is checked and never shown).
+- Every server string is cleaned of control and format characters (bidi overrides, isolates, zero-width marks), length-bounded and rendered as React text.
+
+**Departures from the Part B plan text, with reasons.**
+1. Route `/jobs/[requestId]/brief` as planned; a link from the appointment detail (the app has no other job screen yet). The link is always shown, since the client cannot know the server will refuse; the server's 403 is the only authority.
+2. No stale notice and no polling: the brief is read on arrival and on an explicit "Check for an update" or retry. A stale copy therefore never exists (D6 is satisfied more strictly).
+3. Recommendations are shown only together with the governed `presentation` words (label, confidence and limitations notices). A malformed or absent `presentation` hides the recommendations but keeps the safety text. The numeric `confidence` and `source_type` are validated and never shown (the governed sentence is the only confidence statement; no wording maps a number or a source code).
+4. A READY body whose `request_id` differs from the requested one, or whose safety notice is empty, is unreadable and shows nothing (fail closed).
+5. The planned host check on a hostile `read_url` ("a different host") is not built: no store host is decided or in the contract. The check is https only, no credentials, no whitespace or controls; the CSP (`img-src 'self' data:`, unchanged) blocks any media origin until OD-W4-15 decides one.
+6. The planned reporter funnel events were not added (the shared `load_failed` report from `useLoad` is unchanged); no report carries the link or content.
+7. The e2e spec runs the screen against mocked API answers except one test against the REAL route (a signed-in non-technician meets the real 403 and the neutral view). A seeded technician with a live assignment and a published diagnosis cannot be built by the E2E composition (the TECH-004 precedent); Part A's API suite proves the route itself.
+8. No real device was run.
+
+**Hand-offs for the founder queue.** When OD-W4-15 is decided and media is released, the technician CSP needs an `img-src`/`media-src` entry for the signed-link origin (and the screen then needs a real-device pass); until then released media cannot load even if the server sent it.

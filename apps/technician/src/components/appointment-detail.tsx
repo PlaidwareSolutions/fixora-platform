@@ -20,7 +20,7 @@ import {
 import { type AppointmentView, loadAppointment, stateCopy } from '../lib/appointments';
 import { useServices } from '../lib/app-context';
 import { loadAssignment } from '../lib/offer-actions';
-import { ROUTES } from '../lib/routes';
+import { ROUTES, briefPath } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import { WindowText } from './appointments';
 import { StateView } from './state-view';
@@ -550,6 +550,11 @@ function DetailContent({
     <>
       {BACK}
       <AppointmentCard appointment={appointment} area={area} />
+      <p>
+        <Link href={briefPath(appointment.requestId)} data-testid="open-brief">
+          Open the diagnostic brief
+        </Link>
+      </p>
       {detail.phase === 'sending' ? (
         <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
           <h2>Sending your {verb(detail.action)}</h2>

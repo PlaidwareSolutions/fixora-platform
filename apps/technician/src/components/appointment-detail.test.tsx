@@ -39,7 +39,9 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(out).not.toMatch(/has not sent/);
     expect(out).not.toMatch(/data-testid="appointment-(address|contact)/);
     expect(out).toContain('data-testid="no-actions"');
-    expect(out).not.toMatch(/<button|REQUEST-ID/);
+    // the request id is in the brief link's path and nowhere on the screen (FIX-TECH-006)
+    expect(out).toContain('href="/jobs/REQUEST-ID-NEVER-SHOWN/brief"');
+    expect(out.replace(/href="[^"]*"/g, '')).not.toMatch(/<button|REQUEST-ID/);
   });
   it('an unstated area is stated as unstated; a pending area reads loading', () => {
     expect(html(ready(), null)).toContain('Area not stated');
