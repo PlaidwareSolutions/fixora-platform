@@ -333,8 +333,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
-    // FIX-VS-003 part 2a: an E2E test value (one hour). The live value is OD-W3-08's setting, which
-    // is unset, so invitations stay fail-closed in every real environment.
+    // FIX-VS-003 part 2a: an E2E test value (one hour). The real value is the
+    // ORGANIZATION_INVITATION_LIFETIME_MS setting (OD-W3-08; the owner's 7 days, 604800000): checked
+    // by grep, `deploy/railway/development.json` and `staging.json` set it, no production manifest
+    // exists yet and `bootstrap.ts` has no default, so an environment without the variable stays
+    // fail-closed (IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE).
     organizationInvitationLifetimeMs: 3_600_000,
   });
   const application = composition.application;
@@ -575,7 +578,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   const inContext = <T>(work: () => Promise<T>): Promise<T> =>
     runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
   const risk = trustRisk.commands;
-  /** Authors, validates, approves and activates a FIXTURE technician compliance version (opaque codes). */
+  /**
+   * Authors, validates, approves and activates a FIXTURE technician compliance version (opaque
+   * codes). The two-person rule is deliberately exercised, not bypassed: creation and validation by
+   * one actor, approval and activation by a different one, with `approverIsSoleHolder: false`. The
+   * `environment` argument is the approval command's own input (the Part 1 suite passes 'staging'
+   * too); it is not the API route's 'development', which only labels the override route, and no
+   * approval rule in this composition keys on it.
+   */
   const activateFixturePolicy = (codes: readonly string[]): Promise<void> =>
     inContext(async () => {
       const created = await database.transaction((tx) =>

@@ -12,6 +12,7 @@ import {
   data,
   expect,
   mintPrincipal,
+  renewPrincipal,
   placeBlock,
   rowsByCorrelation,
   seedContractorAdmin,
@@ -78,13 +79,22 @@ function recordApi(page: Page): Seen[] {
 }
 
 /**
- * A refusal of a staff route for a person who is not staff: the route asks for a second factor
- * first (SEC-004), then the real authoriser's permission; either is a refusal and neither writes.
+ * A non-staff caller of a staff route, both ways round (recorded by running the suite once: a
+ * single-factor sign-in is answered 401 AUTH_MULTI_FACTOR_REQUIRED, because the second-factor check
+ * genuinely precedes the permission check on staff routes (SEC-004), so that answer proves nothing
+ * about permissions). The SAME person signed in with a second factor reaches the real authoriser,
+ * which must answer 403 AUTH_FORBIDDEN: that call is what pins the permission guard.
  */
-const REFUSED_CODES = ['AUTH_FORBIDDEN', 'AUTH_MULTI_FACTOR_REQUIRED'];
-function expectRefused(answer: { status: number; body: { error?: { code?: string } } }): void {
-  expect([401, 403]).toContain(answer.status);
-  expect(REFUSED_CODES).toContain(answer.body.error?.code);
+async function expectNotStaff(
+  who: TestPrincipal,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const single = await api(who, 'POST', path, body);
+  expect([single.status, single.body.error?.code]).toEqual([401, 'AUTH_MULTI_FACTOR_REQUIRED']);
+  const two = await renewPrincipal(who, { factors: ['email_code', 'totp'] });
+  const forbidden = await api(two, 'POST', path, body);
+  expect([forbidden.status, forbidden.body.error?.code]).toEqual([403, 'AUTH_FORBIDDEN']);
 }
 
 const found = (seen: readonly Seen[], method: string, pattern: RegExp, status?: number): Seen => {
@@ -228,11 +238,26 @@ test.describe
     const stranger = await mintPrincipal('homeowner');
     const again = await (await technicianContext.browser()?.newContext())?.newPage();
     if (again === undefined) throw new Error('no second context');
+    const replay = recordApi(again);
     await again.goto(link);
     await again.getByLabel('Test sign-in token (development only)').fill(stranger.token);
     await again.getByRole('button', { name: 'Sign in' }).click();
     await again.getByRole('button', { name: 'Accept invitation' }).click();
     await expect(again.locator('[data-state="invitation_not_valid"]')).toBeVisible();
+    // the replay: the stranger is not registered, so the first accept is refused as such (403), the
+    // page registers and retries once, and the retry gets the single not-valid answer (422)
+    const replayPosts = replay.filter((s) => s.method === 'POST');
+    expect(replayPosts.map((s) => [s.path.replace('/api/v1', ''), s.status])).toEqual([
+      ['/organization-invitations/accept', 403],
+      ['/registrations', 201],
+      ['/organization-invitations/accept', 422],
+    ]);
+    // the secret is in no request path and not in the address bar of this context either
+    expect(replay.filter((s) => s.path.includes(secret))).toEqual([]);
+    expect(again.url()).not.toContain(secret);
+    expect(again.url()).not.toContain('#');
+    correlations.replayRefused = replayPosts[0]?.correlation;
+    correlations.replay = replayPosts[2]?.correlation;
     await again.context().close();
   });
 
@@ -315,6 +340,8 @@ test.describe
       201,
     ).correlation;
     expect((await hop(correlations.insurance)).audit.join(',')).toMatch(/insurance|credential/);
+    // serial suite on one composition: the store's counter is global, so the count is a before/after
+    // delta around this step (nothing else uploads between the two reads)
     // both documents reached the (loopback) private store through signed links, and nothing is verified
     expect((await storedObjects()).count - before).toBe(2);
     await expect(adminPage.getByTestId('insurance-status')).toHaveAttribute(
@@ -338,10 +365,9 @@ test.describe
     );
     if (licence === undefined || insurance === undefined) throw new Error('records missing');
     // every decision route refuses the company's own administrator (invariant 4, real Authorizer)
-    const refused = await api(company.admin, 'POST', `/manage/credentials/${licence.id}/verify`, {
+    await expectNotStaff(company.admin, `/manage/credentials/${licence.id}/verify`, {
       expected_version: licence.version,
     });
-    expectRefused(refused);
     for (const record of [licence, insurance]) {
       const started = await staffPost(
         `/manage/credentials/${record.id}/start-verification`,
@@ -453,11 +479,10 @@ test.describe
     await expect(adminPage.getByText(/Status:\s*Active/)).toBeVisible();
     // the company's administrator and the technician hold no override permission
     for (const who of [company.admin, invitee]) {
-      const refused = await api(who, 'POST', `/manage/eligibility-blocks/${blockId}/override`, {
+      await expectNotStaff(who, `/manage/eligibility-blocks/${blockId}/override`, {
         clear_reason_code: 'MANUAL_STAFF_CLEAR',
         reason: 'Checked by telephone',
       });
-      expectRefused(refused);
     }
     await expect(panel).toHaveAttribute('data-eligible', 'false');
     const cleared = await api(

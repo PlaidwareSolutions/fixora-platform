@@ -68,7 +68,7 @@ its own specs.
 - The E2E composition now runs the **real** Marketplace Supply and Trust & Risk compositions of the
   bootstrap (same adapters over the decision pool) and the real override scope, instead of the stub
   Supply routes. Test-only differences: loopback evidence store and E2E evidence limits, a one-hour
-  invitation lifetime (the live value is the unset OD-W3-08 setting), and the interim agreement
+  invitation lifetime (the real value is `ORGANIZATION_INVITATION_LIFETIME_MS`, OD-W3-08: 7 days in the development and staging manifests), and the interim agreement
   version the environment serves outside production. The loopback storage's CORS names the
   requesting origin when it is one of `E2E_WEB_ORIGIN`'s listed origins.
 - Fail-closed by default (no policy version, the real step gate undetermined). Control endpoints:
