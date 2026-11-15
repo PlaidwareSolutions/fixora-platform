@@ -87,9 +87,9 @@ const error = (code: string) => ({ error: { code, message: 'x', retryable: false
 interface Stub {
   booking: unknown;
   /** One answer per POST, in order; the last repeats. */
-  posts: Array<{ status: number; body: unknown }>;
+  posts: { status: number; body: unknown }[];
   requestState: string;
-  readonly created: Array<{ key: string; body: Record<string, unknown> }>;
+  readonly created: { key: string; body: Record<string, unknown> }[];
   readonly store: string[];
 }
 
@@ -312,7 +312,7 @@ test('a refusal shows the alternative and creates nothing', async ({
   expect(stub.store).toHaveLength(0);
 });
 
-const OUTCOMES: Array<[string, string, string]> = [
+const OUTCOMES: [string, string, string][] = [
   ['MATCHING', 'matching', 'Looking for a technician'],
   ['MANUAL_DISPATCH', 'manual', 'A person is looking at your request'],
   ['UNFULFILLED', 'none', 'No technician is available'],
