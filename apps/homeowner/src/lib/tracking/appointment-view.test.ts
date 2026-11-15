@@ -138,6 +138,37 @@ describe("the allowance is the server's, fail closed (D5)", () => {
     });
     expect(a).toEqual(NO_ALLOWANCE);
   });
+  it('a repeated window or a repeated reason code drops that list only', () => {
+    const dup = readAllowance({
+      reschedule: { windows: [W, { ...W }] },
+      cancel: { reason_codes: ['OTHER', 'NO_LONGER_NEEDED'] },
+    });
+    expect(dup.reschedule).toEqual([]);
+    expect(dup.cancel).toEqual(['OTHER', 'NO_LONGER_NEEDED']);
+    const codes = readAllowance({
+      reschedule: { windows: [W] },
+      cancel: { reason_codes: ['OTHER', 'OTHER'] },
+    });
+    expect(codes.cancel).toEqual([]);
+    expect(codes.reschedule).toEqual([{ startsAt: W.starts_at, endsAt: W.ends_at }]);
+  });
+  it('extra fields anywhere are ignored, not refused', () => {
+    const a = readAllowance({
+      note: 'x',
+      reschedule: { extra: 1, windows: [{ ...W, label: 'HOSTILE' }] },
+      cancel: { extra: 1, reason_codes: ['OTHER'] },
+    });
+    expect(a).toEqual({
+      reschedule: [{ startsAt: W.starts_at, endsAt: W.ends_at }],
+      cancel: ['OTHER'],
+    });
+    expect(JSON.stringify(a)).not.toContain('HOSTILE');
+  });
+  it('more than 50 items drops the list; 50 are kept', () => {
+    const codes = (n: number) => Array.from({ length: n }, (_, i) => `C${i}`);
+    expect(readAllowance({ cancel: { reason_codes: codes(50) } }).cancel).toHaveLength(50);
+    expect(readAllowance({ cancel: { reason_codes: codes(51) } }).cancel).toEqual([]);
+  });
   it('reschedule alone leaves cancel hidden and the reverse', () => {
     expect(readAllowance({ reschedule: { windows: [W] } }).cancel).toEqual([]);
     expect(readAllowance({ cancel: { reason_codes: ['OTHER'] } }).reschedule).toEqual([]);

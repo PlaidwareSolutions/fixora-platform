@@ -73,16 +73,24 @@ function readWindow(raw: unknown, startKey: string, endKey: string): ArrivalWind
   return { startsAt: raw[startKey] as string, endsAt: raw[endKey] as string };
 }
 
-/** A list the server gave, or `undefined` when any item is malformed (the whole list is dropped). */
+/**
+ * A list the server gave, or `undefined` when it is not a list, is over the cap, has any malformed
+ * item or repeats an item (the whole list is dropped; the other list is unaffected).
+ */
 function readList<T>(
   raw: unknown,
   item: (one: unknown) => T | undefined,
+  keyOf: (read: T) => string,
 ): readonly T[] | undefined {
   if (!Array.isArray(raw) || raw.length > MAX_LISTED) return undefined;
   const out: T[] = [];
+  const seen = new Set<string>();
   for (const one of raw as unknown[]) {
     const read = item(one);
     if (read === undefined) return undefined;
+    const key = keyOf(read);
+    if (seen.has(key)) return undefined;
+    seen.add(key);
     out.push(read);
   }
   return out;
@@ -90,11 +98,15 @@ function readList<T>(
 
 export function readAllowance(raw: unknown): Allowance {
   if (!isRecord(raw)) return NO_ALLOWANCE;
-  const reschedule = readList(isRecord(raw.reschedule) ? raw.reschedule.windows : undefined, (w) =>
-    readWindow(w, 'starts_at', 'ends_at'),
+  const reschedule = readList(
+    isRecord(raw.reschedule) ? raw.reschedule.windows : undefined,
+    (w) => readWindow(w, 'starts_at', 'ends_at'),
+    (w) => `${w.startsAt}|${w.endsAt}`,
   );
-  const cancel = readList(isRecord(raw.cancel) ? raw.cancel.reason_codes : undefined, (c) =>
-    typeof c === 'string' && CODE.test(c) ? c : undefined,
+  const cancel = readList(
+    isRecord(raw.cancel) ? raw.cancel.reason_codes : undefined,
+    (c) => (typeof c === 'string' && CODE.test(c) ? c : undefined),
+    (c) => c,
   );
   return Object.freeze({ reschedule: reschedule ?? [], cancel: cancel ?? [] });
 }
