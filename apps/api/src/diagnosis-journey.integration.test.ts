@@ -122,6 +122,8 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
   };
   /** Every secret-shaped string the suite saw, for the log scan. */
   const secrets: string[] = [];
+  /** The signed links exactly as the responses returned them. */
+  const responseUrls: string[] = [];
 
   const queueKeys = async (): Promise<void> => {
     const logger = createLogger({
@@ -258,8 +260,8 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       if (policy === 'NO_POLICY') d.safety.scriptNoActivePolicy();
       else d.safety.script(policy);
     };
-    // the upload link is refused under a deny (A-18): the check before capture is an allow stand-in
-    // or the real no-policy answer, the stored submit-time check is `policy`
+    // `policy` is what the port answers from here on: for a deny the pre-capture check IS the deny
+    // (so the upload link is refused, A-18); for an allow or no-policy case it is that answer
     script();
     const made = ok(
       await j.call('createDiagnosticCase', 'POST', D, who('owner'), {
@@ -339,6 +341,7 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       expect(String(asked.data.upload_url)).toContain(assetId);
       const key = `diagnostics/${j.caseId}/original/${assetId}`;
       secrets.push(key, String(asked.data.upload_url));
+      responseUrls.push(String(asked.data.upload_url));
       // the bytes go to private storage straight from the device; the loopback store stands in
       d.store.put(key, { contentType: 'video/mp4', sizeBytes: 500 });
       const confirmed = ok(
@@ -488,7 +491,10 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     Number((await a().admin.rows<{ n: string }>(sql, params))[0]?.n ?? '0');
 
   /** One correlation identifier from the first request to the last row (AC-03). */
-  async function assertChain(j: Journey, options: { worker?: boolean } = {}): Promise<void> {
+  async function assertChain(
+    j: Journey,
+    expected: { readonly events: readonly string[]; readonly audits: readonly string[] },
+  ): Promise<void> {
     for (const hop of j.hops) {
       const meta = hop.body.meta as { correlation_id: string } | undefined;
       expect(meta?.correlation_id).toBe(j.corr);
@@ -498,19 +504,21 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     const lines = requestLines(a().sink).filter((line) => line.correlation_id === j.corr);
     expect(lines.length).toBe(j.hops.length);
     // audit rows of the case and its review name the journey's identifier and nobody else's
-    const audits = await a().admin.rows<{ correlation_id: string; actor_type: string }>(
-      'SELECT correlation_id, actor_type FROM platform.audit_events WHERE resource_id = ANY($1)',
+    const audits = await a().admin.rows<{
+      correlation_id: string;
+      actor_type: string;
+      action: string;
+    }>(
+      'SELECT correlation_id, actor_type, action FROM platform.audit_events WHERE resource_id = ANY($1)',
       [[j.caseId, j.reviewId].filter((x) => x !== '')],
     );
-    expect(audits.length).toBeGreaterThan(0);
+    // the exact audit actions: a missing worker-leg or reviewer row fails
+    expect(audits.map((r) => r.action).sort()).toEqual([...expected.audits].sort());
     for (const row of audits) expect(row.correlation_id).toBe(j.corr);
     // every outbox row of the case, written by the API, the worker leg or the reviewer
     const rows = await outbox(j.caseId);
-    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(await trail(j.caseId)).toEqual([...expected.events]);
     for (const row of rows) expect(row.correlation_id).toBe(j.corr);
-    if (options.worker === true) {
-      expect(rows.some((row) => row.actor_type === 'system')).toBe(true);
-    }
     // the case's rows never name a person by anything but an internal id
     for (const row of audits) expect(row.actor_type).toMatch(/^(user|system)$/);
   }
@@ -555,7 +563,8 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       technician_confirmed: false,
       status: 'CUSTOMER_DECISION',
     });
-    // a person of another household cannot read it; the member of the household can
+    // a person of another household cannot read the case or the result; the member can
+    expect((await j.read('getDiagnosticCase', '', who('stranger'))).status).toBe(404);
     expect((await j.read('getPreliminaryResult', '/result', who('stranger'))).status).toBe(404);
     expect((await j.read('getPreliminaryResult', '/result', who('member'))).status).toBe(200);
 
@@ -587,7 +596,18 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
         'diagnostic_result_ready',
       ]),
     );
-    await assertChain(j, { worker: true });
+    await assertChain(j, {
+      events: [
+        'diagnostic_case_created',
+        'media_upload_authorized',
+        'media_uploaded',
+        'diagnostic_case_submitted',
+        'ai_analysis_started',
+        'ai_analysis_completed',
+        'diagnostic_result_ready',
+      ],
+      audits: ['diagnostic-case.create', 'diagnostic-case.submit', 'diagnostic-result.publish'],
+    });
     // the household's own answer text is in the case read (control) and nowhere in a log line below
     const own = await j.read('getDiagnosticCase', '');
     expect(JSON.stringify(own.body)).toContain(ANSWER);
@@ -655,6 +675,7 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     const assets = evidence.data.assets as { read_url: string }[];
     expect(assets).toHaveLength(1);
     secrets.push(String(assets[0]?.read_url));
+    responseUrls.push(String(assets[0]?.read_url));
     const body = {
       expected_version: started.data.case_version,
       recommendation_code: TEST_CODE,
@@ -690,7 +711,26 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
         [j.caseId],
       ),
     ).toBe(0);
-    await assertChain(j, { worker: true });
+    await assertChain(j, {
+      events: [
+        'diagnostic_case_created',
+        'media_upload_authorized',
+        'media_uploaded',
+        'diagnostic_case_submitted',
+        'human_review_requested',
+        'human_review_completed',
+        'diagnostic_result_ready',
+        'preliminary_scope_created',
+      ],
+      audits: [
+        'diagnostic-case.create',
+        'diagnostic-case.submit',
+        'diagnostic-case.route-to-review',
+        'diagnostic-review.start',
+        'diagnostic-evidence.read',
+        'diagnostic-review.conclude-with-result',
+      ],
+    });
     // the audit rows of the reviewer name the person by internal id
     const [audit] = await a().admin.rows<{ actor_type: string; actor_id: string }>(
       "SELECT actor_type, actor_id FROM platform.audit_events WHERE resource_id = $1 AND action = 'diagnostic-review.conclude-with-result'",
@@ -705,6 +745,8 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     for (const behaviour of ['throw', 'malformed'] as const) {
       const j = new Journey();
       const fake = provider();
+      // 'malformed' is classified by the stand-in (schemaVersion); the domain validator itself is
+      // proven by the unregistered-version control in the plan, not by this case
       fake.next(behaviour);
       await homeownerHalf(j, ALLOW_CHECK);
       expect(await workerLeg(j, fake)).toBe('recorded');
@@ -735,7 +777,17 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
         ((await j.status()).data.latest_analysis_outcome as string | null) ?? null,
       );
       j.reviewId = String(entry?.review_id);
-      await assertChain(j, { worker: true });
+      await assertChain(j, {
+        events: [
+          'diagnostic_case_created',
+          'media_upload_authorized',
+          'media_uploaded',
+          'diagnostic_case_submitted',
+          'ai_analysis_started',
+          'human_review_requested',
+        ],
+        audits: ['diagnostic-case.create', 'diagnostic-case.submit'],
+      });
     }
   });
 
@@ -845,7 +897,26 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       ),
     ).toBe(0);
     expect(await trail(j.caseId)).not.toContain('diagnostic_result_ready');
-    await assertChain(j, { worker: true });
+    await assertChain(j, {
+      events: [
+        'diagnostic_case_created',
+        'media_upload_authorized',
+        'media_uploaded',
+        'diagnostic_case_submitted',
+        'ai_analysis_started',
+        'safety_escalated',
+        'ai_analysis_completed',
+        'human_review_requested',
+        'diagnostic_case_safety_closed',
+      ],
+      audits: [
+        'diagnostic-case.create',
+        'diagnostic-case.submit',
+        'diagnostic-case.escalate-safety',
+        'diagnostic-review.start',
+        'diagnostic-review.close-with-safety-guidance',
+      ],
+    });
   }, 60_000);
 
   // ---- J5: a deny stops ---------------------------------------------------------------------
@@ -900,12 +971,21 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
         [j.caseId],
       ),
     ).toBe(0);
-    await assertChain(j, { worker: true });
+    await assertChain(j, {
+      events: ['diagnostic_case_created', 'diagnostic_case_submitted', 'human_review_requested'],
+      audits: [
+        'diagnostic-case.create',
+        'diagnostic-case.safety-check-denied',
+        'diagnostic-case.submit',
+        'diagnostic-case.route-to-review',
+        'diagnostic-review.start',
+      ],
+    });
   });
 
   // ---- J6: consent ---------------------------------------------------------------------------
 
-  test('J6: a withdrawn consent blocks the next upload link and stops a send between upload and analysis', async () => {
+  test("J6: a withdrawn consent blocks the next upload link (proven); the stand-in worker leg re-reads it before a send (stand-in; the orchestrator's own suite proves the real re-read)", async () => {
     const d = a().diagnosis;
     const owner = f().actors.owner;
     const j = new Journey();
@@ -977,6 +1057,8 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
 
   // ---- logs ----------------------------------------------------------------------------------
 
+  // Order dependent by design: it runs last and scans what J1 to J6 pushed into `secrets` and the
+  // shared sink; run alone it would pass vacuously, so it asserts the secrets list is populated.
   test('no object key, signed link, answer, reviewer note or scope text appears in any captured log line', () => {
     const api = JSON.stringify(a().sink.records);
     const worker = w().text();
@@ -989,8 +1071,16 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       expect(api, `API log contains ${secret.slice(0, 20)}`).not.toContain(secret);
       expect(worker, `worker output contains ${secret.slice(0, 20)}`).not.toContain(secret);
     }
-    // positive control: the scan finds a string that is there
-    expect(JSON.stringify([{ message: `x ${ANSWER} y` }])).toContain(ANSWER);
-    expect(UUID.test(randomUUID())).toBe(true);
+    // the signed links scanned are exactly the strings the responses returned
+    expect(responseUrls.length).toBeGreaterThanOrEqual(2);
+    for (const url of responseUrls) expect(secrets).toContain(url);
+    // positive control: a canary written through the real API logger into the same sink is found
+    const canary = `CANARY-${randomUUID()}`;
+    createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: a().sink,
+    }).info(`canary ${canary}`);
+    expect(JSON.stringify(a().sink.records)).toContain(canary);
+    expect(UUID.test(canary.slice(7))).toBe(true);
   });
 });
