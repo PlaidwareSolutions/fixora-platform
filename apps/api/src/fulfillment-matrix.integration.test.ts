@@ -121,6 +121,7 @@ const ASSIGNMENT_PROVEN_FIRST = new Set(['getTechnicianDiagnosticBrief']);
 const WINDOW = { starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:00Z' };
 const SELF: readonly Kind[] = ['tech', 'colleague', 'otherTech'];
 
+// the grid has had 13 actor kinds since FIX-FUL-005 (the old title said 12); FIX-TECH-006 added a row, not a kind
 describe('FIX-FUL-005 the Fulfillment authorization matrix (27 routes x 13 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {

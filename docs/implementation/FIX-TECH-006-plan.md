@@ -30,7 +30,7 @@
 | **(b) Fulfillment-composed read (Fulfillment calls Diagnosis and Home from inside its application)** | Violates "Domains do not call one another to build a response" (R1) and the facade-only rule; Fulfillment would need ports to two domains for a read. Rejected. |
 | **(c) API-layer composition on the CON-007 precedent** | Chosen. The authorization question is answered by Fulfillment's own query before any other domain is read; the other two domains are called by bootstrap-built closures on their own connections (P1), each facade depth 1 (P2). No new port, no cycle, the pattern the booking route already uses. |
 
-The authorization gate is **Fulfillment's `getAssignment(userId, requestId)` run in the handler**, after the route's resolve-then-authorize (`technician: 'request'`, permission below). That is two independent server-side proofs: the route proves the actor holds the permission in the contractor of the live assignment's technician; the handler proves the signed-in *user* is that technician of the *live* assignment (`requireOwnTechnician`). Both refuse with the one `FULFILLMENT_ACTOR_NOT_PERMITTED` for any non-assigned case (unknown request, no live assignment, another technician, another organization, a suspended technician): no existence oracle. Only after this does the handler resolve the case id and property id (server-side, never from the client, never returned).
+The authorization gate is **Fulfillment's `getAssignment(userId, requestId)` run in the handler**, after the route's resolve-then-authorize (`technician: 'request'`, permission below). That is two independent server-side proofs: the route proves the actor holds the permission in the contractor of the live assignment's technician; the handler proves the signed-in *user* is that technician of the *live* assignment (`requireOwnTechnician`). Both refuse with the one `FULFILLMENT_ACTOR_NOT_PERMITTED` for any non-assigned case (unknown request, no live assignment, another technician, another organization, a suspended or removed technician): no existence oracle. **Corrected in the fix round (M1):** the shared `requireOwnTechnician` admits a `SUSPENDED` Supply row (ACTIVE or SUSPENDED are "working"), so the claim about a suspended technician was false as first built. The brief now adds its own status-aware proof (`activeTechnicianIdsOfUser`, ACTIVE only, in the resolver and the handler); the shared proof and the Supply facade are unchanged, so no other route moves. A removed (`INACTIVE`) row was already not "working" and is refused by the shared proof. Only after this does the handler resolve the case id and property id (server-side, never from the client, never returned).
 
 ### 1.2 Proposed operations
 
@@ -185,7 +185,7 @@ Unit/view tests: every section from the DTO; label first; safety first and alone
 
 **D3. New permission key or reuse `technician.appointment.read`.** *Recommended:* a new key `technician.diagnostic-brief.read` (one migration, reference rows only, `technician` role): the brief exposes AI output and homeowner-derived data, a materially wider read than an appointment window, and a separate key lets Operations withdraw it independently and keeps the matrix honest. Alternative: reuse the appointment key (no migration, no Customer & Identity file, smaller Part A), at the cost of one key guarding two sensitivities. Ruling needed.
 
-**D4. A stopped case: 200 with `STOPPED` or 409 not-ready.** *Recommended:* 200 with `state: 'STOPPED'` and the governed safety notice alone, so a technician about to travel is told rather than shown an error page (safety first, HO-007 shape); no analysis detail is revealed. Alternative: the homeowner's 409 `DIAGNOSIS_RESULT_NOT_READY` (simpler, one fewer state, but the technician learns nothing and may not know why the brief vanished).
+**D4. A stopped case: 200 with `STOPPED` or 409 not-ready.** *Recommended:* 200 with `state: 'STOPPED'` and the governed safety notice alone, so a technician about to travel is told rather than shown an error page (safety first, HO-007 shape); no analysis detail is revealed. Alternative: the homeowner's 409 `DIAGNOSIS_RESULT_NOT_READY` (simpler, one fewer state, but the technician learns nothing and may not know why the brief vanished). **Note (fix round, m2):** a stop recorded BEFORE a result exists (the case is not `CUSTOMER_DECISION` or `CLOSED`, or a safety-closed case has no recommendation) answers 409 `DIAGNOSIS_RESULT_NOT_READY`, not `STOPPED`, because the status and recommendation checks come first. "The technician is told" holds only for a stop after a result. Part B treats 409 as a safe not-ready state. **Stop rule (m3):** `isStopRecorded` reads the LATEST safety check (the shared HO-007 rule), so a later `allow` check clears a stored `deny`; inherited, not new here.
 
 **D5. Scope prose.** *Recommended:* never served to a technician in Wave 4 (reviewer free prose is internal; templates are not decided). Not a ruling request unless the lead disagrees.
 
@@ -205,9 +205,9 @@ Part A is built on branch `req/FIX-TECH-006-diagnostic-brief`. Lead rulings appl
 
 | # | Break | Failing proof (reason read) |
 | --- | --- | --- |
-| A1 | resolver skips `getAssignment` | no-oracle test (bodies differ) and access-ends test (`AUTH_FORBIDDEN` instead of the domain code) |
-| A1b | handler skips its second `getAssignment` | **no failure, by design**: the resolver already proved it; the second proof guards only the gap of one request, which a test cannot open without a race |
-| A2 | organization only (no assignment proof) | no-oracle test: a colleague passes the organization check |
+| A1 | resolver skips `getAssignment` | no-oracle test through the outsider, unknown-request and no-technician-row kinds (`AUTH_FORBIDDEN` instead of the domain code) and the access-ends test; **corrected record:** the colleague cell does not fail (the handler's proof refuses it with the same bytes) |
+| A1b | handler skips its second proof | **corrected in the fix round (M2):** the first build recorded "no failure, by design", which was an overclaim: a counting stub CAN open the gap without a race. The new test (`technician-brief-proof.test.ts`) injects an application whose `getAssignment` succeeds on call 1 (the resolver) and refuses on call 2 (the handler) and expects the 403 and ZERO calls to the brief, property-context and media readers; without the handler's proof it fails (the readers are called) |
+| A2 | organization only (no assignment proof) | **corrected record:** the colleague refusal is redundant per layer: with the resolver proof removed, the colleague passes the authorizer and the handler's proof refuses with the same `FULFILLMENT_ACTOR_NOT_PERMITTED` bytes, so the colleague cell does NOT fail. The no-oracle test fails through the outsider and unknown-request kinds (they become `AUTH_FORBIDDEN`). Each layer alone refuses the colleague with the same bytes |
 | A3 | assignment read without `ended_at IS NULL` | no-oracle and access-ends tests: an ended assignment still answers 200 |
 | A4 | no stop check in the brief | domain stop-rule test (three branches): `READY` instead of `STOPPED` |
 | A5 | `property_id` added to the response | key-allowlist test (and the response schema check) |
@@ -222,3 +222,43 @@ Part A is built on branch `req/FIX-TECH-006-diagnostic-brief`. Lead rulings appl
 | A13 | a route with no matrix row (row removed) | inventory test: 26 rows, 27 routes |
 | A14 | unknown request answers 404 | no-oracle test |
 
+### Part B contract (cross-field invariants the client may rely on; fix round m8)
+
+The schema is a flat object, not a union on `state`, so these rules are stated here. They are enforced by the route and pinned by tests.
+
+- `state = STOPPED` implies `presentation` null, `recommendations` `[]`, `equipment` null, `area` with both fields null, `property_context` empty (`systems` `[]`, `facts` `[]`) and `media` `{ state: NOT_RELEASED, assets: [] }`. The `safety.notice` is the only content.
+- `403 FULFILLMENT_ACTOR_NOT_PERMITTED` is the only refusal a non-assigned caller sees (unknown request, no live assignment, an ended one, a colleague, another company, a suspended or removed technician, any other user), with byte-identical bodies.
+- `409 DIAGNOSIS_RESULT_NOT_READY` means not ready (a safe state, not data): no readable result yet, including a stop recorded before a result exists (D4 note).
+- `403 AUTH_FORBIDDEN` means an assigned technician whose key was withdrawn or whose membership ended; only a live assignee can see it.
+- Media links are never stored: the brief is memory-only on the client, and every read mints fresh links (none while `NOT_RELEASED`, which is the case until OD-W4-15 flips).
+- `scope` is always null. `confidence` is null for `HUMAN_REVIEWED` recommendations. `technician_confirmed` is always false and `label` always `PRELIMINARY`.
+- `DIAGNOSIS_STORAGE_UNAVAILABLE` is declared on the route and in OpenAPI but unreachable while media is dark (the gate answers before any store check); it becomes reachable at the OD-W4-15 flip, so it stays declared.
+
+### Hand-offs recorded by the fix round
+
+- **Wave 5 (assignment end on completion).** Today only a cancel calls `endAssignment`; completing a request does not end the assignment. Brief access therefore follows the request state until Wave 5 ends assignments on completion. Wave 5 must close this (the OD-W4-09 "after completion" period is still undecided; the interim intent is none).
+- **OD-W4-16.** The fact allowlist is keyed as (subject, attribute) pairs; `DISPUTED` facts currently pass `isCurrentStatus` (decide when the list is filled).
+- **OD-W4-15 flip.** The stop check and a media read run in separate transactions: `READY` with `NOT_RELEASED` is a possible transient pairing to revisit at release time.
+- **Founder rule for suspended-but-assigned** (queued under OD-W4-10, from FIX-FUL-004 H-9): the brief refuses a non-ACTIVE assignee until the rule decides; the rule may widen it.
+
+### Deferred, not built
+
+- **Log scan.** Section 5 promised a log scan (no link, no wording, no case id in logs or in the audit `after`). It was NOT built. Media is dark (no link exists to leak), the audit `after` holds only ids and a count and is asserted by the media tests, and the key-allowlist test pins the body. Deferred explicitly to the OD-W4-15 flip, where a link first exists.
+
+### Matrix narrative (m9)
+
+The Fulfillment authorization grid has had 13 actor kinds since FIX-FUL-005; the old title said 12 and was stale. This requirement adds a ROW (27 routes), not an actor kind. The "26x12 to 27x13" growth in the diff is a title correction plus the new row, not a new actor.
+
+## 9. Fix round (2026-11-15; HIGH review ACCEPT WITH NOTES, security review clean)
+
+| Finding | What changed |
+| --- | --- |
+| **M1** suspended technician not refused | New route option `activeTechnicianIdsOfUser` (bootstrap, e2e server, identity-api harness: Supply `techniciansOfUser` filtered to `status = ACTIVE`; the stub refuses). One helper `proveActiveAssignee` runs `getAssignment`, then the request's technician, then membership in the ACTIVE list, in the resolver AND the handler. `requireOwnTechnician` and the Supply facade are untouched. The no-oracle test gains a suspended and a removed (INACTIVE) technician with live assignments (nine kinds, one body); a status-flip test shows the refusal is the status, and that `getAssignment` still answers 200 for the suspended technician; a removed-member test pins `AUTH_FORBIDDEN` (assignee-only). Plan 1.1 and the register corrected; interim recorded under OD-W4-10 in `founder-decisions-needed.md`. |
+| **M2** second proof untested; A1/A1b/A2 text | `routes/technician-brief-proof.test.ts`: counting stub, call 1 succeeds, call 2 refuses, zero reads. Break-by-hand rows corrected. |
+| **m1** | A-49 / A-50 labels and the stub line fixed in `03-diagnosis-ai.md` (manifest comment follows). |
+| **m2, m3** | D4 note (409 before a result; latest-check rule), also in `03-diagnosis-ai.md` A-49. |
+| **m4, m7** | Lines under OD-W4-15 and OD-W4-16; OD-W4-16 keyed as (subject, attribute) pairs. |
+| **m5, m8** | Part B contract block above. |
+| **m6** | Log scan marked deferred. |
+| **m9** | Narrative corrected above. |
+| **Security observation (Wave 5)** | Hand-off recorded above. |
