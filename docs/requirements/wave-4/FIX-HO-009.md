@@ -1,6 +1,6 @@
 # FIX-HO-009 - Assignment and appointment tracking
 
-**Status:** READY  
+**Status:** IN PROGRESS  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 10 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P1  
