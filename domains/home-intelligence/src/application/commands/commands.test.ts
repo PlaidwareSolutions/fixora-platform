@@ -686,6 +686,7 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
       'checkServiceability',
       'getEquipment',
       'getProperty',
+      'getPropertyContextForTechnician',
       'getPropertyTwin',
       'getProvenanceHistory',
       'getWaitlistDemand',

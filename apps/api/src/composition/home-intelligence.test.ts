@@ -56,7 +56,7 @@ describe('composeHomeIntelligence', () => {
       outbox,
     });
     expect(Object.keys(application.commands)).toHaveLength(18);
-    expect(Object.keys(application.queries)).toHaveLength(10);
+    expect(Object.keys(application.queries)).toHaveLength(11);
     expect(() => composeHomeIntelligence(undefined as never)).toThrow(TypeError);
     // FIX-HOME-004 D5: a composition without an outbox cannot drop events silently
     expect(() =>
