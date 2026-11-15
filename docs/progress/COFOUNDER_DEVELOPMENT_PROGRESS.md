@@ -6,7 +6,7 @@
 |---|---|
 | Last updated | 2026-11-15 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `3d7544e594febf58302f9cf655d929decfdeefe5` |
+| As of `main` commit | `cc74dc02e287572efe9e4a4969669f5758befa33` |
 | Prepared on | branch `docs/reconcile-batch-344`, at `main` `3d7544e5`, the merge of pull request #344 (FIX-FUL-005). This copy records the six-merge batch #339 to #344: the invitation-acceptance registration path, the VS-002 Part 1 reconciliation, the interim contractor agreement served outside production, the con-007 flake root-cause fix, FIX-VS-003 Part 2a (the Wave 3 exit proof in a real browser) and FIX-FUL-005 DONE. Waves 2 and 3 are CI-surface complete; their Staging halves wait on the owner's sealing items |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
@@ -15,7 +15,7 @@ This report is a **derived management view**. It never decides architecture, req
 **How this report is organised.** Sections 1 to 4 are the current picture: the snapshot, the founder decisions, progress by wave, and the recent and next requirements. Sections 5 to 10 are the plan: the roadmap, the current wave ledger, decisions, risks, metrics and the recent change log. The appendices are reference material that rarely changes: vision, strategy, product surfaces, architecture, completed work in detail, glossary and report rules.
 
 <!-- progress-metrics
-main_sha: 3d7544e594febf58302f9cf655d929decfdeefe5
+main_sha: cc74dc02e287572efe9e4a4969669f5758befa33
 catalog_total: 227
 wave_totals: 0=41,1=21,2=21,3=21,4=14,5=23,6=12,7=14,8=30,9=15,10=6,11=9
 wave_0_done: 41
