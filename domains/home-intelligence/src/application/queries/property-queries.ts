@@ -23,6 +23,7 @@ import type {
   PropertyResponse,
   PropertyTwinResponse,
   ProvenanceHistoryResponse,
+  TechnicianPropertyContextResponse,
 } from './dto.js';
 import {
   factOf,
@@ -58,6 +59,11 @@ export interface QueryRuntime {
   readonly repository: PropertyRepository;
   /** FIX-HOME-006 D15: the property's geography on every property response. */
   readonly geography: GeographyRepository;
+  /**
+   * The fact attributes a technician may see (FIX-TECH-006; OD-W4-16): governed configuration. It is
+   * empty until the founder decides, so no fact reaches a technician (fail closed).
+   */
+  readonly technicianFactAllowlist?: readonly string[];
 }
 
 interface Loaded {
@@ -139,6 +145,53 @@ export async function getEquipment(
       aggregate.facts
         .filter((fact) => isCurrentStatus(fact.status) && sameSubject(fact.subject, subject))
         .map((fact) => factOf(aggregate, fact)),
+    ),
+  });
+}
+
+/**
+ * `GetPropertyContextForTechnician` (FIX-TECH-006): the projection of the twin an assigned technician
+ * may see. The route has proved the assignment; an unknown or archived property answers
+ * `HOME_PROPERTY_NOT_FOUND`, which the composition maps to the same refusal as a non-assigned
+ * request. Only the attributes on the allowlist are served, as plain values.
+ */
+export async function getTechnicianPropertyContext(
+  runtime: QueryRuntime,
+  propertyId: string,
+  equipmentId: string | null,
+): Promise<TechnicianPropertyContextResponse> {
+  const { aggregate } = await loaded(runtime, propertyId);
+  if (aggregate.property.status === 'ARCHIVED') throw new AppError(HOME_PROPERTY_NOT_FOUND);
+  const allowed = new Set(runtime.technicianFactAllowlist ?? []);
+  const item =
+    equipmentId === null
+      ? undefined
+      : aggregate.equipment.find((candidate) => candidate.id === equipmentId);
+  const identifiers =
+    item === undefined ? undefined : toEquipmentResponse(aggregate, item).identifiers;
+  return Object.freeze({
+    equipment:
+      item === undefined || identifiers === undefined
+        ? null
+        : Object.freeze({
+            category_key: item.categoryKey,
+            model: identifiers.model,
+            serial: identifiers.serial,
+          }),
+    systems: Object.freeze(
+      aggregate.systems.map((system) => Object.freeze({ category_key: system.categoryKey })),
+    ),
+    facts: Object.freeze(
+      aggregate.facts
+        .filter((fact) => isCurrentStatus(fact.status) && allowed.has(fact.attribute))
+        .map((fact) =>
+          Object.freeze({
+            subject: fact.subject.type,
+            attribute: fact.attribute,
+            value: fact.value,
+            status: fact.status,
+          }),
+        ),
     ),
   });
 }

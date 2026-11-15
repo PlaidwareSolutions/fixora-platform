@@ -93,6 +93,7 @@ import type {
   PropertySystemAddedResponse,
   PropertyTwinResponse,
   ProvenanceHistoryResponse,
+  TechnicianPropertyContextResponse,
 } from '../application/queries/dto.js';
 import {
   PROPERTY_LIST,
@@ -101,6 +102,7 @@ import {
   getProperty,
   getPropertyTwin,
   getProvenanceHistory,
+  getTechnicianPropertyContext,
   listEquipment,
   listPropertiesByIds,
 } from '../application/queries/property-queries.js';
@@ -225,6 +227,11 @@ export interface HomeIntelligenceApplicationOptions {
   readonly waitlistConsent?: WaitlistConsentPort;
   /** Test-only: the system-actor registry and keys of `RemoveUserWaitlistEntries` (D10). */
   readonly systemActors?: SystemActorsOverride;
+  /**
+   * The fact attributes a technician may see in the brief (FIX-TECH-006; OD-W4-16). Governed
+   * configuration; absent means empty, so no fact is served (fail closed).
+   */
+  readonly technicianFactAllowlist?: readonly string[];
 }
 
 type Command<I, R> = (tx: Transaction, input: I) => Promise<CommandResult<R>>;
@@ -269,6 +276,11 @@ export interface HomeIntelligenceQueries {
     factId: string,
   ) => Promise<ProvenanceHistoryResponse>;
   readonly listPropertiesByIds: (propertyIds: readonly string[]) => Promise<PropertyListResponse>;
+  /** FIX-TECH-006: `GetPropertyContextForTechnician`, the allowlisted technician projection. */
+  readonly getPropertyContextForTechnician: (
+    propertyId: string,
+    equipmentId: string | null,
+  ) => Promise<TechnicianPropertyContextResponse>;
   // FIX-HOME-006
   readonly checkServiceability: (postalCode: unknown) => Promise<ServiceabilityResponse>;
   readonly listMyWaitlistEntries: (userId: string) => Promise<WaitlistEntryListResponse>;
@@ -316,6 +328,7 @@ export function createHomeIntelligenceApplication(
     database,
     repository: propertyRepository,
     geography: geographyRepository,
+    technicianFactAllowlist: Object.freeze([...(options.technicianFactAllowlist ?? [])]),
   });
   const geographyReads = Object.freeze({
     database,
@@ -350,6 +363,8 @@ export function createHomeIntelligenceApplication(
     getEquipment: (propertyId, equipmentId) => getEquipment(reads, propertyId, equipmentId),
     getProvenanceHistory: (propertyId, factId) => getProvenanceHistory(reads, propertyId, factId),
     listPropertiesByIds: (propertyIds) => listPropertiesByIds(reads, propertyIds),
+    getPropertyContextForTechnician: (propertyId, equipmentId) =>
+      getTechnicianPropertyContext(reads, propertyId, equipmentId),
     checkServiceability: (postalCode) => checkServiceability(geographyReads, postalCode),
     listMyWaitlistEntries: (userId) => listMyWaitlistEntries(geographyReads, userId),
     listMarkets: () => listMarkets(geographyReads),
