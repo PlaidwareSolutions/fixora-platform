@@ -48,7 +48,7 @@ The A-5 list query (`ListMyJobOffers`) already exists from FUL-002 Part B; nothi
 | Open offers render with server-stated expiry; expired are inert | unit `offers.test.ts` (view state from `state` and `expires_at`; an `OFFERED` row past expiry is `expired`; non-`OFFERED` is never open); component test (expired row has no action and says Expired); e2e (open offer shows expiry time and remaining; a short-expiry offer flips to Expired and triggers a refetch) |
 | Blocked and empty states render with the server's reason | e2e: 403 with a `SUSPENDED` profile shows the status code and meaning; empty list shows the empty state; unit: state selection |
 | No address beyond the allowance in DOM, network, logs | unit: the view model contains exactly the allowlisted keys; source scan: no address-like field names, no `service_request_id`, no `console.` of offers; e2e: DOM text of an offer with extra hostile fields in the mocked answer shows none of them |
-| Accessibility and responsive baseline | e2e axe on list, empty, blocked, error and no-profile; narrow viewport has no horizontal scroll |
+| Accessibility and responsive baseline | e2e axe on list, empty, blocked (x2), error, no-profile and closed-row states; narrow viewport has no horizontal scroll |
 | Only the read routes are used | source scan: the operations named in the offers modules are exactly `listMyJobOffers`, `getJobOffer` plus TECH-001's three; `acceptJobOffer`/`declineJobOffer` appear nowhere |
 | Polling does not become truth / unmount stops polling | unit: the poll hook's interval is cleared; a later answer replaces, never merges, the list |
 
@@ -59,8 +59,32 @@ Each key rule is broken by hand once and the named test must fail (record in sec
 - **H-1 (carried from TECH-001):** technician self read of eligibility reason codes and credential status; the blocked state shows the status only.
 - **OD-W4-07 (open, fails closed):** no notification path exists; the inbox is pull-based and says so. Real-world usefulness of an offer before Wave 7 depends on the founder's answer (recommended: in-app plus a person phoning).
 - **Provider:** technician-web ships `PUBLIC_AUTH_PROVIDER=none` in live environments until the owner's token cue; the e2e runs against the fixture/test provider as the suite does.
-- **Real offers in the browser:** the E2E authorizer cannot seed a Supply technician with Fulfillment offers; as in TECH-001 the offer states are proven against a mocked API origin and the real pipeline proves the no-profile path. The server authorization is FUL-005's matrix.
+- **Real offers in the browser:** the E2E API composition mounts `stubFulfillmentRoutes` (a real call answers 500) and its authorizer cannot seed a Supply technician with Fulfillment offers, so every offer state is proven against a mocked API origin (the TECH-001 precedent); only the signed-out redirect hits the real app. Wiring real Fulfillment routes into the E2E composition is a follow-up (F-1) for FIX-VS-004's browser half. The server authorization is FUL-005's matrix.
 
 ## 3. Implementation record
 
-_(filled in below at completion)_
+### 3.1 What was built
+
+`/offers` (protected) in `apps/technician`: `lib/offers.ts` (view model, phase, countdown text, list and closed-state reads), `components/job-offers.tsx` (`OfferCard`, `JobOffersScreen`: polling every 30 s while visible, refetch on visibility, manual Refresh, expiry-instant refetch, "No longer open" section, blocked / empty / no-profile / error states), `app/offers/page.tsx`, a "Job offers" nav link, the `job_offers_viewed` funnel event, and styles. Routes driven: `listMyJobOffers`, `getJobOffer` (plus TECH-001's three self reads). **No server route, migration, contract, census or registry change** (registry v20; `api.contract.test.ts` and `bootstrap.integration.test.ts` counts untouched).
+
+### 3.2 Tests
+
+- Unit (apps/technician): 82 passed + 1 todo in 10 files (added: `offers.test.ts` 12, `job-offers.test.tsx` 4, source-scan +1, reporting funnel list updated).
+- E2E: `tech-002-offers.spec.ts`, 10 tests in the `technician` project (signed-out redirect, open list with area-only DOM check and reads-only, expiry then server-closed row, empty, blocked x2, no profile, outage and retry, manual refresh replacing the list, 320 px no horizontal scroll), axe on every state.
+
+### 3.3 Break-by-hand (each restored from a copy)
+
+| Rule broken | How | Test that failed |
+|---|---|---|
+| A non-OFFERED row is never open | state check removed from `phaseOf` | `offers.test.ts` "never open, whatever the clock says" |
+| Only allowlisted fields are copied | `...offer` spread in `toView` | `offers.test.ts` "copies exactly the allowlisted area-level fields" |
+| No accept/decline from the inbox | `acceptJobOffer` named in `offers.ts` | `source-scan.test.ts` FIX-TECH-002 scan |
+| Device clock closes an expired row | clock comparison removed | `offers.test.ts` phaseOf and `job-offers.test.tsx` expired card |
+
+### 3.4 Not done / follow-ups
+
+- Real Fulfillment routes in the E2E composition (F-1); real-data technician journey belongs to FIX-VS-004.
+- Eligibility reason codes and credential alerts (TECH-001 H-1) remain open; the blocked state shows the server status only.
+- Notifications (OD-W4-07, Wave 7): the inbox is pull-based and says so on screen.
+- Accept and decline: FIX-TECH-003.
+
