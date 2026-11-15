@@ -14,7 +14,7 @@ import { createFixtures, proofWorld } from './proving.test-support.js';
  * takes, and a leak scan of every technician-facing answer. Specification section 8 lists seven
  * queries; FUL-002 added three list queries. Four take no actor (the route authorises the resource and
  * the answer is staff or requester data, never technician data): they are listed with the reason.
- * The seven that take a user are proved here: the owner of the resource passes, everyone else is
+ * The six that take a user or a viewer are proved here: the owner of the resource passes, everyone else is
  * refused alike (an unknown id and another person's resource give the same answer: no existence
  * oracle), and a list names only the caller's own rows.
  */
@@ -29,7 +29,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   });
   const fx = createFixtures(world, () => app);
 
-  test('the query inventory: seven take a user or a viewer; four take none and are authorised at the route', () => {
+  test('the query inventory: six take a user or a viewer; four take none and are authorised at the route', () => {
     const takesNoActor = ['getServiceRequest', 'getMatchCandidates', 'listOpenDispatchExceptions', 'getTechnicianEta'];
     const takesActor = [
       'getJobOffer',
