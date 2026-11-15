@@ -211,6 +211,8 @@ test('create sends the offered trade and urgency with an idempotency key; a retr
   await page.getByTestId('booking-window').nth(0).check();
   await expect(page.getByTestId('booking-window').nth(2)).toBeDisabled();
   await page.getByTestId('booking-review-button').click();
+  // focus follows the step: the review heading takes it
+  await expect(page.getByRole('heading', { name: 'Check your request' })).toBeFocused();
   await expect(page.getByTestId('booking-review')).toBeVisible();
   await expect(page.getByTestId('booking-honest')).toContainText('No technician is booked yet');
   await expect(page.getByTestId('booking-notice')).toHaveText('SERVER COMMITMENT NOTICE');
@@ -284,7 +286,16 @@ test('a refusal shows the alternative and creates nothing', async ({
   await page.getByTestId('booking-send').click();
   await expect(page.getByTestId('booking-refused')).toBeVisible();
   await expect(page.getByTestId('booking-refused')).toContainText('Nothing was sent');
+  // neutral copy: no reason is asserted; the waitlist is a conditional option only
+  await expect(page.getByTestId('booking-refused-text')).toContainText(
+    "This request can't be created right now.",
+  );
+  await expect(page.getByTestId('booking-refused')).not.toContainText(/out of (the |our )?area/i);
+  await expect(page.getByTestId('booking-waitlist-option')).toContainText(
+    "If Fixora doesn't serve your area yet",
+  );
   await expect(page.getByTestId('booking-waitlist')).toHaveAttribute('href', '/waitlist');
+  await expect(page.getByRole('heading', { name: 'We could not send this request' })).toBeFocused();
   await checkAccessibility();
   expect(stub.store).toHaveLength(0);
 
