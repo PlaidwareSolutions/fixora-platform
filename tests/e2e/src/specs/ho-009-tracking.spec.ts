@@ -397,6 +397,7 @@ test('a refusal is read by code, neutral, changes nothing and a repeat is a new 
   expect(stub.applied).toHaveLength(0);
   // the message text ("limit") proved nothing: an unlisted code reads generically
   await page.getByTestId('action-back').click();
+  await expect(page.getByRole('heading', { name: 'Your appointment', exact: true })).toBeFocused();
   await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
   await page.getByTestId('reschedule-open').click();
   await page.getByTestId('reschedule-window').first().check();

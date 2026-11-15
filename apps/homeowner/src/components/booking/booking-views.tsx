@@ -31,17 +31,17 @@ export function windowLabel(w: AllowedWindow): string {
   return `${day.format(new Date(w.startsAt))} to ${clock.format(new Date(w.endsAt))}`;
 }
 
+/** The first run takes focus only when asked to (`onMount`); every later run (a step change) always does. */
+export const takesFocus = (firstRun: boolean, onMount: boolean): boolean => !firstRun || onMount;
+
 /** Moves focus to the step heading when `step` changes, so keyboard and screen-reader users land on the new step. */
 export function useStepFocus(step: string, onMount = false) {
   const ref = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    if (first.current && !onMount) {
-      first.current = false;
-      return;
-    }
+    const focus = takesFocus(first.current, onMount);
     first.current = false;
-    ref.current?.focus();
+    if (focus) ref.current?.focus();
   }, [step, onMount]);
   return ref;
 }

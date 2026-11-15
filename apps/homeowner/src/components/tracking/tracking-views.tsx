@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useId, useState } from 'react';
 
+import { ROUTES } from '../../lib/routes';
 import type { ActionRefusalKind } from '../../lib/tracking/action-refusal';
 import type {
   AppointmentOutcome,
@@ -25,17 +27,23 @@ const APPOINTMENT_COPY: Readonly<Record<AppointmentOutcome, { title: string; tex
       text: 'A time has not been set for this appointment.',
     },
     scheduled: { title: 'Your appointment', text: 'Your technician is expected in this window.' },
-    underway: { title: 'Your appointment is under way', text: 'This appointment has started.' },
+    underway: {
+      title: 'Your appointment is under way',
+      text: 'Your technician is on the way or has arrived.',
+    },
     replaced: {
       title: 'This appointment was replaced',
-      text: 'A new time was set for it. Reload to see the current one.',
+      text: 'A new time was set for it. The request screen shows the current state.',
     },
     cancelled: {
       title: 'This appointment was cancelled',
       text: 'Nothing further will happen on it.',
     },
     closed: { title: 'This appointment is closed', text: 'Nothing further will happen on it.' },
-    neutral: { title: 'We could not show this appointment', text: 'Try again in a moment.' },
+    neutral: {
+      title: 'We could not show this appointment',
+      text: 'We could not show this appointment.',
+    },
   });
 
 export function TechnicianCard({ rows }: { readonly rows: readonly TechnicianRow[] }) {
@@ -65,9 +73,12 @@ const ACTION_REFUSAL: Readonly<Record<ActionRefusalKind, string>> = Object.freez
 
 export function ActionRefusalView({
   kind,
+  reference,
   onBack,
 }: {
   readonly kind: ActionRefusalKind;
+  /** The correlation id of the refused call; shown with the reschedule limit, where support is the way on. */
+  readonly reference?: string;
   readonly onBack: () => void;
 }) {
   const heading = useStepFocus('refused', true);
@@ -82,6 +93,12 @@ export function ActionRefusalView({
         We could not make this change
       </h2>
       <p data-testid="action-refused-text">{ACTION_REFUSAL[kind]} Nothing was changed.</p>
+      {kind === 'limit' && reference !== undefined ? (
+        <p>
+          Support reference: <code data-testid="support-reference">{reference}</code>.{' '}
+          <Link href={ROUTES.support}>Contact support</Link>
+        </p>
+      ) : null}
       <p>
         <button type="button" onClick={onBack} data-testid="action-back">
           Back to your appointment
@@ -113,6 +130,7 @@ export function AppointmentPanelView({
   onReschedule,
   onCancel,
   onRetry,
+  focusOnMount = false,
 }: {
   readonly model: Model;
   readonly stale: boolean;
@@ -123,9 +141,11 @@ export function AppointmentPanelView({
   readonly onReschedule: (w: ArrivalWindow) => void;
   readonly onCancel: (reasonCode: string) => void;
   readonly onRetry: () => void;
+  /** True when the panel comes back from a refusal: the heading takes focus on that mount. */
+  readonly focusOnMount?: boolean;
 }) {
   const copy = APPOINTMENT_COPY[model.outcome];
-  const heading = useStepFocus(mode);
+  const heading = useStepFocus(mode, focusOnMount);
   const hasReschedule = model.allowance.reschedule.length > 0;
   const hasCancel = model.allowance.cancel.length > 0;
   return (

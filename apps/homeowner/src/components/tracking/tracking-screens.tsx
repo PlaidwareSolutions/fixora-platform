@@ -13,7 +13,7 @@ import { POLL } from '../../lib/status/polling';
 import { actionRefusalOf } from '../../lib/tracking/action-refusal';
 import { type AppointmentView, readAppointment } from '../../lib/tracking/appointment-view';
 import { readTechnician } from '../../lib/tracking/technician';
-import { trackingHref } from '../../lib/tracking/href';
+import { afterCancel, afterReschedule } from '../../lib/tracking/after-action';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
 import { RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
@@ -33,10 +33,13 @@ function AppointmentPanel({
   requestId,
   appointmentId,
   tick,
+  onChanged,
 }: {
   readonly requestId: string;
   readonly appointmentId: string;
   readonly tick: number;
+  /** Read the request again after a change the server confirmed. */
+  readonly onChanged: () => void;
 }) {
   const { api } = useServices();
   const router = useRouter();
@@ -55,6 +58,7 @@ function AppointmentPanel({
     } as const;
   }, `appointment:${appointmentId}`);
   const { state: action, reschedule, cancel, reset } = useAppointmentAction(appointmentId);
+  const [refocus, setRefocus] = useState(false);
   const [mode, setMode] = useState<Mode>('view');
   const [confirmed, setConfirmed] = useState<'rescheduled' | 'cancelled' | undefined>(undefined);
   useEffect(() => {
@@ -107,7 +111,9 @@ function AppointmentPanel({
     return (
       <ActionRefusalView
         kind={kind}
+        reference={action.outcome.failure.correlationId}
         onBack={() => {
+          setRefocus(true);
           reset();
           setMode('view');
           retry();
@@ -128,22 +134,35 @@ function AppointmentPanel({
           setConfirmed(undefined);
           setMode(next);
         }}
+        focusOnMount={refocus}
         onReschedule={(w) => {
           void reschedule(w).then((replacement) => {
-            if (replacement === undefined) return;
-            setMode('view');
-            setConfirmed('rescheduled');
-            // the replacement has its own id: read it, never show the command's answer
-            if (replacement === appointmentId) retry();
-            else router.replace(trackingHref(requestId, replacement));
+            afterReschedule(
+              replacement,
+              { requestId, appointmentId },
+              {
+                setMode,
+                setConfirmed,
+                retryAppointment: retry,
+                retryRequest: onChanged,
+                replaceTo: (href) => {
+                  router.replace(href);
+                },
+              },
+            );
           });
         }}
         onCancel={(code) => {
           void cancel(code).then((done) => {
-            if (done === undefined) return;
-            setMode('view');
-            setConfirmed('cancelled');
-            retry();
+            afterCancel(done, {
+              setMode,
+              setConfirmed,
+              retryAppointment: retry,
+              retryRequest: onChanged,
+              replaceTo: (href) => {
+                router.replace(href);
+              },
+            });
           });
         }}
         onRetry={retry}
@@ -226,7 +245,12 @@ function RequestScreen({
     <>
       <RequestOutcomeView outcome={state.data.outcome} stale={state.stale} onRetry={retry} />
       {showAppointment ? (
-        <AppointmentPanel requestId={requestId} appointmentId={appointmentId} tick={tick} />
+        <AppointmentPanel
+          requestId={requestId}
+          appointmentId={appointmentId}
+          tick={tick}
+          onChanged={retry}
+        />
       ) : null}
     </>
   );

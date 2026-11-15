@@ -13,6 +13,7 @@ import {
   TechnicianCard,
   reasonLabel,
 } from './tracking-views';
+import { takesFocus } from '../booking/booking-views';
 
 const noop = () => undefined;
 const W = { startsAt: '2030-03-01T15:00:00.000Z', endsAt: '2030-03-01T17:00:00.000Z' };
@@ -123,6 +124,56 @@ describe('the appointment panel (FIX-HO-009)', () => {
   it('the heading is a programmatic focus target and a stale panel is marked', () => {
     expect(panel(model('scheduled'))).toMatch(/<h2 id="appointment-heading" tabindex="-1">/);
     expect(panel(model('scheduled'), 'view', { stale: true })).toContain('appointment-stale');
+  });
+});
+
+describe('copy that must not mislead (m2, m7, m9)', () => {
+  it('the replaced, neutral and under-way texts promise nothing they cannot', () => {
+    const text = (o: AppointmentOutcome) =>
+      /data-testid="appointment-text">([^<]*)</.exec(panel(model(o, false)))?.[1] ?? '';
+    expect(text('replaced')).not.toMatch(/reload/i);
+    expect(text('replaced')).toContain('request screen shows the current state');
+    expect(text('neutral')).not.toMatch(/try again/i);
+    expect(text('underway')).not.toMatch(/started/i);
+    expect(text('underway')).toContain('on the way');
+  });
+});
+
+describe('returning from a refusal (m5)', () => {
+  it('the panel takes focus on that mount, and on no other first mount', () => {
+    expect(takesFocus(true, false)).toBe(false);
+    expect(takesFocus(true, true)).toBe(true);
+    expect(takesFocus(false, false)).toBe(true);
+    // the panel accepts the flag and renders the same heading target
+    const html = renderToStaticMarkup(
+      <AppointmentPanelView
+        model={model('scheduled')}
+        stale={false}
+        mode="view"
+        sending={false}
+        confirmed={undefined}
+        focusOnMount
+        onMode={noop}
+        onReschedule={noop}
+        onCancel={noop}
+        onRetry={noop}
+      />,
+    );
+    expect(html).toMatch(/<h2 id="appointment-heading" tabindex="-1">/);
+  });
+});
+
+describe('the reschedule-limit refusal (m9c)', () => {
+  it('shows the support reference only for the limit', () => {
+    const limit = renderToStaticMarkup(
+      <ActionRefusalView kind="limit" reference="corr-123" onBack={noop} />,
+    );
+    expect(limit).toContain('corr-123');
+    expect(limit).toContain('Contact support');
+    const other = renderToStaticMarkup(
+      <ActionRefusalView kind="time" reference="corr-123" onBack={noop} />,
+    );
+    expect(other).not.toContain('corr-123');
   });
 });
 
