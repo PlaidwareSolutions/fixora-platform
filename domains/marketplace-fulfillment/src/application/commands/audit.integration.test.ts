@@ -157,9 +157,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
     const requestId = await create(randomUUID());
     const operationId = randomUUID();
     const step = () =>
-      inTx((tx) =>
-        app.commands.startMatching(tx, { actor: user(staff), operationId, requestId }),
-      );
+      inTx((tx) => app.commands.startMatching(tx, { actor: user(staff), operationId, requestId }));
     await step();
     const replay = await step();
     expect(replay.outcome).toBe('unchanged');
@@ -281,9 +279,10 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
       audit: await audit(requestId),
       decisions: (
         await db().transaction((tx) =>
-          tx.query('SELECT * FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1', [
-            requestId,
-          ]),
+          tx.query(
+            'SELECT * FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1',
+            [requestId],
+          ),
         )
       ).rows,
       attempts: (

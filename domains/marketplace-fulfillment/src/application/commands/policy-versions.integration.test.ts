@@ -46,9 +46,7 @@ describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
     ).rows;
   const job = () => SYSTEM_MATCHING();
   const offerJob = (app: ReturnType<typeof world.build>['app'], requestId: string) =>
-    inTx((tx) =>
-      app.commands.offerJob(tx, { actor: job(), operationId: randomUUID(), requestId }),
-    );
+    inTx((tx) => app.commands.offerJob(tx, { actor: job(), operationId: randomUUID(), requestId }));
   const offersOf = (requestId: string) => world.offersOf(requestId);
   const stateOf = async (requestId: string) => (await world.loadRequest(requestId)).state;
   const create = (app: ReturnType<typeof world.build>['app']) =>
@@ -155,14 +153,20 @@ describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
   };
 
   test('no version in force for the stored scope: manual dispatch, a decision with no policy name, never a Global fallback', async () => {
-    await manualWith({ policyOptions: { matchScope: { geography: { market: 'ELSEWHERE' } } } }, (rows) => {
-      expect(rows.some((r) => r.reason_codes.includes('NO_ACTIVE_POLICY'))).toBe(true);
-      expect(rows.every((r) => r.policy_name === null || r.policy_version !== null)).toBe(true);
-    });
+    await manualWith(
+      { policyOptions: { matchScope: { geography: { market: 'ELSEWHERE' } } } },
+      (rows) => {
+        expect(rows.some((r) => r.reason_codes.includes('NO_ACTIVE_POLICY'))).toBe(true);
+        expect(rows.every((r) => r.policy_name === null || r.policy_version !== null)).toBe(true);
+      },
+    );
   });
 
   test('no active matching version at all: manual dispatch with the closed reason', async () => {
-    const { 'fulfillment.matching': _matching, ...rest } = FIXTURE as unknown as Record<string, unknown>;
+    const { 'fulfillment.matching': _matching, ...rest } = FIXTURE as unknown as Record<
+      string,
+      unknown
+    >;
     await manualWith({ active: rest as Active }, (rows) => {
       expect(rows.some((r) => r.reason_codes.includes('NO_ACTIVE_POLICY'))).toBe(true);
     });

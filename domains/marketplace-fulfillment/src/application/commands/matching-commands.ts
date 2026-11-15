@@ -293,7 +293,6 @@ async function generateMatchCandidatesStep(
 
 const CLOSED_OFFER_STATES: readonly string[] = ['DECLINED', 'EXPIRED'];
 
-
 /** Staff-run steps write an audit row (FIX-FUL-005 F-2); the matching job is a system actor and does not. */
 export async function generateMatchCandidates(
   runtime: FulfillmentRuntime,
@@ -476,7 +475,6 @@ async function offerJobStep(
     return toManual('NO_ELIGIBLE_CANDIDATE');
   });
 }
-
 
 /** Staff-run steps write an audit row (FIX-FUL-005 F-2); the matching job is a system actor and does not. */
 export async function offerJob(

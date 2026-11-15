@@ -8,7 +8,15 @@ import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.t
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
 import { HOMEOWNER_WINDOW, NOW, at } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
-import { A_END, A_START, type Ctx, countRows, createFixtures, fingerprint, proofWorld } from './proving.test-support.js';
+import {
+  A_END,
+  A_START,
+  type Ctx,
+  countRows,
+  createFixtures,
+  fingerprint,
+  proofWorld,
+} from './proving.test-support.js';
 
 /**
  * FIX-FUL-005 (plan D-2, section 3.2): every Fulfillment command against every actor kind, at the
@@ -374,9 +382,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
           ),
         expect: {
           [side === 'HOMEOWNER' ? 'requester' : 'offeredTech']: 'ok',
-          ...(side === 'HOMEOWNER'
-            ? { offeredTech: NOT_PERMITTED }
-            : { requester: NOT_PERMITTED }),
+          ...(side === 'HOMEOWNER' ? { offeredTech: NOT_PERMITTED } : { requester: NOT_PERMITTED }),
           otherHomeowner: NOT_PERMITTED,
           otherTech: NOT_PERMITTED,
           noRowUser: NOT_PERMITTED,
@@ -399,9 +405,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
           ),
         expect: {
           [side === 'HOMEOWNER' ? 'requester' : 'offeredTech']: 'ok',
-          ...(side === 'HOMEOWNER'
-            ? { offeredTech: NOT_PERMITTED }
-            : { requester: NOT_PERMITTED }),
+          ...(side === 'HOMEOWNER' ? { offeredTech: NOT_PERMITTED } : { requester: NOT_PERMITTED }),
           otherHomeowner: NOT_PERMITTED,
           otherTech: NOT_PERMITTED,
           noRowUser: NOT_PERMITTED,
@@ -488,9 +492,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       command: 'updateOperationalLocation (always refused until OD-W4-05)',
       make: assigned,
       run: (_ctx, actor) =>
-        inTx((tx) =>
-          app.commands.updateOperationalLocation(tx, { actor, operationId: op() }),
-        ),
+        inTx((tx) => app.commands.updateOperationalLocation(tx, { actor, operationId: op() })),
       // a technician reaches the standing refusal; a user with no technician row is refused earlier
       expect: {
         offeredTech: 'FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED',

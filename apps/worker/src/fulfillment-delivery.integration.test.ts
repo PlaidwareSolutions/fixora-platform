@@ -145,7 +145,11 @@ describe('FIX-FUL-005: Fulfillment consumers, duplicate delivery over real Postg
     return { requestId, offerId };
   }
   const offerState = async (offerId: string) =>
-    (await ta().rows<{ state: string }>('SELECT state FROM fulfillment.job_offers WHERE id = $1', [offerId]))[0]?.state;
+    (
+      await ta().rows<{ state: string }>('SELECT state FROM fulfillment.job_offers WHERE id = $1', [
+        offerId,
+      ])
+    )[0]?.state;
   const count = async (text: string, params: readonly string[]) =>
     Number((await ta().rows<{ n: string }>(text, params))[0]?.n);
 

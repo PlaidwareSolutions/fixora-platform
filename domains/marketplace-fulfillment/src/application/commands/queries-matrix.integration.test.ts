@@ -30,7 +30,12 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   const fx = createFixtures(world, () => app);
 
   test('the query inventory: six take a user or a viewer; four take none and are authorised at the route', () => {
-    const takesNoActor = ['getServiceRequest', 'getMatchCandidates', 'listOpenDispatchExceptions', 'getTechnicianEta'];
+    const takesNoActor = [
+      'getServiceRequest',
+      'getMatchCandidates',
+      'listOpenDispatchExceptions',
+      'getTechnicianEta',
+    ];
     const takesActor = [
       'getJobOffer',
       'listMyJobOffers',
@@ -42,8 +47,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
     expect(Object.keys(app.queries).sort()).toEqual([...takesNoActor, ...takesActor].sort());
   });
 
-  const refusedAlike = async (promise: Promise<unknown>) =>
-    (await appRejection(promise)).code;
+  const refusedAlike = async (promise: Promise<unknown>) => (await appRejection(promise)).code;
 
   test('getJobOffer: only the offered technician; another technician, a homeowner, staff, a user with no row and an unknown id are refused alike', async () => {
     const ctx = await fx.offering();
@@ -62,16 +66,16 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
 
   test('getAssignment: only the assigned technician; an unassigned request, an unknown one and another technician answer alike', async () => {
     const ctx = await fx.assigned();
-    expect((await app.queries.getAssignment(ctx.offeredTech.userId, ctx.requestId)).service_request_id).toBe(
-      ctx.requestId,
-    );
+    expect(
+      (await app.queries.getAssignment(ctx.offeredTech.userId, ctx.requestId)).service_request_id,
+    ).toBe(ctx.requestId);
     for (const who of [ctx.otherTech.userId, ctx.requester, randomUUID()]) {
       expect(await refusedAlike(app.queries.getAssignment(who, ctx.requestId))).toBe(NOT_PERMITTED);
     }
     const open = await fx.offering();
-    expect(await refusedAlike(app.queries.getAssignment(open.offeredTech.userId, open.requestId))).toBe(
-      NOT_PERMITTED,
-    );
+    expect(
+      await refusedAlike(app.queries.getAssignment(open.offeredTech.userId, open.requestId)),
+    ).toBe(NOT_PERMITTED);
     expect(
       await refusedAlike(app.queries.getAssignment(ctx.offeredTech.userId, randomUUID())),
     ).toBe(NOT_PERMITTED);
@@ -82,7 +86,8 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
     const id = ctx.appointmentId ?? '';
     expect((await app.queries.getAppointment(id, { kind: 'HOMEOWNER' })).id).toBe(id);
     expect(
-      (await app.queries.getAppointment(id, { kind: 'TECHNICIAN', userId: ctx.offeredTech.userId })).id,
+      (await app.queries.getAppointment(id, { kind: 'TECHNICIAN', userId: ctx.offeredTech.userId }))
+        .id,
     ).toBe(id);
     for (const who of [ctx.otherTech.userId, ctx.requester, randomUUID()]) {
       expect(
@@ -94,7 +99,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
     ).toBe(NOT_PERMITTED);
   });
 
-  test('the three lists name only the caller\'s own rows; a user with no technician row and a stranger see none', async () => {
+  test("the three lists name only the caller's own rows; a user with no technician row and a stranger see none", async () => {
     const offerCtx = await fx.offering();
     const apptCtx = await fx.scheduled();
     const mine = await app.queries.listMyJobOffers(offerCtx.offeredTech.userId);
@@ -116,11 +121,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   test('no technician-facing answer holds a requester, a property, a case, an address, a contact or coordinates (OD-W4-09: area level only), before and after acceptance', async () => {
     const open = await fx.offering();
     const request = await world.loadRequest(open.requestId);
-    const forbidden = [
-      request.requesterUserId,
-      request.propertyId,
-      request.diagnosticCaseId,
-    ];
+    const forbidden = [request.requesterUserId, request.propertyId, request.diagnosticCaseId];
     const answers: unknown[] = [];
     answers.push(await app.queries.getJobOffer(open.offeredTech.userId, open.offerId ?? ''));
     answers.push(await app.queries.listMyJobOffers(open.offeredTech.userId));
@@ -144,7 +145,9 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
         userId: scheduled.offeredTech.userId,
       }),
     );
-    answers.push(await app.queries.getAssignment(scheduled.offeredTech.userId, scheduled.requestId));
+    answers.push(
+      await app.queries.getAssignment(scheduled.offeredTech.userId, scheduled.requestId),
+    );
     const text = JSON.stringify(answers);
     for (const value of forbidden) expect(text).not.toContain(value);
     expect(text).not.toMatch(

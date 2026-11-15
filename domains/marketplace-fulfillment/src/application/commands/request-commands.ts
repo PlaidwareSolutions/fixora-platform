@@ -281,7 +281,6 @@ async function startMatchingStep(
   });
 }
 
-
 /** Staff-run steps write an audit row (FIX-FUL-005 F-2); the matching job is a system actor and does not. */
 export async function startMatching(
   runtime: FulfillmentRuntime,

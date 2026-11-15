@@ -130,8 +130,10 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
   /** One technician may not hold two overlapping appointments (G-8): every fixture visit gets its own day. */
   let visit = 0;
 
-  const sql = <R extends Record<string, unknown>>(text: string, params: readonly (string | null)[] = []) =>
-    world.sql<R>(text, params);
+  const sql = <R extends Record<string, unknown>>(
+    text: string,
+    params: readonly (string | null)[] = [],
+  ) => world.sql<R>(text, params);
 
   beforeAll(async () => {
     api = await startIdentityApi({ sessions: SESSIONS });
@@ -221,7 +223,14 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
            (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at)
          VALUES ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', now() + $6::int * interval '1 day' + interval '2 hours',
                  CASE WHEN $5 = 'EN_ROUTE' THEN now() END)`,
-        [appointmentId, requestId, assignmentId, technicianId, spec.appointment, String(10 + visit)],
+        [
+          appointmentId,
+          requestId,
+          assignmentId,
+          technicianId,
+          spec.appointment,
+          String(10 + visit),
+        ],
       );
     }
     return { caseId, requestId, candidateId, offerId, assignmentId, appointmentId };
@@ -276,7 +285,9 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         diagnostic_case_id: randomUUID(),
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
-        availability_windows: [{ starts_at: '2030-01-01T09:00:00Z', ends_at: '2030-01-01T17:00:00Z' }],
+        availability_windows: [
+          { starts_at: '2030-01-01T09:00:00Z', ends_at: '2030-01-01T17:00:00Z' },
+        ],
       }),
       // authorised, then refused by the domain: the case is unknown to Diagnosis here and no scheduling policy is composed
       allow: { who: ['owner'], status: 404, code: 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND' },
@@ -548,7 +559,10 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
   test('the matrix covers exactly the 26 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
-      routes.map((r) => [r.operationId, (r.access as { permission: { key: string } }).permission.key]),
+      routes.map((r) => [
+        r.operationId,
+        (r.access as { permission: { key: string } }).permission.key,
+      ]),
     );
     expect(ROWS).toHaveLength(26);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
@@ -570,13 +584,21 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         const wanted = denial(row, kind);
         const got = await call(row, seeded, kind);
         const line = `${kind}: ${String(got.status)} ${String(got.code)}`;
-        if (line !== `${kind}: ${String(wanted.status)} ${wanted.code}`) mismatches.push(`${row.operationId} ${line} (wanted ${String(wanted.status)} ${wanted.code})`);
+        if (line !== `${kind}: ${String(wanted.status)} ${wanted.code}`)
+          mismatches.push(
+            `${row.operationId} ${line} (wanted ${String(wanted.status)} ${wanted.code})`,
+          );
         executed.deny += 1;
       }
       expect(await fingerprint(seeded)).toBe(before);
       // an unknown resource answers like a foreign one (no existence oracle) for the resource-bound routes
       if (!row.staff && /[0-9a-f]{8}-/.test(row.path(seeded))) {
-        const unknown = { ...seeded, requestId: randomUUID(), offerId: randomUUID(), appointmentId: randomUUID() };
+        const unknown = {
+          ...seeded,
+          requestId: randomUUID(),
+          offerId: randomUUID(),
+          appointmentId: randomUUID(),
+        };
         const who = row.allow.who[0] ?? 'owner';
         const result = await call(row, unknown, who);
         expect(result.status).toBe(403);
@@ -586,7 +608,10 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         const fresh = kind === row.allow.who[0] ? seeded : await seed(row.seed);
         const got = await call(row, fresh, kind);
         const line = `${kind}: ${String(got.status)} ${String(got.code)}`;
-        if (line !== `${kind}: ${String(row.allow.status)} ${String(row.allow.code)}`) mismatches.push(`${row.operationId} ALLOW ${line} (wanted ${String(row.allow.status)} ${String(row.allow.code)})`);
+        if (line !== `${kind}: ${String(row.allow.status)} ${String(row.allow.code)}`)
+          mismatches.push(
+            `${row.operationId} ALLOW ${line} (wanted ${String(row.allow.status)} ${String(row.allow.code)})`,
+          );
         executed.allow += 1;
       }
       expect(mismatches).toEqual([]);
@@ -627,12 +652,15 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       try {
         const got = await call(row, seeded, kind);
         if (got.status !== 403 && got.status !== 401) {
-          mismatches.push(`${row.operationId} (${kind}) answered ${String(got.status)} ${String(got.code)}`);
+          mismatches.push(
+            `${row.operationId} (${kind}) answered ${String(got.status)} ${String(got.code)}`,
+          );
         }
       } finally {
         await sql("UPDATE identity.users SET status = 'ACTIVE' WHERE id = $1", [who.userId]);
       }
-      if ((await fingerprint(seeded)) !== before) mismatches.push(`${row.operationId} wrote while suspended`);
+      if ((await fingerprint(seeded)) !== before)
+        mismatches.push(`${row.operationId} wrote while suspended`);
     }
     expect(mismatches).toEqual([]);
   });
@@ -660,7 +688,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         principal: removed.principal,
         ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
       });
-      if (got.status !== 403) mismatches.push(`${row.operationId}: ${String(got.status)} ${String(got.code)}`);
+      if (got.status !== 403)
+        mismatches.push(`${row.operationId}: ${String(got.status)} ${String(got.code)}`);
       if ((await fingerprint(seeded)) !== before) mismatches.push(`${row.operationId} wrote`);
     }
     expect(mismatches).toEqual([]);
@@ -687,7 +716,10 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
     expect(await fingerprint(seeded)).toBe(before);
     // and not the colleague's row of the same company either: the check is on the assignee's own user only
     const other = await call(
-      { ...ROWS.find((r) => r.operationId === 'assignTechnician')!, body: () => ({ assignee_technician_id: colleagueTechnicianId }) },
+      {
+        ...ROWS.find((r) => r.operationId === 'assignTechnician')!,
+        body: () => ({ assignee_technician_id: colleagueTechnicianId }),
+      },
       seeded,
       'staff',
     );
@@ -712,9 +744,13 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         ]) {
           expect(text, `${row.operationId} leaked ${secret}`).not.toContain(secret);
         }
-        expect(text, row.operationId).not.toMatch(/latitude|longitude|coordinates|street|e-?mail|phone/i);
+        expect(text, row.operationId).not.toMatch(
+          /latitude|longitude|coordinates|street|e-?mail|phone/i,
+        );
         if (kind === 'tech') {
-          expect(text, row.operationId).not.toMatch(/requester|property_id|diagnostic_case|display_name/i);
+          expect(text, row.operationId).not.toMatch(
+            /requester|property_id|diagnostic_case|display_name/i,
+          );
         }
       }
     };
@@ -742,9 +778,16 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
     expect(replay.data).toEqual(first.data);
     const reused = await send({ reason_code: 'ANOTHER_REASON' });
     expect([reused.status, reused.code]).toEqual([409, 'IDEMPOTENCY_KEY_REUSED']);
-    expect((await auditRowsOf(seeded.requestId)).filter((r) => r.action === 'service_request.escalate')).toHaveLength(1);
     expect(
-      (await sql<{ n: string }>('SELECT count(*) AS n FROM fulfillment.dispatch_attempts WHERE service_request_id = $1', [seeded.requestId]))[0]?.n,
+      (await auditRowsOf(seeded.requestId)).filter((r) => r.action === 'service_request.escalate'),
+    ).toHaveLength(1);
+    expect(
+      (
+        await sql<{ n: string }>(
+          'SELECT count(*) AS n FROM fulfillment.dispatch_attempts WHERE service_request_id = $1',
+          [seeded.requestId],
+        )
+      )[0]?.n,
     ).toBe('1');
   });
 
@@ -780,7 +823,9 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
     expect(found).toMatchObject({ state: 'MANUAL_DISPATCH' });
 
     // the script's next move runs the same eligibility checks (none composed): refused, still in manual dispatch
-    const assign = await step('assignTechnician', 'assign', { assignee_technician_id: technicianId });
+    const assign = await step('assignTechnician', 'assign', {
+      assignee_technician_id: technicianId,
+    });
     expect([assign.status, assign.code]).toEqual([422, 'FULFILLMENT_ELIGIBILITY_UNDETERMINED']);
     expect((await fingerprint(seeded)).includes('"MANUAL_DISPATCH"')).toBe(true);
 
@@ -796,7 +841,10 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       expect(row.before_summary).toHaveProperty('state');
       expect(row.after_summary).toHaveProperty('state');
     }
-    expect(rows.map((r) => r.after_summary?.authority)).toEqual(['dispatch.match', 'dispatch.match']);
+    expect(rows.map((r) => r.after_summary?.authority)).toEqual([
+      'dispatch.match',
+      'dispatch.match',
+    ]);
     expect(rows[1]?.reason).toBe(generated.data.reason);
   });
 });

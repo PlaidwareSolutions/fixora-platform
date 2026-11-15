@@ -75,7 +75,9 @@ function poolOf(shape: Shape): CandidatePoolPort {
         throw new Error('the eligibility source is down');
       case 'times out':
         await delay(25);
-        throw Object.assign(new Error('the eligibility source timed out'), { name: 'TimeoutError' });
+        throw Object.assign(new Error('the eligibility source timed out'), {
+          name: 'TimeoutError',
+        });
       case 'unknown technician':
         return null;
       case 'finding for another technician':
@@ -93,14 +95,20 @@ function poolOf(shape: Shape): CandidatePoolPort {
           availability: wide,
         };
       case 'ineligible':
-        return { finding: { ...base, outcome: 'INELIGIBLE', blocks: ['CREDENTIAL'] }, availability: wide };
+        return {
+          finding: { ...base, outcome: 'INELIGIBLE', blocks: ['CREDENTIAL'] },
+          availability: wide,
+        };
       case 'undetermined outcome':
         return {
           finding: { ...base, outcome: 'UNDETERMINED' as unknown as 'ELIGIBLE' },
           availability: wide,
         };
       case 'malformed outcome':
-        return { finding: { ...base, outcome: 'MAYBE' as unknown as 'ELIGIBLE' }, availability: wide };
+        return {
+          finding: { ...base, outcome: 'MAYBE' as unknown as 'ELIGIBLE' },
+          availability: wide,
+        };
       case 'no availability':
         return { finding: base, availability: [] };
     }
@@ -180,50 +188,49 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
         const findingOnly = shape !== 'no availability';
 
         if (findingOnly) {
-        // OfferJob: an admitted technician whose fresh finding is wrong is skipped, then a person is asked
-        const offer = await fx.offering(false);
-        await inTx((tx) =>
-          wrong.commands.offerJob(tx, {
-            actor: job(),
-            operationId: randomUUID(),
-            requestId: offer.requestId,
-          }),
-        );
-        expect(await stateOf(offer.requestId)).toBe('MANUAL_DISPATCH');
-        expect(await offersOf(offer.requestId)).toEqual([]);
-
-        // AcceptJobOffer: nothing proceeds
-        const open = await fx.offering();
-        const acceptBefore = await print(open.requestId);
-        const accept = await appRejection(
-          inTx((tx) =>
-            wrong.commands.acceptJobOffer(tx, {
-              actor: user(open.offeredTech.userId),
+          // OfferJob: an admitted technician whose fresh finding is wrong is skipped, then a person is asked
+          const offer = await fx.offering(false);
+          await inTx((tx) =>
+            wrong.commands.offerJob(tx, {
+              actor: job(),
               operationId: randomUUID(),
-              offerId: open.offerId ?? '',
+              requestId: offer.requestId,
             }),
-          ),
-        ).catch((error: unknown) => error);
-        expectRefused(accept);
-        expect(await print(open.requestId)).toBe(acceptBefore);
-        expect(await stateOf(open.requestId)).toBe('OFFERING');
+          );
+          expect(await stateOf(offer.requestId)).toBe('MANUAL_DISPATCH');
+          expect(await offersOf(offer.requestId)).toEqual([]);
 
-        // AssignTechnician (manual dispatch): the same eligibility check, the same refusal
-        const manual = await fx.manual();
-        const assignBefore = await print(manual.requestId);
-        const assign = await appRejection(
-          inTx((tx) =>
-            wrong.commands.assignTechnician(tx, {
-              actor: user(randomUUID()),
-              operationId: randomUUID(),
-              requestId: manual.requestId,
-              assigneeTechnicianId: manual.offeredTech.technicianId,
-            }),
-          ),
-        ).catch((error: unknown) => error);
-        expectRefused(assign);
-        expect(await print(manual.requestId)).toBe(assignBefore);
+          // AcceptJobOffer: nothing proceeds
+          const open = await fx.offering();
+          const acceptBefore = await print(open.requestId);
+          const accept = await appRejection(
+            inTx((tx) =>
+              wrong.commands.acceptJobOffer(tx, {
+                actor: user(open.offeredTech.userId),
+                operationId: randomUUID(),
+                offerId: open.offerId ?? '',
+              }),
+            ),
+          ).catch((error: unknown) => error);
+          expectRefused(accept);
+          expect(await print(open.requestId)).toBe(acceptBefore);
+          expect(await stateOf(open.requestId)).toBe('OFFERING');
 
+          // AssignTechnician (manual dispatch): the same eligibility check, the same refusal
+          const manual = await fx.manual();
+          const assignBefore = await print(manual.requestId);
+          const assign = await appRejection(
+            inTx((tx) =>
+              wrong.commands.assignTechnician(tx, {
+                actor: user(randomUUID()),
+                operationId: randomUUID(),
+                requestId: manual.requestId,
+                assigneeTechnicianId: manual.offeredTech.technicianId,
+              }),
+            ),
+          ).catch((error: unknown) => error);
+          expectRefused(assign);
+          expect(await print(manual.requestId)).toBe(assignBefore);
         }
 
         // ScheduleAppointment re-asks eligibility for a NEW visit
@@ -330,7 +337,9 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
         (e) => e.service_request_id === matching.requestId,
       );
       expect(listed).toMatchObject({ state: 'MANUAL_DISPATCH' });
-      expect(JSON.stringify(listed)).toMatch(/ELIGIBILITY_UNDETERMINED|NO_ELIGIBLE_CANDIDATE|POLICY_UNAVAILABLE/);
+      expect(JSON.stringify(listed)).toMatch(
+        /ELIGIBILITY_UNDETERMINED|NO_ELIGIBLE_CANDIDATE|POLICY_UNAVAILABLE/,
+      );
       // the script steps now: the same eligibility check applies (the source is still down) and nobody is silently assigned
       const before = await print(matching.requestId);
       await appRejection(
@@ -396,7 +405,10 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
     interface Cell {
       readonly name: string;
       readonly make: () => ReturnType<typeof fx.offering>;
-      readonly run: (ctx: Awaited<ReturnType<typeof fx.offering>>, operationId: string) => Promise<{ outcome: string }>;
+      readonly run: (
+        ctx: Awaited<ReturnType<typeof fx.offering>>,
+        operationId: string,
+      ) => Promise<{ outcome: string }>;
     }
     const cells: readonly Cell[] = [
       {
@@ -608,9 +620,12 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
       for (const r of results) {
         if (r.status === 'rejected') {
           // a loser is a retryable conflict, never an error that hides a second write
-          expect(['VERSION_CONFLICT', 'FULFILLMENT_WRITE_CONFLICT', 'DATABASE_SERIALIZATION_FAILURE', 'FULFILLMENT_INVALID_STATE_TRANSITION']).toContain(
-            (r.reason as { code?: string }).code,
-          );
+          expect([
+            'VERSION_CONFLICT',
+            'FULFILLMENT_WRITE_CONFLICT',
+            'DATABASE_SERIALIZATION_FAILURE',
+            'FULFILLMENT_INVALID_STATE_TRANSITION',
+          ]).toContain((r.reason as { code?: string }).code);
         }
       }
       const assignments = await db().transaction((tx) =>
@@ -636,7 +651,11 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
           ),
         ),
       );
-      expect((await offersOf(ctx.requestId)).filter((o) => o.state === 'OFFERED' || o.state === 'CREATED')).toHaveLength(1);
+      expect(
+        (await offersOf(ctx.requestId)).filter(
+          (o) => o.state === 'OFFERED' || o.state === 'CREATED',
+        ),
+      ).toHaveLength(1);
       const attempts = await db().transaction((tx) =>
         tx.query<{ n: string }>(
           "SELECT count(*) AS n FROM fulfillment.dispatch_attempts WHERE service_request_id = $1 AND outcome_code = 'OFFER_SENT'",

@@ -17,7 +17,9 @@ import { SYSTEM_MATCHING, type World, createWorld } from './part-b.test-support.
  */
 const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
 if (root === undefined) throw new Error('no repository root');
-export const proofOutbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
+export const proofOutbox = createOutbox({
+  contracts: loadEventContracts({ repositoryRoot: root }),
+});
 
 export function proofWorld(env: {
   readonly db: () => Database;
@@ -86,9 +88,7 @@ export const fingerprint =
     const rows = await db().transaction(async (tx) => {
       const q = async (text: string) => (await tx.query(text, [requestId])).rows;
       return {
-        request: await q(
-          'SELECT state, version FROM fulfillment.service_requests WHERE id = $1',
-        ),
+        request: await q('SELECT state, version FROM fulfillment.service_requests WHERE id = $1'),
         offers: await q(
           'SELECT id, state, version FROM fulfillment.job_offers WHERE service_request_id = $1 ORDER BY id',
         ),
