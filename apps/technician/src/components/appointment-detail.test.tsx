@@ -35,7 +35,8 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
     expect(out).toContain('Scheduled.');
     expect(out).toContain('77406');
-    expect(out).toContain('has not sent the address or contact');
+    expect(out).toContain('No address or contact is shown here.');
+    expect(out).not.toMatch(/has not sent/);
     expect(out).not.toMatch(/data-testid="appointment-(address|contact)/);
     expect(out).toContain('data-testid="no-actions"');
     expect(out).not.toMatch(/<button|REQUEST-ID/);
@@ -62,7 +63,7 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(out).toContain('12 &lt;b&gt;Elm&lt;/b&gt; St');
     expect(out).toContain('555-0100');
     expect(out).not.toContain('appointment-contact-name');
-    expect(out).not.toContain('has not sent the address');
+    expect(out).not.toContain('No address or contact is shown here.');
   });
   it('actions render only for what the server response allows', () => {
     expect(html(ready(appt({ allowed: ['CANCEL'] })))).toMatch(/data-testid="cancel"/);
@@ -110,7 +111,8 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(invalid).toContain('did not accept that window');
     expect(invalid).not.toMatch(/too soon|too far|short|lead/i);
     const changed = settled({ kind: 'changed', appointment: appt({ state: 'CANCELLED' }) });
-    expect(changed).toContain('This appointment changed');
+    expect(changed).toContain('Fixora did not accept that request');
+    expect(changed).not.toContain('This appointment changed');
     expect(changed).toContain('Cancelled.');
     expect(changed).not.toMatch(/because (you|the homeowner)|homeowner cancelled/i);
     const done = settled({ kind: 'cancelled', appointment: appt({ state: 'CANCELLED' }) });
@@ -125,6 +127,18 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(announcementOf(ready())).toBe('');
     expect(takesFocus(ready())).toBe(false);
     expect(takesFocus({ phase: 'sending', appointment: appt(), action: 'cancel' })).toBe(true);
+    // in-session unconfirmed takes focus; the same state shown from a stored intent on first load does not
+    expect(takesFocus({ phase: 'unconfirmed', appointment: appt(), action: 'cancel' })).toBe(true);
+    expect(
+      takesFocus({ phase: 'unconfirmed', appointment: appt(), action: 'cancel', initial: true }),
+    ).toBe(false);
+    expect(
+      announcementOf({
+        phase: 'settled',
+        appointment: undefined,
+        settled: { kind: 'reread' },
+      }),
+    ).toBe('Fixora did not accept that request');
     expect(takesFocus({ phase: 'ready', appointment: appt(), form: 'cancel' })).toBe(true);
     expect(
       announcementOf({

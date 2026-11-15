@@ -44,6 +44,8 @@ export type Detail =
       readonly phase: 'unconfirmed';
       readonly appointment: AppointmentView;
       readonly action: Action;
+      /** Shown from a stored intent on first load: it does not take focus. */
+      readonly initial?: boolean;
     }
   | {
       readonly phase: 'settled';
@@ -112,7 +114,7 @@ function AppointmentCard({
       </dl>
       {d === null ? (
         <p className="notice" data-testid="disclosure-note">
-          Fixora has not sent the address or contact for this appointment, so none is shown here.
+          No address or contact is shown here.
         </p>
       ) : null}
       <p className="notice">Times are in UTC: Fixora does not send your market's time zone yet.</p>
@@ -153,8 +155,8 @@ const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
   window_invalid: 'Fixora did not accept that window',
   invalid: 'Fixora did not accept that request',
   forbidden: 'This is not available to you',
-  reread: 'This appointment changed',
-  changed: 'This appointment changed',
+  reread: 'Fixora did not accept that request',
+  changed: 'Fixora did not accept that request',
   failed: 'Fixora could not answer. See the message on the page.',
 });
 
@@ -310,9 +312,9 @@ export function announcementOf(detail: Detail): string {
 
 /** Whether a state replaced the controls and so should take focus. */
 export function takesFocus(detail: Detail): boolean {
+  if (detail.phase === 'unconfirmed') return detail.initial !== true;
   return (
     detail.phase === 'sending' ||
-    detail.phase === 'unconfirmed' ||
     detail.phase === 'settled' ||
     (detail.phase === 'ready' && detail.form !== 'none')
   );
@@ -606,7 +608,7 @@ export function ActionButtons({
   if (appointment.allowed.length === 0) {
     return (
       <p className="notice" data-testid="no-actions">
-        Fixora has not offered any change to this appointment from here.
+        No change can be made from here.
       </p>
     );
   }
@@ -722,7 +724,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
       const stored = store.get(appointment.id);
       if (stored !== undefined && (stored.action === 'reschedule' || stored.action === 'cancel')) {
-        show({ phase: 'unconfirmed', appointment, action: stored.action });
+        show({ phase: 'unconfirmed', appointment, action: stored.action, initial: true });
       } else {
         show({ phase: 'ready', appointment, form: 'none' });
       }

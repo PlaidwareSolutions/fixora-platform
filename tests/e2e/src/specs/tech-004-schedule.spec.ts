@@ -623,7 +623,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await page.getByLabel('Another reason').check();
     await page.getByTestId('send-cancel').click();
     const changed = page.locator('[data-state="changed"]');
-    await expect(changed).toContainText('This appointment changed');
+    await expect(changed).toContainText('Fixora did not accept that request');
     await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
     expect(await changed.innerText()).not.toMatch(/because|homeowner|you cancelled/i);
     expect(await storedIntents(page)).toEqual([]);

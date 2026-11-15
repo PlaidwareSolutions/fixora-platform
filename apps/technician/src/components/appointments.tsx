@@ -56,7 +56,10 @@ export function AppointmentCard({ appointment }: { readonly appointment: Appoint
         <dd data-testid="appointment-state">{stateCopy(appointment.state)}</dd>
       </dl>
       <p>
-        <Link href={`${ROUTES.schedule}/${appointment.id}`} data-testid="open-appointment">
+        <Link
+          href={`${ROUTES.schedule}/${encodeURIComponent(appointment.id)}`}
+          data-testid="open-appointment"
+        >
           Open this appointment
         </Link>
       </p>

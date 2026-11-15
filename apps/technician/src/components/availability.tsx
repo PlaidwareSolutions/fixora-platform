@@ -28,6 +28,7 @@ import { StateView } from './state-view';
 export type Notice =
   | { readonly kind: 'saved' }
   | { readonly kind: 'conflict' }
+  | { readonly kind: 'not_accepted' }
   | { readonly kind: 'forbidden' }
   | { readonly kind: 'invalid' }
   | { readonly kind: 'blocked' }
@@ -39,7 +40,8 @@ export type Editor =
   | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
   | { readonly phase: 'ready'; readonly notice?: Notice }
   | { readonly phase: 'sending' }
-  | { readonly phase: 'unconfirmed' };
+  /** `initial`: shown from a stored intent on first load, so it does not take focus. */
+  | { readonly phase: 'unconfirmed'; readonly initial?: boolean };
 
 export interface EditorHandlers {
   readonly edit: (index: number, field: 'start' | 'end', value: string) => void;
@@ -55,6 +57,8 @@ const NOTICE_TEXT: Readonly<Record<string, string>> = Object.freeze({
   saved: 'Saved. Fixora confirmed it. The windows below are what Fixora now holds.',
   conflict:
     'Your availability was changed somewhere else since you opened this page, so nothing was saved. The windows below are what Fixora holds now.',
+  not_accepted:
+    'Fixora did not accept that save, and does not say why. Your changes are still below.',
   forbidden: 'The server did not allow this. Nothing was saved.',
   invalid: 'The server did not accept those windows. Nothing was saved.',
   blocked:
@@ -83,9 +87,8 @@ export function announcementOf(editor: Editor): string {
 
 /** Whether a state replaced the controls and so should take focus. */
 export function takesFocus(editor: Editor): boolean {
-  return editor.phase === 'sending' || editor.phase === 'unconfirmed' || editor.phase === 'ready'
-    ? editor.phase !== 'ready' || editor.notice !== undefined
-    : false;
+  if (editor.phase === 'unconfirmed') return editor.initial !== true;
+  return editor.phase === 'sending' || (editor.phase === 'ready' && editor.notice !== undefined);
 }
 
 const VISUALLY_HIDDEN = {
@@ -178,9 +181,7 @@ export function EditorBody(props: {
       <section aria-labelledby="held-heading" data-testid="held">
         <h3 id="held-heading">What Fixora holds for you now</h3>
         {view.windows.length === 0 ? (
-          <p data-testid="held-empty">
-            No availability is set, so Fixora treats you as not available.
-          </p>
+          <p data-testid="held-empty">Fixora holds no availability windows for you.</p>
         ) : (
           <ul className="plain" data-testid="held-list">
             {view.windows.map((w) => (
@@ -384,7 +385,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
         setDraft(
           body.windows.map((w) => ({ start: toUtcInput(w.starts_at), end: toUtcInput(w.ends_at) })),
         );
-        show({ phase: 'unconfirmed' });
+        show({ phase: 'unconfirmed', initial: true });
       } else {
         if (stored !== undefined) store.resolve(technicianId);
         show({ phase: 'ready' });

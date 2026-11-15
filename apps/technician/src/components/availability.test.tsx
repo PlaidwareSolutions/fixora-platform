@@ -30,9 +30,21 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
     expect(out).toContain('Window 1 starts (UTC)');
     expect(out).toContain('Saving replaces');
   });
-  it('an empty server list says nobody is available, not a default', () => {
+  it('an empty server list says only that none is held, never a policy', () => {
     const out = html({ phase: 'ready' }, { ...view, windows: [] }, []);
-    expect(out).toContain('treats you as not available');
+    expect(out).toContain('Fixora holds no availability windows for you.');
+    expect(out).not.toMatch(/treats you|not available/);
+  });
+  it('a not-accepted save claims no cause and keeps what was typed', () => {
+    const typed = [...draft, { start: '2030-01-06T15:00', end: '2030-01-06T16:00' }];
+    const out = html({ phase: 'ready', notice: { kind: 'not_accepted' } }, view, typed);
+    expect(out).toContain('did not accept that save');
+    expect(out).not.toContain('changed somewhere else');
+    expect(out).toContain('value="2030-01-06T15:00"');
+    expect(out).toContain('value="2030-01-06T16:00"');
+    expect(announcementOf({ phase: 'ready', notice: { kind: 'not_accepted' } })).toContain(
+      'did not accept that save',
+    );
   });
   it('Save is off until something changed, and off while sending', () => {
     expect(html({ phase: 'ready' })).toMatch(
@@ -85,6 +97,9 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
     expect(takesFocus({ phase: 'ready' })).toBe(false);
     expect(takesFocus({ phase: 'ready', notice: { kind: 'saved' } })).toBe(true);
     expect(takesFocus({ phase: 'sending' })).toBe(true);
+    // in-session transition takes focus; the same state shown from a stored intent on first load does not
+    expect(takesFocus({ phase: 'unconfirmed' })).toBe(true);
+    expect(takesFocus({ phase: 'unconfirmed', initial: true })).toBe(false);
     expect(html({ phase: 'loading' }, undefined)).toContain('data-testid="live-region"');
   });
 });

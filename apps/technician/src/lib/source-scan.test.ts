@@ -140,7 +140,46 @@ describe('FIX-TECH-001 source scans', () => {
   });
 
   it('FIX-TECH-004: the schedule files hold no policy, log nothing, and read address or contact only in the allowlist module', () => {
-    const names = [
+    // The TECH-004 set is DERIVED from the folders: every source file that is not named as belonging
+    // to an earlier requirement or shared infrastructure. A new file is therefore scanned by default,
+    // and an entry that no longer exists fails (two-way), so nothing can dodge the pins by name.
+    const EARLIER_ERA = [
+      'lib/app-context.tsx',
+      'lib/context.ts',
+      'lib/invitation.ts',
+      'lib/notices.ts',
+      'lib/offer-actions.ts',
+      'lib/offers.ts',
+      'lib/pending-intents.ts',
+      'lib/poller.ts',
+      'lib/public-config.ts',
+      'lib/reporting.ts',
+      'lib/routes.ts',
+      'lib/security-headers.ts',
+      'lib/server-settings.ts',
+      'lib/settings.ts',
+      'lib/sign-in-provider.ts',
+      'lib/sign-in-reasons.ts',
+      'lib/status-copy.ts',
+      'lib/use-load.ts',
+      'components/app-shell.tsx',
+      'components/invitation-acceptance.tsx',
+      'components/job-offer-detail.tsx',
+      'components/job-offers.tsx',
+      'components/protected.tsx',
+      'components/session-notice.tsx',
+      'components/sign-in-methods.tsx',
+      'components/state-view.tsx',
+      'components/technician-context.tsx',
+    ];
+    const inFolders = ['lib', 'components'].flatMap((dir) =>
+      readdirSync(join(SRC, dir))
+        .filter((f) => /\.tsx?$/.test(f) && !/\.test(?:-support)?\.tsx?$/.test(f))
+        .map((f) => `${dir}/${f}`),
+    );
+    for (const earlier of EARLIER_ERA) expect(inFolders, earlier).toContain(earlier);
+    const names = inFolders.filter((f) => !EARLIER_ERA.includes(f));
+    for (const required of [
       'lib/appointments.ts',
       'lib/appointment-actions.ts',
       'lib/action-intents.ts',
@@ -149,7 +188,9 @@ describe('FIX-TECH-001 source scans', () => {
       'components/appointments.tsx',
       'components/appointment-detail.tsx',
       'components/availability.tsx',
-    ];
+    ]) {
+      expect(names, required).toContain(required);
+    }
     for (const name of names) {
       const text = code(join(SRC, name));
       expect(text, name).not.toMatch(/console\./);
@@ -176,6 +217,13 @@ describe('FIX-TECH-001 source scans', () => {
     // the only free-entry controls are the typed times and the reason radios
     const detail = code(join(SRC, 'components/appointment-detail.tsx'));
     expect(detail).not.toMatch(/<textarea|contentEditable/i);
+    // a disclosed address or contact is text only: the detail builds no tel:, mailto: or sms: link,
+    // and its only hrefs are routes of this app
+    expect(detail).not.toMatch(/\b(tel|mailto|sms):/i);
+    for (const attribute of detail.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^ROUTES\./);
+    }
+    expect(detail).not.toMatch(/href=\{[^}]*(disclosure|contactPhone|contactName|address)/);
   });
 
   it('FIX-TECH-004: times are never rendered in a guessed zone', () => {

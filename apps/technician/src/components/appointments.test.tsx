@@ -25,6 +25,13 @@ describe('the schedule row (FIX-TECH-004)', () => {
     expect(html).toContain('href="/schedule/a1"');
     expect(html).not.toMatch(/Elm St|Pat|555-0100|REQUEST-ID|<button/);
   });
+  it('a hostile id is encoded into one path segment of the link', () => {
+    const html = renderToStaticMarkup(
+      <AppointmentCard appointment={row({ id: '../x?y=1#z"><b>' })} />,
+    );
+    expect(html).toContain('href="/schedule/..%2Fx%3Fy%3D1%23z%22%3E%3Cb%3E"');
+    expect(html).not.toContain('<b>');
+  });
   it('an unknown or hostile state reads the fallback, never the word', () => {
     const html = renderToStaticMarkup(
       <AppointmentCard appointment={row({ state: '__proto__' })} />,
