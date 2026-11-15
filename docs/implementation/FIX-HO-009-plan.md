@@ -30,12 +30,12 @@ One screen grows: `/diagnose/request` (moved from `components/booking` to `compo
 | Server state                      | Outcome                    | Words                                                              |
 | --------------------------------- | -------------------------- | ------------------------------------------------------------------ |
 | CREATED, MATCHING, OFFERING       | matching                   | Looking for a technician (polled)                                  |
-| MANUAL_DISPATCH                   | manual                     | A person is looking at your request (honest manual dispatch)       |
+| MANUAL_DISPATCH                   | manual                     | A person is looking at your request (honest manual dispatch; polled, it becomes assigned) |
 | ASSIGNED                          | assigned                   | A technician is assigned; the time is not confirmed on this screen |
 | SCHEDULED                         | scheduled                  | Your appointment is scheduled                                      |
 | UNFULFILLED / CANCELLED / unknown | none / cancelled / neutral | as FIX-HO-008                                                      |
 
-Matching, assigned and scheduled are polled at the HO-008 cadence (`POLL.ceilingMs`, visible tab only, re-armed); the others are terminal for the client. Realtime is FIX-API-006's and is not used.
+Matching, manual, assigned and scheduled are polled at the HO-008 cadence (`POLL.ceilingMs`, visible tab only, re-armed); the others are terminal for the client. Realtime is FIX-API-006's and is not used.
 
 ## 4. Appointment states and the allowlist
 
@@ -71,6 +71,30 @@ Heading focus on every mode change and on a refusal (`useStepFocus`); polite sta
 
 ## 8. Hand-offs
 
-- **H-1.** The server (Fulfillment read side) should expose the appointment id of a request to its homeowner, for example `appointment_id` on `ServiceRequestResponse` or a homeowner `GET /service-requests/{id}/appointment`. Until then the id must come in the address.
+- **H-1.** The server (Fulfillment read side) should expose the appointment id of a request to its homeowner, for example `appointment_id` on `ServiceRequestResponse` or a homeowner `GET /service-requests/{id}/appointment`. Until then the id must come in the address. The server should also expose the request's CURRENT appointment id, so that a client holding an old id can follow a replacement made by the other side or another device (a replaced appointment's screen cannot name its successor).
 - **H-2.** OD-W4-09 decided, then a homeowner-visible technician projection (the allowlist rows are added in `lib/tracking/technician.ts`).
-- **H-3.** `allowed_actions` on `AppointmentResponse` (the replacement windows and the cancellation reasons the server will accept), or a contract shape that carries the same, in the Fulfillment API lane.
+- **H-3.** `allowed_actions` on `AppointmentResponse`, or a contract shape that carries the same, in the Fulfillment API lane. The client enforces exactly these rules (`lib/tracking/appointment-view.ts`); a server author must meet all of them:
+  - Shape: `allowed_actions: { reschedule: { windows: [{ starts_at, ends_at }, ...] }, cancel: { reason_codes: [ "CODE", ... ] } }`.
+  - A window item has `starts_at` and `ends_at`, each a string of at most 40 characters that `Date.parse` accepts, and `ends_at` is strictly after `starts_at`.
+  - A reason code matches `/^[A-Z0-9_]{1,64}$/`.
+  - Each list has at most 50 items (HO-008's `booking_offer` cap is 200; the client's own cap is recorded here, a deliberate difference). More than 50 drops the list.
+  - Duplicates are rejected, as in HO-008: a repeated window (same start and end) or a repeated reason code drops that list.
+  - One malformed item drops THAT list only; the reschedule and cancel lists are independent of each other.
+  - An empty list means that action is not offered; so does an absent, null or non-object value.
+  - Extra fields anywhere are ignored, never refused, and never shown.
+  - The allowance is read only when the appointment state is SCHEDULED or CONFIRMED; for every other state it is ignored whatever it lists.
+  - The appointment's `service_request_id` must equal the request on screen, or the whole appointment is not shown.
+
+## 9. Fix round (STANDARD review: accept with minors)
+
+| Finding | What changed |
+| ------- | ------------ |
+| m1 | `readList` now rejects duplicate windows and duplicate codes (the list is dropped); the 50-item cap is kept and recorded; H-3 expanded to the complete rule list above; unit tests for extra fields, duplicates in each list and the cap. |
+| m2 | The replaced copy no longer says "Reload": "A new time was set for it. The request screen shows the current state."; H-1 now asks for the request's current appointment id. |
+| m3 | `lib/tracking/after-action.ts`: after a confirmed reschedule or cancel the request is read again (the panel gets `onChanged`), so the request card never sits beside a contradicting appointment card. Unit test. |
+| m4 | `changes()` is true for `manual` (the state that becomes assigned); section 3 and the `changes()` test updated. |
+| m5 | The panel takes `focusOnMount` after "Back to your appointment" (heading focus); pure `takesFocus` test and an e2e focus assertion. No DOM library exists for component tests (D15), so the focus effect itself is proved in e2e. |
+| m6 | `afterReschedule` follows the replacement id only when it is a UUID and differs from the current one; otherwise it retries the current appointment in place. Unit test. |
+| m7 | Neutral appointment text is "We could not show this appointment." (no retry exists, so no "try again"). |
+| m8 | `apps/homeowner/README.md` updated: assigned and scheduled are tracked states; the `booking_outcome_viewed` values match the code. |
+| m9 | (a) EN_ROUTE and ARRIVED read "Your technician is on the way or has arrived." (b) the tracking source scan bans `cancelServiceRequest`. (c) the reschedule-limit refusal shows the support reference and a support link. |
