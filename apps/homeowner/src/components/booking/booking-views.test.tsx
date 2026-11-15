@@ -86,7 +86,15 @@ describe('the form', () => {
 });
 
 describe('outcomes and refusals', () => {
-  const outcomes: Outcome[] = ['matching', 'manual', 'none', 'cancelled', 'moved_on', 'neutral'];
+  const outcomes: Outcome[] = [
+    'matching',
+    'manual',
+    'none',
+    'cancelled',
+    'assigned',
+    'scheduled',
+    'neutral',
+  ];
   it('each outcome has its own title, no cancel control and no waitlist', () => {
     const titles = new Set<string>();
     for (const o of outcomes) {

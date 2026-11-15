@@ -82,7 +82,8 @@ describe('FIX-HO-008 source scans', () => {
         (m) => m[1] ?? '',
       ),
     );
-    expect(reports).toHaveLength(3);
+    // the outcome report moved to the tracking screen (FIX-HO-009), which has its own scan
+    expect(reports).toHaveLength(2);
     for (const body of reports) {
       expect(body).toMatch(/kind: 'funnel'/);
       expect(
