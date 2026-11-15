@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CLOSED_COPY,
+  CLOSED_FALLBACK,
+  closedCopy,
   OFFER_OPERATIONS,
   hasExpiry,
   loadClosedState,
@@ -162,6 +164,11 @@ describe('offers that left the list (FIX-TECH-002 D3)', () => {
     expect(
       await loadClosedState(reader({ getJobOffer: api(503, 'DATABASE_UNAVAILABLE') }), 'o1', 'c'),
     ).toBe(undefined);
+  });
+  it('indexes the copy by own keys only', () => {
+    expect(closedCopy('__proto__')).toBe(CLOSED_FALLBACK);
+    expect(closedCopy('constructor')).toBe(CLOSED_FALLBACK);
+    expect(closedCopy('WITHDRAWN')).toBe(CLOSED_COPY.WITHDRAWN);
   });
   it('has fixed copy for each closed state the server can report', () => {
     expect(Object.keys(CLOSED_COPY).sort()).toEqual([

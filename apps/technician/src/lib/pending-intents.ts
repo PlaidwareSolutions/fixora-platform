@@ -6,7 +6,9 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
  * and reused on every retry, including after a reload. Local and non-authoritative: it only lets the
  * client resend the same key, so the server returns the prior result instead of running twice.
  * It holds the offer id, the action, the key, the correlation id and the creation time: no name,
- * address, token or answer. Storage may be unavailable; every access is guarded and the screen
+ * address, token or answer. Entries are keyed by offer, not by user (known limitation: on a shared
+ * device a stale entry for another person's offer waits for the 30-day drop; that person's request
+ * is refused by the server, never resent here). Storage may be unavailable; every access is guarded and the screen
  * works from memory then.
  */
 
@@ -103,8 +105,17 @@ export function createIntentStore(
   const generateId = options.generateId ?? randomId;
   // the memory copy keeps the intent when storage refuses to hold it
   const memory = new Map<string, PendingIntent>();
-  const find = (offerId: string): PendingIntent | undefined =>
-    readAll(storage, now()).find((i) => i.offerId === offerId) ?? memory.get(offerId);
+  const find = (offerId: string): PendingIntent | undefined => {
+    const stored = readAll(storage, now()).find((i) => i.offerId === offerId);
+    if (stored !== undefined) return stored;
+    const kept = memory.get(offerId);
+    // the memory copy ages like a stored one (the server forgets the key at 30 days either way)
+    if (kept !== undefined && now() - kept.createdAt > INTENT_MAX_AGE_MS) {
+      memory.delete(offerId);
+      return undefined;
+    }
+    return kept;
+  };
   return Object.freeze({
     get: find,
     begin(offerId: string, action: OfferAction) {
@@ -119,7 +130,8 @@ export function createIntentStore(
         createdAt: now(),
       });
       memory.set(offerId, intent);
-      writeAll(storage, [...readAll(storage, now()), intent]);
+      // read-merge-write against what the store holds NOW, so another tab's entry for a different offer survives
+      writeAll(storage, [...readAll(storage, now()).filter((i) => i.offerId !== offerId), intent]);
       return intent;
     },
     resolve(offerId: string) {

@@ -141,13 +141,19 @@ export function sendDecline(
 export type Settled =
   | { readonly kind: 'accepted'; readonly assignment: AssignmentView }
   | { readonly kind: 'declined' }
-  /** Another technician accepted first (or the server withdrew the offer for it). */
+  /** The server said another offer of this job was already accepted (the one code that proves a lost race). */
   | { readonly kind: 'lost' }
+  /** The offer reads WITHDRAWN: the server does not say why, so no winner is claimed. */
+  | { readonly kind: 'withdrawn' }
   | { readonly kind: 'expired' }
   /** The offer is no longer open for another reason; the server's own state word. */
   | { readonly kind: 'closed'; readonly state: string }
   /** The server refused for a reason about the person (eligibility); nothing was accepted. */
-  | { readonly kind: 'refused'; readonly reference: string }
+  | {
+      readonly kind: 'refused';
+      readonly reference: string;
+      readonly cause: 'not_eligible' | 'unconfirmed';
+    }
   | { readonly kind: 'forbidden' }
   /** A conflict on an offer that is still open: nothing changed, the person may try again. */
   | { readonly kind: 'conflict' }
@@ -178,12 +184,27 @@ export function settleState(state: string): Settled {
     case 'EXPIRED':
       return { kind: 'expired' };
     case 'WITHDRAWN':
-      return { kind: 'lost' };
+      return { kind: 'withdrawn' };
     case 'OFFERED':
       return { kind: 'conflict' };
     default:
       return { kind: 'closed', state };
   }
+}
+
+/**
+ * An offer the server reads as ACCEPTED, as the screen's settled state: the assignment as the server
+ * reveals it, or the plain state when it cannot be read. One path for the load and the 409 re-read.
+ */
+export async function settleAcceptedRead(
+  api: Caller,
+  offer: DetailOffer,
+  correlationId: string,
+): Promise<Settled> {
+  const assignment = await loadAssignment(api, offer.requestId, correlationId);
+  return assignment.ok
+    ? { kind: 'accepted', assignment: assignment.data }
+    : { kind: 'closed', state: 'ACCEPTED' };
 }
 
 /** One command outcome as a settled state; codes only, never the server's message text. */
@@ -204,7 +225,12 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
   if (code === 'FULFILLMENT_OFFER_EXPIRED') return { kind: 'expired' };
   if (code === 'FULFILLMENT_OFFER_ALREADY_ACCEPTED') return { kind: 'lost' };
   if (ELIGIBILITY_REFUSALS.has(code)) {
-    return { kind: 'refused', reference: failure.correlationId };
+    return {
+      kind: 'refused',
+      reference: failure.correlationId,
+      // undetermined or stale is a check that could not be completed, not a check that failed
+      cause: code === 'FULFILLMENT_NOT_ELIGIBLE' ? 'not_eligible' : 'unconfirmed',
+    };
   }
   if (state === 'forbidden') return { kind: 'forbidden' };
   if (state === 'conflict' || code === 'FULFILLMENT_INVALID_STATE_TRANSITION') {

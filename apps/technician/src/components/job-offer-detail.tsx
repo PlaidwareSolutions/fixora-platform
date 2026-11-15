@@ -2,24 +2,24 @@
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import {
   type AssignmentView,
   type DetailOffer,
   type Settled,
-  loadAssignment,
   loadOffer,
   reconcile,
   resolvesIntent,
   sendAccept,
   sendDecline,
   settleAccept,
+  settleAcceptedRead,
   settleDecline,
   settleState,
 } from '../lib/offer-actions';
-import { CLOSED_COPY, CLOSED_FALLBACK, phaseOf } from '../lib/offers';
+import { closedCopy, phaseOf } from '../lib/offers';
 import { type IntentStore, type OfferAction, deviceIntentStore } from '../lib/pending-intents';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -98,23 +98,28 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
   );
 }
 
+/**
+ * The settled result. It takes focus when it appears (the action buttons it replaces are gone) and is
+ * announced through the page's persistent live region, not by being inserted with a role.
+ */
 function Result({
   kind,
   title,
   children,
-  alert = false,
+  focusRef,
 }: {
   readonly kind: string;
   readonly title: string;
   readonly children: ReactNode;
-  readonly alert?: boolean;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
   return (
     <section
       className="state"
       data-state={kind}
-      role={alert ? 'alert' : 'status'}
       aria-labelledby="result-heading"
+      tabIndex={-1}
+      ref={focusRef}
     >
       <h2 id="result-heading">{title}</h2>
       {children}
@@ -127,16 +132,18 @@ function SettledView({
   settled,
   offer,
   reload,
+  focusRef,
 }: {
   readonly settled: Settled;
   readonly offer: DetailOffer | undefined;
   readonly reload: () => void;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
   switch (settled.kind) {
     case 'accepted':
       return (
         <>
-          <Result kind="accepted" title="Accepted. Fixora confirmed it.">
+          <Result kind="accepted" title="Accepted. Fixora confirmed it." focusRef={focusRef}>
             <p>This job is assigned to you. Fixora has recorded your acceptance.</p>
           </Result>
           <Assignment assignment={settled.assignment} />
@@ -146,7 +153,7 @@ function SettledView({
     case 'declined':
       return (
         <>
-          <Result kind="declined" title="Declined. Fixora confirmed it.">
+          <Result kind="declined" title="Declined. Fixora confirmed it." focusRef={focusRef}>
             <p>You declined this offer. It is closed for you.</p>
           </Result>
           {BACK}
@@ -155,7 +162,7 @@ function SettledView({
     case 'lost':
       return (
         <>
-          <Result kind="lost" title="Another technician accepted first" alert>
+          <Result kind="lost" title="Another technician accepted first" focusRef={focusRef}>
             <p>
               This job went to someone else, so this offer is closed and you were not assigned.
               Nothing you did is pending.
@@ -164,10 +171,22 @@ function SettledView({
           {BACK}
         </>
       );
+    case 'withdrawn':
+      return (
+        <>
+          <Result kind="withdrawn" title="This offer was withdrawn" focusRef={focusRef}>
+            <p>
+              Withdrawn. Fixora took this offer back — another technician may have accepted, or the
+              request was closed. You were not assigned.
+            </p>
+          </Result>
+          {BACK}
+        </>
+      );
     case 'expired':
       return (
         <>
-          <Result kind="expired" title="This offer has expired" alert>
+          <Result kind="expired" title="This offer has expired" focusRef={focusRef}>
             <p>The time to respond ran out, so nothing was accepted or declined.</p>
           </Result>
           {BACK}
@@ -176,8 +195,8 @@ function SettledView({
     case 'closed':
       return (
         <>
-          <Result kind="closed" title="This offer is no longer open" alert>
-            <p>{CLOSED_COPY[settled.state] ?? CLOSED_FALLBACK}</p>
+          <Result kind="closed" title="This offer is no longer open" focusRef={focusRef}>
+            <p>{closedCopy(settled.state)}</p>
           </Result>
           {BACK}
         </>
@@ -185,8 +204,16 @@ function SettledView({
     case 'refused':
       return (
         <>
-          <Result kind="refused" title="Fixora could not confirm you for this job" alert>
-            <p>Nothing was accepted. The check on your eligibility did not pass just now.</p>
+          <Result
+            kind="refused"
+            title="Fixora could not confirm you for this job"
+            focusRef={focusRef}
+          >
+            <p>
+              {settled.cause === 'unconfirmed'
+                ? 'Nothing was accepted. Your eligibility could not be confirmed right now. Try again in a little while.'
+                : 'Nothing was accepted. The check on your eligibility did not pass just now.'}
+            </p>
             <p>
               Support reference: <code data-testid="support-reference">{settled.reference}</code>
             </p>
@@ -197,7 +224,7 @@ function SettledView({
     case 'forbidden':
       return (
         <>
-          <Result kind="forbidden" title="This offer is not available to you" alert>
+          <Result kind="forbidden" title="This offer is not available to you" focusRef={focusRef}>
             <p>The server did not allow this. Nothing was accepted or declined.</p>
           </Result>
           {BACK}
@@ -206,7 +233,7 @@ function SettledView({
     case 'conflict':
       return (
         <>
-          <Result kind="conflict" title="This offer changed" alert>
+          <Result kind="conflict" title="This offer changed" focusRef={focusRef}>
             <p>
               The server refused your response because the offer changed. Nothing was accepted. See
               the current state in your job offers.
@@ -239,15 +266,96 @@ function SettledView({
   }
 }
 
+const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
+  accepted: 'Accepted. Fixora confirmed it.',
+  declined: 'Declined. Fixora confirmed it.',
+  lost: 'Another technician accepted first',
+  withdrawn: 'This offer was withdrawn',
+  expired: 'This offer has expired',
+  closed: 'This offer is no longer open',
+  refused: 'Fixora could not confirm you for this job',
+  forbidden: 'This offer is not available to you',
+  conflict: 'This offer changed',
+  failed: 'Fixora could not answer. See the message on the page.',
+});
+
+/** What the persistent live region says for a state; empty while nothing has changed yet. */
+export function announcementOf(detail: Detail): string {
+  switch (detail.phase) {
+    case 'sending':
+      return detail.action === 'accept'
+        ? 'Sending your acceptance. It is not confirmed yet.'
+        : 'Sending your decline. It is not confirmed yet.';
+    case 'unconfirmed':
+      return detail.action === 'accept'
+        ? 'We could not confirm your acceptance. It is not final.'
+        : 'We could not confirm your decline. It is not final.';
+    case 'settled':
+      return Object.hasOwn(SETTLED_TITLES, detail.settled.kind)
+        ? (SETTLED_TITLES[detail.settled.kind] ?? '')
+        : '';
+    case 'ready':
+      return detail.confirmingDecline
+        ? 'Decline this offer? Declining is final for this offer.'
+        : '';
+    default:
+      return '';
+  }
+}
+
+/** Whether a state replaced the action buttons and so should take focus. */
+export function takesFocus(detail: Detail): boolean {
+  return (
+    detail.phase === 'sending' ||
+    detail.phase === 'unconfirmed' ||
+    detail.phase === 'settled' ||
+    (detail.phase === 'ready' && detail.confirmingDecline)
+  );
+}
+
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
 /** The presentational body of the detail screen (static-markup testable). */
-export function DetailBody({
+export function DetailBody(props: {
+  readonly detail: Detail;
+  readonly nowMs: number;
+  readonly handlers: DetailHandlers;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  // the live region is mounted from the first render and only its text changes, so it is announced
+  return (
+    <>
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="live-region"
+        style={VISUALLY_HIDDEN}
+      >
+        {announcementOf(props.detail)}
+      </div>
+      <DetailContent {...props} />
+    </>
+  );
+}
+
+function DetailContent({
   detail,
   nowMs,
   handlers,
+  focusRef,
 }: {
   readonly detail: Detail;
   readonly nowMs: number;
   readonly handlers: DetailHandlers;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
   if (detail.phase === 'loading') return <StateView state="loading" />;
   if (detail.phase === 'error') {
@@ -264,7 +372,14 @@ export function DetailBody({
     );
   }
   if (detail.phase === 'settled') {
-    return <SettledView settled={detail.settled} offer={detail.offer} reload={handlers.reload} />;
+    return (
+      <SettledView
+        settled={detail.settled}
+        offer={detail.offer}
+        reload={handlers.reload}
+        focusRef={focusRef}
+      />
+    );
   }
   const { offer } = detail;
   const sending = detail.phase === 'sending';
@@ -274,13 +389,13 @@ export function DetailBody({
       {BACK}
       <OfferCard offer={offer} nowMs={nowMs} />
       {sending ? (
-        <section className="state" data-state="sending" role="status" aria-live="polite">
+        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
           <h2>{detail.action === 'accept' ? 'Sending your acceptance' : 'Sending your decline'}</h2>
           <p>It is not confirmed yet. Wait for Fixora to answer.</p>
         </section>
       ) : null}
       {detail.phase === 'unconfirmed' ? (
-        <section className="state" data-state="unconfirmed" role="alert">
+        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
           <h2>
             {detail.action === 'accept'
               ? 'We could not confirm your acceptance'
@@ -298,7 +413,7 @@ export function DetailBody({
         </section>
       ) : null}
       {detail.phase === 'ready' && detail.blocked === true ? (
-        <p className="notice" role="status" data-testid="intent-blocked">
+        <p className="notice" data-testid="intent-blocked">
           Another response to this offer has not been confirmed yet on this device. Reload the page
           to check it.
         </p>
@@ -310,6 +425,8 @@ export function DetailBody({
             data-state="confirm_decline"
             role="group"
             aria-labelledby="confirm-heading"
+            tabIndex={-1}
+            ref={focusRef}
           >
             <h2 id="confirm-heading">Decline this offer?</h2>
             <p>Declining is final for this offer. No reason is asked for.</p>
@@ -352,6 +469,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   const live = useRef(true);
   const sendingRef = useRef(false);
   const offerRef = useRef<DetailOffer | undefined>(undefined);
+  const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   const route = '/offers/[offerId]';
 
@@ -377,7 +495,11 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         if (settled.kind === 'reread') {
           // a conflict: the server's state of the offer decides what is said, never a guess
           const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
-          settled = again.ok ? settleState(again.data.state) : { kind: 'conflict' };
+          if (!again.ok) settled = { kind: 'conflict' };
+          else if (again.data.state === 'ACCEPTED') {
+            // accepted: read exactly as the load path does (the assignment, or the plain state)
+            settled = await settleAcceptedRead(api, again.data, createCorrelation().correlationId);
+          } else settled = settleState(again.data.state);
           if (again.ok && settled.kind !== 'conflict') offerRef.current = again.data;
         }
         if (resolvesIntent(settled)) store.resolve(offer.id);
@@ -437,13 +559,10 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       } else if (offer.state === 'ACCEPTED') {
         // accepted already (this tab's earlier answer or the person's other device): the assignment
         // as the server reveals it, or the plain state when it cannot be read
-        const assignment = await loadAssignment(api, offer.requestId, correlationId);
         show({
           phase: 'settled',
           offer,
-          settled: assignment.ok
-            ? { kind: 'accepted', assignment: assignment.data }
-            : { kind: 'closed', state: 'ACCEPTED' },
+          settled: await settleAcceptedRead(api, offer, correlationId),
         });
       } else {
         show({ phase: 'settled', offer, settled: settleState(offer.state) });
@@ -463,6 +582,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       clearInterval(tick);
     };
   }, []);
+
+  // the buttons that had focus are gone once a state replaces them: focus moves to the new state
+  const focusKey = takesFocus(detail)
+    ? `${detail.phase}:${detail.phase === 'settled' ? detail.settled.kind : ''}`
+    : '';
+  useEffect(() => {
+    if (focusKey !== '') focusRef.current?.focus();
+  }, [focusKey]);
 
   const start = useCallback(
     (action: OfferAction) => {
@@ -506,5 +633,5 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     },
   };
 
-  return <DetailBody detail={detail} nowMs={nowMs} handlers={handlers} />;
+  return <DetailBody detail={detail} nowMs={nowMs} handlers={handlers} focusRef={focusRef} />;
 }

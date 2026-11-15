@@ -12,8 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useServices } from '../lib/app-context';
 import { type TechnicianContext, loadTechnicianContext } from '../lib/context';
 import {
-  CLOSED_COPY,
-  CLOSED_FALLBACK,
+  closedCopy,
   type OfferInbox,
   type OfferView,
   POLL_INTERVAL_MS,
@@ -142,7 +141,7 @@ export function OfferCard({
       ) : null}
       {closedState !== undefined ? (
         <p className="notice" data-testid="offer-note">
-          {CLOSED_COPY[closedState] ?? CLOSED_FALLBACK}
+          {closedCopy(closedState)}
         </p>
       ) : null}
     </article>

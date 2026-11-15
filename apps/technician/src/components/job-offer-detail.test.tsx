@@ -102,6 +102,11 @@ describe('the offer detail states (FIX-TECH-003)', () => {
         'Another technician accepted first',
       ],
       [
+        { phase: 'settled', offer: undefined, settled: { kind: 'withdrawn' } },
+        'withdrawn',
+        'another technician may have accepted, or the',
+      ],
+      [
         { phase: 'settled', offer: undefined, settled: { kind: 'expired' } },
         'expired',
         'This offer has expired',
@@ -117,7 +122,11 @@ describe('the offer detail states (FIX-TECH-003)', () => {
         'Declined. Fixora confirmed it.',
       ],
       [
-        { phase: 'settled', offer: undefined, settled: { kind: 'refused', reference: 'ref-9' } },
+        {
+          phase: 'settled',
+          offer: undefined,
+          settled: { kind: 'refused', reference: 'ref-9', cause: 'not_eligible' },
+        },
         'refused',
         'ref-9',
       ],
@@ -139,6 +148,35 @@ describe('the offer detail states (FIX-TECH-003)', () => {
       expect(out, state).toContain('Back to job offers');
       expect(out, state).not.toContain('Accept this job');
     }
+  });
+
+  it('an undetermined or stale eligibility never reads as a failed check', () => {
+    const out = html({
+      phase: 'settled',
+      offer: undefined,
+      settled: { kind: 'refused', reference: 'ref-9', cause: 'unconfirmed' },
+    });
+    expect(out).toContain('could not be confirmed right now');
+    expect(out).not.toContain('did not pass');
+    expect(out).toContain('ref-9');
+  });
+
+  it('a hostile server state word renders the fallback and never crashes', () => {
+    for (const state of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      const out = html({ phase: 'settled', offer: undefined, settled: { kind: 'closed', state } });
+      expect(out, state).toContain('No longer open.');
+    }
+  });
+
+  it('the live region is mounted in every phase and carries the text of the state', () => {
+    expect(html({ phase: 'loading' })).toContain('data-testid="live-region"');
+    const sending = html({ phase: 'sending', offer: offer(), action: 'accept' });
+    expect(sending).toMatch(/data-testid="live-region"[^>]*>Sending your acceptance/);
+    // the status regions that take focus are not inserted with a role of their own
+    expect(sending).toContain('data-state="sending" tabindex="-1"');
+    const confirm = html({ phase: 'ready', offer: offer(), confirmingDecline: true });
+    expect(confirm).toMatch(/data-testid="live-region"[^>]*>Decline this offer\?/);
+    expect(confirm).toContain('tabindex="-1"');
   });
 
   it('an unreadable offer is the shared error state with the reference and a way back', () => {

@@ -17,6 +17,7 @@ import {
   sendAccept,
   sendDecline,
   settleAccept,
+  settleAcceptedRead,
   settleDecline,
   settleState,
   toAssignmentView,
@@ -202,7 +203,7 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
     }
   });
   it('the offer state after a conflict decides the state shown', () => {
-    expect(settleState('WITHDRAWN')).toEqual({ kind: 'lost' });
+    expect(settleState('WITHDRAWN')).toEqual({ kind: 'withdrawn' }); // never 'lost': the reason is not known
     expect(settleState('EXPIRED')).toEqual({ kind: 'expired' });
     expect(settleState('OFFERED')).toEqual({ kind: 'conflict' });
     expect(settleState('DECLINED')).toEqual({ kind: 'closed', state: 'DECLINED' });
@@ -215,7 +216,11 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
       'FULFILLMENT_ELIGIBILITY_STALE',
       'FULFILLMENT_ELIGIBILITY_UNDETERMINED',
     ]) {
-      expect(await accept(failure(422, code))).toEqual({ kind: 'refused', reference: 'ref-1' });
+      expect(await accept(failure(422, code))).toEqual({
+        kind: 'refused',
+        reference: 'ref-1',
+        cause: code === 'FULFILLMENT_NOT_ELIGIBLE' ? 'not_eligible' : 'unconfirmed',
+      });
     }
   });
   it('403 is forbidden', async () => {
@@ -246,6 +251,26 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
       (answer.failure as { message: string }).message = 'The offer has expired.';
     }
     expect(await accept(answer)).toEqual({ kind: 'lost' });
+  });
+});
+
+describe('an offer the server reads as ACCEPTED (m5: one path for load and 409 re-read)', () => {
+  const detail = toDetail(offer({ state: 'ACCEPTED' }));
+  it('loads the assignment exactly as the load path does', async () => {
+    const { api, seen } = scripted(ok(assignment()));
+    const settled = await settleAcceptedRead(api, detail, 'c1');
+    expect(settled).toEqual({ kind: 'accepted', assignment: toAssignmentView(assignment()) });
+    expect(seen[0]).toMatchObject({
+      operation: 'getAssignment',
+      input: { params: { requestId: 'r1' } },
+    });
+  });
+  it('is the plain ACCEPTED state when the assignment cannot be read', async () => {
+    const { api } = scripted(failure(503, 'DATABASE_UNAVAILABLE'));
+    expect(await settleAcceptedRead(api, detail, 'c1')).toEqual({
+      kind: 'closed',
+      state: 'ACCEPTED',
+    });
   });
 });
 

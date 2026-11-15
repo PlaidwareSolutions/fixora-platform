@@ -65,6 +65,27 @@ describe('the in-flight intent store (FIX-TECH-003 D6)', () => {
     ).toBeUndefined();
   });
 
+  it('two tabs starting different offers do not drop each other (read-merge-write)', () => {
+    const storage = memoryStorage();
+    const tabA = createIntentStore(storage, { generateId: ids() });
+    const tabB = createIntentStore(storage, { generateId: ids() });
+    tabA.begin('o1', 'accept');
+    tabB.begin('o2', 'decline');
+    tabA.begin('o3', 'accept');
+    const fresh = createIntentStore(storage);
+    expect(['o1', 'o2', 'o3'].map((id) => fresh.get(id)?.offerId)).toEqual(['o1', 'o2', 'o3']);
+  });
+
+  it('the memory fallback ages like a stored entry', () => {
+    let t = 1_000_000;
+    const store = createIntentStore(undefined, { now: () => t, generateId: ids() });
+    store.begin('o1', 'accept');
+    t += INTENT_MAX_AGE_MS;
+    expect(store.get('o1')).toBeDefined();
+    t += 1;
+    expect(store.get('o1')).toBeUndefined();
+  });
+
   it('stores only the offer id, action, keys and time', () => {
     const storage = memoryStorage();
     createIntentStore(storage, { generateId: ids() }).begin('o1', 'accept');
