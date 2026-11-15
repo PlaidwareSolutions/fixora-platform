@@ -1,6 +1,6 @@
 # FIX-TECH-005 - En-route/arrival workflow
 
-**Status:** IN PROGRESS  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 11 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P0  
