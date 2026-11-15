@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import * as testing from '@fixora/platform-database/testing';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import type { EligibilityFinding } from '../../domain/state-machines/eligibility.js';
@@ -101,7 +102,7 @@ function poolOf(shape: Shape): CandidatePoolPort {
         };
       case 'undetermined outcome':
         return {
-          finding: { ...base, outcome: 'UNDETERMINED' as unknown as 'ELIGIBLE' },
+          finding: { ...base, outcome: 'UNDETERMINED' },
           availability: wide,
         };
       case 'malformed outcome':
@@ -136,7 +137,7 @@ const REFUSALS = new Set([
 
 describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries and duplicate delivery', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = proofWorld({ db, bare });
+  const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
   const print = fingerprint(db);
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];

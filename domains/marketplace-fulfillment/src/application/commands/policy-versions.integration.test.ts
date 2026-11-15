@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError } from '@fixora/platform-errors';
 import * as testing from '@fixora/platform-database/testing';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
@@ -30,7 +31,7 @@ interface DecisionRow extends Record<string, unknown> {
 
 describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = proofWorld({ db, bare });
+  const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
 
   const decisionsOf = async (requestId: string): Promise<readonly DecisionRow[]> =>
@@ -89,7 +90,7 @@ describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
     await offerJob(app, first.requestId);
     // version 2 shortens the offer's life (an operator's new version, here only fixture data)
     version = 'v2';
-    (values['fulfillment.matching'] as Record<string, unknown>).offerExpiryMinutes = 30;
+    Object.assign(values['fulfillment.matching'] ?? {}, { offerExpiryMinutes: 30 });
     const second = await world.seedOffering([t.technicianId], { offers: false });
     await offerJob(app, second.requestId);
 
@@ -163,11 +164,11 @@ describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
   });
 
   test('no active matching version at all: manual dispatch with the closed reason', async () => {
-    const { 'fulfillment.matching': _matching, ...rest } = FIXTURE as unknown as Record<
-      string,
-      unknown
-    >;
-    await manualWith({ active: rest as Active }, (rows) => {
+    const rest: Active = {
+      'fulfillment.scheduling': { ...FIXTURE['fulfillment.scheduling'] },
+      'fulfillment.eligibility-freshness': { ...FIXTURE['fulfillment.eligibility-freshness'] },
+    };
+    await manualWith({ active: rest }, (rows) => {
       expect(rows.some((r) => r.reason_codes.includes('NO_ACTIVE_POLICY'))).toBe(true);
     });
   });

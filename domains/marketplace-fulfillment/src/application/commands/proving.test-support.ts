@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
-import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 
 import { HOMEOWNER_WINDOW, SCOPE, at } from './application.test-support.js';
 import { SYSTEM_MATCHING, type World, createWorld } from './part-b.test-support.js';
@@ -24,8 +23,10 @@ export const proofOutbox = createOutbox({
 export function proofWorld(env: {
   readonly db: () => Database;
   readonly bare: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
+  /** `readOutboxEvents` of `@fixora/platform-outbox/testing`, injected by the test file (that entry is test-only). */
+  readonly readOutbox: NonNullable<Parameters<typeof createWorld>[0]['readOutbox']>;
 }): World {
-  return createWorld({ ...env, outbox: proofOutbox, readOutbox: readOutboxEvents });
+  return createWorld({ ...env, outbox: proofOutbox });
 }
 
 /** Every actor kind of the matrix that is a user: ids only. */

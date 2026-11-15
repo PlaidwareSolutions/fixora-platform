@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import * as testing from '@fixora/platform-database/testing';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { systemActorId } from '@fixora/platform-events';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -57,14 +58,14 @@ const KINDS: readonly Kind[] = [
 ];
 
 /** `ok`, a stable error code, or `TypeError` (a refused actor shape: a programming error, never a business outcome). */
-type Expect = 'ok' | 'TypeError' | string;
+type Expect = string;
 
 const NOT_PERMITTED = 'FULFILLMENT_ACTOR_NOT_PERMITTED';
 const INVALID_STATE = 'FULFILLMENT_INVALID_STATE_TRANSITION';
 
 describe('FIX-FUL-005: every command against every actor kind (command layer)', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = proofWorld({ db, bare });
+  const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
   const print = fingerprint(db);
   const count = countRows(db);
@@ -519,7 +520,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
 
   const executed = { ok: 0, refused: 0 };
   for (const row of ROWS) {
-    test(`${row.command}: ${KINDS.length} actor kinds`, async () => {
+    test(`${row.command}: ${String(KINDS.length)} actor kinds`, async () => {
       for (const kind of KINDS) {
         world.resetClock();
         const ctx = await row.make();

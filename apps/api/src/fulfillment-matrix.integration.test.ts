@@ -74,13 +74,13 @@ interface Seed {
   readonly appointmentId: string;
 }
 
-type SeedState = {
+interface SeedState {
   readonly state: string;
   readonly offer?: 'OFFERED';
   readonly assignment?: boolean;
   readonly appointment?: 'CONFIRMED' | 'EN_ROUTE';
   readonly candidate?: boolean;
-};
+}
 
 interface Allow {
   readonly who: readonly Kind[];
@@ -180,6 +180,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
   afterAll(async () => {
     await api?.close();
   });
+
+  const staffPerson = (): Person => {
+    const found = people.staff;
+    if (found === undefined) throw new Error('no staff');
+    return found;
+  };
+  const rowOf = (operationId: string): Row => {
+    const found = ROWS.find((r) => r.operationId === operationId);
+    if (found === undefined) throw new Error(`no row ${operationId}`);
+    return found;
+  };
 
   /** A fresh request in `state` with the pieces the route needs, written the way the domain suites seed them. */
   async function seed(spec: SeedState): Promise<Seed> {
@@ -717,7 +728,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
     // and not the colleague's row of the same company either: the check is on the assignee's own user only
     const other = await call(
       {
-        ...ROWS.find((r) => r.operationId === 'assignTechnician')!,
+        ...rowOf('assignTechnician'),
         body: () => ({ assignee_technician_id: colleagueTechnicianId }),
       },
       seeded,
@@ -766,7 +777,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         operationId: 'escalateManualDispatch',
         method: 'POST',
         path: `/api/v1/manage/service-requests/${seeded.requestId}/escalate`,
-        principal: people.staff!.principal,
+        principal: staffPerson().principal,
         key,
         body,
       });
@@ -793,7 +804,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
 
   test('the ops fallback (OD-W4-01, H-3): automation that cannot match leaves a request the staff list shows, the audited script path is audited with the signed-in staff member, and nobody is silently assigned', async () => {
     const seeded = await seed({ state: 'CREATED', candidate: false });
-    const staff = people.staff!;
+    const staff = staffPerson();
     const step = (operationId: string, path: string, body?: unknown) =>
       a().call({
         operationId,

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import * as testing from '@fixora/platform-database/testing';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -22,7 +23,7 @@ const NOT_PERMITTED = 'FULFILLMENT_ACTOR_NOT_PERMITTED';
 
 describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = proofWorld({ db, bare });
+  const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];
   beforeAll(() => {
     app = world.build().app;

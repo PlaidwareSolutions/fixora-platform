@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import * as testing from '@fixora/platform-database/testing';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { OVERRIDE_PATH_AUTHORIZED } from '../../domain/state-machines/override-path.js';
@@ -21,7 +22,7 @@ import { auditOf, fingerprint, proofWorld } from './proving.test-support.js';
  */
 describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
-  const world = proofWorld({ db, bare });
+  const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
   const audit = auditOf(db);
   const print = fingerprint(db);
