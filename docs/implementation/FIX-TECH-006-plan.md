@@ -194,3 +194,31 @@ Unit/view tests: every section from the DTO; label first; safety first and alone
 ## 7. Phase 1 summary for the lead
 
 Needed from the lead before build: rulings on D1 to D4 (D5 and D6 as stated unless overruled); the numbers and owners for the two new register stubs (technician sight of media; the property-facts allowlist); whether Part A may stack on a lane that touches `openapi.yaml`/`bootstrap.ts`. Part A is HIGH + security; Part B is STANDARD and stacks on A. Nothing here needs an ADR (no new pattern; S4/R1 as already used), a vendor, or spend.
+
+## 8. Build record, Part A (2026-11-15)
+
+Part A is built on branch `req/FIX-TECH-006-diagnostic-brief`. Lead rulings applied: D1 (Fulfillment route composed in the API layer), D2 (media machinery built, `media.state = NOT_RELEASED`, no link until OD-W4-15), D3 (key `technician.diagnostic-brief.read`, migration 0052), D4 (a stopped case is a 200 `STOPPED`), D5 (no scope prose), D6 (memory-only brief, recorded as an amendment to Technician App Specification section 11). Founder stubs added: OD-W4-15 (media consent) and OD-W4-16 (fact allowlist).
+
+**Departures from the plan text, for the lead.** (1) The route proves the live assignment **before** it names the organization (`technician: 'assigned'`: `GetAssignment` runs inside the organization resolver), so every authenticated actor who is not the caller's own live assignment (a colleague, another company, an administrator, staff, a homeowner, a user with no technician row, an unknown request, an ended assignment) meets the one `FULFILLMENT_ACTOR_NOT_PERMITTED` 403 with byte-identical bodies; the plan's two-proof wording had a colleague refused with a different code than everyone else (the existing `getAssignment` behaviour). The handler proves the assignment a second time right before any data is read. (2) The Diagnosis brief query takes a case id only (it decides no access); the actor and the request id go to the media query, which is where the audit row is written. (3) The media gate is the composition option `technicianMediaReleased` (default off), so flipping OD-W4-15 later is a value plus a consent check in the release condition. (4) The fact allowlist is the Home composition option `technicianFactAllowlist` (default empty).
+
+### Break-by-hand (Part A), each break committed-state, test run, failure read, restored with `git checkout`
+
+| # | Break | Failing proof (reason read) |
+| --- | --- | --- |
+| A1 | resolver skips `getAssignment` | no-oracle test (bodies differ) and access-ends test (`AUTH_FORBIDDEN` instead of the domain code) |
+| A1b | handler skips its second `getAssignment` | **no failure, by design**: the resolver already proved it; the second proof guards only the gap of one request, which a test cannot open without a race |
+| A2 | organization only (no assignment proof) | no-oracle test: a colleague passes the organization check |
+| A3 | assignment read without `ended_at IS NULL` | no-oracle and access-ends tests: an ended assignment still answers 200 |
+| A4 | no stop check in the brief | domain stop-rule test (three branches): `READY` instead of `STOPPED` |
+| A5 | `property_id` added to the response | key-allowlist test (and the response schema check) |
+| A6 | object key returned as the link | media test: link is not a signed store link |
+| A7 | signed with no lifetime | media test: lifetime `[undefined]` instead of `[300]` |
+| A8 | audit written after the links | media test: order `sign, audit` instead of `audit, sign` |
+| A9 | `NOT_RELEASED` mints regardless | not-released test: `AVAILABLE` returned |
+| A10 | `created_by` added to the context | context test: extra key |
+| A11 | allowlist ignored | context and happy-path tests: every fact served |
+| A11b | `next_step_notice` added to the presentation | brief test: presentation key set |
+| A12 | a failed Home read caught, partial brief returned | S6 test: 200 instead of 5xx |
+| A13 | a route with no matrix row (row removed) | inventory test: 26 rows, 27 routes |
+| A14 | unknown request answers 404 | no-oracle test |
+

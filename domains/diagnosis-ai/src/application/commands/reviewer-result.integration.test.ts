@@ -1582,6 +1582,8 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     expect(Object.keys(media.assets[0] ?? {}).sort()).toEqual(
       ['asset_id', 'content_type', 'expires_at', 'read_url'].sort(),
     );
+    // a signed link of the store, never an object key or an unsigned address
+    expect(media.assets[0]?.read_url).toMatch(/^memory:\/\/.+\?read$/);
     expect(order).toEqual(['audit', 'sign']);
     expect(lifetimes).toEqual([300]);
     const seconds = (Date.parse(media.assets[0]?.expires_at ?? '') - Date.now()) / 1000;

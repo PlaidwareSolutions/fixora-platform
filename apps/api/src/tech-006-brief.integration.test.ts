@@ -363,6 +363,27 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
     ]);
   });
 
+  test('a failing read fails closed with a stable code and no partial body (S6): Home, then Diagnosis', async () => {
+    const requestId = await seed();
+    for (const schema of ['home', 'diagnosis']) {
+      a().faults.onStatement((sql) => {
+        if (sql.includes(`${schema}.`)) throw new Error(`the ${schema} read failed`);
+      });
+      try {
+        const got = await brief(requestId, companyA.tech);
+        expect(got.status, schema).toBeGreaterThanOrEqual(500);
+        expect(typeof got.code, schema).toBe('string');
+        const text = JSON.stringify(got.body);
+        for (const part of ['safety', 'recommendations', 'media', 'equipment', 'area']) {
+          expect(text, `${schema} ${part}`).not.toContain(`"${part}"`);
+        }
+      } finally {
+        a().faults.onStatement(undefined);
+      }
+    }
+    expect((await brief(requestId, companyA.tech)).status).toBe(200);
+  });
+
   test('the property context holds allowlisted facts only, with no provenance, actor, address or identifier', async () => {
     const reading = (allowlist: readonly string[]) =>
       createHomeIntelligenceApplication({
