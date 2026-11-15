@@ -20,11 +20,13 @@ export const proofOutbox = createOutbox({
   contracts: loadEventContracts({ repositoryRoot: root }),
 });
 
+export type ProofOutboxReader = NonNullable<Parameters<typeof createWorld>[0]['readOutbox']>;
+
 export function proofWorld(env: {
   readonly db: () => Database;
   readonly bare: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
   /** `readOutboxEvents` of `@fixora/platform-outbox/testing`, injected by the test file (that entry is test-only). */
-  readonly readOutbox: NonNullable<Parameters<typeof createWorld>[0]['readOutbox']>;
+  readonly readOutbox: ProofOutboxReader;
 }): World {
   return createWorld({ ...env, outbox: proofOutbox });
 }
@@ -53,15 +55,34 @@ export const countRows =
 /**
  * What a request may have written, scoped to one request id and everything that hangs off it
  * (plan D-4): states and versions of the request, its offers, candidates, assignments and
- * appointments, plus the counts of the append-only tables (the audit rows are read through the platform's reader by the audit suite: a domain names no platform table). Equal before and
+ * appointments, the counts of the append-only tables and the outbox events of the request and its offers, assignments and appointments (the audit rows are read through the platform's reader by the audit suite: a domain names no platform table). Equal before and
  * after = nothing was written.
  */
 export const fingerprint =
-  (db: () => Database) =>
+  (db: () => Database, readOutbox: ProofOutboxReader) =>
   async (requestId: string): Promise<string> => {
+    // the outbox events of the request, its offers, assignments and appointments (a deny that publishes is caught)
+    const aggregateIds = await db().transaction(async (tx) => {
+      const ids = [requestId];
+      for (const table of ['job_offers', 'assignments', 'appointments']) {
+        const { rows } = await tx.query<{ id: string }>(
+          `SELECT id FROM fulfillment.${table} WHERE service_request_id = $1 ORDER BY id`,
+          [requestId],
+        );
+        ids.push(...rows.map((row) => row.id));
+      }
+      return ids;
+    });
+    const events = (
+      await Promise.all(aggregateIds.map((aggregateId) => readOutbox(db(), { aggregateId })))
+    )
+      .flat()
+      .map((e) => e.event_type)
+      .sort();
     const rows = await db().transaction(async (tx) => {
       const q = async (text: string) => (await tx.query(text, [requestId])).rows;
       return {
+        outbox: events,
         request: await q('SELECT state, version FROM fulfillment.service_requests WHERE id = $1'),
         offers: await q(
           'SELECT id, state, version FROM fulfillment.job_offers WHERE service_request_id = $1 ORDER BY id',

@@ -125,21 +125,11 @@ function poolOf(shape: Shape): CandidatePoolPort {
   };
 }
 
-/** The refusals a command that cannot route to a person may end with: closed, retry-aware, never a success. */
-const REFUSALS = new Set([
-  'FULFILLMENT_ELIGIBILITY_UNDETERMINED',
-  'FULFILLMENT_NOT_ELIGIBLE',
-  'FULFILLMENT_ELIGIBILITY_STALE',
-  'FULFILLMENT_PORT_UNAVAILABLE',
-  'FULFILLMENT_POLICY_UNAVAILABLE',
-  'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
-]);
-
 describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries and duplicate delivery', () => {
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
   const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
-  const print = fingerprint(db);
+  const print = fingerprint(db, readOutboxEvents);
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];
   beforeAll(() => {
     app = world.build().app;
@@ -159,18 +149,134 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
       )
     ).rows;
 
+  /** The closed reason a request was sent to a person with (the latest MANUAL_DISPATCH decision). */
+  const manualReason = async (requestId: string): Promise<string | undefined> =>
+    (
+      await db().transaction((tx) =>
+        tx.query<{ reason_codes: string[] }>(
+          "SELECT reason_codes FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = 'MANUAL_DISPATCH' ORDER BY evaluated_at DESC, created_at DESC LIMIT 1",
+          [requestId],
+        ),
+      )
+    ).rows[0]?.reason_codes[0];
+
+  /**
+   * What each shape must end in, per command it genuinely reaches (plan D-8): the matching and offering
+   * paths commit manual dispatch with the closed reason; the refusing commands answer one code. An
+   * entry that is absent means the shape does not reach that command: "finding for another
+   * technician" is meaningful only for the per-technician reads (the LIST source names the technicians,
+   * each finding naming its own); "no availability" is an eligible finding, so only the window check of
+   * scheduling can refuse it.
+   */
+  const UNDETERMINED = 'FULFILLMENT_ELIGIBILITY_UNDETERMINED';
+  const EXPECT: Record<
+    Shape,
+    {
+      generate?: string;
+      offer?: string;
+      accept?: string;
+      assign?: string;
+      schedule?: string;
+    }
+  > = {
+    rejects: {
+      generate: 'ELIGIBILITY_UNDETERMINED',
+      offer: 'ELIGIBILITY_UNDETERMINED',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'times out': {
+      generate: 'ELIGIBILITY_UNDETERMINED',
+      offer: 'ELIGIBILITY_UNDETERMINED',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'unknown technician': {
+      generate: 'NO_ELIGIBLE_CANDIDATE',
+      offer: 'NO_ELIGIBLE_CANDIDATE',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'finding for another technician': {
+      offer: 'NO_ELIGIBLE_CANDIDATE',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'finding for another request': {
+      generate: 'NO_ELIGIBLE_CANDIDATE',
+      offer: 'NO_ELIGIBLE_CANDIDATE',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'finding from the future': {
+      generate: 'NO_ELIGIBLE_CANDIDATE',
+      offer: 'NO_ELIGIBLE_CANDIDATE',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'stale finding': {
+      generate: 'ELIGIBILITY_STALE',
+      offer: 'ELIGIBILITY_STALE',
+      accept: 'FULFILLMENT_ELIGIBILITY_STALE',
+      assign: 'FULFILLMENT_ELIGIBILITY_STALE',
+      schedule: 'FULFILLMENT_ELIGIBILITY_STALE',
+    },
+    ineligible: {
+      generate: 'NO_ELIGIBLE_CANDIDATE',
+      offer: 'NO_ELIGIBLE_CANDIDATE',
+      accept: 'FULFILLMENT_NOT_ELIGIBLE',
+      assign: 'FULFILLMENT_NOT_ELIGIBLE',
+      schedule: 'FULFILLMENT_NOT_ELIGIBLE',
+    },
+    'undetermined outcome': {
+      generate: 'NO_ELIGIBLE_CANDIDATE',
+      offer: 'NO_ELIGIBLE_CANDIDATE',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'malformed outcome': {
+      generate: 'NO_ELIGIBLE_CANDIDATE',
+      offer: 'NO_ELIGIBLE_CANDIDATE',
+      accept: UNDETERMINED,
+      assign: UNDETERMINED,
+      schedule: UNDETERMINED,
+    },
+    'no availability': {
+      generate: 'NO_ELIGIBLE_CANDIDATE',
+      schedule: 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
+    },
+  };
+
   describe('the candidate pool, by shape, on every command that asks it', () => {
     for (const shape of SHAPES) {
-      test(`${shape}: matching and offering end in manual dispatch with no offer; acceptance, dispatch and scheduling refuse and write nothing`, async () => {
+      test(`${shape}: each command it reaches ends in its own closed outcome and writes nothing it must not`, async () => {
         const wrong = world.build({ pool: poolOf(shape) }).app;
+        const want = EXPECT[shape];
+        const mismatches: string[] = [];
+        const check = (label: string, got: string | undefined, wanted: string | undefined) => {
+          if (got !== wanted)
+            mismatches.push(`${shape} ${label}: ${String(got)} (wanted ${String(wanted)})`);
+        };
+        const refusal = async (promise: Promise<unknown>) => {
+          const error = (await promise.then(
+            () => undefined,
+            (e: unknown) => e,
+          )) as { code?: string; details?: unknown } | undefined;
+          return error;
+        };
 
-        // GenerateMatchCandidates: the unknown or wrong answer is never a candidate. (The LIST source
-        // names the technicians, each finding naming its own, so "a finding for another technician"
-        // is meaningful only for the per-technician reads below.)
+        // GenerateMatchCandidates: the unknown or wrong answer is never a candidate
         const matching = await fx.matching();
         (globalThis as { __ful5Technician?: string }).__ful5Technician =
           matching.offeredTech.technicianId;
-        if (shape !== 'finding for another technician') {
+        if (want.generate !== undefined) {
           await inTx((tx) =>
             wrong.commands.generateMatchCandidates(tx, {
               actor: job(),
@@ -178,18 +284,20 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
               requestId: matching.requestId,
             }),
           );
-          expect(await stateOf(matching.requestId)).toBe('MANUAL_DISPATCH');
-          expect(
-            (await candidatesOf(matching.requestId)).filter((c) => c.withdrawn_at === null),
-          ).toEqual([]);
-          expect(await offersOf(matching.requestId)).toEqual([]);
+          check('generate state', await stateOf(matching.requestId), 'MANUAL_DISPATCH');
+          check('generate reason', await manualReason(matching.requestId), want.generate);
+          check(
+            'generate admitted',
+            String(
+              (await candidatesOf(matching.requestId)).filter((c) => c.withdrawn_at === null)
+                .length,
+            ),
+            '0',
+          );
+          check('generate offers', String((await offersOf(matching.requestId)).length), '0');
         }
-        // availability is the adapter's AVAILABILITY block inside the finding and the window check of
-        // scheduling; an eligible finding with no windows is not an unknown answer to offer, accept or assign
-        const findingOnly = shape !== 'no availability';
 
-        if (findingOnly) {
-          // OfferJob: an admitted technician whose fresh finding is wrong is skipped, then a person is asked
+        if (want.offer !== undefined) {
           const offer = await fx.offering(false);
           await inTx((tx) =>
             wrong.commands.offerJob(tx, {
@@ -198,13 +306,15 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
               requestId: offer.requestId,
             }),
           );
-          expect(await stateOf(offer.requestId)).toBe('MANUAL_DISPATCH');
-          expect(await offersOf(offer.requestId)).toEqual([]);
+          check('offer state', await stateOf(offer.requestId), 'MANUAL_DISPATCH');
+          check('offer reason', await manualReason(offer.requestId), want.offer);
+          check('offer offers', String((await offersOf(offer.requestId)).length), '0');
+        }
 
-          // AcceptJobOffer: nothing proceeds
+        if (want.accept !== undefined) {
           const open = await fx.offering();
-          const acceptBefore = await print(open.requestId);
-          const accept = await appRejection(
+          const before = await print(open.requestId);
+          const error = await refusal(
             inTx((tx) =>
               wrong.commands.acceptJobOffer(tx, {
                 actor: user(open.offeredTech.userId),
@@ -212,15 +322,26 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
                 offerId: open.offerId ?? '',
               }),
             ),
-          ).catch((error: unknown) => error);
-          expectRefused(accept);
-          expect(await print(open.requestId)).toBe(acceptBefore);
-          expect(await stateOf(open.requestId)).toBe('OFFERING');
+          );
+          check('accept code', error?.code, want.accept);
+          if (shape === 'ineligible')
+            check(
+              'accept blocks',
+              JSON.stringify(error?.details).includes('CREDENTIAL') ? 'CREDENTIAL' : 'none',
+              'CREDENTIAL',
+            );
+          check(
+            'accept written',
+            (await print(open.requestId)) === before ? 'nothing' : 'something',
+            'nothing',
+          );
+          check('accept state', await stateOf(open.requestId), 'OFFERING');
+        }
 
-          // AssignTechnician (manual dispatch): the same eligibility check, the same refusal
+        if (want.assign !== undefined) {
           const manual = await fx.manual();
-          const assignBefore = await print(manual.requestId);
-          const assign = await appRejection(
+          const before = await print(manual.requestId);
+          const error = await refusal(
             inTx((tx) =>
               wrong.commands.assignTechnician(tx, {
                 actor: user(randomUUID()),
@@ -229,34 +350,38 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
                 assigneeTechnicianId: manual.offeredTech.technicianId,
               }),
             ),
-          ).catch((error: unknown) => error);
-          expectRefused(assign);
-          expect(await print(manual.requestId)).toBe(assignBefore);
+          );
+          check('assign code', error?.code, want.assign);
+          check(
+            'assign written',
+            (await print(manual.requestId)) === before ? 'nothing' : 'something',
+            'nothing',
+          );
         }
 
-        // ScheduleAppointment re-asks eligibility for a NEW visit
-        const assigned = await fx.assigned();
-        const scheduleBefore = await print(assigned.requestId);
-        const schedule = await appRejection(
-          inTx((tx) =>
-            wrong.commands.scheduleAppointment(tx, {
-              actor: user(assigned.offeredTech.userId),
-              operationId: randomUUID(),
-              requestId: assigned.requestId,
-              windowStartsAt: A_START,
-              windowEndsAt: A_END,
-            }),
-          ),
-        ).catch((error: unknown) => error);
-        expectRefused(schedule);
-        expect(await print(assigned.requestId)).toBe(scheduleBefore);
+        if (want.schedule !== undefined) {
+          const assigned = await fx.assigned();
+          const before = await print(assigned.requestId);
+          const error = await refusal(
+            inTx((tx) =>
+              wrong.commands.scheduleAppointment(tx, {
+                actor: user(assigned.offeredTech.userId),
+                operationId: randomUUID(),
+                requestId: assigned.requestId,
+                windowStartsAt: A_START,
+                windowEndsAt: A_END,
+              }),
+            ),
+          );
+          check('schedule code', error?.code, want.schedule);
+          check(
+            'schedule written',
+            (await print(assigned.requestId)) === before ? 'nothing' : 'something',
+            'nothing',
+          );
+        }
+        expect(mismatches).toEqual([]);
       });
-    }
-
-    function expectRefused(error: unknown) {
-      // a closed refusal (an AppError code), never a success and never a bare crash that leaks a source message
-      const code = (error as { code?: unknown }).code;
-      expect(typeof code === 'string' && REFUSALS.has(code)).toBe(true);
     }
   });
 
@@ -659,11 +784,11 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
       ).toHaveLength(1);
       const attempts = await db().transaction((tx) =>
         tx.query<{ n: string }>(
-          "SELECT count(*) AS n FROM fulfillment.dispatch_attempts WHERE service_request_id = $1 AND outcome_code = 'OFFER_SENT'",
+          "SELECT count(*) AS n FROM fulfillment.dispatch_attempts WHERE service_request_id = $1 AND outcome_code = 'OFFERED'",
           [ctx.requestId],
         ),
       );
-      expect(Number(attempts.rows[0]?.n)).toBeLessThanOrEqual(1);
+      expect(Number(attempts.rows[0]?.n)).toBe(1);
     });
   });
 });

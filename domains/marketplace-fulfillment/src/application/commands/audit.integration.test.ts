@@ -41,7 +41,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
         before_summary: row.before_summary as Record<string, unknown> | null,
         after_summary: row.after_summary as Record<string, unknown> | null,
       }));
-  const print = fingerprint(db);
+  const print = fingerprint(db, readOutboxEvents);
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];
   beforeAll(() => {
     app = world.build().app;
@@ -273,49 +273,96 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
     expect(Number(overridden.rows[0]?.n)).toBe(0);
   });
 
-  test('no audit, decision, attempt, operation or event row of a whole flow holds an address, a contact or coordinates', async () => {
+  test('no audit, decision, attempt or event row of a whole flow (start, generate, offer, escalate, assign, and a cancellation) holds an address, a contact, coordinates, or the property or case of the fixture', async () => {
     const staff = person();
     const requester = person();
     const t = world.technician();
     world.poolCandidates.length = 0;
     world.poolCandidates.push(t.technicianId);
     const requestId = await create(requester);
-    await inTx((tx) =>
+    const step = async (run: (tx: Parameters<Parameters<typeof inTx>[0]>[0]) => Promise<unknown>) =>
+      inTx(run);
+    await step((tx) =>
       app.commands.startMatching(tx, { actor: user(staff), operationId: randomUUID(), requestId }),
     );
-    await inTx((tx) =>
+    await step((tx) =>
       app.commands.generateMatchCandidates(tx, {
         actor: user(staff),
         operationId: randomUUID(),
         requestId,
       }),
     );
-    await inTx((tx) =>
+    await step((tx) =>
       app.commands.offerJob(tx, { actor: user(staff), operationId: randomUUID(), requestId }),
     );
-    const text = JSON.stringify({
-      audit: await audit(requestId),
-      decisions: (
-        await db().transaction((tx) =>
-          tx.query(
-            'SELECT * FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1',
-            [requestId],
-          ),
-        )
-      ).rows,
-      attempts: (
-        await db().transaction((tx) =>
-          tx.query('SELECT * FROM fulfillment.dispatch_attempts WHERE service_request_id = $1', [
-            requestId,
-          ]),
-        )
-      ).rows,
-      events: (await world.eventsOfRequest(requestId)).map((e) => e.payload_json),
-    });
+    await step((tx) =>
+      app.commands.escalateManualDispatch(tx, {
+        actor: user(staff),
+        operationId: randomUUID(),
+        requestId,
+        reasonCode: 'STAFF_ESCALATION',
+      }),
+    );
+    await step((tx) =>
+      app.commands.assignTechnician(tx, {
+        actor: user(staff),
+        operationId: randomUUID(),
+        requestId,
+        assigneeTechnicianId: t.technicianId,
+      }),
+    );
+    const cancelled = await create(requester);
+    await step((tx) =>
+      app.commands.cancelServiceRequest(tx, {
+        actor: user(requester),
+        operationId: randomUUID(),
+        requestId: cancelled,
+        reasonCode: 'NO_LONGER_NEEDED',
+      }),
+    );
+    const secrets: string[] = [];
+    let text = '';
+    let rowsText = '';
+    for (const id of [requestId, cancelled]) {
+      const request = await world.loadRequest(id);
+      secrets.push(request.propertyId, request.diagnosticCaseId);
+      const rows = await audit(id);
+      const parts = {
+        audit: rows,
+        decisions: (
+          await db().transaction((tx) =>
+            tx.query(
+              'SELECT * FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1',
+              [id],
+            ),
+          )
+        ).rows,
+        attempts: (
+          await db().transaction((tx) =>
+            tx.query('SELECT * FROM fulfillment.dispatch_attempts WHERE service_request_id = $1', [
+              id,
+            ]),
+          )
+        ).rows,
+        events: (await world.eventsOfRequest(id)).map((e) => e.payload_json),
+      };
+      text += JSON.stringify(parts);
+      rowsText += JSON.stringify({ ...parts, events: [] });
+      // the F-1 fields are in the scanned text: every manual row carries before, after and authority
+      for (const row of rows) {
+        expect(row.before_summary, row.action).toHaveProperty('state');
+        expect(row.after_summary, row.action).toHaveProperty('authority');
+      }
+    }
+    expect(
+      (await audit(requestId)).map((r) => r.action).filter((a) => /assign|escalate/.test(a)),
+    ).toEqual(['service_request.escalate', 'service_request.assign']);
     expect(text).not.toMatch(
       /latitude|longitude|\blat\b|\blng\b|coordinates|street|address|phone|e-?mail|@/i,
     );
-    // the audit and events name ids and closed codes only; the requester's id is the one personal reference
+    // the audit, decision and attempt rows name neither the property nor the case (the events may carry their ids)
+    for (const secret of secrets) expect(rowsText).not.toContain(secret);
+    // ids and closed codes only
     expect(text).toContain(requestId);
   });
 });

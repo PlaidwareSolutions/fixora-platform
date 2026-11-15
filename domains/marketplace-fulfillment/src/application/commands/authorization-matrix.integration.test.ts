@@ -67,7 +67,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
   const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
   const world = proofWorld({ db, bare, readOutbox: readOutboxEvents });
   const { inTx, user } = world;
-  const print = fingerprint(db);
+  const print = fingerprint(db, readOutboxEvents);
   const count = countRows(db);
   let app = undefined as unknown as ReturnType<typeof world.build>['app'];
   beforeAll(() => {
@@ -512,11 +512,21 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       await promise;
       return 'ok';
     } catch (error) {
-      if (error instanceof TypeError) return 'TypeError';
+      // the refused actor SHAPE, by its message: not any throw (a crash elsewhere must not pass as a refusal)
+      if (error instanceof TypeError) {
+        return /actor must be/.test(error.message) ? 'TypeError' : `TypeError:${error.message}`;
+      }
       const code = (error as { code?: unknown }).code;
       return typeof code === 'string' ? code : `UNKNOWN:${String(error)}`;
     }
   }
+
+  /** Commands with no row, by name and reason: none today; a command added without a row fails the guard. */
+  const NAMED_NO_ROW: readonly string[] = [];
+  test('the command inventory: every command of the application has a row, and every row names a command', () => {
+    const rowCommands = [...new Set(ROWS.map((row) => row.command.split(' ')[0] ?? ''))];
+    expect(Object.keys(app.commands).sort()).toEqual([...rowCommands, ...NAMED_NO_ROW].sort());
+  });
 
   const executed = { ok: 0, refused: 0 };
   for (const row of ROWS) {

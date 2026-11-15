@@ -23,6 +23,7 @@ type Kind =
   | 'anonymous'
   | 'stranger'
   | 'owner'
+  | 'member'
   | 'otherHomeowner'
   | 'tech'
   | 'colleague'
@@ -37,6 +38,7 @@ const KINDS: readonly Kind[] = [
   'anonymous',
   'stranger',
   'owner',
+  'member',
   'otherHomeowner',
   'tech',
   'colleague',
@@ -157,6 +159,12 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
     }
     const owner = await homeowner(a());
     const other = await homeowner(a());
+    // a household MEMBER holds service-request.read only (migration 0043): a widening of that seed is caught here
+    const memberUser = await world.user();
+    await sql(
+      "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'member')",
+      [owner.householdId, memberUser.userId],
+    );
     ownerUserId = owner.userId;
     const property = await createPropertyCall(a(), owner.principal, owner.householdId);
     propertyId = String(property.data.property_id);
@@ -166,6 +174,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       anonymous: undefined,
       stranger: await world.user(),
       owner: { principal: owner.principal, userId: owner.userId },
+      member: memberUser,
       otherHomeowner: { principal: other.principal, userId: other.userId },
       tech: companyA.tech,
       colleague,
@@ -274,6 +283,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         'SELECT count(*) AS n FROM fulfillment.aggregate_operations WHERE aggregate_id = $1',
       ),
       audit: await q('SELECT count(*) AS n FROM platform.audit_events WHERE resource_id = $1'),
+      // the outbox events of the request and of its offers, assignments and appointments (a deny that publishes is caught)
+      outbox: await sql(
+        `SELECT event_type FROM platform.outbox_events
+          WHERE aggregate_id IN (
+            SELECT $1::uuid
+            UNION SELECT id FROM fulfillment.job_offers WHERE service_request_id = $1
+            UNION SELECT id FROM fulfillment.assignments WHERE service_request_id = $1
+            UNION SELECT id FROM fulfillment.appointments WHERE service_request_id = $1)
+          ORDER BY event_type, id`,
+        [s.requestId],
+      ),
       // the property's requests (a create writes a NEW request on the same property)
       siblings: await sql(
         'SELECT count(*) AS n FROM fulfillment.service_requests WHERE property_id = $1',
@@ -310,7 +330,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       method: 'GET',
       seed: { state: 'CREATED' },
       path: (s) => `/service-requests/${s.requestId}`,
-      allow: { who: ['owner'], status: 200 },
+      allow: { who: ['owner', 'member'], status: 200 },
     },
     {
       operationId: 'cancelServiceRequest',
@@ -329,7 +349,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       method: 'GET',
       seed: { state: 'SCHEDULED', assignment: true, appointment: 'CONFIRMED' },
       path: (s) => `/appointments/${s.appointmentId}`,
-      allow: { who: ['owner'], status: 200 },
+      allow: { who: ['owner', 'member'], status: 200 },
     },
     {
       operationId: 'getTechnicianEta',
@@ -338,7 +358,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
       method: 'GET',
       seed: { state: 'SCHEDULED', assignment: true, appointment: 'CONFIRMED' },
       path: (s) => `/service-requests/${s.requestId}/eta`,
-      allow: { who: ['owner'], status: 200 },
+      allow: { who: ['owner', 'member'], status: 200 },
     },
     {
       operationId: 'rescheduleAppointmentAsHomeowner',
@@ -612,7 +632,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (26 routes x 12 actor
         };
         const who = row.allow.who[0] ?? 'owner';
         const result = await call(row, unknown, who);
-        expect(result.status).toBe(403);
+        expect([result.status, result.code]).toEqual([403, 'AUTH_FORBIDDEN']);
       }
       // then each allowed kind, on a fresh fixture of its own
       for (const kind of row.allow.who) {
