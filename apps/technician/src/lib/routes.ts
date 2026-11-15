@@ -6,4 +6,8 @@ export const ROUTES = Object.freeze({
   home: '/home',
   /** The job-offer inbox (FIX-TECH-002). */
   offers: '/offers',
+  /** The schedule: upcoming appointments (FIX-TECH-004). */
+  schedule: '/schedule',
+  /** The technician's own availability (FIX-TECH-004, OD-W4-11). */
+  availability: '/availability',
 });

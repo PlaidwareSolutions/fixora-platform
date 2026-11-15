@@ -1,0 +1,504 @@
+'use client';
+
+import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
+import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
+
+import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
+import { useServices } from '../lib/app-context';
+import {
+  type AvailabilityView,
+  type DraftRow,
+  type SaveSettled,
+  MAX_WINDOWS,
+  bodyOf,
+  buildSave,
+  draftOf,
+  isDirty,
+  loadAvailability,
+  resolvesSave,
+  sendAvailability,
+  settleSave,
+} from '../lib/availability';
+import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
+import { toUtcInput, whenUtc } from '../lib/time';
+import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import { StateView } from './state-view';
+
+/** What the last save attempt came to; the screen never claims more than the code proves. */
+export type Notice =
+  | { readonly kind: 'saved' }
+  | { readonly kind: 'conflict' }
+  | { readonly kind: 'not_accepted' }
+  | { readonly kind: 'forbidden' }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'blocked' }
+  | { readonly kind: 'problem'; readonly text: string }
+  | { readonly kind: 'failed'; readonly state: ClientState; readonly reference: string };
+
+export type Editor =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
+  | { readonly phase: 'ready'; readonly notice?: Notice }
+  | { readonly phase: 'sending' }
+  /** `initial`: shown from a stored intent on first load, so it does not take focus. */
+  | { readonly phase: 'unconfirmed'; readonly initial?: boolean };
+
+export interface EditorHandlers {
+  readonly edit: (index: number, field: 'start' | 'end', value: string) => void;
+  readonly add: () => void;
+  readonly remove: (index: number) => void;
+  readonly discard: () => void;
+  readonly save: () => void;
+  readonly check: () => void;
+  readonly reload: () => void;
+}
+
+const NOTICE_TEXT: Readonly<Record<string, string>> = Object.freeze({
+  saved: 'Saved. Fixora confirmed it. The windows below are what Fixora now holds.',
+  conflict:
+    'Your availability was changed somewhere else since you opened this page, so nothing was saved. The windows below are what Fixora holds now.',
+  not_accepted:
+    'Fixora did not accept that save, and does not say why. Your changes are still below.',
+  forbidden: 'The server did not allow this. Nothing was saved.',
+  invalid: 'The server did not accept those windows. Nothing was saved.',
+  blocked:
+    'An earlier save has not been confirmed yet on this device. Reload the page to check it.',
+});
+
+/** What the persistent live region says for a state; empty while nothing has changed yet. */
+export function announcementOf(editor: Editor): string {
+  switch (editor.phase) {
+    case 'sending':
+      return 'Saving your availability. It is not confirmed yet.';
+    case 'unconfirmed':
+      return 'We could not confirm your availability. It is not final.';
+    case 'ready':
+      if (editor.notice === undefined) return '';
+      if (editor.notice.kind === 'problem') return editor.notice.text;
+      if (editor.notice.kind === 'failed')
+        return 'Fixora could not answer. See the message on the page.';
+      return Object.hasOwn(NOTICE_TEXT, editor.notice.kind)
+        ? (NOTICE_TEXT[editor.notice.kind] ?? '')
+        : '';
+    default:
+      return '';
+  }
+}
+
+/** Whether a state replaced the controls and so should take focus. */
+export function takesFocus(editor: Editor): boolean {
+  if (editor.phase === 'unconfirmed') return editor.initial !== true;
+  return editor.phase === 'sending' || (editor.phase === 'ready' && editor.notice !== undefined);
+}
+
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
+function NoticeView({
+  notice,
+  focusRef,
+}: {
+  readonly notice: Notice;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  if (notice.kind === 'failed') {
+    return (
+      <section tabIndex={-1} ref={focusRef} data-state="save_failed">
+        <StateView state={notice.state} reference={notice.reference} />
+      </section>
+    );
+  }
+  const text =
+    notice.kind === 'problem'
+      ? notice.text
+      : Object.hasOwn(NOTICE_TEXT, notice.kind)
+        ? (NOTICE_TEXT[notice.kind] ?? '')
+        : '';
+  return (
+    <section
+      className="notice"
+      data-state={notice.kind}
+      data-testid="save-notice"
+      tabIndex={-1}
+      ref={focusRef}
+    >
+      <p>{text}</p>
+    </section>
+  );
+}
+
+/** The presentational body of one editor (static-markup testable). */
+export function EditorBody(props: {
+  readonly editor: Editor;
+  readonly view: AvailabilityView | undefined;
+  readonly draft: readonly DraftRow[];
+  readonly handlers: EditorHandlers;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  const { editor, view, draft, handlers, focusRef } = props;
+  const live = (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-testid="live-region"
+      style={VISUALLY_HIDDEN}
+    >
+      {announcementOf(editor)}
+    </div>
+  );
+  if (editor.phase === 'loading')
+    return (
+      <>
+        {live}
+        <StateView state="loading" />
+      </>
+    );
+  if (editor.phase === 'error' || view === undefined) {
+    return (
+      <>
+        {live}
+        <StateView
+          state={editor.phase === 'error' ? editor.state : 'unexpected'}
+          {...(editor.phase === 'error' ? { reference: editor.reference } : {})}
+          onRetry={handlers.reload}
+          alwaysRetry
+        />
+      </>
+    );
+  }
+  const busy = editor.phase === 'sending';
+  const dirty = isDirty(draft, view);
+  return (
+    <>
+      {live}
+      <section aria-labelledby="held-heading" data-testid="held">
+        <h3 id="held-heading">What Fixora holds for you now</h3>
+        {view.windows.length === 0 ? (
+          <p data-testid="held-empty">Fixora holds no availability windows for you.</p>
+        ) : (
+          <ul className="plain" data-testid="held-list">
+            {view.windows.map((w) => (
+              <li key={`${w.startsAt}|${w.endsAt}`} data-testid="held-window">
+                <time dateTime={w.startsAt}>{whenUtc(w.startsAt)}</time> to{' '}
+                <time dateTime={w.endsAt}>{whenUtc(w.endsAt)}</time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {editor.phase === 'sending' ? (
+        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+          <h3>Saving your availability</h3>
+          <p>It is not confirmed yet. Wait for Fixora to answer.</p>
+        </section>
+      ) : null}
+      {editor.phase === 'unconfirmed' ? (
+        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+          <h3>We could not confirm your availability</h3>
+          <p>
+            It is not final. Fixora may or may not have received it. Check with Fixora to find out;
+            this cannot save it twice.
+          </p>
+          <p>
+            <button type="button" onClick={handlers.check} data-testid="check">
+              Check with Fixora
+            </button>
+          </p>
+        </section>
+      ) : null}
+      {editor.phase === 'ready' && editor.notice !== undefined ? (
+        <NoticeView notice={editor.notice} focusRef={focusRef} />
+      ) : null}
+      {editor.phase !== 'unconfirmed' ? (
+        <form
+          aria-labelledby="edit-heading"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            handlers.save();
+          }}
+        >
+          <h3 id="edit-heading">Your windows</h3>
+          <p>
+            Enter times in UTC: Fixora does not send your market's time zone yet. Saving replaces
+            the whole list.
+          </p>
+          <ul className="plain" data-testid="draft-list">
+            {draft.map((row, index) => (
+              <li key={index} data-testid="draft-row">
+                <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts (UTC)</label>
+                <input
+                  id={`start-${String(index)}`}
+                  type="datetime-local"
+                  value={row.start}
+                  disabled={busy}
+                  onChange={(e) => {
+                    handlers.edit(index, 'start', e.target.value);
+                  }}
+                />
+                <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends (UTC)</label>
+                <input
+                  id={`end-${String(index)}`}
+                  type="datetime-local"
+                  value={row.end}
+                  disabled={busy}
+                  onChange={(e) => {
+                    handlers.edit(index, 'end', e.target.value);
+                  }}
+                />
+                <p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      handlers.remove(index);
+                    }}
+                  >
+                    Remove window {index + 1}
+                  </button>
+                </p>
+              </li>
+            ))}
+          </ul>
+          <p>
+            <button
+              type="button"
+              onClick={handlers.add}
+              disabled={busy || draft.length >= MAX_WINDOWS}
+              data-testid="add-window"
+            >
+              Add a window
+            </button>
+          </p>
+          <p>
+            <button type="submit" disabled={busy || !dirty} data-testid="save">
+              Save availability
+            </button>{' '}
+            <button type="button" onClick={handlers.discard} disabled={busy || !dirty}>
+              Discard changes
+            </button>
+          </p>
+        </form>
+      ) : null}
+    </>
+  );
+}
+
+/** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
+export function AvailabilityEditor({ technicianId }: { readonly technicianId: string }) {
+  const { api, session, reporter } = useServices();
+  const [editor, setEditor] = useState<Editor>({ phase: 'loading' });
+  const [view, setView] = useState<AvailabilityView | undefined>(undefined);
+  const [draft, setDraft] = useState<readonly DraftRow[]>([]);
+  const [store] = useState<ActionIntentStore>(() => deviceActionIntentStore());
+  const [attempt, setAttempt] = useState(0);
+  const live = useRef(true);
+  const sendingRef = useRef(false);
+  const viewRef = useRef<AvailabilityView | undefined>(undefined);
+  const focusRef = useRef<HTMLElement>(null);
+  const route = '/availability';
+
+  const adopt = useCallback((next: AvailabilityView) => {
+    viewRef.current = next;
+    setView(next);
+    setDraft(draftOf(next));
+  }, []);
+
+  const show = useCallback((next: Editor) => {
+    if (live.current) setEditor(next);
+  }, []);
+
+  /** Sends the stored intent; afterwards the server's own list is read and shown. */
+  const run = useCallback(async () => {
+    const intent = store.get(technicianId);
+    if (intent?.action !== 'availability' || sendingRef.current) return;
+    sendingRef.current = true;
+    show({ phase: 'sending' });
+    try {
+      const settled: SaveSettled = settleSave(
+        await sendAvailability(api, session, technicianId, intent),
+      );
+      if (resolvesSave(settled)) store.resolve(technicianId);
+      if (settled.kind === 'unconfirmed') {
+        show({ phase: 'unconfirmed' });
+        return;
+      }
+      if (settled.kind === 'saved' || settled.kind === 'conflict') {
+        // the answer to show is the server's own list, read again
+        const again = await loadAvailability(api, technicianId, createCorrelation().correlationId);
+        if (!live.current) return;
+        if (again.ok) {
+          adopt(again.data);
+          if (settled.kind === 'saved') {
+            reporter.report({ kind: 'funnel', name: 'availability_saved', route });
+          }
+          show({ phase: 'ready', notice: { kind: settled.kind } });
+        } else {
+          show({
+            phase: 'error',
+            state: classifyFailure(again.failure),
+            reference: again.failure.correlationId,
+          });
+        }
+        return;
+      }
+      // a refusal keeps the person's draft so nothing typed is lost
+      show({
+        phase: 'ready',
+        notice:
+          settled.kind === 'failed'
+            ? { kind: 'failed', state: settled.state as ClientState, reference: settled.reference }
+            : { kind: settled.kind },
+      });
+    } finally {
+      sendingRef.current = false;
+    }
+  }, [api, session, reporter, show, store, technicianId, adopt]);
+
+  useEffect(() => {
+    live.current = true;
+    const { correlationId } = createCorrelation();
+    void (async () => {
+      const answer = await session.withRenewal(
+        () => loadAvailability(api, technicianId, correlationId),
+        isExpiredAnswer,
+      );
+      if (!live.current) return;
+      if (!answer.ok) {
+        const state = classifyFailure(answer.failure);
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        show({ phase: 'error', state, reference: answer.failure.correlationId });
+        return;
+      }
+      adopt(answer.data);
+      // a stored unresolved save is shown as "not confirmed" and never resent by itself (D7)
+      const stored = store.get(technicianId);
+      const body = stored?.action === 'availability' ? bodyOf(stored.payload) : undefined;
+      if (stored !== undefined && body !== undefined) {
+        setDraft(
+          body.windows.map((w) => ({ start: toUtcInput(w.starts_at), end: toUtcInput(w.ends_at) })),
+        );
+        show({ phase: 'unconfirmed', initial: true });
+      } else {
+        if (stored !== undefined) store.resolve(technicianId);
+        show({ phase: 'ready' });
+      }
+    })();
+    return () => {
+      live.current = false;
+    };
+  }, [api, session, reporter, technicianId, attempt, show, store, adopt]);
+
+  const focusKey = takesFocus(editor)
+    ? `${editor.phase}:${editor.phase === 'ready' ? (editor.notice?.kind ?? '') : ''}`
+    : '';
+  useEffect(() => {
+    if (focusKey !== '') focusRef.current?.focus();
+  }, [focusKey]);
+
+  const handlers: EditorHandlers = {
+    edit: (index, field, value) => {
+      setDraft((rows) => rows.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
+    },
+    add: () => {
+      setDraft((rows) => [...rows, { start: '', end: '' }]);
+    },
+    remove: (index) => {
+      setDraft((rows) => rows.filter((_, i) => i !== index));
+    },
+    discard: () => {
+      if (viewRef.current !== undefined) setDraft(draftOf(viewRef.current));
+      show({ phase: 'ready' });
+    },
+    save: () => {
+      const current = viewRef.current;
+      if (current === undefined || sendingRef.current) return;
+      const built = buildSave(draft, current.version);
+      if (!built.ok) {
+        const where = built.row === undefined ? '' : ` Check window ${String(built.row)}.`;
+        const text =
+          built.problem === 'too_many'
+            ? `At most ${String(MAX_WINDOWS)} windows can be saved.`
+            : built.problem === 'order'
+              ? `A window must end after it starts.${where}`
+              : `Enter a real start and end for every window, or remove it.${where}`;
+        show({ phase: 'ready', notice: { kind: 'problem', text } });
+        return;
+      }
+      const begun = store.begin(technicianId, 'availability', built.payload);
+      if (begun.kind === 'blocked') {
+        show({ phase: 'ready', notice: { kind: 'blocked' } });
+        return;
+      }
+      void run();
+    },
+    // "Check with Fixora": the same stored key and body, so the server returns the prior result
+    check: () => {
+      if (store.get(technicianId) !== undefined) void run();
+      else setAttempt((n) => n + 1);
+    },
+    reload: () => {
+      show({ phase: 'loading' });
+      setAttempt((n) => n + 1);
+    },
+  };
+
+  return (
+    <EditorBody editor={editor} view={view} draft={draft} handlers={handlers} focusRef={focusRef} />
+  );
+}
+
+/** `/availability`: who the server says I am as a technician, then one editor per technician record. */
+export function AvailabilityScreen() {
+  const { api } = useServices();
+  const { result, retry } = useLoad(
+    (correlationId) => loadTechnicianContext(api, correlationId),
+    'availability-context',
+  );
+  if (result.phase === 'loading') return <StateView state="loading" />;
+  if (result.phase === 'error') {
+    return (
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        alwaysRetry
+      />
+    );
+  }
+  if (result.data.kind === 'none') {
+    return (
+      <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
+        <h2 id="no-profile">No technician profile</h2>
+        <p>There is no technician profile for your account, so there is no availability to set.</p>
+      </section>
+    );
+  }
+  return (
+    <>
+      <section className="notice" data-testid="availability-intent-note">
+        <p>
+          Availability is your own intent to work. It does not assign you a job and does not create
+          an appointment: Fixora decides what, if anything, to offer you.
+        </p>
+      </section>
+      {result.data.profiles.map((profile: TechnicianProfile) => (
+        <section
+          className="profile"
+          key={profile.technician.id}
+          aria-labelledby={`avail-${profile.technician.id}`}
+        >
+          <h2 id={`avail-${profile.technician.id}`}>{profile.contractorName ?? 'Your company'}</h2>
+          <AvailabilityEditor technicianId={profile.technician.id} />
+        </section>
+      ))}
+    </>
+  );
+}

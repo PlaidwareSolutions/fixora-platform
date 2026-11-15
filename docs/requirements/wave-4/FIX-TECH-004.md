@@ -1,6 +1,6 @@
 # FIX-TECH-004 - Schedule and appointment detail
 
-**Status:** READY  
+**Status:** IN PROGRESS  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 08 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`). Moved here from Wave 3 by W3-C3 (2026-11-08)  
 **Priority:** P0  

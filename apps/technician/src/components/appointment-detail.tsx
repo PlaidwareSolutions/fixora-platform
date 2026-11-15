@@ -1,0 +1,803 @@
+'use client';
+
+import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
+import Link from 'next/link';
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+
+import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
+import {
+  CANCEL_REASONS,
+  type Settled,
+  type WindowProposal,
+  cancelPayload,
+  proposeWindow,
+  resolvesIntent,
+  sendCancel,
+  sendReschedule,
+  settleCancel,
+  settleReschedule,
+} from '../lib/appointment-actions';
+import { type AppointmentView, loadAppointment, stateCopy } from '../lib/appointments';
+import { useServices } from '../lib/app-context';
+import { loadAssignment } from '../lib/offer-actions';
+import { ROUTES } from '../lib/routes';
+import { isExpiredAnswer } from '../lib/use-load';
+import { WindowText } from './appointments';
+import { StateView } from './state-view';
+
+type Action = 'reschedule' | 'cancel';
+type Form = 'none' | Action;
+
+/** The detail screen's whole state: a function of what the server said, plus what is in flight. */
+export type Detail =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
+  | {
+      readonly phase: 'ready';
+      readonly appointment: AppointmentView;
+      readonly form: Form;
+      /** Another response for this appointment is still unresolved on this device. */
+      readonly blocked?: boolean;
+    }
+  | { readonly phase: 'sending'; readonly appointment: AppointmentView; readonly action: Action }
+  | {
+      readonly phase: 'unconfirmed';
+      readonly appointment: AppointmentView;
+      readonly action: Action;
+      /** Shown from a stored intent on first load: it does not take focus. */
+      readonly initial?: boolean;
+    }
+  | {
+      readonly phase: 'settled';
+      readonly appointment: AppointmentView | undefined;
+      readonly settled: Settled;
+    };
+
+export interface DetailHandlers {
+  readonly openForm: (form: Action) => void;
+  readonly closeForm: () => void;
+  readonly submitReschedule: (payload: { starts_at: string; ends_at: string }) => void;
+  readonly submitCancel: (payload: { reason_code: string }) => void;
+  readonly check: () => void;
+  readonly reload: () => void;
+}
+
+const BACK = (
+  <p>
+    <Link href={ROUTES.schedule} data-testid="back-to-schedule">
+      Back to the schedule
+    </Link>
+  </p>
+);
+
+/** The area is the postal code the server states with the assignment; absent is stated as absent. */
+function AppointmentCard({
+  appointment,
+  area,
+}: {
+  readonly appointment: AppointmentView;
+  readonly area: string | null | undefined;
+}) {
+  const d = appointment.disclosure;
+  return (
+    <section className="profile" aria-labelledby="appointment-heading" data-testid="appointment">
+      <h2 id="appointment-heading">Appointment</h2>
+      <dl>
+        <dt>Arrival window (UTC)</dt>
+        <dd>
+          <WindowText appointment={appointment} />
+        </dd>
+        <dt>Status</dt>
+        <dd data-testid="appointment-state">{stateCopy(appointment.state)}</dd>
+        <dt>Area</dt>
+        <dd data-testid="appointment-area">
+          {area === undefined ? 'Loading' : (area ?? 'Area not stated')}
+        </dd>
+        {d?.address === undefined ? null : (
+          <>
+            <dt>Address</dt>
+            <dd data-testid="appointment-address">{d.address}</dd>
+          </>
+        )}
+        {d?.contactName === undefined ? null : (
+          <>
+            <dt>Contact</dt>
+            <dd data-testid="appointment-contact-name">{d.contactName}</dd>
+          </>
+        )}
+        {d?.contactPhone === undefined ? null : (
+          <>
+            <dt>Phone</dt>
+            <dd data-testid="appointment-contact-phone">{d.contactPhone}</dd>
+          </>
+        )}
+      </dl>
+      {d === null ? (
+        <p className="notice" data-testid="disclosure-note">
+          No address or contact is shown here.
+        </p>
+      ) : null}
+      <p className="notice">Times are in UTC: Fixora does not send your market's time zone yet.</p>
+    </section>
+  );
+}
+
+function Result({
+  kind,
+  title,
+  children,
+  focusRef,
+}: {
+  readonly kind: string;
+  readonly title: string;
+  readonly children: ReactNode;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  return (
+    <section
+      className="state"
+      data-state={kind}
+      aria-labelledby="result-heading"
+      tabIndex={-1}
+      ref={focusRef}
+    >
+      <h2 id="result-heading">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
+  rescheduled: 'Rescheduled. Fixora confirmed it.',
+  cancelled: 'Cancelled. Fixora confirmed it.',
+  limit: 'Fixora will not reschedule this again',
+  overlap: 'That window overlaps another appointment',
+  window_invalid: 'Fixora did not accept that window',
+  invalid: 'Fixora did not accept that request',
+  forbidden: 'This is not available to you',
+  reread: 'Fixora did not accept that request',
+  changed: 'Fixora did not accept that request',
+  failed: 'Fixora could not answer. See the message on the page.',
+});
+
+/** The settled states, each in its own words; a code never gets a reason it does not prove. */
+function SettledView({
+  settled,
+  appointment,
+  area,
+  reload,
+  focusRef,
+}: {
+  readonly settled: Settled;
+  readonly appointment: AppointmentView | undefined;
+  readonly area: string | null | undefined;
+  readonly reload: () => void;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  const title = Object.hasOwn(SETTLED_TITLES, settled.kind)
+    ? (SETTLED_TITLES[settled.kind] ?? '')
+    : '';
+  switch (settled.kind) {
+    case 'rescheduled':
+    case 'cancelled':
+      return (
+        <>
+          <Result kind={settled.kind} title={title} focusRef={focusRef}>
+            <p>
+              {settled.kind === 'rescheduled'
+                ? 'This is the appointment as Fixora now holds it.'
+                : 'Fixora has recorded the cancellation. This is the appointment as Fixora now holds it.'}
+            </p>
+          </Result>
+          <AppointmentCard appointment={settled.appointment} area={area} />
+          {BACK}
+        </>
+      );
+    case 'limit':
+      return (
+        <>
+          <Result kind="limit" title={title} focusRef={focusRef}>
+            <p>
+              The reschedule allowance is used up, so nothing was changed. A person at Fixora can
+              help from here.
+            </p>
+          </Result>
+          {BACK}
+        </>
+      );
+    case 'overlap':
+      return (
+        <>
+          <Result kind="overlap" title={title} focusRef={focusRef}>
+            <p>That window overlaps another appointment of yours, so nothing was changed.</p>
+          </Result>
+          {BACK}
+        </>
+      );
+    case 'window_invalid':
+      return (
+        <>
+          <Result kind="window_invalid" title={title} focusRef={focusRef}>
+            <p>
+              The server did not accept that window, so nothing was changed. It does not say why
+              here.
+            </p>
+          </Result>
+          {BACK}
+        </>
+      );
+    case 'invalid':
+      return (
+        <>
+          <Result kind="invalid" title={title} focusRef={focusRef}>
+            <p>Nothing was changed.</p>
+          </Result>
+          {BACK}
+        </>
+      );
+    case 'forbidden':
+      return (
+        <>
+          <Result kind="forbidden" title={title} focusRef={focusRef}>
+            <p>The server did not allow this. Nothing was changed.</p>
+          </Result>
+          {BACK}
+        </>
+      );
+    case 'reread':
+    case 'changed': {
+      // the re-read state the server returned wins over the one held before the refusal
+      const shown = settled.kind === 'changed' ? settled.appointment : appointment;
+      return (
+        <>
+          <Result kind="changed" title={title} focusRef={focusRef}>
+            <p>
+              The server did not accept your request for this appointment as it stands. Nothing you
+              sent was applied.{' '}
+              {shown === undefined
+                ? 'Reload to see its current state.'
+                : 'Its current state is below.'}
+            </p>
+            <p>
+              <button type="button" onClick={reload}>
+                Reload this appointment
+              </button>
+            </p>
+          </Result>
+          {shown === undefined ? null : <AppointmentCard appointment={shown} area={area} />}
+          {BACK}
+        </>
+      );
+    }
+    case 'failed':
+      return (
+        <>
+          <StateView
+            state={settled.state as ClientState}
+            reference={settled.reference}
+            onRetry={reload}
+            alwaysRetry
+          />
+          {BACK}
+        </>
+      );
+    default:
+      return null;
+  }
+}
+
+const verb = (action: Action): string => (action === 'reschedule' ? 'reschedule' : 'cancellation');
+
+/** What the persistent live region says for a state; empty while nothing has changed yet. */
+export function announcementOf(detail: Detail): string {
+  switch (detail.phase) {
+    case 'sending':
+      return `Sending your ${verb(detail.action)}. It is not confirmed yet.`;
+    case 'unconfirmed':
+      return `We could not confirm your ${verb(detail.action)}. It is not final.`;
+    case 'settled':
+      return Object.hasOwn(SETTLED_TITLES, detail.settled.kind)
+        ? (SETTLED_TITLES[detail.settled.kind] ?? '')
+        : '';
+    case 'ready':
+      return detail.form === 'cancel'
+        ? 'Cancel this appointment? Choose a reason.'
+        : detail.form === 'reschedule'
+          ? 'Propose a new arrival window.'
+          : '';
+    default:
+      return '';
+  }
+}
+
+/** Whether a state replaced the controls and so should take focus. */
+export function takesFocus(detail: Detail): boolean {
+  if (detail.phase === 'unconfirmed') return detail.initial !== true;
+  return (
+    detail.phase === 'sending' ||
+    detail.phase === 'settled' ||
+    (detail.phase === 'ready' && detail.form !== 'none')
+  );
+}
+
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
+const PROBLEM_TEXT: Readonly<Record<string, string>> = Object.freeze({
+  start: 'Enter a real start date and time (UTC).',
+  end: 'Enter a real end date and time (UTC).',
+  order: 'The end must be after the start.',
+});
+
+function RescheduleForm({
+  onSubmit,
+  onCancel,
+  focusRef,
+}: {
+  readonly onSubmit: (payload: { starts_at: string; ends_at: string }) => void;
+  readonly onCancel: () => void;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  return (
+    <section
+      className="state"
+      data-state="reschedule_form"
+      role="group"
+      aria-labelledby="reschedule-heading"
+      tabIndex={-1}
+      ref={focusRef}
+    >
+      <h2 id="reschedule-heading">Propose a new arrival window</h2>
+      <p>
+        Enter the times in UTC. Fixora decides whether the window is acceptable; nothing changes
+        until it confirms.
+      </p>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          const proposal: WindowProposal = proposeWindow(start, end);
+          if (!proposal.ok) setProblem(PROBLEM_TEXT[proposal.problem]);
+          else onSubmit(proposal.payload);
+        }}
+      >
+        <p>
+          <label htmlFor="new-start">New start (UTC)</label>
+          <input
+            id="new-start"
+            type="datetime-local"
+            value={start}
+            onChange={(e) => {
+              setStart(e.target.value);
+            }}
+            aria-describedby={problem === undefined ? undefined : 'reschedule-problem'}
+          />
+        </p>
+        <p>
+          <label htmlFor="new-end">New end (UTC)</label>
+          <input
+            id="new-end"
+            type="datetime-local"
+            value={end}
+            onChange={(e) => {
+              setEnd(e.target.value);
+            }}
+            aria-describedby={problem === undefined ? undefined : 'reschedule-problem'}
+          />
+        </p>
+        {problem === undefined ? null : (
+          <p
+            className="notice"
+            id="reschedule-problem"
+            role="alert"
+            data-testid="reschedule-problem"
+          >
+            {problem}
+          </p>
+        )}
+        <p>
+          <button type="submit" data-testid="send-reschedule">
+            Send this window
+          </button>{' '}
+          <button type="button" onClick={onCancel}>
+            Keep the appointment as it is
+          </button>
+        </p>
+      </form>
+    </section>
+  );
+}
+
+function CancelForm({
+  onSubmit,
+  onCancel,
+  focusRef,
+}: {
+  readonly onSubmit: (payload: { reason_code: string }) => void;
+  readonly onCancel: () => void;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  const [reason, setReason] = useState('');
+  const [missing, setMissing] = useState(false);
+  return (
+    <section
+      className="state"
+      data-state="cancel_form"
+      role="group"
+      aria-labelledby="cancel-heading"
+      tabIndex={-1}
+      ref={focusRef}
+    >
+      <h2 id="cancel-heading">Cancel this appointment?</h2>
+      <p>Fixora decides whether the cancellation is accepted; nothing changes until it confirms.</p>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          const payload = cancelPayload(reason);
+          if (payload === undefined) setMissing(true);
+          else onSubmit(payload);
+        }}
+      >
+        <fieldset>
+          <legend>Reason</legend>
+          {Object.entries(CANCEL_REASONS).map(([code, label]) => (
+            <p key={code}>
+              <label>
+                <input
+                  type="radio"
+                  name="reason"
+                  value={code}
+                  checked={reason === code}
+                  onChange={() => {
+                    setReason(code);
+                  }}
+                />{' '}
+                {label}
+              </label>
+            </p>
+          ))}
+        </fieldset>
+        {missing && reason === '' ? (
+          <p className="notice" role="alert" data-testid="cancel-problem">
+            Choose a reason.
+          </p>
+        ) : null}
+        <p>
+          <button type="submit" data-testid="send-cancel">
+            Cancel the appointment
+          </button>{' '}
+          <button type="button" onClick={onCancel}>
+            Keep the appointment
+          </button>
+        </p>
+      </form>
+    </section>
+  );
+}
+
+/** The presentational body of the detail screen (static-markup testable). */
+export function DetailBody(props: {
+  readonly detail: Detail;
+  readonly area: string | null | undefined;
+  readonly handlers: DetailHandlers;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  // the live region is mounted from the first render and only its text changes, so it is announced
+  return (
+    <>
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="live-region"
+        style={VISUALLY_HIDDEN}
+      >
+        {announcementOf(props.detail)}
+      </div>
+      <DetailContent {...props} />
+    </>
+  );
+}
+
+function DetailContent({
+  detail,
+  area,
+  handlers,
+  focusRef,
+}: {
+  readonly detail: Detail;
+  readonly area: string | null | undefined;
+  readonly handlers: DetailHandlers;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  if (detail.phase === 'loading') return <StateView state="loading" />;
+  if (detail.phase === 'error') {
+    return (
+      <>
+        <StateView
+          state={detail.state}
+          reference={detail.reference}
+          onRetry={handlers.reload}
+          alwaysRetry
+        />
+        {BACK}
+      </>
+    );
+  }
+  if (detail.phase === 'settled') {
+    return (
+      <SettledView
+        settled={detail.settled}
+        appointment={detail.appointment}
+        area={area}
+        reload={handlers.reload}
+        focusRef={focusRef}
+      />
+    );
+  }
+  const { appointment } = detail;
+  return (
+    <>
+      {BACK}
+      <AppointmentCard appointment={appointment} area={area} />
+      {detail.phase === 'sending' ? (
+        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+          <h2>Sending your {verb(detail.action)}</h2>
+          <p>It is not confirmed yet. Wait for Fixora to answer.</p>
+        </section>
+      ) : null}
+      {detail.phase === 'unconfirmed' ? (
+        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+          <h2>We could not confirm your {verb(detail.action)}</h2>
+          <p>
+            It is not final. Fixora may or may not have received it. Check with Fixora to find out;
+            this cannot make the change twice.
+          </p>
+          <p>
+            <button type="button" onClick={handlers.check} data-testid="check">
+              Check with Fixora
+            </button>
+          </p>
+        </section>
+      ) : null}
+      {detail.phase === 'ready' && detail.blocked === true ? (
+        <p className="notice" data-testid="intent-blocked">
+          Another request for this appointment has not been confirmed yet on this device. Reload the
+          page to check it.
+        </p>
+      ) : null}
+      {detail.phase === 'ready' && detail.form === 'reschedule' ? (
+        <RescheduleForm
+          onSubmit={handlers.submitReschedule}
+          onCancel={handlers.closeForm}
+          focusRef={focusRef}
+        />
+      ) : null}
+      {detail.phase === 'ready' && detail.form === 'cancel' ? (
+        <CancelForm
+          onSubmit={handlers.submitCancel}
+          onCancel={handlers.closeForm}
+          focusRef={focusRef}
+        />
+      ) : null}
+      {detail.phase === 'ready' && detail.form === 'none' ? (
+        <ActionButtons appointment={appointment} handlers={handlers} />
+      ) : null}
+    </>
+  );
+}
+
+/** Buttons for exactly the actions the server's response allows; none when it states none. */
+export function ActionButtons({
+  appointment,
+  handlers,
+}: {
+  readonly appointment: AppointmentView;
+  readonly handlers: Pick<DetailHandlers, 'openForm'>;
+}) {
+  if (appointment.allowed.length === 0) {
+    return (
+      <p className="notice" data-testid="no-actions">
+        No change can be made from here.
+      </p>
+    );
+  }
+  return (
+    <p data-testid="appointment-actions">
+      {appointment.allowed.includes('RESCHEDULE') ? (
+        <button
+          type="button"
+          onClick={() => {
+            handlers.openForm('reschedule');
+          }}
+          data-testid="reschedule"
+        >
+          Reschedule
+        </button>
+      ) : null}{' '}
+      {appointment.allowed.includes('CANCEL') ? (
+        <button
+          type="button"
+          onClick={() => {
+            handlers.openForm('cancel');
+          }}
+          data-testid="cancel"
+        >
+          Cancel the appointment
+        </button>
+      ) : null}
+    </p>
+  );
+}
+
+/** The appointment detail: read on load, act only as the server allows, answer through the server. */
+export function AppointmentDetailScreen({ appointmentId }: { readonly appointmentId: string }) {
+  const { api, session, reporter } = useServices();
+  const [detail, setDetail] = useState<Detail>({ phase: 'loading' });
+  const [area, setArea] = useState<string | null | undefined>(undefined);
+  const [store] = useState<ActionIntentStore>(() => deviceActionIntentStore());
+  const live = useRef(true);
+  const sendingRef = useRef(false);
+  const appointmentRef = useRef<AppointmentView | undefined>(undefined);
+  const focusRef = useRef<HTMLElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const route = '/schedule/[appointmentId]';
+
+  const show = useCallback((next: Detail) => {
+    if (live.current) setDetail(next);
+  }, []);
+
+  /** Sends one stored intent; the screen only ever shows what the server answered. */
+  const run = useCallback(
+    async (appointment: AppointmentView, action: Action) => {
+      const intent = store.get(appointment.id);
+      if (intent === undefined || sendingRef.current) return;
+      sendingRef.current = true;
+      show({ phase: 'sending', appointment, action });
+      try {
+        let settled =
+          action === 'reschedule'
+            ? settleReschedule(await sendReschedule(api, session, appointment.id, intent))
+            : settleCancel(await sendCancel(api, session, appointment.id, intent));
+        let current: AppointmentView | undefined = appointment;
+        if (settled.kind === 'reread') {
+          // a conflict: the server's state of the appointment decides what is shown, never a guess
+          const again = await loadAppointment(
+            api,
+            appointment.id,
+            createCorrelation().correlationId,
+          );
+          current = again.ok ? again.data : undefined;
+          if (current !== undefined) appointmentRef.current = current;
+          settled = { kind: 'changed', appointment: current };
+        }
+        if (resolvesIntent(settled)) store.resolve(appointment.id);
+        if (settled.kind === 'rescheduled') {
+          appointmentRef.current = settled.appointment;
+          reporter.report({ kind: 'funnel', name: 'appointment_reschedule_confirmed', route });
+        } else if (settled.kind === 'cancelled') {
+          appointmentRef.current = settled.appointment;
+          reporter.report({ kind: 'funnel', name: 'appointment_cancel_confirmed', route });
+        }
+        if (settled.kind === 'unconfirmed') show({ phase: 'unconfirmed', appointment, action });
+        else show({ phase: 'settled', appointment: current, settled });
+      } finally {
+        sendingRef.current = false;
+      }
+    },
+    [api, session, reporter, show, store],
+  );
+
+  // first load: read the appointment; a stored unresolved intent is shown as "not confirmed" and never resent by itself (D7)
+  useEffect(() => {
+    live.current = true;
+    const isLive = (): boolean => live.current;
+    const { correlationId } = createCorrelation();
+    void (async () => {
+      const answer = await session.withRenewal(
+        () => loadAppointment(api, appointmentId, correlationId),
+        isExpiredAnswer,
+      );
+      if (!live.current) return;
+      if (!answer.ok) {
+        const state = classifyFailure(answer.failure);
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        show(
+          state === 'forbidden'
+            ? { phase: 'settled', appointment: undefined, settled: { kind: 'forbidden' } }
+            : { phase: 'error', state, reference: answer.failure.correlationId },
+        );
+        return;
+      }
+      const appointment = answer.data;
+      appointmentRef.current = appointment;
+      reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
+      const stored = store.get(appointment.id);
+      if (stored !== undefined && (stored.action === 'reschedule' || stored.action === 'cancel')) {
+        show({ phase: 'unconfirmed', appointment, action: stored.action, initial: true });
+      } else {
+        show({ phase: 'ready', appointment, form: 'none' });
+      }
+      // the area is the one thing the appointment does not carry: the assignment read states it
+      const assignment = await loadAssignment(api, appointment.requestId, correlationId);
+      // read through a function: `live` changes while the read is awaited
+      if (isLive()) setArea(assignment.ok ? assignment.data.postalCode : null);
+    })();
+    return () => {
+      live.current = false;
+    };
+  }, [api, session, reporter, appointmentId, attempt, show, store]);
+
+  // the controls that had focus are gone once a state replaces them: focus moves to the new state
+  const focusKey = takesFocus(detail)
+    ? `${detail.phase}:${detail.phase === 'settled' ? detail.settled.kind : ''}:${
+        detail.phase === 'ready' ? detail.form : ''
+      }`
+    : '';
+  useEffect(() => {
+    if (focusKey !== '') focusRef.current?.focus();
+  }, [focusKey]);
+
+  const begin = useCallback(
+    (action: Action, payload: Readonly<Record<string, unknown>>) => {
+      const appointment = appointmentRef.current;
+      if (appointment === undefined || sendingRef.current) return;
+      const begun = store.begin(appointment.id, action, payload);
+      if (begun.kind === 'blocked') {
+        show({ phase: 'ready', appointment, form: 'none', blocked: true });
+        return;
+      }
+      void run(appointment, action);
+    },
+    [run, show, store],
+  );
+
+  const handlers: DetailHandlers = {
+    openForm: (form) => {
+      const appointment = appointmentRef.current;
+      // only an appointment whose response allows the action opens its form
+      if (appointment === undefined) return;
+      if (!appointment.allowed.includes(form === 'reschedule' ? 'RESCHEDULE' : 'CANCEL')) return;
+      show({ phase: 'ready', appointment, form });
+    },
+    closeForm: () => {
+      const appointment = appointmentRef.current;
+      if (appointment !== undefined) show({ phase: 'ready', appointment, form: 'none' });
+    },
+    submitReschedule: (payload) => {
+      begin('reschedule', payload);
+    },
+    submitCancel: (payload) => {
+      begin('cancel', payload);
+    },
+    // "Check with Fixora": the same stored key and body, so the server returns the prior result
+    check: () => {
+      const appointment = appointmentRef.current;
+      const stored = appointment === undefined ? undefined : store.get(appointment.id);
+      if (
+        appointment !== undefined &&
+        stored !== undefined &&
+        (stored.action === 'reschedule' || stored.action === 'cancel')
+      ) {
+        void run(appointment, stored.action);
+      } else setAttempt((n) => n + 1);
+    },
+    reload: () => {
+      show({ phase: 'loading' });
+      setArea(undefined);
+      setAttempt((n) => n + 1);
+    },
+  };
+
+  return <DetailBody detail={detail} area={area} handlers={handlers} focusRef={focusRef} />;
+}
