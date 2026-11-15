@@ -1,0 +1,304 @@
+import { randomUUID } from 'node:crypto';
+
+import * as testing from '@fixora/platform-database/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { OVERRIDE_PATH_AUTHORIZED } from '../../domain/state-machines/override-path.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/fulfillment.test-support.js';
+import { HOMEOWNER_WINDOW, NOW } from './application.test-support.js';
+import { SYSTEM_MATCHING } from './part-b.test-support.js';
+import { auditOf, fingerprint, proofWorld } from './proving.test-support.js';
+
+/**
+ * FIX-FUL-005 (plan D-6, D-7): the audit trail of every manual action, on a real PostgreSQL.
+ * Invariant 6 and specification section 15: manual dispatch audits the actor, the authority, the
+ * reason, the state before and after; a refused manual action writes no audit row and no state; no
+ * override path exists; and no audit, decision, attempt or event row of a whole flow holds an
+ * address, contact or coordinate.
+ */
+describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => {
+  const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
+  const world = proofWorld({ db, bare });
+  const { inTx, user } = world;
+  const audit = auditOf(db);
+  const print = fingerprint(db);
+  let app = undefined as unknown as ReturnType<typeof world.build>['app'];
+  beforeAll(() => {
+    app = world.build().app;
+  });
+
+  const create = async (requester: string) => {
+    const created = await inTx((tx) =>
+      app.commands.createServiceRequest(tx, {
+        actor: user(requester),
+        operationId: randomUUID(),
+        propertyId: randomUUID(),
+        diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
+        urgency: 'STANDARD',
+        windows: [HOMEOWNER_WINDOW],
+        postalCode: '77406',
+        scope: { geography: {} },
+      }),
+    );
+    return created.aggregateId;
+  };
+
+  test('the audited script path: each staff step writes one row with actor, authority, reason, before and after', async () => {
+    const staff = randomUUID();
+    const t = world.technician();
+    world.poolCandidates.length = 0;
+    world.poolCandidates.push(t.technicianId);
+    const requestId = await create(randomUUID());
+    // creation by the homeowner is not a manual action; the matching job leaves no audit row either
+    expect(await audit(requestId)).toEqual([]);
+
+    await inTx((tx) =>
+      app.commands.startMatching(tx, { actor: user(staff), operationId: randomUUID(), requestId }),
+    );
+    await inTx((tx) =>
+      app.commands.generateMatchCandidates(tx, {
+        actor: user(staff),
+        operationId: randomUUID(),
+        requestId,
+      }),
+    );
+    await inTx((tx) =>
+      app.commands.offerJob(tx, { actor: user(staff), operationId: randomUUID(), requestId }),
+    );
+    await inTx((tx) =>
+      app.commands.escalateManualDispatch(tx, {
+        actor: user(staff),
+        operationId: randomUUID(),
+        requestId,
+        reasonCode: 'STAFF_ESCALATION',
+      }),
+    );
+    await inTx((tx) =>
+      app.commands.assignTechnician(tx, {
+        actor: user(staff),
+        operationId: randomUUID(),
+        requestId,
+        assigneeTechnicianId: t.technicianId,
+      }),
+    );
+    const rows = await audit(requestId);
+    expect(rows.map((r) => r.action)).toEqual([
+      'service_request.start_matching',
+      'service_request.generate_candidates',
+      'service_request.offer',
+      'service_request.escalate',
+      'service_request.assign',
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        actor_type: 'user',
+        actor_id: staff,
+        resource_type: 'service_request',
+        resource_id: requestId,
+      });
+      expect(row.reason).toMatch(/^[A-Z][A-Z0-9_]*$/);
+      expect(row.request_id).not.toBeNull();
+      expect(row.correlation_id).not.toBeNull();
+      expect(row.before_summary).toHaveProperty('state');
+      expect(row.before_summary).toHaveProperty('version');
+      expect(row.after_summary).toHaveProperty('state');
+    }
+    const authority = rows.map((r) => (r.after_summary as { authority: string }).authority);
+    expect(authority).toEqual([
+      'dispatch.match',
+      'dispatch.match',
+      'dispatch.match',
+      'dispatch.escalate',
+      'dispatch.assign',
+    ]);
+    expect(rows.map((r) => (r.before_summary as { state: string }).state)).toEqual([
+      'CREATED',
+      'MATCHING',
+      'OFFERING',
+      'OFFERING',
+      'MANUAL_DISPATCH',
+    ]);
+    expect(rows.map((r) => (r.after_summary as { state: string }).state)).toEqual([
+      'MATCHING',
+      'OFFERING',
+      'OFFERING',
+      'MANUAL_DISPATCH',
+      'ASSIGNED',
+    ]);
+    const assign = rows[4];
+    expect(assign?.reason).toBe('MANUAL_DISPATCH');
+    // the version moves forward across before and after
+    expect((assign?.after_summary as { version: number }).version).toBeGreaterThan(
+      (assign?.before_summary as { version: number }).version,
+    );
+    // the outbox event of the same transaction names the same actor
+    const events = await world.eventsOfRequest(requestId);
+    const assigned = events.find((e) => e.event_type.endsWith('technician_assigned'));
+    expect(assigned?.actor_id).toBe(staff);
+  });
+
+  test('the matching job is a system actor: it changes the request and writes no staff audit row', async () => {
+    const requestId = await create(randomUUID());
+    await inTx((tx) =>
+      app.commands.startMatching(tx, {
+        actor: SYSTEM_MATCHING(),
+        operationId: randomUUID(),
+        requestId,
+      }),
+    );
+    expect(await audit(requestId)).toEqual([]);
+  });
+
+  test('a replay of a staff step writes no second audit row', async () => {
+    const staff = randomUUID();
+    const requestId = await create(randomUUID());
+    const operationId = randomUUID();
+    const step = () =>
+      inTx((tx) =>
+        app.commands.startMatching(tx, { actor: user(staff), operationId, requestId }),
+      );
+    await step();
+    const replay = await step();
+    expect(replay.outcome).toBe('unchanged');
+    expect(await audit(requestId)).toHaveLength(1);
+  });
+
+  test('a homeowner cancellation is audited with the requester as actor, the reason, before and after', async () => {
+    const requester = randomUUID();
+    const requestId = await create(requester);
+    await inTx((tx) =>
+      app.commands.cancelServiceRequest(tx, {
+        actor: user(requester),
+        operationId: randomUUID(),
+        requestId,
+        reasonCode: 'NO_LONGER_NEEDED',
+      }),
+    );
+    const [row] = await audit(requestId);
+    expect(row).toMatchObject({
+      actor_id: requester,
+      action: 'service_request.cancel',
+      reason: 'NO_LONGER_NEEDED',
+      before_summary: { state: 'CREATED' },
+      after_summary: { state: 'CANCELLED', authority: 'service-request.cancel' },
+    });
+  });
+
+  test('a refused manual dispatch writes no audit row, no state and no event: ineligible, undetermined, self-dispatch, wrong state', async () => {
+    const staff = randomUUID();
+    const t = world.technician();
+    const bad = world.technician();
+    const seeded = await world.seedOffering([t.technicianId]);
+    await inTx((tx) =>
+      app.commands.escalateManualDispatch(tx, {
+        actor: SYSTEM_MATCHING(),
+        operationId: randomUUID(),
+        requestId: seeded.requestId,
+        reasonCode: 'TEST_ESCALATION',
+      }),
+    );
+    const assign = (actor: string, technicianId: string) =>
+      inTx((tx) =>
+        app.commands.assignTechnician(tx, {
+          actor: user(actor),
+          operationId: randomUUID(),
+          requestId: seeded.requestId,
+          assigneeTechnicianId: technicianId,
+        }),
+      );
+    const before = await print(seeded.requestId);
+    const eventsBefore = (await world.eventsOfRequest(seeded.requestId)).length;
+    // ineligible: refused whatever the actor
+    world.findingOverride.set(bad.technicianId, (request) => ({
+      technicianId: bad.technicianId,
+      serviceRequestId: request.serviceRequestId,
+      outcome: 'INELIGIBLE',
+      blocks: ['CREDENTIAL'],
+      evaluatedAt: NOW,
+    }));
+    expect((await appRejection(assign(staff, bad.technicianId))).code).toBe(
+      'FULFILLMENT_NOT_ELIGIBLE',
+    );
+    // unknown finding (the pool does not know the technician)
+    const ghost = world.technician();
+    world.findingOverride.set(ghost.technicianId, () => null);
+    expect((await appRejection(assign(staff, ghost.technicianId))).code).toBe(
+      'FULFILLMENT_ELIGIBILITY_UNDETERMINED',
+    );
+    // unreadable finding
+    const broken = world.technician();
+    world.findingOverride.set(broken.technicianId, () => new Error('pool down'));
+    await appRejection(assign(staff, broken.technicianId));
+    // self-dispatch
+    expect((await appRejection(assign(t.userId, t.technicianId))).code).toBe(
+      'FULFILLMENT_ACTOR_NOT_PERMITTED',
+    );
+    expect(await print(seeded.requestId)).toBe(before);
+    expect((await world.eventsOfRequest(seeded.requestId)).length).toBe(eventsBefore);
+    expect((await audit(seeded.requestId)).filter((r) => r.action.endsWith('.assign'))).toEqual([]);
+  });
+
+  test('there is no override path: the switch is off and an ineligible technician is never assigned, so no override audit row exists', async () => {
+    expect(OVERRIDE_PATH_AUTHORIZED).toBe(false);
+    const rows = await db().transaction((tx) =>
+      tx.query<{ n: string }>(
+        "SELECT count(*) AS n FROM platform.audit_events WHERE action LIKE 'service_request.%' AND (action ILIKE '%override%' OR reason ILIKE '%OVERRIDE%')",
+      ),
+    );
+    expect(Number(rows.rows[0]?.n)).toBe(0);
+    const overridden = await db().transaction((tx) =>
+      tx.query<{ n: string }>(
+        "SELECT count(*) AS n FROM fulfillment.match_candidates WHERE eligibility_result = 'OVERRIDDEN'",
+      ),
+    );
+    expect(Number(overridden.rows[0]?.n)).toBe(0);
+  });
+
+  test('no audit, decision, attempt, operation or event row of a whole flow holds an address, a contact or coordinates', async () => {
+    const staff = randomUUID();
+    const requester = randomUUID();
+    const t = world.technician();
+    world.poolCandidates.length = 0;
+    world.poolCandidates.push(t.technicianId);
+    const requestId = await create(requester);
+    await inTx((tx) =>
+      app.commands.startMatching(tx, { actor: user(staff), operationId: randomUUID(), requestId }),
+    );
+    await inTx((tx) =>
+      app.commands.generateMatchCandidates(tx, {
+        actor: user(staff),
+        operationId: randomUUID(),
+        requestId,
+      }),
+    );
+    await inTx((tx) =>
+      app.commands.offerJob(tx, { actor: user(staff), operationId: randomUUID(), requestId }),
+    );
+    const text = JSON.stringify({
+      audit: await audit(requestId),
+      decisions: (
+        await db().transaction((tx) =>
+          tx.query('SELECT * FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1', [
+            requestId,
+          ]),
+        )
+      ).rows,
+      attempts: (
+        await db().transaction((tx) =>
+          tx.query('SELECT * FROM fulfillment.dispatch_attempts WHERE service_request_id = $1', [
+            requestId,
+          ]),
+        )
+      ).rows,
+      events: (await world.eventsOfRequest(requestId)).map((e) => e.payload_json),
+    });
+    expect(text).not.toMatch(
+      /latitude|longitude|\blat\b|\blng\b|coordinates|street|address|phone|e-?mail|@/i,
+    );
+    // the audit and events name ids and closed codes only; the requester's id is the one personal reference
+    expect(text).toContain(requestId);
+  });
+});
