@@ -169,6 +169,12 @@ export async function assignTechnician(
       action: 'service_request.assign',
       resource: { type: 'service_request', id: requestId },
       reason: 'MANUAL_DISPATCH',
+      before: { state: request.state, version: request.version },
+      after: {
+        state: result.request.state,
+        version: result.request.version,
+        authority: 'dispatch.assign',
+      },
     });
     await handOver(runtime, tx, operation, [result.transition], actor);
     return await view('changed');

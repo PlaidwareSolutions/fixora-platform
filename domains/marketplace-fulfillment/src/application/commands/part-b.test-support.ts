@@ -72,6 +72,8 @@ export interface WorldOptions {
   readonly active?: Active;
   readonly policyOptions?: PolicyPortOptions;
   readonly noPool?: boolean;
+  /** FIX-FUL-005: a pool of this app's own (a failing or lying source); the world's scripted pool by default. */
+  readonly pool?: CandidatePoolPort;
   /** A clock of this app's own (a command that must see a different time than the rest). */
   readonly clock?: () => Date;
 }
@@ -174,7 +176,7 @@ export function createWorld(env: {
       logger,
       database: env.db(),
       policy: port,
-      ...(options.noPool === true ? {} : { pool }),
+      ...(options.noPool === true ? {} : { pool: options.pool ?? pool }),
       technicians: {
         techniciansOfUser: async (userId) => {
           await hooks.identity?.(userId);

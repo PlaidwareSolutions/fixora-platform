@@ -285,6 +285,76 @@ export async function audit(tx: Transaction, input: AuditEventInput): Promise<vo
   await recordAuditEvent(tx, input);
 }
 
+/**
+ * The audit row of a STAFF-run dispatch step (FIX-FUL-005 F-2; OD-W4-01: the audited script runs
+ * `StartMatching`, `GenerateMatchCandidates` and `OfferJob` under a named staff actor). Written in
+ * the command's own transaction, only when the call changed something and the actor is a user (the
+ * matching job is a system actor and is recorded by its transitions): actor, action, resource, the
+ * reason code, the request's state and version before, and its state, version and the permission the
+ * route authorised after. Ids and closed codes only: no address, contact or coordinates.
+ */
+export async function auditedStaffRun<
+  T extends {
+    readonly request: { readonly state: string; readonly version: number };
+    readonly reason?: string | null;
+  },
+>(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  spec: {
+    readonly actor: unknown;
+    readonly requestId: unknown;
+    readonly action: string;
+    readonly authority: string;
+  },
+  work: () => Promise<CommandResult<T>>,
+): Promise<CommandResult<T>> {
+  const { actor, requestId } = spec;
+  if (!isRecord(actor) || actor.type !== 'user' || !isUuid(actor.userId) || !isUuid(requestId)) {
+    return work(); // an invalid call is refused by the command itself, before anything is written
+  }
+  const before = await runtime.requests.loadServiceRequest(tx, requestId);
+  const result = await work();
+  if (result.outcome === 'changed' && before !== undefined) {
+    await audit(tx, {
+      actor: { type: 'user', id: actor.userId },
+      action: spec.action,
+      resource: { type: 'service_request', id: requestId },
+      reason: result.data.reason ?? 'STAFF_DISPATCH_STEP',
+      before: { state: before.state, version: before.version },
+      after: {
+        state: result.data.request.state,
+        version: result.data.request.version,
+        authority: spec.authority,
+      },
+    });
+  }
+  return result;
+}
+
+/** `observed` for a staff-runnable dispatch step: the audit row of `auditedStaffRun` is written inside the observed work. */
+export async function observedStaffRun<
+  T extends {
+    readonly request: { readonly state: string; readonly version: number };
+    readonly reason?: string | null;
+  },
+>(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  spec: {
+    readonly operation: string;
+    readonly actor: unknown;
+    readonly requestId: string;
+    readonly action: string;
+    readonly authority: string;
+  },
+  work: () => Promise<CommandResult<T>>,
+): Promise<CommandResult<T>> {
+  return observed(runtime, spec.operation, spec.requestId, () =>
+    auditedStaffRun(runtime, tx, spec, work),
+  );
+}
+
 /** Counts and logs the outcome of a command, whatever it was; telemetry never fails the work. */
 export async function observed<T>(
   runtime: FulfillmentRuntime,

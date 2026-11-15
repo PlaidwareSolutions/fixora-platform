@@ -95,6 +95,8 @@ export interface PolicyPortOptions {
   /** Only a version scoped exactly like this resolves; any other scope has no active version. */
   readonly matchScope?: unknown;
   readonly valuesFail?: boolean;
+  /** The version label the decision names (`v<n>`); `v1` when absent. Read at every evaluation. */
+  readonly version?: () => string;
   /** Called on every evaluation, before it answers. */
   readonly onEvaluate?: (request: PolicyRequest) => Promise<void> | void;
 }
@@ -129,7 +131,7 @@ export function policyPort(
       return {
         decisionId: randomUUID(),
         policyName: request.policyName,
-        policyVersion: 'v1',
+        policyVersion: options.version?.() ?? 'v1',
         outcome: result.outcome as 'allow' | 'deny' | 'review',
         reasonCodes: result.reasons,
       };

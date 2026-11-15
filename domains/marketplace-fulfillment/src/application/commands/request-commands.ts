@@ -33,6 +33,7 @@ import {
   type FulfillmentRuntime,
   actorNotPermitted,
   audit,
+  observedStaffRun,
   claimOperation,
   evaluatePolicy,
   handOver,
@@ -256,28 +257,39 @@ export async function startMatching(
   const actor = userOrMatchingJob(runtime, operation, input.actor);
   const requestId = readId(input.requestId, 'requestId');
   readId(input.operationId, 'operationId');
-  return observed(runtime, operation, requestId, async () => {
-    if (
-      !(await claimOperation(
-        runtime,
-        tx,
-        { type: 'ServiceRequest', id: requestId },
-        input.operationId,
-        operation,
-      ))
-    ) {
-      return {
-        outcome: 'unchanged',
-        aggregateId: requestId,
-        data: toResult(await loadOrThrow(runtime, tx, requestId)),
-      };
-    }
-    const request = await loadOrThrow(runtime, tx, requestId);
-    const move = startMatchingRule(request);
-    const saved = await runtime.requests.saveServiceRequest(tx, move.change);
-    await handOver(runtime, tx, operation, [move.transition], actor);
-    return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
-  });
+  return observedStaffRun(
+    runtime,
+    tx,
+    {
+      operation,
+      actor: input.actor,
+      requestId,
+      action: 'service_request.start_matching',
+      authority: 'dispatch.match',
+    },
+    async () => {
+      if (
+        !(await claimOperation(
+          runtime,
+          tx,
+          { type: 'ServiceRequest', id: requestId },
+          input.operationId,
+          operation,
+        ))
+      ) {
+        return {
+          outcome: 'unchanged',
+          aggregateId: requestId,
+          data: toResult(await loadOrThrow(runtime, tx, requestId)),
+        };
+      }
+      const request = await loadOrThrow(runtime, tx, requestId);
+      const move = startMatchingRule(request);
+      const saved = await runtime.requests.saveServiceRequest(tx, move.change);
+      await handOver(runtime, tx, operation, [move.transition], actor);
+      return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };
+    },
+  );
 }
 
 export interface EscalateManualDispatchInput {
@@ -326,6 +338,11 @@ export async function escalateManualDispatch(
         action: 'service_request.escalate',
         resource: { type: 'service_request', id: requestId },
         reason: input.reasonCode,
+        before: { state: request.state, version: request.version },
+        after: {
+          state: records.find((r) => r.aggregate === 'ServiceRequest')?.to ?? null,
+          authority: 'dispatch.escalate',
+        },
       });
     }
     await handOver(runtime, tx, operation, records, actor);
@@ -427,6 +444,8 @@ export async function cancelServiceRequest(
       action: 'service_request.cancel',
       resource: { type: 'service_request', id: requestId },
       reason: input.reasonCode,
+      before: { state: request.state, version: request.version },
+      after: { state: saved.state, version: saved.version, authority: 'service-request.cancel' },
     });
     await handOver(runtime, tx, operation, records, actor);
     return { outcome: 'changed', aggregateId: requestId, data: toResult(saved) };

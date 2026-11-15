@@ -301,7 +301,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     routed_to: data.routedTo,
     reason: data.reason,
     admitted: data.admitted,
-    ...(data.offer === undefined ? {} : { offer: data.offer }),
+    // the contract's `offer` is an optional object, never null: no offer made is no property (FIX-FUL-005 F-3)
+    ...(data.offer === undefined || data.offer === null ? {} : { offer: data.offer }),
   });
 
   return [
