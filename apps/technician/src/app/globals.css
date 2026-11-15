@@ -35,14 +35,17 @@ a {
 }
 header.shell {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--line);
 }
 header.shell ul {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -158,4 +161,10 @@ ul.plain {
   .profile dl {
     grid-template-columns: 1fr;
   }
+}
+
+/* FIX-TECH-004: radio buttons sit inline with their label text */
+input[type='radio'] {
+  width: auto;
+  min-height: auto;
 }

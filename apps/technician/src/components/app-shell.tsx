@@ -40,6 +40,16 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             ) : null}
             {signedIn ? (
               <li>
+                <Link href={ROUTES.schedule}>Schedule</Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              <li>
+                <Link href={ROUTES.availability}>Availability</Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              <li>
                 <button
                   type="button"
                   onClick={() => {
