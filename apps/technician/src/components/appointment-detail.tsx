@@ -30,7 +30,7 @@ import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
-import { ROUTES } from '../lib/routes';
+import { ROUTES, briefPath } from '../lib/routes';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { WindowText } from './appointments';
@@ -669,10 +669,18 @@ function DetailContent({
     );
   }
   const { appointment } = detail;
+  const briefHref = briefPath(appointment.requestId);
   return (
     <>
       {BACK}
       <AppointmentCard appointment={appointment} area={area} />
+      {briefHref === undefined ? null : (
+        <p>
+          <Link href={briefHref} data-testid="open-brief">
+            Open the diagnostic brief
+          </Link>
+        </p>
+      )}
       {detail.phase === 'sending' ? (
         <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
           <h2>Sending your {verb(detail.action)}</h2>

@@ -338,7 +338,8 @@ test.describe('the appointment detail: address and contact only when the respons
     await expect(page.getByTestId('cancel')).toHaveCount(0);
     for (const body of [
       await page.locator('main').innerText(),
-      await page.locator('main').innerHTML(),
+      // the request id is only in the brief link's path (FIX-TECH-006), never in text
+      (await page.locator('main').innerHTML()).replace(/href="[^"]*"/g, ''),
     ]) {
       expect(body).not.toMatch(/Hostile|555-0100|99999999/);
     }

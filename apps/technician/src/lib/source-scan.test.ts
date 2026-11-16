@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { APPOINTMENT_ACTION_OPERATIONS } from './appointment-actions';
 import { APPOINTMENT_OPERATIONS } from './appointments';
 import { AVAILABILITY_OPERATIONS } from './availability';
+import { BRIEF_OPERATIONS } from './brief';
 import { CONTEXT_OPERATIONS } from './context';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
@@ -67,6 +68,7 @@ describe('FIX-TECH-001 source scans', () => {
         ...APPOINTMENT_OPERATIONS,
         ...APPOINTMENT_ACTION_OPERATIONS,
         ...AVAILABILITY_OPERATIONS,
+        ...BRIEF_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -228,7 +230,7 @@ describe('FIX-TECH-001 source scans', () => {
     for (const attribute of detail.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
       const value = attribute[1] ?? '';
       if (value === 'mapsHref') mapsHrefs += 1;
-      else expect(value, attribute[0]).toMatch(/^ROUTES\./);
+      else expect(value, attribute[0]).toMatch(/^(ROUTES\.|briefHref$)/);
     }
     expect(mapsHrefs).toBe(1);
     expect(detail.match(/\bmapsHref\s*=(?!=)/g)).toHaveLength(1);
@@ -270,5 +272,86 @@ describe('FIX-TECH-001 source scans', () => {
         /timeZone:\s*(?!\s*'UTC')|America\/|toLocale|getTimezoneOffset/,
       );
     }
+  });
+});
+
+describe('FIX-TECH-006 brief source scans', () => {
+  const briefFiles = [
+    'lib/brief.ts',
+    'components/brief.tsx',
+    'app/jobs/[requestId]/brief/page.tsx',
+  ];
+
+  it('the brief files exist and are scanned', () => {
+    for (const name of briefFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('persists nothing, logs nothing and caches nothing', () => {
+    for (const name of briefFiles) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\./,
+      );
+      expect(text, name).not.toMatch(
+        /router\.|useRouter|searchParams|useSearchParams|pushState|replaceState/,
+      );
+    }
+  });
+
+  it('builds no href, window location or script from server data, and no markup from a string', () => {
+    for (const name of briefFiles) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /dangerouslySetInnerHTML|innerHTML|window\.open|location\.(href|assign|replace)/,
+      );
+      expect(text, name).not.toMatch(
+        /\b(tel|mailto|sms|geo):|maps-link|maps\.google|openstreetmap/i,
+      );
+    }
+    // the screen's only link is the way back, a route of this app
+    const screen = code(join(SRC, 'components/brief.tsx'));
+    for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^ROUTES\./);
+    }
+    // the app's one allowed place for a link of its own into the brief: the appointment detail
+    expect(code(join(SRC, 'components/appointment-detail.tsx'))).toContain(
+      'briefPath(appointment.requestId)',
+    );
+  });
+
+  it('reads the media fields and the link in the parse module alone; the link is never reported', () => {
+    for (const name of briefFiles.filter((n) => n !== 'lib/brief.ts')) {
+      expect(code(join(SRC, name)), name).not.toMatch(/read_url|expires_at|asset_id|content_type/);
+    }
+    // the only use of the validated link in a component is the src of a media element
+    const screen = code(join(SRC, 'components/brief.tsx'));
+    for (const use of screen.matchAll(/\.url\b/g)) {
+      expect(screen.slice(Math.max(0, use.index - 12), use.index), use[0]).toMatch(/src=\{item$/);
+    }
+    for (const name of briefFiles) expect(code(join(SRC, name)), name).not.toMatch(/\breport\(/);
+  });
+
+  it('holds no price, currency, estimate, address or contact word and states no reason for a refusal', () => {
+    for (const name of briefFiles) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /\$\{?\s*\d|currency|\bprice|\bquote|estimate|street|address|phone|email/i,
+      );
+    }
+    // copy is claimed only from a code that proves it: the refusal and the not-ready view hold no reason words
+    const screen = code(join(SRC, 'components/brief.tsx'));
+    const refused = /case 'refused':[\s\S]*?case 'unreadable'/.exec(screen)?.[0] ?? '';
+    expect(refused).not.toBe('');
+    expect(refused).not.toMatch(/assign|cancel|ended|suspend|removed|permission|company|account/i);
+  });
+
+  it('holds no write: no form, input, textarea or button other than the two read retries', () => {
+    const screen = code(join(SRC, 'components/brief.tsx'));
+    expect(screen).not.toMatch(/<form|<input|<textarea|<select|contentEditable|onSubmit/);
+    expect(screen.match(/<button/g)?.length).toBe(3);
   });
 });

@@ -11,7 +11,7 @@ const appt = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   startsAt: '2030-01-05T15:00:00Z',
   endsAt: '2030-01-05T17:00:00Z',
   version: 1,
-  requestId: 'REQUEST-ID-NEVER-SHOWN',
+  requestId: '99999999-9999-4999-8999-999999999999',
   allowed: [],
   disclosure: null,
   ...over,
@@ -41,7 +41,16 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(out).not.toMatch(/has not sent/);
     expect(out).not.toMatch(/data-testid="appointment-(address|contact)/);
     expect(out).toContain('data-testid="no-actions"');
-    expect(out).not.toMatch(/<button|REQUEST-ID/);
+    // the request id is in the brief link's path and nowhere on the screen (FIX-TECH-006)
+    expect(out).toContain('href="/jobs/99999999-9999-4999-8999-999999999999/brief"');
+    expect(out.replace(/href="[^"]*"/g, '')).not.toMatch(/<button|99999999/);
+  });
+  it('draws no brief link, and does not crash, when the request id is not a UUID', () => {
+    for (const requestId of ['a\uD800', '..', '', 'REQUEST-ID']) {
+      const out = html({ phase: 'ready', appointment: appt({ requestId }), form: 'none' });
+      expect(out).not.toContain('open-brief');
+      expect(out).not.toContain('/jobs/');
+    }
   });
   it('an unstated area is stated as unstated; a pending area reads loading', () => {
     expect(html(ready(), null)).toContain('Area not stated');
