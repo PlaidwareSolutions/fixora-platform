@@ -708,7 +708,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012'
   priority: P0
   status: PLANNED
 - id: FIX-SVC-002
@@ -717,7 +717,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: '-'
-  deps: FIX-SVC-001
+  deps: 'FIX-SVC-001, FIX-SVC-003, FIX-FUL-002, FIX-RISK-002, FIX-ID-005, FIX-API-003, FIX-API-004, FIX-DATA-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014'
   priority: P0
   status: PLANNED
 - id: FIX-SVC-003
@@ -726,7 +726,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: '-'
-  deps: FIX-SVC-001
+  deps: 'FIX-SVC-001'
   priority: P0
   status: PLANNED
 - id: FIX-SVC-004
@@ -735,7 +735,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: '-'
-  deps: FIX-SVC-002,FIX-EVT-002
+  deps: 'FIX-SVC-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-FUL-004'
   priority: P0
   status: PLANNED
 - id: FIX-SVC-005
@@ -744,7 +744,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: '-'
-  deps: FIX-SVC-002
+  deps: 'FIX-SVC-002, FIX-SVC-004, FIX-ID-005, FIX-RISK-002'
   priority: P0
   status: PLANNED
 - id: FIX-COM-001
@@ -852,7 +852,7 @@ requirements:
   wave: 5
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-SVC-004
+  deps: 'FIX-RISK-002, FIX-RISK-004, FIX-SVC-004'
   priority: P1
   status: PLANNED
 - id: FIX-RISK-008
@@ -1177,7 +1177,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: Homeowner/Technician/Ops
-  deps: FIX-SVC-001,FIX-VS-004
+  deps: 'FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-HO-011, FIX-VS-004'
   priority: P0
   status: PLANNED
 - id: FIX-VS-006
@@ -1186,7 +1186,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: Homeowner/Technician/Ops
-  deps: FIX-VS-005
+  deps: 'FIX-VS-005, FIX-TECH-009, FIX-HO-012'
   priority: P0
   status: PLANNED
 - id: FIX-VS-007
@@ -1339,7 +1339,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-HO-009, FIX-TECH-008'
   priority: P1
   status: PLANNED
 - id: FIX-HO-012
@@ -1348,7 +1348,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-HO-011, FIX-TECH-009, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-ID-005, ADR-0014'
   priority: P1
   status: PLANNED
 - id: FIX-HO-013
@@ -1492,7 +1492,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-TECH-005, FIX-TECH-006'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-008
@@ -1501,7 +1501,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-007, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-009
@@ -1510,7 +1510,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-008, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-010
@@ -1519,7 +1519,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-007, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-DATA-004, FIX-DEP-005, FIX-SEC-002'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-011
@@ -1528,7 +1528,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-008, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-012
@@ -1537,7 +1537,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-013
@@ -1555,7 +1555,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-001, FIX-SUP-002, FIX-SUP-004, FIX-RISK-010'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-015
@@ -1564,7 +1564,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-001, FIX-HO-001, FIX-TECH-016'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-016
@@ -1573,7 +1573,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-001, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-010, FIX-TECH-012, FIX-API-003, FIX-API-004'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-017
@@ -1582,7 +1582,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-016'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-018
@@ -1591,7 +1591,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-005, FIX-TECH-016'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-019
@@ -1600,7 +1600,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-014, FIX-TECH-015, FIX-TECH-016, FIX-TECH-017, FIX-TECH-018, FIX-OBS-002'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-001
@@ -1816,7 +1816,7 @@ requirements:
   wave: 5
   owner: platform
   clients: Contractor
-  deps: FIX-FUL (Wave 4),FIX-SVC (Wave 5)
+  deps: 'FIX-CON-001, FIX-CON-003, FIX-FUL-002, FIX-FUL-004, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005'
   priority: P1
   status: PLANNED
 - id: FIX-CON-010

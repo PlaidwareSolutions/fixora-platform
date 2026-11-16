@@ -1,16 +1,16 @@
 # FIX-CON-009 - Job/performance reporting
 
-**Status:** DRAFT  
+**Status:** READY
 **Wave:** 5 - Service Execution / Scope Change  
-**Sequence:** moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08); sequenced when its wave is planned  
+**Sequence:** 15 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
 **Priority:** P1  
 **Owner:** platform  
 **Participating domains:** Later domains through the API  
 **Client applications:** Contractor  
-**Dependencies:** FIX-FUL (Wave 4), FIX-SVC (Wave 5)  
+**Dependencies:** FIX-CON-001, FIX-CON-003, FIX-FUL-002, FIX-FUL-004, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005 (correction W5-C4, applied 2026-11-16); OD-W5-15 (decided 2026-11-16, round 17: counts and statuses of own-organization work only)  
 **Required reading:** Contractor App Specification; Client Experience Standard; FIX-HO-001 record (shell, generated client, session, E2E harness); ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-3/outline.md`; `docs/execution/wave-3/founder-decisions-needed.md`
 
-> Early draft from the Wave 3 outline. It is not approved and has no plan. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the outline's, not the catalog's (W3-C2, a proposal). Its move out of Wave 3 is a proposal (W3-C3, OD-W3-12); the sequence approval of 2026-11-07 does not cover it.
+> Early draft from the Wave 3 outline, READY for planning: the Wave 5 sequence, this row at position 15, was approved by the owner in founder round 17 on 2026-11-16 (`docs/01-business/founder-decisions/founder-round-17.md`), and correction W5-C4 applied its real dependencies. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned.
 
 ## Business Objective
 

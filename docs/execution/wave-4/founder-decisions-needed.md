@@ -103,6 +103,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 
+**Decided in part 2026-11-16 (founder, round 17): the suspended-but-assigned halves (FIX-VS-004 GAP-1 and GAP-2) and decline reasons.** GAP-1: every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a non-ACTIVE assignee with the proof the diagnostic-brief route already uses; the frozen visit surfaces to a person through the OD-W5-02 exception path. GAP-2: one audited staff transition from ASSIGNED or SCHEDULED to MANUAL_DISPATCH (actor and reason recorded; the assignment and open offers withdrawn), after which the proven person-resolves path (`assignTechnician`) takes over; a Marketplace Fulfillment specification amendment with wording closed at the consuming plan. The two `test.fails` pins in the FIX-VS-004 suite become matrix rows when built. Decline reasons stay absent for the pilot (FIX-TECH-003 hand-off H-1): a decline carries no reason until matching data needs one. Cancellation, no-show and unfulfilled-request rules remain open with counsel.
+
 - **Question.** Who may cancel a request or appointment and until when, what is recorded when a technician or homeowner does not show, when a request is declared unfulfilled, and what follows? Fees are Commerce (Wave 6); penalties and suspension thresholds are FD-09.
 - **Blocks.** FIX-FUL-002, 003, 004, FIX-HO-008, 009, FIX-TECH-003, 004; ambiguity A-1.
 - **Options.** (A) Wave 4 records cancellations, no-shows and unfulfilled outcomes with a closed reason list and applies no fee and no penalty. (B) Apply consequences now (needs FD-09 thresholds and Commerce, which do not exist).
@@ -150,6 +152,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-15 Whether an assigned technician may see the homeowner's captured media, and under which consent (founder with counsel; raised by the FIX-TECH-006 plan)
 
+**Decided 2026-11-16 (founder, round 17): option A.** A new, separate consent asked at booking ("share my photos and recordings with the technician assigned to my request"), declinable without losing the booking; the technician sees media only while the assignment is live. Counsel confirms the wording before the flip. At the flip: the release condition checks the consent, the technician CSP gains the signed-link origin in `img-src`/`media-src`, and a real-device pass runs. Until the wording and the flip, the fail-closed placeholder stands (`media.state = "NOT_RELEASED"`).
+
 - **Question.** The homeowner's photos, video and audio were captured under the `media_capture` and `audio_narration` consents, written for capture and analysis (FIX-DIAG-004). Does either consent, or a new one, cover showing that media to the technician assigned to the request, and for how long? FD-14 covers one-year retention of raw media, not onward viewing.
 - **Blocks.** Switching on media in the technician brief (FIX-TECH-006 Part A builds and tests the short-lived link path; Part B shows what the server releases). Nothing else.
 - **Options.** (A) A new, separate consent asked at booking ("share my photos and recordings with the technician assigned to my request") that the homeowner may decline without losing the booking; the technician then sees media only while the assignment is live. (B) Treat the existing capture consents as covering the assigned technician, with counsel-approved wording at capture. (C) Never show raw media to a technician: the brief carries the governed words only.
@@ -157,6 +161,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** The brief returns `media.state = "NOT_RELEASED"` and no link is ever minted (`technicianMediaReleased` is off). Flipping it is the decision's consequence, together with a consent check in the release condition; it is not a redesign. Revisit at release time: the stop check and a future media read run in separate transactions, so a response of `state: READY` with `media: NOT_RELEASED` is a possible transient pairing (a stop committing between the two reads); the media read rechecks the stop and fails closed, so nothing leaks.
 
 ### OD-W4-16 Which property facts an assigned technician may see (founder (privacy); raised by the FIX-TECH-006 plan)
+
+**Decided 2026-11-16 (founder, round 17): option A.** A governed allowlist keyed as (subject, attribute) pairs, starting from today's minimal set; the founder names each added attribute; never provenance, actors or dispute detail. The allowlist stays empty until the founder names attributes, so today's fail-closed behaviour is unchanged; the DISPUTED-fact handling is decided with the first added attribute.
 
 - **Question.** The requirement says the brief shows "the property context they are allowed to see". Which attributes of the Digital Twin are that context (for example equipment category, model, serial, age, last service, system type)? Which are never shown (for example anything about the household or the person)?
 - **Blocks.** Any fact, beyond the equipment's category, model and serial and the system categories, appearing in the technician brief.

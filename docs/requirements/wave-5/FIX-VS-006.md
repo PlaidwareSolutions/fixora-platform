@@ -1,8 +1,8 @@
 # FIX-VS-006 - Scope change approval end-to-end Vertical Slice
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 23 of 23 (PROPOSED; see `docs/execution/wave-5/execution-sequence.md`). Two parts, as FIX-VS-005. The payment-adjustment half of the roadmap gate is Wave 6 evidence unless W5-C6 decides otherwise.
+**Sequence:** 23 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Two parts, as FIX-VS-005. The payment-adjustment half of the roadmap gate is Wave 6 evidence unless W5-C6 decides otherwise.
 **Priority:** P0
 **Owner:** service-execution
 **Participating domains:** Service Execution, Customer & Identity, Trust & Risk
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-VS-005, FIX-TECH-009, FIX-HO-012
 **Required reading:** Revised roadmap section 13 (Phase G); FIX-VS-005 record; the requirement files above; `docs/execution/wave-5/outline.md`
 
-> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **DRAFT: the Wave 5 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 and Wave 4 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **READY for planning: the owner approved the sequence and OD-W5-01 in founder round 17 on 2026-11-16** (`docs/01-business/founder-decisions/founder-round-17.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, applied 2026-11-16). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
