@@ -1,0 +1,97 @@
+# FIX-HO-012 - Scope-change approval/rejection
+
+**Status:** DRAFT
+**Wave:** 5 - Service Execution / Scope Change
+**Sequence:** 10 of 23 (PROPOSED; see `docs/execution/wave-5/execution-sequence.md`).
+**Priority:** P1
+**Owner:** platform
+**Participating domains:** Service Execution, Customer & Identity through the API
+**Client applications:** Homeowner
+**Dependencies:** FIX-HO-011, FIX-TECH-009, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-ID-005, ADR-0014
+**Required reading:** Homeowner App Specification (sections 1 to 8, 10, 12, 14, 16 to 22 and journey 5); API and Contract Specification section 13; Client Experience Standard; FIX-HO-001 and FIX-HO-009 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-5/outline.md`; `docs/execution/wave-5/founder-decisions-needed.md`
+
+> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **DRAFT: the Wave 5 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 and Wave 4 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Let the homeowner review a proposed scope change as a delta and approve or reject it, with the server deciding, so no extra work happens without their current approval.
+
+## User / Actor
+
+The homeowner entitled to approve (OD-W5-05).
+
+## Preconditions
+
+- Every dependency is DONE.
+
+## Primary Flow
+
+1. From the service page, open the pending scope change: show what changes against the current version.
+2. Approve or reject; require recent sign-in where ADR-0014 and the server demand it.
+3. Show the server-confirmed outcome; on a stale version show a conflict and the current delta, never an overwrite.
+
+## Business Rules / Invariants
+
+- Approval is server-authoritative; no extra work without valid approval; a stale scope version conflicts (invariants 3 and 4).
+- Approval and rejection require strong identity and are audited (specification section 18).
+- The screen shows no price or payment commitment until OD-W5-04 is decided, and release to real homeowners is gated on counsel-approved wording.
+- Pending approvals are never cached by a service worker (Client Experience Standard section 10).
+
+## Policy Decisions
+
+None: the client holds no policy. Server decisions are displayed, not recomputed.
+
+## Authorization
+
+Server-side. The client hides what the server refuses; it never grants.
+
+## API Contracts
+
+`ApproveScopeChange`, `RejectScopeChange`, `GetCustomerApprovalStatus`, `GetCurrentScope`.
+
+## Events Published
+
+None.
+
+## Events Consumed
+
+None.
+
+## Background Jobs
+
+None.
+
+## Data Changes
+
+None (client only; local cache and drafts follow the Client Experience Standard and are non-authoritative).
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
+
+## Acceptance Criteria
+
+- [ ] Approve and reject round-trip and show the server-confirmed outcome.
+- [ ] A stale version shows a conflict and writes nothing.
+- [ ] A non-entitled actor is refused with the non-participant answer.
+- [ ] A weak or expired sign-in is asked to re-authenticate.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- The technician's screen (FIX-TECH-009).
+- Notifications (Wave 7; OD-W5-07).
+- Payment adjustment (Wave 6).
+
+## Open Decisions
+
+OD-W5-03, OD-W5-04, OD-W5-05, OD-W5-06, OD-W5-07.
+
+Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the Wave 2 to Wave 4 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
