@@ -9,7 +9,7 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
  * token or answer. Entries are keyed by subject (an appointment id or a technician id). Storage may
  * be unavailable; every access is guarded and the screen works from memory then.
  */
-export type ActionKind = 'reschedule' | 'cancel' | 'availability';
+export type ActionKind = 'reschedule' | 'cancel' | 'availability' | 'en_route' | 'arrived';
 export type Payload = Readonly<Record<string, unknown>>;
 
 export interface ActionIntent {
@@ -18,8 +18,15 @@ export interface ActionIntent {
   readonly idempotencyKey: string;
   readonly correlationId: string;
   readonly payload: Payload;
-  /** Epoch milliseconds, device clock: used only to drop an entry the server has forgotten. */
+  /**
+   * Epoch milliseconds, device clock: the time of the tap. It drops an entry the server has
+   * forgotten and is the ORIGINAL time shown for a tap made offline (FIX-TECH-005).
+   */
   readonly createdAt: number;
+  /** The tap was made while the device was offline (FIX-TECH-005, journey 7). Never cleared. */
+  readonly offline: boolean;
+  /** False only for an offline tap that has not been sent yet (queued). */
+  readonly sent: boolean;
 }
 
 export const ACTION_INTENTS_STORAGE_KEY = 'fixora.technician.action-intents.v1';
@@ -27,7 +34,7 @@ export const ACTION_INTENTS_STORAGE_KEY = 'fixora.technician.action-intents.v1';
 /** FD-14 statement 8: after 30 days the server forgets an idempotency key, so a stored one is useless. */
 export const ACTION_INTENT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-const ACTIONS: readonly string[] = ['reschedule', 'cancel', 'availability'];
+const ACTIONS: readonly string[] = ['reschedule', 'cancel', 'availability', 'en_route', 'arrived'];
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -42,7 +49,9 @@ export type Begun =
 export interface ActionIntentStore {
   get(subjectId: string): ActionIntent | undefined;
   /** The stored intent when it is the same action and payload; a new one (persisted at once) when none; else blocked. */
-  begin(subjectId: string, action: ActionKind, payload: Payload): Begun;
+  begin(subjectId: string, action: ActionKind, payload: Payload, offline?: boolean): Begun;
+  /** An offline tap is now being sent: it stays an "offline" tap but is no longer queued. */
+  markSent(subjectId: string): void;
   /** Removes the intent: the server answered definitively. */
   resolve(subjectId: string): void;
 }
@@ -94,6 +103,8 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
         correlationId: item.correlationId,
         payload: item.payload,
         createdAt: item.createdAt,
+        offline: item.offline === true,
+        sent: item.sent !== false,
       });
     }
   }
@@ -128,7 +139,7 @@ export function createActionIntentStore(
   };
   return Object.freeze({
     get: find,
-    begin(subjectId: string, action: ActionKind, payload: Payload): Begun {
+    begin(subjectId: string, action: ActionKind, payload: Payload, offline = false): Begun {
       const existing = find(subjectId);
       if (existing !== undefined) {
         return existing.action === action && canonical(existing.payload) === canonical(payload)
@@ -143,6 +154,8 @@ export function createActionIntentStore(
         correlationId: made.correlationId,
         payload: Object.freeze({ ...payload }),
         createdAt: now(),
+        offline,
+        sent: !offline,
       });
       memory.set(subjectId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different subject survives
@@ -151,6 +164,16 @@ export function createActionIntentStore(
         intent,
       ]);
       return { kind: 'intent', intent };
+    },
+    markSent(subjectId: string) {
+      const held = find(subjectId);
+      if (held === undefined || held.sent) return;
+      const sent: ActionIntent = Object.freeze({ ...held, sent: true });
+      memory.set(subjectId, sent);
+      writeAll(storage, [
+        ...readAll(storage, now()).filter((i) => i.subjectId !== subjectId),
+        sent,
+      ]);
     },
     resolve(subjectId: string) {
       memory.delete(subjectId);

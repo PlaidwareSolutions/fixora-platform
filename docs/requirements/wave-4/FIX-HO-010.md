@@ -1,6 +1,6 @@
 # FIX-HO-010 - Technician ETA/status
 
-**Status:** READY  
+**Status:** IN PROGRESS  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 12 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`)  
 **Priority:** P1  

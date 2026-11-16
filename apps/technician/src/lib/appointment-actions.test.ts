@@ -10,6 +10,9 @@ import {
   reasonLabel,
   resolvesIntent,
   sendCancel,
+  sendProgress,
+  settleArrived,
+  settleEnRoute,
   sendReschedule,
   settleCancel,
   settleReschedule,
@@ -54,7 +57,7 @@ function scripted(...answers: ApiResult<unknown>[]) {
 const session = { withRenewal: <T>(call: () => Promise<T>) => call() } as never;
 const instant = { sleep: () => Promise.resolve(), backoffMs: 0 };
 const intent = (
-  action: 'reschedule' | 'cancel',
+  action: 'reschedule' | 'cancel' | 'en_route' | 'arrived',
   payload: Record<string, unknown>,
 ): ActionIntent => ({
   subjectId: 'a1',
@@ -63,6 +66,8 @@ const intent = (
   correlationId: '22222222-2222-4222-8222-222222222222',
   payload,
   createdAt: 1,
+  offline: false,
+  sent: true,
 });
 const appointment = (state = 'RESCHEDULED') => ({
   appointment: {
@@ -105,9 +110,11 @@ describe('the input checks are structural only', () => {
     expect(reasonLabel('__proto__')).toBe('__proto__');
     expect(reasonLabel('OTHER')).toBe('Another reason');
   });
-  it('names exactly the two writes', () => {
+  it('names exactly the four writes (reschedule, cancel, en route, arrived)', () => {
     expect([...APPOINTMENT_ACTION_OPERATIONS].sort()).toEqual([
       'cancelAppointmentAsTechnician',
+      'markTechnicianArrived',
+      'markTechnicianEnRoute',
       'rescheduleAppointmentAsTechnician',
     ]);
   });
@@ -232,5 +239,70 @@ describe('settled states by code only (D8)', () => {
     const settled = await settle(failure(404, 'FULFILLMENT_APPOINTMENT_NOT_FOUND'));
     expect(settled).toEqual({ kind: 'failed', state: 'not_found', reference: 'ref-1' });
     expect(JSON.stringify(settled)).not.toContain('SERVER TEXT');
+  });
+});
+
+describe('the en-route and arrival taps (FIX-TECH-005)', () => {
+  it('en route sends an empty body with the stored key to the en-route operation', async () => {
+    const { api, seen } = scripted(ok(appointment('EN_ROUTE')));
+    const outcome = await sendProgress(api, session, 'a1', intent('en_route', {}));
+    expect(settleEnRoute(outcome)).toMatchObject({
+      kind: 'en_route',
+      appointment: { state: 'EN_ROUTE' },
+    });
+    expect(seen[0]?.operation).toBe('markTechnicianEnRoute');
+    expect(seen[0]?.input).toMatchObject({
+      params: { appointmentId: 'a1' },
+      body: {},
+      idempotencyKey: '11111111-1111-4111-8111-111111111111',
+    });
+  });
+  it('arrived uses the arrival operation, and no body field can carry a position or a time', async () => {
+    const { api, seen } = scripted(ok(appointment('ARRIVED')));
+    const outcome = await sendProgress(api, session, 'a1', intent('arrived', { lat: 1, at: 2 }));
+    expect(settleArrived(outcome)).toMatchObject({ kind: 'arrived' });
+    expect(seen[0]?.operation).toBe('markTechnicianArrived');
+    expect(seen[0]?.input.body).toEqual({});
+  });
+  it('a lost response is retried with the SAME key; the key never changes', async () => {
+    const { api, seen } = scripted(
+      down('timeout'),
+      down('network'),
+      ok(appointment('EN_ROUTE'), true),
+    );
+    const outcome = await sendProgress(api, session, 'a1', intent('en_route', {}), instant);
+    expect(settleEnRoute(outcome).kind).toBe('en_route');
+    expect(new Set(seen.map((s) => s.input.idempotencyKey)).size).toBe(1);
+  });
+  it('each refusal code is its own state; no reason is claimed beyond the code', async () => {
+    const settle = async (answer: ApiResult<never>) => {
+      const { api } = scripted(answer);
+      return settleEnRoute(await sendProgress(api, session, 'a1', intent('en_route', {}), instant));
+    };
+    expect((await settle(failure(409, 'FULFILLMENT_INVALID_STATE_TRANSITION'))).kind).toBe(
+      'not_allowed',
+    );
+    expect(
+      await settle(
+        failure(409, 'FULFILLMENT_PRECONDITION_NOT_MET', { precondition: 'ASSIGNMENT_ENDED' }),
+      ),
+    ).toEqual({ kind: 'precondition' });
+    expect((await settle(failure(409, 'FULFILLMENT_WRITE_CONFLICT'))).kind).toBe('reread');
+    expect((await settle(failure(403, 'FULFILLMENT_ACTOR_NOT_PERMITTED'))).kind).toBe('forbidden');
+  });
+  it('an unknown outcome keeps the key; a definitive refusal resolves it', async () => {
+    for (const lost of [down('timeout'), down('network')]) {
+      const { api } = scripted(lost, lost, lost, lost);
+      const settled = settleArrived(
+        await sendProgress(api, session, 'a1', intent('arrived', {}), instant),
+      );
+      expect(settled.kind).toBe('unconfirmed');
+      expect(resolvesIntent(settled)).toBe(false);
+    }
+    const { api } = scripted(failure(409, 'FULFILLMENT_INVALID_STATE_TRANSITION'));
+    const refused = settleArrived(
+      await sendProgress(api, session, 'a1', intent('arrived', {}), instant),
+    );
+    expect(resolvesIntent(refused)).toBe(true);
   });
 });

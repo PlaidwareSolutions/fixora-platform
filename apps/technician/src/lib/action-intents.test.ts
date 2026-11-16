@@ -141,3 +141,62 @@ describe('the action intent store (FIX-TECH-004 D6)', () => {
     expect(canonical({ a: 1 })).not.toBe(canonical({ a: 2 }));
   });
 });
+
+describe('the offline tap in the intent store (FIX-TECH-005, journey 7)', () => {
+  it('keeps the ORIGINAL tap time, marks the tap queued, and survives a reload as queued', () => {
+    const storage = memoryStorage();
+    const store = createActionIntentStore(storage, { now: () => 5000, generateId: ids() });
+    const begun = store.begin('a1', 'en_route', {}, true);
+    expect(begun.kind === 'intent' && begun.intent).toMatchObject({
+      action: 'en_route',
+      createdAt: 5000,
+      offline: true,
+      sent: false,
+    });
+    // a later reload, much later: the stored tap still carries its first time and is still queued
+    const later = createActionIntentStore(storage, { now: () => 90_000 });
+    expect(later.get('a1')).toMatchObject({ createdAt: 5000, offline: true, sent: false });
+  });
+  it('markSent clears only "queued": the key, the payload and the original time stay', () => {
+    const storage = memoryStorage();
+    const store = createActionIntentStore(storage, { now: () => 5000, generateId: ids() });
+    const begun = store.begin('a1', 'arrived', {}, true);
+    store.markSent('a1');
+    const after = createActionIntentStore(storage, { now: () => 6000 }).get('a1');
+    expect(after).toMatchObject({ createdAt: 5000, offline: true, sent: true });
+    expect(after?.idempotencyKey).toBe(begun.kind === 'intent' ? begun.intent.idempotencyKey : '');
+  });
+  it('an online tap is never queued, and an entry without the new fields reads as sent', () => {
+    const store = createActionIntentStore(memoryStorage(), { now: () => 1, generateId: ids() });
+    const online = store.begin('a1', 'en_route', {});
+    expect(online.kind === 'intent' && online.intent).toMatchObject({ offline: false, sent: true });
+    const old = memoryStorage(
+      JSON.stringify({
+        version: 1,
+        intents: [
+          {
+            subjectId: 'a9',
+            action: 'cancel',
+            idempotencyKey: '11111111-1111-4111-8111-111111111111',
+            correlationId: '22222222-2222-4222-8222-222222222222',
+            payload: {},
+            createdAt: 1,
+          },
+        ],
+      }),
+    );
+    expect(createActionIntentStore(old, { now: () => 2 }).get('a9')).toMatchObject({
+      offline: false,
+      sent: true,
+    });
+  });
+  it('a different action while a tap is queued is blocked, the same one reuses the key', () => {
+    const store = createActionIntentStore(memoryStorage(), { now: () => 1, generateId: ids() });
+    const first = store.begin('a1', 'en_route', {}, true);
+    expect(store.begin('a1', 'arrived', {}).kind).toBe('blocked');
+    const again = store.begin('a1', 'en_route', {});
+    expect(again.kind === 'intent' && first.kind === 'intent' && again.intent).toEqual(
+      first.kind === 'intent' ? first.intent : undefined,
+    );
+  });
+});

@@ -216,3 +216,18 @@ describe('the reads', () => {
     expect(!outage.ok && outage.failure.kind === 'api' && outage.failure.status).toBe(503);
   });
 });
+
+describe('the progress allowance (FIX-TECH-005): provisional words, never the state', () => {
+  it('reads exactly MARK_EN_ROUTE and MARK_ARRIVED, once each; state names are not words', () => {
+    expect(
+      allowedActionsOf({
+        allowed_actions: ['MARK_EN_ROUTE', 'MARK_ARRIVED', 'MARK_EN_ROUTE', 'EN_ROUTE', 'ARRIVED'],
+      }),
+    ).toEqual(['MARK_EN_ROUTE', 'MARK_ARRIVED']);
+  });
+  it('a CONFIRMED or EN_ROUTE appointment with no allowance offers neither tap', () => {
+    for (const state of ['CONFIRMED', 'EN_ROUTE', 'SCHEDULED']) {
+      expect(toView(row({ state })).allowed, state).toEqual([]);
+    }
+  });
+});

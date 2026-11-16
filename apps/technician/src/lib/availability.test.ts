@@ -65,6 +65,8 @@ const stored = (payload: Record<string, unknown>): ActionIntent => ({
   correlationId: '22222222-2222-4222-8222-222222222222',
   payload,
   createdAt: 1,
+  offline: false,
+  sent: true,
 });
 
 describe('reading and drafting', () => {

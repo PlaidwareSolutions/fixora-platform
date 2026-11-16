@@ -4,29 +4,45 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
+import {
+  type ActionIntentStore,
+  type ActionKind,
+  deviceActionIntentStore,
+} from '../lib/action-intents';
 import {
   CANCEL_REASONS,
   type Settled,
   type WindowProposal,
   cancelPayload,
+  isProgressRefusal,
   proposeWindow,
   resolvesIntent,
   sendCancel,
+  sendProgress,
   sendReschedule,
+  settleArrived,
   settleCancel,
+  settleEnRoute,
   settleReschedule,
 } from '../lib/appointment-actions';
 import { type AppointmentView, loadAppointment, stateCopy } from '../lib/appointments';
 import { useServices } from '../lib/app-context';
+import { isOnline } from '../lib/connectivity';
+import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
 import { ROUTES, briefPath } from '../lib/routes';
+import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { WindowText } from './appointments';
 import { StateView } from './state-view';
 
-type Action = 'reschedule' | 'cancel';
-type Form = 'none' | Action;
+type Action = 'reschedule' | 'cancel' | 'en_route' | 'arrived';
+type FormAction = 'reschedule' | 'cancel';
+type Form = 'none' | FormAction;
+
+/** The two progress taps (FIX-TECH-005): the only actions that queue offline. */
+const isProgress = (action: ActionKind): action is 'en_route' | 'arrived' =>
+  action === 'en_route' || action === 'arrived';
 
 /** The detail screen's whole state: a function of what the server said, plus what is in flight. */
 export type Detail =
@@ -39,22 +55,42 @@ export type Detail =
       /** Another response for this appointment is still unresolved on this device. */
       readonly blocked?: boolean;
     }
-  | { readonly phase: 'sending'; readonly appointment: AppointmentView; readonly action: Action }
+  | {
+      readonly phase: 'sending';
+      readonly appointment: AppointmentView;
+      readonly action: Action;
+      /** A stored unsent tap sent by itself on load: no one acted, so it does not take focus. */
+      readonly initial?: boolean;
+    }
   | {
       readonly phase: 'unconfirmed';
       readonly appointment: AppointmentView;
       readonly action: Action;
       /** Shown from a stored intent on first load: it does not take focus. */
       readonly initial?: boolean;
+      /** The device-clock time of a tap made offline, when this one was. */
+      readonly queuedAt?: number;
+    }
+  | {
+      /** An offline tap held on this device: NOT sent, NOT confirmed (journey 7). */
+      readonly phase: 'queued';
+      readonly appointment: AppointmentView;
+      readonly action: Action;
+      readonly queuedAt: number;
+      readonly initial?: boolean;
     }
   | {
       readonly phase: 'settled';
       readonly appointment: AppointmentView | undefined;
       readonly settled: Settled;
+      /** Set when the answer is for a tap that was made offline. */
+      readonly queuedAt?: number;
     };
 
 export interface DetailHandlers {
-  readonly openForm: (form: Action) => void;
+  readonly openForm: (form: FormAction) => void;
+  readonly markEnRoute: () => void;
+  readonly markArrived: () => void;
   readonly closeForm: () => void;
   readonly submitReschedule: (payload: { starts_at: string; ends_at: string }) => void;
   readonly submitCancel: (payload: { reason_code: string }) => void;
@@ -79,6 +115,7 @@ function AppointmentCard({
   readonly area: string | null | undefined;
 }) {
   const d = appointment.disclosure;
+  const mapsHref = mapsLinkFor(d?.address);
   return (
     <section className="profile" aria-labelledby="appointment-heading" data-testid="appointment">
       <h2 id="appointment-heading">Appointment</h2>
@@ -112,6 +149,19 @@ function AppointmentCard({
           </>
         )}
       </dl>
+      {mapsHref === undefined ? null : (
+        <p>
+          <a href={mapsHref} target="_blank" rel="noopener noreferrer" data-testid="maps-link">
+            Open this address in maps
+          </a>
+        </p>
+      )}
+      {mapsHref === undefined ? null : (
+        <p className="notice" data-testid="maps-note">
+          This opens a maps page with the address typed in. Fixora does not read or send your
+          location.
+        </p>
+      )}
       {d === null ? (
         <p className="notice" data-testid="disclosure-note">
           No address or contact is shown here.
@@ -150,6 +200,10 @@ function Result({
 const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
   rescheduled: 'Rescheduled. Fixora confirmed it.',
   cancelled: 'Cancelled. Fixora confirmed it.',
+  en_route: 'Marked en route. Fixora confirmed it.',
+  arrived: 'Marked arrived. Fixora confirmed it.',
+  not_allowed: 'Fixora does not allow that step now',
+  precondition: 'A condition for that step is not met',
   limit: 'Fixora will not reschedule this again',
   overlap: 'That window overlaps another appointment',
   window_invalid: 'Fixora did not accept that window',
@@ -165,19 +219,75 @@ function SettledView({
   settled,
   appointment,
   area,
-  reload,
+  handlers,
+  queuedAt,
   focusRef,
 }: {
   readonly settled: Settled;
   readonly appointment: AppointmentView | undefined;
   readonly area: string | null | undefined;
-  readonly reload: () => void;
+  readonly handlers: DetailHandlers;
+  readonly queuedAt?: number | undefined;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
+  const { reload } = handlers;
   const title = Object.hasOwn(SETTLED_TITLES, settled.kind)
     ? (SETTLED_TITLES[settled.kind] ?? '')
     : '';
+  // a tap made offline that the server did not accept: shown for review, for every refusal kind
+  const refusedNote =
+    queuedAt === undefined ? null : (
+      <p data-testid="queued-refused-note">
+        This was your tap from {whenUtc(new Date(queuedAt).toISOString())} (this device's clock),
+        made while you were offline. It was not merged. Review the appointment below.
+      </p>
+    );
   switch (settled.kind) {
+    case 'en_route':
+    case 'arrived':
+      return (
+        <>
+          <Result kind={settled.kind} title={title} focusRef={focusRef}>
+            <p>This is the appointment as Fixora now holds it.</p>
+            {queuedAt === undefined ? null : (
+              <p data-testid="queued-confirmed-note">
+                You tapped this while offline, at {whenUtc(new Date(queuedAt).toISOString())} by
+                this device's clock. Fixora recorded it when it received it, which may be later.
+              </p>
+            )}
+          </Result>
+          <AppointmentCard appointment={settled.appointment} area={area} />
+          <ActionButtons appointment={settled.appointment} handlers={handlers} />
+          {BACK}
+        </>
+      );
+    case 'not_allowed':
+    case 'precondition': {
+      const shown = settled.appointment ?? appointment;
+      return (
+        <>
+          <Result kind={settled.kind} title={title} focusRef={focusRef}>
+            <p>
+              {settled.kind === 'not_allowed'
+                ? 'Fixora does not allow that step for this appointment in the state it holds.'
+                : 'Fixora says a condition that step depends on is not met. It does not say which here.'}{' '}
+              Nothing was changed.{' '}
+              {shown === undefined
+                ? 'Reload to see its current state.'
+                : 'Its current state is below.'}
+            </p>
+            {refusedNote}
+            <p>
+              <button type="button" onClick={reload}>
+                Reload this appointment
+              </button>
+            </p>
+          </Result>
+          {shown === undefined ? null : <AppointmentCard appointment={shown} area={area} />}
+          {BACK}
+        </>
+      );
+    }
     case 'rescheduled':
     case 'cancelled':
       return (
@@ -201,6 +311,7 @@ function SettledView({
               The reschedule allowance is used up, so nothing was changed. A person at Fixora can
               help from here.
             </p>
+            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -210,6 +321,7 @@ function SettledView({
         <>
           <Result kind="overlap" title={title} focusRef={focusRef}>
             <p>That window overlaps another appointment of yours, so nothing was changed.</p>
+            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -222,6 +334,7 @@ function SettledView({
               The server did not accept that window, so nothing was changed. It does not say why
               here.
             </p>
+            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -231,6 +344,7 @@ function SettledView({
         <>
           <Result kind="invalid" title={title} focusRef={focusRef}>
             <p>Nothing was changed.</p>
+            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -240,6 +354,7 @@ function SettledView({
         <>
           <Result kind="forbidden" title={title} focusRef={focusRef}>
             <p>The server did not allow this. Nothing was changed.</p>
+            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -258,6 +373,7 @@ function SettledView({
                 ? 'Reload to see its current state.'
                 : 'Its current state is below.'}
             </p>
+            {refusedNote}
             <p>
               <button type="button" onClick={reload}>
                 Reload this appointment
@@ -286,7 +402,13 @@ function SettledView({
   }
 }
 
-const verb = (action: Action): string => (action === 'reschedule' ? 'reschedule' : 'cancellation');
+const VERBS: Readonly<Record<Action, string>> = Object.freeze({
+  reschedule: 'reschedule',
+  cancel: 'cancellation',
+  en_route: 'en-route mark',
+  arrived: 'arrival mark',
+});
+const verb = (action: Action): string => VERBS[action];
 
 /** What the persistent live region says for a state; empty while nothing has changed yet. */
 export function announcementOf(detail: Detail): string {
@@ -295,6 +417,8 @@ export function announcementOf(detail: Detail): string {
       return `Sending your ${verb(detail.action)}. It is not confirmed yet.`;
     case 'unconfirmed':
       return `We could not confirm your ${verb(detail.action)}. It is not final.`;
+    case 'queued':
+      return `Your ${verb(detail.action)} is queued on this device. It is not sent and not confirmed.`;
     case 'settled':
       return Object.hasOwn(SETTLED_TITLES, detail.settled.kind)
         ? (SETTLED_TITLES[detail.settled.kind] ?? '')
@@ -312,12 +436,10 @@ export function announcementOf(detail: Detail): string {
 
 /** Whether a state replaced the controls and so should take focus. */
 export function takesFocus(detail: Detail): boolean {
-  if (detail.phase === 'unconfirmed') return detail.initial !== true;
-  return (
-    detail.phase === 'sending' ||
-    detail.phase === 'settled' ||
-    (detail.phase === 'ready' && detail.form !== 'none')
-  );
+  if (detail.phase === 'unconfirmed' || detail.phase === 'queued' || detail.phase === 'sending') {
+    return detail.initial !== true;
+  }
+  return detail.phase === 'settled' || (detail.phase === 'ready' && detail.form !== 'none');
 }
 
 const VISUALLY_HIDDEN = {
@@ -540,7 +662,8 @@ function DetailContent({
         settled={detail.settled}
         appointment={detail.appointment}
         area={area}
-        reload={handlers.reload}
+        handlers={handlers}
+        queuedAt={detail.queuedAt}
         focusRef={focusRef}
       />
     );
@@ -564,9 +687,31 @@ function DetailContent({
           <p>It is not confirmed yet. Wait for Fixora to answer.</p>
         </section>
       ) : null}
+      {detail.phase === 'queued' ? (
+        <section className="state" data-state="queued" tabIndex={-1} ref={focusRef}>
+          <h2>Your {verb(detail.action)} is queued on this device</h2>
+          <p>
+            You tapped this at {whenUtc(new Date(detail.queuedAt).toISOString())} by this device's
+            clock, while offline. It has not been sent and it is not confirmed. It is sent when you
+            are back online with this screen open, or the next time you open it, and Fixora then
+            decides whether it still applies.
+          </p>
+          <p>
+            <button type="button" onClick={handlers.check} data-testid="send-queued">
+              Try sending now
+            </button>
+          </p>
+        </section>
+      ) : null}
       {detail.phase === 'unconfirmed' ? (
         <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
           <h2>We could not confirm your {verb(detail.action)}</h2>
+          {detail.queuedAt === undefined ? null : (
+            <p>
+              You tapped this while offline, at {whenUtc(new Date(detail.queuedAt).toISOString())}{' '}
+              by this device's clock.
+            </p>
+          )}
           <p>
             It is not final. Fixora may or may not have received it. Check with Fixora to find out;
             this cannot make the change twice.
@@ -611,7 +756,7 @@ export function ActionButtons({
   handlers,
 }: {
   readonly appointment: AppointmentView;
-  readonly handlers: Pick<DetailHandlers, 'openForm'>;
+  readonly handlers: Pick<DetailHandlers, 'openForm' | 'markEnRoute' | 'markArrived'>;
 }) {
   if (appointment.allowed.length === 0) {
     return (
@@ -622,6 +767,16 @@ export function ActionButtons({
   }
   return (
     <p data-testid="appointment-actions">
+      {appointment.allowed.includes('MARK_EN_ROUTE') ? (
+        <button type="button" onClick={handlers.markEnRoute} data-testid="en-route">
+          I'm on my way
+        </button>
+      ) : null}{' '}
+      {appointment.allowed.includes('MARK_ARRIVED') ? (
+        <button type="button" onClick={handlers.markArrived} data-testid="arrived">
+          I've arrived
+        </button>
+      ) : null}{' '}
       {appointment.allowed.includes('RESCHEDULE') ? (
         <button
           type="button"
@@ -657,6 +812,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const live = useRef(true);
   const sendingRef = useRef(false);
   const appointmentRef = useRef<AppointmentView | undefined>(undefined);
+  /** The offline tap waiting for the device to come back online, if any. */
+  const queuedRef = useRef<{ appointment: AppointmentView; action: Action } | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   const route = '/schedule/[appointmentId]';
@@ -667,19 +824,33 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
 
   /** Sends one stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(
-    async (appointment: AppointmentView, action: Action) => {
+    async (appointment: AppointmentView, action: Action, initialSend = false) => {
       const intent = store.get(appointment.id);
       if (intent === undefined || sendingRef.current) return;
       sendingRef.current = true;
-      show({ phase: 'sending', appointment, action });
+      queuedRef.current = undefined;
+      // from here the tap is no longer queued: a reload shows it as not confirmed, never as unsent
+      store.markSent(appointment.id);
+      const queuedAt = intent.offline ? intent.createdAt : undefined;
+      show({
+        phase: 'sending',
+        appointment,
+        action,
+        ...(initialSend ? { initial: true } : {}),
+      });
       try {
-        let settled =
-          action === 'reschedule'
-            ? settleReschedule(await sendReschedule(api, session, appointment.id, intent))
-            : settleCancel(await sendCancel(api, session, appointment.id, intent));
+        let settled: Settled;
+        if (action === 'reschedule') {
+          settled = settleReschedule(await sendReschedule(api, session, appointment.id, intent));
+        } else if (action === 'cancel') {
+          settled = settleCancel(await sendCancel(api, session, appointment.id, intent));
+        } else {
+          const outcome = await sendProgress(api, session, appointment.id, intent);
+          settled = action === 'en_route' ? settleEnRoute(outcome) : settleArrived(outcome);
+        }
         let current: AppointmentView | undefined = appointment;
-        if (settled.kind === 'reread') {
-          // a conflict: the server's state of the appointment decides what is shown, never a guess
+        if (settled.kind === 'reread' || isProgressRefusal(settled)) {
+          // a refusal or conflict: the server's state of the appointment decides what is shown, never a guess
           const again = await loadAppointment(
             api,
             appointment.id,
@@ -687,7 +858,10 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           );
           current = again.ok ? again.data : undefined;
           if (current !== undefined) appointmentRef.current = current;
-          settled = { kind: 'changed', appointment: current };
+          settled =
+            settled.kind === 'reread'
+              ? { kind: 'changed', appointment: current }
+              : { kind: settled.kind as 'not_allowed' | 'precondition', appointment: current };
         }
         if (resolvesIntent(settled)) store.resolve(appointment.id);
         if (settled.kind === 'rescheduled') {
@@ -696,9 +870,25 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         } else if (settled.kind === 'cancelled') {
           appointmentRef.current = settled.appointment;
           reporter.report({ kind: 'funnel', name: 'appointment_cancel_confirmed', route });
+        } else if (settled.kind === 'en_route' || settled.kind === 'arrived') {
+          appointmentRef.current = settled.appointment;
+          reporter.report({ kind: 'funnel', name: `appointment_${settled.kind}_confirmed`, route });
         }
-        if (settled.kind === 'unconfirmed') show({ phase: 'unconfirmed', appointment, action });
-        else show({ phase: 'settled', appointment: current, settled });
+        if (settled.kind === 'unconfirmed') {
+          show({
+            phase: 'unconfirmed',
+            appointment,
+            action,
+            ...(queuedAt === undefined ? {} : { queuedAt }),
+          });
+        } else {
+          show({
+            phase: 'settled',
+            appointment: current,
+            settled,
+            ...(queuedAt === undefined ? {} : { queuedAt }),
+          });
+        }
       } finally {
         sendingRef.current = false;
       }
@@ -731,8 +921,29 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       appointmentRef.current = appointment;
       reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
       const stored = store.get(appointment.id);
-      if (stored !== undefined && (stored.action === 'reschedule' || stored.action === 'cancel')) {
-        show({ phase: 'unconfirmed', appointment, action: stored.action, initial: true });
+      if (stored !== undefined && stored.action !== 'availability') {
+        const action = stored.action;
+        if (!stored.sent) {
+          // an offline tap held on this device: shown as queued, and sent only once the device is online (journey 7)
+          queuedRef.current = { appointment, action };
+          if (isOnline()) void run(appointment, action, true);
+          else
+            show({
+              phase: 'queued',
+              appointment,
+              action,
+              queuedAt: stored.createdAt,
+              initial: true,
+            });
+        } else {
+          show({
+            phase: 'unconfirmed',
+            appointment,
+            action,
+            initial: true,
+            ...(stored.offline ? { queuedAt: stored.createdAt } : {}),
+          });
+        }
       } else {
         show({ phase: 'ready', appointment, form: 'none' });
       }
@@ -744,7 +955,19 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     return () => {
       live.current = false;
     };
-  }, [api, session, reporter, appointmentId, attempt, show, store]);
+  }, [api, session, reporter, appointmentId, attempt, show, store, run]);
+
+  // the device came back online: an offline tap is now sent, and the server decides whether it still applies
+  useEffect(() => {
+    const onOnline = (): void => {
+      const queued = queuedRef.current;
+      if (queued !== undefined) void run(queued.appointment, queued.action);
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+    };
+  }, [run]);
 
   // the controls that had focus are gone once a state replaces them: focus moves to the new state
   const focusKey = takesFocus(detail)
@@ -760,9 +983,16 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     (action: Action, payload: Readonly<Record<string, unknown>>) => {
       const appointment = appointmentRef.current;
       if (appointment === undefined || sendingRef.current) return;
-      const begun = store.begin(appointment.id, action, payload);
+      // only the two progress taps queue; the device's word that it is offline is a hint, never proof
+      const offline = isProgress(action) && !isOnline();
+      const begun = store.begin(appointment.id, action, payload, offline);
       if (begun.kind === 'blocked') {
         show({ phase: 'ready', appointment, form: 'none', blocked: true });
+        return;
+      }
+      if (offline) {
+        queuedRef.current = { appointment, action };
+        show({ phase: 'queued', appointment, action, queuedAt: begun.intent.createdAt });
         return;
       }
       void run(appointment, action);
@@ -778,6 +1008,15 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       if (!appointment.allowed.includes(form === 'reschedule' ? 'RESCHEDULE' : 'CANCEL')) return;
       show({ phase: 'ready', appointment, form });
     },
+    // a progress tap goes out only when the server's response offers it
+    markEnRoute: () => {
+      const appointment = appointmentRef.current;
+      if (appointment?.allowed.includes('MARK_EN_ROUTE') === true) begin('en_route', {});
+    },
+    markArrived: () => {
+      const appointment = appointmentRef.current;
+      if (appointment?.allowed.includes('MARK_ARRIVED') === true) begin('arrived', {});
+    },
     closeForm: () => {
       const appointment = appointmentRef.current;
       if (appointment !== undefined) show({ phase: 'ready', appointment, form: 'none' });
@@ -792,11 +1031,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     check: () => {
       const appointment = appointmentRef.current;
       const stored = appointment === undefined ? undefined : store.get(appointment.id);
-      if (
-        appointment !== undefined &&
-        stored !== undefined &&
-        (stored.action === 'reschedule' || stored.action === 'cancel')
-      ) {
+      if (appointment !== undefined && stored !== undefined && stored.action !== 'availability') {
         void run(appointment, stored.action);
       } else setAttempt((n) => n + 1);
     },
