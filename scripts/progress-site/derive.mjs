@@ -295,6 +295,57 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
   };
 }
 
+/**
+ * The snapshot's "Lanes in flight" table as an ordered list of work streams, each with its stage
+ * as of this copy of the report and where it lives. The sub-heading is a report feature, not a
+ * site invariant, so a report without it simply has no lanes panel (null, no finding); once the
+ * sub-heading exists its table must be well-formed, or the panel fails closed with a stable
+ * SITE_* code rather than rendering a guess.
+ */
+export function deriveLanes({ sections }, fail) {
+  const snapshot = sections.find((section) => section.key === 'snapshot');
+  if (!snapshot) return null;
+  const headingIndex = snapshot.tokens.findIndex(
+    (token) => token.type === 'heading' && normal(token.text) === 'lanes in flight',
+  );
+  if (headingIndex === -1) return null;
+  const heading = snapshot.tokens[headingIndex];
+  const next = snapshot.tokens
+    .slice(headingIndex + 1)
+    .find((token) => token.type === 'table' || token.type === 'heading');
+  if (!next || next.type !== 'table') {
+    fail(
+      'SITE_LANES_TABLE_MISSING',
+      'the "Lanes in flight" sub-heading must be followed by its table',
+      heading.line,
+    );
+    return null;
+  }
+  const required = ['lane', 'stage as of this copy', 'where'];
+  if (next.header.length !== 3 || !required.every((name, i) => normal(next.header[i]) === name)) {
+    fail(
+      'SITE_LANES_TABLE_INVALID',
+      'the lanes table must have exactly the columns "Lane", "Stage as of this copy" and "Where"',
+      next.line,
+    );
+    return null;
+  }
+  if (next.rows.length === 0) {
+    fail('SITE_LANES_TABLE_INVALID', 'the lanes table must list at least one lane', next.line);
+    return null;
+  }
+  const lanes = [];
+  for (const row of next.rows) {
+    const [lane, stage, where] = row.cells;
+    if (!plain(lane) || !plain(stage) || !plain(where)) {
+      fail('SITE_LANES_ROW_INVALID', 'every lanes row needs a lane, a stage and a where', row.line);
+      return null;
+    }
+    lanes.push({ lane, stage, where, line: row.line });
+  }
+  return { line: next.line, lanes };
+}
+
 /** Both visuals; each reports its own findings and returns null when it cannot be trusted. */
 export function deriveVisuals(model, fail) {
   const board = deriveSequenceBoard(model, fail);
@@ -303,7 +354,8 @@ export function deriveVisuals(model, fail) {
   const runway = deriveDecisionRunway(model, progress, fail);
   const gate = deriveExitGate(model, board, fail);
   const completed = deriveCompletedWave(progress, board);
-  return { board, timeline, progress, runway, gate, completed };
+  const lanes = deriveLanes(model, fail);
+  return { board, timeline, progress, runway, gate, completed, lanes };
 }
 
 /**

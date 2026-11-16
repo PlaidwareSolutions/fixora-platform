@@ -1495,6 +1495,52 @@ td a,
 }
 
 /* One cell per roadmap wave. */
+/* The lanes panel: one row per work stream in the status view (owner request of 2026-11-16). */
+.lanes {
+  margin-top: 20px;
+}
+
+.lanes-heading {
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.lanes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.lane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px 16px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+
+.lane-name {
+  font-weight: 600;
+}
+
+.lane-where {
+  color: var(--ink-2);
+}
+
+@media (min-width: 640px) {
+  .lane {
+    grid-template-columns: minmax(11rem, 17rem) minmax(0, 1fr) minmax(8rem, 13rem);
+  }
+}
+
 .wave-strip {
   list-style: none;
   margin: 0;

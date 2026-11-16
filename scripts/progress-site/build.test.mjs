@@ -107,6 +107,12 @@ describe('the page carries the report content and navigation', () => {
   const { model } = parseReport(readFileSync(reportPath, 'utf8'));
   const html = generate().files['index.html'];
 
+  test('the status view shows the lanes panel with one row per report lane', () => {
+    assert.ok(model.visuals.lanes, 'the real report must carry the "Lanes in flight" table');
+    assert.ok(html.includes('id="lanes-panel"'));
+    assert.equal(html.match(/<li class="lane">/g).length, model.visuals.lanes.lanes.length);
+  });
+
   test('title, identity, evidence commit and claims-derived figures appear', () => {
     assert.ok(html.includes(`<title>${SITE_TITLE}</title>`));
     assert.ok(html.includes(`<h1>${model.title}</h1>`));

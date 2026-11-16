@@ -7,6 +7,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import * as fixtureModule from '../test-support/progress-report-fixture.mjs';
 import { makeReport } from '../test-support/progress-report-fixture.mjs';
 import { dayNumber, dayOf, isCalendarDate } from './derive.mjs';
 import { ALLOWED_LINK_TAGS, REQUIRED_RESPONSE_HEADERS, guardOutput } from './output-guard.mjs';
@@ -20,6 +21,8 @@ import {
   renderDeliveryTimeline,
   renderExitGate,
   renderFeatureDelivery,
+  renderLanes,
+  LANES_PANEL_ID,
   renderSequenceBoard,
 } from './render-visuals.mjs';
 import { parseReport } from './report-model.mjs';
@@ -412,5 +415,86 @@ describe('renderFeatureDelivery', () => {
     const fixture = renderFeatureDelivery(model.visuals.progress);
     assert.ok(fixture.includes('0 of 2 waves delivered. Current wave: 0.'));
     assert.ok(fixture.includes('<span class="delivery-scope">Platform Foundation</span>'));
+  });
+});
+
+describe('the lanes panel', () => {
+  const LANES_MARKDOWN = [
+    '### Lanes in flight',
+    '',
+    'One lane per work stream.',
+    '',
+    '| Lane | Stage as of this copy | Where |',
+    '|---|---|---|',
+    '| FIX-VS-002 Part 2 | Unblocked; `inference_geo` pinned to `us` | Not yet branched |',
+    '| FIX-VS-004 Part 2 | Merged via pull request #361; Part 2 next | Checklist in plan section 8 |',
+    '| This round record | Being applied | Branch `docs/founder-round-17` |',
+  ].join('\n');
+  const { FIXTURE_SECTIONS } = fixtureModule;
+  const withLanes = (lanesMarkdown = LANES_MARKDOWN) =>
+    parseReport(
+      makeReport({
+        sections: { snapshot: `${FIXTURE_SECTIONS.snapshot}\n\n${lanesMarkdown}` },
+      }),
+    );
+
+  test('derives one entry per row, in order, when the table is well-formed', () => {
+    const { model: parsed, findings } = withLanes();
+    assert.deepEqual(findings, []);
+    const lanes = parsed.visuals.lanes;
+    assert.equal(lanes.lanes.length, 3);
+    assert.deepEqual(
+      lanes.lanes.map((lane) => lane.lane),
+      ['FIX-VS-002 Part 2', 'FIX-VS-004 Part 2', 'This round record'],
+    );
+  });
+
+  test('a report without the sub-heading has no panel and no finding', () => {
+    const { model: parsed, findings } = parseReport(makeReport());
+    assert.deepEqual(findings, []);
+    assert.equal(parsed.visuals.lanes, null);
+  });
+
+  test('the sub-heading without its table fails closed', () => {
+    const { model: parsed, findings } = withLanes('### Lanes in flight\n\nProse only.');
+    assert.equal(parsed, null);
+    assert.ok(findings.some((finding) => finding.code === 'SITE_LANES_TABLE_MISSING'));
+  });
+
+  test('wrong columns fail closed', () => {
+    const { model: parsed, findings } = withLanes(
+      '### Lanes in flight\n\n| Lane | Stage | Where |\n|---|---|---|\n| a | b | c |',
+    );
+    assert.equal(parsed, null);
+    assert.ok(findings.some((finding) => finding.code === 'SITE_LANES_TABLE_INVALID'));
+  });
+
+  test('an empty cell fails closed', () => {
+    const { model: parsed, findings } = withLanes(
+      [
+        '### Lanes in flight',
+        '',
+        '| Lane | Stage as of this copy | Where |',
+        '|---|---|---|',
+        '| FIX-VS-002 Part 2 |  | Not yet branched |',
+      ].join('\n'),
+    );
+    assert.equal(parsed, null);
+    assert.ok(findings.some((finding) => finding.code === 'SITE_LANES_ROW_INVALID'));
+  });
+
+  test('renders one row per lane with code spans and repository pull-request links only', () => {
+    const { model: parsed } = withLanes();
+    const html = renderLanes(parsed.visuals.lanes);
+    assertSafe(html);
+    assert.equal(html.match(/<li class="lane">/g).length, 3);
+    assert.ok(html.includes(`id="${LANES_PANEL_ID}"`));
+    assert.ok(html.includes('>Lanes in flight</p>'));
+    assert.ok(html.includes('<code>inference_geo</code>'));
+    assert.ok(html.includes(`${REPOSITORY_URL}/pull/361`));
+  });
+
+  test('renders nothing without lanes', () => {
+    assert.equal(renderLanes(null), '');
   });
 });

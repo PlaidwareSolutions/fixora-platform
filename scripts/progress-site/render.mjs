@@ -23,6 +23,7 @@ import {
   renderDeliveryTimeline,
   renderExitGate,
   renderFeatureDelivery,
+  renderLanes,
   renderSequenceBoard,
 } from './render-visuals.mjs';
 import { commitUrl } from './repository.mjs';
@@ -372,6 +373,9 @@ function renderStatus(model) {
     renderLiveNowSlot(claims.mainSha),
     '</div>',
     renderWaveStrip(progress),
+    // The lanes panel: one row per work stream, straight from the snapshot's "Lanes in flight"
+    // table (owner request of 2026-11-16). Absent when the report carries no lanes table.
+    ...[visuals?.lanes ? renderLanes(visuals.lanes) : null].filter(Boolean),
     '<p class="status-links">Details below: ' +
       [
         `<a href="#${LIVE_ID}">Live activity</a>`,

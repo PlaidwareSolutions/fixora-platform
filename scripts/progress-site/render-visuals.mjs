@@ -9,7 +9,7 @@
  * link is built from validated parts and points into the Fixora repository; nothing else.
  */
 import { STATUSES, dayOf } from './derive.mjs';
-import { escapeHtml } from './markdown.mjs';
+import { escapeHtml, renderInline } from './markdown.mjs';
 import { commitUrl, isRepositoryUrl, pullRequestUrl, requirementDocUrl } from './repository.mjs';
 
 export const STATUS_CLASSES = Object.freeze({
@@ -290,5 +290,35 @@ export function renderFeatureDelivery(progress) {
     '</ol>',
     '<figcaption>From the Full Development Roadmap table: scope, merged over total requirements, and what the business gets. A wave counts as delivered only when every one of its requirements is merged; nothing here is estimated.</figcaption>',
     '</figure>',
+  ].join('\n');
+}
+
+export const LANES_PANEL_ID = 'lanes-panel';
+
+/**
+ * The lanes panel of the status view: one row per work stream from the snapshot's "Lanes in
+ * flight" table, each with its stage as of this copy of the report and where it lives. Static
+ * and script-free like the other visuals; inline code renders as code and pull-request mentions
+ * become repository links, nothing else. Empty when the report has no lanes table.
+ */
+export function renderLanes(lanes) {
+  if (!lanes || lanes.lanes.length === 0) return '';
+  const cell = (text, line) => linkPullRequests(renderInline(text, line));
+  const rows = lanes.lanes.map((lane) =>
+    [
+      '<li class="lane">',
+      `<span class="lane-name">${cell(lane.lane, lane.line)}</span>`,
+      `<span class="lane-stage">${cell(lane.stage, lane.line)}</span>`,
+      `<span class="lane-where">${cell(lane.where, lane.line)}</span>`,
+      '</li>',
+    ].join(''),
+  );
+  return [
+    `<div class="lanes" id="${LANES_PANEL_ID}" role="group" aria-labelledby="${LANES_PANEL_ID}-heading">`,
+    `<p class="lanes-heading" id="${LANES_PANEL_ID}-heading">Lanes in flight</p>`,
+    '<ol class="lanes-list">',
+    ...rows,
+    '</ol>',
+    '</div>',
   ].join('\n');
 }
