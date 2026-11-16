@@ -1,0 +1,169 @@
+# FIXORA
+# Founder Decisions Needed for Wave 5
+
+**Status:** Drafted 2026-11-16. NOT approved; the wave opens with its founder round. No decision here is made. Every `OD-W5-nn` is open, each with its fail-closed placeholder.
+**Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number is the founder's; each decision has options, a recommendation and a fail-closed placeholder.
+
+## 1. What the founder must decide to open Wave 5 (needs-owner summary)
+
+**Blocked opening Wave 5 (two decisions):**
+
+1. **Approve the sequence and outline** (`execution-sequence.md`, `outline.md`): 23 rows, the order, the lanes, the entry gates. Governance: execution sequences need the founder.
+2. **OD-W5-01**, the catalog corrections W5-C1 to W5-C8 and the specification amendments (owner).
+
+**Blocks a later step, not the start:**
+
+3. **OD-W5-03**, what needs technician confirmation and customer approval, and **OD-W5-08**, the completion evidence conditions: needed before FIX-SVC-002 is planned for build, because the commands validate against them.
+4. **OD-W5-02**, the interim fallback for service exceptions: needed before FIX-SVC-005 (sequence 05) and for FIX-VS-005 and FIX-VS-006's forced-failure evidence.
+
+**Everything else (OD-W5-04 to 07 and 09 to 16) blocks no build.** Each has a fail-closed placeholder; the value is needed before the behaviour is switched on for real people, and nothing is switched on until the founder answers. Suggested rounds: (i) OD-W5-01 and the sequence; (ii) OD-W5-02, 03, 05, 06, 08 before FIX-SVC-002 is planned (product mechanics, auto-adoptable under the owner's standing rule where the recommendation is clear); (iii) OD-W5-04, 07, 09 to 11, 14 before the invited beta, with counsel for 04, 09, 11 and 14.
+
+Carried from earlier waves and relevant here (references only, section 3): the suspended-but-assigned rule (OD-W4-10, FIX-VS-004 GAP-1 and GAP-2), OD-W4-05 and 06 (location and ETA), OD-W4-07 (offer notification), OD-W4-08 (booking terms), OD-W4-09 (address exposure and the after-completion period), OD-W4-15 and 16 (brief media and facts), hand-off H-7 (the arrived card), the assignment-end hand-off, the `PAYMENT_PENDING` manual confirmation, FD-14 follow-up F-4 (retention of work-order evidence and device data), OD-W2-06 (no estimate figures), FD-09 (suspension thresholds) and FD-11 and FD-12 (Commerce).
+
+## 2. Register
+
+### OD-W5-01 Catalog corrections W5-C1 to W5-C8 and the specification amendments (owner (catalog change; precedent OD-W4-13, W3-C2 to W3-C5))
+
+- **Question.** May the 23 Wave 5 catalog rows carry the real dependencies of outline section 2, may the exit-gate payment half be evidenced in Wave 6 (W5-C6), and may the Service Execution and Fulfillment specifications be amended at planning (outline section 9)?
+- **Blocks.** Opening the wave (entry gate 3).
+- **Options.** (A) Approve W5-C1 to W5-C8 as proposed; the amendments are recorded as dated notes with wording closed at planning. (B) Approve the dependency corrections (W5-C1 to W5-C5) only and decide W5-C6 to W5-C8 with OD-W5-04. (C) Keep the catalog as it is and treat the outline as advisory.
+- **Recommendation.** A, as OD-W4-13 settled the same shape. W5-C8 (a split of FIX-SVC-002) stays optional: split only if the plan shows it too large.
+- **Placeholder until decided (fails closed).** The catalog column is not edited; the sequence's real dependencies govern; no specification is amended.
+
+### OD-W5-02 Interim fallback for service exceptions before the Operations app exists (founder (sequence; precedent OD-W2-05, OD-W3-11, OD-W4-01))
+
+- **Question.** Specification sections 17 and 20 say a person resolves disputes, conflicts and automation failures and an `OpsCase` is linked, but the Operations domain is Wave 8. What does a person use to resolve a work order that automation cannot move: a scope change nobody answers, a stale approval conflict, completion refused for evidence, a suspended technician mid-job?
+- **Blocks.** FIX-SVC-005 (the fallback test), FIX-VS-005 and FIX-VS-006 (the forced-failure run), and any real work order.
+- **Options.** (A) An audited script or API client run by a named engineer that calls the Service Execution commands and nothing else, as OD-W4-01 option A did for dispatch. (B) Pull a minimal Operations action surface forward (a catalog and sequence change; moves a Wave 8 row, needs staff MFA and the Operations shell that exists since Wave 2). (C) Delay real work orders until Wave 8.
+- **Recommendation.** A for the internal alpha; B before any invited homeowner has real work performed. Under A the script goes through the same commands and invariants, never the tables (specification section 20). The turnaround target for resolving an exception is the founder's number and is not proposed here.
+- **Placeholder until decided (fails closed).** A work order that fails automation waits in its current state with a recorded reason; nobody force-closes or force-advances it.
+
+### OD-W5-03 What needs technician confirmation and customer approval (founder (policy; with counsel for wording))
+
+- **Question.** The roadmap invariant says technician confirmation remains required "according to approved policy" and invariant 3 says extra work "requiring approval" needs customer approval. Which changes to a confirmed scope require approval, and is there any case where technician confirmation alone is enough? "Autonomous scope approval" is deliberately deferred (Technician App Specification section 23).
+- **Blocks.** FIX-SVC-002 (validation), FIX-SVC-003, FIX-TECH-008, FIX-TECH-009, FIX-HO-012.
+- **Options.** (A) Every change to a confirmed scope requires the homeowner's approval; technician confirmation is always required before work. (B) A founder-named rule distinguishes changes that need approval from those that do not (any threshold is the founder's; none is proposed here). (C) Defer: nothing proceeds without a person.
+- **Recommendation.** A for the pilot; it needs no threshold and matches invariant 3 as written. B only with data and counsel. The policy kind and shape are named at planning (ADR-0010); its values are the founder's.
+- **Placeholder until decided (fails closed).** No active policy means technician confirmation is required, every scope change requires approval, and nothing is auto-approved.
+
+### OD-W5-04 Scope, price and payment adjustments before Commerce (founder with counsel; links W5-C6)
+
+- **Question.** The Phase G exit gate says scope changes are "tied to payment adjustments", but Commerce is Wave 6, Wave 2 decided the homeowner sees no estimate figures (OD-W2-06), and booking commits the homeowner to nothing (OD-W4-08). Does a scope version or scope change carry any amount in Wave 5, and what does the homeowner agree to when approving?
+- **Blocks.** FIX-SVC-001 (columns), FIX-SVC-002, FIX-HO-011, FIX-HO-012, FIX-VS-006's exit evidence.
+- **Options.** (A) No amount, price or payment field: a scope version records the work authorized; the approval event is the fact Commerce consumes in Wave 6, and the payment-adjustment half is evidenced by FIX-VS-007. (B) A founder-entered amount on a scope change, shown to the homeowner: needs Commerce rules, terms and counsel wording, so it cannot be offered in Wave 5. (C) Do not release scope-change approval to real homeowners until Wave 6.
+- **Recommendation.** A for the internal alpha; release to real homeowners is gated on counsel-approved wording (the Wave 2 safety-text pattern). No figure is proposed.
+- **Placeholder until decided (fails closed).** No price or payment column or text exists; approval wording is server data shown "not for release" until approved.
+
+### OD-W5-05 Who may approve a scope change, and how strongly (founder (privacy and money-adjacent identity))
+
+- **Question.** Households have an owner and members. Who may approve or reject a scope change and sign off? What sign-in strength is required (ADR-0014 recent sign-in; the window is the ADR's, not proposed here)? May a member approve on the owner's behalf?
+- **Blocks.** FIX-SVC-002, FIX-SVC-005, FIX-HO-012.
+- **Options.** (A) Only the homeowner who created the service request, with recent sign-in. (B) Any household owner. (C) Any household member.
+- **Recommendation.** A for the pilot; it is the narrowest and needs no household rule. Approval and sign-off "require strong actor identity, versioning and audit" (specification section 18).
+- **Placeholder until decided (fails closed).** Only the request's creator may approve, with recent sign-in under ADR-0014's defaults; every other actor is refused with the same answer as a non-participant.
+
+### OD-W5-06 Approval timing, rejection outcome, cancellation and concurrent changes (founder with counsel for cancellation)
+
+- **Question.** How long may a scope change wait for an answer, when does the `StaleScopeChangeReminder` fire and to whom, and what ends an unanswered change? After rejection does work resume on the last approved scope or is the work order cancelled (specification section 5 allows both)? Who may cancel a work order and until when? May a second scope change be requested while one is pending? Fees and penalties are Commerce (Wave 6) and FD-09.
+- **Blocks.** FIX-SVC-002, FIX-SVC-003, FIX-SVC-004 (the reminder job), FIX-TECH-009, FIX-HO-012.
+- **Options.** (A) No expiry and no automatic outcome: a pending change stays pending, surfaces to a person, and the choice after rejection is recorded by the technician and confirmed by a person. (B) A founder-set validity window and reminder schedule with an automatic fall-back (numbers are the founder's; none proposed). (C) Rejection always cancels.
+- **Recommendation.** A for the alpha; B once there is pilot data. One pending change per work order at a time under every option.
+- **Placeholder until decided (fails closed).** No expiry and no reminder is assumed; the changed work remains unauthorized; a second request while one is pending is refused; no automatic cancel or resume; no fee or consequence is applied and reasons are recorded.
+
+### OD-W5-07 How the homeowner learns a scope change or completion needs them before Engagement exists (founder (sequence; possible spend; precedent OD-W4-07))
+
+- **Question.** Engagement (email, SMS, push) is Wave 7. Until then how does a homeowner learn a technician has requested a scope change, or that work is complete and awaits sign-off, and how does the technician learn the decision?
+- **Blocks.** FIX-HO-012 and the real-world usefulness of every approval.
+- **Options.** (A) In-app only: the open app polls or streams (FIX-API-006). (B) A person at Fixora contacts the homeowner (manual backstop). (C) Pull a minimal SMS or push slice forward: a provider, a spend and a catalog change.
+- **Recommendation.** A with B as the human backstop for the alpha, as OD-W4-07. C is a founder and owner decision with spend and consent implications and is not recommended before Wave 7 without a pilot reason.
+- **Placeholder until decided (fails closed).** In-app only.
+
+### OD-W5-08 Completion evidence and checklist conditions (founder; engineering proposes the shape)
+
+- **Question.** Invariant 5 says completion requires "configured evidence/checklist conditions". What is required per trade or service type: how many before and after items, which kinds (photo, video, note), which checklist items, parts recorded or an explicit "none"? Who may waive a condition?
+- **Blocks.** FIX-SVC-002, FIX-SVC-005, FIX-TECH-010, FIX-TECH-012.
+- **Options.** (A) A short founder-approved list per bookable trade, held as versioned governed configuration (ADR-0010), never constants. (B) One list for all trades. (C) The person running the fallback decides each case.
+- **Recommendation.** B at pilot scale, A when trades diverge. Any waiver is a recorded manual action by a person, never the technician.
+- **Placeholder until decided (fails closed).** With no configuration, `CompleteWork` is refused with a stable code and the work order reaches a person; completion is never allowed by default.
+
+### OD-W5-09 Customer sign-off, review window and closure before the Wave 7 screen (founder with counsel; sequence)
+
+- **Question.** `RecordCustomerSignoff`, `RecordServiceOutcome` and `CloseWorkOrder` are Wave 5 commands but the homeowner completion screen (FIX-HO-014) is Wave 7 and payment status is Wave 6. Who records sign-off in the meantime? What is the review window after completion ("policy-driven", business plan section 8.10), what closes a work order that nobody signs off, and who records the service outcome?
+- **Blocks.** FIX-SVC-002, FIX-SVC-004 (the `CustomerSignoffReminder` job), FIX-VS-005's end state.
+- **Options.** (A) Sign-off is built server-side only in Wave 5; the work order stays `COMPLETED` until the Wave 7 screen ships, and a person may record it only at the homeowner's explicit instruction under an audited path. (B) Pull FIX-HO-014 forward (a catalog and sequence change). (C) Technician completion is the end state for the alpha; sign-off and closure wait for Wave 7.
+- **Recommendation.** C for the alpha with A's server side built and tested; B is a sequencing decision for the owner. Window length and any auto-close are the founder's and counsel's; no number is proposed.
+- **Placeholder until decided (fails closed).** The work order stays `COMPLETED`; no automatic sign-off, no automatic close; the reminder job does not run.
+
+### OD-W5-10 What the homeowner sees during and after the visit (founder (product mechanic); carried from FIX-HO-010 hand-off H-7)
+
+- **Question.** After the technician starts work and the request leaves `ASSIGNED` or `SCHEDULED`, the homeowner's appointment panel disappears and the arrived card is lost (FIX-HO-009 gating, fail-closed). What does the homeowner see while work is in progress and after completion: a status line, the arrived card kept for a period, the scope, the evidence?
+- **Blocks.** FIX-HO-011 (the service page), and a later change to the FIX-HO-009 and FIX-HO-010 gating.
+- **Options.** (A) A plain-words work status (visit started, work in progress, scope awaiting you, completed) derived only from server-confirmed `WorkOrder` states, the arrived card kept until work starts. (B) Keep the Wave 4 behaviour and show scope only. (C) A fuller timeline including evidence.
+- **Recommendation.** A. Evidence shown to the homeowner is a separate privacy decision and not part of this one.
+- **Placeholder until decided (fails closed).** The Wave 4 gating stands: nothing new is shown on the appointment panel.
+
+### OD-W5-11 Assignment end, technician access and retention after completion (founder with counsel; carried from the assignment-end hand-off, OD-W4-09 and FD-14 F-4)
+
+- **Question.** Completion does not end an assignment today; only a cancel does, so the technician's brief access follows the request state. Which command ends the assignment on completion, what may the technician still see afterwards (the OD-W4-09 after-completion period is undecided; the interim intent is none), how long are findings, scope versions, parts, evidence and outcome kept (FD-14 F-4: work-order evidence and data on devices), and what is the deletion path (ADR-0017)?
+- **Blocks.** FIX-SVC-004 (a consumer or call that ends the assignment), FIX-SVC-002 (evidence classes), FIX-TECH-016 (device retention).
+- **Options.** (A) The assignment ends at technician completion; technician access to customer data ends with it; work-order records are retained under a deferred retention class until a founder-and-counsel period is named. (B) The assignment ends at sign-off or closure instead. (C) A founder-named access period after completion.
+- **Recommendation.** A, because it matches the recorded interim intent and keeps the decision reversible. No period is proposed.
+- **Placeholder until decided (fails closed).** Records are retained and never purged automatically (retention class deferred); no technician access to customer data after completion; nothing is deleted by a job.
+
+### OD-W5-12 Offline queue allowlist, conflict handling and data kept on the device (founder (privacy; engineering proposes))
+
+- **Question.** The Technician App Specification section 11 lists what may queue offline (draft finding updates, non-authoritative notes, evidence metadata, completion checklist progress) and what needs live validation (scope confirmation, customer approval, arrival, completion). How long is queued or cached job data kept on a device after the job, and who decides when a conflict on scope, assignment, safety or eligibility is resolved?
+- **Blocks.** FIX-TECH-016, FIX-TECH-017.
+- **Options.** (A) Only the four spec-listed operation types queue; conflicts on scope, payment, assignment, safety or eligibility always go to review; local job data is cleared on sign-out and when the server says the assignment ended. (B) A founder-named retention window on the device after the job. (C) No offline queue in the alpha.
+- **Recommendation.** A. The device retention window is the founder's (FD-14 F-4) and is not proposed; the brief stays out of every cache (Technician App Specification amendment of 2026-11-15).
+- **Placeholder until decided (fails closed).** Nothing is queued beyond the four listed types; no window is assumed; conflicts are never merged silently.
+
+### OD-W5-13 Credential alert lead times and channel (founder (product mechanic))
+
+- **Question.** FIX-TECH-014 shows credential alerts. How many days ahead of expiry should a technician be warned, and where, given Engagement is Wave 7?
+- **Blocks.** FIX-TECH-014.
+- **Options.** (A) Alert only on states the server already holds (expired, suspended, blocked), in the app. (B) A founder-named lead time for an upcoming-expiry warning, in the app. (C) Add a message channel (Wave 7).
+- **Recommendation.** A first, then B with the founder's number.
+- **Placeholder until decided (fails closed).** Alerts show only existing expired, suspended or blocked states; no lead-time warning appears.
+
+### OD-W5-14 Incidents: what opens one, who may, and what follows (founder with counsel; FIX-RISK-007)
+
+- **Question.** `OpenIncident` exists in the Trust & Risk specification with no definition. What is an incident (for example a hazard found on site, an injury, property damage), who may open one (technician, homeowner, staff), what categories and severities exist, what is the relation to `SAFETY_ESCALATED` and to claims (Wave 6), and what follows?
+- **Blocks.** FIX-RISK-007 and any incident entry point in a screen.
+- **Options.** (A) Only staff open an incident, from a closed reason list the founder and counsel approve; no consequence is applied. (B) Technicians and homeowners may also report one through a named flow. (C) Defer to Wave 6 with claims.
+- **Recommendation.** A, with B designed once counsel names the categories. No list, severity or time target is proposed.
+- **Placeholder until decided (fails closed).** `OpenIncident` accepts only a staff actor; nothing opens one automatically; no consequence, eligibility effect or notification follows.
+
+### OD-W5-15 Contractor job and performance report (founder (product mechanic; privacy))
+
+- **Question.** FIX-CON-009 reports "completed/active performance". Which measures does the contractor see, at technician level or organization level, and may technicians be compared or ranked? The contractor app is a reporting surface only; Commerce remains financial truth.
+- **Blocks.** FIX-CON-009.
+- **Options.** (A) Counts and statuses of the organization's own assignments and completed work, no rates, scores, rankings or money. (B) A founder-approved measure list (each named). (C) Keep an empty-state screen until Wave 6.
+- **Recommendation.** A. Any quality score or comparison is the founder's.
+- **Placeholder until decided (fails closed).** Counts and statuses of own-organization assignments and completed work only; no rates, scores, rankings, comparisons or amounts; another organization's data is never reachable.
+
+### OD-W5-16 Field telemetry and analytics retention (founder with counsel; carried from FD-14 F-4)
+
+- **Question.** The Technician App Specification names analytics events (offer, en-route, finding, scope, evidence, sync) and observability data. How long are they kept and may any carry a job or customer identifier? Numeric performance targets "should be finalized with production telemetry".
+- **Blocks.** FIX-TECH-019 (the telemetry part); nothing else.
+- **Options.** (A) Non-personal operational telemetry only (route, build, error code, correlation id, network state); no location, no customer content, no free text. (B) A founder-named retention period for each class. (C) Defer field analytics.
+- **Recommendation.** A now; B with FD-14 F-4. No period is proposed.
+- **Placeholder until decided (fails closed).** Only the A fields are emitted; no period is assumed; no numeric SLO is set.
+
+## 3. Carried from earlier waves (references only; each stays open in its own register)
+
+- **The suspended-but-assigned rule (OD-W4-10; FIX-VS-004 GAP-1 and GAP-2; `docs/implementation/FIX-VS-004-plan.md` section 7).** What a suspended or blocked technician may still do on an assigned request (GAP-1: may the visit still progress) and how a person takes over a flagged `SCHEDULED` request (GAP-2). It reaches every Wave 5 technician route (outline G-12). The FIX-SVC-002 and FIX-SVC-005 plans list it as an unresolved input; the interim today is the brief route's refusal of a non-`ACTIVE` technician and no other.
+- **Location and ETA (OD-W4-05, OD-W4-06).** FIX-TECH-018 inherits whatever is decided; the default today is no location and no ETA.
+- **Offer notification before Engagement (OD-W4-07), booking terms (OD-W4-08), address exposure and the after-completion access period (OD-W4-09), the brief's media (OD-W4-15) and facts (OD-W4-16).**
+- **The assignment-end hand-off (completion does not end an assignment).** Recorded in the Marketplace Fulfillment specification amendment of 2026-11-15 and `docs/implementation/FIX-TECH-006-plan.md`; closed by FIX-SVC-004 with OD-W5-11.
+- **Hand-off H-7 (the arrived card).** `docs/implementation/FIX-HO-010-plan.md`; closed with OD-W5-10.
+- **The `PAYMENT_PENDING` manual confirmation (W3-C5, wave-3 founder decisions).** Until Commerce ships, FIX-SUP-002's activation gate reads a manual confirmation by a person with authority (actor, reason, time). Wave 5 does not touch it; it is listed so no Wave 5 plan assumes a Commerce answer exists.
+- **FD-14 follow-up F-4** (retention of work-order evidence and device data), **OD-W2-06** (no estimate figures), **FD-09** (suspension thresholds), **FD-11 and FD-12** (Commerce): out of Wave 5.
+
+## 4. Ambiguities in the sources the founder may wish to clarify
+
+- A-1: who creates the work order and when, and how its states relate to Fulfillment's (outline A-1, G-8).
+- A-2: states with no command: `CANCELLED`, withdrawal and expiry of a scope change, the exception states (outline A-2; OD-W5-06).
+- Whether the single FIX-SVC-002 should be split (W5-C8).
+- Whether the Phase G domains Commerce and Operations are expected to be exercised in Wave 5; the catalog has no Wave 5 row for them, so the plan treats them as not built and the roadmap's payment-adjustment half as Wave 6 evidence (W5-C6, OD-W5-04).
+- Whether FIX-TECH-014, 015 and 018 belong in Wave 5; the catalog says so and the outline follows it (G-14).

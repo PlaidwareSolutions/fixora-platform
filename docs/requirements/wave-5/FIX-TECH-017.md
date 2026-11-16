@@ -1,0 +1,94 @@
+# FIX-TECH-017 - Reconnect/conflict Sync Center
+
+**Status:** DRAFT
+**Wave:** 5 - Service Execution / Scope Change
+**Sequence:** 18 of 23 (PROPOSED; see `docs/execution/wave-5/execution-sequence.md`).
+**Priority:** P1
+**Owner:** platform
+**Participating domains:** None (client only)
+**Client applications:** Technician
+**Dependencies:** FIX-TECH-016
+**Required reading:** Technician App Specification (sections 4, 5, 7, 11, 14, 22); API and Contract Specification section 14; Client Experience Standard; FIX-HO-001 and FIX-TECH-001 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-5/outline.md`; `docs/execution/wave-5/founder-decisions-needed.md`; Client Experience Standard sections 12, 13, 26
+
+> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **DRAFT: the Wave 5 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 and Wave 4 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Show every pending upload, mutation and conflict in one place and walk the technician through reconnect and conflict review, so unsynced work is never hidden.
+
+## User / Actor
+
+Approved technicians.
+
+## Preconditions
+
+- FIX-TECH-016 is DONE.
+
+## Primary Flow
+
+1. Open `/sync`: list pending, committed, rejected and conflicted operations with their time and entity.
+2. On reconnect, reauthenticate and replay; on a conflict, fetch current state, explain what changed, preserve the local draft and offer reapply or review.
+3. Escalate with a support path where a person can resolve it (specification section 14).
+
+## Business Rules / Invariants
+
+- Conflicts affecting money, scope, safety or assignment are escalated, never silently resolved (Client Experience Standard section 26).
+- The client does not overwrite server state; the server decides.
+- No unsynced item is hidden from the Sync Center.
+
+## Policy Decisions
+
+None: the client holds no policy. Server decisions are displayed, not recomputed.
+
+## Authorization
+
+Server-side. The client hides what the server refuses; it never grants.
+
+## API Contracts
+
+Reads the server state the queue replays against; no new route unless the plan finds a gap.
+
+## Events Published
+
+None.
+
+## Events Consumed
+
+None.
+
+## Background Jobs
+
+None.
+
+## Data Changes
+
+None (client only; local cache and drafts follow the Client Experience Standard and are non-authoritative).
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
+
+## Acceptance Criteria
+
+- [ ] Every pending operation appears and clears on commit.
+- [ ] A conflict shows current state, keeps the draft and offers review.
+- [ ] A conflict on scope or assignment cannot be resolved without a server decision.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- The queue (FIX-TECH-016).
+- Operations workbench views (Wave 8).
+
+## Open Decisions
+
+OD-W5-12.
+
+Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the Wave 2 to Wave 4 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.

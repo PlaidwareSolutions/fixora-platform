@@ -1,0 +1,95 @@
+# FIX-TECH-012 - Complete work
+
+**Status:** DRAFT
+**Wave:** 5 - Service Execution / Scope Change
+**Sequence:** 13 of 23 (PROPOSED; see `docs/execution/wave-5/execution-sequence.md`).
+**Priority:** P1
+**Owner:** platform
+**Participating domains:** Service Execution through the API
+**Client applications:** Technician
+**Dependencies:** FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005
+**Required reading:** Technician App Specification (sections 1 to 8, 10, 11, 14, 16 to 22); API and Contract Specification section 14; Client Experience Standard; FIX-HO-001 and FIX-TECH-001 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-5/outline.md`; `docs/execution/wave-5/founder-decisions-needed.md`
+
+> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **DRAFT: the Wave 5 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 and Wave 4 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Let the technician complete the work through a checklist, with the server validating that the configured evidence conditions are met.
+
+## User / Actor
+
+Approved, active technicians assigned to a visit.
+
+## Preconditions
+
+- Every dependency is DONE.
+- OD-W5-08 is decided, or the screen shows the fail-closed refusal.
+
+## Primary Flow
+
+1. Open `/jobs/:id/complete`; show the checklist and what is still missing, from the server.
+2. Submit completion; show the server-confirmed result or the refusal with its reason.
+3. After completion show what the server says happens next (waiting for the homeowner; no price or payment text).
+
+## Business Rules / Invariants
+
+- Final completion needs live server validation when required evidence or policy must be validated; it is not queued offline (Technician App Specification section 11).
+- Completion is refused when the evidence conditions are unmet or unconfigured (OD-W5-08).
+- What the technician may still see after completion follows OD-W5-11; the interim is none.
+
+## Policy Decisions
+
+None: the client holds no policy. Server decisions are displayed, not recomputed.
+
+## Authorization
+
+Server-side. The client hides what the server refuses; it never grants.
+
+## API Contracts
+
+`CompleteWork`, `GetCompletionEvidence`, `GetWorkOrder`.
+
+## Events Published
+
+None.
+
+## Events Consumed
+
+None.
+
+## Background Jobs
+
+None.
+
+## Data Changes
+
+None (client only; local cache and drafts follow the Client Experience Standard and are non-authoritative).
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
+
+## Acceptance Criteria
+
+- [ ] Completion round-trips and publishes its event through the server.
+- [ ] With evidence missing the server refuses and the screen explains what is missing.
+- [ ] After completion the customer-data views close as the server decides.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- Homeowner sign-off screen (FIX-HO-014, Wave 7).
+- Earnings and payout (FIX-TECH-013, Wave 6).
+
+## Open Decisions
+
+OD-W5-08, OD-W5-09, OD-W5-11.
+
+Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the Wave 2 to Wave 4 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
