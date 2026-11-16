@@ -91,6 +91,7 @@ describe('released media (valid in full only)', () => {
       technician_confirmed: false,
       request_id: REQ,
       safety: { notice: 'Careful.' },
+      scope: null,
       media: {
         state: 'AVAILABLE',
         assets: [

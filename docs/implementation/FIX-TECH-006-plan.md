@@ -231,7 +231,9 @@ The schema is a flat object, not a union on `state`, so these rules are stated h
 - `409 DIAGNOSIS_RESULT_NOT_READY` means not ready (a safe state, not data): no readable result yet, including a stop recorded before a result exists (D4 note).
 - `403 AUTH_FORBIDDEN` means an assigned technician whose key was withdrawn or whose membership ended; only a live assignee can see it.
 - Media links are never stored: the brief is memory-only on the client, and every read mints fresh links (none while `NOT_RELEASED`, which is the case until OD-W4-15 flips).
+- A READY body with an empty or unusable `safety.notice` is unreadable (safety must lead; the client shows nothing rather than a brief without it).
 - `scope` is always null. `confidence` is null for `HUMAN_REVIEWED` recommendations. `technician_confirmed` is always false and `label` always `PRELIMINARY`.
+- Not rechecked by the client, on purpose: the `confidence` / `HUMAN_REVIEWED` combination (confidence is validated as a number or null and never shown) and the STOPPED implications (the body is ignored apart from the notice). The client does check `scope === null` on READY, because its "not a scope of work" line rests on it.
 - `DIAGNOSIS_STORAGE_UNAVAILABLE` is declared on the route and in OpenAPI but unreachable while media is dark (the gate answers before any store check); it becomes reachable at the OD-W4-15 flip, so it stays declared.
 
 ### Hand-offs recorded by the fix round
@@ -265,7 +267,7 @@ The Fulfillment authorization grid has had 13 actor kinds since FIX-FUL-005; the
 
 ## 10. Build record, Part B (2026-11-15)
 
-Part B is built on branch `req/FIX-TECH-006-brief-screen`, stacked on `main` after Part A (PR #355). Files: `apps/technician/src/lib/brief.ts` (the allowlist parse and the one read), `components/brief.tsx` (the screen), `app/jobs/[requestId]/brief/page.tsx`, `lib/routes.ts` (`briefPath`), a link from the appointment detail, unit tests for the parse and the renderings, scan pins in `lib/source-scan.test.ts`, and the e2e spec `tests/e2e/src/specs/tech-006-brief.spec.ts`.
+Part B is built on branch `req/FIX-TECH-006-brief-screen`, stacked on `main` after Part A (PR #355). Files: `apps/technician/src/lib/brief.ts` (the allowlist parse and the one read), `components/brief.tsx` (the screen), `app/jobs/[requestId]/brief/page.tsx`, `lib/routes.ts` (`briefPath`, UUID-validated: returns no link for any other id and never throws), a link from the appointment detail, unit tests for the parse and the renderings, scan pins in `lib/source-scan.test.ts`, and the e2e spec `tests/e2e/src/specs/tech-006-brief.spec.ts`.
 
 **Rules applied.**
 - Copy comes only from codes that prove it. Any 403 (the byte-identical `FULFILLMENT_ACTOR_NOT_PERMITTED`, and `AUTH_FORBIDDEN`) is one neutral "This brief is not available to you" with no reason and no retry. A 409 `DIAGNOSIS_RESULT_NOT_READY` is a calm not-ready state with a retry. Any other failure stays an ordinary failure state. "Preliminary, not a confirmed finding and not a scope" is stated only because `label = PRELIMINARY` and `technician_confirmed = false` are both present exactly; otherwise the body is unreadable and nothing from it shows.
@@ -273,7 +275,9 @@ Part B is built on branch `req/FIX-TECH-006-brief-screen`, stacked on `main` aft
 - Media is dark unless `media.state = AVAILABLE` and every asset is valid in full (uuid id, `image|video|audio` content type, https link without credentials, parseable and unexpired `expires_at`); otherwise no tile, heading or placeholder exists. The link is held in memory for one render and appears only as the `src` of a media element; it is never reported, stored, logged or put in a route.
 - No href is built from server data. The contract carries no address, so `lib/maps-link.ts` does not exist in this app and is not needed. The only links are routes of this app.
 - No time is rendered, so no UTC label applies (the only time field, `expires_at`, is checked and never shown).
-- Every server string is cleaned of control and format characters (bidi overrides, isolates, zero-width marks), length-bounded and rendered as React text.
+- Every server string is cleaned of control and format characters (bidi overrides, isolates, zero-width marks), length-bounded and rendered as React text. `UNSAFE_CHARS` strips Cc and Cf only, not U+2028/U+2029, variation selectors or combining stacks: a cosmetic spoofing surface only, accepted because rendering is React text with length bounds.
+- The appointment-detail link is drawn only when the appointment's request id passes the UUID check in `briefPath`; otherwise no link (fix round M1: the first build claimed validation that did not exist).
+- `scope` must be exactly null on a READY body, else the body is unreadable (fix round m1).
 
 **Departures from the Part B plan text, with reasons.**
 1. Route `/jobs/[requestId]/brief` as planned; a link from the appointment detail (the app has no other job screen yet). The link is always shown, since the client cannot know the server will refuse; the server's 403 is the only authority.

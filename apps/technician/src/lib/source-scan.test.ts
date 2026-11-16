@@ -223,7 +223,7 @@ describe('FIX-TECH-001 source scans', () => {
     // and its only hrefs are routes of this app
     expect(detail).not.toMatch(/\b(tel|mailto|sms):/i);
     for (const attribute of detail.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
-      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.|briefPath\()/);
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.|briefHref$)/);
     }
     expect(detail).not.toMatch(/href=\{[^}]*(disclosure|contactPhone|contactName|address)/);
   });

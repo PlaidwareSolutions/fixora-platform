@@ -252,6 +252,8 @@ export function parseBrief(raw: unknown, requestId: string, nowMs: number): Brie
   // the codes that prove the preliminary wording: anything else is not a brief this app can state
   if (own(raw, 'label') !== 'PRELIMINARY' || own(raw, 'technician_confirmed') !== false)
     return { kind: 'unreadable' };
+  // `scope` is never served to a technician (ruling D5): the copy "not a scope of work" rests on this
+  if (own(raw, 'scope') !== null) return { kind: 'unreadable' };
   const id = own(raw, 'request_id');
   if (typeof id !== 'string' || id.toLowerCase() !== requestId.toLowerCase())
     return { kind: 'unreadable' };

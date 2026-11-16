@@ -97,6 +97,15 @@ describe('parseBrief: the header fails closed', () => {
       ready({ request_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }),
     ],
     ['a missing request id', ready({ request_id: undefined })],
+    ['a scope that is not null', ready({ scope: 'Replace the heater' })],
+    [
+      'an absent scope',
+      (() => {
+        const r = ready();
+        delete r.scope;
+        return r;
+      })(),
+    ],
     ['no safety section', ready({ safety: undefined })],
     ['a null safety section', ready({ safety: null })],
     ['a non-string notice', ready({ safety: { notice: 5 } })],

@@ -546,15 +546,18 @@ function DetailContent({
     );
   }
   const { appointment } = detail;
+  const briefHref = briefPath(appointment.requestId);
   return (
     <>
       {BACK}
       <AppointmentCard appointment={appointment} area={area} />
-      <p>
-        <Link href={briefPath(appointment.requestId)} data-testid="open-brief">
-          Open the diagnostic brief
-        </Link>
-      </p>
+      {briefHref === undefined ? null : (
+        <p>
+          <Link href={briefHref} data-testid="open-brief">
+            Open the diagnostic brief
+          </Link>
+        </p>
+      )}
       {detail.phase === 'sending' ? (
         <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
           <h2>Sending your {verb(detail.action)}</h2>
