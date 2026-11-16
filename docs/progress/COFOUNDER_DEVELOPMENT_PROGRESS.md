@@ -6,7 +6,7 @@
 |---|---|
 | Last updated | 2026-11-16 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `2ea1de719891998810752acdc9d52f634b854680` |
+| As of `main` commit | `4a821c2e23b06de8246bf8985460b6f70f87561e` |
 | Prepared on | branch `docs/founder-round-17`, at `main` `2ea1de71`, the owner's merge of pull request #363 (the Wave 5 planning package). Founder round 17 (2026-11-16) opened Wave 5 and the owner closed both standing infrastructure items the same day: the Staging `STYTCH_ENV` tier value (fixora-api deploy SUCCESS, ledger 0052, the diagnostic-brief route live on Staging) and the Anthropic finishing set. Waves 2, 3 and 4's live halves — FIX-VS-002 Part 2, FIX-VS-003 Part 2b, FIX-VS-004 Part 2 — are all unblocked and run in that order; Wave 5 lane A follows FIX-VS-004 DONE (entry gate 1) |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
@@ -15,7 +15,7 @@ This report is a **derived management view**. It never decides architecture, req
 **How this report is organised.** Sections 1 to 4 are the current picture: the snapshot, the founder decisions, progress by wave, and the recent and next requirements. Sections 5 to 10 are the plan: the roadmap, the current wave ledger, decisions, risks, metrics and the recent change log. The appendices are reference material that rarely changes: vision, strategy, product surfaces, architecture, completed work in detail, glossary and report rules.
 
 <!-- progress-metrics
-main_sha: 2ea1de719891998810752acdc9d52f634b854680
+main_sha: 4a821c2e23b06de8246bf8985460b6f70f87561e
 catalog_total: 227
 wave_totals: 0=41,1=21,2=21,3=21,4=14,5=23,6=12,7=14,8=30,9=15,10=6,11=9
 wave_0_done: 41
@@ -70,7 +70,7 @@ How many parallel work streams are running, and what each is doing, as of this c
 | FIX-VS-002 Part 2, the real-provider half (Wave 2) | Unblocked 2026-11-16 (Anthropic finishing items complete); the next lane to open — synthetic media only, the $50 ceiling, `inference_geo` pinned to `us` | Not yet branched |
 | FIX-VS-003 Part 2b, the Staging journey (Wave 3) | Unblocked 2026-11-16 (Staging deploys green at ledger 0052); runs after FIX-VS-002 Part 2; the owner seals the technician-web public token at the lane's cue | Checklist in plan section 7.1 |
 | FIX-VS-004 Part 2, browser and Staging | Unblocked 2026-11-16 (Staging green; round 17 ruled GAP-1 and GAP-2); runs after FIX-VS-003 Part 2b and closes Wave 4 | Checklist in plan section 8 |
-| This round record | Being applied | Branch `docs/founder-round-17` |
+| The progress site's lanes panel | Being applied (founder round 17 merged via pull request #364 on 2026-11-16) | Branch `site/lanes-panel` |
 
 ## 2. Founder Decisions Required
 
