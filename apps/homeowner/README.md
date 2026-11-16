@@ -314,7 +314,7 @@ Reached from the `READY` step of the progress screen. The case id is the only th
 - **Refusals create nothing** and are read by code: windows (choose again), trade or urgency
   (explained), policy unavailable (retry), precondition (waitlist and support).
 - **Outcomes from `getServiceRequest`:** matching, waiting for a person, no technician available,
-  cancelled; assigned and scheduled are tracked states (FIX-HO-009: appointment window, server-allowed reschedule and cancel); an unknown state is neutral. No cancel
+  cancelled; assigned and scheduled are tracked states (FIX-HO-009: appointment window, server-allowed reschedule and cancel); the appointment's own state `EN_ROUTE` or `ARRIVED` reads "on the way" or "arrived" and nothing else does (FIX-HO-010; polling only, no ETA, position or technician: OD-W4-05, 06 and 09 are open); an unknown state is neutral. No cancel
   control (OD-W4-10), no price, estimate or payment text anywhere (OD-W2-06, OD-W4-08); the server's
   own commitment wording is shown as it arrives.
 - **Funnel events:** `booking_offer_viewed` (`offered`), `booking_request_sent` (`sent`),

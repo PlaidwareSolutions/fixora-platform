@@ -97,4 +97,4 @@ Heading focus on every mode change and on a refusal (`useStepFocus`); polite sta
 | m6 | `afterReschedule` follows the replacement id only when it is a UUID and differs from the current one; otherwise it retries the current appointment in place. Unit test. |
 | m7 | Neutral appointment text is "We could not show this appointment." (no retry exists, so no "try again"). |
 | m8 | `apps/homeowner/README.md` updated: assigned and scheduled are tracked states; the `booking_outcome_viewed` values match the code. |
-| m9 | (a) EN_ROUTE and ARRIVED read "Your technician is on the way or has arrived." (b) the tracking source scan bans `cancelServiceRequest`. (c) the reschedule-limit refusal shows the support reference and a support link. |
+| m9 | (a) EN_ROUTE and ARRIVED read "Your technician is on the way or has arrived." (b) the tracking source scan bans `cancelServiceRequest`. (c) the reschedule-limit refusal shows the support reference and a support link. *(Superseded by FIX-HO-010: the `underway` outcome was split into `enroute` and `arrived`, each with its own copy.)* |

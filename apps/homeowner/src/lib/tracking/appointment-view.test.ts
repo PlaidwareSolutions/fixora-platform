@@ -4,6 +4,7 @@ import {
   NO_ALLOWANCE,
   appointmentOutcomeOf,
   canChange,
+  isUnderway,
   readAllowance,
   readAppointment,
 } from './appointment-view';
@@ -30,8 +31,8 @@ describe('the appointment state table (FIX-HO-009 D4)', () => {
     ['UNSCHEDULED', 'unscheduled'],
     ['SCHEDULED', 'scheduled'],
     ['CONFIRMED', 'scheduled'],
-    ['EN_ROUTE', 'underway'],
-    ['ARRIVED', 'underway'],
+    ['EN_ROUTE', 'enroute'],
+    ['ARRIVED', 'arrived'],
     ['RESCHEDULED', 'replaced'],
     ['CANCELLED', 'cancelled'],
     ['NO_SHOW', 'closed'],
@@ -56,13 +57,87 @@ describe('the appointment state table (FIX-HO-009 D4)', () => {
     expect(canChange('scheduled')).toBe(true);
     for (const o of [
       'unscheduled',
-      'underway',
+      'enroute',
+      'arrived',
       'replaced',
       'cancelled',
       'closed',
       'neutral',
     ] as const)
       expect(canChange(o)).toBe(false);
+  });
+});
+
+describe('FIX-HO-010: the progress claim comes from the state alone', () => {
+  it('only EN_ROUTE and ARRIVED, exact and case-sensitive, claim progress', () => {
+    for (const s of [
+      'en_route',
+      'EnRoute',
+      'EN-ROUTE',
+      ' EN_ROUTE',
+      'ARRIVED ',
+      'arrived',
+      'ON_THE_WAY',
+      'IN_PROGRESS',
+    ])
+      expect(isUnderway(appointmentOutcomeOf(s)), s).toBe(false);
+    expect(isUnderway('enroute')).toBe(true);
+    expect(isUnderway('arrived')).toBe(true);
+    for (const o of [
+      'unscheduled',
+      'scheduled',
+      'replaced',
+      'cancelled',
+      'closed',
+      'neutral',
+    ] as const)
+      expect(isUnderway(o)).toBe(false);
+  });
+  it('a started window, a listed action or any other field never makes a claim', () => {
+    const past = {
+      window_starts_at: '2000-01-01T10:00:00.000Z',
+      window_ends_at: '2000-01-01T12:00:00.000Z',
+    };
+    expect(readAppointment(raw({ ...past }), REQ)?.outcome).toBe('scheduled');
+    expect(
+      readAppointment(
+        raw({
+          allowed_actions: { MARK_EN_ROUTE: true },
+          enroute_at: '2030-01-01T00:00:00.000Z',
+          arrived_at: '2030-01-01T00:00:00.000Z',
+          en_route: true,
+          eta: 'HOSTILE',
+        }),
+        REQ,
+      )?.outcome,
+    ).toBe('scheduled');
+  });
+  it('absent, malformed or wrong-type state shows no claim at all', () => {
+    for (const state of [undefined, null, 3, {}, ['EN_ROUTE'], true]) {
+      expect(readAppointment(raw({ state }), REQ)).toBeUndefined();
+    }
+    expect(readAppointment(raw({ state: '' }), REQ)?.outcome).toBe('neutral');
+  });
+  it('the claim reads on a request other than the one on screen as nothing', () => {
+    expect(
+      readAppointment(raw({ state: 'EN_ROUTE' }), '66666666-6666-4666-8666-666666666666'),
+    ).toBeUndefined();
+    expect(
+      readAppointment(raw({ state: 'EN_ROUTE', service_request_id: undefined }), REQ),
+    ).toBeUndefined();
+  });
+  it('no action is offered while en route or arrived, whatever is listed', () => {
+    for (const state of ['EN_ROUTE', 'ARRIVED'])
+      expect(readAppointment(raw({ state, allowed_actions: ALLOWED }), REQ)?.allowance).toBe(
+        NO_ALLOWANCE,
+      );
+  });
+  it('the view carries no technician, position or ETA field', () => {
+    const v = readAppointment(
+      raw({ state: 'EN_ROUTE', eta: 'x', position: {}, technician: { n: 1 } }),
+      REQ,
+    );
+    expect(Object.keys(v ?? {}).sort()).toEqual(['allowance', 'id', 'outcome', 'window']);
   });
 });
 

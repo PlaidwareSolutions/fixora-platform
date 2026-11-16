@@ -5,10 +5,12 @@ import { useId, useState } from 'react';
 
 import { ROUTES } from '../../lib/routes';
 import type { ActionRefusalKind } from '../../lib/tracking/action-refusal';
-import type {
-  AppointmentOutcome,
-  AppointmentView as Model,
-  ArrivalWindow,
+import {
+  type AppointmentOutcome,
+  type AppointmentView as Model,
+  type ArrivalWindow,
+  canChange,
+  isUnderway,
 } from '../../lib/tracking/appointment-view';
 import type { TechnicianRow } from '../../lib/tracking/technician';
 import { useStepFocus, windowLabel } from '../booking/booking-views';
@@ -27,9 +29,13 @@ const APPOINTMENT_COPY: Readonly<Record<AppointmentOutcome, { title: string; tex
       text: 'A time has not been set for this appointment.',
     },
     scheduled: { title: 'Your appointment', text: 'Your technician is expected in this window.' },
-    underway: {
-      title: 'Your appointment is under way',
-      text: 'Your technician is on the way or has arrived.',
+    enroute: {
+      title: 'Your technician is on the way',
+      text: "Fixora's record shows your technician has set out. This is not live tracking.",
+    },
+    arrived: {
+      title: 'Your technician has arrived',
+      text: "Fixora's record shows your technician has arrived.",
     },
     replaced: {
       title: 'This appointment was replaced',
@@ -123,7 +129,7 @@ export type Mode = 'view' | 'reschedule' | 'cancel';
 export function AppointmentPanelView({
   model,
   stale,
-  mode,
+  mode: requestedMode,
   sending,
   confirmed,
   onMode,
@@ -145,9 +151,11 @@ export function AppointmentPanelView({
   readonly focusOnMount?: boolean;
 }) {
   const copy = APPOINTMENT_COPY[model.outcome];
+  // a poll can move the visit out of a state that can be changed: never strand the person in a form that is gone
+  const mode = canChange(model.outcome) ? requestedMode : 'view';
   const heading = useStepFocus(mode, focusOnMount);
-  const hasReschedule = model.allowance.reschedule.length > 0;
-  const hasCancel = model.allowance.cancel.length > 0;
+  const hasReschedule = canChange(model.outcome) && model.allowance.reschedule.length > 0;
+  const hasCancel = canChange(model.outcome) && model.allowance.cancel.length > 0;
   return (
     <section
       data-testid="appointment"
@@ -173,7 +181,9 @@ export function AppointmentPanelView({
       )}
       {stale ? (
         <p data-testid="appointment-stale">
-          This may be out of date.{' '}
+          {isUnderway(model.outcome)
+            ? "We don't have a recent update on this visit. What is shown is the last we received."
+            : 'This may be out of date.'}{' '}
           <button type="button" onClick={onRetry}>
             Try again
           </button>
