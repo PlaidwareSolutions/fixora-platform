@@ -1292,40 +1292,45 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     const first = await offerTo(id, 'ops');
     // time passes: the offer's two hours are over (the Fulfillment clock of the suite)
     skewMs = 3 * HOUR;
-    const late = await act(
-      'technician accepts after the offer expired',
-      techActor(first.technician_id),
-      'acceptJobOffer',
-      'POST',
-      `/technician/job-offers/${first.id}/accept`,
-    );
-    refused(late, 409, 'FULFILLMENT_OFFER_EXPIRED');
-    expect((await offersOf(id))[0]?.state).toBe('OFFERED');
-    expect(await requestState(id)).toBe('OFFERING');
-    expect(await runJob(jobs().expireJobOffers)).toMatchObject({
-      outcome: 'succeeded',
-      summary: { scanned: 1, done: 1, failed: 0 },
-    });
-    expect((await offersOf(id))[0]?.state).toBe('EXPIRED');
-    expect(await runJob(jobs().dispatchRetry)).toMatchObject({
-      outcome: 'succeeded',
-      summary: { done: 1, failed: 0 },
-    });
-    const offersAfter = await offersOf(id);
-    expect(offersAfter).toHaveLength(2);
-    const secondOffer = offersAfter[1];
-    expect(secondOffer?.state).toBe('OFFERED');
-    expect(secondOffer?.technician_id).not.toBe(first.technician_id);
-    skewMs = 6 * HOUR;
-    expect(await runJob(jobs().expireJobOffers)).toMatchObject({
-      summary: { scanned: 1, done: 1, failed: 0 },
-    });
-    expect(await runJob(jobs().dispatchRetry)).toMatchObject({
-      outcome: 'succeeded',
-      summary: { done: 1, failed: 0 },
-    });
-    expect((await offersOf(id)).map((o) => o.state)).toEqual(['EXPIRED', 'EXPIRED']);
-    skewMs = 0;
+    try {
+      const beforeLate = await fingerprint(id);
+      const late = await act(
+        'technician accepts after the offer expired',
+        techActor(first.technician_id),
+        'acceptJobOffer',
+        'POST',
+        `/technician/job-offers/${first.id}/accept`,
+      );
+      refused(late, 409, 'FULFILLMENT_OFFER_EXPIRED');
+      expect(await fingerprint(id)).toBe(beforeLate);
+      expect((await offersOf(id))[0]?.state).toBe('OFFERED');
+      expect(await requestState(id)).toBe('OFFERING');
+      expect(await runJob(jobs().expireJobOffers)).toMatchObject({
+        outcome: 'succeeded',
+        summary: { scanned: 1, done: 1, failed: 0 },
+      });
+      expect((await offersOf(id))[0]?.state).toBe('EXPIRED');
+      expect(await runJob(jobs().dispatchRetry)).toMatchObject({
+        outcome: 'succeeded',
+        summary: { done: 1, failed: 0 },
+      });
+      const offersAfter = await offersOf(id);
+      expect(offersAfter).toHaveLength(2);
+      const secondOffer = offersAfter[1];
+      expect(secondOffer?.state).toBe('OFFERED');
+      expect(secondOffer?.technician_id).not.toBe(first.technician_id);
+      skewMs = 6 * HOUR;
+      expect(await runJob(jobs().expireJobOffers)).toMatchObject({
+        summary: { scanned: 1, done: 1, failed: 0 },
+      });
+      expect(await runJob(jobs().dispatchRetry)).toMatchObject({
+        outcome: 'succeeded',
+        summary: { done: 1, failed: 0 },
+      });
+      expect((await offersOf(id)).map((o) => o.state)).toEqual(['EXPIRED', 'EXPIRED']);
+    } finally {
+      skewMs = 0;
+    }
     // automation failed: the request is in manual dispatch and a person can see it
     expect(await requestState(id)).toBe('MANUAL_DISPATCH');
     expect(await outboxTypes(id)).toEqual(
@@ -1345,6 +1350,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     ).find((e) => e.service_request_id === id);
     expect(entry).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'MAX_CANDIDATES_REACHED' });
     // nobody but staff can see or resolve it
+    const beforeNonStaff = await fingerprint(id);
     for (const who of [homeowner1(), techActor(techA), strangerActor()]) {
       refused(
         await act(
@@ -1370,6 +1376,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         'AUTH_FORBIDDEN',
       );
     }
+    expect(await fingerprint(id)).toBe(beforeNonStaff);
     // the person resolves it: assigns a technician who was not tried; eligibility is re-checked, not waived
     const tried = (await offersOf(id)).map((o) => o.technician_id);
     const chosen = eligibleOthers(...tried)[0] ?? '';
@@ -1635,21 +1642,8 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
   // production changes are handed back as questions). Each asserts the DESIRED behaviour and is marked
   // `fails`: the test passes while the gap exists and turns red the day it is closed, which is the signal
   // to move the assertion into the matrix.
-  test.fails(
-    'GAP-1: a suspended technician cannot move the visit forward (today the en-route mark is accepted)',
-    async () => {
-      scenario = '6 suspension (gap)';
-      const enRoute = await act(
-        'the suspended technician marks en route',
-        techActor(flagged.technicianId),
-        'markTechnicianEnRoute',
-        'POST',
-        `/technician/appointments/${flagged.appointmentId}/en-route`,
-      );
-      expect(enRoute.status).toBeGreaterThanOrEqual(400);
-    },
-  );
-
+  // Test 6 guards the precondition of both pins (a SCHEDULED, flagged request): a red test 6 is the loud
+  // signal; the pins' spurious-pass risk if it were skipped is accepted and recorded in the plan.
   test.fails(
     'GAP-2: a person can take over a flagged request through the interim routes (today escalate and assign are refused from SCHEDULED)',
     async () => {
@@ -1662,7 +1656,23 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         `/manage/service-requests/${flagged.requestId}/escalate`,
         { reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' },
       );
-      expect(escalated.status).toBe(200);
+      // desired: 200. Today the answer is exactly 409 FULFILLMENT_INVALID_STATE_TRANSITION, so this flips when the gap closes
+      expect([escalated.status, escalated.code]).toEqual([200, undefined]);
+    },
+  );
+
+  test.fails(
+    'GAP-1: a suspended technician cannot move the visit forward (today the en-route mark is accepted)',
+    async () => {
+      scenario = '6 suspension (gap)';
+      const enRoute = await act(
+        'the suspended technician marks en route',
+        techActor(flagged.technicianId),
+        'markTechnicianEnRoute',
+        'POST',
+        `/technician/appointments/${flagged.appointmentId}/en-route`,
+      );
+      expect(enRoute.status).toBeGreaterThanOrEqual(400);
     },
   );
 
@@ -1797,6 +1807,26 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     }).toThrow();
     // the event reader sees an event that a write leaves (the journey's own)
     expect((await outboxTypes(requestId)).length).toBeGreaterThan(0);
+  });
+
+  test('7f. enumeration resistance: for the SAME actor a forbidden request and an unknown request id are refused with identical bytes', async () => {
+    const forbidden = await act(
+      'other homeowner reads an existing request',
+      homeowner2(),
+      'getServiceRequest',
+      'GET',
+      `/service-requests/${requestId}`,
+    );
+    const unknown = await act(
+      'other homeowner reads an unknown request',
+      homeowner2(),
+      'getServiceRequest',
+      'GET',
+      `/service-requests/${randomUUID()}`,
+    );
+    refused(forbidden, 403, 'AUTH_FORBIDDEN');
+    refused(unknown, 403, 'AUTH_FORBIDDEN');
+    allIdentical([forbidden, unknown]);
   });
 
   test('8. the evidence table: actor, step and outcome for every hop (printed for the completion record)', () => {
