@@ -160,6 +160,17 @@ describe('copy that must not mislead (m2, m7, m9)', () => {
     expect(stale('scheduled')).toContain('This may be out of date.');
     expect(panel(model('enroute', false))).not.toContain('appointment-stale');
   });
+  it('FIX-HO-010: a form left open while a poll moves the visit on falls back to the view, with no form', () => {
+    for (const o of ['enroute', 'arrived'] as const)
+      for (const mode of ['reschedule', 'cancel'] as const) {
+        const html = panel(model(o, true), mode);
+        expect(html, `${o} ${mode}`).not.toContain('reschedule-form');
+        expect(html).not.toContain('cancel-form');
+        expect(html).toContain(`data-outcome="${o}"`);
+        expect(html).not.toContain('reschedule-send');
+      }
+    expect(panel(model('scheduled'), 'reschedule')).toContain('reschedule-form');
+  });
   it('FIX-HO-010: dark by default, an unknown outcome shows no progress claim', () => {
     const html = panel(model('neutral', false));
     expect(html).not.toMatch(/on the way|has arrived/);

@@ -180,3 +180,27 @@ test('a poll moves the screen from scheduled to on the way to arrived, and a fai
   // the last server answer stays; nothing new is claimed
   await expect(outcome(page)).toHaveAttribute('data-outcome', 'arrived');
 });
+
+test('an en-route appointment beside a cancelled request shows no appointment at all', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, 'EN_ROUTE');
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) =>
+    answer(route, 200, {
+      data: {
+        id: REQUEST,
+        state: 'CANCELLED',
+        state_changed_at: '2030-01-01T00:00:00.000Z',
+        trade_code: 'TEST_TRADE',
+        postal_code: '77406',
+        version: 1,
+      },
+    }),
+  );
+  await open(page);
+  await expect(page.getByTestId('request-outcome')).toHaveAttribute('data-outcome', 'cancelled');
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  expect(await text(page)).not.toMatch(/on the way|has arrived/i);
+});

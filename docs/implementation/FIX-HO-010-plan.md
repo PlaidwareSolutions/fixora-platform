@@ -58,7 +58,7 @@ Offline or a failed poll: the last server read stays with the stale notice (sect
 | Copy only from the outcome; no ETA word                           | `tracking-views.test.tsx` copy test; `source-scan.test.ts` "no ETA ... in any copy"                      | add "soon" to a string                           |
 | Dark by default                                                   | e2e against today's shapes: no state field of progress renders only HO-009's card; unknown state neutral | render progress words for an unknown state       |
 | Stale says it does not have an update                             | `tracking-views.test.tsx`; e2e (stub fails the poll)                                                     | drop the stale branch                            |
-| Hostile fields never reach the DOM                                | e2e `ho-010-eta-status.spec.ts` (technician, eta, position)                                              | copy `eta` into the view                         |
+| Hostile fields never reach the DOM                                | e2e `ho-010-technician-status.spec.ts` (technician, eta, position)                                              | copy `eta` into the view                         |
 
 ## 6. Hand-offs
 
@@ -67,3 +67,5 @@ Offline or a failed poll: the last server read stays with the stale notice (sect
 - **H-3 (poll cadence).** The en-route to arrived change is seen within the 60-second ceiling (HO-009's engineering setting, not a business value). If the founder wants a shorter perceived delay, a per-state cadence is a product decision; none is invented here.
 - **H-4 (times in the browser zone).** `windowLabel` formats the window in the browser's zone with its short name; the response carries no zone for the property. Unchanged by this lane; a property-zone decision belongs to whoever owns the windows.
 - **H-5 (no write).** Nothing in "Set by the plan" implied a write; none was built.
+- **H-6 (enumerate the states).** The contract's `AppointmentResponse.state` is an open `type: string`. Server work should enumerate the appointment states in `openapi.yaml` so the client's two-word table is no longer the only pin.
+- **H-7 (the arrived card goes away).** Once the technician starts work and the request leaves `ASSIGNED` or `SCHEDULED`, the whole appointment panel disappears (HO-009 gating, fail-closed), so the homeowner loses the "arrived" card. Whether a later state keeps showing it is a product decision for the founder queue.

@@ -129,7 +129,7 @@ export type Mode = 'view' | 'reschedule' | 'cancel';
 export function AppointmentPanelView({
   model,
   stale,
-  mode,
+  mode: requestedMode,
   sending,
   confirmed,
   onMode,
@@ -151,6 +151,8 @@ export function AppointmentPanelView({
   readonly focusOnMount?: boolean;
 }) {
   const copy = APPOINTMENT_COPY[model.outcome];
+  // a poll can move the visit out of a state that can be changed: never strand the person in a form that is gone
+  const mode = canChange(model.outcome) ? requestedMode : 'view';
   const heading = useStepFocus(mode, focusOnMount);
   const hasReschedule = canChange(model.outcome) && model.allowance.reschedule.length > 0;
   const hasCancel = canChange(model.outcome) && model.allowance.cancel.length > 0;

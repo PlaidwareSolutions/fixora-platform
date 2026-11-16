@@ -13,6 +13,12 @@ function sources(dir: string): string[] {
   });
 }
 const files = roots.flatMap(sources);
+/** The same screen's other sources (FIX-HO-010): ETA copy must not creep in beside the tracking roots. */
+const etaFiles = [
+  ...roots,
+  resolve(SRC, 'components/booking'),
+  resolve(SRC, 'app/diagnose'),
+].flatMap(sources);
 const code = (f: string): string =>
   readFileSync(f, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -50,7 +56,7 @@ describe('FIX-HO-009 source scans', () => {
   it('writes no ETA, estimate, countdown or promise of a time in any copy (FIX-HO-010, OD-W4-06)', () => {
     const words =
       /\beta\b|estimated|arrival estimate|arrives? (in|by|at)|will arrive|\bminutes?\b|\bmins?\b|\bsoon\b|\bshortly\b|\bcountdown\b|\bnearby\b|\bmiles?\b|\bmap\b/i;
-    for (const f of files) {
+    for (const f of etaFiles) {
       const t = code(f);
       for (const m of t.matchAll(/(['"`])((?:(?!\1)[^\\]|\\.)*)\1|>([^<>{}]+)</g))
         expect(words.test((m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, '')), `${f}: ${m[0]}`).toBe(
@@ -59,7 +65,7 @@ describe('FIX-HO-009 source scans', () => {
     }
   });
   it('never calls the ETA read and reads no eta or position field (FIX-HO-010)', () => {
-    for (const f of files) {
+    for (const f of etaFiles) {
       const t = code(f);
       expect(/getTechnicianEta|raw\.eta|\.eta\b|\.position\b|\.technician\b/.test(t), f).toBe(
         false,
