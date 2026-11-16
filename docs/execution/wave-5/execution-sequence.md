@@ -1,12 +1,12 @@
 # FIXORA
 # Wave 5 Execution Sequence
 
-> **PROPOSAL: the founder approves the sequence.** Nothing in this file, in `outline.md`, or in the 23 drafts in `docs/requirements/wave-5/` is approved. Until the founder approves, every draft stays DRAFT; on approval the drafts move to READY for planning, as the Wave 3 and Wave 4 drafts did. Approval moves drafts to READY without approving any draft's body, and each still needs its plan.
+> **APPROVED.** The founder approved this sequence, the outline, the lane split, the entry gates and the corrections W5-C1 to W5-C8 in founder round 17 on 2026-11-16 (`docs/01-business/founder-decisions/founder-round-17.md`), deciding OD-W5-01 to OD-W5-16 in the same round. The 23 drafts in `docs/requirements/wave-5/` are READY for planning. Approval does not approve any draft's body, and each still needs its plan. No early start of lane A is approved: FIX-SVC-001 starts after FIX-VS-004 is DONE (entry gate 1).
 
-**Status:** PROPOSED, awaiting owner approval. Drafted 2026-11-16.
+**Status:** APPROVED (founder round 17, 2026-11-16). Drafted 2026-11-16.
 **Requirements:** the 23 catalog rows of Wave 5 (outline section 2): FIX-SVC-001 to 005, FIX-RISK-007, FIX-TECH-007 to 012, FIX-TECH-014 to 019, FIX-HO-011 and 012, FIX-CON-009, FIX-VS-005 and 006.
 **Wave:** 5 - Service Execution / Scope Change
-**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph and `docs/execution/wave-5/outline.md`, not the catalog's dependency column (corrections W5-C1 to W5-C5, proposals).
+**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph and `docs/execution/wave-5/outline.md`, not the catalog's dependency column (corrections W5-C1 to W5-C5, applied 2026-11-16).
 
 ## Purpose
 
@@ -23,7 +23,7 @@ The catalog has 227 rows, 23 in Wave 5: FIX-SVC (5), FIX-RISK-007 (1), FIX-VS-00
 3. OD-W5-01 decided (catalog corrections and specification amendments); OD-W5-03 and OD-W5-08 decided before sequence 03 is planned for build; OD-W5-02 decided before sequence 05.
 4. Each requirement's plan approved before it starts.
 
-## Ordered sequence (PROPOSED)
+## Ordered sequence (APPROVED 2026-11-16)
 
 | Seq | Requirement | Title | Dependencies (real) |
 | ---: | --- | --- | --- |

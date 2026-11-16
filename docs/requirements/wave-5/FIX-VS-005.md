@@ -1,8 +1,8 @@
 # FIX-VS-005 - Service execution end-to-end Vertical Slice
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 22 of 23 (PROPOSED; see `docs/execution/wave-5/execution-sequence.md`). Two parts, as FIX-VS-001, 003 and 004 were: a server-side part, then a browser and Staging part. Waits for FIX-VS-004 Part 2 (an arrived technician on Staging).
+**Sequence:** 22 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Two parts, as FIX-VS-001, 003 and 004 were: a server-side part, then a browser and Staging part. Waits for FIX-VS-004 Part 2 (an arrived technician on Staging).
 **Priority:** P0
 **Owner:** service-execution
 **Participating domains:** Service Execution, Marketplace Fulfillment, Trust & Risk, Diagnosis & AI, Home Intelligence
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-HO-011, FIX-VS-004
 **Required reading:** Revised roadmap section 13 (Phase G); FIX-VS-001, FIX-VS-003 and FIX-VS-004 records (the two-part pattern); the requirement files above; `docs/execution/wave-5/outline.md`
 
-> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **DRAFT: the Wave 5 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 and Wave 4 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **READY for planning: the owner approved the sequence and OD-W5-01 in founder round 17 on 2026-11-16** (`docs/01-business/founder-decisions/founder-round-17.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, applied 2026-11-16). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

@@ -82,7 +82,7 @@ Each key rule is broken by hand once and the named test must fail (section 3).
 
 ## 2. Hand-offs
 
-- **H-1 decline reasons:** no closed list exists on the server (contract, DTO, domain). Decline sends no reason. A founder decision plus a contract and domain change is needed first; the requirement's "closed reason list the server provides" is satisfied vacuously and this record says so.
+- **H-1 decline reasons:** no closed list exists on the server (contract, DTO, domain). Decline sends no reason. A founder decision plus a contract and domain change is needed first; the requirement's "closed reason list the server provides" is satisfied vacuously and this record says so. **Decided 2026-11-16 (founder round 17): declines stay reason-free for the pilot; revisited when matching quality needs the data.**
 - **H-2 OD-W4-09 and OD-W4-10** stay open and fail closed (no customer fields, no cancel or reschedule).
 - **H-3** The fixture eligibility-freshness version and the SQL-seeded supply facts exist only in the E2E composition; the real world's seeding is FIX-VS-004.
 

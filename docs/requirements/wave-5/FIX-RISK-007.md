@@ -1,8 +1,8 @@
 # FIX-RISK-007 - Trust & Risk: incidents
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 14 of 23 (PROPOSED; see `docs/execution/wave-5/execution-sequence.md`). Needs FIX-SVC-004; may run beside the technician lane. Creates the `Incident` entity: no table exists yet (W5-C5).
+**Sequence:** 14 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Needs FIX-SVC-004; may run beside the technician lane. Creates the `Incident` entity: no table exists yet (W5-C5).
 **Priority:** P1
 **Owner:** trust-risk
 **Participating domains:** Trust & Risk, Service Execution
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-RISK-002, FIX-RISK-004, FIX-SVC-004
 **Required reading:** Trust & Risk Domain Specification (`docs/04-domains/08-trust-risk.md`); Service Execution Domain Specification; ADR-0010, ADR-0011; FIX-RISK-006 record (the pattern for a later Trust & Risk row); `docs/execution/wave-5/outline.md`; `docs/execution/wave-5/founder-decisions-needed.md`
 
-> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **DRAFT: the Wave 5 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 and Wave 4 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 5 outline (`docs/execution/wave-5/outline.md`). **READY for planning: the owner approved the sequence and OD-W5-01 in founder round 17 on 2026-11-16** (`docs/01-business/founder-decisions/founder-round-17.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W5-C1 to W5-C5, applied 2026-11-16). No founder, legal or commercial value is invented here: every unknown is an `OD-W5-nn` stub in `docs/execution/wave-5/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
