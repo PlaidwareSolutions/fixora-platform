@@ -1,6 +1,6 @@
 # FIX-VS-004 - Book + Match + Dispatch end-to-end
 
-**Status:** READY  
+**Status:** IN PROGRESS  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 14 of 14 (approved 2026-11-09; see `docs/execution/wave-4/execution-sequence.md`). Two parts, as FIX-VS-001 and FIX-VS-003 were: a server-side part, then a browser and Staging part  
 **Priority:** P0  

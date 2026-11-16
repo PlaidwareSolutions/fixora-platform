@@ -93,6 +93,7 @@ import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
+  createRegionExists,
   createRequirementsAdapter,
   createStepGateAdapter,
 } from '../composition/supply.js';
@@ -105,8 +106,17 @@ import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
 import { apiRoutes } from '../routes/index.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
-import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
-import { createTechnicianIdentityAdapter } from '../composition/fulfillment.js';
+import {
+  type CandidatePoolPort,
+  type FulfillmentPolicyPort,
+  composeFulfillmentApplication,
+} from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  FULFILLMENT_DECIDED_VALUE_POLICIES,
+  createCandidatePoolAdapter,
+  createFulfillmentPolicyAdapter,
+  createTechnicianIdentityAdapter,
+} from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { supplyRoutesForTests } from './supply-api.js';
 
@@ -341,6 +351,14 @@ export interface IdentityApi {
   readonly diagnosis: ReturnType<typeof diagnosisRoutesForTests>;
   /** FIX-SUP-002: the Marketplace Supply routes' application, port controls and object store. */
   readonly supply: ReturnType<typeof supplyRoutesForTests>;
+  /** FIX-VS-004: the real Fulfillment ports (policy, candidate pool) when `fulfillmentReal` was set. */
+  readonly fulfillmentPorts:
+    | {
+        readonly policy: FulfillmentPolicyPort;
+        readonly pool: CandidatePoolPort;
+        readonly clock?: () => Date;
+      }
+    | undefined;
   /** FIX-RISK-005: the Trust & Risk application the authoring routes run. */
   readonly risk: TrustRiskApplication;
   /** FIX-RISK-005: the declared policies the Trust & Risk application was given. */
@@ -434,6 +452,15 @@ export interface StartIdentityApiOptions {
    * (none for `undefined`), reached with `sessionAs(principal, name)`.
    */
   readonly sessions?: Readonly<Record<string, AuthenticationFacts | undefined>>;
+  /**
+   * FIX-VS-004 part 1: compose Fulfillment as the bootstrap does (the real policy adapter over the
+   * Trust & Risk facade and the real candidate pool over the Supply facade and the Trust & Risk
+   * readers), so the matching and booking commands can succeed once a suite has authored the policy
+   * versions. Absent, Fulfillment has no policy and no pool (fail closed), as before. `clock` is the
+   * Fulfillment application's clock (an offer's expiry), the system clock by default. The suite's
+   * `declared` must include the Fulfillment and technician compliance definitions.
+   */
+  readonly fulfillmentReal?: { readonly clock?: () => Date };
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -779,6 +806,43 @@ export async function startIdentityApi(
     identity: identityFacade,
     outbox,
   });
+  // FIX-VS-004 part 1: the real Fulfillment ports, as the bootstrap composes them, when asked for
+  const fulfillmentPorts =
+    options.fulfillmentReal === undefined
+      ? undefined
+      : {
+          ...(options.fulfillmentReal.clock === undefined
+            ? {}
+            : { clock: options.fulfillmentReal.clock }),
+          policy: createFulfillmentPolicyAdapter(
+            createTrustRiskFacade({
+              database: decision,
+              declared,
+              logger,
+              telemetry: riskTelemetry,
+              serviceVersion: 'test',
+              decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
+              ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
+            }),
+          ),
+          pool: createCandidatePoolAdapter({
+            supply: createMarketplaceSupplyFacade({ database: decision }),
+            requirements: createComplianceRequirementsReader({
+              database: decision,
+              declared,
+              logger,
+              telemetry: riskTelemetry,
+              serviceVersion: 'test',
+              ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
+            }),
+            blocks: createEligibilityBlockStateReader({ database: decision, logger }),
+            regionKnown: createRegionExists(homeFacade),
+            listLimit: 200,
+            ...(options.fulfillmentReal.clock === undefined
+              ? {}
+              : { clock: options.fulfillmentReal.clock }),
+          }),
+        };
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
@@ -792,6 +856,7 @@ export async function startIdentityApi(
             logger,
             telemetry: riskTelemetry,
             outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
+            ...(fulfillmentPorts ?? {}),
 
             // FIX-FUL-002 Part B: the signed-in user's own technician, through the real Supply facade
             technicians: createTechnicianIdentityAdapter(
@@ -914,6 +979,7 @@ export async function startIdentityApi(
     diagnosis,
     declared,
     supply,
+    fulfillmentPorts,
     geography,
     soleHolder,
     overrideScope,
