@@ -570,8 +570,25 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
       latest_analysis_outcome: 'RESULT_READY',
     });
     // publishing the AI result needs a recommendation code nobody has defined yet (H-Result): the
-    // existing test-only code stands in, as the scripted browser pipeline does
+    // test-only code the test composition lists stands in, as the scripted browser pipeline does;
+    // a real composition lists none, so a real AI result would be refused (A-51)
     const current = await plan(j.caseId);
+    // H-Result guard (FIX-VS-002 Part 2): a code that is not on the governed list is refused on the
+    // AI publish path, the household still has no result, and nothing was written
+    const outboxBefore = (await outbox(j.caseId)).length;
+    await expect(
+      asWorkerOf(j, (tx) =>
+        a().diagnosis.application.commands.publishPreliminaryResult(tx, {
+          actor: WORKER_ACTOR,
+          operationId: randomUUID(),
+          caseId: j.caseId,
+          expectedVersion: current.version,
+          recommendationCode: 'UNLISTED_AI_CODE',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED' });
+    expect((await outbox(j.caseId)).length).toBe(outboxBefore);
+    expect((await j.read('getPreliminaryResult', '/result')).status).toBe(409);
     const published = await asWorkerOf(j, (tx) =>
       a().diagnosis.application.commands.publishPreliminaryResult(tx, {
         actor: WORKER_ACTOR,

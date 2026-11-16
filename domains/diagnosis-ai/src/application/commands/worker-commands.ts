@@ -13,6 +13,7 @@ import {
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED,
   DIAGNOSIS_IDEMPOTENCY_MISMATCH,
   DIAGNOSIS_INVALID_STATE_TRANSITION,
+  DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED,
   DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED,
 } from '../../domain/errors/diagnosis-errors.js';
 import { guardEstimateVersionInput } from '../../domain/state-machines/estimate-guard.js';
@@ -405,6 +406,14 @@ export async function publishPreliminaryResult(
     const codeProblem = recommendationCodeViolation(input.recommendationCode);
     if (codeProblem === 'diy') throw new AppError(DIAGNOSIS_DIY_OUTCOME_REFUSED);
     if (codeProblem === 'figure') throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
+    // FIX-VS-002 Part 2 (H-Result): an AI result reaches a household only under a code on the
+    // governed list, in EVERY environment (unlike the reviewer's gate, which binds only where
+    // `release` is true: a person writes that result, a model does not). An absent or empty list
+    // approves nothing, so no composition publishes an AI result until a list is supplied. The
+    // refusal is the same stable code for every unapproved code and is decided before any read.
+    if (!runtime.approvedRecommendationCodes.includes(input.recommendationCode)) {
+      throw new AppError(DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED);
+    }
     const confidence = input.confidence ?? null;
     if (confidence !== null && !isConfidence(confidence)) throw requestInvalid(['confidence']);
     const hasScope = input.scopeContent !== undefined;

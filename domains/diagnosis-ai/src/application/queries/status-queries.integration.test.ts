@@ -84,6 +84,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
   const settings = {
     maxEvidenceReturns: 1 as number | null,
     maxWaitSeconds: null as number | null,
+    approvedRecommendationCodes: ['TEST_RECOMMENDATION_CODE'],
     approvedSafetyGuidance: [{ id: 'TEST_GUIDANCE', version: 1 }],
   };
   // the application's clock runs at real time plus an offset a test can move forward

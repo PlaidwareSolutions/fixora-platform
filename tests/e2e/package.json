@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test:e2e": "playwright test --config src/playwright.config.ts"
+    "test:e2e": "playwright test --config src/playwright.config.ts",
+    "test:e2e:staging": "playwright test --config src/playwright.staging.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

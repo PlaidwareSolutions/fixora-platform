@@ -35,7 +35,8 @@ export interface DiagnosisSettings {
   /**
    * The recommendation codes counsel and the founder have approved for invited users (FIX-DIAG-007
    * A-29, founder round 5 additions). In a release (production) composition a reviewer's code must
-   * be on this list; an absent or empty list approves nothing. The internal alpha is not gated. No
+   * be on this list; an absent or empty list approves nothing. The internal alpha is not gated for a
+   * reviewer, but an AI worker's publish needs a listed code in EVERY environment (A-51). No
    * list is written here; the placeholder code is NOT FOR RELEASE and `assertReleaseSettings`
    * refuses a list that holds it. Templates for scope content are a named hand-off (A-30): until they
    * exist a release composition refuses all scope content.
