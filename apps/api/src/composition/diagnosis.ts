@@ -6,6 +6,7 @@ import {
   type RetentionHoldPort,
   type SafetyPolicyPort,
   createDiagnosisApplication,
+  type MediaLimits,
   governanceWithEvidenceReturns,
 } from '@fixora/domain-diagnosis-ai/application';
 import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
@@ -86,6 +87,11 @@ export interface DiagnosisCompositionDependencies {
   readonly outbox: Outbox;
   /** Composed only by a deployment that wires the `storage` section (D-17). */
   readonly objectStore?: ObjectStore;
+  /**
+   * The governed media limits of OD-W2-02 (FIX-VS-002 F-1), from the validated configuration.
+   * Absent or `null` keeps the placeholder: uploads refuse with `DIAGNOSIS_MEDIA_LIMITS_NOT_SET`.
+   */
+  readonly mediaLimits?: MediaLimits | null;
 }
 
 /**
@@ -112,7 +118,10 @@ export function diagnosisApplicationOptions(
     consent: deps.consent,
     safety: deps.safety,
     retentionHold: deps.retentionHold,
-    governance: governanceWithEvidenceReturns(GOVERNED_EVIDENCE_RETURNS),
+    governance: Object.freeze({
+      ...governanceWithEvidenceReturns(GOVERNED_EVIDENCE_RETURNS),
+      mediaLimits: deps.mediaLimits ?? null,
+    }),
     release: deps.environment === 'production',
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
   });

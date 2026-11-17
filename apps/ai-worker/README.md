@@ -46,7 +46,10 @@ R2 writer are built.
   `TranscribeMedia`, then `CompleteMediaProcessing`. Each step first looks at what is recorded, so a
   retry, a repeat and a redelivery after a crash produce the one result; each is bounded by the step
   timeout; each state change is one short transaction through the Diagnosis application entry. The
-  shipped media limits are the OD-W2-02 placeholder: with none set the admission refuses.
+  media limits are the founder's OD-W2-02 values (decided 2026-11-08), read from the four
+  `DIAGNOSIS_MEDIA_*` variables of `src/media/limits-config.ts` (the same keys and values as
+  `fixora-api`, per environment in `deploy/railway/<environment>.json`); with none set the admission
+  refuses with `DIAGNOSIS_MEDIA_LIMITS_NOT_SET`, and a partial or malformed set refuses to start.
 - `processor.ts`: the handlers of an event-job worker. It validates the `MEDIA_UPLOADED` envelope
   against the contract and the outbox row, runs the admission consumer `diagnosis.media-uploaded`
   under `consumeOnce`, then the pipeline. The last attempt's failure (`onExhausted`) records the
@@ -58,8 +61,8 @@ R2 writer are built.
 
 To switch it on (owner items, plan D-14): route `MEDIA_UPLOADED` to `ai-media`
 (`EVENT_QUEUE_ROUTES`), give `fixora-ai-worker` the `storage` variables, add FFmpeg to the worker
-image, supply the real toolkit and writer adapters and a transcription provider, and the founder's
-media limits.
+image, and supply the real toolkit and writer adapters and a transcription provider (the media
+limits are already configured, above).
 
 ## What is deliberately not here
 

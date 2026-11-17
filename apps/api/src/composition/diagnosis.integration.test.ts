@@ -14,9 +14,12 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
+import { loadServerConfig } from '@fixora/platform-config';
 import { noActiveVersionError } from '@fixora/platform-policy';
+import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { apiSection, apiSettingsFrom } from '../config.js';
 import { type IdentityApi, startIdentityApi } from '../test-support/identity-api.js';
 import { composeDiagnosis, diagnosisApplicationOptions } from './diagnosis.js';
 
@@ -200,4 +203,171 @@ describe('the API composition governs the evidence-return count', () => {
       }
     });
   }
+});
+
+/**
+ * FIX-VS-002 F-1 (OD-W2-02, decided 2026-11-08): the decided limits travel from the environment
+ * through the validated configuration into the composition the API really builds, so an upload
+ * within them is admitted, one beyond a limit is refused with the existing code, and a composition
+ * whose keys are unset keeps refusing (fail closed). The values here are the Staging manifest's.
+ */
+describe('the API composition carries the decided media limits', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  beforeAll(async () => {
+    api = await startIdentityApi({});
+  });
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  const environmentValues = {
+    APP_ENV: 'staging',
+    NODE_ENV: 'test',
+    SERVICE_NAME: 'fixora-api',
+    SERVICE_VERSION: 'test',
+    PORT: '8080',
+    API_BODY_LIMIT_BYTES: '1048576',
+    API_REQUEST_TIMEOUT_MS: '10000',
+    API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+    API_CORS_ALLOWED_ORIGINS: 'none',
+  };
+  const decided = {
+    DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES:
+      'image/jpeg,image/png,image/heic,video/mp4,video/quicktime',
+    DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '524288000',
+    DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '13',
+    DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
+  };
+
+  async function open(source: Record<string, string>) {
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const settings = apiSettingsFrom(
+      loadServerConfig({ source, sections: [apiSection] }).config.api,
+      'staging',
+    );
+    const consent = createStaticMediaConsent();
+    const application = composeDiagnosis({
+      database: a().database,
+      logger: createLogger({
+        identity: { service_name: 'fixora-api', service_version: 'test', environment: 'staging' },
+        sink: createMemorySink(),
+      }),
+      telemetry: NOOP_TELEMETRY,
+      consent,
+      safety: createStaticSafetyPolicy(),
+      retentionHold: { isHeld: () => Promise.resolve(false) },
+      environment: 'staging',
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
+      objectStore: createMemoryObjectStore(),
+      mediaLimits: settings.mediaLimits,
+    });
+    const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+        a().faults.transaction(work),
+      );
+    const userId = randomUUID();
+    consent.grant(userId);
+    const context = {
+      propertyId: randomUUID(),
+      householdId: randomUUID(),
+      version: 1,
+      scope: { geography: {} },
+      archived: false,
+      hasEquipment: () => Promise.resolve(true),
+    };
+    const created = await inTx((tx) =>
+      application.commands.createDiagnosticCase(tx, {
+        actor: { type: 'user', userId },
+        body: {},
+        propertyContext: context,
+      }),
+    );
+    const caseId = created.data.diagnostic_case_id;
+    const request = (body: unknown) =>
+      inTx((tx) =>
+        application.commands.requestMediaUpload(tx, {
+          propertyContext: context,
+          actor: { type: 'user', userId },
+          operationId: randomUUID(),
+          caseId,
+          body,
+        }),
+      );
+    const requirements = () => application.queries.getCaptureRequirements(caseId);
+    return { request, requirements };
+  }
+  const refusalCode = async (promise: Promise<unknown>): Promise<string | undefined> => {
+    try {
+      await promise;
+      return undefined;
+    } catch (error) {
+      return (error as { code?: string }).code;
+    }
+  };
+
+  test('admits an upload within the decided limits', async () => {
+    const { request } = await open({ ...environmentValues, ...decided });
+    const admitted = await request({
+      content_type: 'video/mp4',
+      size_bytes: 524288000,
+      purpose: 'diagnostic_original',
+    });
+    expect(admitted.data.upload_url).toBeTruthy();
+    const photo = await request({
+      content_type: 'image/heic',
+      size_bytes: 3_000_000,
+      purpose: 'diagnostic_original',
+    });
+    expect(photo.data.asset_id).toBeTruthy();
+  });
+
+  test('refuses an upload beyond a limit with DIAGNOSIS_MEDIA_LIMIT_EXCEEDED', async () => {
+    const { request } = await open({ ...environmentValues, ...decided });
+    expect(
+      await refusalCode(
+        request({
+          content_type: 'video/mp4',
+          size_bytes: 524288001,
+          purpose: 'diagnostic_original',
+        }),
+      ),
+    ).toBe('DIAGNOSIS_MEDIA_LIMIT_EXCEEDED');
+    // a type outside the decided list (audio carries no decided type)
+    expect(
+      await refusalCode(
+        request({ content_type: 'image/webp', size_bytes: 1000, purpose: 'diagnostic_original' }),
+      ),
+    ).toBe('DIAGNOSIS_MEDIA_LIMIT_EXCEEDED');
+  });
+
+  test('with the keys unset the limits stay null and an upload keeps refusing with DIAGNOSIS_MEDIA_LIMITS_NOT_SET', async () => {
+    const { request, requirements } = await open(environmentValues);
+    expect(
+      await refusalCode(
+        request({ content_type: 'video/mp4', size_bytes: 1000, purpose: 'diagnostic_original' }),
+      ),
+    ).toBe('DIAGNOSIS_MEDIA_LIMITS_NOT_SET');
+    expect((await requirements()).media_limits).toBeNull();
+  });
+
+  test('the capture-requirements response serves the configured values', async () => {
+    const { requirements } = await open({ ...environmentValues, ...decided });
+    expect((await requirements()).media_limits).toEqual({
+      allowed_content_types: [
+        'image/jpeg',
+        'image/png',
+        'image/heic',
+        'video/mp4',
+        'video/quicktime',
+      ],
+      max_size_bytes: 524288000,
+      max_assets_per_case: 13,
+      max_duration_seconds: 60,
+    });
+  });
 });
