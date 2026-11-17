@@ -1,7 +1,4 @@
-import {
-  type MediaLimits,
-  mediaLimitsFromValues,
-} from '@fixora/domain-diagnosis-ai/application';
+import { type MediaLimits, mediaLimitsFromValues } from '@fixora/domain-diagnosis-ai/application';
 import {
   type AppEnvironment,
   type SectionValues,

@@ -1,7 +1,4 @@
-import {
-  type MediaLimits,
-  mediaLimitsFromValues,
-} from '@fixora/domain-diagnosis-ai/application';
+import { type MediaLimits, mediaLimitsFromValues } from '@fixora/domain-diagnosis-ai/application';
 import { type SectionValues, defineSection, field } from '@fixora/platform-config';
 
 const OWNER = 'FIX-VS-002';

@@ -358,7 +358,13 @@ describe('the API composition carries the decided media limits', () => {
   test('the capture-requirements response serves the configured values', async () => {
     const { requirements } = await open({ ...environmentValues, ...decided });
     expect((await requirements()).media_limits).toEqual({
-      allowed_content_types: ['image/jpeg', 'image/png', 'image/heic', 'video/mp4', 'video/quicktime'],
+      allowed_content_types: [
+        'image/jpeg',
+        'image/png',
+        'image/heic',
+        'video/mp4',
+        'video/quicktime',
+      ],
       max_size_bytes: 524288000,
       max_assets_per_case: 13,
       max_duration_seconds: 60,

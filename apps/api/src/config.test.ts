@@ -273,10 +273,16 @@ describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
 
   test.each([
     ['a partial set', { DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '1000' }],
-    ['an empty type in the list', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg,' }],
+    [
+      'an empty type in the list',
+      { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg,' },
+    ],
     ['an upper-case type', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'Image/JPEG' }],
     ['a type without a subtype', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image' }],
-    ['a repeated type', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg,image/jpeg' }],
+    [
+      'a repeated type',
+      { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg,image/jpeg' },
+    ],
   ])('refuses %s, naming the keys and no value', (_name, extra) => {
     const run = () => settingsOf(extra);
     expect(run).toThrow(TypeError);
