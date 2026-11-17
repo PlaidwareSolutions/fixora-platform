@@ -25,6 +25,7 @@ import {
   renderFeatureDelivery,
   renderLanes,
   renderSequenceBoard,
+  renderWaveExits,
 } from './render-visuals.mjs';
 import { commitUrl } from './repository.mjs';
 import { REPORT_PATH, plainText } from './report-model.mjs';
@@ -375,6 +376,9 @@ function renderStatus(model) {
     renderWaveStrip(progress),
     // The lanes panel: one row per work stream, straight from the snapshot's "Lanes in flight"
     // table (owner request of 2026-11-16). Absent when the report carries no lanes table.
+    // The wave-exits panel: why each open wave has not exited, straight from the snapshot's
+    // "Wave exits" table (owner request of 2026-11-16). Absent when the report carries none.
+    ...[visuals?.waveExits ? renderWaveExits(visuals.waveExits) : null].filter(Boolean),
     ...[visuals?.lanes ? renderLanes(visuals.lanes) : null].filter(Boolean),
     '<p class="status-links">Details below: ' +
       [
