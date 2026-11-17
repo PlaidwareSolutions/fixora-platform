@@ -18,6 +18,7 @@ import {
   holdsNoFigures,
   recommendationCodeViolation,
 } from '../../domain/value-objects/figures-guard.js';
+import { isOnApprovedCodeList } from '../../domain/state-machines/settings.js';
 import { stepOperationId } from '../../domain/value-objects/operation-ids.js';
 import type { CaseTransitionResponse } from '../queries/dto.js';
 import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
@@ -90,7 +91,7 @@ export async function concludeHeldCaseWithResult(
     if (codeProblem === 'figure') throw new AppError(DIAGNOSIS_ESTIMATE_FIGURE_REFUSED);
     // A-29: invited users get a governed list of codes only; an empty list approves nothing. The
     // gate is the production composition's alone (A-31): the internal alpha is not gated.
-    if (runtime.release && !runtime.approvedRecommendationCodes.includes(code)) {
+    if (runtime.release && !isOnApprovedCodeList(runtime.approvedRecommendationCodes, code)) {
       throw new AppError(DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED);
     }
     const scope = body.scope_content;

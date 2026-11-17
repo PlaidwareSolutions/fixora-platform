@@ -18,7 +18,7 @@ import { noActiveVersionError } from '@fixora/platform-policy';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type IdentityApi, startIdentityApi } from '../test-support/identity-api.js';
-import { composeDiagnosis } from './diagnosis.js';
+import { composeDiagnosis, diagnosisApplicationOptions } from './diagnosis.js';
 
 /**
  * FIX-DIAG-007, founder decision of 2026-11-06 (OD-DIAG-003-01, the count): over the composition the
@@ -140,6 +140,64 @@ describe('the API composition governs the evidence-return count', () => {
       }
       // twice, then the limit: the governed count of the composition, not a test setting
       expect(outcomes).toEqual(['returned', 'returned', 'DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE']);
+    });
+  }
+
+  // FIX-VS-002 Part 2 (A-51, review m3): the options the API really builds list no recommendation
+  // code, so over the real composition an AI result under ANY code is refused. The refusal comes
+  // before any read, so the case need not exist. The codes include every founder round 16 interim
+  // code (INTERIM, pending counsel review), which no composition approves.
+  for (const environment of ['development', 'staging'] as const) {
+    test(`${environment}: the composition lists no recommendation code, so no AI publish succeeds`, async () => {
+      const repositoryRoot = findRepositoryRoot(process.cwd());
+      if (repositoryRoot === undefined) throw new Error('no repository root');
+      const dependencies = {
+        database: a().database,
+        logger: createLogger({
+          identity: { service_name: 'fixora-api', service_version: 'test', environment },
+          sink: createMemorySink(),
+        }),
+        telemetry: NOOP_TELEMETRY,
+        consent: createStaticMediaConsent(),
+        safety: createStaticSafetyPolicy(),
+        retentionHold: { isHeld: () => Promise.resolve(false) },
+        environment,
+        outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
+      };
+      expect(
+        diagnosisApplicationOptions(dependencies).governance?.settings
+          .approvedRecommendationCodes ?? [],
+      ).toEqual([]);
+      const application = composeDiagnosis(dependencies);
+      for (const code of [
+        'NO_ACTION_NEEDED',
+        'MONITOR_AND_REINSPECT',
+        'PROFESSIONAL_REPAIR_RECOMMENDED',
+        'REPLACEMENT_RECOMMENDED',
+        'ONSITE_INSPECTION_REQUIRED',
+        'SAFETY_REMEDIATION_REQUIRED',
+        'WORN_CARTRIDGE',
+      ]) {
+        let refused: unknown;
+        try {
+          await runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+            a().faults.transaction((tx) =>
+              application.commands.publishPreliminaryResult(tx, {
+                actor: worker,
+                operationId: randomUUID(),
+                caseId: randomUUID(),
+                expectedVersion: 1,
+                recommendationCode: code,
+              }),
+            ),
+          );
+        } catch (error) {
+          refused = error;
+        }
+        expect((refused as { code?: string } | undefined)?.code, code).toBe(
+          'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED',
+        );
+      }
     });
   }
 });

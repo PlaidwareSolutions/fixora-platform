@@ -100,7 +100,11 @@ describe('FIX-DIAG-002 review fixes', () => {
       logger,
       telemetry,
       governance: {
-        settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+        settings: {
+          maxEvidenceReturns: 1,
+          maxWaitSeconds: null,
+          approvedRecommendationCodes: ['CHECK_PART'],
+        },
         mediaLimits: LIMITS,
       },
       consent,

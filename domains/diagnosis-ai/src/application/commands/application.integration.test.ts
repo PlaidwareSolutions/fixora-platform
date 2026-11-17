@@ -80,7 +80,11 @@ describe('FIX-DIAG-002: the application layer', () => {
       logger,
       telemetry,
       governance: {
-        settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+        settings: {
+          maxEvidenceReturns: 1,
+          maxWaitSeconds: null,
+          approvedRecommendationCodes: ['CHECK_PART'],
+        },
         mediaLimits: LIMITS,
       },
       consent,
@@ -579,6 +583,26 @@ describe('FIX-DIAG-002: the application layer', () => {
         code,
       ).toBe(error);
     }
+    // FIX-VS-002 Part 2 (H-Result): a code off the governed list is refused on every AI publish,
+    // with one stable code, and nothing is written (the case stays where it was)
+    for (const code of ['UNLISTED_CODE', 'CHECK_PARTS']) {
+      expect(
+        (
+          await refusal(
+            inTx((tx) =>
+              app.commands.publishPreliminaryResult(tx, {
+                actor: worker,
+                operationId: newId(),
+                caseId: a.caseId,
+                expectedVersion: ready.version,
+                recommendationCode: code,
+              }),
+            ),
+          )
+        ).code,
+        code,
+      ).toBe('DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED');
+    }
     expect((await app.queries.getAnalysisStatus(a.caseId)).status).toBe('PRELIMINARY_RESULT_READY');
     expect((await refusal(app.queries.getPreliminaryResult(a.caseId))).code).toBe(
       'DIAGNOSIS_RESULT_NOT_READY',
@@ -633,6 +657,54 @@ describe('FIX-DIAG-002: the application layer', () => {
     );
     expect(closed.data.status).toBe('CLOSED');
     expect(sink.records.map((r) => JSON.stringify(r)).join('\n')).not.toContain('private');
+  });
+
+  test('H-Result: an AI result is published only under a governed code, in every composition (FIX-VS-002 Part 2)', async () => {
+    const governance = (approved: readonly string[] | undefined) => ({
+      settings: {
+        maxEvidenceReturns: 1,
+        maxWaitSeconds: null,
+        ...(approved === undefined ? {} : { approvedRecommendationCodes: approved }),
+      },
+      mediaLimits: LIMITS,
+    });
+    // the case does not exist: the refusal is decided before any read, so it cannot depend on one
+    const attempt = (app: DiagnosisApplication, code: unknown) =>
+      refusal(
+        inTx((tx) =>
+          app.commands.publishPreliminaryResult(tx, {
+            actor: worker,
+            operationId: newId(),
+            caseId: newId(),
+            expectedVersion: 1,
+            recommendationCode: code as string,
+          }),
+        ),
+      );
+    // an absent list, an empty list, and a list without the code each approve nothing (the check
+    // does not read `release`: a release composition needs governed wording first, proved elsewhere)
+    for (const [name, app] of [
+      ['absent', make({ governance: governance(undefined) })],
+      ['empty', make({ governance: governance([]) })],
+      ['other', make({ governance: governance(['LISTED_CODE']) })],
+    ] as const) {
+      expect((await attempt(app, 'UNLISTED_CODE')).code, name).toBe(
+        'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED',
+      );
+    }
+    // the same refusal for every way a code can be missing from the list
+    const closed = make({ governance: governance(['LISTED_CODE']) });
+    for (const code of ['LISTED_CODES', 'RECOMMENDATION_CODE_FOR_TESTS']) {
+      expect((await attempt(closed, code)).code, code).toBe(
+        'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED',
+      );
+    }
+    // a listed code passes the guard (the case is then looked up and is not found)
+    expect((await attempt(closed, 'LISTED_CODE')).code).toBe('DIAGNOSIS_CASE_NOT_FOUND');
+    // a code that is not a code, or absent, is a malformed request, never a pass
+    expect((await attempt(closed, 'listed_code')).code).toBe('DIAGNOSIS_REQUEST_INVALID');
+    expect((await attempt(closed, undefined)).code).toBe('DIAGNOSIS_REQUEST_INVALID');
+    expect((await attempt(closed, 42)).code).toBe('DIAGNOSIS_REQUEST_INVALID');
   });
 
   test('a refused transition rolls back and keeps no operation id (FIX-DIAG-003 D-18)', async () => {

@@ -56,6 +56,10 @@ export function diagnosisRoutesForTests(input: {
     maxWaitSeconds: null as number | null,
     // a test reference standing for guidance counsel has approved; it carries no wording
     approvedSafetyGuidance: [{ id: 'TEST_GUIDANCE', version: 1 }],
+    // FIX-VS-002 Part 2 (H-Result): an AI publish needs a code on the governed list in every
+    // composition. These two are test-only stand-ins (the scripted pipeline's code and the
+    // matrix's); no list exists in any real composition, so a real one publishes nothing
+    approvedRecommendationCodes: ['RECOMMENDATION_CODE_FOR_TESTS', 'X'],
   };
   const application = createDiagnosisApplication({
     database: input.database,

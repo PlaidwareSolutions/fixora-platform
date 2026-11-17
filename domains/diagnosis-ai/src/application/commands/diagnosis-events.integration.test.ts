@@ -90,7 +90,11 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
       telemetry,
       outbox,
       governance: {
-        settings: { maxEvidenceReturns: 1, maxWaitSeconds: null },
+        settings: {
+          maxEvidenceReturns: 1,
+          maxWaitSeconds: null,
+          approvedRecommendationCodes: ['FIXTURE_RECOMMENDATION'],
+        },
         mediaLimits: LIMITS,
       },
       consent,
