@@ -19,6 +19,8 @@ const full = {
   R2_SECRET_KEY: 'fixture-secret-key-value',
   STORAGE_SIGNED_URL_TTL_SECONDS: '900',
 };
+const without = (source: Record<string, string>, ...keys: string[]): Record<string, string> =>
+  Object.fromEntries(Object.entries(source).filter(([key]) => !keys.includes(key)));
 const load = (source: Record<string, string | undefined>) =>
   optionalStorageSettingsFrom(
     loadServerConfig({ source, sections: [optionalStorageSection] }).config.storage,
@@ -50,19 +52,20 @@ describe('FIX-VS-002 Part 2: the optional storage section', () => {
 
   test('valid: all five keys give the adapter settings, the two credentials kept redacted', () => {
     const settings = load(full);
-    expect(settings?.bucket).toBe('fixora-development-private');
-    expect(settings?.accountId).toBe(ACCOUNT);
-    expect(settings?.signedUrlTtlSeconds).toBe(900);
-    expect(settings?.accessKeyId.reveal()).toBe('fixture-access-key-value');
+    if (settings === undefined) throw new Error('expected settings');
+    expect(settings.bucket).toBe('fixora-development-private');
+    expect(settings.accountId).toBe(ACCOUNT);
+    expect(settings.signedUrlTtlSeconds).toBe(900);
+    expect(settings.accessKeyId.reveal()).toBe('fixture-access-key-value');
     expect(JSON.stringify(settings)).not.toContain('fixture-secret-key-value');
-    expect(String(settings?.secretAccessKey)).not.toContain('fixture-secret-key-value');
+    expect(String(settings.secretAccessKey)).not.toContain('fixture-secret-key-value');
     // the settings build the real adapter, which signs without any network call
-    const store = createR2ObjectStore({ settings: settings as NonNullable<typeof settings> });
+    const store = createR2ObjectStore({ settings });
     expect(store.bucket).toBe('fixora-development-private');
   });
 
   test('partial: a missing key is refused by name, never by value, even when the others are valid', () => {
-    const { R2_SECRET_KEY: _omitted, STORAGE_SIGNED_URL_TTL_SECONDS: _ttl, ...partial } = full;
+    const partial = without(full, 'R2_SECRET_KEY', 'STORAGE_SIGNED_URL_TTL_SECONDS');
     const error = refusal(partial);
     expect(error.findings.map((f) => `${f.code} ${f.key}`).sort()).toEqual([
       'CONFIG_MISSING R2_SECRET_KEY',

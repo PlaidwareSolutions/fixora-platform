@@ -235,8 +235,8 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
   };
   const headCalls: string[] = [];
   let storedSize = 1000;
-  const standIn = ((url: string | URL | Request) => {
-    headCalls.push(String(url));
+  const standIn = ((url: string) => {
+    headCalls.push(url);
     return Promise.resolve(
       new Response(null, {
         status: 200,
@@ -337,10 +337,10 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
         propertyContext: property,
       }),
     );
-    const link = new URL(String(asked.data.upload_url));
+    const link = new URL(asked.data.upload_url);
     expect(link.origin).toBe(`https://${settings.accountId}.r2.cloudflarestorage.com`);
     expect(link.pathname).toBe(
-      `/${settings.bucket}/diagnostics/${caseId}/original/${String(asked.data.asset_id)}`,
+      `/${settings.bucket}/diagnostics/${caseId}/original/${asked.data.asset_id}`,
     );
     expect(link.searchParams.get('X-Amz-Expires')).toBe('900');
     expect(link.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
@@ -356,7 +356,7 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
         actor,
         operationId: randomUUID(),
         caseId,
-        assetId: String(asked.data.asset_id),
+        assetId: asked.data.asset_id,
       }),
     );
     expect(confirmed.data.verified).toBe(true);

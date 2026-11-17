@@ -164,7 +164,9 @@ describe('startApi', () => {
     });
 
     test('malformed or partial: refused before anything opens, naming keys and never values', async () => {
-      const { R2_SECRET_KEY: _omitted, ...partial } = storage;
+      const partial = Object.fromEntries(
+        Object.entries(storage).filter(([key]) => key !== 'R2_SECRET_KEY'),
+      );
       for (const [extra, keys] of [
         [{ ...storage, R2_BUCKET: 'Bad_Bucket' }, ['R2_BUCKET']],
         [
