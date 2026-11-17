@@ -125,6 +125,41 @@ Not run by hand: the real consumer not running (J4 would time out waiting for th
 
 M1 Staging config: trace, screenshot and video are 'off' (a trace records typed values, so the password); pinned by `scripts/staging-e2e-config.test.mjs`. m1 the worker publish path refuses scope content in a release composition (A-30, `DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED`; A-51). m2 one predicate (`isOnApprovedCodeList`) behind the reviewer gate, the AI guard and the harness. m3 the real composition options are tested to refuse any AI code (`apps/api/src/composition/diagnosis.integration.test.ts`; the test lives in `apps/api` because `apps/ai-worker` may not import another deployable); the harness says "governance lists no code". m4 the record prints before the premise can fail (exit 3). m5 refusal tests: second call, geo, HTTP 500, timeout. m6 the picture link must be https and the record carries the host only. m7 S5 pinned to the R2 host of `deploy/cloudflare/r2/staging.json`; S6 reads the case id inside the export. m8 accepted: a replay of a committed publish whose code left the list refuses (A-51). m9 runbook rows 3, 11, 15, 16 made precise.
 
+## 9. OD-W2-02 media-limits wiring (finding F-1), Phase 1 plan, 2026-11-16
+
+Branch `req/FIX-VS-002-media-limits`. The one production change between the merged Part 2 code and its Staging run: the DECIDED values of OD-W2-02 (round 8, 2026-11-08) travel from the per-environment manifests through validated configuration into `DiagnosisGovernance.mediaLimits` of the API and of the ai-worker. The shape, the refusal codes and every contract are unchanged.
+
+### 9.1 Mapping: decision value to `MediaLimits` field to variable
+
+| Decision (round 8) | `MediaLimits` field | Variable (API and ai-worker, same value) | Value |
+| --- | --- | --- | --- |
+| photos JPEG, PNG or HEIC; video H.264 or HEVC | `allowedContentTypes` | `DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES` (comma list, lower-case `type/subtype`) | `image/jpeg,image/png,image/heic,video/mp4,video/quicktime` |
+| video 500 MB in all (the largest single object a case may hold) | `maxSizeBytes` | `DIAGNOSIS_MEDIA_MAX_SIZE_BYTES` | `524288000` |
+| 3 video clips + 10 photos | `maxAssetsPerCase` | `DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE` | `13` |
+| video at most 60 seconds | `maxDurationSeconds` | `DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS` | `60` |
+
+`524288000` is 500 MiB, chosen deliberately: binary, slightly ABOVE decimal 500 MB, so nothing the founder allowed is refused; the register's "500 MB" wording stands.
+
+Absent: all four unset means `mediaLimits` stays `null` and the existing fail-closed refusal (`DIAGNOSIS_MEDIA_LIMITS_NOT_SET`) stands. A partial set, a non-integer, a value below 1 or a malformed type list refuses to boot, naming the key.
+
+### 9.2 Precedent copied
+
+`ORGANIZATION_INVITATION_LIFETIME_MS` (OD-W3-08, FIX-ID-007): optional field in `apiSection`, carried through `apiSettingsFrom` into the bootstrap, set as a plain value in both manifests and listed in `.env.example`; `scripts/railway/rules.mjs` checks the manifest value against the field bounds. Cross-field refusal copies the `API_SSE_*` all-or-none rule.
+
+### 9.3 Decision parts the flat shape cannot express (recorded, nothing bolted on)
+
+1. Per-kind limits. The shape is one flat set for every purpose. The photo size limit (15 MB each) and the video total (500 MB in all) are NOT enforced: `maxSizeBytes` is the per-object ceiling for a video, so a photo up to 500 MB is admitted by the command layer. Lead decision needed (a per-kind shape is a domain change, not made here).
+2. Audio. "2 minutes of audio" has no content type named in the decision, so no audio type is in the list: audio uploads refuse as `DIAGNOSIS_MEDIA_LIMIT_EXCEEDED` until a founder or engineering ruling names the audio format. `maxDurationSeconds` is 60 (the video limit); once audio types are added, a single flat duration would hold audio to 60 seconds, not 120.
+3. Video container types. The decision names codecs (H.264, HEVC) and a 1080p ceiling, not containers. `video/mp4` and `video/quicktime` are the containers those codecs arrive in from phones; codec and resolution are not expressible in the shape (the media probe is where they would be checked). The lead confirms the two types.
+4. Total case count includes audio once audio is allowed; the decision gives no audio count.
+
+### 9.4 Lead items recorded by this lane
+
+1. `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` is NOT set in either manifest. It is derivable (the adapter is path-style on `https://<account>.r2.cloudflarestorage.com`; the account id is in `deploy/cloudflare/r2/<environment>.json`: `https://db356ac44b40bc2b194b6838d03eb84b.r2.cloudflarestorage.com` for both), but adding it needs a `scripts/railway/rules.mjs` allowance (a web key outside `.env.example`, which the README says is deliberate), so it is the lead's to place.
+2. The API composes no object store (`storage` variables and the sealed R2 token are not wired in `apps/api/src/bootstrap.ts`). `RequestMediaUpload` checks the store BEFORE the limits and refuses `DIAGNOSIS_STORAGE_UNAVAILABLE`, so the limits alone do not make Staging uploads work. This is the owner/lead item 9 of the runbook checklist.
+3. The ai-worker `main.ts` passes no `media` option in any deployment, so the admission path there is wired (config to governance) but not running; it takes effect when the orchestrator and media jobs are switched on.
+4. Capture-requirements (A-23) already echoed `MediaLimits` field by field; it now serves the configured values with no contract change (proved in `apps/api/src/composition/diagnosis.integration.test.ts`).
+
 ## 10. Diagnosis object-store wiring (2026-11-16, runbook checklist item 9, API half)
 
 **Branch** `req/FIX-VS-002-store-wiring` from `origin/main` `1df88b56`. The API's Diagnosis composition passed no `objectStore`, so `RequestMediaUpload` refused `DIAGNOSIS_STORAGE_UNAVAILABLE` before it reached the media limits. This section closes that, with no domain, contract, route, event or migration change.

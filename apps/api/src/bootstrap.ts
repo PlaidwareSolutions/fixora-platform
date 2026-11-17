@@ -306,6 +306,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       environment: config.runtime.APP_ENV,
       outbox,
       ...(objectStore === undefined ? {} : { objectStore }),
+      // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (fail closed)
+      mediaLimits: settings.mediaLimits,
     });
     // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
     // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object

@@ -124,7 +124,7 @@
         "SERVICE_NAME": "technician-web",
         "PUBLIC_APP_ENV": "staging",
         "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
-        "PUBLIC_AUTH_PROVIDER": "none",
+        "PUBLIC_AUTH_PROVIDER": "stytch",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
@@ -226,7 +226,7 @@
         "SERVICE_NAME": "contractor-web",
         "PUBLIC_APP_ENV": "staging",
         "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
-        "PUBLIC_AUTH_PROVIDER": "none",
+        "PUBLIC_AUTH_PROVIDER": "stytch",
         "PUBLIC_TECHNICIAN_APP_ORIGIN": "https://fixora-staging-technician.nawazcoded.me",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
@@ -335,6 +335,10 @@
         "AUTH_PROVIDER": "stytch",
         "PORT": "8080",
         "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
+        "DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES": "image/jpeg,image/png,image/heic,video/mp4,video/quicktime",
+        "DIAGNOSIS_MEDIA_MAX_SIZE_BYTES": "524288000",
+        "DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE": "13",
+        "DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS": "60",
         "R2_ACCOUNT_ID": "db356ac44b40bc2b194b6838d03eb84b",
         "R2_BUCKET": "fixora-staging-private",
         "STORAGE_SIGNED_URL_TTL_SECONDS": "900"
@@ -470,7 +474,11 @@
         "SERVICE_NAME": "fixora-ai-worker",
         "DATABASE_URL": "${{postgres.DATABASE_URL}}",
         "REDIS_URL": "${{redis.REDIS_URL}}",
-        "DIAGNOSIS_AI_PROVIDER": "none"
+        "DIAGNOSIS_AI_PROVIDER": "none",
+        "DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES": "image/jpeg,image/png,image/heic,video/mp4,video/quicktime",
+        "DIAGNOSIS_MEDIA_MAX_SIZE_BYTES": "524288000",
+        "DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE": "13",
+        "DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS": "60"
       },
       "sealedVariables": ["DIAGNOSIS_ANTHROPIC_API_KEY"]
     },

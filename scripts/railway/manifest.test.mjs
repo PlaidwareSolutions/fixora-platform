@@ -446,6 +446,27 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(findingsOf(copy()), []);
   });
 
+  test('the decided OD-W2-02 media limits are identical in both manifests and both services (FIX-VS-002 F-1)', () => {
+    // the decided constants the suites use (apps/api composition.integration test, Staging values)
+    const decided = {
+      DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES:
+        'image/jpeg,image/png,image/heic,video/mp4,video/quicktime',
+      DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '524288000',
+      DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '13',
+      DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
+    };
+    for (const file of ['development.json', 'staging.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      for (const name of ['fixora-api', 'fixora-ai-worker']) {
+        const variables = byName(manifest, name).variables;
+        const media = Object.fromEntries(
+          Object.entries(variables).filter(([key]) => key.startsWith('DIAGNOSIS_MEDIA_')),
+        );
+        assert.deepEqual(media, decided, `${file} ${name}`);
+      }
+    }
+  });
+
   test('names the ten resources of the manifest YAML, with its source paths and types', () => {
     const manifest = copy();
     assert.deepEqual(
@@ -1211,6 +1232,30 @@ describe('deploy/railway/development.json', () => {
       'a web template key neither set nor sealed',
       (m) => (byName(m, 'homeowner-web').sealedVariables = []),
       'RAILWAY_VARIABLE_MISSING homeowner-web',
+    ],
+    [
+      'a partial media-limit set (OD-W2-02)',
+      (m) => delete byName(m, 'fixora-api').variables.DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS,
+      'RAILWAY_VARIABLE_INVALID fixora-api',
+    ],
+    [
+      'an upper-case media type (OD-W2-02)',
+      (m) =>
+        (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES =
+          'Image/JPEG,video/mp4'),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a duplicate media type (OD-W2-02)',
+      (m) =>
+        (byName(m, 'fixora-api').variables.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES =
+          'image/jpeg,image/jpeg'),
+      'RAILWAY_VARIABLE_INVALID fixora-api',
+    ],
+    [
+      'an empty media type list (OD-W2-02)',
+      (m) => (byName(m, 'fixora-api').variables.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES = ','),
+      'RAILWAY_VARIABLE_INVALID fixora-api',
     ],
     [
       'sealed variables on a database',

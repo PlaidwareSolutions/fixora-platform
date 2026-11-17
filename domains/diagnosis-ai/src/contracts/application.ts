@@ -144,6 +144,8 @@ import {
   captureWordingOf,
   intakeQuestionsOf,
   governanceWithEvidenceReturns,
+  governanceWithMediaLimits,
+  mediaLimitsFromValues,
   isApprovedRecommendationCode,
   placeholderGovernance,
   resultWordingOf,
@@ -237,9 +239,15 @@ export type {
   IntakeQuestionSet,
   IntakeSection,
 } from '../domain/value-objects/intake-questions.js';
-export { governanceWithEvidenceReturns, isApprovedRecommendationCode };
+export {
+  governanceWithEvidenceReturns,
+  governanceWithMediaLimits,
+  isApprovedRecommendationCode,
+  mediaLimitsFromValues,
+};
 export type {
   MediaLimits,
+  MediaLimitValues,
   DiagnosisGovernance,
   DiagnosisSettings,
   SafetyGuidanceRef,

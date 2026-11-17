@@ -171,7 +171,7 @@ test('S3: consent, people check, a recording on the fake camera, upload to the p
     );
     if (refused !== undefined) {
       throw new Error(
-        `the upload request was refused with status ${String(refused.status)}: media limits (OD-W2-02) or consent or storage on Staging; see the runbook`,
+        `the upload request was refused with status ${String(refused.status)}: the DIAGNOSIS_MEDIA_* variables (OD-W2-02) not live on fixora-api, or consent, or no object store composed (DIAGNOSIS_STORAGE_UNAVAILABLE) on Staging; see the runbook`,
         { cause: error },
       );
     }

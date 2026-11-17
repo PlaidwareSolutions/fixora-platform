@@ -1,3 +1,4 @@
+import { type MediaLimits, mediaLimitsFromValues } from '@fixora/domain-diagnosis-ai/application';
 import {
   type AppEnvironment,
   type SectionValues,
@@ -81,6 +82,37 @@ export const apiSection = defineSection('api', {
       owner: 'FIX-ID-007',
     })
     .optional(),
+  DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: field
+    .string({
+      description:
+        'The media types a case may carry, comma-separated lower-case type/subtype values (OD-W2-02, decided 2026-11-08, FIX-VS-002 Part 2). Set together with the other three DIAGNOSIS_MEDIA_* keys or not at all; while unset, RequestMediaUpload refuses with DIAGNOSIS_MEDIA_LIMITS_NOT_SET',
+      owner: 'FIX-VS-002',
+    })
+    .optional(),
+  DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: field
+    .integer({
+      min: 1,
+      description:
+        'The largest single media object, in bytes (OD-W2-02). Set together with the other three DIAGNOSIS_MEDIA_* keys or not at all',
+      owner: 'FIX-VS-002',
+    })
+    .optional(),
+  DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: field
+    .integer({
+      min: 1,
+      description:
+        'The most uploads one case may hold (OD-W2-02). Set together with the other three DIAGNOSIS_MEDIA_* keys or not at all',
+      owner: 'FIX-VS-002',
+    })
+    .optional(),
+  DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: field
+    .integer({
+      min: 1,
+      description:
+        'The longest video or audio, in seconds (OD-W2-02). Set together with the other three DIAGNOSIS_MEDIA_* keys or not at all',
+      owner: 'FIX-VS-002',
+    })
+    .optional(),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',
@@ -108,6 +140,11 @@ export interface ApiSettings {
    * not set it; there is no default, and with `undefined` no invitation can be created.
    */
   readonly organizationInvitationLifetimeMs: number | undefined;
+  /**
+   * FIX-VS-002 F-1 (OD-W2-02, decided 2026-11-08): the governed media limits, or `null` while the
+   * four DIAGNOSIS_MEDIA_* keys are unset, in which case uploads keep refusing (fail closed).
+   */
+  readonly mediaLimits: MediaLimits | null;
 }
 
 /**
@@ -141,6 +178,23 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
   });
 }
 
+/** The media limits: all four DIAGNOSIS_MEDIA_* keys or none; a refusal names the keys. */
+function mediaLimitsFrom(config: ApiConfig): MediaLimits | null {
+  try {
+    return mediaLimitsFromValues({
+      allowedContentTypes: config.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES,
+      maxSizeBytes: config.DIAGNOSIS_MEDIA_MAX_SIZE_BYTES,
+      maxAssetsPerCase: config.DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE,
+      maxDurationSeconds: config.DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS,
+    });
+  } catch (error) {
+    throw new TypeError(
+      `DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES, DIAGNOSIS_MEDIA_MAX_SIZE_BYTES, DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE and DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: ${error instanceof Error ? error.message : 'invalid'}`,
+      { cause: error },
+    );
+  }
+}
+
 /**
  * The server's settings from the loaded section; the section's bounds are the one validation, beside
  * the cross-field rules and the origin list, whose `http` loopback exception depends on the runtime
@@ -159,6 +213,7 @@ export function apiSettingsFrom(config: ApiConfig, environment: AppEnvironment):
     stream: streamSettingsFrom(config),
     cors: parseCorsOrigins(config.API_CORS_ALLOWED_ORIGINS, environment),
     organizationInvitationLifetimeMs: config.ORGANIZATION_INVITATION_LIFETIME_MS,
+    mediaLimits: mediaLimitsFrom(config),
   };
   return Object.freeze(settings);
 }

@@ -193,7 +193,7 @@ case id is the only thing in the URL.
   capture, then **Send**, the last step (`SubmitDiagnosticCase`, once). The step is derived from
   server data (effective consents, the case's answers and assets), so a reload resumes.
 - **Server-owned text and limits:** `GET .../capture-requirements` (Diagnosis amendment A-23)
-  returns the media limits (`null` while OD-W2-02 is open: nothing is offered), the consent purposes,
+  returns the media limits (the decided OD-W2-02 values from the API's `DIAGNOSIS_MEDIA_*` variables; `null` only while those are unset: nothing is offered), the consent purposes,
   the people-in-frame statement (its confirmation is recorded as the intake answer `true` under the
   key the response names), the guidance prompts and the declined-capture sentence. All placeholders,
   marked not for release (FD-14, OD-W2-07). The client holds no limit and no such wording.
@@ -216,7 +216,7 @@ case id is the only thing in the URL.
   `upload_failed`, `capture_submitted`.
 - `/diagnose/status` is the progress screen of FIX-HO-006 (below).
 
-- **Deploy checklist, uploads:** before an environment offers upload, set `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` (the storage endpoint origin the signed links point at) and the media limits (OD-W2-02). With limits set and no storage origin the screen shows "not available yet" instead of a blocked upload.
+- **Deploy checklist, uploads:** before an environment offers upload, set `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` (the storage endpoint origin the signed links point at) (the media limits are the API's `DIAGNOSIS_MEDIA_*` variables, set in both manifests since FIX-VS-002 F-1; Staging's `PUBLIC_STORAGE_ORIGIN` is still owed). With limits set and no storage origin the screen shows "not available yet" instead of a blocked upload.
 - **One at a time:** uploads of one case run in a queue; a version conflict is re-read and retried. A withdrawal stops recordings and uploads in flight. A link issued before a withdrawal can still complete on the server (A-23).
 - **No verified file:** Send asks for an explicit confirmation of the server's sentence before a case with nothing received is sent.
 
