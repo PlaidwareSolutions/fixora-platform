@@ -124,7 +124,7 @@
         "SERVICE_NAME": "technician-web",
         "PUBLIC_APP_ENV": "staging",
         "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
-        "PUBLIC_AUTH_PROVIDER": "none",
+        "PUBLIC_AUTH_PROVIDER": "stytch",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
@@ -226,7 +226,7 @@
         "SERVICE_NAME": "contractor-web",
         "PUBLIC_APP_ENV": "staging",
         "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
-        "PUBLIC_AUTH_PROVIDER": "none",
+        "PUBLIC_AUTH_PROVIDER": "stytch",
         "PUBLIC_TECHNICIAN_APP_ORIGIN": "https://fixora-staging-technician.nawazcoded.me",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
