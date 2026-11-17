@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   AI_WORKER_KEY,
+  createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
 } from '@fixora/domain-diagnosis-ai/application';
@@ -14,9 +15,8 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
-import { loadServerConfig } from '@fixora/platform-config';
+import { SecretValue, loadServerConfig } from '@fixora/platform-config';
 import { noActiveVersionError } from '@fixora/platform-policy';
-import { SecretValue } from '@fixora/platform-config';
 import { createR2ObjectStore } from '@fixora/platform-storage';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -469,7 +469,7 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
         return undefined;
       };
       const store = createR2ObjectStore({ settings, fetch: standIn });
-      // present: past the store check, at the media-limits check (no limits are set in any composition yet)
+      // present: past the store check, at the media-limits check (this test's deps pass no mediaLimits, so the limits refusal is the next gate)
       expect(await request(composeDiagnosis({ ...deps, objectStore: store }))).toBe(
         'DIAGNOSIS_MEDIA_LIMITS_NOT_SET',
       );
@@ -478,7 +478,7 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
     });
   }
 
-  test('the signed-link round trip the routes serve: request, upload link on the bucket, confirm through inspect', async () => {
+  test('the signed-link round trip over the composition's commands: request, upload link on the bucket, confirm through inspect', async () => {
     const { deps, consent } = dependencies('staging');
     const base = diagnosisApplicationOptions({
       ...deps,
