@@ -67,7 +67,7 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
   the API domain already bound in the environment (`https://fixora-api.nawazcoded.me` here,
   `https://fixora-staging-api.nawazcoded.me` on Staging), and `PUBLIC_AUTH_PROVIDER=stytch`
   (FIX-HO-001 D7, D8). The Stytch keys are sealed variables, never manifest values (below).
-- No R2 or Turnstile variable. The AI worker carries `DIAGNOSIS_AI_PROVIDER=none` (FIX-DIAG-007 Part 2), below.
+- R2 on `fixora-api` only (FIX-VS-002 Part 2): `R2_ACCOUNT_ID`, `R2_BUCKET` and `STORAGE_SIGNED_URL_TTL_SECONDS` are manifest variables (account and bucket from `deploy/cloudflare/r2/<environment>.json`, the lifetime cap equal to the Diagnosis upload-link lifetime, 900 s), `R2_ACCESS_KEY` and `R2_SECRET_KEY` are sealed variables the owner sets. All five are set together or none: with none the API composes no store (Diagnosis uploads keep refusing `DIAGNOSIS_STORAGE_UNAVAILABLE`); with only some the API refuses to start. **The owner seals the two credentials before `apply` writes the other three.** No Turnstile variable. The AI worker carries `DIAGNOSIS_AI_PROVIDER=none` (FIX-DIAG-007 Part 2), below.
 
 ### Sealed variables and the identity provider (FIX-HO-001 D8)
 
@@ -185,7 +185,7 @@ differences:
 | `budget`                      | Identical to Development's: the one shared $50 monitored budget (D9).                                                                                                                                                                                                                         |
 
 `DATABASE_URL` and `REDIS_URL` are the same Railway references, which resolve inside the Staging
-project to its own `postgres` and `redis`; no secret and no `R2_*` variable (OD-DEP-005-05). The
+project to its own `postgres` and `redis`; no secret; the `R2_*` and `STORAGE_*` variables of `fixora-api` are described above (FIX-VS-002 Part 2; OD-DEP-005-05 held until then). The
 pre-deploy migration step of `fixora-api` runs with the single `DATABASE_URL`; it is the release
 step of Development and Staging ("Release order" below), and the owner's acceptance OD-DEP-002-02,
 extended by the answer to OD-DEP-007-01 (2026-11-01), holds until FIX-DEP-008 delivers the separate
