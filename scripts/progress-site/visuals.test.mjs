@@ -24,6 +24,8 @@ import {
   renderLanes,
   LANES_PANEL_ID,
   renderSequenceBoard,
+  renderWaveExits,
+  WAVE_EXITS_PANEL_ID,
 } from './render-visuals.mjs';
 import { parseReport } from './report-model.mjs';
 import { REPOSITORY_URL } from './repository.mjs';
@@ -496,5 +498,79 @@ describe('the lanes panel', () => {
 
   test('renders nothing without lanes', () => {
     assert.equal(renderLanes(null), '');
+  });
+});
+
+describe('the wave-exits panel', () => {
+  const EXITS_MARKDOWN = [
+    '### Wave exits',
+    '',
+    'Why the open waves have not exited.',
+    '',
+    '| Wave | Exit proof | What remains | Waiting on |',
+    '|---|---|---|---|',
+    '| Wave 2 | FIX-VS-002 Part 2 | The real-provider run | The review fix round |',
+    '| Wave 3 | FIX-VS-003 Part 2b | The Staging journey | Runs after Wave 2 (see pull request #343) |',
+  ].join('\n');
+  const { FIXTURE_SECTIONS: SECTIONS } = fixtureModule;
+  const withExits = (markdown = EXITS_MARKDOWN) =>
+    parseReport(makeReport({ sections: { snapshot: `${SECTIONS.snapshot}\n\n${markdown}` } }));
+
+  test('derives one entry per row when the table is well-formed', () => {
+    const { model: parsed, findings } = withExits();
+    assert.deepEqual(findings, []);
+    assert.deepEqual(
+      parsed.visuals.waveExits.exits.map((exit) => exit.wave),
+      ['Wave 2', 'Wave 3'],
+    );
+  });
+
+  test('a report without the sub-heading has no panel and no finding', () => {
+    const { model: parsed, findings } = parseReport(makeReport());
+    assert.deepEqual(findings, []);
+    assert.equal(parsed.visuals.waveExits, null);
+  });
+
+  test('the sub-heading without its table fails closed', () => {
+    const { model: parsed, findings } = withExits('### Wave exits\n\nProse only.');
+    assert.equal(parsed, null);
+    assert.ok(findings.some((finding) => finding.code === 'SITE_WAVE_EXITS_TABLE_MISSING'));
+  });
+
+  test('wrong columns fail closed', () => {
+    const { model: parsed, findings } = withExits(
+      '### Wave exits\n\n| Wave | Proof | Remains | Waiting |\n|---|---|---|---|\n| Wave 2 | a | b | c |',
+    );
+    assert.equal(parsed, null);
+    assert.ok(findings.some((finding) => finding.code === 'SITE_WAVE_EXITS_TABLE_INVALID'));
+  });
+
+  test('a row whose wave cell is not "Wave N" fails closed', () => {
+    const { model: parsed, findings } = withExits(
+      [
+        '### Wave exits',
+        '',
+        '| Wave | Exit proof | What remains | Waiting on |',
+        '|---|---|---|---|',
+        '| Two | FIX-VS-002 Part 2 | a | b |',
+      ].join('\n'),
+    );
+    assert.equal(parsed, null);
+    assert.ok(findings.some((finding) => finding.code === 'SITE_WAVE_EXITS_ROW_INVALID'));
+  });
+
+  test('renders one row per wave with repository pull-request links only', () => {
+    const { model: parsed } = withExits();
+    const html = renderWaveExits(parsed.visuals.waveExits);
+    assertSafe(html);
+    assert.equal(html.match(/<li class="lane">/g).length, 2);
+    assert.ok(html.includes(`id="${WAVE_EXITS_PANEL_ID}"`));
+    assert.ok(html.includes('>Wave exits</p>'));
+    assert.ok(html.includes('Wave 2 · FIX-VS-002 Part 2'));
+    assert.ok(html.includes(`${REPOSITORY_URL}/pull/343`));
+  });
+
+  test('renders nothing without a table', () => {
+    assert.equal(renderWaveExits(null), '');
   });
 });

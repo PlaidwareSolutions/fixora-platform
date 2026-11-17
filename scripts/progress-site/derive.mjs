@@ -346,6 +346,64 @@ export function deriveLanes({ sections }, fail) {
   return { line: next.line, lanes };
 }
 
+/**
+ * The snapshot's "Wave exits" table: one row per open wave with its exit-proof requirement, what
+ * remains of it and what it waits on. Optional like the lanes panel (a report without the
+ * sub-heading has no panel, no finding); once present, its four-column table must be well-formed
+ * or the panel fails closed with a stable SITE_* code.
+ */
+export function deriveWaveExits({ sections }, fail) {
+  const snapshot = sections.find((section) => section.key === 'snapshot');
+  if (!snapshot) return null;
+  const headingIndex = snapshot.tokens.findIndex(
+    (token) => token.type === 'heading' && normal(token.text) === 'wave exits',
+  );
+  if (headingIndex === -1) return null;
+  const heading = snapshot.tokens[headingIndex];
+  const next = snapshot.tokens
+    .slice(headingIndex + 1)
+    .find((token) => token.type === 'table' || token.type === 'heading');
+  if (!next || next.type !== 'table') {
+    fail(
+      'SITE_WAVE_EXITS_TABLE_MISSING',
+      'the "Wave exits" sub-heading must be followed by its table',
+      heading.line,
+    );
+    return null;
+  }
+  const required = ['wave', 'exit proof', 'what remains', 'waiting on'];
+  if (next.header.length !== 4 || !required.every((name, i) => normal(next.header[i]) === name)) {
+    fail(
+      'SITE_WAVE_EXITS_TABLE_INVALID',
+      'the wave-exits table must have exactly the columns "Wave", "Exit proof", "What remains" and "Waiting on"',
+      next.line,
+    );
+    return null;
+  }
+  if (next.rows.length === 0) {
+    fail(
+      'SITE_WAVE_EXITS_TABLE_INVALID',
+      'the wave-exits table must list at least one wave',
+      next.line,
+    );
+    return null;
+  }
+  const exits = [];
+  for (const row of next.rows) {
+    const [wave, proof, remains, waitingOn] = row.cells;
+    if (!/^Wave \d+$/.test(plain(wave)) || !plain(proof) || !plain(remains) || !plain(waitingOn)) {
+      fail(
+        'SITE_WAVE_EXITS_ROW_INVALID',
+        'every wave-exits row needs a "Wave N" cell, an exit proof, what remains and waiting on',
+        row.line,
+      );
+      return null;
+    }
+    exits.push({ wave, proof, remains, waitingOn, line: row.line });
+  }
+  return { line: next.line, exits };
+}
+
 /** Both visuals; each reports its own findings and returns null when it cannot be trusted. */
 export function deriveVisuals(model, fail) {
   const board = deriveSequenceBoard(model, fail);
@@ -355,7 +413,8 @@ export function deriveVisuals(model, fail) {
   const gate = deriveExitGate(model, board, fail);
   const completed = deriveCompletedWave(progress, board);
   const lanes = deriveLanes(model, fail);
-  return { board, timeline, progress, runway, gate, completed, lanes };
+  const waveExits = deriveWaveExits(model, fail);
+  return { board, timeline, progress, runway, gate, completed, lanes, waveExits };
 }
 
 /**

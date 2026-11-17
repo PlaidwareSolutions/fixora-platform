@@ -322,3 +322,33 @@ export function renderLanes(lanes) {
     '</div>',
   ].join('\n');
 }
+
+export const WAVE_EXITS_PANEL_ID = 'wave-exits-panel';
+
+/**
+ * The wave-exits panel of the status view: one row per open wave from the snapshot's "Wave
+ * exits" table — the exit-proof requirement, what remains of it, and what it waits on. Same
+ * rendering rules as the lanes panel: static, script-free, inline code as code, pull-request
+ * mentions as repository links, nothing else. Empty when the report has no wave-exits table.
+ */
+export function renderWaveExits(waveExits) {
+  if (!waveExits || waveExits.exits.length === 0) return '';
+  const cell = (text, line) => linkPullRequests(renderInline(text, line));
+  const rows = waveExits.exits.map((exit) =>
+    [
+      '<li class="lane">',
+      `<span class="lane-name">${cell(exit.wave, exit.line)} · ${cell(exit.proof, exit.line)}</span>`,
+      `<span class="lane-stage">${cell(exit.remains, exit.line)}</span>`,
+      `<span class="lane-where">${cell(exit.waitingOn, exit.line)}</span>`,
+      '</li>',
+    ].join(''),
+  );
+  return [
+    `<div class="lanes" id="${WAVE_EXITS_PANEL_ID}" role="group" aria-labelledby="${WAVE_EXITS_PANEL_ID}-heading">`,
+    `<p class="lanes-heading" id="${WAVE_EXITS_PANEL_ID}-heading">Wave exits</p>`,
+    '<ol class="lanes-list">',
+    ...rows,
+    '</ol>',
+    '</div>',
+  ].join('\n');
+}

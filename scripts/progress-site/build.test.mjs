@@ -107,10 +107,22 @@ describe('the page carries the report content and navigation', () => {
   const { model } = parseReport(readFileSync(reportPath, 'utf8'));
   const html = generate().files['index.html'];
 
+  const panelRows = (panelId) => {
+    const panel = html.split(`id="${panelId}"`)[1]?.split('</ol>')[0] ?? '';
+    return (panel.match(/<li class="lane">/g) ?? []).length;
+  };
+
+  test('the status view shows the wave-exits panel with one row per open wave', () => {
+    assert.ok(model.visuals.waveExits, 'the real report must carry the "Wave exits" table');
+    assert.ok(html.includes('id="wave-exits-panel"'));
+    assert.ok(html.indexOf('id="wave-exits-panel"') < html.indexOf('id="lanes-panel"'));
+    assert.equal(panelRows('wave-exits-panel'), model.visuals.waveExits.exits.length);
+  });
+
   test('the status view shows the lanes panel with one row per report lane', () => {
     assert.ok(model.visuals.lanes, 'the real report must carry the "Lanes in flight" table');
     assert.ok(html.includes('id="lanes-panel"'));
-    assert.equal(html.match(/<li class="lane">/g).length, model.visuals.lanes.lanes.length);
+    assert.equal(panelRows('lanes-panel'), model.visuals.lanes.lanes.length);
   });
 
   test('title, identity, evidence commit and claims-derived figures appear', () => {
