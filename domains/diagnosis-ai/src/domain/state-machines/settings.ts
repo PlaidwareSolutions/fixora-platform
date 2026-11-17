@@ -257,6 +257,55 @@ export function assertMediaLimits(limits: MediaLimits | null, operation: string)
   }
 }
 
+/** The configured values of the media limits, as a deployable reads them (all four or none). */
+export interface MediaLimitValues {
+  /** Comma-separated lower-case `type/subtype` values. */
+  readonly allowedContentTypes: string | undefined;
+  readonly maxSizeBytes: number | undefined;
+  readonly maxAssetsPerCase: number | undefined;
+  readonly maxDurationSeconds: number | undefined;
+}
+
+/**
+ * The media limits from configured values (OD-W2-02, decided 2026-11-08). All four absent is the
+ * `null` placeholder, so a composition without them keeps refusing; all four present are validated
+ * by the same rules as `assertMediaLimits`. A partial set is refused: a limit is never guessed. A
+ * refusal is a `TypeError` that names the field, never a value.
+ */
+export function mediaLimitsFromValues(values: MediaLimitValues): MediaLimits | null {
+  const { allowedContentTypes, maxSizeBytes, maxAssetsPerCase, maxDurationSeconds } = values;
+  if (
+    allowedContentTypes === undefined &&
+    maxSizeBytes === undefined &&
+    maxAssetsPerCase === undefined &&
+    maxDurationSeconds === undefined
+  ) {
+    return null;
+  }
+  if (
+    allowedContentTypes === undefined ||
+    maxSizeBytes === undefined ||
+    maxAssetsPerCase === undefined ||
+    maxDurationSeconds === undefined
+  ) {
+    throw new TypeError(
+      'mediaLimitsFromValues: allowedContentTypes, maxSizeBytes, maxAssetsPerCase and maxDurationSeconds are set together or not at all',
+    );
+  }
+  const types = allowedContentTypes.split(',').map((type) => type.trim());
+  if (new Set(types).size !== types.length) {
+    throw new TypeError('mediaLimitsFromValues: allowedContentTypes must not repeat a type');
+  }
+  const limits: MediaLimits = Object.freeze({
+    allowedContentTypes: Object.freeze(types),
+    maxSizeBytes,
+    maxAssetsPerCase,
+    maxDurationSeconds,
+  });
+  assertMediaLimits(limits, 'mediaLimitsFromValues');
+  return limits;
+}
+
 /** Release gate for the media limits (OD-W2-02): the `null` placeholder is refused. */
 export function assertReleaseMediaLimits(limits: MediaLimits | null): void {
   assertMediaLimits(limits, 'assertReleaseMediaLimits');
@@ -281,4 +330,14 @@ export function governanceWithEvidenceReturns(maxEvidenceReturns: number): Diagn
   });
   assertSettings(governed.settings, 'governanceWithEvidenceReturns');
   return governed;
+}
+
+/**
+ * The governance a composition uses when only the media limits are decided (OD-W2-02, founder
+ * decision of 2026-11-08): the placeholder governance with `mediaLimits` set. Every other value
+ * stays the placeholder, so a release composition still refuses it until the rest is governed.
+ */
+export function governanceWithMediaLimits(limits: MediaLimits | null): DiagnosisGovernance {
+  assertMediaLimits(limits, 'governanceWithMediaLimits');
+  return Object.freeze({ ...placeholderGovernance(), mediaLimits: limits });
 }

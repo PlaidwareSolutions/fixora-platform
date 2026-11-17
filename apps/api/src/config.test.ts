@@ -32,6 +32,10 @@ describe('the api configuration section', () => {
       'API_SSE_MAX_STREAMS',
       'API_CORS_ALLOWED_ORIGINS',
       'ORGANIZATION_INVITATION_LIFETIME_MS',
+      'DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES',
+      'DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
+      'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
+      'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
       'API_LOG_LEVEL',
     ]);
     for (const key of [
@@ -73,7 +77,8 @@ describe('the api configuration section', () => {
         !key.startsWith('API_SSE_') &&
         key !== 'API_HEALTH_CHECK_TIMEOUT_MS' &&
         key !== 'API_CORS_ALLOWED_ORIGINS' &&
-        key !== 'ORGANIZATION_INVITATION_LIFETIME_MS'
+        key !== 'ORGANIZATION_INVITATION_LIFETIME_MS' &&
+        !key.startsWith('DIAGNOSIS_MEDIA_')
       )
         expect(field.spec.owner).toBe('FIX-API-001');
     }
@@ -99,6 +104,7 @@ describe('the api configuration section', () => {
       stream: undefined,
       cors: NO_CORS_ORIGINS,
       organizationInvitationLifetimeMs: undefined,
+      mediaLimits: null,
     });
     expect(Object.isFrozen(settings)).toBe(true);
     const explicit = loadServerConfig({
@@ -234,5 +240,61 @@ describe('the api configuration section', () => {
     expect([...load('https://localhost:3000', 'staging').origins]).toEqual([
       'https://localhost:3000',
     ]);
+  });
+});
+
+describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
+  const media = {
+    DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg,image/png,image/heic,video/mp4',
+    DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '524288000',
+    DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '13',
+    DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
+  };
+  const settingsOf = (extra: Record<string, string>) =>
+    apiSettingsFrom(
+      loadServerConfig({ source: { ...complete, ...extra }, sections: [apiSection] }).config.api,
+      'development',
+    );
+
+  test('absent: the limits stay null so uploads keep refusing', () => {
+    expect(settingsOf({}).mediaLimits).toBeNull();
+  });
+
+  test('valid: the four keys become the frozen limits of the shape', () => {
+    const limits = settingsOf(media).mediaLimits;
+    expect(limits).toEqual({
+      allowedContentTypes: ['image/jpeg', 'image/png', 'image/heic', 'video/mp4'],
+      maxSizeBytes: 524288000,
+      maxAssetsPerCase: 13,
+      maxDurationSeconds: 60,
+    });
+    expect(Object.isFrozen(limits)).toBe(true);
+  });
+
+  test.each([
+    ['a partial set', { DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '1000' }],
+    ['an empty type in the list', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg,' }],
+    ['an upper-case type', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'Image/JPEG' }],
+    ['a type without a subtype', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image' }],
+    ['a repeated type', { ...media, DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg,image/jpeg' }],
+  ])('refuses %s, naming the keys and no value', (_name, extra) => {
+    const run = () => settingsOf(extra);
+    expect(run).toThrow(TypeError);
+    expect(run).toThrow(/DIAGNOSIS_MEDIA_MAX_SIZE_BYTES/);
+    expect(run).not.toThrow(/1000|Image/);
+  });
+
+  test.each([
+    ['DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES', ' '],
+    ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '0'],
+    ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '-5'],
+    ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '500MB'],
+    ['DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE', '1.5'],
+    ['DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS', '0'],
+    ['DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS', 'sixty'],
+  ])('refuses %s=%s at configuration load, naming the key', (key, value) => {
+    expect(() =>
+      loadServerConfig({ source: { ...complete, ...media, [key]: value }, sections: [apiSection] }),
+    ).toThrow(new RegExp(key));
   });
 });

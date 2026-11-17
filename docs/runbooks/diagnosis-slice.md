@@ -21,7 +21,7 @@ Neither hand-run proof is in CI, and neither runs by default: each refuses or sk
 - `DIAGNOSIS_AI_PROVIDER` is `none` in both manifests (pinned by `not-switched-on.test.ts`). No analysis runs.
 - No safety policy is active, so a submitted case is **held for a person**, never analysed. The questions, wording and notices are the server's placeholders, marked not for release.
 - The orchestrator is not consuming a queue (`EVENT_QUEUE_ROUTES` is empty, FIX-DIAG-007 D-13): a submitted case stays `SUBMITTED`, and the held-case route (diagnosis-review.md step 2) refuses it. The reviewer leg therefore cannot run on Staging for a real case until the orchestrator is switched on (an owner and lead step, outside this requirement).
-- **Media limits are not wired in any composition** (OD-W2-02 was decided on 2026-11-08; its wiring is owed). Until it lands, `RequestMediaUpload` on Staging refuses and the browser journey stops at its upload step with the server's code. This is the first thing the lead sees on a first run, and the spec names it.
+- **Media limits are wired (FIX-VS-002 F-1).** The decided OD-W2-02 values are the four `DIAGNOSIS_MEDIA_*` variables of `fixora-api` and `fixora-ai-worker` in both manifests (`deploy/railway/<environment>.json`), applied by `scripts/railway/apply.mjs`. If the variables are not live on the service, `RequestMediaUpload` refuses with `DIAGNOSIS_MEDIA_LIMITS_NOT_SET` and the journey stops at its upload step: check them first. Two other preconditions of the upload step are not limits: the API composes no object store until a deployment wires the `storage` variables (refusal `DIAGNOSIS_STORAGE_UNAVAILABLE`), and `homeowner-web` needs `PUBLIC_STORAGE_ORIGIN` (item 9 and the lead items of the FIX-VS-002 plan, section 9).
 - No recommendation code list is supplied by any composition, so an AI result cannot be published (A-51), by design.
 
 ## Running the Staging browser journey (lead)
@@ -89,7 +89,7 @@ The slice is **not** ready for invited users. Each item below is open or conditi
 | 5 | Vendor terms meeting FD-14 statement 7 in writing and `PRODUCTION_PROVIDER_TERMS_SIGNED` flipped by a reviewed change | OD-W2-09 | Owner self-review adopted (round 16); production refuses the provider until then |
 | 6 | The AI vendor choice | OD-W2-01 | Decided 2026-11-09 (Anthropic, `claude-sonnet-5-5`) |
 | 7 | AI spend ceiling revisited before the beta | OD-W2-12 | $50 monthly, monitored; revisit before beta |
-| 8 | Media limits wired into the composition (and the capture screens) | OD-W2-02 | Decided 2026-11-08; not wired: uploads refuse on Staging (finding F-1) |
+| 8 | Media limits wired into the composition (and the capture screens) | OD-W2-02 | Decided 2026-11-08; wired as the `DIAGNOSIS_MEDIA_*` variables of both manifests (finding F-1 closed in code; live once applied). Open inside it: audio types, per-kind photo/video limits (plan section 9.3) |
 | 9 | The orchestrator switched on: queue route, storage variables, provider, FFmpeg | FIX-DIAG-006, FIX-DIAG-007 D-13/D-14 (owner and lead items) | Not switched on in any environment |
 | 10 | ADR-0013 transport for the homeowner app, and whether registration is screened by risk before the beta | OD-W2-10 (ADR-0013 consequence 3, OD-0011-1) | Open; asked with this checklist |
 | 11 | Activation of erasure (the deferred raw-media retention class and account deletion) | OD-0011-2 (activation, the owner's cue); OD-W2-11 (hold check before deletion, decided 2026-11-10) | OD-W2-11 decided; OD-0011-2 activation not yet given, so deletion stays pending |

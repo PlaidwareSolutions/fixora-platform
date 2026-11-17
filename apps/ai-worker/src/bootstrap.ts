@@ -1,7 +1,10 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
+import {
+  createDiagnosisApplication,
+  governanceWithMediaLimits,
+} from '@fixora/domain-diagnosis-ai/application';
 import type { DiagnosisGovernance } from '@fixora/domain-diagnosis-ai/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { createDatabase, databaseSection } from '@fixora/platform-database';
@@ -36,6 +39,7 @@ import {
   createRealProvider,
   diagnosisAiSection,
 } from './analysis/real-provider/index.js';
+import { diagnosisMediaSection, mediaLimitsFromConfig } from './media/limits-config.js';
 import type { DerivedObjectWriter, MediaToolkit, TranscriptionProvider } from './media/ports.js';
 import type { MediaPipelineSettings } from './media/pipeline.js';
 import { type AnalysisJobsOptions, createMediaWorker } from './media/worker.js';
@@ -222,11 +226,13 @@ async function closing(
 export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, redisSection, diagnosisAiSection],
+    sections: [databaseSection, redisSection, diagnosisAiSection, diagnosisMediaSection],
   });
   // fail closed before anything opens: a selected provider with a missing key or version, or in
   // production while the vendor terms are unsigned, is a configuration error (OD-W2-09)
   const aiSelection = aiProviderSelectionFrom(config.diagnosisAi, config.runtime.APP_ENV);
+  // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (admission refuses)
+  const mediaLimits = mediaLimitsFromConfig(config.diagnosisMedia);
   const logger = createLogger({
     identity: serviceIdentityFrom(config.runtime),
     sink: options.sink ?? createStdoutSink(),
@@ -279,7 +285,8 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
               telemetry,
               outbox: createOutbox({ contracts }),
               objectStore: media.store,
-              ...(media.governance === undefined ? {} : { governance: media.governance }),
+              // an explicit governance (a test composition) wins; otherwise the configured limits
+              governance: media.governance ?? governanceWithMediaLimits(mediaLimits),
               release: config.runtime.APP_ENV === 'production',
             });
             const connection = createQueueConnection({ config: config.redis, logger });

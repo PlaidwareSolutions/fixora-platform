@@ -367,6 +367,14 @@ only and never stored in the idempotency record. The invitation route uses it fo
 secret. `ORGANIZATION_INVITATION_LIFETIME_MS` (OD-W3-08) is optional with no default: unset, an
 invitation cannot be created.
 
+**Media limits (OD-W2-02, FIX-VS-002 F-1).** `DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES`,
+`DIAGNOSIS_MEDIA_MAX_SIZE_BYTES`, `DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE` and
+`DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS` carry the founder's decided limits (the manifests hold the
+values per environment). They are optional but all-or-none; a partial or malformed set refuses to
+start, naming the keys. Unset, `mediaLimits` stays `null` and an upload refuses with
+`DIAGNOSIS_MEDIA_LIMITS_NOT_SET`. The capture-requirements response serves the configured values
+with no contract change.
+
 ## Marketplace Supply routes (FIX-SUP-002)
 
 `src/routes/supply.ts` mounts 34 routes of Marketplace Supply under `/api/v1`: contractor, technician

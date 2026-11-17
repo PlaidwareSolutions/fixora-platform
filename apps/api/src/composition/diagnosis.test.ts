@@ -48,6 +48,23 @@ describe('the Diagnosis composition release gate', () => {
     }
   });
 
+  test('the decided media limits reach the governance; absent or null keeps the placeholder (OD-W2-02, FIX-VS-002 F-1)', () => {
+    const limits = {
+      allowedContentTypes: ['image/jpeg', 'video/mp4'],
+      maxSizeBytes: 524_288_000,
+      maxAssetsPerCase: 13,
+      maxDurationSeconds: 60,
+    };
+    const withLimits = { ...(deps('staging') as object), mediaLimits: limits } as never;
+    expect(diagnosisApplicationOptions(withLimits).governance?.mediaLimits).toEqual(limits);
+    const withNull = { ...(deps('staging') as object), mediaLimits: null } as never;
+    expect(diagnosisApplicationOptions(withNull).governance?.mediaLimits).toBeNull();
+    // the evidence-return count is untouched by the media limits
+    expect(diagnosisApplicationOptions(withLimits).governance?.settings.maxEvidenceReturns).toBe(
+      GOVERNED_EVIDENCE_RETURNS,
+    );
+  });
+
   test('production refuses the placeholder governance; staging and development accept it', () => {
     expect(() => composeDiagnosis(deps('production'))).toThrow(/not for release/);
     expect(() => composeDiagnosis(deps('staging'))).not.toThrow();
