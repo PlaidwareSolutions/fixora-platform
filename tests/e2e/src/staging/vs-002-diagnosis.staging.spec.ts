@@ -1,6 +1,7 @@
 import { type Page, expect, test } from '@playwright/test';
 
-import { readStagingGate } from './staging-gate.js';
+import { readStagingGate, stagingStorageHostSuffix } from './staging-gate.js';
+import { readStoredZip } from './stored-zip.js';
 
 /**
  * FIX-VS-002 Part 2, Primary Flow step 2 and the Staging halves of step 4: the whole homeowner
@@ -200,21 +201,25 @@ test('S4: the progress screen reads the server state, with no unsafe automation 
 });
 
 test('S5: no storage link, object key or recorded file name reached a URL, a console line or an API body', () => {
-  const apiRequests = requests.filter((r) => apiOf(r.url));
-  const storage = requests.filter((r) => !apiOf(r.url) && !r.url.startsWith(gate?.origin ?? ''));
+  // pinned to Staging's private store host from deploy/cloudflare/r2/staging.json
+  const suffix = stagingStorageHostSuffix();
+  const onStore = (url: string): boolean => new URL(url).hostname.endsWith(suffix);
+  const storage = requests.filter((r) => onStore(r.url));
+  expect(storage.length, `the upload went to the private store (${suffix})`).toBeGreaterThan(0);
   const storageOrigins = [...new Set(storage.map((r) => new URL(r.url).origin))];
-  expect(storageOrigins.length, 'the upload went to a store origin').toBeGreaterThan(0);
-  for (const request of apiRequests) {
+  for (const request of requests.filter((r) => apiOf(r.url))) {
     for (const origin of storageOrigins) {
       expect(request.url).not.toContain(origin);
       expect(request.body).not.toContain(origin);
     }
+    expect(request.body).not.toContain(suffix);
   }
   for (const line of consoleLines) {
-    for (const origin of storageOrigins) expect(line).not.toContain(origin);
+    expect(line).not.toContain(suffix);
     expect(line).not.toContain('/upload/');
   }
   expect(page.url()).not.toContain('upload');
+  expect(page.url()).not.toContain(suffix);
 });
 
 test('S6: export includes the case; deletion stays pending', async () => {
@@ -238,8 +243,11 @@ test('S6: export includes the case; deletion stays pending', async () => {
   for await (const chunk of file) chunks.push(Buffer.from(chunk as Uint8Array));
   const archive = Buffer.concat(chunks);
   expect(archive.length).toBeGreaterThan(0);
-  // a zip names its entries in clear: the Diagnosis section is in the archive
-  expect(archive.includes(Buffer.from('diagnosis-ai.json'))).toBe(true);
+  // the archive's own directory is read: the Diagnosis section holds THIS case
+  const entries = readStoredZip(new Uint8Array(archive));
+  const section = entries.find((e) => e.name === 'diagnosis-ai.json');
+  expect(section, 'the archive has a Diagnosis section').toBeDefined();
+  expect(section?.text).toContain(caseId);
 
   // deletion: recorded and pending; nothing is deleted (OD-0011-2 activation is the owner's)
   await page.getByRole('button', { name: 'Request deletion' }).click();

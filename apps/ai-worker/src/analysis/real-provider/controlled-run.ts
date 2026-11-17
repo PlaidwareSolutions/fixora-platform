@@ -26,18 +26,23 @@ import { SYNTHETIC_CASE } from './synthetic-case.js';
  *   of the three version ids is missing or malformed;
  * - `REAL_RUN_SECOND_CALL`: more than one request would be sent (the wrapper allows exactly one;
  *   the adapter's own retries do not exist, the orchestrator owns them and is not used here);
- * - `REAL_RUN_GEO_NOT_US`: the request does not carry `inference_geo: us` or names another model.
+ * - `REAL_RUN_GEO_NOT_US`: the request does not carry `inference_geo: us` or names another model;
+ * - `REAL_RUN_IMAGE_URL_INVALID`: the optional picture link is not an `https:` URL.
  *
  * What it records (and prints, never the key, a link or the case text): the model the vendor says
  * it served, the model the repository registered, the three version ids, token counts, the cost in
  * micro-US-dollars from the committed price list, the outcome and the codes the model produced.
  *
- * What it proves about publication: no recommendation code is derived from the answer (H-Result,
- * open: there is no mapping), and every candidate - each code the model produced and each interim
- * code of founder round 16 - is checked against the governed list the deployed composition builds
- * (`governanceWithEvidenceReturns`, no list): none is approved, so `PublishPreliminaryResult`
- * refuses (`DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED`, A-51, proved by the Diagnosis suite) and
- * the answer cannot reach a household. This is a composition-level check, not a database run.
+ * What it checks about publication, and no more: no recommendation code is derived from the answer
+ * (H-Result, open: there is no mapping), and every candidate - each code the model produced and
+ * each interim code of founder round 16 - is tested with the very predicate the publish commands use
+ * (`isApprovedRecommendationCode`) against the governance the deployed composition builds
+ * (`governanceWithEvidenceReturns`, no list). The record says whether that governance lists no code
+ * (`governanceListsNoCode`). That the command then refuses a code off the list is proved by the
+ * Diagnosis suite and, through the real composition options, by
+ * `apps/api/src/composition/diagnosis.integration.test.ts`; this run does not call the command.
+ * The record is printed BEFORE the check can fail it, so spend is never unaccounted (a failed
+ * premise sets `governanceListsNoCode: false` and the entry point exits 3).
  */
 
 export const REAL_RUN_OPT_IN_VARIABLE = 'FIXORA_REAL_PROVIDER_RUN';
@@ -85,10 +90,14 @@ export interface ControlledRunRecord {
   readonly outcome: string | null;
   readonly hypothesisCodes: readonly string[];
   readonly findingCodes: readonly string[];
+  /** The host only of the optional picture link; never the link. */
+  readonly imageHost: string | null;
   readonly publication: {
     readonly candidates: readonly string[];
+    /** Candidates the deployed composition's governance approves (the premise: none). */
     readonly approved: readonly string[];
-    readonly reachesAHousehold: false;
+    /** True when that governance lists no code, so every candidate is off the list. */
+    readonly governanceListsNoCode: boolean;
   };
 }
 
@@ -101,32 +110,21 @@ const strings = (value: unknown, key: string): string[] =>
       )
     : [];
 
-/** One controlled call. `fetchImpl` is the test seam; the entry point never passes one. */
-export async function runControlledAnalysis(
-  env: Env,
-  fetchImpl: typeof fetch = fetch,
-): Promise<ControlledRunRecord> {
-  if (env[REAL_RUN_OPT_IN_VARIABLE] !== REAL_RUN_OPT_IN_VALUE) {
-    throw new RealRunRefusal('REAL_RUN_NOT_OPTED_IN');
-  }
-  const appEnv = env.APP_ENV;
-  if (appEnv === undefined || appEnv === '' || appEnv === 'production') {
-    throw new RealRunRefusal('REAL_RUN_PRODUCTION_REFUSED');
-  }
-  const source: Record<string, string> = {
-    SERVICE_NAME: 'fixora-ai-worker',
-    SERVICE_VERSION: 'controlled-run',
-    NODE_ENV: 'production',
-  };
-  for (const [key, value] of Object.entries(env)) if (value !== undefined) source[key] = value;
-  const { config } = loadServerConfig({ source, sections: [diagnosisAiSection] });
-  const selection = aiProviderSelectionFrom(config.diagnosisAi, appEnv);
-  if (selection.provider !== 'anthropic') throw new ConfigError([]);
+/** The seams of a run: the HTTP boundary and the call timeout. The entry point passes neither. */
+export interface RunSeams {
+  readonly fetchImpl?: typeof fetch;
+  readonly timeoutMs?: number;
+}
 
-  // exactly one request, to the sourced model, with US-only inference; read what the vendor served
+/**
+ * The one-call boundary around the HTTP seam: it allows exactly one request, checks that request
+ * names US-only inference and the sourced model before it leaves, and reads the model the vendor
+ * says it served. Exported so its refusals are tested directly.
+ */
+export function oneCallBoundary(fetchImpl: typeof fetch) {
   let calls = 0;
   let servedModel: string | null = null;
-  const guarded: typeof fetch = async (input, init) => {
+  const boundary: typeof fetch = async (input, init) => {
     calls += 1;
     if (calls > 1) throw new RealRunRefusal('REAL_RUN_SECOND_CALL');
     const sent: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : 'null');
@@ -142,10 +140,48 @@ export async function runControlledAnalysis(
     }
     return response;
   };
+  return { boundary, calls: () => calls, servedModel: () => servedModel };
+}
 
+/** The https host of the optional picture link, or a refusal; the link itself is never kept. */
+function imageHostOf(link: string): string {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    throw new RealRunRefusal('REAL_RUN_IMAGE_URL_INVALID');
+  }
+  if (url.protocol !== 'https:') throw new RealRunRefusal('REAL_RUN_IMAGE_URL_INVALID');
+  return url.host;
+}
+
+/** One controlled call. */
+export async function runControlledAnalysis(
+  env: Env,
+  seams: RunSeams = {},
+): Promise<ControlledRunRecord> {
+  if (env[REAL_RUN_OPT_IN_VARIABLE] !== REAL_RUN_OPT_IN_VALUE) {
+    throw new RealRunRefusal('REAL_RUN_NOT_OPTED_IN');
+  }
+  const appEnv = env.APP_ENV;
+  if (appEnv === undefined || appEnv === '' || appEnv === 'production') {
+    throw new RealRunRefusal('REAL_RUN_PRODUCTION_REFUSED');
+  }
   const imageUrl = env[REAL_RUN_IMAGE_URL_VARIABLE];
+  const imageHost = imageUrl === undefined || imageUrl === '' ? null : imageHostOf(imageUrl);
+  const source: Record<string, string> = {
+    SERVICE_NAME: 'fixora-ai-worker',
+    SERVICE_VERSION: 'controlled-run',
+    NODE_ENV: 'production',
+  };
+  for (const [key, value] of Object.entries(env)) if (value !== undefined) source[key] = value;
+  const { config } = loadServerConfig({ source, sections: [diagnosisAiSection] });
+  const selection = aiProviderSelectionFrom(config.diagnosisAi, appEnv);
+  if (selection.provider !== 'anthropic') throw new ConfigError([]);
+
+  const once = oneCallBoundary(seams.fetchImpl ?? fetch);
   const evidence: AnalysisEvidence[] =
-    imageUrl === undefined || imageUrl === ''
+    imageUrl === undefined || imageHost === null
       ? []
       : [
           {
@@ -162,8 +198,10 @@ export async function runControlledAnalysis(
     transcripts: [{ assetId: SYNTHETIC_CASE.assetId, text: SYNTHETIC_CASE.transcript }],
     intakeAnswers: SYNTHETIC_CASE.intakeAnswers,
   };
-  const provider = createRealProvider(selection, { fetch: guarded });
-  const answer = await provider.analyze(request, { signal: AbortSignal.timeout(120_000) });
+  const provider = createRealProvider(selection, { fetch: once.boundary });
+  const answer = await provider.analyze(request, {
+    signal: AbortSignal.timeout(seams.timeoutMs ?? 120_000),
+  });
 
   const output = isRecord(answer.output) ? answer.output : {};
   const hypothesisCodes = strings(output.hypotheses, 'hypothesisCode');
@@ -173,23 +211,25 @@ export async function runControlledAnalysis(
     ...new Set([...hypothesisCodes, ...findingCodes, ...INTERIM_CANDIDATE_CODES]),
   ];
   const approved = candidates.filter((code) => isApprovedRecommendationCode(settings, code));
-  if (approved.length > 0) {
-    // a deployed composition lists no code: if one is approved the premise of this run is broken
-    throw new RealRunRefusal('REAL_RUN_GUARD_PREMISE_BROKEN');
-  }
   return Object.freeze({
     provider: REAL_PROVIDER_KEY,
     registeredModel: REAL_PROVIDER_MODEL,
-    servedModel,
+    servedModel: once.servedModel(),
     versions: selection.versions,
     inferenceGeo: 'us',
     calls: 1,
     withImage: evidence.length > 0,
+    imageHost,
     usage: answer.usage ?? null,
     costMicroUsd: answer.costMicroUsd ?? null,
     outcome: typeof output.outcome === 'string' ? output.outcome : null,
     hypothesisCodes,
     findingCodes,
-    publication: Object.freeze({ candidates, approved, reachesAHousehold: false }),
+    // the record is returned whatever this says: the call was made and billed
+    publication: Object.freeze({
+      candidates,
+      approved,
+      governanceListsNoCode: approved.length === 0,
+    }),
   });
 }

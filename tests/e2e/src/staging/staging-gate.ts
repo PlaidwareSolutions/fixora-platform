@@ -51,3 +51,19 @@ export function readStagingGate(env: NodeJS.ProcessEnv = process.env): StagingGa
   }
   return { origin, email, password };
 }
+
+/**
+ * The host suffix of Staging's private object store, read from the committed R2 file
+ * (`deploy/cloudflare/r2/staging.json`): the S3-compatible endpoint is
+ * `<account id>.r2.cloudflarestorage.com` (the bucket is a path or a sub-domain of it). The browser
+ * proof pins its storage assertions to this host, not to "any third-party origin".
+ */
+export function stagingStorageHostSuffix(): string {
+  const file = new URL('../../../../deploy/cloudflare/r2/staging.json', import.meta.url);
+  const parsed = JSON.parse(readFileSync(file, 'utf8')) as { account?: { id?: string } };
+  const id = parsed.account?.id;
+  if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) {
+    throw new Error('deploy/cloudflare/r2/staging.json names no account id');
+  }
+  return `${id}.r2.cloudflarestorage.com`;
+}

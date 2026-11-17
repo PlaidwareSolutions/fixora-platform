@@ -8,9 +8,12 @@ import { readStagingGate } from './staging/staging-gate.js';
  * not the default one and nothing in CI names it. There is no web server to start (the target is
  * Staging itself). Without the opt-in (see `staging/staging-gate.ts`) every spec skips cleanly.
  * Mobile only: a Pixel 7 profile on Chromium with the fake camera and microphone stream, so the
- * recording runs without a device. Traces and screenshots are kept on failure and would show the
- * synthetic account's screens, never a credential (the password is typed, not stored in a trace
- * title); delete the report folder after a run.
+ * recording runs without a device. **Trace, screenshot and video are OFF, and must stay off**: a
+ * Playwright trace records every typed value, so a failing run with `retain-on-failure` would write
+ * the synthetic account's password into `test-results trace.zip` (proved with a canary fill, and
+ * it holds for a hand-made `browser.newContext()` too). The failure evidence of a Staging run is the
+ * list reporter's output and the annotations (case id, correlation id). The test
+ * `scripts/staging-e2e-config.test.mjs` fails if any of the three is ever not 'off'.
  */
 const gate = readStagingGate();
 
@@ -24,8 +27,9 @@ export default defineConfig({
   timeout: 180_000,
   use: {
     baseURL: gate?.origin,
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    trace: 'off',
+    screenshot: 'off',
+    video: 'off',
   },
   projects: [
     {

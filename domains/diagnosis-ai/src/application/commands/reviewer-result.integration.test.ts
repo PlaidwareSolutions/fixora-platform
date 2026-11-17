@@ -1117,6 +1117,30 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
         'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED',
       );
     }
+    // A-51: the worker's publish path refuses scope content in a release composition too (same
+    // code), with a listed code, and still refuses an unlisted code first-class
+    const publishAs = (
+      application: DiagnosisApplication,
+      body: { scopeContent?: unknown; recommendationCode?: string },
+    ) =>
+      inTx((tx) =>
+        application.commands.publishPreliminaryResult(tx, {
+          actor: worker,
+          operationId: newId(),
+          caseId: c.caseId,
+          expectedVersion: c.version,
+          recommendationCode: 'COUNSEL_LISTED_CODE',
+          ...body,
+        }),
+      );
+    for (const content of [{ summary: 'inspect the blower assembly' }, {}]) {
+      expect((await refusal(publishAs(governed, { scopeContent: content }))).code).toBe(
+        'DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED',
+      );
+    }
+    expect(
+      (await refusal(publishAs(governed, { recommendationCode: 'TEST_RECOMMENDATION' }))).code,
+    ).toBe('DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED');
     expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
     // a listed code with no scope content is accepted
     expect((await conclueWith(governed, c, listed)).data.status).toBe('CUSTOMER_DECISION');

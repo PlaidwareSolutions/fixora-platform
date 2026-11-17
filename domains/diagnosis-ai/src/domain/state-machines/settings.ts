@@ -54,7 +54,15 @@ export function placeholderRecommendationCode(): string {
 
 /** True when `code` is on the settings' approved list; an absent list approves nothing. */
 export function isApprovedRecommendationCode(settings: DiagnosisSettings, code: string): boolean {
-  return (settings.approvedRecommendationCodes ?? []).includes(code);
+  return isOnApprovedCodeList(settings.approvedRecommendationCodes ?? [], code);
+}
+
+/**
+ * The one predicate behind every approved-code check: the reviewer's gate (A-29), the AI publish
+ * guard (A-51) and the controlled-run harness all end here, so they cannot disagree.
+ */
+export function isOnApprovedCodeList(list: readonly string[], code: string): boolean {
+  return list.includes(code);
 }
 
 /** NOT FOR RELEASE: a stand-in so the build and the tests have a reference; it carries no wording. */

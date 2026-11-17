@@ -36,7 +36,7 @@ pnpm --filter @fixora/e2e-tests exec playwright install chromium   # once
 pnpm --filter @fixora/e2e-tests test:e2e:staging
 ```
 
-Without the first variable every test skips (the state in CI). The origin is the homeowner host named by `deploy/cloudflare/staging.json`; any other origin is refused. The spec has been written against the repository's own selectors and **has not been executed against Staging by its author**; the first run may need selector fixes.
+Without the first variable every test skips (the state in CI). Trace, screenshot and video are OFF in this config on purpose: a Playwright trace records typed values and would write the password into `test-results`; `scripts/staging-e2e-config.test.mjs` fails if that changes. A failure is read from the list output and the annotations. The origin is the homeowner host named by `deploy/cloudflare/staging.json`; any other origin is refused. The spec has been written against the repository's own selectors and **has not been executed against Staging by its author**; the first run may need selector fixes.
 
 What the seven steps prove: S1 mobile sign-in; S2 intake and safety questions with the server's outcome (held, never a stop); S3 consent, people check, a fake-camera recording uploaded to the real private store, one submit on a double press; S4 the progress screen and no result for a held case; S5 no storage origin, key or household words in any URL, console line or API body; S6 export includes the Diagnosis section and a deletion request stays pending (still recorded after a reload, the case still readable); S7 the account is left as found (request cancelled, consent withdrawn).
 
@@ -52,7 +52,7 @@ Follow `diagnosis-review.md`: a named engineer drives the review routes as a `pl
 
 ## The controlled real-provider run (lead; step 5)
 
-One analysis of a **committed synthetic case** (`apps/ai-worker/src/analysis/real-provider/synthetic-case.ts`: invented text, no photograph, no person) through the real adapter. It spends a few cents against the $50 monthly limit (OD-W2-12), once per invocation. It cannot publish anything.
+One analysis of a **committed synthetic case** (`apps/ai-worker/src/analysis/real-provider/synthetic-case.ts`: invented text, no photograph, no person) through the real adapter. It spends a few cents against the $50 monthly limit (OD-W2-12), once per invocation. It calls no publish command and touches no database.
 
 ```sh
 pnpm --filter @fixora/ai-worker run build
@@ -68,7 +68,7 @@ export DIAGNOSIS_AI_RULE_VERSION_ID=<uuid of the registered RuleVersion>
 pnpm --filter @fixora/ai-worker run real-run
 ```
 
-Refusals (exit 2, one line, before any network use): `REAL_RUN_NOT_OPTED_IN`, `REAL_RUN_PRODUCTION_REFUSED`, a configuration refusal naming keys (never values), `REAL_RUN_SECOND_CALL`, `REAL_RUN_GEO_NOT_US`, `REAL_RUN_GUARD_PREMISE_BROKEN`. A failed call exits 1 with the adapter's stable code. The record (stdout) holds the registered and served model, the three version ids, `inference_geo: us`, tokens, cost in micro-USD, the outcome, the codes the model produced and the publication check: every produced code and every round-16 interim code is **not approved** by the deployed composition's governance, so the answer cannot reach a household (`PublishPreliminaryResult` refuses it with `DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED`, proved in CI). This does not use the deployed worker and does not touch Railway: the key stays in the lead's shell. The harness never reads the manifests; the flip of `DIAGNOSIS_AI_PROVIDER` in a deployed environment is a separate act of the lead and is not needed for this run.
+Refusals (exit 2, one line, before any network use): `REAL_RUN_NOT_OPTED_IN`, `REAL_RUN_PRODUCTION_REFUSED`, a configuration refusal naming keys (never values), `REAL_RUN_SECOND_CALL`, `REAL_RUN_GEO_NOT_US`, `REAL_RUN_IMAGE_URL_INVALID` (the picture link must be `https:`). A failed call exits 1 with the adapter's stable code. If the governance premise fails after the call, the record is still printed (spend is never unaccounted), it shows `governanceListsNoCode: false`, and the exit is 3. The record (stdout) holds the registered and served model, the three version ids, `inference_geo: us`, tokens, cost in micro-USD, the outcome, the codes the model produced, the host (never the link) of an optional picture, and a publication check: every produced code and every round-16 interim code is tested with the predicate the publish commands use against the governance the deployed composition builds, and `governanceListsNoCode` says none is approved. That a code off the list is then refused by `PublishPreliminaryResult` (`DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED`) is proved in CI over the real composition options (`apps/api/src/composition/diagnosis.integration.test.ts`), not by this run. This does not use the deployed worker and does not touch Railway: the key stays in the lead's shell. The harness never reads the manifests; the flip of `DIAGNOSIS_AI_PROVIDER` in a deployed environment is a separate act of the lead and is not needed for this run.
 
 Attach the record, with the model it served and the cost, to the run evidence. If the served model differs from `claude-sonnet-5-5`, stop and tell the owner (a new price row and a reviewed change are needed first).
 
@@ -84,7 +84,7 @@ The slice is **not** ready for invited users. Each item below is open or conditi
 | --- | --- | --- | --- |
 | 1 | Counsel's concrete safety values: stop answers, review thresholds, guidance wording and approved guidance references | OD-W2-04, OD-W2-07 | Interim values exist in test environments only (founder round 16); a release composition refuses them; counsel's lists are owed |
 | 2 | Counsel-approved recommendation codes and result templates; an empty list approves nothing | OD-W2-04 (A-29, A-30) | Open; no composition lists a code |
-| 3 | The result-to-code mapping (an AI result to a recommendation code), the "H-Result" gap | H-Result (FIX-VS-002 plan section 4) | Open. The guard (A-51) makes an unmapped AI publish impossible; the mapping itself needs the founder and counsel |
+| 3 | The result-to-code mapping (an AI result to a recommendation code), the "H-Result" gap | H-Result: a plan ID (FIX-VS-002 plan section 4), not a register ID | Open. The guard (A-51) makes an unmapped AI publish impossible; the mapping itself needs the founder and counsel |
 | 4 | The reviewer surface staff can use: FIX-OPSW-001 and FIX-OPSW-005 and their rule R-1 (staff multi-factor enforced, session transport) | OD-W2-05, OD-OPSW-001-01 to -06, OD-OPSW-005-01 to -03 | Alpha uses the script; the beta needs the surface |
 | 5 | Vendor terms meeting FD-14 statement 7 in writing and `PRODUCTION_PROVIDER_TERMS_SIGNED` flipped by a reviewed change | OD-W2-09 | Owner self-review adopted (round 16); production refuses the provider until then |
 | 6 | The AI vendor choice | OD-W2-01 | Decided 2026-11-09 (Anthropic, `claude-sonnet-5-5`) |
@@ -92,12 +92,12 @@ The slice is **not** ready for invited users. Each item below is open or conditi
 | 8 | Media limits wired into the composition (and the capture screens) | OD-W2-02 | Decided 2026-11-08; not wired: uploads refuse on Staging (finding F-1) |
 | 9 | The orchestrator switched on: queue route, storage variables, provider, FFmpeg | FIX-DIAG-006, FIX-DIAG-007 D-13/D-14 (owner and lead items) | Not switched on in any environment |
 | 10 | ADR-0013 transport for the homeowner app, and whether registration is screened by risk before the beta | OD-W2-10 (ADR-0013 consequence 3, OD-0011-1) | Open; asked with this checklist |
-| 11 | Deletion and retention activation: raw media, account deletion | OD-W2-11, OD-0011-2 | Approach decided; activation is the owner's; deletion stays pending |
+| 11 | Activation of erasure (the deferred raw-media retention class and account deletion) | OD-0011-2 (activation, the owner's cue); OD-W2-11 (hold check before deletion, decided 2026-11-10) | OD-W2-11 decided; OD-0011-2 activation not yet given, so deletion stays pending |
 | 12 | Data export format and timing, and the counsel confirmations still queued | OD-W2-08, OD-W2-07 | Approach decided (round 15); values owed |
 | 13 | Minimum evidence a case needs before it may be submitted, and the maximum wait before a case is returned | OD-DIAG-002-02, OD-DIAG-003-01 (wait half) | Open |
 | 14 | Estimates stay out of Wave 2 | OD-W2-06 | Decided: no figures |
-| 15 | The Staging run of this slice and the smoke record | FIX-VS-002 (this runbook) | Built; to be run by the lead |
-| 16 | Invited real users | The owner's call after items 1 to 5, 8 to 11 | Out of scope of FIX-VS-002 |
+| 15 | The Staging run of this slice and the smoke record | No register entry; plan-tracked (FIX-VS-002 plan P2-3, P2-9) | Built; to be run by the lead |
+| 16 | Invited real users | No register entry; the owner's call (requirement Out of Scope) after items 1 to 5, 8 to 11 | Out of scope of FIX-VS-002 |
 
 ## What is not decided here
 
