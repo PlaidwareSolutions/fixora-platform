@@ -677,6 +677,16 @@ export function sameOrigins(value, expected) {
  * `workerHealthSettingsFrom`, `createOutboxDispatcher`, `retentionExpirySettingsFrom`), checked
  * before Railway starts them.
  */
+/** The four media-limit keys of OD-W2-02 (FIX-VS-002 F-1), carried by `fixora-api` and `fixora-ai-worker`. */
+export const MEDIA_LIMIT_KEYS = Object.freeze([
+  'DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES',
+  'DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
+  'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
+  'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
+]);
+/** Mirror of `CONTENT_TYPE_VALUE` in settings.ts (the source of truth). */
+const CONTENT_TYPE_VALUE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
+
 function checkCrossField(service, variables) {
   const findings = [];
   const fail = (message) =>
@@ -687,6 +697,22 @@ function checkCrossField(service, variables) {
     if (set !== 0 && set !== names.length)
       fail(`${names.join(', ')} are set together or not at all`);
   };
+  // FIX-VS-002 F-1 (OD-W2-02): the four media-limit keys are set together or not at all, and the
+  // type list passes the rules `mediaLimitsFromValues` applies at start-up. MIRROR: the source of
+  // truth is `CONTENT_TYPE_VALUE` and `mediaLimitsFromValues` in
+  // domains/diagnosis-ai/src/domain/state-machines/settings.ts; keep the two in step.
+  together(MEDIA_LIMIT_KEYS);
+  const mediaTypes = variables.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES;
+  if (mediaTypes !== undefined) {
+    const types = mediaTypes.split(',').map((type) => type.trim());
+    if (!types.every((type) => CONTENT_TYPE_VALUE.test(type))) {
+      fail(
+        'DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES must be a comma-separated list of lower-case type/subtype values',
+      );
+    } else if (new Set(types).size !== types.length) {
+      fail('DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES must not repeat a type');
+    }
+  }
   const health = int('API_HEALTH_CHECK_TIMEOUT_MS');
   const request = int('API_REQUEST_TIMEOUT_MS');
   if (health !== undefined && request !== undefined && health >= request) {

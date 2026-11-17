@@ -1,4 +1,9 @@
-import { type MediaLimits, mediaLimitsFromValues } from '@fixora/domain-diagnosis-ai/application';
+import {
+  type DiagnosisGovernance,
+  type MediaLimits,
+  governanceWithMediaLimits,
+  mediaLimitsFromValues,
+} from '@fixora/domain-diagnosis-ai/application';
 import { type SectionValues, defineSection, field } from '@fixora/platform-config';
 
 const OWNER = 'FIX-VS-002';
@@ -57,4 +62,15 @@ export function mediaLimitsFromConfig(config: DiagnosisMediaConfig): MediaLimits
       { cause: error },
     );
   }
+}
+
+/**
+ * The governance the media jobs compose: an explicit one (a test composition) wins; otherwise the
+ * placeholder governance carrying the configured limits (`null` while the keys are unset).
+ */
+export function governanceFor(
+  explicit: DiagnosisGovernance | undefined,
+  limits: MediaLimits | null,
+): DiagnosisGovernance {
+  return explicit ?? governanceWithMediaLimits(limits);
 }

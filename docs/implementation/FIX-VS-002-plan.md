@@ -138,6 +138,8 @@ Branch `req/FIX-VS-002-media-limits`. The one production change between the merg
 | 3 video clips + 10 photos | `maxAssetsPerCase` | `DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE` | `13` |
 | video at most 60 seconds | `maxDurationSeconds` | `DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS` | `60` |
 
+`524288000` is 500 MiB, chosen deliberately: binary, slightly ABOVE decimal 500 MB, so nothing the founder allowed is refused; the register's "500 MB" wording stands.
+
 Absent: all four unset means `mediaLimits` stays `null` and the existing fail-closed refusal (`DIAGNOSIS_MEDIA_LIMITS_NOT_SET`) stands. A partial set, a non-integer, a value below 1 or a malformed type list refuses to boot, naming the key.
 
 ### 9.2 Precedent copied

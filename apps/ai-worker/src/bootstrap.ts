@@ -1,10 +1,7 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-  createDiagnosisApplication,
-  governanceWithMediaLimits,
-} from '@fixora/domain-diagnosis-ai/application';
+import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
 import type { DiagnosisGovernance } from '@fixora/domain-diagnosis-ai/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { createDatabase, databaseSection } from '@fixora/platform-database';
@@ -39,7 +36,11 @@ import {
   createRealProvider,
   diagnosisAiSection,
 } from './analysis/real-provider/index.js';
-import { diagnosisMediaSection, mediaLimitsFromConfig } from './media/limits-config.js';
+import {
+  diagnosisMediaSection,
+  governanceFor,
+  mediaLimitsFromConfig,
+} from './media/limits-config.js';
 import type { DerivedObjectWriter, MediaToolkit, TranscriptionProvider } from './media/ports.js';
 import type { MediaPipelineSettings } from './media/pipeline.js';
 import { type AnalysisJobsOptions, createMediaWorker } from './media/worker.js';
@@ -286,7 +287,7 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
               outbox: createOutbox({ contracts }),
               objectStore: media.store,
               // an explicit governance (a test composition) wins; otherwise the configured limits
-              governance: media.governance ?? governanceWithMediaLimits(mediaLimits),
+              governance: governanceFor(media.governance, mediaLimits),
               release: config.runtime.APP_ENV === 'production',
             });
             const connection = createQueueConnection({ config: config.redis, logger });

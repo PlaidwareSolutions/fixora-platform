@@ -98,6 +98,7 @@ The slice is **not** ready for invited users. Each item below is open or conditi
 | 14 | Estimates stay out of Wave 2 | OD-W2-06 | Decided: no figures |
 | 15 | The Staging run of this slice and the smoke record | No register entry; plan-tracked (FIX-VS-002 plan P2-3, P2-9) | Built; to be run by the lead |
 | 16 | Invited real users | No register entry; the owner's call (requirement Out of Scope) after items 1 to 5, 8 to 11 | Out of scope of FIX-VS-002 |
+| 17 | Before any invited user, the OD-W2-02 remainder lands: per-kind size caps (15 MB photos; 500 MB video TOTAL per case), the audio format and count, and codec/resolution (1080p H.264/HEVC) enforcement in the processing pipeline. The flat per-asset ceiling is an interim | No register entry; plan-tracked (FIX-VS-002 plan sections 9.3 and 9.4) | Open: the wired limits are one flat set (500 MiB per object, 13 per case, 60 s) |
 
 ## What is not decided here
 

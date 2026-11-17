@@ -1,7 +1,8 @@
 import { loadServerConfig } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
-import { diagnosisMediaSection, mediaLimitsFromConfig } from './limits-config.js';
+import { governanceWithMediaLimits } from '@fixora/domain-diagnosis-ai/application';
+import { diagnosisMediaSection, governanceFor, mediaLimitsFromConfig } from './limits-config.js';
 
 const RUNTIME = {
   APP_ENV: 'staging',
@@ -60,5 +61,18 @@ describe('the ai-worker media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
     expect(run).toThrow(TypeError);
     expect(run).toThrow(/DIAGNOSIS_MEDIA_MAX_SIZE_BYTES/);
     expect(run).not.toThrow(/Image|1000/);
+  });
+});
+
+describe('the governance the media jobs compose (bootstrap precedence, FIX-VS-002 F-1)', () => {
+  test('an explicit governance wins over the configured limits', () => {
+    const explicit = governanceWithMediaLimits(null);
+    expect(governanceFor(explicit, mediaLimitsFromConfig(load(DECIDED)))).toBe(explicit);
+  });
+
+  test('without one, the configured limits arrive; unset keys leave null', () => {
+    const limits = mediaLimitsFromConfig(load(DECIDED));
+    expect(governanceFor(undefined, limits).mediaLimits).toBe(limits);
+    expect(governanceFor(undefined, mediaLimitsFromConfig(load({}))).mediaLimits).toBeNull();
   });
 });
