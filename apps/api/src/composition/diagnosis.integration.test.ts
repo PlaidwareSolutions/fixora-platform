@@ -478,7 +478,7 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
     });
   }
 
-  test('the signed-link round trip over the composition's commands: request, upload link on the bucket, confirm through inspect', async () => {
+  test("the signed-link round trip over the composition's commands: request, upload link on the bucket, confirm through inspect", async () => {
     const { deps, consent } = dependencies('staging');
     const base = diagnosisApplicationOptions({
       ...deps,
