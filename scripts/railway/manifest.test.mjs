@@ -618,7 +618,10 @@ describe('deploy/railway/development.json', () => {
       );
     }
     assert.ok(context.keys.get('fixora-ai-worker').required.has('REDIS_URL'));
-    assert.equal(context.keys.get('fixora-api').allowed.has('R2_SECRET_KEY'), false);
+    // FIX-VS-002 Part 2: the API composes the optional storage section; no other service does yet
+    assert.equal(context.keys.get('fixora-api').allowed.has('R2_SECRET_KEY'), true);
+    assert.equal(context.keys.get('fixora-api').required.has('R2_SECRET_KEY'), false);
+    assert.equal(context.keys.get('fixora-worker').allowed.has('R2_SECRET_KEY'), false);
   });
 
   const violations = [
@@ -801,9 +804,14 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_VARIABLE_MISSING management-web',
     ],
     [
-      'an R2 key on the API',
-      (m) => (byName(m, 'fixora-api').variables.R2_BUCKET = 'media'),
-      'RAILWAY_VARIABLE_UNKNOWN fixora-api',
+      'an R2 key on the worker (only the API composes storage)',
+      (m) => (byName(m, 'fixora-worker').variables.R2_BUCKET = 'media'),
+      'RAILWAY_VARIABLE_UNKNOWN fixora-worker',
+    ],
+    [
+      'an R2 credential set as a manifest variable on the API (FIX-VS-002 Part 2)',
+      (m) => (byName(m, 'fixora-api').variables.R2_SECRET_KEY = 'x'),
+      'RAILWAY_VARIABLE_SEALED fixora-api',
     ],
     [
       'REDIS_URL on the API',
@@ -1207,7 +1215,7 @@ describe('deploy/railway/development.json', () => {
     ],
     [
       'a sealed name the service does not read',
-      (m) => byName(m, 'fixora-api').sealedVariables.push('R2_SECRET_KEY'),
+      (m) => byName(m, 'fixora-api').sealedVariables.push('DIAGNOSIS_ANTHROPIC_API_KEY'),
       'RAILWAY_VARIABLE_SEALED fixora-api',
     ],
     [
@@ -2728,6 +2736,8 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       }
       if (service.name === 'fixora-api') {
         service.variables.API_CORS_ALLOWED_ORIGINS = STAGING_CORS;
+        // FIX-VS-002 Part 2: each environment's own private bucket (deploy/cloudflare/r2/<env>.json)
+        service.variables.R2_BUCKET = 'fixora-staging-private';
       }
       // FIX-HO-001 D8, FIX-TECH-001, FIX-CON-001: a client that calls the API uses its own environment's API domain
       if (
@@ -3216,4 +3226,20 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+test("fixora-api names its environment's private R2 bucket and account, the credentials sealed (FIX-VS-002 Part 2)", () => {
+  for (const environment of ['development', 'staging']) {
+    const read = (path) => JSON.parse(readFileSync(join(repoRoot, path), 'utf8'));
+    const r2 = read(`deploy/cloudflare/r2/${environment}.json`);
+    const api = read(`deploy/railway/${environment}.json`).services.find(
+      (service) => service.name === 'fixora-api',
+    );
+    assert.equal(api.variables.R2_BUCKET, r2.bucket.name, environment);
+    assert.equal(api.variables.R2_ACCOUNT_ID, r2.account.id, environment);
+    assert.ok(api.sealedVariables.includes('R2_ACCESS_KEY'), environment);
+    assert.ok(api.sealedVariables.includes('R2_SECRET_KEY'), environment);
+    assert.equal(api.variables.R2_ACCESS_KEY, undefined, environment);
+    assert.equal(api.variables.R2_SECRET_KEY, undefined, environment);
+  }
 });

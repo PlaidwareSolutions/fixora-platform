@@ -12,6 +12,12 @@ import {
   createTrustRiskFacade,
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
+import {
+  type ObjectStore,
+  createR2ObjectStore,
+  optionalStorageSection,
+  optionalStorageSettingsFrom,
+} from '@fixora/platform-storage';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
@@ -85,6 +91,12 @@ export interface ApiBootstrapOptions {
   /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
   readonly createDatabase?: typeof createDatabase;
   /**
+   * Creates the object store from the storage settings when all five `storage` keys are set
+   * (FIX-VS-002 Part 2); `createR2ObjectStore` by default. A test injects a loopback store and never
+   * reaches R2.
+   */
+  readonly createObjectStore?: typeof createR2ObjectStore;
+  /**
    * The declared code policies (FIX-RISK-002 D7); `POLICY_DEFINITIONS` by default. `main.ts` never
    * passes it: a test passes an invalid entry, which is refused before anything opens.
    */
@@ -151,9 +163,17 @@ function causeCode(error: unknown): string | undefined {
 export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, apiSection, stytchSection],
+    sections: [databaseSection, apiSection, stytchSection, optionalStorageSection],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
+  // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
+  // are set (a partial set is refused here, by key); absent, Diagnosis keeps its
+  // DIAGNOSIS_STORAGE_UNAVAILABLE refusal
+  const storageSettings = optionalStorageSettingsFrom(config.storage);
+  const objectStore: ObjectStore | undefined =
+    storageSettings === undefined
+      ? undefined
+      : (options.createObjectStore ?? createR2ObjectStore)({ settings: storageSettings });
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
   // frozen set is what the first composer of the Trust & Risk facade or commands passes on (H-8)
   const declaredPolicies = createDeclaredPolicies(
@@ -265,8 +285,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
     // FIX-DIAG-002 D-1, D-2, D-12: the Diagnosis & AI application; its three ports run over the
     // Customer & Identity and Trust & Risk facades on the decision pool (ADR-0011 S2, P1), and the
-    // placeholder governance is refused when APP_ENV is production. No object store is composed
-    // until a deployment wires the storage section (D-17).
+    // placeholder governance is refused when APP_ENV is production. The object store is composed
+    // only when the storage section is fully set (FIX-VS-002 Part 2, D-17).
     const trustRiskFacade = createTrustRiskFacade({
       database: decisionDatabase,
       declared: declaredPolicies,
@@ -285,6 +305,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       retentionHold: createRetentionHoldAdapter(trustRiskFacade),
       environment: config.runtime.APP_ENV,
       outbox,
+      ...(objectStore === undefined ? {} : { objectStore }),
       // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (fail closed)
       mediaLimits: settings.mediaLimits,
     });

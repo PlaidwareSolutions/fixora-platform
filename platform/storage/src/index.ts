@@ -6,6 +6,8 @@
  */
 export { MAX_SIGNED_URL_TTL_SECONDS, storageSection, storageSettingsFrom } from './config.js';
 export type { StorageConfig, StorageSettings } from './config.js';
+export { optionalStorageSection, optionalStorageSettingsFrom } from './optional-config.js';
+export type { OptionalStorageConfig } from './optional-config.js';
 export {
   ASSET_ID_PATTERN,
   KEY_SEGMENT_PATTERN,

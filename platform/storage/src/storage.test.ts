@@ -52,6 +52,8 @@ describe('the entry point', () => {
         'isObjectKey',
         'isSizeBytes',
         'objectKey',
+        'optionalStorageSection',
+        'optionalStorageSettingsFrom',
         'privacyExportKey',
         'readObjectMetadata',
         'storageSection',

@@ -195,6 +195,7 @@ export const SECTION_SOURCES = Object.freeze({
   redisSection: 'platform/queues/src/config.ts',
   outboxDispatchSection: 'platform/outbox/src/config.ts',
   storageSection: 'platform/storage/src/config.ts',
+  optionalStorageSection: 'platform/storage/src/optional-config.ts',
   apiSection: 'apps/api/src/config.ts',
   workerHealthSection: 'apps/worker/src/config.ts',
   retentionExpirySection: 'platform/retention/src/config.ts',

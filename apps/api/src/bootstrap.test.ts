@@ -12,6 +12,7 @@ import {
 } from '@fixora/platform-database';
 import { EventContractsError, findRepositoryRoot } from '@fixora/platform-events';
 import { createMemorySink } from '@fixora/platform-observability';
+import type { ObjectStore } from '@fixora/platform-storage';
 import { describe, expect, test } from 'vitest';
 
 import { startApi } from './bootstrap.js';
@@ -104,6 +105,87 @@ describe('startApi', () => {
       'AUTH_PROVIDER',
     ]);
     expect(created).toBe(0);
+  });
+
+  describe('FIX-VS-002 Part 2: the Diagnosis object store is composed only from a full storage section', () => {
+    const baseSource = {
+      APP_ENV: 'development',
+      NODE_ENV: 'test',
+      SERVICE_NAME: 'fixora-api',
+      SERVICE_VERSION: 'test',
+      DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(':'),
+      PORT: '0',
+      API_BODY_LIMIT_BYTES: '65536',
+      API_REQUEST_TIMEOUT_MS: '5000',
+      API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+      API_CORS_ALLOWED_ORIGINS: 'none',
+    };
+    const storage = {
+      R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+      R2_BUCKET: 'fixora-development-private',
+      R2_ACCESS_KEY: 'fixture-access-key-value',
+      R2_SECRET_KEY: 'fixture-secret-key-value',
+      STORAGE_SIGNED_URL_TTL_SECONDS: '900',
+    };
+    const run = async (extra: Record<string, string>) => {
+      const fake = refusingDatabase();
+      const created: { bucket: string; ttl: number; account: string }[] = [];
+      const error = await startApi({
+        source: { ...baseSource, ...extra },
+        signal: new AbortController().signal,
+        createDatabase: fake.create,
+        createObjectStore: (options) => {
+          created.push({
+            bucket: options.settings.bucket,
+            ttl: options.settings.signedUrlTtlSeconds,
+            account: options.settings.accountId,
+          });
+          return { bucket: options.settings.bucket } as ObjectStore;
+        },
+      }).catch((e: unknown) => e);
+      return { error, created, fake };
+    };
+
+    test('present: all five keys create the store from the settings, before the database gate', async () => {
+      const { error, created, fake } = await run(storage);
+      expect(created).toEqual([
+        { bucket: storage.R2_BUCKET, ttl: 900, account: storage.R2_ACCOUNT_ID },
+      ]);
+      // the process went on to the migration gate (this fake refuses it): the store is not a start-up failure
+      expect(error).toBeInstanceOf(AppError);
+      expect(fake.calls).toContain('awaitMigrations');
+    });
+
+    test('absent: no storage key creates no store and nothing else changes (the refusal stays)', async () => {
+      const { error, created, fake } = await run({});
+      expect(created).toEqual([]);
+      expect(error).toBeInstanceOf(AppError);
+      expect(fake.calls).toContain('awaitMigrations');
+    });
+
+    test('malformed or partial: refused before anything opens, naming keys and never values', async () => {
+      const partial = Object.fromEntries(
+        Object.entries(storage).filter(([key]) => key !== 'R2_SECRET_KEY'),
+      );
+      for (const [extra, keys] of [
+        [{ ...storage, R2_BUCKET: 'Bad_Bucket' }, ['R2_BUCKET']],
+        [
+          { ...storage, STORAGE_SIGNED_URL_TTL_SECONDS: 'fifteen' },
+          ['STORAGE_SIGNED_URL_TTL_SECONDS'],
+        ],
+        [partial, ['R2_SECRET_KEY']],
+      ] as const) {
+        const { error, created, fake } = await run(extra);
+        expect(error).toBeInstanceOf(ConfigError);
+        expect((error as ConfigError).findings.map((f) => f.key)).toEqual(keys);
+        const text = JSON.stringify((error as ConfigError).findings) + (error as Error).message;
+        for (const value of ['Bad_Bucket', 'fifteen', 'fixture-access-key-value']) {
+          expect(text).not.toContain(value);
+        }
+        expect(created).toEqual([]);
+        expect(fake.calls).toEqual([]);
+      }
+    });
   });
 
   test('FIX-RISK-002 D7: the declared policies are the two code policies, and an invalid entry is refused before anything opens', async () => {

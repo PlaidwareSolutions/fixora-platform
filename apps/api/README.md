@@ -389,7 +389,7 @@ confirmed contractor of the path), never from a body; an unknown id and a foreig
 answer 403 (FIX-ID-007 hand-off H-3). The actor is always the signed-in caller. A zone write's
 service regions are confirmed through Home Intelligence by the route (`regionExists`). The
 composition (`src/composition/supply.ts`) builds the ports over the Customer & Identity, Trust &
-Risk and Home Intelligence facades on the decision pool; no object store, requirement set, block
+Risk and Home Intelligence facades on the decision pool; no Supply object store (the Diagnosis one is composed since FIX-VS-002 Part 2 when the five storage keys are set), requirement set, block
 feed, background-check provider or evidence limit is composed yet (OD-SUP-002-01, OD-W3-02,
 FIX-RISK-010, OD-W3-04), so those paths fail closed.
 

@@ -156,6 +156,36 @@ Absent: all four unset means `mediaLimits` stays `null` and the existing fail-cl
 ### 9.4 Lead items recorded by this lane
 
 1. `PUBLIC_STORAGE_ORIGIN` on `homeowner-web` is NOT set in either manifest. It is derivable (the adapter is path-style on `https://<account>.r2.cloudflarestorage.com`; the account id is in `deploy/cloudflare/r2/<environment>.json`: `https://db356ac44b40bc2b194b6838d03eb84b.r2.cloudflarestorage.com` for both), but adding it needs a `scripts/railway/rules.mjs` allowance (a web key outside `.env.example`, which the README says is deliberate), so it is the lead's to place.
-2. The API composes no object store (`storage` variables and the sealed R2 token are not wired in `apps/api/src/bootstrap.ts`). `RequestMediaUpload` checks the store BEFORE the limits and refuses `DIAGNOSIS_STORAGE_UNAVAILABLE`, so the limits alone do not make Staging uploads work. This is the owner/lead item 9 of the runbook checklist.
+2. ~~The API composes no object store~~ Closed by section 10 (the API half only): `apps/api/src/bootstrap.ts` composes the Diagnosis store from the optional storage section; the owner's seal and the apply remain, and the Supply and AI-worker halves stay open.
 3. The ai-worker `main.ts` passes no `media` option in any deployment, so the admission path there is wired (config to governance) but not running; it takes effect when the orchestrator and media jobs are switched on.
 4. Capture-requirements (A-23) already echoed `MediaLimits` field by field; it now serves the configured values with no contract change (proved in `apps/api/src/composition/diagnosis.integration.test.ts`).
+
+## 10. Diagnosis object-store wiring (2026-11-16, runbook checklist item 9, API half)
+
+**Branch** `req/FIX-VS-002-store-wiring` from `origin/main` `1df88b56`, later merged with `origin/main` (the section-9 media limits and the Stytch web flips) before review. The API's Diagnosis composition passed no `objectStore`, so `RequestMediaUpload` refused `DIAGNOSIS_STORAGE_UNAVAILABLE` before it reached the media limits. This section closes that, with no domain, contract, route, event or migration change.
+
+**Facts read.** The port is `ObjectStore` of `@fixora/platform-storage`; the domain reads it as `runtime.store` (`media-commands.ts`) and asks for 900 s upload links and 300 s evidence-read links (`UPLOAD_LINK_SECONDS`, `EVIDENCE_LINK_SECONDS`, FIX-DIAG-002 M2/M3), retrying with the store's own lifetime if the store's cap is shorter. The R2 adapter (`createR2ObjectStore`, FIX-DATA-004) signs locally (no network) and calls R2 only for `inspect` and `delete`. **No deployable composed the `storage` section before this change**: `apps/worker` and the AI worker use storage only in tests, and the README of FIX-DEP-005 recorded "no R2 variable on Railway now". So there was no deployable precedent to copy; the pattern followed is the Stytch one (optional section keys, all-or-none rule in a `...SettingsFrom`, credentials sealed by the owner).
+
+**Decisions.**
+
+| ID | Decision |
+| --- | --- |
+| S-1 | A new `optionalStorageSection` (`platform/storage/src/optional-config.ts`): the same five keys, validators and secrecy as `storageSection`, each optional, derived from it so there is one source. Its own file because `scripts/railway/rules.mjs` reads one file per section identifier (registered in `SECTION_SOURCES`). `optionalStorageSettingsFrom`: none set returns no settings; some set refuses the start with one `CONFIG_MISSING` per absent key (key only, never a value); a malformed value is refused by the section's own validators, by key. `storageSection` (all required) is unchanged for a deployable that cannot run without storage |
+| S-2 | `startApi` loads the section, builds the R2 store (`options.createObjectStore`, default `createR2ObjectStore`, injectable so no test reaches R2) and passes `objectStore` to `composeDiagnosis` only. **Supply's composition still gets no store** (its evidence uploads stay `SUPPLY_STORAGE_UNAVAILABLE`): wiring it is a separate change with its own owner decision on evidence limits (OD-SUP-002-01) |
+| S-3 | Link lifetime: `STORAGE_SIGNED_URL_TTL_SECONDS=900` in both environments. It is a cap, not a new duration: it equals the longest link the Diagnosis domain asks for (`UPLOAD_LINK_SECONDS`), so the domain's own lifetimes (900 upload, 300 evidence read) are honoured exactly and nothing longer can be signed. No founder value exists or is invented. **`readLinkSeconds` of the AI worker (FIX-DIAG-007 P2-5, a link the vendor fetches during an analysis) is not set by this change**: it belongs to the AI worker's own storage wiring, which this change does not touch, and a store with this cap cannot sign a read longer than 900 s for it. Recorded open for the orchestrator switch-on |
+
+**Variable table (service `fixora-api`, both environments).**
+
+| Variable | Kind | Value source |
+| --- | --- | --- |
+| `R2_ACCOUNT_ID` | plain | `deploy/cloudflare/r2/<environment>.json` `account.id` (`db356ac44b40bc2b194b6838d03eb84b`, the same account in both) |
+| `R2_BUCKET` | plain | the same file's `bucket.name`: `fixora-development-private`, `fixora-staging-private` |
+| `STORAGE_SIGNED_URL_TTL_SECONDS` | plain | `900` (S-3) |
+| `R2_ACCESS_KEY` | sealed (`sealedVariables`) | the owner's bucket-scoped R2 token (FIX-DEP-005 D10), one per environment |
+| `R2_SECRET_KEY` | sealed (`sealedVariables`) | the same token's secret |
+
+**Order of events (important).** `apply.mjs` writes the three plain values; with the two sealed ones absent the API would refuse to start (a partial set). So the owner seals first in each environment, then `apply` runs. `apply.mjs` verify reports an absent sealed name as drift while `AUTH_PROVIDER` is `stytch` on that service (both environments are).
+
+**Tests.** `platform/storage/src/optional-config.test.ts` (absent, valid, partial, malformed); `apps/api/src/bootstrap.test.ts` ("FIX-VS-002 Part 2": present creates the store, absent creates none, malformed or partial refuse before anything opens); `apps/api/src/composition/diagnosis.integration.test.ts` (over the real `composeDiagnosis` and PostgreSQL: with the real R2 adapter the upload request is admitted and reaches the media-limits check, and the signed upload and confirm round trip works over a stand-in `fetch`; without a store the refusal stays); `scripts/railway/manifest.test.mjs` (variables match the R2 files, credentials sealed, only `fixora-api` allowed the keys). No test calls R2.
+
+**Recorded open.** Media limits (checklist item 8) are wired by section 9 and both halves are present on this head (the branch merged `origin/main` after the section-9 merge), so an upload that passes the store check meets the configured limits. The two items above (Supply store, AI-worker `readLinkSeconds`) stay open.

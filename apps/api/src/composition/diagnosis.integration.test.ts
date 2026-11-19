@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   AI_WORKER_KEY,
+  createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
 } from '@fixora/domain-diagnosis-ai/application';
@@ -14,12 +15,14 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
-import { loadServerConfig } from '@fixora/platform-config';
+import { SecretValue, loadServerConfig } from '@fixora/platform-config';
 import { noActiveVersionError } from '@fixora/platform-policy';
+import { createR2ObjectStore } from '@fixora/platform-storage';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { apiSection, apiSettingsFrom } from '../config.js';
+import { TEST_MEDIA_LIMITS } from '../test-support/diagnosis-api.js';
 import { type IdentityApi, startIdentityApi } from '../test-support/identity-api.js';
 import { composeDiagnosis, diagnosisApplicationOptions } from './diagnosis.js';
 
@@ -369,5 +372,164 @@ describe('the API composition carries the decided media limits', () => {
       max_assets_per_case: 13,
       max_duration_seconds: 60,
     });
+  });
+});
+
+/**
+ * FIX-VS-002 Part 2 (runbook item 9): over the composition the API really builds and PostgreSQL, the
+ * Diagnosis object store is what the bootstrap passes. With the real R2 adapter (its settings are
+ * those the five storage keys load; it signs locally and its only network call, `inspect`, goes to a
+ * stand-in `fetch`, so R2 is never reached) an upload request passes the store check and reaches the
+ * media-limits check; without a store the refusal is `DIAGNOSIS_STORAGE_UNAVAILABLE`.
+ */
+describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 2)', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  beforeAll(async () => {
+    api = await startIdentityApi({});
+  });
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  const settings = {
+    accountId: '0123456789abcdef0123456789abcdef',
+    bucket: 'fixora-staging-private',
+    accessKeyId: new SecretValue('fixture-access-key-value'),
+    secretAccessKey: new SecretValue('fixture-secret-key-value'),
+    signedUrlTtlSeconds: 900,
+  };
+  const headCalls: string[] = [];
+  let storedSize = 1000;
+  const standIn = ((url: string) => {
+    headCalls.push(url);
+    return Promise.resolve(
+      new Response(null, {
+        status: 200,
+        headers: { 'content-length': String(storedSize), 'content-type': 'video/mp4' },
+      }),
+    );
+  }) as typeof fetch;
+
+  const dependencies = (environment: 'development' | 'staging') => {
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const consent = createStaticMediaConsent();
+    return {
+      consent,
+      deps: {
+        database: a().database,
+        logger: createLogger({
+          identity: { service_name: 'fixora-api', service_version: 'test', environment },
+          sink: createMemorySink(),
+        }),
+        telemetry: NOOP_TELEMETRY,
+        consent,
+        safety: createStaticSafetyPolicy(),
+        retentionHold: { isHeld: () => Promise.resolve(false) },
+        environment,
+        outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
+      },
+    };
+  };
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      a().faults.transaction(work),
+    );
+  const property = {
+    propertyId: randomUUID(),
+    householdId: randomUUID(),
+    version: 1,
+    scope: { geography: {} },
+    archived: false,
+    hasEquipment: () => Promise.resolve(true),
+  };
+  const video = { content_type: 'video/mp4', size_bytes: 1000, purpose: 'diagnostic_original' };
+
+  for (const environment of ['development', 'staging'] as const) {
+    test(`${environment}: with a store the upload request passes the store check; without one it refuses DIAGNOSIS_STORAGE_UNAVAILABLE`, async () => {
+      const { deps } = dependencies(environment);
+      const request = async (application: ReturnType<typeof composeDiagnosis>) => {
+        try {
+          await inTx((tx) =>
+            application.commands.requestMediaUpload(tx, {
+              actor: { type: 'user', userId: randomUUID() },
+              operationId: randomUUID(),
+              caseId: randomUUID(),
+              body: video,
+              propertyContext: property,
+            }),
+          );
+        } catch (error) {
+          return (error as { code?: string }).code;
+        }
+        return undefined;
+      };
+      const store = createR2ObjectStore({ settings, fetch: standIn });
+      // present: past the store check, at the media-limits check (this test's deps pass no mediaLimits, so the limits refusal is the next gate)
+      expect(await request(composeDiagnosis({ ...deps, objectStore: store }))).toBe(
+        'DIAGNOSIS_MEDIA_LIMITS_NOT_SET',
+      );
+      // absent: today's refusal, unchanged
+      expect(await request(composeDiagnosis(deps))).toBe('DIAGNOSIS_STORAGE_UNAVAILABLE');
+    });
+  }
+
+  test("the signed-link round trip over the composition's commands: request, upload link on the bucket, confirm through inspect", async () => {
+    const { deps, consent } = dependencies('staging');
+    const base = diagnosisApplicationOptions({
+      ...deps,
+      objectStore: createR2ObjectStore({ settings, fetch: standIn }),
+    });
+    const application = createDiagnosisApplication({
+      ...base,
+      governance: { ...base.governance, mediaLimits: TEST_MEDIA_LIMITS } as NonNullable<
+        typeof base.governance
+      >,
+    });
+    const userId = randomUUID();
+    consent.grant(userId);
+    const actor = { type: 'user', userId } as const;
+    const created = await inTx((tx) =>
+      application.commands.createDiagnosticCase(tx, { actor, body: {}, propertyContext: property }),
+    );
+    const caseId = created.data.diagnostic_case_id;
+    const asked = await inTx((tx) =>
+      application.commands.requestMediaUpload(tx, {
+        actor,
+        operationId: randomUUID(),
+        caseId,
+        body: video,
+        propertyContext: property,
+      }),
+    );
+    const link = new URL(asked.data.upload_url);
+    expect(link.origin).toBe(`https://${settings.accountId}.r2.cloudflarestorage.com`);
+    expect(link.pathname).toBe(
+      `/${settings.bucket}/diagnostics/${caseId}/original/${asked.data.asset_id}`,
+    );
+    expect(link.searchParams.get('X-Amz-Expires')).toBe('900');
+    expect(link.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+    expect(asked.data.method).toBe('PUT');
+    expect(asked.data.required_headers).toMatchObject({ 'if-none-match': '*' });
+    expect(JSON.stringify(asked.data)).not.toContain('fixture-secret-key-value');
+    // the access key id is part of a presigned link by design (X-Amz-Credential); the secret never is
+    expect(link.searchParams.get('X-Amz-Credential')).toContain('fixture-access-key-value');
+    // the object is "uploaded" at the size signed for; the confirm reads it through the adapter's inspect
+    storedSize = 1000;
+    const confirmed = await inTx((tx) =>
+      application.commands.confirmMediaUpload(tx, {
+        actor,
+        operationId: randomUUID(),
+        caseId,
+        assetId: asked.data.asset_id,
+      }),
+    );
+    expect(confirmed.data.verified).toBe(true);
+    expect(headCalls).toHaveLength(1);
+    expect(new URL(headCalls[0] ?? '').pathname).toBe(link.pathname);
   });
 });
