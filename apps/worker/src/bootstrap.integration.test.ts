@@ -278,6 +278,14 @@ describe('fixora-worker bootstrap against real services', () => {
         ]) as string[],
       },
     );
+    // FIX-ID-006 Part C activation: with no export key set, no export consumer or job is composed
+    const defaultConsumers = sink.records.find(
+      (r) => r.message === 'fixora-worker consumer runner running',
+    )?.consumers as string[];
+    const defaultJobs = sink.records.find((r) => r.message === 'fixora-worker scheduler running')
+      ?.jobs as string[];
+    expect(defaultConsumers.filter((name) => name.includes('privacy-export'))).toEqual([]);
+    expect(defaultJobs.filter((name) => name.includes('privacy-export'))).toEqual([]);
     // D11: start-up lists the active and the deferred classes, ids only
     expect(sink.records.find((r) => r.message === 'retention expiry job ready')).toMatchObject({
       active_classes: [
@@ -344,6 +352,72 @@ describe('fixora-worker bootstrap against real services', () => {
       })),
     });
     expect(JSON.stringify(sink.records)).not.toContain(required('REDIS_URL'));
+  });
+
+  test('FIX-ID-006 Part C activation: with storage, the export values and the job cadence set, both section consumers and both export jobs are composed and run', async () => {
+    if (admin === undefined) throw new Error('the suite did not start');
+    await admin.rows('DELETE FROM platform.scheduled_jobs');
+    const controller = new AbortController();
+    const memory = createMemorySink();
+    const finished = new Map<unknown, unknown>();
+    const exportJobs = ['privacy-export-preparation', 'privacy-export-cleanup'];
+    const observed: LogSink = {
+      write(record) {
+        memory.write(record);
+        if (record.message === 'scheduled job finished') {
+          finished.set(record.job, record.outcome);
+          if (exportJobs.every((name) => finished.has(name))) controller.abort();
+        }
+      },
+    };
+    const storeCalls: string[] = [];
+    const never = (name: string) => () => {
+      storeCalls.push(name);
+      return Promise.reject(new Error('the stand-in store is never called: no export exists'));
+    };
+    await startWorker({
+      source: {
+        ...SOURCE(),
+        R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+        R2_BUCKET: 'fixora-development-private',
+        R2_ACCESS_KEY: 'fixture-access-key-value',
+        R2_SECRET_KEY: 'fixture-secret-key-value',
+        STORAGE_SIGNED_URL_TTL_SECONDS: '900',
+        PRIVACY_EXPORT_FAIL_AFTER_MS: '2592000000',
+        PRIVACY_EXPORT_READY_WINDOW_MS: '604800000',
+        PRIVACY_EXPORT_DOWNLOAD_LINK_SECONDS: '300',
+        PRIVACY_EXPORT_STORAGE_TIMEOUT_MS: '10000',
+        PRIVACY_EXPORT_JOB_INTERVAL_MS: '60000',
+        PRIVACY_EXPORT_JOB_RUN_BOUND_MS: '30000',
+      },
+      signal: controller.signal,
+      sink: observed,
+      createObjectStore: (options) =>
+        ({
+          bucket: options.settings.bucket,
+          signUpload: never('signUpload'),
+          signRead: never('signRead'),
+          inspect: never('inspect'),
+          delete: never('delete'),
+        }) as unknown as ReturnType<
+          NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
+        >,
+    });
+    expect(
+      memory.records.find((r) => r.message === 'fixora-worker consumer runner running'),
+    ).toMatchObject({
+      consumers: expect.arrayContaining([
+        'home-intelligence.privacy-export',
+        'diagnosis-ai.privacy-export',
+      ]) as string[],
+    });
+    expect(
+      memory.records.find((r) => r.message === 'fixora-worker scheduler running'),
+    ).toMatchObject({ jobs: expect.arrayContaining(exportJobs) as string[] });
+    // nothing was requested: both jobs ran once over an empty table and touched no object
+    expect(exportJobs.map((name) => finished.get(name))).toEqual(['succeeded', 'succeeded']);
+    expect(storeCalls).toEqual([]);
+    expect(JSON.stringify(memory.records)).not.toContain('fixture-secret-key-value');
   });
 
   test('AC-15: a stop during a gated retention batch lets the batch finish, records interrupted and clears the lease before the worker closes', async () => {

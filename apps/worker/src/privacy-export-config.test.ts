@@ -102,21 +102,19 @@ describe('createExportCleanupJob', () => {
     };
   };
 
-  test('carries the cadence and runs passes as the registered cleanup actor until nothing is left', async () => {
-    const calls: { actor: unknown; batchSize: number }[] = [];
-    const passes = [
-      { examined: 20, deleted: 20, retained: 0 },
-      { examined: 3, deleted: 3, retained: 0 },
-      { examined: 0, deleted: 0, retained: 0 },
-    ];
+  test('carries the cadence and runs exactly one pass as the registered cleanup actor', async () => {
+    const calls: { actor: unknown; batchSize: number; hasSignal: boolean }[] = [];
     const job = createExportCleanupJob({
       settings,
       logger,
       runPass: (options) => {
-        calls.push({ actor: options.actor, batchSize: options.batchSize });
-        return Promise.resolve(
-          passes[calls.length - 1] ?? { examined: 0, deleted: 0, retained: 0 },
-        );
+        calls.push({
+          actor: options.actor,
+          batchSize: options.batchSize,
+          hasSignal: options.signal instanceof AbortSignal,
+        });
+        // a pass that keeps reporting work (the re-sweep of cleaned requests does) must not loop the run
+        return Promise.resolve({ examined: 20, deleted: 20, retained: 0 });
       },
     });
     expect([job.name, job.intervalMs, job.runBoundMs]).toEqual([
@@ -124,36 +122,32 @@ describe('createExportCleanupJob', () => {
       300_000,
       60_000,
     ]);
-    const result = await job.run(context());
-    expect(result).toEqual({
+    expect(await job.run(context())).toEqual({
       outcome: 'succeeded',
-      summary: { examined: 23, deleted: 23, retained: 0 },
+      summary: { examined: 20, deleted: 20, retained: 0 },
     });
-    expect(calls).toHaveLength(3);
-    expect(calls[0]).toEqual({
-      actor: { type: 'system', id: systemActorId('customer-identity.export-cleanup') },
-      batchSize: PRIVACY_EXPORT_CLEANUP_BATCH,
-    });
+    expect(calls).toEqual([
+      {
+        actor: { type: 'system', id: systemActorId('customer-identity.export-cleanup') },
+        batchSize: PRIVACY_EXPORT_CLEANUP_BATCH,
+        hasSignal: true,
+      },
+    ]);
   });
 
-  test('rows a storage failure kept end the run as partial, without spinning', async () => {
-    let calls = 0;
+  test('requests a storage failure kept make the run partial', async () => {
     const job = createExportCleanupJob({
       settings,
       logger,
-      runPass: () => {
-        calls += 1;
-        return Promise.resolve({ examined: 5, deleted: 0, retained: 5 });
-      },
+      runPass: () => Promise.resolve({ examined: 5, deleted: 2, retained: 3 }),
     });
     expect(await job.run(context())).toEqual({
       outcome: 'partial',
-      summary: { examined: 5, deleted: 0, retained: 5 },
+      summary: { examined: 5, deleted: 2, retained: 3 },
     });
-    expect(calls).toBe(1);
   });
 
-  test('a stopped scheduler or a used bound runs no pass; a thrown pass is a failed run', async () => {
+  test('a stopped scheduler or a used bound runs no pass; a stop during the pass is interrupted; a thrown pass is failed with its code only', async () => {
     let calls = 0;
     const counting = createExportCleanupJob({
       settings,
@@ -166,14 +160,42 @@ describe('createExportCleanupJob', () => {
     expect((await counting.run(context({ aborted: true }))).outcome).toBe('interrupted');
     expect((await counting.run(context({ bound: true }))).outcome).toBe('interrupted');
     expect(calls).toBe(0);
-    const failing = createExportCleanupJob({
+
+    const controller = new AbortController();
+    const stoppedMidway = createExportCleanupJob({
       settings,
       logger,
-      runPass: () => Promise.reject(new Error('storage down')),
+      runPass: () => {
+        controller.abort();
+        return Promise.resolve({ examined: 4, deleted: 1, retained: 3 });
+      },
+    });
+    expect(await stoppedMidway.run({ ...context(), signal: controller.signal })).toEqual({
+      outcome: 'interrupted',
+      summary: { examined: 4, deleted: 1, retained: 3 },
+    });
+
+    const sink = createMemorySink();
+    const failing = createExportCleanupJob({
+      settings,
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-worker',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink,
+      }),
+      runPass: () =>
+        Promise.reject(
+          Object.assign(new Error('secret-ish detail'), { code: 'PROVIDER_REJECTED' }),
+        ),
     });
     expect(await failing.run(context())).toEqual({
       outcome: 'failed',
       summary: { examined: 0, deleted: 0, retained: 0 },
     });
+    expect(sink.records.at(-1)).toMatchObject({ error_code: 'PROVIDER_REJECTED' });
+    expect(JSON.stringify(sink.records)).not.toContain('secret-ish detail');
   });
 });

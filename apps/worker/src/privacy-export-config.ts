@@ -124,7 +124,10 @@ export interface ExportCleanupJobOptions {
 /**
  * The scheduled form of `runExportObjectCleanupPass` (runbook `account-erasure.md`: the pass is
  * part of activation, since nothing else deletes the objects of expired, failed or erased exports).
- * One pass per batch until a pass examines nothing, the bound is reached or the scheduler stops.
+ * ONE pass per run. The pass also re-visits requests it already cleaned (for 30 days, to catch a
+ * section written late) and counts them as deleted, so "repeat until nothing is deleted" would
+ * never end; a backlog larger than one batch drains over the following runs, never-cleaned
+ * requests first. The pass stops between requests when the scheduler stops or the run bound is used.
  */
 export function createExportCleanupJob(options: ExportCleanupJobOptions): ScheduledJob {
   const { settings, runPass } = options;
@@ -133,27 +136,27 @@ export function createExportCleanupJob(options: ExportCleanupJobOptions): Schedu
   const logger = options.logger.child({ job: PRIVACY_EXPORT_CLEANUP_JOB_NAME });
 
   async function run(context: JobRunContext): Promise<JobRunResult> {
-    const totals = { examined: 0, deleted: 0, retained: 0 };
-    const stop = (): boolean => context.signal.aborted || context.boundReached();
-    try {
-      while (!stop()) {
-        const pass = await runPass({
-          actor,
-          batchSize: PRIVACY_EXPORT_CLEANUP_BATCH,
-          signal: context.signal,
-        });
-        totals.examined += pass.examined;
-        totals.deleted += pass.deleted;
-        totals.retained += pass.retained;
-        // nothing left, or only rows a storage failure kept for the next run
-        if (pass.examined === 0 || pass.deleted === 0) break;
-      }
-    } catch {
-      logger.warn('privacy export cleanup pass failed; the next run retries', totals);
-      return { outcome: 'failed', summary: totals };
+    const none = { examined: 0, deleted: 0, retained: 0 };
+    if (context.signal.aborted || context.boundReached()) {
+      return { outcome: 'interrupted', summary: none };
     }
-    if (stop()) return { outcome: 'interrupted', summary: totals };
-    return { outcome: totals.retained > 0 ? 'partial' : 'succeeded', summary: totals };
+    const signal = AbortSignal.any([context.signal, AbortSignal.timeout(settings.runBoundMs)]);
+    try {
+      const pass = await runPass({ actor, batchSize: PRIVACY_EXPORT_CLEANUP_BATCH, signal });
+      const summary = { examined: pass.examined, deleted: pass.deleted, retained: pass.retained };
+      if (signal.aborted) return { outcome: 'interrupted', summary };
+      return { outcome: pass.retained > 0 ? 'partial' : 'succeeded', summary };
+    } catch (error) {
+      logger.warn('privacy export cleanup pass failed; the next run retries', {
+        error_code:
+          typeof error === 'object' &&
+          error !== null &&
+          typeof (error as { code?: unknown }).code === 'string'
+            ? (error as { code: string }).code
+            : 'UNKNOWN',
+      });
+      return { outcome: 'failed', summary: none };
+    }
   }
 
   return Object.freeze({
