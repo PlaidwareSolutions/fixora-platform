@@ -291,7 +291,7 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
     expect(approvals[0]?.payload_json).toMatchObject({
       status: 'APPROVED',
       technician_version: approved.data.version,
-      policy_name: 'supply.onboarding.approval',
+      policy_name: 'supply.onboarding.approval.staff-attestation',
     });
 
     // a licence: submitted, verified (event), and a second one rejected (event with the reason code)

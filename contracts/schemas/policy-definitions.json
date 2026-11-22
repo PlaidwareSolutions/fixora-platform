@@ -125,14 +125,10 @@
       "modules": [
         {
           "path": "domains/marketplace-supply/src/policies/onboarding-identity.ts",
-          "sha256": "5b4cf1ddaac21b5630fcf2c385a562eb12dec06b8e7369ff387297418a459b94"
-        },
-        {
-          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
-          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+          "sha256": "747ad08ae3a45f423cf439a7b6abf515c5bae662aee228a0f7b09e380747778f"
         }
       ],
-      "name": "supply.onboarding.identity",
+      "name": "supply.onboarding.identity.staff-attestation",
       "owner": "marketplace-supply",
       "parameters": {
         "staffAttestationAccepted": "boolean"
@@ -143,14 +139,10 @@
       "modules": [
         {
           "path": "domains/marketplace-supply/src/policies/onboarding-documents.ts",
-          "sha256": "8867b9584865088b875ee18a4681d3081386b34f81e95186177e069285725cec"
-        },
-        {
-          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
-          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+          "sha256": "5e586b177344b31c90a731f59ca9e5379b86c7aa3f0edd3f92f668a4750dc12e"
         }
       ],
-      "name": "supply.onboarding.documents",
+      "name": "supply.onboarding.documents.staff-attestation",
       "owner": "marketplace-supply",
       "parameters": {
         "staffAttestationAccepted": "boolean"
@@ -161,14 +153,10 @@
       "modules": [
         {
           "path": "domains/marketplace-supply/src/policies/onboarding-training.ts",
-          "sha256": "6a88264e10c2d2219d4be108796b410a373cf9e5a94627b1005a9215878408d7"
-        },
-        {
-          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
-          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+          "sha256": "1af1a6eb30794cb97b15290936587ab9d75b7c9cbdf07e56a8ee98e7722716bb"
         }
       ],
-      "name": "supply.onboarding.training",
+      "name": "supply.onboarding.training.staff-attestation",
       "owner": "marketplace-supply",
       "parameters": {
         "staffAttestationAccepted": "boolean"
@@ -179,14 +167,10 @@
       "modules": [
         {
           "path": "domains/marketplace-supply/src/policies/onboarding-sandbox.ts",
-          "sha256": "3f23cd5bf40a84da58ea035d46d7033fc5af54c3e300b90446f296629496e0a0"
-        },
-        {
-          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
-          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+          "sha256": "6fd31b86e2dba841e75b6285cf04d472c155e2c763efc212494d665eb762f8be"
         }
       ],
-      "name": "supply.onboarding.sandbox",
+      "name": "supply.onboarding.sandbox.staff-attestation",
       "owner": "marketplace-supply",
       "parameters": {
         "staffAttestationAccepted": "boolean"
@@ -197,14 +181,10 @@
       "modules": [
         {
           "path": "domains/marketplace-supply/src/policies/onboarding-approval.ts",
-          "sha256": "341ca012b9cefa4196be01bafa6d1eae8d230b9b821c3f2a166c50e6363a8259"
-        },
-        {
-          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
-          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+          "sha256": "4ab0343a38a90a78e90ee83c47c0b0898ee870a63656d2026e201910865fc1d8"
         }
       ],
-      "name": "supply.onboarding.approval",
+      "name": "supply.onboarding.approval.staff-attestation",
       "owner": "marketplace-supply",
       "parameters": {
         "staffAttestationAccepted": "boolean"

@@ -1,14 +1,9 @@
 import { definePolicy } from '@fixora/platform-policy';
 
-import { attestationOutcome } from './staff-attestation.js';
-
 /**
- * The gate of the onboarding step `confirmIdentity`.
- * The person is who they say they are.
- *
- * Structure only: whether a staff member's recorded confirmation satisfies the step is a parameter
- * of a policy version (see `staff-attestation.ts`). The context carries identifiers and the step,
- * nothing else (PE-25).
+ * The staff-attestation gate of the onboarding step `confirmIdentity`: whether a staff member's recorded
+ * confirmation satisfies the step is a parameter of a policy version, never a constant of code.
+ * With no active version the evaluation fails closed. The context carries identifiers and the step.
  */
 export const contextSchema = {
   type: 'object',
@@ -22,11 +17,14 @@ export const contextSchema = {
 };
 
 export const onboardingIdentityPolicy = definePolicy({
-  name: 'supply.onboarding.identity',
+  name: 'supply.onboarding.identity.staff-attestation',
   owner: 'marketplace-supply',
   description:
-    "Whether an independent staff member's recorded confirmation satisfies the onboarding step confirmIdentity.",
+    "Whether a staff member's recorded confirmation satisfies the onboarding step confirmIdentity.",
   parameters: { staffAttestationAccepted: 'boolean' },
   reasons: ['STAFF_ATTESTATION_ACCEPTED', 'STAFF_ATTESTATION_NOT_ACCEPTED'],
-  evaluate: (_context, values) => attestationOutcome(values.staffAttestationAccepted),
+  evaluate: (_context, values) =>
+    values.staffAttestationAccepted
+      ? { outcome: 'allow', reasons: ['STAFF_ATTESTATION_ACCEPTED'] }
+      : { outcome: 'deny', reasons: ['STAFF_ATTESTATION_NOT_ACCEPTED'] },
 });

@@ -18,7 +18,6 @@ import {
   contextSchema as trainingContext,
   onboardingTrainingPolicy,
 } from './onboarding-training.js';
-import { attestationOutcome } from './staff-attestation.js';
 
 const DECLARED = [
   { step: 'confirmIdentity', policy: onboardingIdentityPolicy, context: identityContext },
@@ -47,17 +46,15 @@ describe('the onboarding step policies (OD-W3-10)', () => {
   });
 
   test('a version decides: accepted allows, not accepted denies, each with its reason', () => {
-    expect(attestationOutcome(true)).toEqual({
-      outcome: 'allow',
-      reasons: ['STAFF_ATTESTATION_ACCEPTED'],
-    });
-    expect(attestationOutcome(false)).toEqual({
-      outcome: 'deny',
-      reasons: ['STAFF_ATTESTATION_NOT_ACCEPTED'],
-    });
     for (const { policy } of DECLARED) {
-      expect(policy.evaluate({}, { staffAttestationAccepted: true }).outcome).toBe('allow');
-      expect(policy.evaluate({}, { staffAttestationAccepted: false }).outcome).toBe('deny');
+      expect(policy.evaluate({}, { staffAttestationAccepted: true })).toEqual({
+        outcome: 'allow',
+        reasons: ['STAFF_ATTESTATION_ACCEPTED'],
+      });
+      expect(policy.evaluate({}, { staffAttestationAccepted: false })).toEqual({
+        outcome: 'deny',
+        reasons: ['STAFF_ATTESTATION_NOT_ACCEPTED'],
+      });
     }
   });
 });

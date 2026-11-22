@@ -42,7 +42,10 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
   const risk = () => a().risk.commands;
 
   /** One version of a step policy through the whole approval flow, by two different people. */
-  async function activate(policyName: string, staffAttestationAccepted: boolean): Promise<void> {
+  async function activate(
+    policyName: string,
+    staffAttestationAccepted: boolean,
+  ): Promise<{ id: string; version: number }> {
     const created = await inTx((tx) =>
       risk().createPolicyVersion(tx, {
         policyName,
@@ -79,6 +82,7 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
       }),
     );
     expect(active.state).toBe('ACTIVE');
+    return { id: active.policy_version_id, version: active.version };
   }
 
   beforeAll(async () => {
@@ -100,16 +104,6 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
     await api?.close();
   });
 
-  test('the deployables declare exactly the five step policies Supply asks for', () => {
-    expect(SUPPLY_POLICY_DEFINITIONS.map((entry) => entry.definition.name).sort()).toEqual([
-      'supply.onboarding.approval',
-      'supply.onboarding.documents',
-      'supply.onboarding.identity',
-      'supply.onboarding.sandbox',
-      'supply.onboarding.training',
-    ]);
-  });
-
   test('declared with no active version: the step is still undetermined (fail closed)', async () => {
     const prepared = await prepareDecision(world, company, 'confirmOnboardingStep');
     const response = await world.post(
@@ -122,7 +116,7 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
   });
 
   test('an active version that does not accept a staff attestation refuses the step', async () => {
-    await activate('supply.onboarding.identity', false);
+    await activate('supply.onboarding.identity.staff-attestation', false);
     const prepared = await prepareDecision(world, company, 'confirmOnboardingStep');
     const response = await world.post(
       world.reviewer,
@@ -134,7 +128,7 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
   });
 
   test('an active version that accepts it lets independent staff confirm that step, and only that step', async () => {
-    await activate('supply.onboarding.identity', true);
+    await activate('supply.onboarding.identity.staff-attestation', true);
     const prepared = await prepareDecision(world, company, 'confirmOnboardingStep');
     const confirmed = await world.post(
       world.reviewer,
@@ -154,6 +148,35 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
     expect([next.status, next.code]).toEqual([422, 'SUPPLY_STEP_GATE_UNDETERMINED']);
   });
 
+  test('retiring the version closes the step again', async () => {
+    const active = await activate('supply.onboarding.documents.staff-attestation', true);
+    a().supply.control.gate = 'allow';
+    const prepared = await prepareDecision(world, company, 'confirmOnboardingStep');
+    const atDocuments = await world.post(
+      world.reviewer,
+      'confirmOnboardingStep',
+      prepared.path,
+      prepared.body,
+    );
+    a().supply.control.gate = 'real';
+    expect(atDocuments.status).toBe(200);
+    await inTx((tx) =>
+      risk().retirePolicyVersion(tx, {
+        versionId: active.id,
+        expectedVersion: active.version,
+        reason: REASON,
+        actor: approver,
+      }),
+    );
+    const refused = await world.post(
+      world.reviewer,
+      'confirmOnboardingStep',
+      `/manage/technicians/${prepared.technicianId}/steps/documents/confirm`,
+      { expected_version: atDocuments.data.version },
+    );
+    expect([refused.status, refused.code]).toEqual([422, 'SUPPLY_STEP_GATE_UNDETERMINED']);
+  });
+
   test('the approval gate follows the same rule', async () => {
     // the harness walks the earlier steps on its fixture gate; the decision under test is real
     a().supply.control.gate = 'allow';
@@ -166,7 +189,7 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
       prepared.body,
     );
     expect([refused.status, refused.code]).toEqual([422, 'SUPPLY_STEP_GATE_UNDETERMINED']);
-    await activate('supply.onboarding.approval', true);
+    await activate('supply.onboarding.approval.staff-attestation', true);
     const approved = await world.post(
       world.reviewer,
       'approveTechnician',

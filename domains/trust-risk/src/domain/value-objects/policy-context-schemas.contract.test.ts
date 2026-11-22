@@ -115,6 +115,11 @@ describe('the PE-25 policy-context schema contract', () => {
       'fulfillment.eligibility-freshness.schema.json',
       'fulfillment.matching.schema.json',
       'fulfillment.scheduling.schema.json',
+      'supply.onboarding.approval.staff-attestation.schema.json',
+      'supply.onboarding.documents.staff-attestation.schema.json',
+      'supply.onboarding.identity.staff-attestation.schema.json',
+      'supply.onboarding.sandbox.staff-attestation.schema.json',
+      'supply.onboarding.training.staff-attestation.schema.json',
       'trust-risk.deletion-veto-window.schema.json',
       'trust-risk.technician-compliance.schema.json',
     ]);

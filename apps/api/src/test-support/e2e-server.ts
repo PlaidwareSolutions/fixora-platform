@@ -98,6 +98,7 @@ import { fulfillmentRows, seedFulfillmentWorld } from './e2e-fulfillment.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
+import { SUPPLY_POLICY_DEFINITIONS } from '../supply-policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 import { assertLocalTestRun } from './e2e-guard.js';
@@ -513,9 +514,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // technician compliance requirements stay unset until a test authors a FIXTURE policy version
   // through the control server, so the fail-closed state is the default.
   // FIX-TECH-003: the Fulfillment definitions join the declared set, as the bootstrap's do
+  // FIX-VS-003 part 2b: and the Supply step policies, so the declared set is the bootstrap's
   const declaredPolicies = createDeclaredPolicies([
     ...POLICY_DEFINITIONS,
     ...FULFILLMENT_POLICY_DEFINITIONS,
+    ...SUPPLY_POLICY_DEFINITIONS,
   ]);
   const trustRisk = composeTrustRisk({
     database,
@@ -540,7 +543,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // as the bootstrap (FIX-FUL-002): the decided values of these three Fulfillment policies may be read
     decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
   });
-  // OD-W3-10 (the onboarding step policies) is undefined, so the REAL step gate answers "undetermined"
+  // No version of an onboarding step policy is active here, so the REAL step gate answers "undetermined"
   // and every step confirmation fails closed. A test may switch the gate to a fixture "allow" through
   // the control server (as the Part 1 suite's harness gate does) after proving the refusal.
   const realStepGate = createStepGateAdapter(trustRiskFacade);

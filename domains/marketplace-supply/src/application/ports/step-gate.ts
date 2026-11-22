@@ -17,11 +17,11 @@ export const GATED_STEPS = Object.freeze([
 export type GatedStep = (typeof GATED_STEPS)[number];
 
 export const STEP_POLICY_NAMES: Readonly<Record<GatedStep, string>> = Object.freeze({
-  confirmIdentity: 'supply.onboarding.identity',
-  confirmDocuments: 'supply.onboarding.documents',
-  completeTraining: 'supply.onboarding.training',
-  passSandboxTest: 'supply.onboarding.sandbox',
-  approveTechnician: 'supply.onboarding.approval',
+  confirmIdentity: 'supply.onboarding.identity.staff-attestation',
+  confirmDocuments: 'supply.onboarding.documents.staff-attestation',
+  completeTraining: 'supply.onboarding.training.staff-attestation',
+  passSandboxTest: 'supply.onboarding.sandbox.staff-attestation',
+  approveTechnician: 'supply.onboarding.approval.staff-attestation',
 });
 
 /**

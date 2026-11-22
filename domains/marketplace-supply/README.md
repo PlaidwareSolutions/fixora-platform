@@ -24,14 +24,14 @@ propagates so the request transaction rolls back. The actor is always the signed
 organization of a contractor-facing route is resolved from the resource (the technician's or the
 credential's own contractor), never from a body.
 
-| Port (ADR-0011 S2)            | Provider                                         | Production answer today                                            |
-| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------ |
-| `DeciderScopePort`            | Customer & Identity `GetOrganizationMemberships` | the caller's active memberships; a failed read is an unknown scope |
-| `StepGatePort`                | Trust & Risk `EvaluatePolicy`                    | refused (no policy is declared): undetermined, to a person         |
-| `EligibilityRequirementsPort` | FIX-RISK-013                                     | `null` (OD-W3-02): nobody is eligible                              |
-| `EligibilityBlockPort`        | FIX-RISK-010                                     | `UNKNOWN`                                                          |
-| `ServiceAreaPort`             | Home Intelligence `getGeographyPath`             | covered when a zone names a known service region                   |
-| `BackgroundCheckPort`         | none (OD-W3-04)                                  | refuses                                                            |
+| Port (ADR-0011 S2)            | Provider                                         | Production answer today                                                   |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------- |
+| `DeciderScopePort`            | Customer & Identity `GetOrganizationMemberships` | the caller's active memberships; a failed read is an unknown scope        |
+| `StepGatePort`                | Trust & Risk `EvaluatePolicy`                    | undetermined, to a person, until a version of the step's policy is active |
+| `EligibilityRequirementsPort` | FIX-RISK-013                                     | `null` (OD-W3-02): nobody is eligible                                     |
+| `EligibilityBlockPort`        | FIX-RISK-010                                     | `UNKNOWN`                                                                 |
+| `ServiceAreaPort`             | Home Intelligence `getGeographyPath`             | covered when a zone names a known service region                          |
+| `BackgroundCheckPort`         | none (OD-W3-04)                                  | refuses                                                                   |
 
 ## State machines
 

@@ -1,14 +1,9 @@
 import { definePolicy } from '@fixora/platform-policy';
 
-import { attestationOutcome } from './staff-attestation.js';
-
 /**
- * The gate of the onboarding step `passSandboxTest`.
- * OD-W3-10: the sandbox test, by attestation in the pilot.
- *
- * Structure only: whether a staff member's recorded confirmation satisfies the step is a parameter
- * of a policy version (see `staff-attestation.ts`). The context carries identifiers and the step,
- * nothing else (PE-25).
+ * The staff-attestation gate of the onboarding step `passSandboxTest`: whether a staff member's recorded
+ * confirmation satisfies the step is a parameter of a policy version, never a constant of code.
+ * With no active version the evaluation fails closed. The context carries identifiers and the step.
  */
 export const contextSchema = {
   type: 'object',
@@ -22,11 +17,14 @@ export const contextSchema = {
 };
 
 export const onboardingSandboxPolicy = definePolicy({
-  name: 'supply.onboarding.sandbox',
+  name: 'supply.onboarding.sandbox.staff-attestation',
   owner: 'marketplace-supply',
   description:
-    "Whether an independent staff member's recorded confirmation satisfies the onboarding step passSandboxTest.",
+    "Whether a staff member's recorded confirmation satisfies the onboarding step passSandboxTest.",
   parameters: { staffAttestationAccepted: 'boolean' },
   reasons: ['STAFF_ATTESTATION_ACCEPTED', 'STAFF_ATTESTATION_NOT_ACCEPTED'],
-  evaluate: (_context, values) => attestationOutcome(values.staffAttestationAccepted),
+  evaluate: (_context, values) =>
+    values.staffAttestationAccepted
+      ? { outcome: 'allow', reasons: ['STAFF_ATTESTATION_ACCEPTED'] }
+      : { outcome: 'deny', reasons: ['STAFF_ATTESTATION_NOT_ACCEPTED'] },
 });
