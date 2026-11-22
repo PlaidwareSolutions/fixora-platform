@@ -23,7 +23,7 @@ This is the committed script those decisions name. It is for the internal alpha 
    FIXORA_STAFF_SESSION="$S" node scripts/staff/staff-call.mjs call ...
    ```
 
-   Or set nothing and paste it at the script's hidden prompt on each call. Never put the value itself on a command line, in a file, in a chat or in a ticket. `unset S` when the run ends, and sign out in the console. This value is the whole session, valid until it ends, not a short-lived token.
+   Or set nothing and paste it at the script's hidden prompt on each call (paste only after `Staff session (hidden):` appears; anything typed earlier is echoed by the terminal). Never put the value itself on a command line, in a file, in a chat or in a ticket. `unset S` when the run ends, and sign out in the console. This value is the whole session, valid until it ends, not a short-lived token.
 
 ## Running a call
 

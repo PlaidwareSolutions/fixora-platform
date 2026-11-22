@@ -374,8 +374,9 @@ export function defaultAuditFile(environment, home = homedir()) {
 }
 
 function appendAudit(file, record) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  chmodSync(dirname(file), 0o700);
+  // private when this script creates the folder; an existing folder keeps its own permissions
+  const created = mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  if (created !== undefined) chmodSync(dirname(file), 0o700);
   appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
   chmodSync(file, 0o600);
 }
@@ -496,6 +497,9 @@ export async function runCall(options, deps) {
   } catch {
     // the request was SENT: say so, hand the operator the line that could not be written, go on
     recorded = false;
+    process.stderr.write(
+      'staff-call WARNING the request was SENT but its outcome was not recorded\n',
+    );
     deps.print(
       'SENT, but the outcome line could not be appended to the audit file. Keep this line:',
     );

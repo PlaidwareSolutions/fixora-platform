@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -697,6 +697,8 @@ describe('the command line', () => {
   test('the audit file is created private', async () => {
     const home = mkdtempSync(join(tmpdir(), 'home-'));
     const file = join(home, 'state', 'audit.jsonl');
+    chmodSync(home, 0o755);
+    const homeMode = statSync(home).mode & 0o777;
     // the sink is the module's own: drive main() with a fetch stand-in through a child process
     const child = spawnSync(
       process.execPath,
@@ -713,6 +715,8 @@ describe('the command line', () => {
     assert.equal(child.status, 0, child.stderr);
     assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.equal(statSync(dirname(file)).mode & 0o777, 0o700);
+    // an existing folder is left as it is: only a folder this script creates is made private
+    assert.equal(statSync(home).mode & 0o777, homeMode);
     const records = readFileSync(file, 'utf8')
       .trim()
       .split('\n')
