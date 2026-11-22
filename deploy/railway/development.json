@@ -233,6 +233,7 @@
         "PUBLIC_APP_ENV": "development",
         "PUBLIC_API_BASE_URL": "https://fixora-api.nawazcoded.me",
         "PUBLIC_AUTH_PROVIDER": "stytch",
+        "PUBLIC_SESSION_MINUTES": "720",
         "PUBLIC_TECHNICIAN_APP_ORIGIN": "https://fixora-technician.nawazcoded.me",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
