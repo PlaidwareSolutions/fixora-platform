@@ -57,8 +57,8 @@ export const ACTOR_OPERATION = 'getCurrentUserContext';
 /**
  * Mutations outside `/api/v1/manage/` that the exit proofs need. The first two are staff legs. The
  * last two are the technician's own steps, which have no screen yet: they are sent with the
- * synthetic technician's own session (the actor line shows whose), never with a staff session, which
- * the API refuses for them.
+ * synthetic technician's own session (the actor line shows whose). A staff-only session is refused
+ * for them: staff roles hold no technician-self permission.
  */
 export const EXTRA_MUTATIONS = Object.freeze([
   Object.freeze({
