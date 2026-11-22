@@ -7,14 +7,16 @@
  *   node scripts/staff/staff-call.mjs describe <operationId>
  *   node scripts/staff/staff-call.mjs call <operationId> --environment <development|staging>
  *        [--param name=value]... [--query name=value]... [--body <json> | --body-file <path>]
- *        [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run] [--root <dir>]
+ *        [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run]
  *
  * Exit codes: 0 the API answered 2xx (or a dry run); 1 the API refused, or no answer came; 2 usage
  * error or a refusal of this script before anything was sent.
  *
  * WHAT IT MAY CALL. Operations of the committed contract index
  * (`contracts/generated/api/operations.json`) only, by operation id: every operation under
- * `/api/v1/manage/`, every non-streaming GET, and the few named mutations of `EXTRA_MUTATIONS`. It
+ * `/api/v1/manage/`, every non-streaming GET, and the few named mutations of `EXTRA_MUTATIONS`
+ * (pinned by id, method and path). The contract and the host are read from this script's own
+ * repository; no option names another root. It
  * adds no permission: the API authorizes every call server-side (two factors, session age, a recent
  * sign-in for power actions), and its own audit row is the authoritative record.
  *
@@ -28,11 +30,13 @@
  * factor); this script never signs in and never sees a code.
  *
  * THE RECORD. Before the call the script reads `GET /api/v1/me` and names the actor by the internal
- * user id. After it, one JSON line is appended to the audit file (default
- * `~/.local/state/fixora-staff/audit-<environment>.jsonl`, created private): time, environment,
- * actor, operation, path, the body's key names and SHA-256 (never its values), the idempotency key,
- * the correlation id, the status and the error code. The answer body is printed to the terminal for
- * the operator and is not recorded.
+ * user id. Two JSON lines go to the audit file (default
+ * `~/.local/state/fixora-staff/audit-<environment>.jsonl`, created private): an `intent` line before
+ * the request leaves, and an `outcome` line after. Each holds the time, environment, actor,
+ * operation, path, the body's key names and SHA-256 (never its values), the idempotency key and the
+ * correlation id; the outcome adds the status and the error code. If the intent line cannot be
+ * written nothing is sent. An intent with no outcome (an interrupted run) is an unknown outcome. The
+ * answer body is printed to the terminal for the operator and is not recorded.
  *
  * A mutation is sent only after the operator types `yes` (or passes `--yes`). When no answer comes
  * the outcome is unknown: repeat the call with the same `--idempotency-key` and the API replays or
@@ -52,8 +56,16 @@ export const STAFF_PREFIX = '/api/v1/manage/';
 export const ACTOR_OPERATION = 'getCurrentUserContext';
 /** Mutations outside `/api/v1/manage/` that the staff legs of the exit proofs need. */
 export const EXTRA_MUTATIONS = Object.freeze([
-  'inviteToOrganization',
-  'revokeOrganizationInvitation',
+  Object.freeze({
+    operationId: 'inviteToOrganization',
+    method: 'POST',
+    path: '/api/v1/organizations/{organizationId}/invitations',
+  }),
+  Object.freeze({
+    operationId: 'revokeOrganizationInvitation',
+    method: 'POST',
+    path: '/api/v1/organizations/{organizationId}/invitations/{invitationId}/revoke',
+  }),
 ]);
 export const TIMEOUT_MS = 30_000;
 
@@ -117,9 +129,16 @@ export function loadOperations(root) {
 /** Whether this script may call the operation: a staff route, a plain read, or a named mutation. */
 export function isAllowed(operation) {
   if (operation.stream || !operation.bearer) return false;
-  if (operation.path.startsWith(STAFF_PREFIX)) return true;
   if (operation.method === 'GET') return true;
-  return EXTRA_MUTATIONS.includes(operation.operationId);
+  // a mutation always carries an idempotency key, so "no answer" can be repeated safely
+  if (!operation.idempotent) return false;
+  if (operation.path.startsWith(STAFF_PREFIX)) return true;
+  return EXTRA_MUTATIONS.some(
+    (extra) =>
+      extra.operationId === operation.operationId &&
+      extra.method === operation.method &&
+      extra.path === operation.path,
+  );
 }
 
 export function selectOperation(operations, operationId) {
@@ -196,7 +215,7 @@ export function parsePairs(pairs, option) {
     const at = pair.indexOf('=');
     const name = at < 1 ? '' : pair.slice(0, at);
     const value = at < 1 ? '' : pair.slice(at + 1);
-    if (!PARAMETER_NAME.test(name) || !PARAMETER_VALUE.test(value)) {
+    if (!PARAMETER_NAME.test(name) || !PARAMETER_VALUE.test(value) || /^\.+$/.test(value)) {
       return refuse('STAFF_USAGE', `${option} takes name=value with a plain identifier value`);
     }
     if (Object.hasOwn(out, name)) return refuse('STAFF_USAGE', `${option} ${name} is given twice`);
@@ -255,10 +274,15 @@ export function checkToken(value) {
 
 /** One request, ready for `fetch`. The session appears in the Authorization header and nowhere else. */
 export function buildRequest({ operation, origin, params, query, body, token, keys }) {
-  const url = new URL(origin + fillPath(operation.path, params));
+  const filled = fillPath(operation.path, params);
+  const url = new URL(origin + filled);
   for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value);
   if (url.origin !== origin || url.protocol !== 'https:') {
     return refuse('STAFF_ORIGIN_UNREADABLE', 'the request would leave the API origin');
+  }
+  // the route called is the route of the operation named: nothing in a parameter may rewrite it
+  if (url.pathname !== filled) {
+    return refuse('STAFF_USAGE', 'a parameter value would change the path of the operation');
   }
   const headers = {
     accept: 'application/json',
@@ -299,8 +323,13 @@ export function readAnswer(status, text) {
   };
 }
 
-/** One line of the audit file. It never holds the session, a body value or the answer body. */
+/**
+ * One line of the audit file: the `intent` before the request leaves or the `outcome` after. It
+ * never holds the session, a body value or the answer body. The body hash is unsalted, so a small
+ * body (a version number, a known id) can be recovered from it by trying values.
+ */
 export function auditRecord({
+  phase,
   at,
   environment,
   origin,
@@ -315,6 +344,7 @@ export function auditRecord({
 }) {
   const bodyText = body === undefined ? null : JSON.stringify(body);
   return {
+    phase,
     at,
     tool: 'staff-call/1',
     environment,
@@ -328,10 +358,14 @@ export function auditRecord({
     body_sha256: bodyText === null ? null : createHash('sha256').update(bodyText).digest('hex'),
     idempotency_key: operation.idempotent ? keys.idempotencyKey : null,
     correlation_id: keys.correlationId,
-    status: answer?.status ?? null,
-    error_code: answer === null ? 'STAFF_CALL_NO_ANSWER' : answer.errorCode,
-    response_id: answer?.responseId ?? null,
-    duration_ms: durationMs,
+    ...(phase === 'intent'
+      ? {}
+      : {
+          status: answer?.status ?? null,
+          error_code: answer === null ? 'STAFF_CALL_NO_ANSWER' : answer.errorCode,
+          response_id: answer?.responseId ?? null,
+          duration_ms: durationMs,
+        }),
   };
 }
 
@@ -341,6 +375,7 @@ export function defaultAuditFile(environment, home = homedir()) {
 
 function appendAudit(file, record) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  chmodSync(dirname(file), 0o700);
   appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
   chmodSync(file, 0o600);
 }
@@ -408,7 +443,12 @@ export async function runCall(options, deps) {
     return 1;
   }
   const actorId = me.json?.data?.user_id;
-  if (!me.ok || me.json?.data?.registered !== true || typeof actorId !== 'string') {
+  if (
+    !me.ok ||
+    me.json?.data?.registered !== true ||
+    typeof actorId !== 'string' ||
+    !UUID.test(actorId)
+  ) {
     deps.print(
       `the session was not accepted as a registered user (status ${String(me.status)}${me.errorCode === null ? '' : `, ${me.errorCode}`}); nothing was sent`,
     );
@@ -422,31 +462,50 @@ export async function runCall(options, deps) {
   }
 
   const started = deps.now();
+  const recordOf = (phase, answer) =>
+    auditRecord({
+      phase,
+      at: new Date(started).toISOString(),
+      environment,
+      origin,
+      actorId,
+      operation,
+      path: preview.path,
+      query,
+      body,
+      keys,
+      answer,
+      durationMs: deps.now() - started,
+    });
+  // the intent is on record before anything leaves: with no record, nothing is sent
+  try {
+    deps.audit(recordOf('intent', null));
+  } catch {
+    return refuse('STAFF_AUDIT_UNWRITABLE', 'the audit file cannot be written; nothing was sent');
+  }
   let answer;
   try {
     answer = await send(buildRequest({ operation, origin, params, query, body, token, keys }));
   } catch {
     answer = null;
   }
-  const record = auditRecord({
-    at: new Date(started).toISOString(),
-    environment,
-    origin,
-    actorId,
-    operation,
-    path: preview.path,
-    query,
-    body,
-    keys,
-    answer,
-    durationMs: deps.now() - started,
-  });
-  deps.audit(record);
+  const outcome = recordOf('outcome', answer);
+  let recorded = true;
+  try {
+    deps.audit(outcome);
+  } catch {
+    // the request was SENT: say so, hand the operator the line that could not be written, go on
+    recorded = false;
+    deps.print(
+      'SENT, but the outcome line could not be appended to the audit file. Keep this line:',
+    );
+    deps.print(JSON.stringify(outcome));
+  }
   if (answer === null) {
     deps.print(
-      operation.idempotent
-        ? `no answer: the outcome is unknown. Repeat with --idempotency-key ${keys.idempotencyKey}`
-        : 'no answer: the read can be repeated',
+      operation.method === 'GET'
+        ? 'no answer: the read can be repeated'
+        : `no answer: the outcome is unknown. Repeat with --idempotency-key ${keys.idempotencyKey}`,
     );
     return 1;
   }
@@ -454,7 +513,7 @@ export async function runCall(options, deps) {
     `status: ${String(answer.status)}${answer.errorCode === null ? '' : ` ${answer.errorCode}`}`,
   );
   if (answer.json !== null) deps.print(JSON.stringify(answer.json, null, 2));
-  return answer.ok ? 0 : 1;
+  return answer.ok && recorded ? 0 : 1;
 }
 
 function promptHidden(question) {
@@ -476,8 +535,10 @@ function promptHidden(question) {
     let value = '';
     const finish = (error) => {
       stdin.setRawMode(false);
-      stdin.pause();
       stdin.removeListener('data', onData);
+      stdin.pause();
+      // anything pasted after the first line is dropped, so it can never answer the confirmation
+      while (stdin.read() !== null);
       stderr.write('\n');
       if (error) fail(error);
       else done(value);
@@ -514,7 +575,7 @@ const USAGE = [
   '       node scripts/staff/staff-call.mjs describe <operationId>',
   '       node scripts/staff/staff-call.mjs call <operationId> --environment <development|staging>',
   '            [--param name=value]... [--query name=value]... [--body <json> | --body-file <path>]',
-  '            [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run] [--root <dir>]',
+  '            [--idempotency-key <uuid>] [--audit-file <path>] [--yes] [--dry-run]',
   `The session is read from ${TOKEN_VARIABLE} or a hidden prompt, never from an argument.`,
 ].join('\n');
 
@@ -532,13 +593,13 @@ export async function main(argv, env = process.env) {
         'body-file': { type: 'string' },
         'idempotency-key': { type: 'string' },
         'audit-file': { type: 'string' },
-        root: { type: 'string' },
         yes: { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         help: { type: 'boolean' },
       },
     });
-    const root = resolve(values.root ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
+    // always this script's own repository: another root could name another host and contract
+    const root = resolve(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
     const [command, operationId, ...rest] = positionals;
     if (values.help || command === undefined) {
       print(USAGE);

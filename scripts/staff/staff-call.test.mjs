@@ -78,19 +78,22 @@ function op(operationId, method, path, idempotent = false, extra = {}) {
 }
 
 /** Effects for `runCall`: a scripted API, a counter for identifiers, captured output and records. */
-function harness({ answers, token = SESSION, confirm = true } = {}) {
+function harness({ answers, token = SESSION, confirm = true, auditFails = [] } = {}) {
   const calls = [];
   const lines = [];
   const records = [];
+  const order = [];
   let n = 0;
   const queue = [...(answers ?? [])];
   return {
     calls,
     lines,
     records,
+    order,
     deps: {
       fetch: async (url, init) => {
         calls.push({ url, init });
+        order.push(`fetch:${init.method}`);
         const next = queue.shift();
         if (next === undefined || next === 'throw') throw new Error(`network down ${SESSION}`);
         return { status: next.status, text: async () => JSON.stringify(next.body) };
@@ -98,7 +101,11 @@ function harness({ answers, token = SESSION, confirm = true } = {}) {
       uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
       now: () => 1_700_000_000_000,
       print: (line) => lines.push(line),
-      audit: (record) => records.push(record),
+      audit: (record) => {
+        order.push(`audit:${record.phase}`);
+        if (auditFails.includes(record.phase)) throw new Error(`disk full ${SESSION}`);
+        records.push(record);
+      },
       confirm: async () => confirm,
       readToken: async () => token,
     },
@@ -118,9 +125,12 @@ describe('what the script may call', () => {
   });
 
   test('the named extra mutations exist in the contract and are mutations outside the staff prefix', () => {
-    for (const id of EXTRA_MUTATIONS) {
-      const operation = operations.get(id);
-      assert.ok(operation, id);
+    for (const extra of EXTRA_MUTATIONS) {
+      const operation = operations.get(extra.operationId);
+      assert.ok(operation, extra.operationId);
+      assert.equal(operation.method, extra.method);
+      assert.equal(operation.path, extra.path);
+      assert.equal(isAllowed(operation), true);
       assert.notEqual(operation.method, 'GET');
       assert.equal(operation.path.startsWith('/api/v1/manage/'), false);
     }
@@ -132,7 +142,7 @@ describe('what the script may call', () => {
       assert.ok(
         operation.method === 'GET' ||
           operation.path.startsWith('/api/v1/manage/') ||
-          EXTRA_MUTATIONS.includes(operation.operationId),
+          EXTRA_MUTATIONS.some((extra) => extra.operationId === operation.operationId),
         operation.operationId,
       );
       assert.equal(operation.stream, false);
@@ -406,11 +416,18 @@ describe('one call, end to end with a scripted API', () => {
       ['GET /api/v1/me', 'POST /api/v1/manage/technicians/t-1/approve'],
     );
     assert.equal(h.calls[0].init.headers['idempotency-key'], undefined);
-    assert.equal(h.records.length, 1);
-    assert.equal(h.records[0].actor_id, ACTOR);
-    assert.equal(h.records[0].operation_id, 'approveTechnician');
-    assert.equal(h.records[0].status, 200);
-    assert.equal(h.records[0].correlation_id, h.calls[1].init.headers['x-correlation-id']);
+    // the intent is on record before the mutation leaves, the outcome after
+    assert.deepEqual(h.order, ['fetch:GET', 'audit:intent', 'fetch:POST', 'audit:outcome']);
+    assert.deepEqual(
+      h.records.map((r) => r.phase),
+      ['intent', 'outcome'],
+    );
+    assert.equal(h.records[0].status, undefined);
+    assert.equal(h.records[0].idempotency_key, h.records[1].idempotency_key);
+    assert.equal(h.records[1].actor_id, ACTOR);
+    assert.equal(h.records[1].operation_id, 'approveTechnician');
+    assert.equal(h.records[1].status, 200);
+    assert.equal(h.records[1].correlation_id, h.calls[1].init.headers['x-correlation-id']);
     assert.notEqual(
       h.calls[0].init.headers['x-correlation-id'],
       h.calls[1].init.headers['x-correlation-id'],
@@ -437,7 +454,7 @@ describe('one call, end to end with a scripted API', () => {
       answers: [ME, { status: 403, body: { error: { code: 'AUTH_MULTI_FACTOR_REQUIRED' } } }],
     });
     assert.equal(await runCall({ ...base, root: fixtureRoot() }, h.deps), 1);
-    assert.equal(h.records[0].error_code, 'AUTH_MULTI_FACTOR_REQUIRED');
+    assert.equal(h.records[1].error_code, 'AUTH_MULTI_FACTOR_REQUIRED');
     assert.ok(h.lines.includes('status: 403 AUTH_MULTI_FACTOR_REQUIRED'));
   });
 
@@ -471,16 +488,108 @@ describe('one call, end to end with a scripted API', () => {
       ),
       0,
     );
-    assert.equal(read.records[0].idempotency_key, null);
+    assert.equal(read.records[1].idempotency_key, null);
   });
 
   test('no answer to a mutation is recorded as unknown and names the key to repeat with', async () => {
     const h = harness({ answers: [ME, 'throw'] });
     assert.equal(await runCall({ ...base, root: fixtureRoot(), idempotencyKey: KEY }, h.deps), 1);
-    assert.equal(h.records[0].status, null);
-    assert.equal(h.records[0].error_code, 'STAFF_CALL_NO_ANSWER');
+    assert.equal(h.records[1].status, null);
+    assert.equal(h.records[1].error_code, 'STAFF_CALL_NO_ANSWER');
     assert.equal(h.calls[1].init.headers['idempotency-key'], KEY);
     assert.ok(h.lines.some((line) => line.includes(`--idempotency-key ${KEY}`)));
+  });
+
+  test('an audit file that cannot be written stops the call before the mutation is sent', async () => {
+    const h = harness({
+      answers: [ME, { status: 200, body: { data: {} } }],
+      auditFails: ['intent'],
+    });
+    let refusal;
+    try {
+      await runCall({ ...base, root: fixtureRoot(), yes: true }, h.deps);
+    } catch (error) {
+      refusal = error;
+    }
+    assert.equal(refusal?.code, 'STAFF_AUDIT_UNWRITABLE');
+    assert.equal(refusal.message.includes(SESSION), false);
+    assert.deepEqual(h.order, ['fetch:GET', 'audit:intent']);
+  });
+
+  test('an outcome line that cannot be written after sending is said aloud, the answer is still shown, exit 1', async () => {
+    const h = harness({
+      answers: [
+        ME,
+        { status: 201, body: { data: { id: 'x-1', acceptance_link: '/accept#token=one-time' } } },
+      ],
+      auditFails: ['outcome'],
+    });
+    assert.equal(await runCall({ ...base, root: fixtureRoot(), yes: true }, h.deps), 1);
+    assert.deepEqual(h.order, ['fetch:GET', 'audit:intent', 'fetch:POST', 'audit:outcome']);
+    assert.ok(
+      h.lines.some((line) => line.startsWith('SENT, but the outcome line could not be appended')),
+    );
+    assert.ok(
+      h.lines.some((line) => line.includes('"phase":"outcome"') && line.includes('"status":201')),
+    );
+    assert.ok(h.lines.some((line) => line.includes('one-time')));
+    assert.equal(JSON.stringify(h.lines).includes(SESSION), false);
+  });
+
+  test('an actor id that is not a UUID is not accepted as the actor', async () => {
+    const h = harness({
+      answers: [
+        { status: 200, body: { data: { registered: true, user_id: '\u001b[31mnot-an-id' } } },
+      ],
+    });
+    assert.equal(await runCall({ ...base, root: fixtureRoot(), yes: true }, h.deps), 1);
+    assert.equal(h.calls.length, 1);
+    assert.equal(h.records.length, 0);
+    assert.equal(JSON.stringify(h.lines).includes('not-an-id'), false);
+  });
+
+  test('a parameter of dots cannot move the call to another route', async () => {
+    for (const value of ['.', '..', '...']) {
+      const h = harness();
+      await assert.rejects(
+        runCall(
+          { ...base, params: [`technicianId=${value}`], root: fixtureRoot(), dryRun: true },
+          h.deps,
+        ),
+        StaffCallError,
+      );
+    }
+    assert.equal(
+      code(() =>
+        buildRequest({
+          operation: {
+            operationId: 'x',
+            method: 'GET',
+            path: '/api/v1/manage/a/{id}/b',
+            idempotent: false,
+          },
+          origin: 'https://api.staging.example.test',
+          params: { id: '..' },
+          query: {},
+          body: undefined,
+          token: '-',
+          keys: { idempotencyKey: KEY, correlationId: ACTOR },
+        }),
+      ),
+      'STAFF_USAGE',
+    );
+  });
+
+  test('a contract that names another path under an allowed id, or a mutation without a key, is not allowed', () => {
+    assert.equal(
+      isAllowed({
+        ...op('inviteToOrganization', 'POST', '/api/v1/me/deletion-request', true),
+        bearer: true,
+      }),
+      false,
+    );
+    assert.equal(isAllowed({ ...op('x', 'POST', '/api/v1/manage/x', false), bearer: true }), false);
+    assert.equal(isAllowed({ ...op('x', 'POST', '/api/v1/manage/x', true), bearer: true }), true);
   });
 
   test('a dry run prints the request and reads no session', async () => {
@@ -565,6 +674,20 @@ describe('the command line', () => {
     assert.match(dry.stdout, /dry run: nothing was sent/);
   });
 
+  test('there is no --root option: the contract and the host come from this repository only', () => {
+    const result = run([
+      'call',
+      'listHeldCases',
+      '--environment',
+      'staging',
+      '--dry-run',
+      '--root',
+      '/tmp',
+    ]);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /STAFF_USAGE/);
+  });
+
   test('without a terminal and without the variable the session is refused, not prompted for', () => {
     const result = run(['call', 'listHeldCases', '--environment', 'staging']);
     assert.equal(result.status, 2);
@@ -590,8 +713,17 @@ describe('the command line', () => {
     assert.equal(child.status, 0, child.stderr);
     assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.equal(statSync(dirname(file)).mode & 0o777, 0o700);
-    const record = JSON.parse(readFileSync(file, 'utf8').trim());
-    assert.equal(record.operation_id, 'listHeldCases');
+    const records = readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      records.map((r) => [r.phase, r.operation_id]),
+      [
+        ['intent', 'listHeldCases'],
+        ['outcome', 'listHeldCases'],
+      ],
+    );
     assert.equal(readFileSync(file, 'utf8').includes(SESSION), false);
     assert.equal(child.stdout.includes(SESSION), false);
   });

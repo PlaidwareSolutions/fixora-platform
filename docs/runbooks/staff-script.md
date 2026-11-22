@@ -19,10 +19,11 @@ This is the committed script those decisions name. It is for the internal alpha 
 3. **Hand the session to your own terminal, not to anyone else.** In the browser's developer tools, copy the value of the `stytch_session` cookie of the console's origin. Then, in the terminal that will run the script:
 
    ```sh
-   read -rs FIXORA_STAFF_SESSION && export FIXORA_STAFF_SESSION   # paste, press Enter; nothing is shown
+   read -rs S   # paste, press Enter; nothing is shown. Not exported: other programs of this shell never see it
+   FIXORA_STAFF_SESSION="$S" node scripts/staff/staff-call.mjs call ...
    ```
 
-   Or leave the variable unset and paste it at the script's hidden prompt on each call. Never put it on a command line, in a file, in a chat or in a ticket. `unset FIXORA_STAFF_SESSION` when the run ends, and sign out in the console.
+   Or set nothing and paste it at the script's hidden prompt on each call. Never put the value itself on a command line, in a file, in a chat or in a ticket. `unset S` when the run ends, and sign out in the console. This value is the whole session, valid until it ends, not a short-lived token.
 
 ## Running a call
 
@@ -34,16 +35,16 @@ node scripts/staff/staff-call.mjs call approveTechnician --environment staging \
   --param technicianId=<id> --body '{"expected_version": 4}'
 ```
 
-The script prints the request, reads `GET /api/v1/me` and prints the **actor** (your internal user id), asks you to type `yes` for a mutation, sends it, and prints the status, the error code and the answer. Exit code 0 is a 2xx answer, 1 a refusal by the API or no answer, 2 a refusal by the script before anything was sent.
+The script prints the request, reads `GET /api/v1/me` and prints the **actor** (your internal user id), asks you to type `yes` for a mutation, writes the intent to the record, sends it, and prints the status, the error code and the answer. Exit code 0 is a 2xx answer that was recorded, 1 a refusal by the API, no answer, or an outcome that could not be recorded, 2 a refusal by the script before anything was sent.
 
 - **Versions.** Most decisions carry `expected_version`: the version of the record you last read. Read it first (`getTechnician`, `getCredential`, `getPolicyVersion`); each answer carries the next one.
 - **No answer.** The outcome of a mutation is then unknown. Repeat the same call with the `--idempotency-key` the script printed: the API replays the stored result or applies it once.
-- **Refusals you will meet.** `AUTH_MULTI_FACTOR_REQUIRED` (the session has one factor), `AUTH_SESSION_TOO_OLD` (sign in again; power actions need a sign-in within 15 minutes), `AUTH_FORBIDDEN` (no staff role), and the domain's own fail-closed codes.
+- **Refusals you will meet.** `AUTH_MULTI_FACTOR_REQUIRED` (the session has one factor), `AUTH_SESSION_TOO_OLD` (the session is older than 8 hours: sign in again), `AUTH_RECENT_SIGN_IN_REQUIRED` (a power action, such as approving or activating a policy version or clearing a block, needs a sign-in within 15 minutes), `AUTH_FORBIDDEN` (no staff role), and the domain's own fail-closed codes.
 - **Bodies with personal data** go in a file (`--body-file`), not on the command line.
 
 ## The record
 
-One JSON line per call that was sent, in `~/.local/state/fixora-staff/audit-<environment>.jsonl` (private to your user; `--audit-file` names another path): time, environment, actor id, operation, path, the body's key names and SHA-256, the idempotency key, the correlation id, the status and the error code. It holds no session, no body value and no answer body. Attach the lines of a run to its evidence, and use the correlation id to find the API log line, the audit row and the outbox row of each step.
+Two JSON lines per call, in `~/.local/state/fixora-staff/audit-<environment>.jsonl` (private to your user; `--audit-file` names another path): an `intent` line written before the request leaves and an `outcome` line after it. Each has the time, environment, actor id, operation, path, the body's key names and SHA-256, the idempotency key and the correlation id; the outcome adds the status and the error code. If the intent cannot be written, nothing is sent. An intent with no outcome (the run was interrupted) means the outcome is unknown: repeat the call with that line's idempotency key. If the outcome cannot be written after sending, the script says so and prints the line; keep it with the run evidence. The record holds no session, no body value and no answer body. The body hash is unsalted, so treat the file as internal: a small body (a version number, a known id) can be recovered from its hash. Attach the lines of a run to its evidence, and use the correlation id to find the API log line, the audit row and the outbox row of each step.
 
 ## The staff legs of the exit proofs
 
@@ -54,7 +55,7 @@ The ids below come from the answers of earlier steps or from the contractor and 
 | Step | Operation | Parameters and body |
 | --- | --- | --- |
 | Create the company | `createContractor` | body `{"legal_name": "..."}` (a synthetic name) |
-| Invite its first administrator | `inviteToOrganization` | `organizationId`; body `{"role_keys": ["contractor_admin"]}` |
+| Invite its first administrator | `inviteToOrganization` | `organizationId` (the `data.id` that `createContractor` answered); body `{"role_keys": ["contractor_admin"]}`. The answer's `acceptance_link` is a **one-time secret** shown once (a replay does not return it): a path to open on the contractor application's origin. Hand it to the invitee directly and keep it out of chat, tickets and the run evidence |
 | Find the records | `listTechnicianCredentials`, `listContractorCredentials` | `technicianId`, `contractorId` |
 | Verify each record | `startCredentialVerification`, then `verifyCredential` | `credentialId`; body `{"expected_version": n}` |
 | Confirm the steps | `confirmOnboardingStep` | `technicianId`, `step` (`identity`, `documents`, `training`, `sandbox`); body `{"expected_version": n}` |
