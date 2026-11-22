@@ -1,6 +1,6 @@
 # FIX-VS-002 - Video-first Diagnose end-to-end
 
-**Status:** IN PROGRESS  
+**Status:** DONE  
 **Wave:** 2 - Diagnosis  
 **Sequence:** 20 of 20  
 **Priority:** P0  
