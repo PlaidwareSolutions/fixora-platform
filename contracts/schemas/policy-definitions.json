@@ -120,6 +120,96 @@
         "RESCHEDULE_LIMIT_REACHED",
         "VALUES_INVALID"
       ]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-supply/src/policies/onboarding-identity.ts",
+          "sha256": "5b4cf1ddaac21b5630fcf2c385a562eb12dec06b8e7369ff387297418a459b94"
+        },
+        {
+          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
+          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+        }
+      ],
+      "name": "supply.onboarding.identity",
+      "owner": "marketplace-supply",
+      "parameters": {
+        "staffAttestationAccepted": "boolean"
+      },
+      "reasons": ["STAFF_ATTESTATION_ACCEPTED", "STAFF_ATTESTATION_NOT_ACCEPTED"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-supply/src/policies/onboarding-documents.ts",
+          "sha256": "8867b9584865088b875ee18a4681d3081386b34f81e95186177e069285725cec"
+        },
+        {
+          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
+          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+        }
+      ],
+      "name": "supply.onboarding.documents",
+      "owner": "marketplace-supply",
+      "parameters": {
+        "staffAttestationAccepted": "boolean"
+      },
+      "reasons": ["STAFF_ATTESTATION_ACCEPTED", "STAFF_ATTESTATION_NOT_ACCEPTED"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-supply/src/policies/onboarding-training.ts",
+          "sha256": "6a88264e10c2d2219d4be108796b410a373cf9e5a94627b1005a9215878408d7"
+        },
+        {
+          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
+          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+        }
+      ],
+      "name": "supply.onboarding.training",
+      "owner": "marketplace-supply",
+      "parameters": {
+        "staffAttestationAccepted": "boolean"
+      },
+      "reasons": ["STAFF_ATTESTATION_ACCEPTED", "STAFF_ATTESTATION_NOT_ACCEPTED"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-supply/src/policies/onboarding-sandbox.ts",
+          "sha256": "3f23cd5bf40a84da58ea035d46d7033fc5af54c3e300b90446f296629496e0a0"
+        },
+        {
+          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
+          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+        }
+      ],
+      "name": "supply.onboarding.sandbox",
+      "owner": "marketplace-supply",
+      "parameters": {
+        "staffAttestationAccepted": "boolean"
+      },
+      "reasons": ["STAFF_ATTESTATION_ACCEPTED", "STAFF_ATTESTATION_NOT_ACCEPTED"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-supply/src/policies/onboarding-approval.ts",
+          "sha256": "341ca012b9cefa4196be01bafa6d1eae8d230b9b821c3f2a166c50e6363a8259"
+        },
+        {
+          "path": "domains/marketplace-supply/src/policies/staff-attestation.ts",
+          "sha256": "a600a4a42275d181dc89950cca5d95875a71465a8d99bc5073373041050a03e6"
+        }
+      ],
+      "name": "supply.onboarding.approval",
+      "owner": "marketplace-supply",
+      "parameters": {
+        "staffAttestationAccepted": "boolean"
+      },
+      "reasons": ["STAFF_ATTESTATION_ACCEPTED", "STAFF_ATTESTATION_NOT_ACCEPTED"]
     }
   ]
 }

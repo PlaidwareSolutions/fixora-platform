@@ -51,8 +51,8 @@ function versionNumber(policyVersion: string): number {
 
 /**
  * Over `evaluatePolicy` (a `kind: command` port on the ADR-0011 S3 allowlist). The context holds
- * identifiers only. Supply declares no policy, so until an owner declares one Trust & Risk refuses
- * the call (`POLICY_NOT_DECLARED`) and the command reads the gate as undetermined.
+ * identifiers only. Supply declares the five step policies as structure (`supply-policy-definitions.ts`,
+ * OD-W3-10); with no active version of a step's policy the command reads the gate as undetermined.
  */
 export function createStepGateAdapter(
   facade: Pick<TrustRiskFacade, 'evaluatePolicy'>,

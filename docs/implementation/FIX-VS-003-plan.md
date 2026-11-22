@@ -134,3 +134,22 @@ Gates: the owner seals the Staging Stytch trio; the technician-web public token 
 8. Cleanup: the synthetic company, technician and records are removed or marked; nothing real is retained (OD-W3-09 retention is unset: nothing is deleted by the run beyond what the owner approves for synthetic data, as OD-VS-001-03).
 9. Fixture block placement on Staging (the manual fallback leg): the block is placed by one staff account and cleared by a second, independent staff account through the override route, and the block record is closed or removed in the cleanup.
 10. Added by this build: the E2E composition's fixture-only differences (P2-3) must each be replaced by the real Staging setting; record the Staging value of each (invitation lifetime, evidence limits, agreement source) in the run evidence.
+
+### 7.3 The onboarding step policies (built before the Part 2b run)
+
+**Why.** The five step gates ask Trust & Risk for a policy by name (`supply.onboarding.identity`, `.documents`, `.training`, `.sandbox`, `.approval`), and no such policy was declared anywhere (FIX-SUP-002 hand-off H-7). In every real environment a technician therefore stopped at `IDENTITY_PENDING` for ever: Part 2b could prove only the refusal, and FIX-VS-004 Part 2 had no active technician to dispatch to. The local journeys passed on a fixture gate.
+
+**What was decided, and by whom.** Founder round 9 (OD-W3-10): a named staff member's audited attestation satisfies training and the sandbox test for the pilot. FIX-SUP-003 decision D-4 already allows "a person's attestation recorded as a governed policy". **Lead-adopted under the owner's standing rule, and the founder may overrule it:** the same rule for the identity, documents and approval steps, which are already staff-only confirmation routes. Nothing here decides licences, insurance or skills: those stay the requirement set of `trust-risk.technician-compliance` (OD-W3-02 and OD-W3-03 pending, fail-closed), checked at activation.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| SP-1 | Five policy definitions in `domains/marketplace-supply/src/policies/`, one per gated step, each with one boolean parameter `staffAttestationAccepted` and the reasons `STAFF_ATTESTATION_ACCEPTED` and `STAFF_ATTESTATION_NOT_ACCEPTED`; one shared helper holds the rule | A code path that treats a staff confirmation as satisfied with no policy (no owner switch per environment, nothing to audit or retire) |
+| SP-2 | Structure only: code holds no default. A step opens in an environment only when a version of its policy is created, validated, approved by a second person and activated through Trust & Risk; retiring the version closes it again | A default "accepted" in code or configuration |
+| SP-3 | The context is the identifiers the adapter already sends (`technician_id`, `contractor_id`) and the step, pinned to that policy's own step | A shared context schema that would let one policy answer for another step |
+| SP-4 | Declared by both deployables (`apps/api` and `apps/worker` `supply-policy-definitions.ts`), frozen in `contracts/schemas/policy-definitions.json` with their context schemas | Declaring in the API only |
+| SP-5 | A later rule with real content (training modules, an identity check) is a new policy name; these five stay as they are (a definition is frozen from its first merge) | Changing a merged definition |
+
+**Tests.** `domains/marketplace-supply/src/policies/onboarding-steps.test.ts` (names, owner, context, both outcomes) and `apps/api/src/supply-step-policies.integration.test.ts` over the production step-gate adapter and the real Trust & Risk commands: declared with no active version is still `SUPPLY_STEP_GATE_UNDETERMINED`; an active version that does not accept refuses with `SUPPLY_STEP_GATE_NOT_SATISFIED`; one that accepts lets independent staff confirm that step and only that step; the approval gate follows the same rule. The existing suites that pin the undeclared state declare their own policy sets and are unchanged.
+
+**On Staging.** Nothing changes at deploy. For the Part 2b run two staff members author and approve one version per step through the staff script (`createPolicyVersion` with `{"scope": {}, "values": {"staffAttestationAccepted": true}}`, then `validatePolicyVersion`, `approvePolicyVersion` by the second person, `activatePolicyVersion`), and retire them afterwards unless the owner keeps them for the pilot.
+

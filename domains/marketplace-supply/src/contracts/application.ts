@@ -140,6 +140,27 @@ export type {
   StepGateRequest,
 } from '../application/ports/step-gate.js';
 export type { DeciderScopePort } from '../application/ports/decider-scope.js';
+// the five onboarding step policies (OD-W3-10): structure only, every value is a policy version's
+export {
+  contextSchema as onboardingIdentityContextSchema,
+  onboardingIdentityPolicy,
+} from '../policies/onboarding-identity.js';
+export {
+  contextSchema as onboardingDocumentsContextSchema,
+  onboardingDocumentsPolicy,
+} from '../policies/onboarding-documents.js';
+export {
+  contextSchema as onboardingTrainingContextSchema,
+  onboardingTrainingPolicy,
+} from '../policies/onboarding-training.js';
+export {
+  contextSchema as onboardingSandboxContextSchema,
+  onboardingSandboxPolicy,
+} from '../policies/onboarding-sandbox.js';
+export {
+  contextSchema as onboardingApprovalContextSchema,
+  onboardingApprovalPolicy,
+} from '../policies/onboarding-approval.js';
 export type {
   EligibilityBlockPort,
   EligibilityRequirementsPort,

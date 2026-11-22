@@ -82,6 +82,7 @@ import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
+import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
 import { apiRoutes } from './routes/index.js';
 
 export interface ApiBootstrapOptions {
@@ -201,7 +202,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const declaredPolicies = createDeclaredPolicies(
     // FIX-FUL-002: the Fulfillment definitions join here, not in `policy-definitions.ts`: a module
     // imports at most one domain's application entry (ARCH_ROUTE_SINGLE_APPLICATION)
-    options.policyDefinitions ?? [...POLICY_DEFINITIONS, ...FULFILLMENT_POLICY_DEFINITIONS],
+    options.policyDefinitions ?? [
+      ...POLICY_DEFINITIONS,
+      ...FULFILLMENT_POLICY_DEFINITIONS,
+      ...SUPPLY_POLICY_DEFINITIONS,
+    ],
   );
   // FIX-HOME-004 D6: the one outbox of the process, over the event contracts loaded and validated
   // once from the checkout, before anything opens (fail closed, as the worker does)
