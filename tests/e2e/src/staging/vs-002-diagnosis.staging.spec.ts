@@ -24,9 +24,9 @@ import { readStoredZip } from './stored-zip.js';
  * home in the open pilot zone (the runbook says how). It walks the terms and household screens if
  * they appear, and fails with a named reason if the start screen has no home.
  *
- * NEVER RUN against a real Staging stack by the build lane: written to the repository's selectors
- * (the local suites `ho-004`, `ho-005`, `ho-006`, `ho-privacy` drive the same screens), not yet
- * executed on Staging. The first run is the lead's and may need selector fixes.
+ * First executed on Staging on 2026-11-22 (run record in `docs/runbooks/diagnosis-slice.md`). It
+ * waits for the server's answer before any reload or second press: on a real network a reload
+ * cancels a request that is still in flight.
  */
 const gate = readStagingGate();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -230,6 +230,10 @@ test('S6: export includes the case; deletion stays pending', async () => {
   // export: request, wait for the archive (the worker prepares it), download
   await page.getByRole('button', { name: /Request a (new )?copy/ }).click();
   await stepUpIfAsked();
+  // the request must be recorded before the first reload: a reload cancels a request in flight
+  await expect(page.getByText('Your request for a copy of your data is recorded.')).toBeVisible({
+    timeout: 30_000,
+  });
   const ready = page.getByTestId('export-state').filter({ hasText: 'Your copy is ready.' });
   await expect(async () => {
     await page.reload();
@@ -251,11 +255,15 @@ test('S6: export includes the case; deletion stays pending', async () => {
 
   // deletion: recorded and pending; nothing is deleted (OD-0011-2 activation is the owner's)
   await page.getByRole('button', { name: 'Request deletion' }).click();
-  await stepUpIfAsked();
-  if ((await page.getByTestId('deletion-state').count()) === 0) {
+  // wait for the server's answer (recorded, or a fresh sign-in asked) before acting again
+  const recorded = page.getByTestId('deletion-state');
+  const signInAgain = page.getByRole('heading', { name: 'Sign in again to continue' });
+  await expect(recorded.or(signInAgain)).toBeVisible({ timeout: 30_000 });
+  if (await signInAgain.isVisible()) {
+    await stepUpIfAsked();
     await page.getByRole('button', { name: 'Request deletion' }).click();
   }
-  await expect(page.getByTestId('deletion-state')).toContainText('recorded');
+  await expect(recorded).toContainText('recorded');
   await page.reload();
   await expect(page.getByTestId('deletion-state')).toContainText('recorded');
   // the case is still there: a pending request deletes nothing

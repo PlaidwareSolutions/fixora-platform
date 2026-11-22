@@ -36,11 +36,30 @@ pnpm --filter @fixora/e2e-tests exec playwright install chromium   # once
 pnpm --filter @fixora/e2e-tests test:e2e:staging
 ```
 
-Without the first variable every test skips (the state in CI). Trace, screenshot and video are OFF in this config on purpose: a Playwright trace records typed values and would write the password into `test-results`; `scripts/staging-e2e-config.test.mjs` fails if that changes. A failure is read from the list output and the annotations. The origin is the homeowner host named by `deploy/cloudflare/staging.json`; any other origin is refused. The spec has been written against the repository's own selectors and **has not been executed against Staging by its author**; the first run may need selector fixes.
+Without the first variable every test skips (the state in CI). Trace, screenshot and video are OFF in this config on purpose: a Playwright trace records typed values and would write the password into `test-results`; `scripts/staging-e2e-config.test.mjs` fails if that changes. A failure is read from the list output and the annotations. The origin is the homeowner host named by `deploy/cloudflare/staging.json`; any other origin is refused. The spec was first executed against Staging on 2026-11-22 (run record below).
 
 What the seven steps prove: S1 mobile sign-in; S2 intake and safety questions with the server's outcome (held, never a stop); S3 consent, people check, a fake-camera recording uploaded to the real private store, one submit on a double press; S4 the progress screen and no result for a held case; S5 no storage origin, key or household words in any URL, console line or API body; S6 export includes the Diagnosis section and a deletion request stays pending (still recorded after a reload, the case still readable); S7 the account is left as found (request cancelled, consent withdrawn).
 
 The run annotates the **case id** and the **submit correlation id**. AC-03 on Staging is the lead tracing that id through the API log, the audit row, the outbox row and, for the escalation path, the worker log (the browser cannot read those). A failure at S3 with status 4xx on the upload request is the media-limits gap above, not a defect in the spec.
+
+### Run record: 2026-11-22, Staging at `014f00d4` (AC-02)
+
+`pnpm --filter @fixora/e2e-tests test:e2e:staging`: 7 passed (S1 to S7), synthetic homeowner, Pixel 7 profile. Smoke on the same commit: Development 50 passed, 0 failed; Staging 50 passed, 0 failed.
+
+| Item | Value |
+| --- | --- |
+| Case id | `c159d494-1458-4fa8-89e9-cbf23007bb63` |
+| Submit correlation id | `cbfa8583-e5b0-4069-b809-9c611d587895` |
+| Safety outcome | Held for a person (no active policy) |
+| API log | `SubmitDiagnosticCase` result `ok` on that correlation id |
+| Audit row | `diagnostic-case.submit` on `diagnostic_case`, same case and correlation id |
+| Outbox row | `fixora.diagnosis_ai.diagnostic_case_submitted`, same case and correlation id, published |
+| Export request | `c6202226-27e0-4ec6-853d-52d89360372a`, `READY`; the downloaded archive's Diagnosis section names the case |
+| Deletion request | Recorded, still recorded after a reload, cancelled by S7; nothing deleted |
+
+What the first runs changed: the homeowner upload origin and the mobile layout (#374, #375), the privacy export composition on Development and Staging (#376), and two waits in the spec (it reloaded or pressed again before the server had answered, which cancels a request on a real network). Earlier failed runs left synthetic cases for the same account; they are leftovers of the kind described under Cleanup.
+
+Before a re-run after a failure: withdraw the Photos and video consent and cancel any deletion request on `/account/privacy` (S7 does both on a passing run, and S3 expects the consent not to be given).
 
 ### Cleanup (nothing is deleted by the run)
 
@@ -96,7 +115,7 @@ The slice is **not** ready for invited users. Each item below is open or conditi
 | 12 | Data export format and timing, and the counsel confirmations still queued | OD-W2-08, OD-W2-07 | Approach decided (round 15); values owed |
 | 13 | Minimum evidence a case needs before it may be submitted, and the maximum wait before a case is returned | OD-DIAG-002-02, OD-DIAG-003-01 (wait half) | Open |
 | 14 | Estimates stay out of Wave 2 | OD-W2-06 | Decided: no figures |
-| 15 | The Staging run of this slice and the smoke record | No register entry; plan-tracked (FIX-VS-002 plan P2-3, P2-9) | Built; to be run by the lead |
+| 15 | The Staging run of this slice and the smoke record | No register entry; plan-tracked (FIX-VS-002 plan P2-3, P2-9) | Run 2026-11-22: 7 of 7 on Staging, smoke 50 of 50 in both environments (run record above) |
 | 16 | Invited real users | No register entry; the owner's call (requirement Out of Scope) after items 1 to 5, 8 to 11 | Out of scope of FIX-VS-002 |
 | 17 | Before any invited user, the OD-W2-02 remainder lands: per-kind size caps (15 MB photos; 500 MB video TOTAL per case), the audio format and count, and codec/resolution (1080p H.264/HEVC) enforcement in the processing pipeline. The flat per-asset ceiling is an interim | No register entry; plan-tracked (FIX-VS-002 plan sections 9.3 and 9.4) | Open: the wired limits are one flat set (500 MiB per object, 13 per case, 60 s) |
 
