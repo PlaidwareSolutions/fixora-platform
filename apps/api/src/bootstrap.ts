@@ -14,9 +14,14 @@ import {
 import { stytchSection } from '@fixora/platform-auth-stytch';
 import {
   type ObjectStore,
+  createPrivacyExportStorage,
   createR2ObjectStore,
   optionalStorageSection,
   optionalStorageSettingsFrom,
+  privacyExportSection,
+  privacyExportSettingsFrom,
+  privacyExportWithoutStorage,
+  withObjectBytes,
 } from '@fixora/platform-storage';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
@@ -163,7 +168,13 @@ function causeCode(error: unknown): string | undefined {
 export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, apiSection, stytchSection, optionalStorageSection],
+    sections: [
+      databaseSection,
+      apiSection,
+      stytchSection,
+      optionalStorageSection,
+      privacyExportSection,
+    ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
@@ -174,6 +185,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     storageSettings === undefined
       ? undefined
       : (options.createObjectStore ?? createR2ObjectStore)({ settings: storageSettings });
+  // FIX-ID-006 Part C activation: the privacy export (request, status, download link) is composed
+  // only when the four PRIVACY_EXPORT_* keys and the object store are set; the keys without the
+  // store are refused here. Absent, RequestDataExport keeps its 503 refusal.
+  const exportSettings = privacyExportSettingsFrom(config.privacy_export);
+  if (exportSettings !== undefined && objectStore === undefined) {
+    throw privacyExportWithoutStorage();
+  }
+  const privacyExport =
+    exportSettings === undefined || objectStore === undefined
+      ? undefined
+      : { storage: createPrivacyExportStorage(withObjectBytes(objectStore)), ...exportSettings };
   // FIX-RISK-002 D7 (ADR-0010 PE-17): the declared code policies, checked before anything opens; the
   // frozen set is what the first composer of the Trust & Risk facade or commands passes on (H-8)
   const declaredPolicies = createDeclaredPolicies(
@@ -233,6 +255,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(settings.organizationInvitationLifetimeMs === undefined
         ? {}
         : { organizationInvitationLifetimeMs: settings.organizationInvitationLifetimeMs }),
+      ...(privacyExport === undefined ? {} : { privacyExport }),
     });
     // FIX-HOME-006 D7, D8 (ADR-0011 P1, S2): the decision pool, on which the cross-domain reads a
     // request makes while it holds a request connection run; its acquire wait is bounded

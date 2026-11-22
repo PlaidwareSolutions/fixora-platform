@@ -618,10 +618,26 @@ describe('deploy/railway/development.json', () => {
       );
     }
     assert.ok(context.keys.get('fixora-ai-worker').required.has('REDIS_URL'));
-    // FIX-VS-002 Part 2: the API composes the optional storage section; no other service does yet
+    // FIX-VS-002 Part 2: the API composes the optional storage section; FIX-ID-006 Part C
+    // activation: so does the worker (the privacy export); the AI worker does not
     assert.equal(context.keys.get('fixora-api').allowed.has('R2_SECRET_KEY'), true);
     assert.equal(context.keys.get('fixora-api').required.has('R2_SECRET_KEY'), false);
-    assert.equal(context.keys.get('fixora-worker').allowed.has('R2_SECRET_KEY'), false);
+    assert.equal(context.keys.get('fixora-worker').allowed.has('R2_SECRET_KEY'), true);
+    assert.equal(context.keys.get('fixora-worker').required.has('R2_SECRET_KEY'), false);
+    assert.equal(context.keys.get('fixora-ai-worker').allowed.has('R2_SECRET_KEY'), false);
+    // the export values are optional keys of both, and the job cadence of the worker alone
+    for (const service of ['fixora-api', 'fixora-worker']) {
+      assert.equal(context.keys.get(service).allowed.has('PRIVACY_EXPORT_FAIL_AFTER_MS'), true);
+      assert.equal(context.keys.get(service).required.has('PRIVACY_EXPORT_FAIL_AFTER_MS'), false);
+    }
+    assert.equal(
+      context.keys.get('fixora-worker').allowed.has('PRIVACY_EXPORT_JOB_INTERVAL_MS'),
+      true,
+    );
+    assert.equal(
+      context.keys.get('fixora-api').allowed.has('PRIVACY_EXPORT_JOB_INTERVAL_MS'),
+      false,
+    );
   });
 
   const violations = [
@@ -804,9 +820,9 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_VARIABLE_MISSING management-web',
     ],
     [
-      'an R2 key on the worker (only the API composes storage)',
-      (m) => (byName(m, 'fixora-worker').variables.R2_BUCKET = 'media'),
-      'RAILWAY_VARIABLE_UNKNOWN fixora-worker',
+      'an R2 key on the AI worker (the API and, for the privacy export, the worker compose storage)',
+      (m) => (byName(m, 'fixora-ai-worker').variables.R2_BUCKET = 'media'),
+      'RAILWAY_VARIABLE_UNKNOWN fixora-ai-worker',
     ],
     [
       'an R2 credential set as a manifest variable on the API (FIX-VS-002 Part 2)',
@@ -2737,6 +2753,10 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       if (service.name === 'fixora-api') {
         service.variables.API_CORS_ALLOWED_ORIGINS = STAGING_CORS;
         // FIX-VS-002 Part 2: each environment's own private bucket (deploy/cloudflare/r2/<env>.json)
+        service.variables.R2_BUCKET = 'fixora-staging-private';
+      }
+      // FIX-ID-006 Part C activation: the worker writes the export sections to the same private bucket
+      if (service.name === 'fixora-worker') {
         service.variables.R2_BUCKET = 'fixora-staging-private';
       }
       // FIX-HO-001 D8, FIX-TECH-001, FIX-CON-001: a client that calls the API uses its own environment's API domain

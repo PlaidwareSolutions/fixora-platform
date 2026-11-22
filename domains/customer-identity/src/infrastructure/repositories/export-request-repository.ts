@@ -262,7 +262,8 @@ export const exportRequestRepository = Object.freeze({
 
   /**
    * Requests whose objects are not yet deleted and are no longer to be kept: EXPIRED or FAILED, or of an
-   * erased user in any state (READY included). Oldest first.
+   * erased user in any state (READY included). Requests never cleaned come first, oldest first, so the
+   * re-sweep of already cleaned ones can never fill a batch ahead of them; the re-sweep takes what is left.
    */
   async listCleanup(
     tx: Transaction,
@@ -275,7 +276,7 @@ export const exportRequestRepository = Object.freeze({
         WHERE (objects_deleted_at IS NULL OR objects_deleted_at > $2)
           AND (state IN ('EXPIRED', 'FAILED')
                OR EXISTS (SELECT 1 FROM identity.users u WHERE u.id = user_id AND u.erased_at IS NOT NULL))
-        ORDER BY requested_at, id LIMIT $1`,
+        ORDER BY (objects_deleted_at IS NULL) DESC, requested_at, id LIMIT $1`,
       [input.limit, input.resweepSince.toISOString()],
     );
     return Object.freeze(result.rows.map((row) => row.id));

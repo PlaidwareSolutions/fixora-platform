@@ -561,6 +561,37 @@ describe('FIX-ID-006 Part C privacy export', () => {
     ).toBe('refused');
   });
 
+  test('review of the activation: a batch full of already cleaned requests never keeps a new one waiting', async () => {
+    now = T0;
+    const pass = (batchSize: number) =>
+      unit(() =>
+        worker().runExportObjectCleanupPass({
+          actor: {
+            type: 'system',
+            id: systemActorId('customer-identity.export-cleanup', SYSTEM_ACTORS),
+          },
+          batchSize,
+        }),
+      );
+    // three erased users' requests, cleaned: for 30 days each is re-visited by every pass
+    for (let index = 0; index < 3; index += 1) {
+      const cleaned = await userAt(h(), 'CLOSED');
+      await request(cleaned.userId);
+      await erase(cleaned.userId);
+    }
+    await pass(500);
+    // a newer request of another erased user, with a section already written
+    const late = await userAt(h(), 'CLOSED');
+    const lateId = valueOf(await request(late.userId)).data.export_id;
+    await writeSection(lateId, 'home-intelligence', { section: 'home-intelligence' });
+    await erase(late.userId);
+    expect(await storage.exists(lateId, 'home-intelligence.json', CONTEXT)).toBe(true);
+    // a batch smaller than the number of re-visited requests still reaches it first
+    const summary = await pass(3);
+    expect(summary.examined).toBe(3);
+    expect(await storage.exists(lateId, 'home-intelligence.json', CONTEXT)).toBe(false);
+  });
+
   test('a closed account holder can still ask for a copy; the database guard refuses a forbidden move and a delete', async () => {
     now = T0;
     const closed = await userAt(h(), 'CLOSED');

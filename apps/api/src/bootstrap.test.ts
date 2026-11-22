@@ -327,3 +327,80 @@ describe('startApi', () => {
     expect(JSON.stringify(sink.records)).not.toContain('fixture-secret');
   });
 });
+
+describe('FIX-ID-006 Part C activation: the privacy export is composed only with the store and its four keys', () => {
+  const baseSource = {
+    APP_ENV: 'development',
+    NODE_ENV: 'test',
+    SERVICE_NAME: 'fixora-api',
+    SERVICE_VERSION: 'test',
+    DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(':'),
+    PORT: '0',
+    API_BODY_LIMIT_BYTES: '65536',
+    API_REQUEST_TIMEOUT_MS: '5000',
+    API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+    API_CORS_ALLOWED_ORIGINS: 'none',
+  };
+  const storage = {
+    R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+    R2_BUCKET: 'fixora-development-private',
+    R2_ACCESS_KEY: 'fixture-access-key-value',
+    R2_SECRET_KEY: 'fixture-secret-key-value',
+    STORAGE_SIGNED_URL_TTL_SECONDS: '900',
+  };
+  const exportKeys = {
+    PRIVACY_EXPORT_FAIL_AFTER_MS: '2592000000',
+    PRIVACY_EXPORT_READY_WINDOW_MS: '604800000',
+    PRIVACY_EXPORT_DOWNLOAD_LINK_SECONDS: '300',
+    PRIVACY_EXPORT_STORAGE_TIMEOUT_MS: '10000',
+  };
+  const run = async (extra: Record<string, string>) => {
+    const fake = refusingDatabase();
+    const error = await startApi({
+      source: { ...baseSource, ...extra },
+      signal: new AbortController().signal,
+      createDatabase: fake.create,
+      createObjectStore: (options) => {
+        const unused = () => Promise.reject(new Error('the stand-in store is never called'));
+        return {
+          bucket: options.settings.bucket,
+          signUpload: unused,
+          signRead: unused,
+          inspect: unused,
+          delete: unused,
+        } as unknown as ObjectStore;
+      },
+    }).catch((e: unknown) => e);
+    return { error, fake };
+  };
+
+  test('the store and the four keys: the start goes on to the migration gate', async () => {
+    const { error, fake } = await run({ ...storage, ...exportKeys });
+    expect(error).toBeInstanceOf(AppError);
+    expect(fake.calls).toContain('awaitMigrations');
+  });
+
+  test('the four keys without the store are refused before anything opens, naming the storage section', async () => {
+    const { error, fake } = await run(exportKeys);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings.map((f) => [f.section, f.key])).toEqual([
+      ['storage', 'R2_BUCKET'],
+    ]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  test('a partial export set is refused by key; the store alone still starts (the export stays off)', async () => {
+    const partial = Object.fromEntries(
+      Object.entries(exportKeys).filter(([key]) => key !== 'PRIVACY_EXPORT_READY_WINDOW_MS'),
+    );
+    const refused = await run({ ...storage, ...partial });
+    expect(refused.error).toBeInstanceOf(ConfigError);
+    expect((refused.error as ConfigError).findings.map((f) => f.key)).toEqual([
+      'PRIVACY_EXPORT_READY_WINDOW_MS',
+    ]);
+    expect(refused.fake.calls).toEqual([]);
+    const storeOnly = await run(storage);
+    expect(storeOnly.error).toBeInstanceOf(AppError);
+    expect(storeOnly.fake.calls).toContain('awaitMigrations');
+  });
+});

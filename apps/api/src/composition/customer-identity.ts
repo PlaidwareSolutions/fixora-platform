@@ -16,6 +16,7 @@ import {
 import {
   type CustomerIdentityApplication,
   type CustomerIdentityApplicationOptions,
+  type PrivacyExportRuntime,
   createCustomerIdentityApplication,
 } from '@fixora/domain-customer-identity/application';
 
@@ -33,6 +34,11 @@ export interface CustomerIdentityCompositionDependencies {
    * the founder has not set it. There is no default: absent, creating an invitation fails closed.
    */
   readonly organizationInvitationLifetimeMs?: number;
+  /**
+   * FIX-ID-006 Part C: the privacy export's storage and settings, present only when the deployment
+   * sets the storage and the `PRIVACY_EXPORT_*` keys. Absent, `RequestDataExport` answers 503.
+   */
+  readonly privacyExport?: PrivacyExportRuntime;
 }
 
 export interface CustomerIdentityComposition {
@@ -79,6 +85,7 @@ export function customerIdentityApplicationOptions(
     ...(deps.organizationInvitationLifetimeMs === undefined
       ? {}
       : { organizationInvitationLifetimeMs: deps.organizationInvitationLifetimeMs }),
+    ...(deps.privacyExport === undefined ? {} : { privacyExport: deps.privacyExport }),
   });
 }
 

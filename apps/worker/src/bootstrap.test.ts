@@ -416,3 +416,80 @@ describe('startWorker', () => {
     },
   );
 });
+
+describe('FIX-ID-006 Part C activation: the privacy export is composed only from its whole configuration', () => {
+  const STORAGE = {
+    R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+    R2_BUCKET: 'fixora-development-private',
+    R2_ACCESS_KEY: 'fixture-access-key-value',
+    R2_SECRET_KEY: 'fixture-secret-key-value',
+    STORAGE_SIGNED_URL_TTL_SECONDS: '900',
+  };
+  const EXPORT = {
+    PRIVACY_EXPORT_FAIL_AFTER_MS: '2592000000',
+    PRIVACY_EXPORT_READY_WINDOW_MS: '604800000',
+    PRIVACY_EXPORT_DOWNLOAD_LINK_SECONDS: '300',
+    PRIVACY_EXPORT_STORAGE_TIMEOUT_MS: '10000',
+  };
+  const JOB = {
+    PRIVACY_EXPORT_JOB_INTERVAL_MS: '300000',
+    PRIVACY_EXPORT_JOB_RUN_BOUND_MS: '60000',
+  };
+  const run = async (extra: Record<string, string>) => {
+    const fake = countingCreate();
+    const stores: string[] = [];
+    const error = await startWorker({
+      source: { ...COMPLETE_SOURCE(), ...extra },
+      signal: new AbortController().signal,
+      createDatabase: fake.create,
+      createObjectStore: (options) => {
+        stores.push(options.settings.bucket);
+        const unused = () => Promise.reject(new Error('the stand-in store is never called'));
+        return {
+          bucket: options.settings.bucket,
+          signUpload: unused,
+          signRead: unused,
+          inspect: unused,
+          delete: unused,
+        } as unknown as ReturnType<
+          NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
+        >;
+      },
+    }).catch((e: unknown) => e);
+    return { error, stores, opened: fake.created() };
+  };
+
+  test('all three parts: the store is created from the settings and the start goes on to the migration gate', async () => {
+    const { error, stores, opened } = await run({ ...STORAGE, ...EXPORT, ...JOB });
+    expect(stores).toEqual([STORAGE.R2_BUCKET]);
+    expect(error).toBeInstanceOf(AppError);
+    expect(opened).toBeGreaterThan(0);
+  });
+
+  test('none of them: no store, and the start is the same as before', async () => {
+    const { error, stores, opened } = await run({});
+    expect(stores).toEqual([]);
+    expect(error).toBeInstanceOf(AppError);
+    expect(opened).toBeGreaterThan(0);
+  });
+
+  test('any one or two parts alone are refused before anything opens, naming a key of each missing part', async () => {
+    for (const [extra, keys] of [
+      [{ ...STORAGE }, ['PRIVACY_EXPORT_FAIL_AFTER_MS', 'PRIVACY_EXPORT_JOB_INTERVAL_MS']],
+      [{ ...EXPORT }, ['PRIVACY_EXPORT_JOB_INTERVAL_MS', 'R2_BUCKET']],
+      [{ ...JOB }, ['PRIVACY_EXPORT_FAIL_AFTER_MS', 'R2_BUCKET']],
+      [{ ...STORAGE, ...EXPORT }, ['PRIVACY_EXPORT_JOB_INTERVAL_MS']],
+      [{ ...STORAGE, ...JOB }, ['PRIVACY_EXPORT_FAIL_AFTER_MS']],
+      [{ ...EXPORT, ...JOB }, ['R2_BUCKET']],
+    ] as const) {
+      const { error, stores, opened } = await run(extra);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings.map((f) => f.key)).toEqual(keys);
+      expect(JSON.stringify((error as ConfigError).findings)).not.toContain(
+        'fixture-secret-key-value',
+      );
+      expect(stores).toEqual([]);
+      expect(opened).toBe(0);
+    }
+  });
+});
