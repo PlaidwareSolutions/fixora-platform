@@ -83,6 +83,17 @@ input {
   border: 1px solid var(--muted);
   border-radius: 6px;
 }
+/* Radio and checkbox controls are native sizes, not full-width text-field boxes: the earlier
+   `input { width: 100%; min-height: 44px }` rules stretched each radio/checkbox across its row and
+   44px tall, which detached the control from its label and, on a narrow viewport, overlapped the
+   form's submit button so it could not be pressed (FIX-VS-002 Part 2 Staging journey). */
+input[type='radio'],
+input[type='checkbox'] {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
 .state {
   border: 1px solid var(--line);
   border-radius: 8px;
