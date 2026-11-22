@@ -33,8 +33,12 @@ a {
   left: 1rem;
   top: 1rem;
 }
+/* The header wraps: an unwrapped navigation row is wider than a phone, which widens the whole page
+   beyond the device and leaves the controls at the bottom of a form outside the visible area. */
 header.shell {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1rem;
@@ -42,6 +46,7 @@ header.shell {
 }
 header.shell ul {
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
   list-style: none;
   margin: 0;
@@ -83,10 +88,8 @@ input {
   border: 1px solid var(--muted);
   border-radius: 6px;
 }
-/* Radio and checkbox controls are native sizes, not full-width text-field boxes: the earlier
-   `input { width: 100%; min-height: 44px }` rules stretched each radio/checkbox across its row and
-   44px tall, which detached the control from its label and, on a narrow viewport, overlapped the
-   form's submit button so it could not be pressed (FIX-VS-002 Part 2 Staging journey). */
+/* Radio and checkbox controls keep their native size: the text-field rules above would stretch each
+   one across its row and 44px tall, away from its label. */
 input[type='radio'],
 input[type='checkbox'] {
   width: auto;
