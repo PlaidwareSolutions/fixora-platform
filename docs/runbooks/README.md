@@ -12,6 +12,7 @@ implementation record and the steps that need the owner's approval.
 | [Diagnosis review](diagnosis-review.md)                        | diagnosis-ai (FIX-DIAG-005) | The interim reviewer fallback (OD-W2-05): the queue, routing a held case, the safety close, and the gap to specification section 25 item 11 |
 | [Diagnosis slice](diagnosis-slice.md)                          | diagnosis-ai (FIX-VS-002) | The Wave 2 exit proof: where each proof runs, the Staging browser run, the controlled real-provider run, the smoke record and the beta entry checklist |
 | [Staff second factor](staff-second-factor.md)                  | platform (FIX-SEC-004)  | The staff rules the server enforces (two factors, 8-hour session, recent sign-in), enrolment, a lost authenticator, the order of the parts and the owner's Part 2 steps |
+| [Staff script](staff-script.md) | platform (FIX-VS-003) | `scripts/staff/staff-call.mjs`, the audited API client of OD-W2-05, OD-W3-11 and OD-W4-01: what it may call, handing it the session, the record, and the staff legs of the exit proofs |
 
 The remaining runbooks of IDS section 57 ("Redis unavailable" included) belong to FIX-PROD-006, and
 the Production backup restore drill to FIX-PROD-001.
