@@ -9,6 +9,12 @@ export type { StorageConfig, StorageSettings } from './config.js';
 export { optionalStorageSection, optionalStorageSettingsFrom } from './optional-config.js';
 export type { OptionalStorageConfig } from './optional-config.js';
 export {
+  privacyExportSection,
+  privacyExportSettingsFrom,
+  privacyExportWithoutStorage,
+} from './privacy-export-config.js';
+export type { PrivacyExportConfig, PrivacyExportRuntimeSettings } from './privacy-export-config.js';
+export {
   ASSET_ID_PATTERN,
   KEY_SEGMENT_PATTERN,
   MAX_OBJECT_KEY_LENGTH,

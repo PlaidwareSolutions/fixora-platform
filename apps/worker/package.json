@@ -17,7 +17,6 @@
     "@fixora/eslint-config": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/platform-adapters": "workspace:*",
-    "@fixora/platform-storage": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
@@ -42,6 +41,7 @@
     "@fixora/platform-queues": "workspace:*",
     "@fixora/platform-retention": "workspace:*",
     "@fixora/platform-scheduler": "workspace:*",
+    "@fixora/platform-storage": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

@@ -26,6 +26,8 @@ import {
   type RetentionHoldPort,
   createCustomerIdentityWorker,
 } from '@fixora/domain-customer-identity/application';
+import { createPrivacyExportConsumer as createDiagnosisPrivacyExportConsumer } from '@fixora/domain-diagnosis-ai/application';
+import { createPrivacyExportConsumer as createHomePrivacyExportConsumer } from '@fixora/domain-home-intelligence/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import {
@@ -69,6 +71,15 @@ import {
   retentionExpirySettingsFrom,
 } from '@fixora/platform-retention';
 import { createScheduler } from '@fixora/platform-scheduler';
+import {
+  createPrivacyExportStorage,
+  createR2ObjectStore,
+  optionalStorageSection,
+  optionalStorageSettingsFrom,
+  privacyExportSection,
+  privacyExportSettingsFrom,
+  withObjectBytes,
+} from '@fixora/platform-storage';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
 import { createConsumerRouter } from './consumers.js';
@@ -84,6 +95,12 @@ import {
   redeliveryHorizonMs,
 } from './event-consumer-config.js';
 import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
+import {
+  createExportCleanupJob,
+  privacyExportIncomplete,
+  privacyExportJobSection,
+  privacyExportJobSettingsFrom,
+} from './privacy-export-config.js';
 import {
   policyEffectiveDateSection,
   policyEffectiveDateSettingsFrom,
@@ -142,6 +159,8 @@ export interface WorkerBootstrapOptions {
   readonly telemetryExporter?: TelemetryExporter;
   /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
   readonly createDatabase?: typeof createDatabase;
+  /** Creates the object store of the privacy export; `createR2ObjectStore` by default (a test injects a stand-in). */
+  readonly createObjectStore?: typeof createR2ObjectStore;
   /**
    * The retention registry and the bindings the expiry job runs (FIX-DATA-007 D8); the real
    * `RETENTION_CLASSES` and `RETENTION_BINDINGS` by default. `main.ts` never passes it: a test passes
@@ -244,6 +263,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       accountDeletionSection,
       organizationInvitationsSection,
       supplyExpirySection,
+      optionalStorageSection,
+      privacyExportSection,
+      privacyExportJobSection,
     ],
   });
   const settings = dispatchSettingsFrom(config.outbox);
@@ -270,6 +292,39 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   );
   // FIX-SUP-004 D-6: the warning window is OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code); unset marks nothing early
   const supplyWarningWindowMs = supplyWarningWindowMsFrom(config.supply_expiry);
+  // FIX-ID-006 Part C activation: the privacy export runs only when its settings, its job cadence
+  // and the storage keys are all set; any other combination is refused here, by key, before
+  // anything opens. All absent keeps today's behaviour (no export consumer, job or cleanup).
+  const exportStorageSettings = optionalStorageSettingsFrom(config.storage);
+  const exportSettings = privacyExportSettingsFrom(config.privacy_export);
+  const exportJobSettings = privacyExportJobSettingsFrom(config.privacy_export_job);
+  const exportParts = [
+    ['settings', exportSettings],
+    ['job', exportJobSettings],
+    ['storage', exportStorageSettings],
+  ] as const;
+  const exportMissing = exportParts.filter(([, value]) => value === undefined).map(([k]) => k);
+  if (exportMissing.length > 0 && exportMissing.length < exportParts.length) {
+    throw privacyExportIncomplete(exportMissing);
+  }
+  const privacyExport =
+    exportSettings === undefined ||
+    exportJobSettings === undefined ||
+    exportStorageSettings === undefined
+      ? undefined
+      : {
+          runtime: {
+            storage: createPrivacyExportStorage(
+              withObjectBytes(
+                (options.createObjectStore ?? createR2ObjectStore)({
+                  settings: exportStorageSettings,
+                }),
+              ),
+            ),
+            ...exportSettings,
+          },
+          job: exportJobSettings,
+        };
   const contracts = loadEventContracts({
     repositoryRoot: options.repositoryRoot ?? defaultRepositoryRoot(),
   });
@@ -371,6 +426,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           outbox,
           accountDeletion: accountDeletionSettings,
           ...(organizationInvitations === undefined ? {} : { organizationInvitations }),
+          ...(privacyExport === undefined
+            ? {}
+            : { privacyExport: privacyExport.runtime, privacyExportJob: privacyExport.job }),
           ...(options.customerIdentity?.fixtureDeletionRule === undefined
             ? {}
             : { fixtureDeletionRule: options.customerIdentity.fixtureDeletionRule }),
@@ -416,8 +474,22 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           jobs: FULFILLMENT_JOB_SETTINGS,
           retry: FULFILLMENT_RETRY_SETTINGS,
         });
+        // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
+        const exportSection =
+          privacyExport === undefined
+            ? undefined
+            : {
+                storage: privacyExport.runtime.storage,
+                storageTimeoutMs: privacyExport.runtime.storageTimeoutMs,
+              };
         const eventConsumers = [
           ...customerIdentity.consumers,
+          ...(exportSection === undefined
+            ? []
+            : [
+                createHomePrivacyExportConsumer(exportSection),
+                createDiagnosisPrivacyExportConsumer(exportSection),
+              ]),
           ...trustRisk.consumers,
           ...supply.consumers,
           ...fulfillment.consumers,
@@ -463,6 +535,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             ...(customerIdentity.organizationInvitationExpiryJob === undefined
               ? []
               : [customerIdentity.organizationInvitationExpiryJob]),
+            // FIX-ID-006 Part C: the assembly and, with it, the cleanup of expired, failed and
+            // erased exports' objects (the runbook makes the cleanup part of activation)
+            ...(privacyExport === undefined ||
+            customerIdentity.privacyExportPreparationJob === undefined
+              ? []
+              : [
+                  customerIdentity.privacyExportPreparationJob,
+                  createExportCleanupJob({
+                    settings: privacyExport.job,
+                    logger,
+                    runPass: customerIdentity.runExportObjectCleanupPass,
+                  }),
+                ]),
             supply.credentialExpirationScan,
             supply.insuranceExpirationScan,
             supply.eligibilityRecalculationJob,

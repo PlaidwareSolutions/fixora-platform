@@ -698,6 +698,9 @@ importers:
       '@fixora/platform-scheduler':
         specifier: workspace:*
         version: link:../../platform/scheduler
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -708,9 +711,6 @@ importers:
       '@fixora/platform-adapters':
         specifier: workspace:*
         version: link:../../platform/adapters
-      '@fixora/platform-storage':
-        specifier: workspace:*
-        version: link:../../platform/storage
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
