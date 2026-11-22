@@ -134,3 +134,21 @@ Gates: the owner seals the Staging Stytch trio; the technician-web public token 
 8. Cleanup: the synthetic company, technician and records are removed or marked; nothing real is retained (OD-W3-09 retention is unset: nothing is deleted by the run beyond what the owner approves for synthetic data, as OD-VS-001-03).
 9. Fixture block placement on Staging (the manual fallback leg): the block is placed by one staff account and cleared by a second, independent staff account through the override route, and the block record is closed or removed in the cleanup.
 10. Added by this build: the E2E composition's fixture-only differences (P2-3) must each be replaced by the real Staging setting; record the Staging value of each (invitation lifetime, evidence limits, agreement source) in the run evidence.
+
+### 7.2 The staff script (built before the Part 2b run)
+
+The Staging run's staff decisions (checklist items 5 and 9) go through `scripts/staff/staff-call.mjs`, the audited API client that OD-W2-05, OD-W3-11 and OD-W4-01 option A name; runbook `docs/runbooks/staff-script.md`. The Operations console has no onboarding or dispatch screens, so there is no browser path for these decisions.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| S-1 | One generic client over the committed contract index (`contracts/generated/api/operations.json`): an operation is named by its id, so the script follows the contract and holds no route table of its own | One command per decision (a second copy of the routes that drifts) |
+| S-2 | Allowed: every operation under `/api/v1/manage/`, every non-streaming read, and two named mutations (`inviteToOrganization`, `revokeOrganizationInvitation`). Every other mutation is refused. The script adds no permission; the API authorizes each call | An open client for any operation |
+| S-3 | Development and Staging only, at the API host of `deploy/cloudflare/<environment>.json`; no host option; a redirect is an error | A `--url` option |
+| S-4 | The session comes from `FIXORA_STAFF_SESSION` or a hidden prompt, never from an argument; it is never printed or recorded. The staff member signs in themselves; the script never signs in | Signing in from the script; a `--token` option |
+| S-5 | The actor is named by the API (`GET /api/v1/me`) before the call; a mutation needs a typed `yes`; one JSON line per sent call in a private local file with key names and a hash of the body, never its values or the answer | Recording bodies or answers |
+| S-6 | No retry. With no answer the outcome is unknown and the operator repeats with the printed idempotency key | Automatic retries |
+
+Tests: `scripts/staff/staff-call.test.mjs` (the allowed set against the real contract, the origin rule, the request, the record, the whole call against a scripted API with a canary session, and the command line).
+
+Found while writing the run sequence, open for the Part 2b run: no API operation places a staff block (checklist item 9; the local journey uses its test control server), and the fixture policy bodies are written with the run sheet.
+
