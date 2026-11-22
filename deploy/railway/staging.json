@@ -227,6 +227,7 @@
         "PUBLIC_APP_ENV": "staging",
         "PUBLIC_API_BASE_URL": "https://fixora-staging-api.nawazcoded.me",
         "PUBLIC_AUTH_PROVIDER": "stytch",
+        "PUBLIC_SESSION_MINUTES": "720",
         "PUBLIC_TECHNICIAN_APP_ORIGIN": "https://fixora-staging-technician.nawazcoded.me",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
