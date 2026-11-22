@@ -136,6 +136,18 @@ describe('what the script may call', () => {
     }
   });
 
+  test('the named list is exactly the four pinned operations', () => {
+    assert.deepEqual(
+      EXTRA_MUTATIONS.map((extra) => extra.operationId),
+      [
+        'inviteToOrganization',
+        'revokeOrganizationInvitation',
+        'createTechnicianProfile',
+        'submitTechnicianProfile',
+      ],
+    );
+  });
+
   test('no other mutation is allowed: only reads, the staff prefix and the named list', () => {
     for (const operation of operations.values()) {
       if (!isAllowed(operation)) continue;

@@ -173,3 +173,14 @@ Review (tier HIGH, independent, on `d9567079`): one Blocker (a mutation could be
 **Review (tier HIGH, independent, on `72029162`).** Two Blockers (the context-schema listing test and the two declared-policy counts would have failed), one Major (the extension to identity, documents and approval was recorded as lead-adopted although the founder was never asked: now the open item OD-W3-15), and minors (Development's sole-administrator rule, the E2E composition, missing tests, stale comments, the cost of frozen text). All addressed in the round, including the rename to attestation-specific names and the removal of the shared helper.
 
 **On Staging.** Nothing changes at deploy. For the Part 2b run two staff members author and approve one version per step through the staff script (`createPolicyVersion` with `{"scope": {}, "values": {"staffAttestationAccepted": true}}`, then `validatePolicyVersion`, `approvePolicyVersion` by the second person, `activatePolicyVersion`), and retire them afterwards.
+
+### 7.4 The technician's own profile steps on Staging (found while writing the run sheet, 2026-11-22)
+
+**The gap.** Journey step 3 (the technician starts a profile and submits it) has no screen in any application; Part 2a sent the two calls from the test as the technician. On Staging nobody could send them: the staff script allowed only staff routes, reads and two named staff mutations, and a staff session is refused on these routes by design. Without them a technician never reaches `IDENTITY_PENDING`, so the Staging run could not proceed past step 2.
+
+**Set by the plan (lead, process).** `createTechnicianProfile` and `submitTechnicianProfile` join the script's pinned list (operation id, method and path, as the two before them). They are sent with the synthetic technician's own session; the script adds no permission and prints the actor it read from the API before sending. Nothing else changes: no host option, no new route, no staff power.
+
+**Recorded gap, not built here.** A real technician cannot start or submit a profile without a screen. No requirement on `main` names that screen. It must exist before any invited technician onboards; it is raised to the owner with this change and is not invented as a requirement here.
+
+**The manual fallback leg (checklist items 5 and 9), restated.** No route places a staff block (`CreateEligibilityBlock` is route-less; in production the `CREDENTIAL_EXPIRED` consumer is its caller). The Staging run therefore uses a block the system creates itself: a third fixture record, outside the compliance fixture's required list, is submitted with the next UTC date as its expiry and verified; the hourly expiration scan expires it, Trust & Risk places the block, and a staff member clears it through `overrideEligibilityBlock`. The block appears up to one hour after 00:00 UTC, so this leg may complete after the main session; the run evidence records the times.
+
