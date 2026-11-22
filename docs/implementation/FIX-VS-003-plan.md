@@ -135,6 +135,25 @@ Gates: the owner seals the Staging Stytch trio; the technician-web public token 
 9. Fixture block placement on Staging (the manual fallback leg): the block is placed by one staff account and cleared by a second, independent staff account through the override route, and the block record is closed or removed in the cleanup.
 10. Added by this build: the E2E composition's fixture-only differences (P2-3) must each be replaced by the real Staging setting; record the Staging value of each (invitation lifetime, evidence limits, agreement source) in the run evidence.
 
+### 7.2 The staff script (built before the Part 2b run)
+
+The Staging run's staff decisions (checklist items 5 and 9) go through `scripts/staff/staff-call.mjs`, the audited API client that OD-W2-05, OD-W3-11 and OD-W4-01 option A name; runbook `docs/runbooks/staff-script.md`. The Operations console has no onboarding or dispatch screens, so there is no browser path for these decisions.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| S-1 | One generic client over the committed contract index (`contracts/generated/api/operations.json`): an operation is named by its id, so the script follows the contract and holds no route table of its own | One command per decision (a second copy of the routes that drifts) |
+| S-2 | Allowed: every operation under `/api/v1/manage/`, every non-streaming read, and two named mutations (`inviteToOrganization`, `revokeOrganizationInvitation`). Every other mutation is refused. The script adds no permission; the API authorizes each call | An open client for any operation |
+| S-3 | Development and Staging only, at the API host of `deploy/cloudflare/<environment>.json` of the script's own repository; no host option and no root option; a redirect is an error; a parameter cannot rewrite the path | A `--url` or `--root` option |
+| S-4 | The session comes from `FIXORA_STAFF_SESSION` or a hidden prompt, never from an argument; it is never printed or recorded. The staff member signs in themselves; the script never signs in | Signing in from the script; a `--token` option |
+| S-5 | The actor is named by the API (`GET /api/v1/me`) before the call; a mutation needs a typed `yes`; an `intent` line is written to a private local file before the request leaves (no record, no send) and an `outcome` line after, with key names and a hash of the body, never its values or the answer | Recording bodies or answers; recording only after the call |
+| S-6 | No retry. With no answer the outcome is unknown and the operator repeats with the printed idempotency key | Automatic retries |
+
+Tests: `scripts/staff/staff-call.test.mjs` (the allowed set against the real contract, the origin rule, the request, the record, the whole call against a scripted API with a canary session, and the command line).
+
+Found while writing the run sequence, open for the Part 2b run: no API operation places a staff block (checklist item 9; the local journey uses its test control server), and the fixture policy bodies are written with the run sheet.
+
+Review (tier HIGH, independent, on `d9567079`): one Blocker (a mutation could be sent with no record when the audit file was unwritable, and the script then reported a refusal), two Majors (no record of an interrupted call; `--root` worked as a host and contract option) and minors (dot-only parameters could move a call to another route, the wrong refusal code and an exported session in the runbook, the one-time invitation link unexplained, an unvalidated actor id). All fixed in the round: the intent and outcome lines, `--root` removed, the extra mutations pinned by id, method and path, a mutation without an idempotency key refused, dot-only parameters and any path rewrite refused, the actor id checked, and tests for each. Not changed: the body hash stays unsalted (stated in the runbook); raw mode is not restored on SIGTERM during the hidden prompt.
+
 ### 7.3 The onboarding step policies (built before the Part 2b run)
 
 **Why.** The five step gates ask Trust & Risk for a policy by name, and no such policy was declared anywhere (FIX-SUP-002 hand-off H-7). In every real environment a technician therefore stopped at `IDENTITY_PENDING` for ever: Part 2b could prove only the refusal, and FIX-VS-004 Part 2 had no active technician to dispatch to. The local journeys passed on a fixture gate.

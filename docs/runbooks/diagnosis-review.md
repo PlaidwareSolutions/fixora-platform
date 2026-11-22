@@ -14,7 +14,7 @@ Item 11 of the Diagnosis specification's Definition of Done ("Ops fallback exist
 | Failure records | Media job failures, retries that ran out and outbox failures are rows a person reads, not logs | `platform.job_failures` (open rows), `platform.outbox_events` (undelivered), `diagnosis.media_assets.processing_failure_code` |
 | This runbook | The steps below | `docs/runbooks/diagnosis-review.md` |
 
-No script is committed yet. Until one is, the named engineer drives the routes below as a `platform_admin` principal, and every step is audited (an audit row with the engineer's internal id). A script that wraps these routes is a hand-off to the work that builds the reviewer surface (OD-W2-05). That surface is the Operations application's AI review queue and workbench (FIX-OPSW-005, `apps/operations/README.md`); it is built and proved in the repository and **not usable by staff** until rule R-1 is met (staff multi-factor enforced on the review routes and the staff session transport decided), so the steps below remain the way a review is done today.
+The named engineer drives the routes below as a `platform_admin` principal through the committed script `scripts/staff/staff-call.mjs` ([Staff script](staff-script.md)), one operation per call, and every step is audited (an audit row with the engineer's internal id, and a line in the script's local record). That surface is the Operations application's AI review queue and workbench (FIX-OPSW-005, `apps/operations/README.md`); it is built and proved in the repository and **not usable by staff** until rule R-1 is met (staff multi-factor enforced on the review routes and the staff session transport decided), so the steps below remain the way a review is done today.
 
 ## Who may do what
 
