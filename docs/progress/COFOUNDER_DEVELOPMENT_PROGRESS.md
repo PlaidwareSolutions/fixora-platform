@@ -25,6 +25,7 @@ in_progress: FIX-VS-003,FIX-VS-004
 awaiting_merge: none
 blocked: none
 next: none
+next_step: the audited staff script, then the FIX-VS-003 Staging run that closes Wave 3 (20 of 21 merged)
 last_completed: FIX-VS-002
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
 not_implementation: 183592ba000c37bb0a0a563e48b871869acfd92d
@@ -301,10 +302,10 @@ The ledger below is the complete record for the current wave: every requirement 
 
 **Checked at the wave's final reconciliation.** The nine rows above cover ten of the sequence's fifteen exit criteria. These five check the whole wave or a real environment rather than one requirement, so no row counts them and none is claimed as met:
 
-- All 21 requirements DONE on `main`; `node scripts/progress-metrics.mjs` shows Wave 2 at 21 / 21.
+- All 21 requirements DONE on `main`; `node scripts/progress-metrics.mjs` shows Wave 2 at 21 / 21. **Confirmed (2026-11-22).**
 - Raw media is private; links are short-lived; no media, transcript, link or key in any log, event or analytics record (log-capture test).
-- The Staging signed-upload check is part of `scripts/railway/smoke.mjs` and passes on Development and Staging (OD-DEP-007-04 closed).
-- The beta entry checklist exists with every open item tied to its register ID.
+- The Staging signed-upload check is part of `scripts/railway/smoke.mjs` and passes on Development and Staging (OD-DEP-007-04 closed). **Confirmed: 50 of 50 on both at `014f00d4`, 44 of 44 at `8095bda7`.**
+- The beta entry checklist exists with every open item tied to its register ID. **Confirmed: `docs/runbooks/diagnosis-slice.md`, 18 rows.**
 - Every open decision met is recorded with its register ID.
 
 **Wave 3 ledger.** The owner asked for the planning drafts, FIX-SUP-001 and FIX-SUP-003 to be built early in a separate session, beside Wave 2. The owner approved the Wave 3 sequence and outline on 2026-11-07 (W3-C2 to W3-C5 stay proposals) and added FIX-ID-007, the Identity organization row, as sequence 03; it merged on 2026-11-08 (pull request #243, migration 0030). Wave 3 stands at 20 of 21 (corrections W3-C2 to W3-C5 applied 2026-11-08): counsel's round-14 clearance let FIX-CON-005, FIX-CON-006 and FIX-CON-012 merge on 2026-11-14, fail-closed on the pending value lists, and the one remaining row, the FIX-VS-003 exit proof, has its server-side half merged (#321, 2026-11-14, IN PROGRESS): Part 2, the browser and Staging proof, waits on the invitation-acceptance screen, Staging identities and OD-W3-01/06.
