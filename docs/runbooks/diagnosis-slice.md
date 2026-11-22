@@ -118,6 +118,7 @@ The slice is **not** ready for invited users. Each item below is open or conditi
 | 15 | The Staging run of this slice and the smoke record | No register entry; plan-tracked (FIX-VS-002 plan P2-3, P2-9) | Run 2026-11-22: 7 of 7 on Staging, smoke 50 of 50 in both environments (run record above) |
 | 16 | Invited real users | No register entry; the owner's call (requirement Out of Scope) after items 1 to 5, 8 to 11 | Out of scope of FIX-VS-002 |
 | 17 | Before any invited user, the OD-W2-02 remainder lands: per-kind size caps (15 MB photos; 500 MB video TOTAL per case), the audio format and count, and codec/resolution (1080p H.264/HEVC) enforcement in the processing pipeline. The flat per-asset ceiling is an interim | No register entry; plan-tracked (FIX-VS-002 plan sections 9.3 and 9.4) | Open: the wired limits are one flat set (500 MiB per object, 13 per case, 60 s) |
+| 18 | The controlled one-request real-provider call on synthetic media (FIX-VS-002 Primary Flow step 5) and the `DIAGNOSIS_AI_PROVIDER` flip | OD-W2-01, OD-W2-09, OD-W2-12 | Not run. Built (the harness, section "The controlled real-provider run"); waits on the owner's controlled-run key. Owner decision 2026-11-22: Wave 2 was not held open for it |
 
 ## What is not decided here
 
