@@ -49,6 +49,7 @@
     "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-outbox": "workspace:*",
+    "@fixora/platform-policy": "workspace:*",
     "@fixora/platform-retention": "workspace:*",
     "@fixora/platform-scheduler": "workspace:*",
     "@fixora/platform-storage": "workspace:*",

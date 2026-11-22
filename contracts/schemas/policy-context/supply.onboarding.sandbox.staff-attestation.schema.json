@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["technician_id", "contractor_id", "step"],
+  "properties": {
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "contractor_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "step": {
+      "type": "string",
+      "enum": ["passSandboxTest"]
+    }
+  }
+}

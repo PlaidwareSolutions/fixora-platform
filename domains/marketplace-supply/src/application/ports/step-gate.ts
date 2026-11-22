@@ -1,9 +1,9 @@
 /**
  * The port to Trust & Risk for the onboarding step gates (ADR-0011 S2, S3; FIX-SUP-002 decisions D2
  * and D5). The composition adapter calls `EvaluatePolicy` with the named policy and a context of
- * identifiers and facts only. Supply declares no policy (the values are the founder's), so until an
- * owner declares one the adapter's call is refused and the gate is undetermined, which fails closed
- * to a person.
+ * identifiers and facts only. The five policies are declared in `src/policies/` (FIX-VS-003 Part 2b,
+ * OD-W3-10): structure only, so until a version of a step's policy is approved and activated in an
+ * environment the gate of that step is undetermined, which fails closed to a person.
  */
 
 /** The steps that take a policy gate, and the name of the policy behind each (names, not values). */
@@ -17,11 +17,11 @@ export const GATED_STEPS = Object.freeze([
 export type GatedStep = (typeof GATED_STEPS)[number];
 
 export const STEP_POLICY_NAMES: Readonly<Record<GatedStep, string>> = Object.freeze({
-  confirmIdentity: 'supply.onboarding.identity',
-  confirmDocuments: 'supply.onboarding.documents',
-  completeTraining: 'supply.onboarding.training',
-  passSandboxTest: 'supply.onboarding.sandbox',
-  approveTechnician: 'supply.onboarding.approval',
+  confirmIdentity: 'supply.onboarding.identity.staff-attestation',
+  confirmDocuments: 'supply.onboarding.documents.staff-attestation',
+  completeTraining: 'supply.onboarding.training.staff-attestation',
+  passSandboxTest: 'supply.onboarding.sandbox.staff-attestation',
+  approveTechnician: 'supply.onboarding.approval.staff-attestation',
 });
 
 /**

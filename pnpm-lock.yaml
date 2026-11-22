@@ -1105,6 +1105,9 @@ importers:
       '@fixora/platform-outbox':
         specifier: workspace:*
         version: link:../../platform/outbox
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
       '@fixora/platform-retention':
         specifier: workspace:*
         version: link:../../platform/retention

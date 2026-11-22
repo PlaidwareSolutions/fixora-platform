@@ -40,7 +40,7 @@ describe('FIX-SUP-002 command helpers', () => {
     ).toBe('NOT_SATISFIED');
     for (const bad of [
       { outcome: 'review' },
-      { policyName: 'supply.onboarding.documents' },
+      { policyName: 'supply.onboarding.documents.staff-attestation' },
       { policyVersion: 0 },
       { policyVersion: 1.5 },
       { reasonCodes: 'x' },

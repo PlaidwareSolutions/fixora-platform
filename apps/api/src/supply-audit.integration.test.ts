@@ -22,7 +22,7 @@ import { type Company, FIXTURE_CODE, SupplyWorld } from './test-support/supply-w
  * response's own and the request log line names the operation and the actor, and the event of the
  * same transaction (where the specification names one) carries the same actor and correlation.
  *
- * The step policies (`supply.onboarding.*`) are undeclared (OD-W3-10), so the five gated steps run
+ * The step policies (`supply.onboarding.*`) are not declared in this suite's own policy set, so the five gated steps run
  * with the harness gate, which echoes the step's policy name at version 1: the policy version those
  * rows carry is the gate's, and is labelled so. The activation row carries the real, versioned
  * technician compliance policy.
@@ -231,7 +231,7 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     });
     // the harness gate: the policy name of the step, version 1 (the real step policies are OD-W3-10)
     expect(decided.audit.after_summary).toMatchObject({
-      policy_name: 'supply.onboarding.identity',
+      policy_name: 'supply.onboarding.identity.staff-attestation',
       policy_version: 1,
     });
   });
@@ -284,13 +284,13 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
       version: technician.version + 1,
     });
     expect(decided.audit.after_summary).toMatchObject({
-      policy_name: 'supply.onboarding.approval',
+      policy_name: 'supply.onboarding.approval.staff-attestation',
       policy_version: 1,
     });
     expect(decided.event?.payload_json).toMatchObject({
       technician_id: technician.id,
       status: 'APPROVED',
-      policy_name: 'supply.onboarding.approval',
+      policy_name: 'supply.onboarding.approval.staff-attestation',
       policy_version: 1,
     });
     const [profile] = await world.sql<{ approved_by_user_id: string }>(
