@@ -524,39 +524,41 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           settings: EVENT_REDISPATCH_SETTINGS,
           maxAgeMs: MARKER_WINDOW_MS - redeliveryHorizonMs(settings, consumerSettings),
         });
+        // the one list of scheduled jobs: the scheduler runs it and the start-up line names it
+        const scheduledJobs = [
+          retentionJob,
+          policyJob,
+          customerIdentity.accountDeletionJob,
+          ...(customerIdentity.organizationInvitationExpiryJob === undefined
+            ? []
+            : [customerIdentity.organizationInvitationExpiryJob]),
+          // FIX-ID-006 Part C: the assembly and, with it, the cleanup of expired, failed and
+          // erased exports' objects (the runbook makes the cleanup part of activation)
+          ...(privacyExport === undefined ||
+          customerIdentity.privacyExportPreparationJob === undefined
+            ? []
+            : [
+                customerIdentity.privacyExportPreparationJob,
+                createExportCleanupJob({
+                  settings: privacyExport.job,
+                  logger,
+                  runPass: customerIdentity.runExportObjectCleanupPass,
+                }),
+              ]),
+          supply.credentialExpirationScan,
+          supply.insuranceExpirationScan,
+          supply.eligibilityRecalculationJob,
+          fulfillment.expireJobOffers,
+          fulfillment.matchServiceRequest,
+          fulfillment.dispatchRetry,
+          fulfillment.unfulfilledRequestEscalation,
+          redispatchJob,
+        ];
         const scheduler = createScheduler({
           database,
           logger,
           telemetry,
-          jobs: [
-            retentionJob,
-            policyJob,
-            customerIdentity.accountDeletionJob,
-            ...(customerIdentity.organizationInvitationExpiryJob === undefined
-              ? []
-              : [customerIdentity.organizationInvitationExpiryJob]),
-            // FIX-ID-006 Part C: the assembly and, with it, the cleanup of expired, failed and
-            // erased exports' objects (the runbook makes the cleanup part of activation)
-            ...(privacyExport === undefined ||
-            customerIdentity.privacyExportPreparationJob === undefined
-              ? []
-              : [
-                  customerIdentity.privacyExportPreparationJob,
-                  createExportCleanupJob({
-                    settings: privacyExport.job,
-                    logger,
-                    runPass: customerIdentity.runExportObjectCleanupPass,
-                  }),
-                ]),
-            supply.credentialExpirationScan,
-            supply.insuranceExpirationScan,
-            supply.eligibilityRecalculationJob,
-            fulfillment.expireJobOffers,
-            fulfillment.matchServiceRequest,
-            fulfillment.dispatchRetry,
-            fulfillment.unfulfilledRequestEscalation,
-            redispatchJob,
-          ],
+          jobs: scheduledJobs,
         });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
@@ -605,22 +607,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             options.onHealthListening?.(health.port);
           }
           logger.info('fixora-worker scheduler running', {
-            jobs: [
-              retentionJob.name,
-              policyJob.name,
-              customerIdentity.accountDeletionJob.name,
-              ...(customerIdentity.organizationInvitationExpiryJob === undefined
-                ? []
-                : [customerIdentity.organizationInvitationExpiryJob.name]),
-              supply.credentialExpirationScan.name,
-              supply.insuranceExpirationScan.name,
-              supply.eligibilityRecalculationJob.name,
-              fulfillment.expireJobOffers.name,
-              fulfillment.matchServiceRequest.name,
-              fulfillment.dispatchRetry.name,
-              fulfillment.unfulfilledRequestEscalation.name,
-              redispatchJob.name,
-            ],
+            jobs: scheduledJobs.map((job) => job.name),
             interval_ms: retentionSettings.intervalMs,
             run_bound_ms: retentionSettings.runBoundMs,
             policy_interval_ms: policyJobSettings.intervalMs, // FIX-RISK-004 D9
