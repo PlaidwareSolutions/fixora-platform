@@ -54,7 +54,12 @@ export const ENVIRONMENTS = Object.freeze(['development', 'staging']);
 export const TOKEN_VARIABLE = 'FIXORA_STAFF_SESSION';
 export const STAFF_PREFIX = '/api/v1/manage/';
 export const ACTOR_OPERATION = 'getCurrentUserContext';
-/** Mutations outside `/api/v1/manage/` that the staff legs of the exit proofs need. */
+/**
+ * Mutations outside `/api/v1/manage/` that the exit proofs need. The first two are staff legs. The
+ * last two are the technician's own steps, which have no screen yet: they are sent with the
+ * synthetic technician's own session (the actor line shows whose). A staff-only session is refused
+ * for them: staff roles hold no technician-self permission.
+ */
 export const EXTRA_MUTATIONS = Object.freeze([
   Object.freeze({
     operationId: 'inviteToOrganization',
@@ -65,6 +70,16 @@ export const EXTRA_MUTATIONS = Object.freeze([
     operationId: 'revokeOrganizationInvitation',
     method: 'POST',
     path: '/api/v1/organizations/{organizationId}/invitations/{invitationId}/revoke',
+  }),
+  Object.freeze({
+    operationId: 'createTechnicianProfile',
+    method: 'POST',
+    path: '/api/v1/technicians/{technicianId}/profile',
+  }),
+  Object.freeze({
+    operationId: 'submitTechnicianProfile',
+    method: 'POST',
+    path: '/api/v1/technicians/{technicianId}/profile/submit',
   }),
 ]);
 export const TIMEOUT_MS = 30_000;

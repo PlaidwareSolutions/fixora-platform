@@ -7,7 +7,7 @@ This is the committed script those decisions name. It is for the internal alpha 
 ## What it does and does not do
 
 - It sends **one** staff operation of the API contract per run, as the staff member who is signed in, and appends one line to a local audit file.
-- It may call every operation under `/api/v1/manage/`, every plain read, and two named mutations (`inviteToOrganization`, `revokeOrganizationInvitation`). `node scripts/staff/staff-call.mjs list` prints them. Anything else is refused.
+- It may call every operation under `/api/v1/manage/`, every plain read, and four named mutations: two staff ones (`inviteToOrganization`, `revokeOrganizationInvitation`) and the technician's own two profile steps (`createTechnicianProfile`, `submitTechnicianProfile`; see "The technician's own two steps" below). `node scripts/staff/staff-call.mjs list` prints them. Anything else is refused.
 - It targets Development or Staging only, at the API host of `deploy/cloudflare/<environment>.json`. There is no production target and no host option.
 - It grants nothing. The API decides every call: the role, two factors, a session no older than 8 hours, and for power actions a sign-in within 15 minutes ([Staff second factor](staff-second-factor.md)). The API's audit row, with the actor's internal id, is the authoritative record; the local file is run evidence.
 - It never signs in, never sees a sign-in code, and never prints or stores the session.
@@ -63,6 +63,14 @@ The ids below come from the answers of earlier steps or from the contractor and 
 | Approve, then activate | `approveTechnician`, `activateTechnician` | `technicianId`; body `{"expected_version": n}` |
 | Read eligibility | `getTechnicianEligibility` | `technicianId` |
 | Clear a block (a second staff member) | `overrideEligibilityBlock` | `blockId`; body `{"clear_reason_code": "MANUAL_STAFF_CLEAR", "reason": "..."}` |
+
+**The technician's own two steps.** No screen starts or submits a technician's profile yet, so in the Staging proof the synthetic technician sends those two calls with this script and **their own** session (the actor line must show the technician's user id). A staff-only session is refused with `AUTH_FORBIDDEN`, because staff roles hold no technician-self permission. The technician signs in on the technician application and the `stytch_session` cookie of that origin is handed to the terminal as in "Before a run"; `FIXORA_STAFF_SESSION` carries the technician's session for these calls. The sequence:
+
+1. The first version comes from a staff session: `getTechnician` with `technicianId` (the technician cannot read the record before claiming it).
+2. With the technician's session: `createTechnicianProfile`, `technicianId`, body `{"expected_version": n}`. The answer carries the next version. This call claims the invited slot for whoever sends it, and any technician member of the same company could send it, so check the actor line before typing `yes`.
+3. With the technician's session: `submitTechnicianProfile`, `technicianId`, body `{"expected_version": n}`. Only the technician who claimed the slot is accepted. `getMyTechnician` (`contractorId`) reads the version again if needed.
+
+Use a separate `--audit-file` for the technician's calls so their lines are not mixed into the staff record. This is for synthetic identities in the proofs only: a real technician needs a screen, which is recorded as a gap in the FIX-VS-003 plan, section 7.4.
 
 On Staging as shipped the fail-closed answers are the expected ones: `SUPPLY_STEP_GATE_UNDETERMINED` with no step policy, `NO_ACTIVE_REQUIREMENTS` and `SUPPLY_NOT_ELIGIBLE` with no compliance version. A fixture policy is authored through the policy operations (`createPolicyVersion`, `validatePolicyVersion`, `approvePolicyVersion`, `activatePolicyVersion`, and `retirePolicyVersion` afterwards) by **two different staff members** (the author cannot approve on Staging), labelled as a fixture, with opaque codes and no real value.
 
