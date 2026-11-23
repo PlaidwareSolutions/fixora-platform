@@ -6,7 +6,7 @@
 |---|---|
 | Last updated | 2026-11-23 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `03c7224abeb4763f296736edcbd1f117a0c7acef` |
+| As of `main` commit | `7f826ff5a12698db34d75ded2a360ce14b46f290` |
 | Prepared on | branch `docs/reconcile-run-prep`, at `main` `7f826ff5`, the merges of pull requests #382 (the staff script may also send the technician's own two profile calls, which have no screen) and #383 (the run sheet of the Wave 3 Staging session, `docs/runbooks/onboarding-staging-run.md`). No requirement changes status: FIX-VS-003 stays IN PROGRESS until its Staging run, which waits only on the joint session with the owner. Open for the owner: OD-W3-15, and a recorded gap — no screen lets a technician start or submit a profile (plan section 7.4) |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
@@ -15,7 +15,7 @@ This report is a **derived management view**. It never decides architecture, req
 **How this report is organised.** Sections 1 to 4 are the current picture: the snapshot, the founder decisions, progress by wave, and the recent and next requirements. Sections 5 to 10 are the plan: the roadmap, the current wave ledger, decisions, risks, metrics and the recent change log. The appendices are reference material that rarely changes: vision, strategy, product surfaces, architecture, completed work in detail, glossary and report rules.
 
 <!-- progress-metrics
-main_sha: 03c7224abeb4763f296736edcbd1f117a0c7acef
+main_sha: 7f826ff5a12698db34d75ded2a360ce14b46f290
 catalog_total: 227
 wave_totals: 0=41,1=21,2=21,3=21,4=14,5=23,6=12,7=14,8=30,9=15,10=6,11=9
 wave_0_done: 41
