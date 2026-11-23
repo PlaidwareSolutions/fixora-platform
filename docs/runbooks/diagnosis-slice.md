@@ -105,7 +105,7 @@ One invocation of `pnpm --filter @fixora/ai-worker run real-run` from the owner'
 | Publication check | `approved: []`, `governanceListsNoCode: true` (no code is on a governed list, so nothing could be published: A-51 holds by design) |
 | Version ids | Run labels only (the three records are not registered): model `e4004a04-e286-4ce9-88a6-5eb8a192b9b0`, prompt `b2e07505-016a-4ee0-bbb0-ecd523612d4e`, rule `b29b4833-91b4-43ee-875b-832a662456db` |
 
-The deployed provider is still off (`DIAGNOSIS_AI_PROVIDER` is `none` in both manifests); registering the three versions and the flip remain separate, reviewed steps.
+Afterwards the owner disabled the key in the console (confirmed on the keys page) and removed the saved copy. The deployed provider is still off (`DIAGNOSIS_AI_PROVIDER` is `none` in both manifests); registering the three versions and the flip remain separate, reviewed steps.
 
 ## The smoke check (AC-07)
 
