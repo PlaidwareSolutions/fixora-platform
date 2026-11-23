@@ -91,6 +91,22 @@ Refusals (exit 2, one line, before any network use): `REAL_RUN_NOT_OPTED_IN`, `R
 
 Attach the record, with the model it served and the cost, to the run evidence. If the served model differs from `claude-sonnet-5-5`, stop and tell the owner (a new price row and a reviewed change are needed first).
 
+### Run record: 2026-11-22, `APP_ENV=staging`, at `8095bda7` (step 5)
+
+One invocation of `pnpm --filter @fixora/ai-worker run real-run` from the owner's own shell, with a dedicated key `fixora-controlled-run` created in the Fixora Test (US) workspace (7-day expiry, entered at a hidden prompt, never written to a file). A first attempt refused before any network use (`CONFIG_MISSING DIAGNOSIS_ANTHROPIC_API_KEY`: the key line had not taken), spent nothing, and is not counted.
+
+| Field | Value |
+| --- | --- |
+| Registered and served model | `claude-sonnet-5-5` and `claude-sonnet-5-5` (match: no stop) |
+| `inferenceGeo`, `calls`, `withImage` | `us`, 1, false (text-only synthetic case) |
+| Tokens | 804 in, 185 out |
+| Cost | 3804 micro-USD (about 0.4 US cents) |
+| Outcome | `RESULT_READY`; three hypothesis codes, no finding codes |
+| Publication check | `approved: []`, `governanceListsNoCode: true` (no code is on a governed list, so nothing could be published: A-51 holds by design) |
+| Version ids | Run labels only (the three records are not registered): model `e4004a04-e286-4ce9-88a6-5eb8a192b9b0`, prompt `b2e07505-016a-4ee0-bbb0-ecd523612d4e`, rule `b29b4833-91b4-43ee-875b-832a662456db` |
+
+The deployed provider is still off (`DIAGNOSIS_AI_PROVIDER` is `none` in both manifests); registering the three versions and the flip remain separate, reviewed steps.
+
 ## The smoke check (AC-07)
 
 At the last Wave 2 merge, on Development and then Staging: `node scripts/railway/smoke.mjs --environment <environment> [--sha <commit>]`. Post its output on the merged pull request. It is read-only; this lane did not run it.
@@ -118,7 +134,7 @@ The slice is **not** ready for invited users. Each item below is open or conditi
 | 15 | The Staging run of this slice and the smoke record | No register entry; plan-tracked (FIX-VS-002 plan P2-3, P2-9) | Run 2026-11-22: 7 of 7 on Staging, smoke 50 of 50 in both environments (run record above) |
 | 16 | Invited real users | No register entry; the owner's call (requirement Out of Scope) after items 1 to 5, 8 to 11 | Out of scope of FIX-VS-002 |
 | 17 | Before any invited user, the OD-W2-02 remainder lands: per-kind size caps (15 MB photos; 500 MB video TOTAL per case), the audio format and count, and codec/resolution (1080p H.264/HEVC) enforcement in the processing pipeline. The flat per-asset ceiling is an interim | No register entry; plan-tracked (FIX-VS-002 plan sections 9.3 and 9.4) | Open: the wired limits are one flat set (500 MiB per object, 13 per case, 60 s) |
-| 18 | The controlled one-request real-provider call on synthetic media (FIX-VS-002 Primary Flow step 5) and the `DIAGNOSIS_AI_PROVIDER` flip | OD-W2-01, OD-W2-09, OD-W2-12 | Not run. Built (the harness, section "The controlled real-provider run"); waits on the owner's controlled-run key. Owner decision 2026-11-22: Wave 2 was not held open for it |
+| 18 | The controlled one-request real-provider call on synthetic media (FIX-VS-002 Primary Flow step 5) and the `DIAGNOSIS_AI_PROVIDER` flip | OD-W2-01, OD-W2-09, OD-W2-12 | Call run 2026-11-22: one request on synthetic media, served model matched, `inference_geo` us, 3804 micro-USD (run record above). Not done: registering the three versions and the `DIAGNOSIS_AI_PROVIDER` flip. Owner decision 2026-11-22: Wave 2 was not held open for them |
 
 ## What is not decided here
 
