@@ -1,1 +1,1 @@
-{ "extends": "@fixora/tsconfig/library.json" }
+{ "extends": "@fixora/tsconfig/node.json" }

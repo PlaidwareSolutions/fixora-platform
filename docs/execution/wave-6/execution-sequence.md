@@ -20,7 +20,7 @@ The catalog has 229 rows (227 before round 18 added FIX-COM-006 and FIX-SVC-006)
 
 1. Wave 5 exit gate met (`FIX-VS-006` DONE) before FIX-VS-007 starts, and the Wave 5 rows each Wave 6 row names are DONE (`FIX-SVC-002`, `FIX-SVC-004` and `FIX-SVC-005` before sequence 04; `FIX-SVC-002` before 05; `FIX-SVC-004` before 06 and 07; `FIX-HO-011`, `FIX-HO-012`, `FIX-TECH-012`, `FIX-CON-009` before 11 to 13). **Sequences 01 and 02 may start now, alongside Wave 5 (founder round 18), once the money-representation ADR is accepted; Wave 5 keeps priority.** No other early start is approved.
 2. The founder approves this sequence and the outline (met 2026-11-23, round 18).
-3. OD-W6-01, OD-W6-09 and OD-W6-02 decided (met 2026-11-23, round 18); the money-representation ADR (OD-W6-23) accepted before sequence 01 (open).
+3. OD-W6-01, OD-W6-09 and OD-W6-02 decided (met 2026-11-23, round 18); the money-representation ADR (OD-W6-23) accepted before sequence 01 (met 2026-11-24: ADR-0018, accepted by the owner's merge of pull request #396).
 4. OD-W6-03 decided before sequence 02 is planned (met, round 18); OD-W6-04 decided (met, round 18), the provider-call ADR (OD-W6-24) accepted and FIX-COM-006 Part 1 DONE before sequence 05 is planned for build; OD-W6-08 decided before sequence 09 (met, round 18); OD-W6-15 and OD-W6-16 decided, or their placeholders accepted, before sequences 06 and 07 are planned for build.
 5. A provider chosen from the evidence table (OD-W6-17; process approved in round 18, no provider chosen), its ADR accepted, a test-mode account created at the owner's cue and FIX-COM-006 Part 2 DONE before FIX-VS-007 Part 2.
 6. Each requirement's plan approved before it starts.

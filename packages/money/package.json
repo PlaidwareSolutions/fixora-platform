@@ -1,0 +1,30 @@
+{
+  "name": "@fixora/money",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Browser-safe money value of ADR-0018: an integer count of minor units (bigint) with an ISO 4217 currency code, exact parsing, basis-point rates, named rounding modes, the platform fee split and largest-remainder allocation, and the wire shape {amount_minor, currency}. No runtime dependency.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

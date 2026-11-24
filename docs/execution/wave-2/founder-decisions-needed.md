@@ -109,6 +109,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-03 Trades and supported job types (FD-02, founder)
 
+**Trade list decided 2026-11-24 (founder, round 20; `docs/01-business/founder-decisions/founder-round-20.md`): the pilot trades are HVAC, plumbing and electrical.** It is the real pilot list, used on Staging and later in Production. Supply holds the trades as data entered by staff (FIX-SUP-006). The per-trade licence, credential and insurance requirements still come from counsel before real technicians onboard (OD-W3-02, OD-W3-03 unchanged). The problem types Diagnosis covers per trade, and per-trade intake, are not decided by this answer.
+
 - **Question.** Which trades and problem types does the diagnosis cover at the start?
 - **Why it matters.** Intake questions, safety rules and the AI's coverage are all per trade (`docs/01-business/master-business-plan.md` sections 8.3, 11.2); an out-of-scope case must come back as `UNSUPPORTED` (domain specification section 5).
 - **Blocks.** Real intake question sets (FIX-HO-004), the supported list used by `StartAnalysis`. Placeholders keep the build going.

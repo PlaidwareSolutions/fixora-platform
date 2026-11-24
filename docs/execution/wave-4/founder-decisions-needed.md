@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 4
 
-**Status:** Drafted 2026-11-09. The owner approved the sequence and outline by merging pull request #291 on 2026-11-09. **Founder round 11 (2026-11-10) decided OD-W4-13 and OD-W4-01 and approved the early start of lane A (section 4). Round 12 (2026-11-10, section 5) decided OD-W4-02, 03, 04, 11 and 12 and the new OD-W4-14.** OD-W4-05 to 10 remain open, each with its fail-closed placeholder. **OD-W4-15 and OD-W4-16 were raised by the FIX-TECH-006 plan (2026-11-15) and are open, each with its fail-closed placeholder.**
+**Status:** Drafted 2026-11-09. The owner approved the sequence and outline by merging pull request #291 on 2026-11-09. **Founder round 11 (2026-11-10) decided OD-W4-13 and OD-W4-01 and approved the early start of lane A (section 4). Round 12 (2026-11-10, section 5) decided OD-W4-02, 03, 04, 11 and 12 and the new OD-W4-14.** OD-W4-05 to 10 remain open, each with its fail-closed placeholder. **OD-W4-15 and OD-W4-16 were raised by the FIX-TECH-006 plan (2026-11-15) and are open, each with its fail-closed placeholder.** **Founder round 20 (2026-11-24, section 6) added eight rows for the exit through the real screens, decided the pilot trade list (OD-W2-03, read by OD-W4-12) and the new OD-W4-17 (the homeowner's booking blocks), and sent OD-W4-09 to counsel with the next package.**
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number is the founder's; each decision has options, a recommendation and a fail-closed placeholder.
 
 ## 1. What the founder must decide to open Wave 4 (needs-owner summary)
@@ -100,6 +100,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) Area only (community or ZIP, trade, problem summary) at offer; full address, name and contact after acceptance and until completion. (B) Full address at offer. (C) Area only until the technician is en route.
 - **Recommendation.** A: it matches the specification's own assignment rule and limits exposure to people who decline. The period access lasts after completion is the founder's and counsel's.
 - **Placeholder until decided (fails closed).** Technician DTOs carry area-level fields only until the policy says otherwise.
+- **Founder round 20 (2026-11-24): goes to counsel with the next package; does not block the Wave 4 exit.** On synthetic test data the technician sees area only.
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 
@@ -131,6 +132,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) Book exactly the trades Diagnosis supports and licensed technicians exist for, standard (non-emergency) only. (B) Narrower. (C) Allow same-day or urgent with a faster fallback.
 - **Recommendation.** A, with urgent handling decided after the pilot has data.
 - **Placeholder until decided (fails closed).** Anything outside the supported list is refused.
+- **The list it reads (founder round 20, 2026-11-24).** OD-W2-03's pilot trades are decided: HVAC, plumbing and electrical, the real pilot list. Supply holds them as data created by staff (FIX-SUP-006, codes `HVAC`, `PLUMBING`, `ELECTRICAL`); the scheduling version's `bookableTradeCodes` names those of them that are bookable in a region.
 
 ### OD-W4-13 Catalog corrections W4-C1 to W4-C4 and the Fulfillment specification amendments (owner (catalog change; precedent W3-C2 to W3-C5))
 
@@ -170,6 +172,16 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A, starting from C and adding attributes the founder names; never provenance, actors or dispute detail.
 - **Placeholder until decided (fails closed).** The allowlist is empty: the brief shows the case's equipment (category, model, serial), the categories of the property's systems and the area, and no other fact. Adding an attribute is a configuration value (`technicianFactAllowlist`), not a redesign. When the allowlist is filled, also decide how a `DISPUTED` fact is treated: today `isCurrentStatus` lets a `DISPUTED` fact through with its `status` field (moot while the allowlist is empty; the register's own rule is never to show dispute detail).
 
+### OD-W4-17 The blocks a homeowner picks when booking (founder; raised by the exit-readiness plan, D-4)
+
+**Decided 2026-11-24 (founder, round 20): the shape is a morning and an afternoon block per day; the starting values are 8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday (the option's example, accepted unchanged).** The technician then places the exact 120-minute arrival window inside the chosen block (OD-W4-04). The values are policy data in the versioned `fulfillment.scheduling` policy, scoped so they can differ per region, never a code constant. The lead confirms the exact hours and days with the owner before real homeowners book. The blocks are in the local time of the property's service region; the zone is held on the market (`home.markets.time_zone`), and how the booking offer reads it is settled in the FIX-FUL-006 plan.
+
+- **Question.** The booking screen offers only times the server lists. OD-W4-04 decided the lead (1 to 14 days) and the arrival window (120 minutes) but not which blocks of a day are offered or between which hours.
+- **Blocks.** FIX-FUL-006 (the booking offer's windows) on Staging; not its build.
+- **Options.** (A) A morning and an afternoon block per day, hours named by the founder (for example 8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday). (B) Whole days. (C) 2-hour slots.
+- **Recommendation.** A.
+- **Placeholder until decided (fails closed).** With no block values in the active scheduling version, no booking offer is made.
+
 ## 3. Ambiguities in the sources the founder may wish to clarify
 
 - A-1: who cancels a service request and who publishes `SERVICE_REQUEST_CANCELLED` (consumed by Fulfillment, produced by no specification).
@@ -200,3 +212,18 @@ Asked by the lead in one question round before FIX-FUL-002 was planned for build
 - **OD-W4-14 (new, raised by the FIX-FUL-002 plan): decided 5 minutes** as the maximum age of an eligibility finding, a versioned policy value; the Supply-side `evaluatedAt` is stamped at compute time by the composition-root adapter.
 
 Still open: OD-W4-05 to 10 (each fails closed; none blocks a build).
+
+## 6. Founder round 20 (2026-11-24)
+
+Asked by the lead in one round on `docs/execution/wave-4/exit-readiness-plan.md`, after the owner chose earlier the same day to close Wave 4 through the real screens (Option A). The owner took the recommended option throughout. Record: `docs/01-business/founder-decisions/founder-round-20.md`.
+
+- **D-1, approved.** Eight Wave 4 rows added (catalog 233 to 241, Wave 4 from 14 to 22): FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-TECH-020, FIX-FUL-008, FIX-FUL-009; and FIX-VS-004 Part 2a, the local two-browser journey with no mocked server, before the Staging run.
+- **D-2a, the pilot trades: HVAC, plumbing and electrical** (decides OD-W2-03's trade list; recorded in `docs/execution/wave-2/founder-decisions-needed.md`). The real pilot list, for Staging and later Production. Per-trade licence, credential and insurance requirements stay with counsel (OD-W3-02, OD-W3-03 unchanged).
+- **D-3, diagnosis processing on Staging without AI.** Videos are checked and prepared, a staff reviewer writes every result, the AI provider stays off, Production unchanged; the owner seals the storage keys on `fixora-ai-worker` at the lead's cue. The owner's cue for FIX-DIAG-009's Staging activation, given effect when it merges.
+- **D-4, OD-W4-17 decided** (entry above).
+- **D-10.** "Two simultaneous accepts" on Staging is one technician pressing twice; the two-technician race is proven by the existing tests. A known limit of the run.
+- **Lead-adopted** under the owner's standing delegation of 2026-11-03 (not founder decisions; the founder may overrule): D-2b (the reviewer names the bookable trade with the result), D-5 (staff maintain trades and skills through the audited script now, a screen in Wave 8; an active technician's skill changes only through an independent staff member with a recorded reason; the technician manages their own availability), D-6 (GAP-1 and GAP-2 built now as FIX-FUL-008, exposing why an assignment ended for Service Execution's rule N), D-7 (automatic matching wired for the exit as FIX-FUL-009), D-9 (no per-result booking limit; the homeowner sees existing requests), D-12 (no mocked server on exit-journey browser specs, with a small source scan in Part 2a; the provisional-read register stays a proposal).
+- **No question needed.** D-8: the technician sets the visit time (OD-W4-04 A).
+- **To counsel.** D-11, OD-W4-09 (what a technician sees of the customer), with the next package; not an exit blocker.
+
+Still open: OD-W4-05 to 08 and OD-W4-10 (other than round 17's parts), each failing closed; OD-W4-09 with counsel.
