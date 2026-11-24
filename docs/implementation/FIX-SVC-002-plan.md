@@ -203,4 +203,78 @@ The rows `plan-table.test.ts` holds equal to the code, beside the FIX-SVC-003 pl
 
 ## 12. Completion record
 
-Filled in at the end of the build (section 13).
+Built on `req/FIX-SVC-002-service-application` from `04f36b36`, not pushed. Review tier HIGH and a security review are next; the reviewer reads section 7 (D-3, D-11, D-13, D-17 and D-18 are the judgment calls), section 9 and section 11 (H-3).
+
+### What changed
+
+- **Domain** (`domains/service-execution`): `supersedeWorkOrder` and its seven table rows (OD-SVC-003-01 option N); the application layer (`src/application/commands`, `queries`, `ports`), the `./application` entry, the DTO types published on `.`, twelve `SERVICE_*` application codes, two repository reads (`listWorkOrdersForServiceRequest`, `listWorkOrdersForTechnicians`), the boundary allowlist widened (D-22); the spec-arrow test now also parses the dated amendments' `text` blocks (23 edges), the plan-table test reads this record's supersession table, the machine driver test covers 15 x 17 pairs (23 legal). The 0054 terminal-state tie test needed no change: the terminal set is unchanged.
+- **Fulfillment** (additive, D-12): `lookups.assignmentContext` and its integration test.
+- **Identity seed**: migration `0055_identity-service-execution-permissions.sql`; census 128 keys, `platform_admin` 76 links, `technician` 17; the API authorization matrix.
+- **API**: `src/routes/service-execution.ts` (30 routes), `src/composition/service-execution.ts`, the bootstrap (a Fulfillment instance on the decision pool for the port), `SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES` and `SERVICE_EVIDENCE_MAX_SIZE_BYTES` (config, `.env.example`, README), the test harnesses (`identity-api`, `e2e-server`, `domains` stub), pinned counts (routes 171 -> 201, published operations 168 -> 198, staff routes 54 -> 60, the homeowner recent-sign-in list gains `approveScopeChange` and `rejectScopeChange`; the founder's power-action list is unchanged).
+- **Contract**: 30 operations and 27 schemas in `contracts/api/openapi.yaml`; generated artefacts and `@fixora/api-client` types regenerated (201 operations).
+- **Deployment manifests**: `deploy/railway/development.json` and `staging.json` carry `SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES=image/jpeg,image/png,image/heic` and `SERVICE_EVIDENCE_MAX_SIZE_BYTES=20971520` on `fixora-api`; `scripts/railway/rules.mjs` holds the pair together (mirror of `limitPairFrom`). **Seal-then-apply:** neither value is secret; the storage keys already exist on `fixora-api` in both environments; after merge the owner (or the lead with the owner's go) applies the two variables with the manifest tool and redeploys `fixora-api`, as #386 did. Until then uploads refuse with `SERVICE_EVIDENCE_LIMITS_NOT_SET`.
+- **Docs**: this record; the specification amendment of 2026-11-24 (FIX-SVC-002); the founder register (OD-SVC-003-01 decided, OD-SVC-002-01 and 02 registered, section 1 summary); the round-17 addendum of 2026-11-24; the requirement status IN PROGRESS; both READMEs.
+
+### Validation (real numbers, local PostgreSQL 16 `fixora_test_svc002`, Redis database 13)
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | up to date (lockfile importers edited by hand: offline) |
+| `pnpm build` | 53 of 53 tasks |
+| `pnpm lint` | 87 of 87 tasks; the one pre-existing `homeowner-web` warning |
+| `pnpm format:check` | clean |
+| `pnpm typecheck` | 85 of 85 tasks |
+| `pnpm test:architecture` | 27 passed |
+| `pnpm run db:validate` | OK, 55 migrations (0001..0055) |
+| `pnpm run contracts:validate` | OK, 201 operations, artefacts current, baseline compared |
+| `pnpm run test:contract` | 43 of 43 tasks |
+| `pnpm run events:validate` | OK, 180 catalogued types, 88 registered contracts (unchanged) |
+| `check-planning-docs.mjs` | OK (135 files) |
+| `pnpm run workspace:test` | 1398 passed |
+| Service Execution unit / contract / integration | 21 files 212 tests / 2 files 11 tests / 7 files 76 tests (19 of them FIX-SVC-002's command and race suites) |
+| Fulfillment unit / contract / Part B integration | 290 / 41 / 34 (the lookup test included) |
+| `apps/api` unit / contract | 48 files 937 tests / 7 tests |
+| `apps/api` targeted integration | `service-routes`, `authorization-matrix`, `staff-routes`, `bootstrap`, `fulfillment-part-b-access`, `identity-authorization`, `api-client`: 7 files, 44 tests passed |
+| Customer & Identity seeds census | 5 passed |
+| `platform/database` unit | 402 passed |
+| `platform/database` integration | run once at the end: one file (`migrations.integration.test.ts`, its fresh-database cases) failed 10 tests while the other lanes shared the cluster; that file alone, re-run immediately, passed 15 of 15. Not re-run in full, as instructed |
+| Not run | repository-wide `pnpm test:integration` and `pnpm test:e2e`; PostgreSQL 18; `railway apply.mjs plan` (it reads the live Railway project, so it was not called) |
+
+### Break-by-hand record
+
+Each rule was broken once by a scripted one-edit mutation, the named suite was run and the file restored (the tree was clean afterwards). **29 of 30 caught**; one equivalent mutant.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | Supersession allowed from `IN_PROGRESS` | `machines` |
+| 2 | Supersession with a live assignment | `work-order-operations` |
+| 3 | `CreateWorkOrder` supersedes a work order whose assignment is live | `application.integration` |
+| 4 | A `SUSPENDED` assignee may act (OD-W4-10, D-13) | `application.integration` |
+| 5 | Anyone may decide a scope change (OD-W5-05) | `application.integration` |
+| 6 | Approval does not resume work (D-8) | `application.integration` |
+| 7 | `ConfirmScope` skips the due visit moves | `application.integration` |
+| 8 | Completion with no governed list passes (OD-W5-08) | `application.integration` |
+| 9 | Evidence size limit ignored (OD-SVC-001-01) | `application.integration` |
+| 10 | Evidence attached without verifying the object | `application.integration` |
+| 11 | An earlier unconfirmed upload not abandoned (D-17) | `application.integration` |
+| 12 | Outcome recorded with no list (OD-SVC-002-02) | `application.integration` |
+| 13 | `expected_version` not compared | `application.integration` |
+| 14 | An operation id reused for another command | `application.integration` |
+| 15 | Homeowner reads findings (OD-W5-10) | `application.integration` |
+| 16 | A non-pending default sink (D-20) | `application.contract` |
+| 17 | A DTO leaks the technician id | `dto.test` |
+| 18 | The application imports another domain | `boundary.test` |
+| 19 | An amendment arrow removed from the specification | `machines` |
+| 20 | A supersession row missing from this record | `plan-table` |
+| 21 | Approve loses its recent sign-in | `service-execution.test`, `staff-routes.test` |
+| 22 | Creation route not a staff route | `service-execution.test` |
+| 23 | Partial `SERVICE_EVIDENCE_*` accepted by the config | `config.test` |
+| 24 | Partial set accepted by the Railway rules | `manifest.test.mjs` |
+| 25 | A manifest value differs from the decided 20,971,520 | `manifest.test.mjs` |
+| 26 | The live appointment includes a `RESCHEDULED` one | **not caught: equivalent mutant.** A reschedule always creates the replacement after the retired row, so the newest row is never `RESCHEDULED` in any reachable state; the filter is defensive |
+| 27 | The decision uses the loaded change version, not the one seen (invariant 4) | `application.integration` |
+| 28 | A technician grant dropped from migration `0055` | `authorization-matrix.integration` |
+| 29 | A second pending request answered as a state refusal | `application.integration` |
+| 30 | An unknown work order resolves to a real property (oracle) | `service-routes.integration` |
+
+DONE only by the reconciliation after merge to `main`. After merge: migration `0055` applies on Development and Staging (reference rows only), the smoke ledger moves to 0055, and the two `SERVICE_EVIDENCE_*` variables are applied to `fixora-api` (above).
