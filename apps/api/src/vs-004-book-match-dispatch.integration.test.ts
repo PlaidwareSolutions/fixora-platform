@@ -1719,6 +1719,25 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       409,
       'FULFILLMENT_INVALID_STATE_TRANSITION',
     );
+    // review m5b: rule N through the real path. The old assignment already has its work order
+    // (Service Execution, the staff create of FIX-SVC-002), before anything is taken over
+    const oldAssignment = (
+      await sql<{ id: string }>(
+        'SELECT id FROM fulfillment.assignments WHERE service_request_id = $1 AND ended_at IS NULL',
+        [flagged.requestId],
+      )
+    )[0]?.id;
+    if (oldAssignment === undefined) throw new Error('no live assignment');
+    const oldWorkOrder = await act(
+      'ops creates the work order of the current assignment',
+      ops(),
+      'createWorkOrder',
+      'POST',
+      '/manage/work-orders',
+      { assignment_id: oldAssignment },
+    );
+    expect(oldWorkOrder.status).toBe(201);
+    const oldWorkOrderId = (oldWorkOrder.data.work_order as { id: string }).id;
     const takenOver = await act(
       'ops takes over the flagged request',
       ops(),
@@ -1791,6 +1810,25 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       end_reason: 'STAFF_TAKEOVER',
     });
     expect(ends.at(-1)).toEqual({ technician_id: next, end_reason: null });
+    // rule N: the work order of the new assignment supersedes the old one, which the takeover ended;
+    // no end reason was written by hand anywhere on this path
+    const newWorkOrder = await act(
+      'ops creates the work order of the new assignment',
+      ops(),
+      'createWorkOrder',
+      'POST',
+      '/manage/work-orders',
+      { assignment_id: (assigned.data.assignment as { id: string }).id },
+    );
+    expect(newWorkOrder.status).toBe(201);
+    const old = await act(
+      'ops reads the superseded work order',
+      ops(),
+      'getWorkOrderAsStaff',
+      'GET',
+      `/manage/work-orders/${oldWorkOrderId}`,
+    );
+    expect(old.data.state).toBe('CANCELLED');
     // the takeover is audited with the actor, the authority and the bounded reason
     const audit = await sql<{ actor_id: string; reason: string; authority: string }>(
       `SELECT actor_id, reason, after_summary->>'authority' AS authority FROM platform.audit_events

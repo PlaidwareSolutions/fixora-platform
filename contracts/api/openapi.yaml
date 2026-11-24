@@ -13188,6 +13188,7 @@ paths:
         - DIAGNOSIS_RESULT_NOT_READY
         - DIAGNOSIS_STORAGE_UNAVAILABLE
         - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
   /api/v1/technician/service-requests/{requestId}/appointment:

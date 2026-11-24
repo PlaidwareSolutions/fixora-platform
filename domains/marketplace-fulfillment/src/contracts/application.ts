@@ -578,7 +578,8 @@ export function composeFulfillmentApplication(
         await standingOf(runtime, userId, gathered.visit.assignment.technicianId),
       );
     },
-    // the organizations are resolved BEFORE the read transaction opens (no authorizer call inside it)
+    // the organizations, and (FIX-FUL-008 GAP-1) the caller's standing, are read BEFORE the read
+    // transaction opens: no authorizer or Supply call while a Fulfillment connection is held
     listMyAppointments: async (userId, scope) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
       if (rows.size === 0) return Object.freeze([]);

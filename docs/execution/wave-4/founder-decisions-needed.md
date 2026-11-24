@@ -191,14 +191,15 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) The homeowner's reschedule becomes a request for new blocks (the OD-W4-17 shape, offered from the active scheduling version), and the technician places the new arrival window: a command change, owned by FIX-FUL-006 or FIX-FUL-008. (B) The server offers exact arrival windows derived from the technician's declared availability on a grain the founder names (a value). (C) No homeowner reschedule: the homeowner cancels and books again.
 - **Recommendation.** A (one model for booking and rebooking, no new value). Round 20's blocks decision covers booking only; option A needs a command change, owned by FIX-FUL-006 or a later row.
 - **Placeholder until decided (fails closed).** `allowed_actions.reschedule.windows` on the homeowner's appointment is always empty, so the screen shows no reschedule; the command is unchanged and the technician's reschedule is offered as the server allows.
-### OD-FUL-008-01 A staff takeover while the technician is on the way or has arrived (lead item, product mechanic; raised by the FIX-FUL-008 plan, D-5)
+### OD-FUL-008-01 A staff takeover while the technician is on the way or has arrived (founder, with OD-W4-10; raised by the FIX-FUL-008 plan, D-5; restated by its review, M2)
 
-**Open (fails closed).**
+**Open (fails closed). A founder item:** the refusal narrows round 17's "from `ASSIGNED`/`SCHEDULED`", and the answer depends on OD-W4-10 (no-show and cancellation).
 
 - **Question.** Round 17 decided the staff takeover from `ASSIGNED` or `SCHEDULED`. A `SCHEDULED` request can hold a visit that is already `EN_ROUTE` or `ARRIVED`, and the appointment machine has no cancel move from those states (FIX-FUL-003 D-5). What happens to a takeover then?
-- **Blocks.** Taking over a request whose technician is on the way or at the home; nothing on the exit journey (a suspended technician cannot mark en route or arrived any more, GAP-1).
-- **Options.** (A) Keep refusing until OD-W4-10's no-show and cancellation rules decide how a visit under way ends; the case reaches a person through the OD-W5-02 path. (B) A person first records the visit's outcome (a no-show command, which does not exist yet), then takes over. (C) Allow the takeover and leave the visit to be closed by Wave 5.
-- **Recommendation.** A.
+- **What happens today, plainly.** A technician suspended after marking en route leaves the request **stuck**: the technician cannot mark arrived (GAP-1), the takeover refuses `VISIT_UNDER_WAY`, no `markNoShow` command exists and the en-route visit has no cancel move. The request is listed for a person (`ListOpenDispatchExceptions`), but **no operation resolves it**.
+- **Blocks.** Resolving any request whose visit is under way when its technician must be replaced; nothing on the exit journey.
+- **Options.** (A) Keep refusing until OD-W4-10 decides how a visit under way ends (a no-show command), then take over. (B) A person first records the visit's outcome (a no-show command, which does not exist yet), then takes over. (C) Allow the takeover and leave the visit to be closed by Wave 5.
+- **Recommendation.** A, deciding the no-show command under OD-W4-10.
 - **Placeholder until decided (fails closed).** `TakeOverServiceRequest` answers `409 FULFILLMENT_PRECONDITION_NOT_MET` (`VISIT_UNDER_WAY`) and writes nothing.
 
 ### OD-FUL-008-02 The staff takeover joins the 15-minute recent sign-in list (founder ratification; raised by the FIX-FUL-008 plan, D-4)
@@ -209,6 +210,15 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) Keep it (it ends a technician's assignment and cancels a homeowner's visit). (B) Staff rules only (two factors, an 8-hour session), like `assignTechnician`.
 - **Recommendation.** A.
 - **Placeholder until decided (fails closed).** The takeover refuses a sign-in older than 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`).
+
+### OD-FUL-008-03 A deactivated assignee's request never reaches a person (lead item; raised by the FIX-FUL-008 review, M1)
+
+**Open (gap recorded; nothing invented).** `deactivateTechnician` moves a technician `ACTIVE|SUSPENDED -> INACTIVE` and publishes no event; the canonical event catalog names no technician-deactivated event. Fulfillment flags an assigned request only from the suspension and eligibility-block consumers. A deactivated assignee is refused on every visit route (it is no longer a working row), but the request is **not** listed in `ListOpenDispatchExceptions`, so round 17's "the frozen visit surfaces to a person" does not hold for deactivation.
+
+- **Question.** Add the event in a follow-up requirement?
+- **Options.** (A) A follow-up requirement adds `TECHNICIAN_DEACTIVATED` to the catalog, publishes it from Supply through the outbox and consumes it in Fulfillment exactly as the suspension is consumed (idempotent, its own exception reason). (B) Fulfillment's exception list reads Supply's status at query time (a cross-domain read on a polled list).
+- **Recommendation.** A (lead item; a catalog addition is a specification amendment, not a founder value).
+- **Placeholder until decided.** Staff learn of a deactivated assignee out of band; the takeover then resolves the request as for a suspension.
 
 ### OD-SUP-006-01 Three Supply staff mutations join the 15-minute recent sign-in list (founder ratification; raised by the FIX-SUP-006 plan, D-4)
 

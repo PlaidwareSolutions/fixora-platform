@@ -281,6 +281,15 @@ describe('FIX-FUL-008 D-10: the takeover names the assignment it ended and why (
         payload: { ...takeover.payload, ended_assignment_id: 'not-a-uuid' },
       }).ok,
     ).toBe(false);
+    // review m6: the two fields come together or not at all
+    for (const key of ['ended_assignment_id', 'assignment_end_reason']) {
+      const alone = Object.fromEntries(
+        Object.entries(takeover.payload).filter(([name]) => name !== key),
+      );
+      expect(validateEvent(contracts, { ...envelopeOf(takeover), payload: alone }).ok, key).toBe(
+        false,
+      );
+    }
   });
 
   test('the builder refuses an assignment that is not this takeover', () => {

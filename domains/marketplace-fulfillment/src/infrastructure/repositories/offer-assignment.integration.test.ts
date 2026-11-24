@@ -426,18 +426,18 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
           ),
         ),
       ).toBe('assignments_end_reason_check');
-      expect(
-        constraintOf(
-          await rejection(
-            inTx((tx) =>
-              write(tx, 'UPDATE fulfillment.assignments SET ended_at = $2 WHERE id = $1', [
-                second.id,
-                later,
-              ]),
-            ),
-          ),
-        ),
-      ).toBe('assignments_end_reason_with_end_check');
+      // review m2: one direction only for this release (the pre-deploy window): an end with no
+      // reason is still accepted, as the code before this migration writes it; the full pairing is
+      // hand-off H-5. Proven on a throwaway transaction, rolled back
+      await expect(
+        db().transaction(async (tx) => {
+          await write(tx, 'UPDATE fulfillment.assignments SET ended_at = $2 WHERE id = $1', [
+            second.id,
+            later,
+          ]);
+          throw new Error('rollback');
+        }),
+      ).rejects.toThrow('rollback');
       const early = await rejection(
         inTx((tx) =>
           write(

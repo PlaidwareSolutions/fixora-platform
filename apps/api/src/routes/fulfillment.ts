@@ -257,11 +257,28 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
   async function proveActiveAssignee(userId: string, requestId: string): Promise<string> {
     await queries.getAssignment(userId, requestId);
     const technicianId = await lookups.technicianOfRequest(requestId);
-    const active = await activeTechnicianIdsOfUser(userId);
-    if (technicianId === undefined || !active.includes(technicianId)) {
+    if (technicianId === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+    await requireActiveRow(userId, technicianId);
+    return technicianId;
+  }
+
+  /**
+   * The brief's standing proof, the one place the routes ask it (FIX-FUL-008 review m1): the caller's
+   * technician row is among the rows Supply reports `ACTIVE` (`activeTechnicianIdsOf`, the function
+   * the composition also hands the domain's identity port, so the status test exists once). Not
+   * active: the one `FULFILLMENT_ACTOR_NOT_PERMITTED`; Supply unreadable: the typed, retryable
+   * `FULFILLMENT_PORT_UNAVAILABLE`, as the commands answer (never a pass, never a 500).
+   */
+  async function requireActiveRow(userId: string, technicianId: string): Promise<void> {
+    let active: readonly string[];
+    try {
+      active = await activeTechnicianIdsOfUser(userId);
+    } catch {
+      throw new AppError(error('FULFILLMENT_PORT_UNAVAILABLE'));
+    }
+    if (!active.includes(technicianId)) {
       throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
     }
-    return technicianId;
   }
 
   /**
@@ -372,9 +389,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           actor.id,
           pathId(request, 'appointmentId', 'appointment_id'),
         );
-        if (!(await activeTechnicianIdsOfUser(actor.id)).includes(technicianId)) {
-          throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
-        }
+        await requireActiveRow(actor.id, technicianId);
         return contractorOfTechnician(technicianId);
       }
       if (kind === 'own-appointment') {
@@ -932,6 +947,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       errors: [
         REQUEST_INVALID,
         error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        // FIX-FUL-008 review m1: Supply unreadable during the standing proof
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
         ...technicianBrief.errors,
       ],
       handle: async (request) => {

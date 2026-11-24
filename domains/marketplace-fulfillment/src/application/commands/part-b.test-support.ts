@@ -127,7 +127,9 @@ export function createWorld(env: {
   const hooks: {
     identity: ((userId: string) => Promise<void>) | undefined;
     owner: ((technicianId: string) => Promise<void>) | undefined;
-  } = { identity: undefined, owner: undefined };
+    /** FIX-FUL-008 review m5c: called at every standing read (a test records what is open then). */
+    standing: (() => void) | undefined;
+  } = { identity: undefined, owner: undefined, standing: undefined };
 
   function technician(technicianId: string = randomUUID()): {
     technicianId: string;
@@ -190,6 +192,7 @@ export function createWorld(env: {
         },
         activeTechniciansOfUser: async (userId) => {
           calls.standing += 1;
+          hooks.standing?.();
           return Promise.resolve(activeOf(userId));
         },
         userOfTechnician: async (technicianId) => {

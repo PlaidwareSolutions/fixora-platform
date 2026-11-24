@@ -583,11 +583,20 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       const pool = world.calls.assessOne;
       const previews = counted.policy.previews.length;
       const standing = world.calls.standing;
-      const listed = await counted.app.queries.listMyAppointments(t.userId, EVERY_ROW);
+      // FIX-FUL-008 GAP-1: the lists read the standing BEFORE their read transaction opens
+      const openAtStanding: number[] = [];
+      world.hooks.standing = () => openAtStanding.push(seen.open);
+      let listed;
+      try {
+        listed = await counted.app.queries.listMyAppointments(t.userId, EVERY_ROW);
+      } finally {
+        world.hooks.standing = undefined;
+      }
       expect(listed.map((a) => a.id).sort()).toEqual([...visits].sort());
       expect(seen).toMatchObject({ transactions: 1, statements: 3 });
-      // FIX-FUL-008 GAP-1: one standing read per page, whatever its length
+      // one standing read per page, whatever its length, with no Fulfillment transaction open
       expect(world.calls.standing - standing).toBe(1);
+      expect(openAtStanding).toEqual([0]);
       expect(counted.policy.previews.length).toBe(previews);
       expect(world.calls.assessOne).toBe(pool);
       expect(listed.every((a) => !a.allowed_actions.includes('RESCHEDULE'))).toBe(true);
@@ -607,6 +616,9 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
         openAtPool = seen.open;
         return original(request, technicianId);
       };
+      // FIX-FUL-008 GAP-1: the single read asks the standing AFTER its read transaction closed
+      const openAtStanding: number[] = [];
+      world.hooks.standing = () => openAtStanding.push(seen.open);
       try {
         const read = await counted.app.queries.getTechnicianAppointment(
           visit.userId,
@@ -616,14 +628,16 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
         expect(read.allowed_actions).toContain('RESCHEDULE');
       } finally {
         (world.pool as { assessOne: typeof original }).assessOne = original;
+        world.hooks.standing = undefined;
       }
       expect(seen.transactions).toBe(1);
       expect(seen.statements).toBeLessThanOrEqual(7);
       expect(counted.policy.previews.length - previews).toBe(1);
       expect(world.calls.assessOne - pool).toBe(1);
       expect(openAtPool).toBe(0);
-      // FIX-FUL-008 GAP-1: one standing read, after the transaction closed
+      // FIX-FUL-008 GAP-1: one standing read, with no Fulfillment transaction open
       expect(world.calls.standing - standing).toBe(1);
+      expect(openAtStanding).toEqual([0]);
       // and with the proof the route already made, the identity read is not repeated
       const again = counting();
       const proven = world.build({ database: again.database });
@@ -642,10 +656,19 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       const { seen, database } = counting();
       const counted = world.build({ database });
       const standing = world.calls.standing;
-      const page = await counted.app.queries.listMyAssignments(t.userId, EVERY_ROW, { limit: 50 });
+      const openAtStanding: number[] = [];
+      world.hooks.standing = () => openAtStanding.push(seen.open);
+      let page;
+      try {
+        page = await counted.app.queries.listMyAssignments(t.userId, EVERY_ROW, { limit: 50 });
+      } finally {
+        world.hooks.standing = undefined;
+      }
       expect(page.assignments).toHaveLength(4);
       expect(seen).toMatchObject({ transactions: 1, statements: 4 });
+      // FIX-FUL-008 GAP-1: one standing read, before the read transaction opens
       expect(world.calls.standing - standing).toBe(1);
+      expect(openAtStanding).toEqual([0]);
     });
   });
 

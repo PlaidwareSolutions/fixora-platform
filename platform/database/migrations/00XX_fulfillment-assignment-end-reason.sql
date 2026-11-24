@@ -13,7 +13,12 @@
 -- 2. Existing ended rows are marked UNRECORDED, not guessed: the code shows that only a cancellation
 --    could end one, but nothing recorded why, and an environment's rows may have been changed by hand
 --    in a proof. No row is deleted and no other column is touched.
--- 3. A live row has no reason and an ended row has one (assignments_end_reason_with_end_check).
+-- 3. A reason only on an ended row (assignments_end_reason_with_end_check), one direction only for
+--    this release: the code deployed before this migration ends an assignment without a reason, and
+--    it keeps running between the migration and the new code's deploy (a pre-deploy window). A full
+--    pairing CHECK ((ended_at IS NULL) = (end_reason IS NULL)) would make that old cancellation fail
+--    with a 500 in the window. The full pairing, after a second UNRECORDED backfill of any row ended
+--    in the window, is a later contract migration (FIX-FUL-008 plan, hand-off H-5).
 -- 4. The guard: an ended assignment's reason is fixed, as its end instant already is.
 
 ALTER TABLE fulfillment.assignments ADD COLUMN end_reason text;
@@ -28,7 +33,7 @@ ALTER TABLE fulfillment.assignments
 
 ALTER TABLE fulfillment.assignments
   ADD CONSTRAINT assignments_end_reason_with_end_check
-    CHECK ((ended_at IS NULL) = (end_reason IS NULL));
+    CHECK (end_reason IS NULL OR ended_at IS NOT NULL);
 
 CREATE OR REPLACE FUNCTION fulfillment.assignments_guard() RETURNS trigger
 LANGUAGE plpgsql
