@@ -231,3 +231,20 @@ Verdict: no Blocker, one Major, ten minors; mergeable after fixes. Fixed on the 
 | R3 | Client M1: every refusal returns to the choice | unit "review M1: a refusal no other start can cure"; mocked browser "a refusal for the length ..." and "... booking rules (the homeowner times are too soon) ..." (2 failed) |
 | R4 | m4: the meeting's own and latest fitting starts not offered | unit "a meeting that starts off the step ..." and "review m4" (2) |
 | R5 | m5: clashing starts not hidden | unit "review m5" |
+
+### 9.2 Evidence of round 3
+
+| Suite | Result |
+| --- | --- |
+| Battery: install, build, lint, format:check, typecheck, test:architecture (30), contracts:validate, test:contract, events:validate, bundles:check, check-planning-docs (140), workspace:test (1399 passed, 0 failed) | all exit 0 |
+| Fulfillment unit / integration (whole package) | 24 files, 308 passed / 21 files, 373 passed (`schedule-facts` 7, including "review M1" and "review m2") |
+| API unit; API integration (`fulfillment-visit-read`, `fulfillment-matrix`, `bootstrap`, `tech-006-brief`, `vs-004-book-match-dispatch`) | 48 files, 967 passed; 5 files, 82 passed, 2 expected fail (the GAP-1/GAP-2 pins) |
+| Technician app unit | 33 files, 499 passed, 1 todo |
+| Browser: `tech-020` (4 unmocked, 18 mocked, contract-guarded) | 22 passed |
+| Browser: whole technician project (`--no-deps`) | 131 passed |
+
+**Pins:** the single read's preview pin in `visit-allowance.integration.test.ts` is back at 1 (round 2 had moved it to 2); no route, operation, permission or matrix count moved. `TechnicianAppointmentResponse` lost the round-2 `arrival_window_minutes` (never on `main`).
+
+### 9.3 Not run
+
+The repository-wide `pnpm test:integration` and `pnpm test:e2e`; the chromium browser project (no homeowner file changed); the other apps/api integration suites (the shared harness is unchanged); `platform/database` integration (no migration); anything deployed.
