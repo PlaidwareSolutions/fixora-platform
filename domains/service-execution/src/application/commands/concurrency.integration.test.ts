@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Transaction } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { runWithContext } from '@fixora/platform-observability';
@@ -134,15 +135,15 @@ describe('FIX-SVC-002: concurrent decisions and creations', () => {
         const decided = await inTx((tx) => scopeChangeRepository.loadScopeChange(tx, change.id));
         expect(decided?.status === 'APPROVED' || decided?.status === 'REJECTED').toBe(true);
         expect(decided?.version).toBe(change.version + 1);
-        const audits = await inTx(async (tx) => {
-          const rows = await tx.query<{ n: number }>(
-            `SELECT count(*)::int AS n FROM platform.audit_events
-              WHERE resource_id = $1 AND action LIKE 'work-order.scope-change.%' AND action <> 'work-order.scope-change.request'`,
-            [id],
-          );
-          return rows.rows[0]?.n ?? 0;
-        });
-        expect(audits).toBe(1);
+        const audits = (
+          await readAuditEvents(handle.db(), { actorId: party.homeownerUserId })
+        ).filter(
+          (row) =>
+            row.resource_id === id &&
+            (row.action === 'work-order.scope-change.approve' ||
+              row.action === 'work-order.scope-change.reject'),
+        );
+        expect(audits).toHaveLength(1);
       }
     },
   );

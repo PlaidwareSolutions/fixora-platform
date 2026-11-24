@@ -1,4 +1,3 @@
-import type { FulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   type ServiceFulfillmentPort,
@@ -14,8 +13,32 @@ import {
  * the decision pool). Ids, instants and states only; nothing here writes another domain. A provider
  * rejection propagates and the command reads it as `SERVICE_PORT_UNAVAILABLE` (S6).
  */
+/**
+ * The two Fulfillment lookups the adapter reads, declared structurally: this module reaches one
+ * domain's application entry (ARCH_ROUTE_SINGLE_APPLICATION); the bootstrap hands Fulfillment's
+ * `lookups` over, and a change of their shape fails the bootstrap's type check.
+ */
+export interface FulfillmentContextLookups {
+  readonly assignmentContext: (assignmentId: string) => Promise<
+    | {
+        readonly assignmentId: string;
+        readonly serviceRequestId: string;
+        readonly technicianId: string;
+        readonly endedAt: Date | null;
+        readonly liveAppointment: { readonly appointmentId: string; readonly state: string } | null;
+      }
+    | undefined
+  >;
+  readonly requestFacts: (
+    serviceRequestId: string,
+  ) => Promise<
+    | { readonly id: string; readonly propertyId: string; readonly requesterUserId: string }
+    | undefined
+  >;
+}
+
 export function createServiceFulfillmentAdapter(
-  lookups: Pick<FulfillmentApplication['lookups'], 'assignmentContext' | 'requestFacts'>,
+  lookups: FulfillmentContextLookups,
 ): ServiceFulfillmentPort {
   return Object.freeze({
     assignment: async (assignmentId: string) => {

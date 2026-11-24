@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Transaction } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { runWithContext } from '@fixora/platform-observability';
@@ -54,17 +55,26 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
     app = composeFor(db(), world, options);
   };
 
-  const auditCount = async (workOrderId: string, action?: string): Promise<number> =>
-    inTx(async (tx) => {
-      const rows = await tx.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM platform.audit_events
-          WHERE resource_type = 'work_order' AND resource_id = $1 AND ($2::text IS NULL OR action = $2)`,
-        [workOrderId, action ?? null],
-      );
-      return rows.rows[0]?.n ?? 0;
-    });
+  /** The person every staff call of the suite runs as, so the audit reader can find the rows. */
+  const STAFF = op();
+  /** The audit rows of one work order and action, read through the platform's test reader by actor. */
+  const auditCount = async (
+    workOrderId: string,
+    action: string,
+    actors: readonly string[] = [STAFF],
+  ): Promise<number> => {
+    const rows = (
+      await Promise.all(actors.map((actorId) => readAuditEvents(db(), { actorId })))
+    ).flat();
+    return rows.filter(
+      (row) =>
+        row.resource_type === 'work_order' &&
+        row.resource_id === workOrderId &&
+        row.action === action,
+    ).length;
+  };
 
-  const create = async (party: Party, staff = op()) =>
+  const create = async (party: Party, staff = STAFF) =>
     inTx((tx) =>
       app.commands.createWorkOrder(tx, {
         actor: user(staff),
@@ -376,7 +386,9 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         ),
       );
       expect(task.outcome).toBe('changed');
-      expect(await auditCount(id, 'work-order.scope-change.approve')).toBe(1);
+      expect(await auditCount(id, 'work-order.scope-change.approve', [party.homeownerUserId])).toBe(
+        1,
+      );
     });
 
     test('a stale change version or proposal is a conflict and writes nothing', async () => {
@@ -408,7 +420,9 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       );
       expect(after.work_order_state).toBe('SCOPE_CHANGE_PENDING');
       expect(after.pending?.version).toBe(change.version);
-      expect(await auditCount(id, 'work-order.scope-change.approve')).toBe(0);
+      expect(await auditCount(id, 'work-order.scope-change.approve', [party.homeownerUserId])).toBe(
+        0,
+      );
     });
 
     test('anyone but the creator gets the non-participant answer; a rejection waits in CUSTOMER_REJECTED', async () => {
@@ -583,7 +597,7 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         signedOffByUserId: party.homeownerUserId,
         recordedByUserId: staff,
       });
-      expect(await auditCount(id, 'work-order.signoff.recorded-for-homeowner')).toBe(1);
+      expect(await auditCount(id, 'work-order.signoff.recorded-for-homeowner', [staff])).toBe(1);
 
       // the outcome needs the governed list (OD-SVC-002-02)
       const outcome = () =>
