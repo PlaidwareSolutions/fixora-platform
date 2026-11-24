@@ -80,7 +80,7 @@ Nothing for Wave 4 is prepared yet, so Staging must refuse. Record each answer w
 | --- | --- | --- |
 | Staff A | `listPolicies` | no active version of `fulfillment.scheduling`, `fulfillment.matching` or `fulfillment.eligibility-freshness` |
 | Staff A | `listOpenDispatchExceptions` | no entry for this run's homeowner (earlier synthetic entries, if any, are noted, not touched) |
-| Homeowner | book from the published result of phase 3 (the screen of phase 4, or the call of phase 4 when R-2 is closed by the script route) | refused 422 `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`; nothing is created. **This refusal needs the published result first**: a case that is not ready is refused earlier with `FULFILLMENT_TRADE_NOT_BOOKABLE` (`apps/api/src/routes/fulfillment.ts` lines 404 to 408), so this row runs after phase 3 |
+| Homeowner | book from the published result of phase 3 (the screen of phase 4, or the call of phase 4 when R-2 is closed by the script route) | refused 422 `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`; nothing is created. **This refusal needs the published result first, with its trade**: a case that is not ready, or whose result names no trade, is refused earlier with `FULFILLMENT_TRADE_NOT_BOOKABLE` (the booking route, `apps/api/src/routes/fulfillment.ts`), so this row runs after phase 3 |
 | Technician | Job offers page | "No offers right now" |
 
 Do not call `startMatching`, `generateMatchCandidates` or `offerJob` while no policy is active: those do not refuse, they route the request to manual dispatch (`NO_ACTIVE_POLICY`) and write.
@@ -133,7 +133,7 @@ The booking route accepts only a case of the property in `PRELIMINARY_RESULT_REA
 3. Staff A: `routeHeldCaseToReview`, `diagnosticId`, body `{"expected_version": n}`.
 4. Staff A: `listHumanReviewQueue`; keep the review id. `getDiagnosticEvidence`, `diagnosticId` (at least one verified, processed upload is needed, or the conclusion is refused `DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT`).
 5. Staff A: `startHumanReview`, `reviewId`, body `{"expected_version": n}`.
-6. Staff A: `concludeHeldCaseWithResult`, `reviewId`, body `{"expected_version": n, "recommendation_code": "<CODE>"}`, where `<CODE>` is the fixture code the lead names (no vocabulary exists; no figure, no do-it-yourself word). Staging is not a release composition, so the approved-code list is not applied to this path.
+6. Staff A: `concludeHeldCaseWithResult`, `reviewId`, body `{"expected_version": n, "recommendation_code": "<CODE>", "trade_code": "<TRADE>"}`, where `<CODE>` is the fixture code the lead names (no vocabulary exists; no figure, no do-it-yourself word) and `<TRADE>` is the trade the run books (B8: one of `HVAC`, `PLUMBING`, `ELECTRICAL`, already created). The reviewer names the bookable trade with the result (FIX-DIAG-010; founder round 20, D-2b): without it the result is published but **not bookable** (`FULFILLMENT_TRADE_NOT_BOOKABLE`), and the trade cannot be corrected afterwards, so run it with `--dry-run` first and read the body. Staging is not a release composition, so the approved-code list is not applied to this path. Then `getAITrace`, `diagnosticId`: `results[0].trade_code` is `<TRADE>`.
 7. Homeowner: `/diagnose/result?case=<caseId>` shows "Your result". Keep the case id and the property id.
 
 **Order:** run phase 3 before phase 2. The booking refusal of phase 1 needs this published result and no scheduling version, so record it now, then author the versions. If the versions already exist, the refusal is proved in CI only (Part 1 test 0); say so in the record.
@@ -143,7 +143,7 @@ The booking route accepts only a case of the property in `PRELIMINARY_RESULT_REA
 | Way | Steps |
 | --- | --- |
 | Screen (R-2 option A) | On the result page, under "Booking", follow "Request a technician". On the request page ("When are you available?") tick one window that starts at least 24 hours and at most 14 days from now, then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address |
-| Script (R-2 option B, the Homeowner's own session) | `createServiceRequest`, body from a file (`--body-file`): `{"property_id": "<propertyId>", "diagnostic_case_id": "<caseId>", "trade_code": "<TRADE>", "urgency": "STANDARD", "availability_windows": [{"starts_at": "<T+30h>", "ends_at": "<T+34h>"}]}`. Check the actor line is the Homeowner before typing `yes`. Then the Homeowner opens `/diagnose/request?request=<id>` |
+| Script (R-2 option B, the Homeowner's own session) | `createServiceRequest`, body from a file (`--body-file`): `{"property_id": "<propertyId>", "diagnostic_case_id": "<caseId>", "urgency": "STANDARD", "availability_windows": [{"starts_at": "<T+30h>", "ends_at": "<T+34h>"}]}` (the trade is the one the reviewer named in phase 3; a `trade_code` that differs from it is refused, FIX-DIAG-010). Check the actor line is the Homeowner before typing `yes`. Then the Homeowner opens `/diagnose/request?request=<id>` |
 
 This is request **M** (the main journey). Book request **F** (the forced-failure run) the same way at once, with a window on another day; it is used in phase 9.
 

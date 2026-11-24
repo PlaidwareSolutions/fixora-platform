@@ -413,9 +413,12 @@ describe('FIX-DIAG-002 review fixes', () => {
     const p2 = await publish();
     expect(p2.data.version).toBe(p1.data.version);
     const recs = await inTx((tx) =>
-      tx.query('SELECT 1 FROM diagnosis.recommendations WHERE diagnostic_case_id = $1', [c.caseId]),
+      tx.query('SELECT trade_code FROM diagnosis.recommendations WHERE diagnostic_case_id = $1', [
+        c.caseId,
+      ]),
     );
-    expect(recs.rows).toHaveLength(1);
+    // FIX-DIAG-010 (D-10): the AI publish path names no bookable trade
+    expect(recs.rows).toEqual([{ trade_code: null }]);
     // another operation under the same id is still refused
     expect(
       (

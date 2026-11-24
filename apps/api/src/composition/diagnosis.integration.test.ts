@@ -5,6 +5,7 @@ import {
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
+  createStaticTradeCatalog,
 } from '@fixora/domain-diagnosis-ai/application';
 import type { Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
@@ -62,6 +63,7 @@ describe('the API composition governs the evidence-return count', () => {
         consent: createStaticMediaConsent(),
         safety,
         retentionHold: { isHeld: () => Promise.resolve(false) },
+        tradeCatalog: createStaticTradeCatalog(),
         environment,
         outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       });
@@ -167,6 +169,7 @@ describe('the API composition governs the evidence-return count', () => {
         consent: createStaticMediaConsent(),
         safety: createStaticSafetyPolicy(),
         retentionHold: { isHeld: () => Promise.resolve(false) },
+        tradeCatalog: createStaticTradeCatalog(),
         environment,
         outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       };
@@ -264,6 +267,7 @@ describe('the API composition carries the decided media limits', () => {
       consent,
       safety: createStaticSafetyPolicy(),
       retentionHold: { isHeld: () => Promise.resolve(false) },
+      tradeCatalog: createStaticTradeCatalog(),
       environment: 'staging',
       outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       objectStore: createMemoryObjectStore(),
@@ -430,6 +434,7 @@ describe('the API composition wires the Diagnosis object store (FIX-VS-002 Part 
         consent,
         safety: createStaticSafetyPolicy(),
         retentionHold: { isHeld: () => Promise.resolve(false) },
+        tradeCatalog: createStaticTradeCatalog(),
         environment,
         outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
       },

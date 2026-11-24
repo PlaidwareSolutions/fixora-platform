@@ -10132,7 +10132,7 @@
       "post": {
         "operationId": "concludeHeldCaseWithResult",
         "summary": "Conclude a case held for a person with a reviewer-written result",
-        "description": "ConcludeHeldCaseWithResult (amendments A-20, A-25 to A-30): the named reviewer, the user the review names, concludes a case whose safety check named no active policy with a preliminary result they write: a recommendation code and an optional scope, neither with any price or estimate figure. The result is labelled preliminary and its source is HUMAN_REVIEWED. A refused case (a deny, a check that names a policy and did not allow) is refused with DIAGNOSIS_CASE_HELD and ends only in a safety close; a case whose check allowed uses the ordinary completion; an escalated case is refused. Permission diagnostic.review.complete.",
+        "description": "ConcludeHeldCaseWithResult (amendments A-20, A-25 to A-30): the named reviewer, the user the review names, concludes a case whose safety check named no active policy with a preliminary result they write: a recommendation code and an optional scope, neither with any price or estimate figure, and optionally the one bookable trade the result needs (A-52), checked against Marketplace Supply's trades. The result is labelled preliminary and its source is HUMAN_REVIEWED. A refused case (a deny, a check that names a policy and did not allow) is refused with DIAGNOSIS_CASE_HELD and ends only in a safety close; a case whose check allowed uses the ordinary completion; an escalated case is refused. Permission diagnostic.review.complete.",
         "security": [
           {
             "bearerAuth": []
@@ -10255,6 +10255,8 @@
           "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
           "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
           "DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED",
+          "DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE",
+          "DIAGNOSIS_TRADE_UNKNOWN",
           "DIAGNOSIS_WRITE_REJECTED",
           "EXPECTED_VERSION_INVALID",
           "EXPECTED_VERSION_REQUIRED",
@@ -16558,7 +16560,7 @@
       "post": {
         "operationId": "createServiceRequest",
         "summary": "Create a service request",
-        "description": "CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision. The homeowner states when they are available; booking is refused unless the scheduling policy allows it (fail closed). Permission service-request.create.",
+        "description": "CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner states when they are available; booking is refused unless the scheduling policy allows it (fail closed). Permission service-request.create.",
         "security": [
           {
             "bearerAuth": []
@@ -26579,6 +26581,14 @@
           "notes": {
             "type": "string",
             "maxLength": 4000
+          },
+          "trade_code": {
+            "description": "The one bookable trade this result needs (amendment A-52, FIX-DIAG-010): a code of the trades Marketplace Supply holds (listTradesWithSkills), checked when the result is concluded. Examples, the pilot trades: \"HVAC\", \"PLUMBING\", \"ELECTRICAL\". null or absent: the result names no trade and offers no booking. It cannot be changed once the result is published. An unknown code is DIAGNOSIS_TRADE_UNKNOWN; when the trades cannot be read, DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE (retry). Nothing is written on either.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
           }
         }
       },
@@ -27360,6 +27370,13 @@
             ],
             "additionalProperties": true
           },
+          "trade_code": {
+            "description": "The bookable trade the named reviewer gave this result (A-52), an opaque code of Marketplace Supply's trades, or null: the result names no trade and offers no booking. Always sent by the server. No trade name and no booking data (the booking offer is Fulfillment's read).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "presentation": {
             "description": "The governed wording of the result screen (A-45). The client adds no wording of its own.",
             "type": "object",
@@ -27704,11 +27721,12 @@
         }
       },
       "AITraceResponse": {
-        "description": "The analyses of a case with their version references.",
+        "description": "The analyses of a case with their version references, and its recorded results (A-52).",
         "type": "object",
         "required": [
           "diagnostic_case_id",
-          "analyses"
+          "analyses",
+          "results"
         ],
         "additionalProperties": false,
         "properties": {
@@ -27756,6 +27774,51 @@
                 },
                 "property_context_version": {
                   "type": "integer"
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "results": {
+            "description": "The recorded results of the case (A-52), so a reviewer reads back what was stored: identifiers and codes only, no scope, notes or wording.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "recommendation_id",
+                "recommendation_code",
+                "source_type",
+                "human_review_id",
+                "trade_code",
+                "recorded_at"
+              ],
+              "properties": {
+                "recommendation_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "recommendation_code": {
+                  "type": "string"
+                },
+                "source_type": {
+                  "type": "string"
+                },
+                "human_review_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "trade_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "recorded_at": {
                   "type": "string",
@@ -29160,12 +29223,11 @@
         }
       },
       "CreateServiceRequestRequest": {
-        "description": "The booking: the property, the case it is made from, the trade, standard urgency and the windows in which the homeowner is available.",
+        "description": "The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's.",
         "type": "object",
         "required": [
           "property_id",
           "diagnostic_case_id",
-          "trade_code",
           "urgency",
           "availability_windows"
         ],
@@ -29180,6 +29242,7 @@
             "format": "uuid"
           },
           "trade_code": {
+            "description": "Optional, kept for compatibility: the trade is taken from the published result. When sent it must be that same trade, or the booking is refused FULFILLMENT_TRADE_NOT_BOOKABLE.",
             "type": "string"
           },
           "urgency": {

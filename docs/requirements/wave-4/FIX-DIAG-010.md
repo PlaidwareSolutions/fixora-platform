@@ -1,6 +1,6 @@
 # FIX-DIAG-010 - Diagnosis & AI: the reviewer names the bookable trade on a published result
 
-**Status:** READY  
+**Status:** IN PROGRESS (built on `req/FIX-DIAG-010-reviewer-trade`; plan `docs/implementation/FIX-DIAG-010-plan.md`)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 17 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  

@@ -65,6 +65,7 @@ import {
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
+  createTradeCatalogAdapter,
   createRetentionHoldAdapter,
   createSafetyPolicyAdapter,
 } from './composition/diagnosis.js';
@@ -91,6 +92,7 @@ import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
+import { readBookingCase } from './composition/diagnosis-booking.js';
 import { apiRoutes } from './routes/index.js';
 
 export interface ApiBootstrapOptions {
@@ -345,6 +347,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       consent: createMediaConsentAdapter(identityFacade),
       safety: createSafetyPolicyAdapter(trustRiskFacade),
       retentionHold: createRetentionHoldAdapter(trustRiskFacade),
+      // FIX-DIAG-010 (A-52): the reviewer's bookable trade, checked against Supply's trades through
+      // Supply's facade on the decision pool (ADR-0011 S2, P1)
+      tradeCatalog: createTradeCatalogAdapter(
+        createMarketplaceSupplyFacade({ database: decisionDatabase }),
+      ),
       environment: config.runtime.APP_ENV,
       outbox,
       ...(objectStore === undefined ? {} : { objectStore }),
@@ -502,16 +509,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             // FIX-TECH-006 (R1, S4): the technician brief, composed over Diagnosis and Home Intelligence
             technicianBrief: composeTechnicianBrief({ diagnosis, home: homeIntelligence }),
             // S4: the case a booking is made from; `undefined` when unknown
-            diagnosisCase: async (caseId) => {
-              try {
-                const found = await diagnosis.queries.getDiagnosticCase(caseId);
-                return { propertyId: found.property_id, status: found.status };
-              } catch (error) {
-                if (isAppError(error) && error.code === 'DIAGNOSIS_CASE_NOT_FOUND')
-                  return undefined;
-                throw error;
-              }
-            },
+            // FIX-DIAG-010 (D-9): the case and the trade its reviewer gave the published result
+            diagnosisCase: (caseId) => readBookingCase(diagnosis.queries, caseId),
             // S4: the property's area and the geography scope of its policy subject
             propertyArea: async (propertyId) => {
               let property;

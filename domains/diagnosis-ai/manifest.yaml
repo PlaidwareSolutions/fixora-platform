@@ -158,6 +158,12 @@ ports:
     provider: trust-risk
     operation: GetRetentionHolds
     kind: query
+  # Amendment A-52 (2026-11-24, FIX-DIAG-010): the reviewer's bookable trade is checked against
+  # Marketplace Supply's trades (Diagnosis keeps no trade list)
+  - port: TradeCatalog
+    provider: marketplace-supply
+    operation: ListTrades
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

@@ -121,6 +121,14 @@ A new edge that would close a cycle uses route composition instead (S4).
 | Marketplace Supply | Trust & Risk | `EvaluatePolicy` for the onboarding step gates (a throw, an undeclared policy or a `review` is undetermined and goes to a person); the eligibility block state, unknown until FIX-RISK-010; the hold query is reserved for the evidence deletion path, which does not exist yet |
 | Marketplace Supply | Home Intelligence | `ServiceAreaPort` over `getGeographyPath` for the eligibility service-area input (a failed read is unknown); a zone write's service regions are not a port: the route confirms them (S4, FIX-HOME-006) |
 
+### Wave 4 port (FIX-DIAG-010; recorded by engineering, no decision changes)
+
+*Amendment, 2026-11-24.* Diagnosis & AI declares one more port under `src/application/ports/` (S2), implemented in `apps/api/src/composition/diagnosis.ts` over Marketplace Supply's facade on the decision pool (P1; the facade calls no other domain, P2). A failure, or an answer that is not a list of codes, fails closed (S6). The graph stays acyclic: Marketplace Supply declares no port, and nothing reaches Diagnosis by a port (Marketplace Fulfillment reads Diagnosis by route composition, S4).
+
+| Consumer | Provider | Port and what it decides |
+| --- | --- | --- |
+| Diagnosis & AI | Marketplace Supply | `TradeCatalog` over `listTradeCodes` (`ListTrades`): whether the bookable trade a reviewer names on a result is one Supply holds (Diagnosis amendment A-52); unknown is `DIAGNOSIS_TRADE_UNKNOWN`, a failed read `DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE` |
+
 ### Wave 1 interactions
 
 | Interaction | Requirements | How it is done |

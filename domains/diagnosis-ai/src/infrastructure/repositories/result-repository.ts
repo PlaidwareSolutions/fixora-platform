@@ -48,8 +48,8 @@ import { assertTransaction, write } from './sql.js';
  */
 
 const INSERT_RECOMMENDATION_SQL = `INSERT INTO diagnosis.recommendations
-  (id, diagnostic_case_id, ai_analysis_id, human_review_id, recommendation_code, source_type, confidence, recorded_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${RECOMMENDATION_COLUMNS}`;
+  (id, diagnostic_case_id, ai_analysis_id, human_review_id, recommendation_code, source_type, confidence, recorded_at, trade_code)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${RECOMMENDATION_COLUMNS}`;
 const LIST_RECOMMENDATIONS_SQL = `SELECT ${RECOMMENDATION_COLUMNS} FROM diagnosis.recommendations
   WHERE diagnostic_case_id = $1 ORDER BY recorded_at, id`;
 const INSERT_SCOPE_SQL = `INSERT INTO diagnosis.preliminary_scopes
@@ -107,6 +107,14 @@ export function createResultRepository(): ResultRepository {
         'null or 0..1',
       );
       assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a Date');
+      const tradeCode = input.tradeCode ?? null;
+      // FIX-DIAG-010 (A-52): a trade is a reviewer's statement; the table refuses it on an AI row too
+      assertThat(
+        tradeCode === null || (isCode(tradeCode) && input.sourceType === 'HUMAN_REVIEWED'),
+        operation,
+        'tradeCode',
+        'null, or an upper-case code on a HUMAN_REVIEWED recommendation',
+      );
       const row = (
         await write<RecommendationRow>(tx, INSERT_RECOMMENDATION_SQL, [
           id,
@@ -117,6 +125,7 @@ export function createResultRepository(): ResultRepository {
           input.sourceType,
           input.confidence ?? null,
           input.recordedAt,
+          tradeCode,
         ])
       ).rows[0];
       if (row === undefined)

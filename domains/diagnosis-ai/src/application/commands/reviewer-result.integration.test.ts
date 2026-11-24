@@ -26,6 +26,7 @@ import {
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
+  createStaticTradeCatalog,
 } from '../../contracts/application.js';
 import {
   type TestHandle,
@@ -93,6 +94,8 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
   let app!: DiagnosisApplication;
   const consent = createStaticMediaConsent();
   const safety = createStaticSafetyPolicy();
+  // FIX-DIAG-010: Supply's trades as the port answers them (the pilot list of founder round 20)
+  const trades = createStaticTradeCatalog(['ELECTRICAL', 'HVAC', 'PLUMBING']);
   const store = createMemoryObjectStore();
   const identity = {
     service_name: 'fixora-api',
@@ -134,6 +137,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
       },
       consent,
       safety,
+      tradeCatalog: trades,
       objectStore: store,
       audit: (tx, input) => {
         auditActors.add(input.actor.id);
@@ -433,6 +437,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
       'outcome',
       'recommendation_id',
       'scope_version',
+      'trade_code',
     ]);
     expect(summary).toMatchObject({
       case_status: 'CUSTOMER_DECISION',
@@ -1261,6 +1266,8 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
         'scope',
         'status',
         'technician_confirmed',
+        // FIX-DIAG-010 (A-52): the reviewer's bookable trade, an opaque code or null
+        'trade_code',
       ].sort(),
     );
     expect(Object.keys(placeholder.presentation).sort()).toEqual(
@@ -1676,5 +1683,228 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
         serviceRequestId: newId(),
       }),
     ).toThrow(TypeError);
+  });
+
+  // ---- FIX-DIAG-010 (A-52): the reviewer names the bookable trade -----------------------------
+
+  const tradeOf = async (caseId: string): Promise<unknown> =>
+    (
+      await inTx((tx) =>
+        tx.query<{ trade_code: string | null }>(
+          'SELECT trade_code FROM diagnosis.recommendations WHERE diagnostic_case_id = $1',
+          [caseId],
+        ),
+      )
+    ).rows.map((r) => r.trade_code);
+  /** The constraint a database refusal names (the driver error is the AppError's cause). */
+  const constraintOf = async (work: Promise<unknown>): Promise<string> => {
+    try {
+      await work;
+    } catch (error) {
+      let current: unknown = error;
+      while (typeof current === 'object' && current !== null) {
+        const { constraint, cause } = current as { constraint?: unknown; cause?: unknown };
+        if (typeof constraint === 'string') return constraint;
+        current = cause;
+      }
+      return 'NO_CONSTRAINT';
+    }
+    throw new Error('expected a refusal');
+  };
+  const concludeAudit = async (reviewId: string) =>
+    (await auditRowsOf([reviewId])).filter(
+      (r) => r.action === 'diagnostic-review.conclude-with-result',
+    );
+
+  test('T-01: a trade Supply holds is stored with the result, audited, read back by staff and the household; events are unchanged', async () => {
+    const c = await inReview(NO_POLICY);
+    const reads = trades.reads;
+    await conclude(c.reviewId, c.version, user(c.reviewer), { trade_code: 'HVAC' });
+    expect(trades.reads).toBe(reads + 1);
+    expect(await tradeOf(c.caseId)).toEqual(['HVAC']);
+    const audit = await concludeAudit(c.reviewId);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.after_summary).toMatchObject({ trade_code: 'HVAC' });
+    // the household's result: an opaque code, nothing else of booking
+    const result = await app.queries.getPreliminaryResult(c.caseId);
+    expect(result.trade_code).toBe('HVAC');
+    expect(JSON.stringify(result)).not.toMatch(/booking_offer|allowed_windows|urgency/);
+    // the reviewer's read-back: what was recorded, with its source (the review) and its time
+    const trace = await app.queries.getAITrace(c.caseId);
+    expect(trace.results).toHaveLength(1);
+    expect(trace.results[0]).toMatchObject({
+      recommendation_code: 'TEST_RECOMMENDATION',
+      source_type: 'HUMAN_REVIEWED',
+      human_review_id: c.reviewId,
+      trade_code: 'HVAC',
+    });
+    expect(Object.keys(trace.results[0] ?? {}).sort()).toEqual([
+      'human_review_id',
+      'recommendation_code',
+      'recommendation_id',
+      'recorded_at',
+      'source_type',
+      'trade_code',
+    ]);
+    // D-6: the events carry no trade (no consumer reads one; Fulfillment reads at decision time)
+    for (const row of await readOutboxEvents(db(), { aggregateId: c.caseId })) {
+      expect(JSON.stringify(row.payload_json)).not.toContain('HVAC');
+      expect(Object.keys(row.payload_json as object)).not.toContain('trade_code');
+    }
+  });
+
+  test('T-02: no trade named (absent or null) publishes the result with no trade; the port is not read', async () => {
+    for (const body of [{}, { trade_code: null }]) {
+      const c = await inReview(NO_POLICY);
+      const reads = trades.reads;
+      const out = await conclude(c.reviewId, c.version, user(c.reviewer), body);
+      expect(out.data.status).toBe('CUSTOMER_DECISION');
+      expect(trades.reads).toBe(reads);
+      expect(await tradeOf(c.caseId)).toEqual([null]);
+      expect((await app.queries.getPreliminaryResult(c.caseId)).trade_code).toBeNull();
+      expect((await concludeAudit(c.reviewId))[0]?.after_summary).toMatchObject({
+        trade_code: null,
+      });
+    }
+  });
+
+  test('T-03: an unknown code, a malformed code and an unreadable catalog are refused and write nothing', async () => {
+    const c = await inReview(NO_POLICY);
+    const before = await snapshot(c.caseId, c.reviewId);
+    const unknown = await refusal(
+      conclude(c.reviewId, c.version, user(c.reviewer), { trade_code: 'ROOFING' }),
+    );
+    expect([unknown.code, unknown.definition.status, unknown.definition.retryable]).toEqual([
+      'DIAGNOSIS_TRADE_UNKNOWN',
+      422,
+      false,
+    ]);
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+    for (const bad of ['hvac', 'HV AC', 7, '']) {
+      expect(
+        (await refusal(conclude(c.reviewId, c.version, user(c.reviewer), { trade_code: bad })))
+          .code,
+        String(bad),
+      ).toBe('DIAGNOSIS_REQUEST_INVALID');
+    }
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+    trades.fail(new Error('supply is down'));
+    try {
+      const down = await refusal(
+        conclude(c.reviewId, c.version, user(c.reviewer), { trade_code: 'HVAC' }),
+      );
+      expect([down.code, down.definition.status, down.definition.retryable]).toEqual([
+        'DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE',
+        503,
+        true,
+      ]);
+      // a result with no trade does not need Supply
+      expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+    } finally {
+      trades.fail(undefined);
+    }
+    // the retry succeeds once Supply answers
+    await conclude(c.reviewId, c.version, user(c.reviewer), { trade_code: 'HVAC' });
+    expect(await tradeOf(c.caseId)).toEqual(['HVAC']);
+  });
+
+  test('T-04 (D-4): the named-reviewer refusal comes first, whatever the trade or the catalog says', async () => {
+    const c = await inReview(NO_POLICY);
+    const before = await snapshot(c.caseId, c.reviewId);
+    const other = user(newId());
+    expect(
+      (await refusal(conclude(c.reviewId, c.version, other, { trade_code: 'ROOFING' }))).code,
+    ).toBe('DIAGNOSIS_ACTOR_NOT_PERMITTED');
+    trades.fail(new Error('supply is down'));
+    try {
+      expect(
+        (await refusal(conclude(c.reviewId, c.version, other, { trade_code: 'HVAC' }))).code,
+      ).toBe('DIAGNOSIS_ACTOR_NOT_PERMITTED');
+    } finally {
+      trades.fail(undefined);
+    }
+    // and the evidence floor (A-27) before the trade too
+    const bare = await inReview(NO_POLICY, 0);
+    expect(
+      (
+        await refusal(
+          conclude(bare.reviewId, bare.version, user(bare.reviewer), { trade_code: 'ROOFING' }),
+        )
+      ).code,
+    ).toBe('DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT');
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+  });
+
+  test('T-05: the trade of a published result cannot change: a second conclusion, a replay and a direct update all leave it', async () => {
+    const op = newId();
+    const c = await inReview(NO_POLICY);
+    await conclude(c.reviewId, c.version, user(c.reviewer), { trade_code: 'HVAC' }, op);
+    // the same operation replayed with another trade: the committed result, nothing applied again
+    const replay = await conclude(
+      c.reviewId,
+      c.version,
+      user(c.reviewer),
+      { trade_code: 'PLUMBING' },
+      op,
+    );
+    expect(replay.outcome).toBe('unchanged');
+    // a new conclusion of the published case is refused by the state machine
+    const now = await caseRow(c.caseId);
+    const second = await refusal(
+      conclude(c.reviewId, now.version, user(c.reviewer), { trade_code: 'PLUMBING' }),
+    );
+    expect(['DIAGNOSIS_REVIEW_COMPLETED', 'DIAGNOSIS_INVALID_STATE_TRANSITION']).toContain(
+      second.code,
+    );
+    expect(await tradeOf(c.caseId)).toEqual(['HVAC']);
+    // the database guard behind the repository (which has no update path)
+    for (const sql of [
+      "UPDATE diagnosis.recommendations SET trade_code = 'PLUMBING' WHERE diagnostic_case_id = $1",
+      'UPDATE diagnosis.recommendations SET trade_code = NULL WHERE diagnostic_case_id = $1',
+    ]) {
+      expect(await constraintOf(inTx((tx) => tx.query(sql, [c.caseId])))).toBe(
+        'recommendations_trade_code_fixed',
+      );
+    }
+    // an update that leaves the trade alone is not the guard's business
+    await inTx((tx) =>
+      tx.query(
+        'UPDATE diagnosis.recommendations SET recorded_at = recorded_at WHERE diagnostic_case_id = $1',
+        [c.caseId],
+      ),
+    );
+    expect(await tradeOf(c.caseId)).toEqual(['HVAC']);
+    expect((await app.queries.getPreliminaryResult(c.caseId)).trade_code).toBe('HVAC');
+  });
+
+  test('T-06 (D-10): an AI result can never carry a trade, and the ordinary completion takes none', async () => {
+    // the table refuses a trade on an AI_INFERRED row, before any key is checked
+    const c = await inReview(NO_POLICY);
+    expect(
+      await constraintOf(
+        inTx((tx) =>
+          tx.query(
+            `INSERT INTO diagnosis.recommendations
+               (diagnostic_case_id, ai_analysis_id, recommendation_code, source_type, recorded_at, trade_code)
+             VALUES ($1, $2, 'TEST_AI', 'AI_INFERRED', now(), 'HVAC')`,
+            [c.caseId, newId()],
+          ),
+        ),
+      ),
+    ).toBe('recommendations_trade_source_check');
+    // CompleteHumanReview writes no result, so it takes no trade: the closed body refuses it
+    const before = await snapshot(c.caseId, c.reviewId);
+    const refused = await refusal(
+      inTx((tx) =>
+        app.commands.completeHumanReview(tx, {
+          actor: user(c.reviewer),
+          operationId: newId(),
+          reviewId: c.reviewId,
+          body: { expected_version: c.version, outcome: 'RESULT_READY', trade_code: 'HVAC' },
+        }),
+      ),
+    );
+    expect(refused.code).toBe('DIAGNOSIS_REQUEST_INVALID');
+    expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
   });
 });

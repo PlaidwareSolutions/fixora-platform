@@ -2,6 +2,7 @@ import type {
   AIAnalysisAggregate,
   DiagnosticCaseAggregate,
   HumanReview,
+  Recommendation,
 } from '../../domain/aggregates/model.js';
 import type { SafetyCheck } from '../../infrastructure/repositories/application-repository.js';
 import type { StatusStep } from '../../domain/value-objects/status-wording.js';
@@ -117,6 +118,12 @@ export interface PreliminaryResultResponse {
   }[];
   /** `content` is `null` in a release composition: approved templates only (A-45, A-46). */
   readonly scope: { readonly scope_version: number; readonly content: unknown } | null;
+  /**
+   * A-52 (FIX-DIAG-010): the bookable trade the named reviewer gave this result, an opaque code of
+   * Marketplace Supply's trades, or `null` (no trade: the result offers no booking). No trade name
+   * and no booking data: the booking offer is Fulfillment's read (FIX-FUL-006).
+   */
+  readonly trade_code: string | null;
   /** The governed wording of the result screen (A-45). No client-side wording. */
   readonly presentation: {
     readonly wording_set_id: string;
@@ -153,6 +160,18 @@ export interface AITraceResponse {
     readonly prompt_version_id: string;
     readonly rule_version_id: string;
     readonly property_context_version: number;
+    readonly recorded_at: string;
+  }[];
+  /**
+   * A-52 (FIX-DIAG-010): the recorded results of the case, so a reviewer reads back what was stored:
+   * identifiers and codes only (no scope, no notes, no wording).
+   */
+  readonly results: readonly {
+    readonly recommendation_id: string;
+    readonly recommendation_code: string;
+    readonly source_type: string;
+    readonly human_review_id: string | null;
+    readonly trade_code: string | null;
     readonly recorded_at: string;
   }[];
 }
@@ -310,6 +329,28 @@ export const toTraceEntry = (a: AIAnalysisAggregate): AITraceResponse['analyses'
     rule_version_id: a.analysis.ruleVersionId,
     property_context_version: a.analysis.propertyContextVersion,
     recorded_at: a.analysis.recordedAt.toISOString(),
+  });
+
+/**
+ * A-52 (FIX-DIAG-010, plan D-7): the bookable trade of a published result, the one rule for the
+ * household's result read and the booking read. The recommendations are in recorded order (a case
+ * has one result); the latest one's trade, and only a person's (`HUMAN_REVIEWED`): an AI result
+ * never names a bookable trade.
+ */
+export function resultTradeCode(recommendations: readonly Recommendation[]): string | null {
+  const latest = recommendations.at(-1);
+  if (latest?.sourceType !== 'HUMAN_REVIEWED') return null;
+  return latest.tradeCode;
+}
+
+export const toResultEntry = (r: Recommendation): AITraceResponse['results'][number] =>
+  Object.freeze({
+    recommendation_id: r.id,
+    recommendation_code: r.recommendationCode,
+    source_type: r.sourceType,
+    human_review_id: r.humanReviewId,
+    trade_code: r.tradeCode,
+    recorded_at: r.recordedAt.toISOString(),
   });
 
 /** Why a case is held (amendments A-13, A-20, A-21): closed values, never free text. */

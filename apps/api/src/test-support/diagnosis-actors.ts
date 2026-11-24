@@ -268,11 +268,14 @@ export async function addProcessedMedia(api: IdentityApi, caseId: string): Promi
  * A case a reviewer concluded with a result (CUSTOMER_DECISION, one HUMAN_REVIEWED recommendation,
  * one processed upload row), over HTTP as the household and the reviewer would (FIX-TECH-006: the
  * brief reads a published result). `scopeProse` is reviewer free text the brief must never serve.
+ * `tradeCode` (FIX-DIAG-010) is the bookable trade the reviewer names; it must already exist in
+ * Supply. Without it the result names no trade and offers no booking.
  */
 export async function publishedCase(
   api: IdentityApi,
   fixtures: DiagnosisActors,
   scopeProse = 'needle-reviewer-prose-about-the-blower',
+  tradeCode?: string,
 ): Promise<{ readonly caseId: string; readonly reviewId: string; readonly assetId: string }> {
   const held = await mediaProcessingCase(api, fixtures, UNRESOLVED_POLICY());
   const assetId = await addProcessedMedia(api, held.caseId);
@@ -297,6 +300,7 @@ export async function publishedCase(
       expected_version: Number(started.data.case_version),
       recommendation_code: 'TEST_INSPECT_BLOWER',
       scope_content: { summary: scopeProse },
+      ...(tradeCode === undefined ? {} : { trade_code: tradeCode }),
     },
   );
   if (done.status !== 200) throw new Error('conclude answered ' + done.status.toString());

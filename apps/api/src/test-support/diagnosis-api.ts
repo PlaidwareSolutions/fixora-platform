@@ -8,9 +8,11 @@ import {
   type MediaConsentPort,
   type MediaLimits,
   type PropertyContext,
+  type TradeCatalogPort,
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
+  createStaticTradeCatalog,
 } from '@fixora/domain-diagnosis-ai/application';
 import type { Database } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
@@ -38,6 +40,11 @@ export function diagnosisRoutesForTests(input: {
   readonly consent?: MediaConsentPort;
   readonly store?: ObjectStore;
   readonly mediaLimits?: MediaLimits;
+  /**
+   * FIX-DIAG-010: the real adapter over Supply's facade (the integration harness, the E2E server);
+   * absent, a fake that holds no trade, so a reviewer's trade is refused as unknown.
+   */
+  readonly tradeCatalog?: TradeCatalogPort;
 }): DiagnosisRoutesOptions & {
   /** The governed settings the application reads each time; a test sets `maxWaitSeconds` (FIX-HO-006). */
   readonly settings: { maxEvidenceReturns: number | null; maxWaitSeconds: number | null };
@@ -72,6 +79,7 @@ export function diagnosisRoutesForTests(input: {
     },
     consent,
     safety,
+    tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
     objectStore: store,
   });
   return {

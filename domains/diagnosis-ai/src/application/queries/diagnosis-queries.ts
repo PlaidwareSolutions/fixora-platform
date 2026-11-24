@@ -35,7 +35,9 @@ import {
   type PreliminaryResultResponse,
   type TechnicianBriefMediaResponse,
   type TechnicianDiagnosticBriefResponse,
+  resultTradeCode,
   toCaseResponse,
+  toResultEntry,
   toReviewResponse,
   toTraceEntry,
 } from './dto.js';
@@ -315,6 +317,8 @@ export const getPreliminaryResult = (
               scope_version: scope.scopeVersion,
               content: deps.runtime.release ? null : scope.content,
             },
+      // A-52: the reviewer's bookable trade, or null; the same rule as the booking read
+      trade_code: resultTradeCode(recommendations),
       presentation: resultPresentation(
         wording,
         recommendations.map((r) => r.sourceType),
@@ -394,6 +398,10 @@ export const getAITrace = (deps: QueryDeps, caseId: string): Promise<AITraceResp
     Object.freeze({
       diagnostic_case_id: aggregate.case.id,
       analyses: (await deps.runtime.analyses.listAnalyses(tx, aggregate.case.id)).map(toTraceEntry),
+      // A-52: the recorded results, so the reviewer reads back the trade they named
+      results: (await deps.runtime.results.listRecommendations(tx, aggregate.case.id)).map(
+        toResultEntry,
+      ),
     }),
   );
 

@@ -6,6 +6,7 @@ import {
   GOVERNED_EVIDENCE_RETURNS,
   composeDiagnosis,
   createRetentionHoldAdapter,
+  createTradeCatalogAdapter,
   diagnosisApplicationOptions,
 } from './diagnosis.js';
 
@@ -26,6 +27,7 @@ const deps = (environment: 'development' | 'staging' | 'production') =>
     consent: { readMediaConsent: () => Promise.reject(new Error('unused')) },
     safety: { evaluateSafetyCheck: () => Promise.reject(new Error('unused')) },
     retentionHold: { isHeld: () => Promise.reject(new Error('unused')) },
+    tradeCatalog: { isKnownTrade: () => Promise.reject(new Error('unused')) },
     environment,
     outbox: { append: () => Promise.reject(new Error('unused')) },
   }) as never;
@@ -92,5 +94,39 @@ describe('the retention-hold adapter', () => {
         subject,
       ),
     ).rejects.toThrow('facade down');
+  });
+});
+
+describe('the trade-catalog adapter (FIX-DIAG-010 D-3; ADR-0011 S6)', () => {
+  const facade = (answer: () => Promise<unknown>) =>
+    createTradeCatalogAdapter({ listTradeCodes: answer as () => Promise<readonly string[]> });
+
+  test('a code Supply holds is known; any other code is not', async () => {
+    const adapter = facade(() => Promise.resolve(['ELECTRICAL', 'HVAC', 'PLUMBING']));
+    expect(await adapter.isKnownTrade('HVAC')).toBe(true);
+    expect(await adapter.isKnownTrade('ROOFING')).toBe(false);
+    // exact codes only: no case folding, no prefix match
+    expect(await adapter.isKnownTrade('HVA')).toBe(false);
+  });
+
+  test('a failed read and a malformed answer reject, which the command reads as unavailable', async () => {
+    await expect(
+      facade(() => Promise.reject(new Error('down'))).isKnownTrade('HVAC'),
+    ).rejects.toThrow('down');
+    await expect(facade(() => Promise.resolve(null)).isKnownTrade('HVAC')).rejects.toThrow(
+      'not a list of codes',
+    );
+    await expect(facade(() => Promise.resolve(['HVAC', 7])).isKnownTrade('HVAC')).rejects.toThrow(
+      'not a list of codes',
+    );
+  });
+
+  test('the composition passes the port through to the application', () => {
+    const tradeCatalog = facade(() => Promise.resolve([]));
+    const options = diagnosisApplicationOptions({
+      ...(deps('staging') as object),
+      tradeCatalog,
+    } as never);
+    expect(options.tradeCatalog).toBe(tradeCatalog);
   });
 });

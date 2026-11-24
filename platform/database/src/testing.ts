@@ -210,6 +210,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  // diagnosis-result-trade.sql (FIX-DIAG-010; the lead allots its number at merge)
+  'diagnosis.recommendations_trade_guard()',
   // 0057_service-rejection-path-and-completion-decision.sql (FIX-SVC-002)
   'service.rejection_path_choices_guard()',
   // 0055 (FIX-COM-001)
