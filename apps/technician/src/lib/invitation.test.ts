@@ -64,7 +64,8 @@ describe('stepOf (the sign-in round-trip decision: sign in on the same page, sec
   it('waits for the link reading and the session', () => {
     expect(stepOf(undefined, 'signed_in', false, undefined)).toBe('loading');
     expect(stepOf('token', 'restoring', false, undefined)).toBe('loading');
-    expect(stepOf('token', 'signing_in', false, undefined)).toBe('loading');
+    // a sign-in under way keeps the form mounted, so the code box shows once the code is sent
+    expect(stepOf('token', 'signing_in', false, undefined)).toBe('sign_in');
   });
   it('asks a signed-out invitee to sign in on the page, and a signed-in one to confirm', () => {
     expect(stepOf('token', 'signed_out', false, undefined)).toBe('sign_in');
