@@ -39,7 +39,9 @@ jobs:
     # 25 stopped fitting when FIX-FUL-002 Part A's integration suites landed: a cold-cache main
     # run takes ~26 min and a timed-out job reports as "cancelled", which reads like the runner
     # gremlin. One job, no added parallelism; the cap only bounds a hung run.
-    timeout-minutes: 40
+    # 40 stopped fitting on 2026-11-24 (main run 45430345423: a slow runner took 40 min where the
+    # same suites take 33); raised as the Wave 4 to 7 suites land.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
