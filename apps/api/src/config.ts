@@ -1,5 +1,4 @@
 import { type MediaLimits, mediaLimitsFromValues } from '@fixora/domain-diagnosis-ai/application';
-import type { EvidenceLimits } from '@fixora/domain-marketplace-supply/application';
 import {
   type AppEnvironment,
   type SectionValues,
@@ -139,6 +138,16 @@ export const apiSection = defineSection('api', {
 
 export type ApiConfig = SectionValues<typeof apiSection.fields>;
 
+/**
+ * The credential document limits as the API reads them (OD-SUP-002-01). The shape is the Supply
+ * application's `EvidenceLimits`, declared here so this module reaches one domain only
+ * (ARCH_ROUTE_SINGLE_APPLICATION); the composition hands it over structurally.
+ */
+export interface EvidenceLimitsSettings {
+  readonly allowedContentTypes: readonly string[];
+  readonly maxSizeBytes: number;
+}
+
 /** The settings the server needs, in the vocabulary of the code rather than of the environment. */
 export interface ApiSettings {
   readonly port: number;
@@ -165,7 +174,7 @@ export interface ApiSettings {
    * FIX-VS-003 (OD-SUP-002-01, decided 2026-11-08): the credential document limits, or `null` while
    * the two SUPPLY_EVIDENCE_* keys are unset, in which case document uploads keep refusing.
    */
-  readonly evidenceLimits: EvidenceLimits | null;
+  readonly evidenceLimits: EvidenceLimitsSettings | null;
 }
 
 /**
@@ -200,7 +209,7 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
 }
 
 /** The credential document limits: both SUPPLY_EVIDENCE_* keys or none; a refusal names the keys. */
-function evidenceLimitsFrom(config: ApiConfig): EvidenceLimits | null {
+function evidenceLimitsFrom(config: ApiConfig): EvidenceLimitsSettings | null {
   const types = config.SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES;
   const size = config.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;
   if (types === undefined && size === undefined) return null;
