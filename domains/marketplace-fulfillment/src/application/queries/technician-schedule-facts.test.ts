@@ -1,6 +1,8 @@
+import { AppError } from '@fixora/platform-errors';
 import { describe, expect, it } from 'vitest';
 
 import type { AvailabilityWindowRecord, ServiceRequest } from '../../domain/aggregates/model.js';
+import { CONTEXT_INVALID } from '../commands/application.test-support.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import { arrivalMinutesByRequest, timeZonesByRegion } from './technician-schedule-facts.js';
 
@@ -124,6 +126,28 @@ describe('review M1: a version that denies the request states no length', () => 
     ]);
     expect([got.get('ok'), got.get('far')]).toEqual([120, null]);
     expect(previews).toHaveLength(1);
+  });
+});
+
+describe('review note: a context the schema refuses lets the next request of the scope ask', () => {
+  it('CONTEXT_INVALID for the first request is not "no version": the second asks and both get the length', async () => {
+    const { rt, previews } = runtime();
+    const base = (rt.policy as unknown as { preview: (ask: unknown) => Promise<unknown> }).preview;
+    let first = true;
+    (rt.policy as unknown as { preview: (ask: unknown) => Promise<unknown> }).preview = (ask) => {
+      if (first) {
+        first = false;
+        previews.push(ask);
+        return Promise.reject(new AppError(CONTEXT_INVALID));
+      }
+      return base(ask);
+    };
+    const got = await arrivalMinutesByRequest(rt, [
+      { request: request('a', { geography: {} }), windows: [window] },
+      { request: request('b', { geography: {} }), windows: [window] },
+    ]);
+    expect([got.get('a'), got.get('b')]).toEqual([120, 120]);
+    expect(previews).toHaveLength(2);
   });
 });
 
