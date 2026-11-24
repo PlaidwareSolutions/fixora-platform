@@ -102,6 +102,29 @@ describe('the install offer', () => {
     expect(again.offer()).toBe('none');
   });
 
+  it('the first task belongs to the person: a sign-out clears it, the dismissal stays with the device (T-IN-9, review m11)', () => {
+    const first = setup();
+    first.install.firstTaskCompleted();
+    first.install.promptAvailable(prompt('accepted').deferred);
+    expect(first.offer()).toBe('prompt');
+    first.install.signedOut();
+    expect(first.offer()).toBe('none');
+    // the next person on this device starts without the flag: no offer at their first launch
+    const next = setup(first.storage);
+    next.install.promptAvailable(prompt('accepted').deferred);
+    expect(next.offer()).toBe('none');
+    expect(JSON.parse(first.storage.getItem('fixora.homeowner.pwa') ?? '{}')).toEqual({
+      firstTask: false,
+      dismissed: false,
+      v: 1,
+    });
+    // a dismissal survives a sign-out
+    next.install.firstTaskCompleted();
+    next.install.dismiss();
+    next.install.signedOut();
+    expect(setup(first.storage).install.getSnapshot().dismissed).toBe(true);
+  });
+
   it('a "no" in the browser’s own prompt counts as dismissed (T-IN-5)', async () => {
     const { install, offer, reports } = setup();
     install.firstTaskCompleted();

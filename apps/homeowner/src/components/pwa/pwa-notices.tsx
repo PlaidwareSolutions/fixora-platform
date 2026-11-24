@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { isCriticalPath } from '../../lib/pwa/critical';
@@ -39,10 +39,17 @@ export function PwaNotices() {
   useEffect(() => {
     pwa.install.shown(offer);
   }, [pwa, offer]);
-  if (notice !== 'none') {
-    return (
+  const status = useRef<HTMLDivElement>(null);
+  const applying = notice === 'applying' || notice === 'applying_held';
+  useEffect(() => {
+    // the button that had focus is gone: focus the status text, never the page body (review m10)
+    if (applying) status.current?.focus();
+  }, [applying]);
+  return (
+    <>
       <UpdateNoticeView
         notice={notice}
+        statusRef={status}
         onUpdate={() => {
           pwa.updates.apply();
         }}
@@ -50,18 +57,16 @@ export function PwaNotices() {
           pwa.updates.dismiss();
         }}
       />
-    );
-  }
-  return (
-    <InstallOfferView
-      offer={offer}
-      onInstall={() => {
-        void pwa.install.accept();
-      }}
-      onDismiss={() => {
-        pwa.install.dismiss();
-      }}
-    />
+      <InstallOfferView
+        offer={offer}
+        onInstall={() => {
+          void pwa.install.accept();
+        }}
+        onDismiss={() => {
+          pwa.install.dismiss();
+        }}
+      />
+    </>
   );
 }
 

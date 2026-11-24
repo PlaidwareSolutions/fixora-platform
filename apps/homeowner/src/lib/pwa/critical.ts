@@ -1,65 +1,85 @@
-import type { ApiClient } from '@fixora/api-client';
-
-import type { ClientReporter } from '../reporting';
-import { FIRST_TASK_EVENTS } from './install-controller';
+import { type ClientReporter, FIRST_TASK_EVENTS } from '../reporting';
+import { ROUTES } from '../routes';
 
 /**
  * The critical workflows (FIX-HO-018 D6): the pages where a reload would lose work the person has
- * not sent, or interrupt a ceremony. On these pages no update or install offer is shown and an
- * update is never applied (a required update, `CLIENT_VERSION_UNSUPPORTED`, is still shown: the
- * server already refuses this build's writes).
+ * not sent, or interrupt a ceremony. On these pages no update or install offer is shown, an update
+ * is never applied, and a reload the person already asked for waits until they leave.
  *
- * The requirement names capture and upload (FIX-HO-005), scope approval (FIX-HO-012), sign-off
- * (FIX-HO-014) and payment. The last three have no screen yet: each of those requirements adds its
- * path here (plan hand-off H-2). The forms below hold typed work only in memory.
+ * Built from the route table (review m7), so a renamed route cannot silently drop out. Every page
+ * under `src/app` must be classified either here or in `NON_CRITICAL_PAGES` with a reason;
+ * `critical.test.ts` walks `src/app` and fails on a page in neither list, so a new page forces a
+ * decision. Scope approval (FIX-HO-012), sign-off (FIX-HO-014) and payment add their routes here
+ * with their screens (plan hand-off H-2).
  */
-export const CRITICAL_PATHS: ReadonlySet<string> = new Set([
+
+/** A placeholder for a dynamic segment (`/households/[householdId]`). */
+const SEGMENT = '__segment__';
+
+/** The path of a route (the route functions may add a query; only the path is matched). */
+function pathOf(route: string): string {
+  return route.split('?')[0] ?? route;
+}
+
+export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   // FIX-HO-005: capture and upload (media is in memory until uploaded)
-  '/diagnose/capture',
+  [pathOf(ROUTES.diagnoseCapture(SEGMENT))]: 'capture and upload',
   // FIX-HO-004: the guided questions (unsaved answers are in memory)
-  '/diagnose/intake',
+  [ROUTES.diagnoseIntake]: 'unsaved answers',
   // FIX-HO-008: availability windows being chosen
-  '/diagnose/book',
+  [pathOf(ROUTES.diagnoseBook(SEGMENT))]: 'availability being chosen',
   // FIX-HO-002: the address and the equipment step
-  '/property/onboard',
-  '/property/onboard/equipment',
-  // FIX-HO-021 and FIX-HO-001: account forms, the passkey ceremony and the sign-in return
-  '/sign-up',
-  '/reset-password',
-  '/account/passkeys',
-  '/auth/callback',
+  [ROUTES.propertyOnboarding]: 'typed address',
+  [pathOf(ROUTES.propertyOnboardEquipment(SEGMENT))]: 'typed equipment',
+  // FIX-HO-001 and FIX-HO-021: sign-in (code and passkey ceremonies), the sign-in return, account forms
+  [ROUTES.signIn]: 'code entry and passkey ceremony',
+  [ROUTES.authCallback]: 'sign-in return',
+  [ROUTES.signUp]: 'typed account details',
+  [ROUTES.forgotPassword]: 'typed address',
+  [ROUTES.resetPassword]: 'one-time token and new password',
+  [ROUTES.accountPending]: 'verification code entry',
+  [ROUTES.accountPasskeys]: 'passkey ceremony',
+  [ROUTES.onboardingTerms]: 'terms step in progress',
+  [ROUTES.onboardingHousehold]: 'typed household name',
+  [ROUTES.household(SEGMENT)]: 'household forms',
   // FIX-ID-006: consents and the deletion request
-  '/account/privacy',
-]);
+  [ROUTES.accountPrivacy]: 'consents and deletion request',
+});
+
+/** Every other page, each with the reason it may show an offer (nothing typed is held in memory). */
+export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
+  [ROUTES.entry]: 'entry screen, no form',
+  [ROUTES.home]: 'read only',
+  [ROUTES.support]: 'read only',
+  [ROUTES.accountRestricted]: 'read only',
+  [ROUTES.waitlist]: 'single-tap actions, nothing typed',
+  [ROUTES.property]: 'read only',
+  [pathOf(ROUTES.propertyEquipmentList(SEGMENT))]: 'read only',
+  [pathOf(ROUTES.propertyEquipmentItem(SEGMENT, SEGMENT))]: 'read only',
+  [pathOf(ROUTES.propertyOnboardDone(SEGMENT))]: 'confirmation, the task is done',
+  [ROUTES.diagnose]: 'chooser, nothing typed',
+  [pathOf(ROUTES.diagnoseStatus(SEGMENT))]: 'read only',
+  [pathOf(ROUTES.diagnoseResult(SEGMENT))]: 'read only',
+  [pathOf(ROUTES.diagnoseRequest(SEGMENT))]: 'read only, single-tap actions',
+});
+
+function matcher(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll(SEGMENT, '[^/]+');
+  return new RegExp(`^${escaped}/?$`);
+}
+
+const CRITICAL_MATCHERS = Object.keys(CRITICAL_PAGES).map(matcher);
 
 export function isCriticalPath(pathname: string): boolean {
-  const trimmed = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-  return CRITICAL_PATHS.has(trimmed);
+  return CRITICAL_MATCHERS.some((pattern) => pattern.test(pathname));
 }
 
-/** The code the API answers when this build is below the supported version (section 32). */
-export const CLIENT_VERSION_UNSUPPORTED = 'CLIENT_VERSION_UNSUPPORTED';
-
-/** Every API failure is seen once more here: `CLIENT_VERSION_UNSUPPORTED` makes the update required. */
-export function observeVersion(api: ApiClient, onUnsupported: () => void): ApiClient {
-  return Object.freeze({
-    async call(...args: Parameters<ApiClient['call']>) {
-      const result = await api.call(...args);
-      if (
-        !result.ok &&
-        result.failure.kind === 'api' &&
-        result.failure.code === CLIENT_VERSION_UNSUPPORTED
-      ) {
-        try {
-          onUnsupported();
-        } catch {
-          // the screen still gets its failure
-        }
-      }
-      return result;
-    },
-  }) as ApiClient;
+/** A route pattern in the form the test compares with `src/app` (`[name]` and the placeholder become `*`). */
+export function normalisePattern(pattern: string): string {
+  return pattern.replaceAll(SEGMENT, '*').replace(/\[[^\]]+\]/g, '*');
 }
+
+const FIRST_TASKS: ReadonlySet<string> = new Set(Object.values(FIRST_TASK_EVENTS));
 
 /** The reporter, with the three server-confirmed first tasks also telling the install offer (D8). */
 export function observeFirstTask(
@@ -72,7 +92,7 @@ export function observeFirstTask(
       if (
         fields.kind === 'funnel' &&
         typeof fields.name === 'string' &&
-        FIRST_TASK_EVENTS.has(fields.name)
+        FIRST_TASKS.has(fields.name)
       ) {
         try {
           onFirstTask();

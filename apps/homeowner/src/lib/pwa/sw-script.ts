@@ -1,4 +1,4 @@
-import { type BuildIdentity, identityDocument } from './identity';
+import { type BuildIdentity, workerIdentityDocument } from './identity';
 
 /**
  * The homeowner service worker (FIX-HO-018 D2 to D4), served by `app/sw.js/route.ts`. Hand-written,
@@ -21,8 +21,9 @@ import { type BuildIdentity, identityDocument } from './identity';
  * call `skipWaiting` on its own (only on a `SKIP_WAITING` message, which the page sends only when
  * the person chooses to update); claim open pages; handle push, notification or sync events.
  *
- * `serviceWorkerScript` puts the build identity first, so every build serves different bytes and
- * the browser sees an update. The body is plain ES2020 in a string: the unit tests run it in a
+ * `serviceWorkerScript` puts the build (app, version, build id; nothing that changes on a restart)
+ * first, so every build serves different bytes and the browser sees an update, and a restart of the
+ * same build serves the same bytes (review M1). The body is plain ES2020 in a string: the unit tests run it in a
  * sandbox with fake caches and clients (`sw-script.test.ts`).
  */
 
@@ -47,7 +48,9 @@ const OFFLINE_CSP =
 /** The worker's body. `BUILD`, `ENABLED`, `STATIC_CACHE` and the constants are defined before it. */
 const BODY = String.raw`
 self.addEventListener('install', function () {
-  // no skipWaiting: a new build waits until the person chooses to update (section 11)
+  // a new build waits until the person chooses to update (section 11); the switched-off worker
+  // takes over at once, so it can remove a broken one even when the page's scripts cannot run
+  if (!ENABLED) self.skipWaiting();
 });
 
 self.addEventListener('activate', function (event) {
@@ -155,7 +158,7 @@ export function serviceWorkerScript(
   return [
     `/* Fixora homeowner service worker (FIX-HO-018). Generated per build; never cached. */`,
     `'use strict';`,
-    `var BUILD = ${JSON.stringify(identityDocument(identity))};`,
+    `var BUILD = ${JSON.stringify(workerIdentityDocument(identity))};`,
     `var ENABLED = ${options.enabled ? 'true' : 'false'};`,
     `var CACHE_PREFIX = ${JSON.stringify(CACHE_PREFIX)};`,
     `var STATIC_CACHE = ${JSON.stringify(staticCacheName(identity.buildId))};`,

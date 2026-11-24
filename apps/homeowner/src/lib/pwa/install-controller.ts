@@ -16,16 +16,12 @@ import {
  * elsewhere nothing is offered. Pure over injected browser objects.
  *
  * A first task is one the SERVER confirmed: the property was created, the diagnosis was sent, or the
- * service request was sent. The app already reports each as a funnel event after the server's
- * answer (`property_created_viewed`, `capture_submitted`, `booking_request_sent`), so the offer
- * listens to those three names (`observeFirstTask` in `app-context.tsx`) and touches no screen.
+ * service request was sent. The app reports each as a funnel event after the server's answer
+ * (`FIRST_TASK_EVENTS` in `reporting.ts`), and `observeFirstTask` (`critical.ts`) tells the offer.
+ * The first-task flag belongs to the person signed in: it is cleared whenever the device is signed
+ * out (`signedOut`), so the next person on a shared device is never offered the install at their
+ * first launch; the "Not now" dismissal stays with the device (review m11).
  */
-
-export const FIRST_TASK_EVENTS: ReadonlySet<string> = new Set([
-  'property_created_viewed',
-  'capture_submitted',
-  'booking_request_sent',
-]);
 
 export type InstallPlatform = 'ios' | 'other';
 
@@ -70,6 +66,8 @@ export interface InstallController {
   installed(): void;
   /** One of `FIRST_TASK_EVENTS` was reported. */
   firstTaskCompleted(): void;
+  /** The device is signed out: the first-task flag is the signed-in person's and is cleared. */
+  signedOut(): void;
   setHeld(held: boolean): void;
   /** The offer is on screen (reported once per page load). */
   shown(kind: InstallOffer): void;
@@ -163,6 +161,11 @@ export function createInstallController(options: {
     firstTaskCompleted() {
       if (snapshot.firstTask) return;
       set({ firstTask: true });
+      persist();
+    },
+    signedOut() {
+      if (!snapshot.firstTask) return;
+      set({ firstTask: false });
       persist();
     },
     setHeld(held) {

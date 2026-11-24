@@ -1,24 +1,37 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Server only (FIX-HO-018 D9): the build id Next wrote at `next build` (`.next/BUILD_ID`, a new
- * value on every build, so the service worker script changes with every build) and the time this
- * process started. Read once; any failure gives `undefined`, which the identity shows as `unknown`.
+ * Server only (FIX-HO-018 D9): what `next build` wrote: the build id (`.next/BUILD_ID`, new on
+ * every build) and when it was written (the build's time: on Railway the build runs as part of
+ * the deployment). Both are constant for a build, so neither changes on a restart, and neither
+ * says when the process started (review m3). Read once; any failure gives `undefined`.
  */
-let cachedBuildId: string | undefined | null = null;
-const STARTED_AT = new Date().toISOString();
-
-export function readBuildId(): string | undefined {
-  if (cachedBuildId !== null) return cachedBuildId;
-  try {
-    cachedBuildId = readFileSync(join(process.cwd(), '.next', 'BUILD_ID'), 'utf8').trim();
-  } catch {
-    cachedBuildId = undefined;
-  }
-  return cachedBuildId;
+interface BuildFile {
+  readonly id: string | undefined;
+  readonly builtAt: string | undefined;
 }
 
-export function processStartedAt(): string {
-  return STARTED_AT;
+let cached: BuildFile | undefined;
+
+function readBuildFile(): BuildFile {
+  if (cached !== undefined) return cached;
+  const path = join(process.cwd(), '.next', 'BUILD_ID');
+  try {
+    cached = {
+      id: readFileSync(path, 'utf8').trim(),
+      builtAt: statSync(path).mtime.toISOString(),
+    };
+  } catch {
+    cached = { id: undefined, builtAt: undefined };
+  }
+  return cached;
+}
+
+export function readBuildId(): string | undefined {
+  return readBuildFile().id;
+}
+
+export function readBuiltAt(): string | undefined {
+  return readBuildFile().builtAt;
 }

@@ -1,3 +1,5 @@
+import type { Ref } from 'react';
+
 import type { InstallOffer } from '../../lib/pwa/install-controller';
 import type { UpdateNotice } from '../../lib/pwa/update-controller';
 
@@ -7,57 +9,65 @@ import type { UpdateNotice } from '../../lib/pwa/update-controller';
  * contains, and no install pressure (one offer, a "Not now" that is honoured).
  */
 
+const UPDATE_COPY: Readonly<Record<Exclude<UpdateNotice, 'none'>, readonly [string, string]>> = {
+  ready: [
+    'A new version of Fixora is ready',
+    'Update when you are ready. What you have already sent is kept.',
+  ],
+  updated_elsewhere: [
+    'Fixora was updated',
+    'Fixora was updated in another tab or window. Reload this page when you are ready.',
+  ],
+  applying: ['Updating Fixora', 'The page will reload in a moment.'],
+  applying_held: [
+    'Fixora will finish updating when you leave this page',
+    'Nothing reloads while you are working here. Finish or send what you are working on first.',
+  ],
+};
+
+/**
+ * The update notice. The `role="status"` region is ALWAYS rendered and only its text changes, so
+ * screen readers announce each change (review m10); it can take focus, so the "applying" state,
+ * which removes the button that had focus, moves focus to the text instead of dropping it.
+ */
 export function UpdateNoticeView({
   notice,
   onUpdate,
   onDismiss,
+  statusRef,
 }: {
   readonly notice: UpdateNotice;
   readonly onUpdate: () => void;
   readonly onDismiss: () => void;
+  readonly statusRef?: Ref<HTMLDivElement>;
 }) {
-  if (notice === 'none') return null;
-  const required = notice === 'required';
-  const title =
-    notice === 'applying'
-      ? 'Updating Fixora'
-      : required
-        ? 'Update Fixora to continue'
-        : notice === 'updated_elsewhere'
-          ? 'Fixora was updated'
-          : 'A new version of Fixora is ready';
-  const text =
-    notice === 'applying'
-      ? 'The page will reload in a moment.'
-      : required
-        ? 'This version of the app is no longer supported, so your changes cannot be saved until you update. Anything on this screen that you have not sent yet will need to be entered again.'
-        : notice === 'updated_elsewhere'
-          ? 'Fixora was updated in another tab or window. Reload this page when you are ready.'
-          : 'Update when you are ready. What you have already sent is kept.';
+  const copy = notice === 'none' ? undefined : UPDATE_COPY[notice];
+  const actionable = notice === 'ready' || notice === 'updated_elsewhere';
   return (
-    <section
-      className="state pwa-notice"
-      aria-labelledby="pwa-update-title"
+    <div
+      className={copy === undefined ? undefined : 'state pwa-notice'}
       data-pwa="update"
       data-state={notice}
     >
-      <div role="status">
-        <h2 id="pwa-update-title">{title}</h2>
-        <p>{text}</p>
+      <div role="status" id="pwa-update-status" tabIndex={-1} ref={statusRef}>
+        {copy === undefined ? null : (
+          <>
+            <h2>{copy[0]}</h2>
+            <p>{copy[1]}</p>
+          </>
+        )}
       </div>
-      {notice === 'applying' ? null : (
+      {actionable ? (
         <p className="pwa-actions">
           <button type="button" onClick={onUpdate}>
             {notice === 'updated_elsewhere' ? 'Reload now' : 'Update now'}
           </button>
-          {required ? null : (
-            <button type="button" className="secondary" onClick={onDismiss}>
-              Not now
-            </button>
-          )}
+          <button type="button" className="secondary" onClick={onDismiss}>
+            Not now
+          </button>
         </p>
-      )}
-    </section>
+      ) : null}
+    </div>
   );
 }
 
@@ -121,7 +131,7 @@ export function AppInfoView({
         <dd>{version}</dd>
         <dt>Build</dt>
         <dd>{buildId}</dd>
-        <dt>Running since</dt>
+        <dt>Built</dt>
         <dd>{deployedAt}</dd>
         <dt>Service connection</dt>
         <dd>{apiContractRange}</dd>

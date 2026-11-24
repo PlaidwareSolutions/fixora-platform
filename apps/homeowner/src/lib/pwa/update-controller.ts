@@ -7,17 +7,20 @@ import { CACHE_PREFIX, SKIP_WAITING_MESSAGE } from './sw-script';
  * drive every path with fakes.
  *
  * - A new build is "ready" once its worker is installed and waiting while this page is controlled.
- * - While the page is in a critical workflow (`setHeld(true)`: capture and upload, a form whose work
- *   would be lost) nothing is offered, and `apply` refuses.
+ * - While the page is in a critical workflow (`setHeld(true)`: capture and upload, a page holding
+ *   typed work in memory) nothing is offered, and `apply` refuses.
  * - `apply` (the person's "Update now") tells the waiting worker to take over, waits for the
- *   controller to change (bounded), then reloads. The page never reloads for any other reason: a
- *   build activated from another tab is only announced ("updated_elsewhere").
- * - The API answering `CLIENT_VERSION_UNSUPPORTED` (section 32) makes the update required: it is
- *   offered even in a critical workflow, because the server now refuses this build's writes.
+ *   controller to change (bounded), then reloads. Every reload re-checks the hold: if the person
+ *   has meanwhile moved into a critical workflow, the reload waits until the hold ends (review m5).
+ *   The page never reloads for any other reason: a build activated from another tab is only
+ *   announced ("updated_elsewhere").
  * - Failures are reported (section 11 item 7, section 29) and never break a screen.
+ *
+ * `CLIENT_VERSION_UNSUPPORTED` (section 32) is deliberately not handled: the API never sends it,
+ * and a forced update could loop on the same build (review m6; plan hand-off H-4).
  */
 
-export type UpdateStatus = 'idle' | 'ready' | 'applying' | 'unsupported' | 'updated_elsewhere';
+export type UpdateStatus = 'idle' | 'ready' | 'applying' | 'updated_elsewhere';
 
 export interface UpdateSnapshot {
   readonly status: UpdateStatus;
@@ -54,11 +57,7 @@ export interface CacheStorageLike {
 export type UpdateReport = (
   kind: 'funnel' | 'error',
   name:
-    | 'pwa_update_available'
-    | 'pwa_update_applied'
-    | 'pwa_registration_failed'
-    | 'pwa_update_failed'
-    | 'client_version_unsupported',
+    'pwa_update_available' | 'pwa_update_applied' | 'pwa_registration_failed' | 'pwa_update_failed',
   code?: string,
 ) => void;
 
@@ -81,13 +80,11 @@ export interface UpdateController {
   start(options: StartOptions): Promise<void>;
   getSnapshot(): UpdateSnapshot;
   subscribe(listener: () => void): () => void;
-  /** True while the page is in a critical workflow; nothing is offered or applied. */
+  /** True while the page is in a critical workflow; nothing is offered, applied or reloaded. */
   setHeld(held: boolean): void;
-  /** The API refused this build (`CLIENT_VERSION_UNSUPPORTED`). */
-  markUnsupported(): void;
-  /** Asks the browser to look for a new build now (on return to the tab, or when refused). */
+  /** Asks the browser to look for a new build now (on return to the tab). */
   check(): Promise<void>;
-  /** "Not now": hides the offer until a newer build is found. Never hides a required update. */
+  /** "Not now": hides the offer until a newer build is found. */
   dismiss(): void;
   /** The person's "Update now". Returns false, and does nothing, while a workflow holds the page. */
   apply(): boolean;
@@ -103,6 +100,8 @@ export function createUpdateController(options: UpdateControllerOptions): Update
   let started: StartOptions | undefined;
   let requested = false;
   let reloaded = false;
+  /** A reload is due but the page entered a critical workflow: it runs when the hold ends. */
+  let reloadDeferred = false;
 
   const set = (change: Partial<UpdateSnapshot>): void => {
     const next = { ...snapshot, ...change };
@@ -124,14 +123,20 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     }
   };
 
-  const reloadOnce = (): void => {
+  /** Every reload goes through here: never while the page is in a critical workflow (m5). */
+  const reloadWhenFree = (): void => {
     if (reloaded || started === undefined) return;
+    if (snapshot.held) {
+      reloadDeferred = true;
+      return;
+    }
     reloaded = true;
+    reloadDeferred = false;
     started.reload();
   };
 
   const ready = (): void => {
-    if (snapshot.status === 'unsupported' || snapshot.status === 'applying') return;
+    if (snapshot.status === 'applying') return;
     if (snapshot.status !== 'ready') report('funnel', 'pwa_update_available');
     set({ status: 'ready', dismissed: false });
   };
@@ -150,10 +155,10 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     });
     container.addEventListener('controllerchange', () => {
       if (requested) {
-        reloadOnce();
+        reloadWhenFree();
         return;
       }
-      if (snapshot.status !== 'unsupported') set({ status: 'updated_elsewhere', dismissed: false });
+      if (snapshot.status !== 'applying') set({ status: 'updated_elsewhere', dismissed: false });
     });
   };
 
@@ -182,8 +187,8 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     }
   };
 
-  return Object.freeze({
-    async start(start: StartOptions) {
+  const controller: UpdateController = {
+    async start(start) {
       started = start;
       if (!start.enabled) {
         await removeEverything(start);
@@ -203,20 +208,15 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       watch(registration, container);
     },
     getSnapshot: () => snapshot,
-    subscribe(listener: () => void) {
+    subscribe(listener) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     },
-    setHeld(held: boolean) {
+    setHeld(held) {
       set({ held });
-    },
-    markUnsupported() {
-      if (snapshot.status === 'unsupported' || snapshot.status === 'applying') return;
-      report('error', 'client_version_unsupported', 'CLIENT_VERSION_UNSUPPORTED');
-      set({ status: 'unsupported', dismissed: false });
-      void check();
+      if (!held && reloadDeferred) reloadWhenFree();
     },
     check,
     dismiss() {
@@ -225,19 +225,17 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       }
     },
     apply() {
-      const required = snapshot.status === 'unsupported';
-      if (snapshot.held && !required) return false;
-      if (!required && snapshot.status !== 'ready' && snapshot.status !== 'updated_elsewhere') {
-        return false;
-      }
+      if (snapshot.held) return false;
+      if (snapshot.status !== 'ready' && snapshot.status !== 'updated_elsewhere') return false;
       if (started === undefined) return false;
-      report('funnel', 'pwa_update_applied', required ? 'required' : 'offered');
+      const start = started;
+      report('funnel', 'pwa_update_applied', 'offered');
       set({ status: 'applying' });
       const waiting = registration?.waiting ?? null;
       if (waiting === null) {
-        // nothing waiting (a build activated elsewhere, or the server refused this one): a reload
-        // loads the newest pages, which are never cached
-        reloadOnce();
+        // nothing waiting (a build activated elsewhere): a reload loads the newest pages, which
+        // are never cached
+        reloadWhenFree();
         return true;
       }
       requested = true;
@@ -245,27 +243,30 @@ export function createUpdateController(options: UpdateControllerOptions): Update
         waiting.postMessage({ type: SKIP_WAITING_MESSAGE });
       } catch {
         report('error', 'pwa_update_failed', 'message_failed');
-        reloadOnce();
+        reloadWhenFree();
         return true;
       }
-      const timer = started.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
+      const timer = start.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
       timer(() => {
-        if (!reloaded) {
+        if (!reloaded && !reloadDeferred) {
           report('error', 'pwa_update_failed', 'takeover_timeout');
-          reloadOnce();
+          reloadWhenFree();
         }
       }, options.takeoverTimeoutMs ?? TAKEOVER_TIMEOUT_MS);
       return true;
     },
-  });
+  };
+  return Object.freeze(controller);
 }
 
-/** What the page shows for a snapshot: nothing, the offer, the "updated elsewhere" notice or the required update. */
-export type UpdateNotice = 'none' | 'ready' | 'updated_elsewhere' | 'required' | 'applying';
+/**
+ * What the page shows for a snapshot. `applying` is shown even on a critical page (the person
+ * asked for it); there it says the reload waits until they have finished (`applying_held`).
+ */
+export type UpdateNotice = 'none' | 'ready' | 'updated_elsewhere' | 'applying' | 'applying_held';
 
 export function updateNoticeFor(snapshot: UpdateSnapshot): UpdateNotice {
-  if (snapshot.status === 'unsupported') return 'required';
-  if (snapshot.status === 'applying') return 'applying';
+  if (snapshot.status === 'applying') return snapshot.held ? 'applying_held' : 'applying';
   if (snapshot.held || snapshot.dismissed) return 'none';
   if (snapshot.status === 'ready') return 'ready';
   if (snapshot.status === 'updated_elsewhere') return 'updated_elsewhere';

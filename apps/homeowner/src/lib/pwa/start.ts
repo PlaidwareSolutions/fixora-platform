@@ -32,6 +32,10 @@ function standalone(): boolean {
 
 export function startPwa(
   pwa: { readonly updates: UpdateController; readonly install: InstallController },
+  session: {
+    getState(): { readonly status: string };
+    subscribe(listener: () => void): () => void;
+  },
   builtRuntime: boolean,
 ): () => void {
   if (typeof window === 'undefined' || !builtRuntime) return () => undefined;
@@ -40,6 +44,12 @@ export function startPwa(
     standalone: standalone(),
     platform: detectPlatform(navigator.userAgent, navigator.maxTouchPoints),
   });
+  // review m11: the first-task flag belongs to the signed-in person; a signed-out device drops it
+  const onSession = (): void => {
+    if (session.getState().status === 'signed_out') pwa.install.signedOut();
+  };
+  onSession();
+  const unsubscribe = session.subscribe(onSession);
   const onPrompt = (event: Event): void => {
     pwa.install.promptAvailable(event as unknown as DeferredPrompt);
   };
@@ -67,6 +77,7 @@ export function startPwa(
   };
   document.addEventListener('visibilitychange', onVisible);
   return () => {
+    unsubscribe();
     window.removeEventListener('beforeinstallprompt', onPrompt);
     window.removeEventListener('appinstalled', onInstalled);
     document.removeEventListener('visibilitychange', onVisible);

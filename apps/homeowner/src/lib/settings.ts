@@ -32,7 +32,7 @@ export interface SettingsInput {
   readonly SERVICE_VERSION: string;
   /** FIX-HO-018: Next's build id (`.next/BUILD_ID`); absent in tests and before a build. */
   readonly BUILD_ID?: string | undefined;
-  /** FIX-HO-018: when this server instance started serving the build (ISO-8601). */
+  /** FIX-HO-018: when this build was made (ISO-8601, the `next build` output's time). */
   readonly DEPLOYED_AT?: string | undefined;
   /** FIX-HO-018: the server runs a production build. */
   readonly BUILT_RUNTIME?: boolean | undefined;
@@ -90,7 +90,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
       ? { providerPublicToken: input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN }
       : {}),
     ...(storageOrigin === undefined ? {} : { storageOrigin }),
-    // FIX-HO-018 D9: Next's build id when there is one; the release identifier otherwise
+    // FIX-HO-018 D9: `b` + Next's build id when there is one; the release identifier otherwise
     client: Object.freeze({
       app: identity.appName,
       version,

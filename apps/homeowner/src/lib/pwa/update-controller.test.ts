@@ -195,20 +195,40 @@ describe('the update controller', () => {
     expect(updates.apply()).toBe(true);
   });
 
-  it('a refused build (CLIENT_VERSION_UNSUPPORTED) is a required update, shown even in a critical workflow (T-UP-8)', async () => {
-    const { updates, registration, reports, reloads } = await setup();
-    updates.setHeld(true);
-    updates.markUnsupported();
-    expect(updateNoticeFor(updates.getSnapshot())).toBe('required');
-    updates.dismiss();
-    expect(updateNoticeFor(updates.getSnapshot())).toBe('required');
-    expect(registration.updates).toBe(1);
-    expect(reports).toContain('error:client_version_unsupported:CLIENT_VERSION_UNSUPPORTED');
-    // a new build arriving does not downgrade the requirement
+  it('re-checks the hold before reloading: moving into a critical workflow after "Update now" defers the reload until it ends (T-UP-8, review m5)', async () => {
+    const { updates, registration, container, reloads } = await setup();
     registration.newBuild();
-    expect(updates.getSnapshot().status).toBe('unsupported');
     expect(updates.apply()).toBe(true);
+    // the person navigates client-side into capture before the new worker takes over
+    updates.setHeld(true);
+    expect(updateNoticeFor(updates.getSnapshot())).toBe('applying_held');
+    container.controllerChanged();
     expect(reloads()).toBe(0);
+    updates.setHeld(true);
+    expect(reloads()).toBe(0);
+    updates.setHeld(false);
+    expect(reloads()).toBe(1);
+  });
+
+  it('the bounded-wait fallback reload also waits for the hold to end (T-UP-8b, review m5)', async () => {
+    const { updates, registration, timers, reloads } = await setup();
+    registration.newBuild();
+    updates.apply();
+    updates.setHeld(true);
+    timers[0]?.();
+    expect(reloads()).toBe(0);
+    updates.setHeld(false);
+    expect(reloads()).toBe(1);
+  });
+
+  it('a reload without a waiting worker (updated elsewhere) also respects a hold that starts later', async () => {
+    const { updates, container, reloads } = await setup();
+    container.controllerChanged();
+    updates.setHeld(true);
+    expect(updates.apply()).toBe(false);
+    updates.setHeld(false);
+    expect(updates.apply()).toBe(true);
+    expect(reloads()).toBe(1);
   });
 
   it('reloads after a bounded wait when the new worker never takes over, and reports it (T-UP-9)', async () => {
@@ -278,14 +298,12 @@ describe('updateNoticeFor', () => {
     dismissed: false,
     ...change,
   });
-  it('maps each state, a hold hiding everything but a required update or one being applied', () => {
+  it('maps each state, a hold hiding everything but an update the person already asked for', () => {
     expect(updateNoticeFor(at({}))).toBe('none');
     expect(updateNoticeFor(at({ status: 'ready' }))).toBe('ready');
     expect(updateNoticeFor(at({ status: 'ready', held: true }))).toBe('none');
     expect(updateNoticeFor(at({ status: 'updated_elsewhere' }))).toBe('updated_elsewhere');
-    expect(updateNoticeFor(at({ status: 'unsupported', held: true, dismissed: true }))).toBe(
-      'required',
-    );
-    expect(updateNoticeFor(at({ status: 'applying', held: true }))).toBe('applying');
+    expect(updateNoticeFor(at({ status: 'applying' }))).toBe('applying');
+    expect(updateNoticeFor(at({ status: 'applying', held: true }))).toBe('applying_held');
   });
 });

@@ -136,10 +136,30 @@ function worker(options: { enabled?: boolean; network?: (request: Request) => Pr
 describe('the service worker script', () => {
   it('names its build first, so every build serves different bytes (T-SW-1)', () => {
     const one = serviceWorkerScript(IDENTITY, { enabled: true });
-    const two = serviceWorkerScript({ ...IDENTITY, buildId: 'build-2' }, { enabled: true });
+    const two = serviceWorkerScript({ ...IDENTITY, buildId: 'bbuild-2' }, { enabled: true });
+    const three = serviceWorkerScript({ ...IDENTITY, appVersion: 'def456' }, { enabled: true });
     expect(one).not.toBe(two);
-    expect(one).toContain('"build_id":"build-1"');
-    expect(one).toContain('"supported_api_contract_range":">=1.0.0 <2.0.0"');
+    expect(one).not.toBe(three);
+    expect(one).toContain('"build_id":"bbuild-1"');
+  });
+
+  it('serves byte-identical bytes for the same build across restarts (T-SW-1b, review M1)', () => {
+    const first = buildIdentityFrom({
+      version: 'abc123',
+      buildId: 'build-1',
+      deployedAt: '2026-11-24T10:00:00.000Z',
+    });
+    const restarted = buildIdentityFrom({
+      version: 'abc123',
+      buildId: 'build-1',
+      deployedAt: '2026-11-25T03:17:42.123Z',
+    });
+    const a = serviceWorkerScript(first, { enabled: true });
+    const b = serviceWorkerScript(restarted, { enabled: true });
+    expect(a).toBe(b);
+    // nothing time-like is embedded at all
+    expect(a).not.toContain('deployed_at');
+    expect(a).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
 
   it('handles no push, notification or sync event and asks for no permission (OD-W7-03)', () => {
@@ -250,7 +270,7 @@ describe('the service worker script', () => {
     expect(await (await sw.dispatchFetch(url))?.text()).toBe(`body of ${url}`);
     expect(await (await sw.dispatchFetch(url))?.text()).toBe(`body of ${url}`);
     expect(sw.fetched).toEqual([url]);
-    expect([...sw.stores.keys()]).toEqual([staticCacheName('build-1')]);
+    expect([...sw.stores.keys()]).toEqual([staticCacheName(IDENTITY.buildId)]);
     expect(sw.stored()).toEqual([url]);
   });
 
@@ -279,20 +299,29 @@ describe('the service worker script', () => {
     const sw = worker({});
     for (const name of [
       `${CACHE_PREFIX}static-old-build`,
-      staticCacheName('build-1'),
+      staticCacheName(IDENTITY.buildId),
       'someone-else',
     ]) {
       sw.stores.set(name, new FakeCache());
     }
     await sw.dispatch('activate');
-    expect([...sw.stores.keys()].sort()).toEqual([staticCacheName('build-1'), 'someone-else']);
+    expect([...sw.stores.keys()].sort()).toEqual([
+      staticCacheName(IDENTITY.buildId),
+      'someone-else',
+    ]);
     expect(sw.state.preload).toBe(1);
     expect(sw.state.unregistered).toBe(0);
   });
 
+  it('switched off (the ops fallback): takes over at once on install, so a broken worker is replaced without the page (T-SW-11a, review M2)', async () => {
+    const sw = worker({ enabled: false });
+    await sw.dispatch('install');
+    expect(sw.state.skipped).toBe(1);
+  });
+
   it('switched off (the ops fallback): deletes every cache of this app, unregisters, intercepts nothing (T-SW-11)', async () => {
     const sw = worker({ enabled: false });
-    sw.stores.set(staticCacheName('build-1'), new FakeCache());
+    sw.stores.set(staticCacheName(IDENTITY.buildId), new FakeCache());
     sw.stores.set(`${CACHE_PREFIX}static-old`, new FakeCache());
     await sw.dispatch('activate');
     expect([...sw.stores.keys()]).toEqual([]);

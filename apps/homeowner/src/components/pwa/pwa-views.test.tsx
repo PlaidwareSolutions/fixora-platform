@@ -10,42 +10,45 @@ import { InstallOfferView, UpdateNoticeView } from './pwa-views';
 const noop = () => undefined;
 
 describe('UpdateNoticeView', () => {
-  it('renders nothing when there is nothing to say', () => {
-    expect(
-      renderToStaticMarkup(<UpdateNoticeView notice="none" onUpdate={noop} onDismiss={noop} />),
-    ).toBe('');
+  it('always renders the status region, empty when there is nothing to say (T-UI-0, review m10)', () => {
+    const html = renderToStaticMarkup(
+      <UpdateNoticeView notice="none" onUpdate={noop} onDismiss={noop} />,
+    );
+    expect(html).toBe(
+      '<div data-pwa="update" data-state="none"><div role="status" id="pwa-update-status" tabindex="-1"></div></div>',
+    );
   });
 
-  it('offers "Update now" and "Not now" for a ready build, announced politely (T-UI-1)', () => {
+  it('offers "Update now" and "Not now" for a ready build, in the same status region (T-UI-1)', () => {
     const html = renderToStaticMarkup(
       <UpdateNoticeView notice="ready" onUpdate={noop} onDismiss={noop} />,
     );
     expect(html).toContain('data-state="ready"');
-    expect(html).toContain('role="status"');
-    expect(html).toContain('aria-labelledby="pwa-update-title"');
+    expect(html).toContain('<div role="status" id="pwa-update-status" tabindex="-1"><h2>');
     expect(html).toContain('A new version of Fixora is ready');
     expect(html).toContain('Update now');
     expect(html).toContain('Not now');
   });
 
-  it('a required update has no "Not now" and says unsent work must be entered again (T-UI-2)', () => {
-    const html = renderToStaticMarkup(
-      <UpdateNoticeView notice="required" onUpdate={noop} onDismiss={noop} />,
+  it('applying shows no button and its text can take focus; a held reload says it waits (T-UI-2, m5, m10)', () => {
+    const applying = renderToStaticMarkup(
+      <UpdateNoticeView notice="applying" onUpdate={noop} onDismiss={noop} />,
     );
-    expect(html).toContain('Update Fixora to continue');
-    expect(html).toContain('entered again');
-    expect(html).not.toContain('Not now');
+    expect(applying).not.toContain('<button');
+    expect(applying).toContain('tabindex="-1"');
+    const held = renderToStaticMarkup(
+      <UpdateNoticeView notice="applying_held" onUpdate={noop} onDismiss={noop} />,
+    );
+    expect(held).toContain('when you leave this page');
+    expect(held).not.toContain('<button');
   });
 
-  it('a build updated elsewhere offers a reload; applying shows no button', () => {
+  it('a build updated elsewhere offers a reload', () => {
     expect(
       renderToStaticMarkup(
         <UpdateNoticeView notice="updated_elsewhere" onUpdate={noop} onDismiss={noop} />,
       ),
     ).toContain('Reload now');
-    expect(
-      renderToStaticMarkup(<UpdateNoticeView notice="applying" onUpdate={noop} onDismiss={noop} />),
-    ).not.toContain('<button');
   });
 });
 

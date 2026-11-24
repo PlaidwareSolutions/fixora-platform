@@ -347,10 +347,11 @@ The worker caches only same-origin `/_next/static/` build files (cache-first, on
 serves pages network-first and never stores one (an inline offline page when the network fails), and
 does not intercept any other request: not the API, not uploads to storage, not the identity provider,
 not any non-GET. It never activates by itself: a new build is offered ("Update now" / "Not now") and
-applied only on the person's tap, never on a critical page (`src/lib/pwa/critical.ts`: capture and
-upload, the intake, booking, onboarding and account forms). `CLIENT_VERSION_UNSUPPORTED` from the
-API makes the update required. The install offer (OD-W7-20 A) appears after a server-confirmed first
-task, never at first launch, never again once dismissed (OD-HO-018-01). No push and no notification
+applied only on the person's tap, never on a critical page (`src/lib/pwa/critical.ts`: built from the
+route table; every page is classified critical or not, and a test fails on an unclassified page); a
+reload already asked for waits while the person is on a critical page. The install offer (OD-W7-20 A) appears after a server-confirmed first
+task, never at first launch, never again once dismissed (OD-HO-018-01); the first-task flag is
+cleared at sign-out. No push and no notification
 permission. Ops fallback: `SERVICE_WORKER_ENABLED = false` in `src/lib/pwa/identity.ts` and a deploy
 removes the worker and its caches from every browser that loads a page. Browser specs:
 `tests/e2e/src/specs/ho-018-pwa.spec.ts` in the `pwa` Playwright project (the other homeowner

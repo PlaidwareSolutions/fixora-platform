@@ -7,6 +7,17 @@
 
 export type ReportKind = 'error' | 'funnel';
 
+/**
+ * FIX-HO-018 (review m8): the three funnel events reported only after the SERVER confirmed a task.
+ * The emitters use these constants and the install offer listens for them (OD-W7-20 A: offered
+ * after a completed first task); `reporting.test.ts` pins them to `FUNNEL_EVENTS`.
+ */
+export const FIRST_TASK_EVENTS = Object.freeze({
+  propertyCreated: 'property_created_viewed',
+  diagnosisSent: 'capture_submitted',
+  serviceRequestSent: 'booking_request_sent',
+} as const);
+
 /** The funnel events of FIX-HO-001 (no personal data; the app README lists them). */
 export const FUNNEL_EVENTS = Object.freeze([
   'sign_in_started',
@@ -57,9 +68,8 @@ export const FUNNEL_EVENTS = Object.freeze([
   'booking_request_sent',
   'booking_outcome_viewed',
   // FIX-HO-018 (install and update): names and a closed code only (`offer`, `browser_prompt`, `prompt`,
-  // `ios_instructions`, `offered`, `required`); never a version, build id or person. Failures are
-  // `error` reports: `pwa_registration_failed`, `pwa_update_failed`, `client_version_unsupported`,
-  // `local_state_rejected`.
+  // `ios_instructions`, `offered`); never a version, build id or person. Failures are `error`
+  // reports: `pwa_registration_failed`, `pwa_update_failed`, `local_state_rejected`.
   'pwa_install_prompt_shown',
   'pwa_install_prompt_accepted',
   'pwa_install_prompt_dismissed',

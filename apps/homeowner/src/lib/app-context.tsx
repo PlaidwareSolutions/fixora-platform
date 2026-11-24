@@ -20,7 +20,7 @@ import {
 } from 'react';
 
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
-import { observeFirstTask, observeVersion } from './pwa/critical';
+import { observeFirstTask } from './pwa/critical';
 import { type InstallController, createInstallController } from './pwa/install-controller';
 import { type UpdateController, createUpdateController } from './pwa/update-controller';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
@@ -78,17 +78,12 @@ function build(settings: ClientSettings): AppServices {
       base.report({ kind, name, route: route(), ...(code === undefined ? {} : { code }) });
     },
   });
-  // FIX-HO-018: a refused build makes the update required; a server-confirmed first task allows the install offer
-  const api = observeVersion(
-    createApiClient({
-      baseUrl: settings.apiBaseUrl,
-      client: settings.client,
-      credential: () => session.credential(),
-    }),
-    () => {
-      updates.markUnsupported();
-    },
-  );
+  const api = createApiClient({
+    baseUrl: settings.apiBaseUrl,
+    client: settings.client,
+    credential: () => session.credential(),
+  });
+  // FIX-HO-018: a server-confirmed first task allows the install offer
   const reporter = observeFirstTask(base, () => {
     install.firstTaskCompleted();
   });
@@ -115,7 +110,10 @@ export function AppProviders({
   useEffect(() => {
     void services.session.restore();
   }, [services]);
-  useEffect(() => startPwa(services.pwa, services.settings.serviceWorkerRuntime), [services]);
+  useEffect(
+    () => startPwa(services.pwa, services.session, services.settings.serviceWorkerRuntime),
+    [services],
+  );
   return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
 }
 
