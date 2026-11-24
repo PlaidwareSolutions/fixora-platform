@@ -32,6 +32,7 @@ import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
 import { ROUTES, briefPath } from '../lib/routes';
 import { whenUtc } from '../lib/time';
+import { zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { WindowText } from './appointments';
 import { StateView } from './state-view';
@@ -119,13 +120,16 @@ function AppointmentCard({
 }) {
   const d = appointment.disclosure;
   const mapsHref = mapsLinkFor(d?.address);
+  const zone = zoneOf(appointment.timeZone);
   return (
     <section className="profile" aria-labelledby="appointment-heading" data-testid="appointment">
       <h2 id="appointment-heading">Appointment</h2>
       <dl>
-        <dt>Arrival window (UTC)</dt>
+        <dt>
+          Arrival window (<span data-testid="appointment-zone">{zone.label}</span>)
+        </dt>
         <dd>
-          <WindowText appointment={appointment} />
+          <WindowText appointment={appointment} zone={zone} />
         </dd>
         <dt>Status</dt>
         <dd data-testid="appointment-state">{stateCopy(appointment.state)}</dd>
@@ -170,7 +174,9 @@ function AppointmentCard({
           No address or contact is shown here.
         </p>
       ) : null}
-      <p className="notice">Times are in UTC: Fixora does not send your market's time zone yet.</p>
+      {zone.local ? null : (
+        <p className="notice">Times are in UTC: Fixora did not state this area's time zone.</p>
+      )}
     </section>
   );
 }

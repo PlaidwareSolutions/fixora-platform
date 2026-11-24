@@ -81,6 +81,7 @@ import {
   composeFulfillmentApplication,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
@@ -653,6 +654,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     outbox,
     policy: createFulfillmentPolicyAdapter(trustRiskFacade),
     technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
+    // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
+    regionTimeZones: createRegionTimeZoneAdapter(home.queries),
     pool: createCandidatePoolAdapter({
       supply: fulfillmentSupply,
       requirements: createComplianceRequirementsReader({
@@ -1098,6 +1101,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             credential_code?: unknown;
             requester_token?: unknown;
             property_id?: unknown;
+            with_region?: unknown;
           };
           const tokens = Array.isArray(body.tokens)
             ? body.tokens.filter((t): t is string => typeof t === 'string')
@@ -1132,6 +1136,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 typeof body.expires_in_seconds === 'number' ? body.expires_in_seconds : 7200,
               ...(requesterSubject === undefined ? {} : { requesterSubject }),
               ...(typeof body.property_id === 'string' ? { propertyId: body.property_id } : {}),
+              ...(body.with_region === true ? { withRegion: true } : {}),
             }),
           );
           return;

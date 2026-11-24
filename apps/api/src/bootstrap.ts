@@ -52,6 +52,7 @@ import {
   composeFulfillmentApplication,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
@@ -419,6 +420,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
       policy: createFulfillmentPolicyAdapter(trustRiskFacade),
       technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
+      // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
+      regionTimeZones: createRegionTimeZoneAdapter(homeIntelligence.queries),
       pool: createCandidatePoolAdapter({
         supply: fulfillmentSupply,
         requirements: createComplianceRequirementsReader({

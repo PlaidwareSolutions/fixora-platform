@@ -14,6 +14,7 @@ const appt = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   requestId: '99999999-9999-4999-8999-999999999999',
   allowed: [],
   disclosure: null,
+  timeZone: null,
   ...over,
 });
 const handlers = {
@@ -33,7 +34,7 @@ const ready = (a = appt()): Detail => ({ phase: 'ready', appointment: a, form: '
 describe('the appointment detail (FIX-TECH-004)', () => {
   it('shows window, state and area; with no server section there is no address, contact or action', () => {
     const out = html(ready());
-    expect(out).toContain('Arrival window (UTC)');
+    expect(out).toContain('Arrival window (<span data-testid="appointment-zone">UTC</span>)');
     expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
     expect(out).toContain('Scheduled.');
     expect(out).toContain('77406');
@@ -44,6 +45,12 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     // the request id is in the brief link's path and nowhere on the screen (FIX-TECH-006)
     expect(out).toContain('href="/jobs/99999999-9999-4999-8999-999999999999/brief"');
     expect(out.replace(/href="[^"]*"/g, '')).not.toMatch(/<button|99999999/);
+  });
+  it('FIX-TECH-020: with the zone the single read states, the window is shown in it and named', () => {
+    const out = html(ready(appt({ timeZone: 'America/Chicago' })));
+    expect(out).toContain('Central Time (America/Chicago)');
+    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out).not.toContain('Times are in UTC');
   });
   it('draws no brief link, and does not crash, when the request id is not a UUID', () => {
     for (const requestId of ['a\uD800', '..', '', 'REQUEST-ID']) {

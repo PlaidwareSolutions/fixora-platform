@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { briefPath } from './routes';
+import { briefPath, visitTimePath } from './routes';
 
 const ID = '99999999-9999-4999-8999-999999999999';
 
@@ -20,5 +20,15 @@ describe('briefPath (FIX-TECH-006): never throws, only ever a UUID path segment'
   ])('%s: no link, no throw', (_n, value) => {
     expect(() => briefPath(value)).not.toThrow();
     expect(briefPath(value)).toBeUndefined();
+  });
+});
+
+describe('visitTimePath (FIX-TECH-020 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(visitTimePath(ID)).toBe(`/jobs/${ID}/visit-time`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => visitTimePath(value)).not.toThrow();
+    expect(visitTimePath(value)).toBeUndefined();
   });
 });

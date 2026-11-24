@@ -25,6 +25,12 @@ export interface FulfillmentSeed {
    */
   readonly requesterSubject?: string;
   readonly propertyId?: string;
+  /**
+   * FIX-TECH-020: store with the request the service region whose coverage holds the fixture ZIP
+   * (the region of the placeholder market, after `ensureFixtureZone`), as booking stores the
+   * property's region; none by default.
+   */
+  readonly withRegion?: boolean;
 }
 
 export interface FulfillmentWorld {
@@ -73,12 +79,34 @@ export async function seedFulfillmentWorld(
               seed.requesterSubject,
             ])
           ).user_id;
+    const regionId =
+      seed.withRegion === true
+        ? ((
+            (
+              await tx.query(
+                'SELECT service_region_id FROM home.service_region_postal_codes WHERE postal_code = $1',
+                [ZIP],
+              )
+            ).rows[0] as { service_region_id: string } | undefined
+          )?.service_region_id ?? null)
+        : null;
+    if (seed.withRegion === true && regionId === null) {
+      throw new Error('no service region covers the fixture ZIP: run ensureFixtureZone first');
+    }
     await tx.query(
       `INSERT INTO fulfillment.service_requests
          (id, state, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code,
-          postal_code, geography_scope)
-       VALUES ($1, 'OFFERING', now(), $2, $3, $4, $5, $6, '{"geography":{}}'::jsonb)`,
-      [requestId, requesterUserId, seed.propertyId ?? randomUUID(), randomUUID(), TRADE, ZIP],
+          postal_code, geography_scope, service_region_id)
+       VALUES ($1, 'OFFERING', now(), $2, $3, $4, $5, $6, '{"geography":{}}'::jsonb, $7)`,
+      [
+        requestId,
+        requesterUserId,
+        seed.propertyId ?? randomUUID(),
+        randomUUID(),
+        TRADE,
+        ZIP,
+        regionId,
+      ],
     );
     await tx.query(
       `INSERT INTO fulfillment.request_availability_windows (service_request_id, starts_at, ends_at)
