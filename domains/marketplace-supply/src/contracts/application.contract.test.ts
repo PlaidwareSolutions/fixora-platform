@@ -49,6 +49,7 @@ const QUERIES: Readonly<Record<string, string>> = {
   GetCredentialStatus: 'getCredentialStatus',
   GetServiceZones: 'getServiceZones',
   GetMyTechnician: 'getMyTechnician',
+  ListClaimableTechnicians: 'listClaimableTechnicians',
   ListTechnicians: 'listTechnicians',
   ListContractorCredentials: 'listContractorCredentials',
   ListTrades: 'listTrades',

@@ -37,6 +37,9 @@ import { WindowText } from './appointments';
 import { StateView } from './state-view';
 
 type Action = 'reschedule' | 'cancel' | 'en_route' | 'arrived';
+/** A stored intent of an appointment (the store also holds availability and profile intents). */
+const isAppointmentAction = (action: ActionKind): action is Action =>
+  action === 'reschedule' || action === 'cancel' || action === 'en_route' || action === 'arrived';
 type FormAction = 'reschedule' | 'cancel';
 type Form = 'none' | FormAction;
 
@@ -921,7 +924,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       appointmentRef.current = appointment;
       reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
       const stored = store.get(appointment.id);
-      if (stored !== undefined && stored.action !== 'availability') {
+      if (stored !== undefined && isAppointmentAction(stored.action)) {
         const action = stored.action;
         if (!stored.sent) {
           // an offline tap held on this device: shown as queued, and sent only once the device is online (journey 7)
@@ -1031,7 +1034,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     check: () => {
       const appointment = appointmentRef.current;
       const stored = appointment === undefined ? undefined : store.get(appointment.id);
-      if (appointment !== undefined && stored !== undefined && stored.action !== 'availability') {
+      if (appointment !== undefined && stored !== undefined && isAppointmentAction(stored.action)) {
         void run(appointment, stored.action);
       } else setAttempt((n) => n + 1);
     },

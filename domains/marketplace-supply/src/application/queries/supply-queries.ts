@@ -19,6 +19,7 @@ import { readOutsideInputs } from '../commands/eligibility-inputs.js';
 import type { SupplyRuntime } from '../commands/runtime.js';
 import {
   type AvailabilityResponse,
+  type ClaimableTechniciansResponse,
   type ContractorAgreementResponse,
   type ContractorCredentialsResponse,
   type CredentialsResponse,
@@ -30,6 +31,7 @@ import {
   type TechnicianView,
   toAgreementResponse,
   toAvailabilityResponse,
+  toClaimableTechniciansResponse,
   toContractorCredentialsResponse,
   toCredentialsResponse,
   toEligibilityResponse,
@@ -60,6 +62,15 @@ export interface SupplyQueries {
   ): Promise<TechniciansResponse>;
   /** The technician of a contractor who is this user (`GET .../technicians/me`). */
   getMyTechnician(contractorId: string, userId: string): Promise<TechnicianView>;
+  /**
+   * The slot of a contractor this user could claim with `createTechnicianProfile` (decision D8):
+   * the oldest `INVITED` slot with no person, as a list of at most one. Empty when the user already
+   * holds a technician record of the contractor in any status (the unique key allows one).
+   */
+  listClaimableTechnicians(
+    contractorId: string,
+    userId: string,
+  ): Promise<ClaimableTechniciansResponse>;
   getTechnicianSkills(technicianId: string): Promise<SkillsResponse>;
   getAvailability(technicianId: string): Promise<AvailabilityResponse>;
   getServiceZones(scope: {
@@ -139,6 +150,17 @@ export function createSupplyQueries(
         const id = await runtime.app.findTechnicianIdByUser(tx, contractorId, userId);
         if (id === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
         return toTechnicianViewOf(await technicianOrThrow(tx, id));
+      }),
+
+    listClaimableTechnicians: (contractorId, userId) =>
+      read(async (tx) => {
+        if ((await runtime.app.findTechnicianIdByUser(tx, contractorId, userId)) !== undefined) {
+          return toClaimableTechniciansResponse(contractorId, undefined);
+        }
+        return toClaimableTechniciansResponse(
+          contractorId,
+          await runtime.app.oldestClaimableTechnician(tx, contractorId),
+        );
       }),
 
     getTechnicianSkills: (technicianId) =>

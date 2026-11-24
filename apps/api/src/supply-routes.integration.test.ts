@@ -10,6 +10,7 @@ import {
   sessionAs,
   startIdentityApi,
 } from './test-support/identity-api.js';
+import { SupplyWorld } from './test-support/supply-world.js';
 
 /**
  * FIX-SUP-002 through the real pipeline, the real PostgreSQL and the real Customer & Identity
@@ -378,11 +379,12 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
           expected_version: slot.version,
         }),
         await get(tech, 'getMyTechnician', mePath),
+        await get(tech, 'listClaimableTechnicians', `/contractors/${c.id}/technicians/claimable`),
       ];
       expect(
         refused.map((r) => [r.status, r.code]),
         name,
-      ).toEqual(Array(3).fill([401, 'AUTH_SESSION_TOO_OLD']));
+      ).toEqual(Array(4).fill([401, 'AUTH_SESSION_TOO_OLD']));
     }
     // nothing was written by the refused claim: the slot is still INVITED at its version
     expect(
@@ -404,6 +406,160 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       (await get(as(c.admin, 'homeowner-29-days'), 'getTechnician', `/technicians/${slot.id}`))
         .status,
     ).toBe(200);
+  });
+
+  test('the claimable slot (FIX-VS-003 7.5): only the oldest INVITED slot with no person of that company, as one item of two fields; empty once the caller holds a record', async () => {
+    const c = await company();
+    const other = await company();
+    const claimablePath = `/contractors/${c.id}/technicians/claimable`;
+    const ids = (r: CallResult): string[] =>
+      (r.data.technicians as { id: string }[]).map((item) => item.id);
+
+    const taken = await invitedSlot(c);
+    const closed = await invitedSlot(c);
+    const first = await invitedSlot(c);
+    const second = await invitedSlot(c);
+    await invitedSlot(other);
+    // a slot another technician claimed, and a slot the administrator closed, are not open
+    const colleague = await member(c.id, 'technician');
+    const claimedByColleague = await post(
+      colleague,
+      'createTechnicianProfile',
+      `/technicians/${taken.id}/profile`,
+      { expected_version: taken.version },
+    );
+    expect(claimedByColleague.status).toBe(200);
+    const deactivated = await post(
+      c.admin,
+      'deactivateTechnician',
+      `/technicians/${closed.id}/deactivate`,
+      { expected_version: closed.version, reason_code: 'FIXTURE' },
+    );
+    expect([deactivated.status, deactivated.data.status]).toEqual([200, 'INACTIVE']);
+
+    // the oldest open slot only: the second open slot is not answered, nor how many are open
+    const listed = await get(c.tech, 'listClaimableTechnicians', claimablePath);
+    expect(listed.status).toBe(200);
+    expect(listed.data.contractor_id).toBe(c.id);
+    expect(listed.data.technicians).toEqual([{ id: first.id, version: first.version }]);
+    expect(Object.keys(listed.data).sort()).toEqual(['contractor_id', 'technicians']);
+
+    // the colleague holds a record in this company: nothing to claim
+    const colleagueList = await get(colleague, 'listClaimableTechnicians', claimablePath);
+    expect([colleagueList.status, ids(colleagueList)]).toEqual([200, []]);
+
+    // the caller claims the oldest; their list empties, another member now sees the next one
+    const claim = await post(
+      c.tech,
+      'createTechnicianProfile',
+      `/technicians/${first.id}/profile`,
+      {
+        expected_version: first.version,
+      },
+    );
+    expect(claim.status).toBe(200);
+    expect(ids(await get(c.tech, 'listClaimableTechnicians', claimablePath))).toEqual([]);
+    const newcomer = await member(c.id, 'technician');
+    expect(ids(await get(newcomer, 'listClaimableTechnicians', claimablePath))).toEqual([
+      second.id,
+    ]);
+
+    // the holder of a record who tries to claim another open slot (a second tab) is refused 409:
+    // the one-record-per-company key turns the claim into a write conflict, and nothing changes
+    const again = await post(
+      c.tech,
+      'createTechnicianProfile',
+      `/technicians/${second.id}/profile`,
+      {
+        expected_version: second.version,
+      },
+    );
+    expect([again.status, again.code]).toEqual([409, 'SUPPLY_WRITE_CONFLICT']);
+    expect(
+      await sql('SELECT status, user_id FROM supply.technicians WHERE id = $1', [second.id]),
+    ).toEqual([{ status: 'INVITED', user_id: null }]);
+  });
+
+  test('the claimable slot: staff and an unregistered caller are refused; a record in another company does not count; an INACTIVE or REJECTED own record still empties it', async () => {
+    const c = await company();
+    const claimablePath = `/contractors/${c.id}/technicians/claimable`;
+    const open = await invitedSlot(c);
+
+    // platform staff hold no technician membership of the company
+    const byStaff = await get(staff, 'listClaimableTechnicians', claimablePath);
+    expect([byStaff.status, byStaff.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    // a signed-in principal with no Fixora account
+    const unregistered = await a().call({
+      operationId: 'listClaimableTechnicians',
+      method: 'GET',
+      path: `/api/v1${claimablePath}`,
+      principal: a().principal(),
+    });
+    expect([unregistered.status, unregistered.code]).toEqual([403, 'API_ACTOR_NOT_REGISTERED']);
+
+    // a technician of both companies whose only record is in the OTHER company still sees this one's slot
+    const other = await company();
+    const both = await member(other.id, 'technician');
+    await sql(
+      'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2)',
+      [c.id, both.userId],
+    );
+    await sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'technician'",
+      [both.userId, c.id],
+    );
+    const elsewhere = await invitedSlot(other);
+    expect(
+      (
+        await post(both, 'createTechnicianProfile', `/technicians/${elsewhere.id}/profile`, {
+          expected_version: elsewhere.version,
+        })
+      ).status,
+    ).toBe(200);
+    const seen = await get(both, 'listClaimableTechnicians', claimablePath);
+    expect(seen.data.technicians).toEqual([{ id: open.id, version: open.version }]);
+
+    // an own record that ended (INACTIVE) still holds the one place: empty
+    const ended = await member(c.id, 'technician');
+    const endedSlot = await invitedSlot(c);
+    const endedClaim = await post(
+      ended,
+      'createTechnicianProfile',
+      `/technicians/${endedSlot.id}/profile`,
+      { expected_version: endedSlot.version },
+    );
+    const inactive = await post(
+      c.admin,
+      'deactivateTechnician',
+      `/technicians/${endedSlot.id}/deactivate`,
+      { expected_version: endedClaim.data.version, reason_code: 'FIXTURE' },
+    );
+    expect(inactive.data.status).toBe('INACTIVE');
+    expect((await get(ended, 'listClaimableTechnicians', claimablePath)).data.technicians).toEqual(
+      [],
+    );
+
+    // REJECTED: walked to REVIEW through the real routes and rejected by independent staff
+    const world = new SupplyWorld(a());
+    await world.start();
+    const wc = await world.company();
+    await world.invite(wc); // an open slot of that company
+    const rejectedPerson = await world.member(wc.id, 'technician');
+    const inReview = await world.technicianAt(wc, 'REVIEW', { person: rejectedPerson });
+    const rejected = await world.post(
+      world.reviewer,
+      'rejectTechnician',
+      `/manage/technicians/${inReview.id}/reject`,
+      { expected_version: inReview.version, reason_code: 'FIXTURE_REASON' },
+    );
+    expect([rejected.status, rejected.data.status]).toEqual([200, 'REJECTED']);
+    const afterReject = await world.get(
+      rejectedPerson,
+      'listClaimableTechnicians',
+      `/contractors/${wc.id}/technicians/claimable`,
+    );
+    expect([afterReject.status, afterReject.data.technicians]).toEqual([200, []]);
+    world.reset();
   });
 
   test('onboarding to ACTIVE over HTTP: the claim, the gates, the manual payment record and invariant 4 from real memberships', async () => {

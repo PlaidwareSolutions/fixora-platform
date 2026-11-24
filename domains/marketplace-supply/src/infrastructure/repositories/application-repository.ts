@@ -27,6 +27,14 @@ export interface ApplicationRepository {
     contractorId: string,
     userId: string,
   ): Promise<string | undefined>;
+  /**
+   * The oldest open slot of a contractor a technician-role member could claim (decision D8):
+   * `INVITED` with no person. Only its id and version; how many others are open is not read.
+   */
+  oldestClaimableTechnician(
+    tx: Transaction,
+    contractorId: string,
+  ): Promise<ClaimableTechnician | undefined>;
   /** The subset of the ids that exist. */
   existingSkillIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
   existingTradeIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
@@ -41,6 +49,16 @@ export interface ApplicationRepository {
     technicianId: string,
     step: 'PAYMENT_READINESS',
   ): Promise<ManualConfirmation | undefined>;
+}
+
+export interface ClaimableTechnician {
+  readonly id: string;
+  readonly version: number;
+}
+
+interface ClaimableRow extends QueryRow {
+  readonly id: string;
+  readonly version: number;
 }
 
 interface IdRow extends QueryRow {
@@ -90,6 +108,19 @@ export function createApplicationRepository(): ApplicationRepository {
         [contractorId, userId],
       );
       return rows[0]?.id;
+    },
+
+    async oldestClaimableTechnician(tx, contractorId) {
+      assertTransaction(tx, 'oldestClaimableTechnician');
+      if (!isUuid(contractorId)) return undefined;
+      const { rows } = await tx.query<ClaimableRow>(
+        `SELECT id, version FROM supply.technicians
+         WHERE contractor_id = $1 AND status = 'INVITED' AND user_id IS NULL
+         ORDER BY created_at, id LIMIT 1`,
+        [contractorId],
+      );
+      const row = rows[0];
+      return row === undefined ? undefined : Object.freeze({ id: row.id, version: row.version });
     },
 
     async existingSkillIds(tx, ids) {

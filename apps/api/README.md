@@ -377,10 +377,12 @@ with no contract change.
 
 ## Marketplace Supply routes (FIX-SUP-002)
 
-`src/routes/supply.ts` mounts 34 routes of Marketplace Supply under `/api/v1`: contractor, technician
+`src/routes/supply.ts` mounts 41 routes of Marketplace Supply in total: 30 public-side routes under
+`/api/v1` and 11 staff routes under `/api/v1/manage`. The public side holds the contractor, technician
 and credential commands and queries (`/contractors/{contractorId}/...`, `/technicians/{technicianId}/...`,
-`/credentials/{credentialId}/...`, `GET /contractors/{contractorId}/technicians/me`) and, under
-`/api/v1/manage`, the eleven staff decisions (create a contractor, confirm an onboarding step, record
+`/credentials/{credentialId}/...`, `GET /contractors/{contractorId}/technicians/me`, and the
+technician's oldest open slot `GET /contractors/{contractorId}/technicians/claimable`, FIX-VS-003
+section 7.5); the staff side holds the eleven staff decisions (create a contractor, confirm an onboarding step, record
 the manual payment confirmation, approve, reject, activate, suspend, record a background check, start
 verification, verify and reject a credential), each with the staff session rules of FIX-SEC-004.
 A contractor-facing route declares an organization-typed permission and **resolves the organization
