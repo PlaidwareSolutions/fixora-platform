@@ -344,7 +344,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'engagement.notifications',
     'CONFIDENTIAL',
     'Transactional notices: which user was told what kind of thing, about which record, on which channel (no content, no address).',
-    `How long notifications are kept, and what happens to them on account deletion, is OD-W7-14 (founder with counsel; FD-14 statement 8 covers outbox and dedupe markers, not engagement records). ${OD_W7_14_PLACEHOLDER}`,
+    `How long notifications are kept is OD-W7-14 (founder with counsel; FD-14 statement 8 covers outbox and dedupe markers, not engagement records). Removal on account erasure is not a retention period: it follows ADR-0017 through the erasure participant FIX-ENG-004 owns. ${OD_W7_14_PLACEHOLDER}`,
   ),
   engagementRecord(
     'engagement-delivery-attempt',
@@ -358,7 +358,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'engagement.preference_projections',
     'CONFIDENTIAL',
     "A projection of Customer & Identity's communication preferences (never the authority).",
-    `The projection mirrors a Customer & Identity record; when it goes on account deletion is part of OD-W7-14's deletion question (founder with counsel, ADR-0017). ${OD_W7_14_PLACEHOLDER}`,
+    `The projection copies Customer & Identity preferences, which Identity erases with the account (migration 0006); its removal on account erasure follows ADR-0017 through the erasure participant FIX-ENG-004 owns, and account erasure must not be activated for real users before it exists (docs/runbooks/account-erasure.md). What remains open under OD-W7-14 is only how long a projection row is kept while the account lives. ${OD_W7_14_PLACEHOLDER}`,
   ),
   engagementRecord(
     'engagement-suppression',

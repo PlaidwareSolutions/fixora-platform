@@ -159,8 +159,23 @@ export interface NotificationChildWrite<T> {
   readonly notificationVersion: number;
 }
 
+/** The outcome of an idempotent create for an event: the notice created now, or the one created before. */
+export interface NotificationForEvent {
+  readonly created: boolean;
+  readonly notification: Notification;
+}
+
 export interface NotificationRepository {
   createNotification(tx: Transaction, input: NewNotification): Promise<Notification>;
+  /**
+   * The idempotent create a consumer uses (review m2): `sourceEventId` is required; a replay of the
+   * same event, recipient, type and channel inserts nothing, never aborts the transaction, and
+   * returns the notice already created with `created: false`.
+   */
+  createNotificationForEvent(
+    tx: Transaction,
+    input: NewNotification & { readonly sourceEventId: string },
+  ): Promise<NotificationForEvent>;
   loadNotification(tx: Transaction, id: string): Promise<Notification | undefined>;
   saveNotification(tx: Transaction, change: NotificationChange): Promise<Notification>;
   appendDeliveryAttempt(

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import type { QueryRow, Transaction } from '@fixora/platform-database';
+import type { QueryParam, QueryRow, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
   DeliveryAttempt,
+  NewNotification,
   Notification,
   NotificationRepository,
 } from '../../domain/aggregates/model.js';
@@ -120,53 +121,92 @@ const OUTCOME_SQL = `UPDATE engagement.delivery_attempts SET
   provider_reference = coalesce($5, provider_reference)
   WHERE id = $1 AND notification_id = $2 RETURNING ${ATTEMPT_COLUMNS}`;
 
+const INSERT_COLUMNS = `(id, recipient_user_id, notification_type, channel, template_version_id,
+    related_record_type, related_record_id, source_event_id)`;
+const INSERT_SQL = `INSERT INTO engagement.notifications ${INSERT_COLUMNS}
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${NOTIFICATION_COLUMNS}`;
+const INSERT_FOR_EVENT_SQL = `INSERT INTO engagement.notifications ${INSERT_COLUMNS}
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+  ON CONFLICT (source_event_id, recipient_user_id, notification_type, channel)
+    WHERE source_event_id IS NOT NULL DO NOTHING
+  RETURNING ${NOTIFICATION_COLUMNS}`;
+const SELECT_BY_EVENT_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notifications
+  WHERE source_event_id = $1 AND recipient_user_id = $2 AND notification_type = $3 AND channel = $4`;
+const ATTEMPT_OF_SQL = `SELECT 1 AS found FROM engagement.delivery_attempts
+  WHERE id = $1 AND notification_id = $2`;
+
+/** The checked insert parameters of a new notification, in INSERT_COLUMNS order. */
+function notificationParams(input: NewNotification, operation: string): QueryParam[] {
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const id = input.id ?? randomUUID();
+  assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+  assertThat(isUuid(input.recipientUserId), operation, 'recipientUserId', 'a lowercase uuid');
+  assertThat(isCode(input.notificationType), operation, 'notificationType', 'a code');
+  assertThat(isDeliveryChannel(input.channel), operation, 'channel', 'IN_APP or EMAIL');
+  assertThat(isUuid(input.templateVersionId), operation, 'templateVersionId', 'a uuid');
+  const relatedRecordType = input.relatedRecordType ?? null;
+  const relatedRecordId = input.relatedRecordId ?? null;
+  assertThat(
+    (relatedRecordType === null && relatedRecordId === null) ||
+      (isCode(relatedRecordType) && isUuid(relatedRecordId)),
+    operation,
+    'relatedRecordType and relatedRecordId',
+    'both given (a code and a uuid) or both absent',
+  );
+  const sourceEventId = input.sourceEventId ?? null;
+  assertThat(
+    sourceEventId === null || isUuid(sourceEventId),
+    operation,
+    'sourceEventId',
+    'a lowercase uuid or null',
+  );
+  return [
+    id,
+    input.recipientUserId,
+    input.notificationType,
+    input.channel,
+    input.templateVersionId,
+    relatedRecordType,
+    relatedRecordId,
+    sourceEventId,
+  ];
+}
+
 export function createNotificationRepository(): NotificationRepository {
   return Object.freeze<NotificationRepository>({
     async createNotification(tx: Transaction, input) {
       const operation = 'createNotification';
       assertTransaction(tx, operation);
-      assertThat(isRecord(input), operation, 'input', 'an object');
-      const id = input.id ?? randomUUID();
-      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
-      assertThat(isUuid(input.recipientUserId), operation, 'recipientUserId', 'a lowercase uuid');
-      assertThat(isCode(input.notificationType), operation, 'notificationType', 'a code');
-      assertThat(isDeliveryChannel(input.channel), operation, 'channel', 'IN_APP or EMAIL');
-      assertThat(isUuid(input.templateVersionId), operation, 'templateVersionId', 'a uuid');
-      const relatedRecordType = input.relatedRecordType ?? null;
-      const relatedRecordId = input.relatedRecordId ?? null;
-      assertThat(
-        (relatedRecordType === null && relatedRecordId === null) ||
-          (isCode(relatedRecordType) && isUuid(relatedRecordId)),
-        operation,
-        'relatedRecordType and relatedRecordId',
-        'both given (a code and a uuid) or both absent',
-      );
-      const sourceEventId = input.sourceEventId ?? null;
-      assertThat(
-        sourceEventId === null || isUuid(sourceEventId),
-        operation,
-        'sourceEventId',
-        'a lowercase uuid or null',
-      );
       const row = await insertOne<NotificationRow>(
         tx,
         operation,
-        `INSERT INTO engagement.notifications
-           (id, recipient_user_id, notification_type, channel, template_version_id,
-            related_record_type, related_record_id, source_event_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${NOTIFICATION_COLUMNS}`,
-        [
-          id,
+        INSERT_SQL,
+        notificationParams(input, operation),
+      );
+      return toNotification(row);
+    },
+
+    async createNotificationForEvent(tx: Transaction, input) {
+      const operation = 'createNotificationForEvent';
+      assertTransaction(tx, operation);
+      const params = notificationParams(input, operation);
+      assertThat(isUuid(input.sourceEventId), operation, 'sourceEventId', 'a lowercase uuid');
+      // a replayed event meets the source-event key: nothing is inserted and the transaction stays
+      // usable (no unique violation aborts it), and the notice already created is returned
+      const inserted = (await write<NotificationRow>(tx, INSERT_FOR_EVENT_SQL, params)).rows[0];
+      if (inserted !== undefined) {
+        return Object.freeze({ created: true, notification: toNotification(inserted) });
+      }
+      const existing = (
+        await tx.query<NotificationRow>(SELECT_BY_EVENT_SQL, [
+          input.sourceEventId,
           input.recipientUserId,
           input.notificationType,
           input.channel,
-          input.templateVersionId,
-          relatedRecordType,
-          relatedRecordId,
-          sourceEventId,
-        ],
-      );
-      return toNotification(row);
+        ])
+      ).rows[0];
+      if (existing === undefined) throw new Error(`${operation}: the existing row cannot be read`);
+      return Object.freeze({ created: false, notification: toNotification(existing) });
     },
 
     async loadNotification(tx: Transaction, id) {
@@ -235,6 +275,10 @@ export function createNotificationRepository(): NotificationRepository {
         'providerReference',
         'an opaque token of 1 to 256 characters or null',
       );
+      // the attempt must be one of this notification's before the version is touched (review m7)
+      const owned = (await tx.query(ATTEMPT_OF_SQL, [input.deliveryAttemptId, notificationId]))
+        .rows[0];
+      if (owned === undefined) throw new AppError(ENGAGEMENT_DELIVERY_ATTEMPT_NOT_FOUND);
       const notificationVersion = await bumpRoot(
         tx,
         'notifications',
@@ -251,8 +295,7 @@ export function createNotificationRepository(): NotificationRepository {
           providerReference,
         ])
       ).rows[0];
-      // the thrown error rolls the unit of work back, the version bump included
-      if (row === undefined) throw new AppError(ENGAGEMENT_DELIVERY_ATTEMPT_NOT_FOUND);
+      if (row === undefined) throw new Error(`${operation}: the checked attempt cannot be updated`);
       return Object.freeze({ deliveryAttempt: toAttempt(row), notificationVersion });
     },
 

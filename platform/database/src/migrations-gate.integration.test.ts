@@ -547,6 +547,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
            VALUES ($1, 'email', 'service_updates', true)`,
           [ids.user],
         ],
+        // EXTENSION POINT (FIX-ENG-001 review M3, AC-1 "Wave 6 data"): when FIX-COM-001 (migration
+        // 0056) has merged, the lead's merge step adds one Commerce row here, below the engagement
+        // file, and one matching entry to `snapshot` below; nothing else in this case changes.
       ];
       for (const [sql, params] of statements) await ta().rows(sql, params);
       const snapshot = async () => ({
@@ -566,6 +569,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           'SELECT to_jsonb(t) AS row FROM identity.communication_preferences t WHERE user_id = $1',
           [ids.user],
         ),
+        // EXTENSION POINT (review M3): the Commerce row's snapshot entry goes here
       });
       const stored = await snapshot();
 

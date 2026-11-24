@@ -9,7 +9,8 @@ import { suppressionRepository as suppressions } from './suppression-repository.
 /**
  * AC-2 of FIX-ENG-001 against a real PostgreSQL: the Suppression record (decision D-10), the
  * PreferenceProjection (decision D-8; invariant 1) and the idempotency key (decision D-15). A
- * suppression is append only, by user reference and channel, with no lift. A projected preference
+ * suppression is append only, by user reference and channel; no lift operation exists yet (interim,
+ * fail-closed, OD-ENG-001-03). A projected preference
  * changes only for a strictly later Customer & Identity change, so a late or replayed event never
  * overwrites a newer one. An operation id is recorded once per aggregate.
  */
@@ -42,7 +43,7 @@ describe('FIX-ENG-001: suppressions, the preference projection and operation key
     expect(await inTx((tx) => suppressions.listSuppressions(tx, newId()))).toEqual([]);
   });
 
-  test('a suppression is append only (no lift), refuses another channel and an uncoded reason', async () => {
+  test('a suppression is append only (no lift operation yet, OD-ENG-001-03), refuses another channel and an uncoded reason', async () => {
     const suppression = await inTx((tx) =>
       suppressions.createSuppression(tx, {
         userId: newId(),
@@ -223,5 +224,44 @@ describe('FIX-ENG-001: suppressions, the preference projection and operation key
     expect(await inTx((tx) => operationRepository.commandOf(tx, aggregate, operationId))).toBe(
       undefined,
     );
+  });
+
+  test('two projections of the same key racing: both settle, the later source time is stored (review m5)', async () => {
+    const userId = newId();
+    const base = { userId, channel: 'EMAIL' as const, topic: 'service_updates' };
+    const results = await Promise.allSettled(
+      [
+        { enabled: true, sourceOccurredAt: later(1) },
+        { enabled: false, sourceOccurredAt: later(2) },
+      ].map((change) => inTx((tx) => preferences.projectPreference(tx, { ...base, ...change }))),
+    );
+    // an insert race on the key may refuse one writer; the consumer's redelivery applies it again
+    expect(results.some((r) => r.status === 'fulfilled')).toBe(true);
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        expect((result.reason as { code?: string }).code).toMatch(
+          /ENGAGEMENT_WRITE_CONFLICT|DATABASE_SERIALIZATION_FAILURE/,
+        );
+      }
+    }
+    await inTx((tx) =>
+      preferences.projectPreference(tx, { ...base, enabled: false, sourceOccurredAt: later(2) }),
+    );
+    const [stored] = await inTx((tx) => preferences.listPreferences(tx, userId));
+    expect(stored).toMatchObject({ enabled: false, sourceOccurredAt: later(2) });
+  });
+
+  test('a source time must be finite and an operation command well formed (review m4)', async () => {
+    const never = await direct(
+      `INSERT INTO engagement.preference_projections
+         (user_id, channel, topic, enabled, source_occurred_at)
+       VALUES (gen_random_uuid(), 'EMAIL', 'service_updates', true, 'infinity')`,
+    );
+    expect(never.constraint).toBe('preference_projections_source_occurred_at_check');
+    const command = await direct(
+      `INSERT INTO engagement.aggregate_operations (aggregate_type, aggregate_id, operation_id, command)
+       VALUES ('Review', gen_random_uuid(), gen_random_uuid(), 'not a command')`,
+    );
+    expect(command.constraint).toBe('aggregate_operations_command_check');
   });
 });

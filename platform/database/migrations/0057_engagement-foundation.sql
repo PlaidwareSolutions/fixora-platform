@@ -19,14 +19,17 @@
 -- never a key (invariant 5). No column holds an email address, a phone number or any contact
 -- address (outline G-5: Customer & Identity owns them, FIX-ID-008): recipients are user references.
 -- Reviews are private feedback to Fixora only (OD-W7-06 option A): no score, rating or star column,
--- nothing published, no moderation state, no technician column; one request per job. The answers
--- wait for the founder's questions (OD-ENG-001-01): no answer column. No rendered content, no
+-- nothing published, no technician column; one request per job. No MODERATED state: no moderation
+-- flow for private feedback is decided (handed to FIX-ENG-003). The answers wait for the founder's
+-- questions (OD-ENG-001-01): no answer column, and no review can be SUBMITTED yet. No rendered content, no
 -- message variables, no scheduled time, no quiet hours and no frequency (OD-W7-13, OD-W7-10). No
 -- retention duration (OD-W7-14), role, permission, membership (ADR-0012 R8), price or payment.
 --
--- Nothing is deleted. No row of the seven entity tables may be deleted while OD-W7-14 (retention of
--- engagement records, founder with counsel) is open: the records are kept under deferred retention
--- classes. Only engagement.aggregate_operations, the idempotency keys, has no delete guard, because
+-- Nothing is deleted yet. No row of the seven entity tables may be deleted while OD-W7-14 (retention
+-- of engagement records, founder with counsel) is open: the records are kept under deferred retention
+-- classes. Account erasure (ADR-0017) is a separate path: FIX-ENG-004's erasure participant relaxes
+-- the specific guards it needs by an expand migration; until it exists, account erasure must not be
+-- activated for real users (docs/runbooks/account-erasure.md). Only engagement.aggregate_operations, the idempotency keys, has no delete guard, because
 -- the expiry operation FIX-ENG-004 exports removes keys 30 days old (FD-14 statement 8). Template
 -- versions, delivery attempts' results and submitted reviews are written once. User, work-order,
 -- related-record and event ids are bare identifiers of other domains with no foreign key and no
@@ -47,7 +50,7 @@ END;
 $$;
 
 -- DELETE and TRUNCATE are refused on the roots and the projection: nothing is deleted while
--- OD-W7-14 is open. The test harness drops the schema; it never deletes rows.
+-- OD-W7-14 is open and before FIX-ENG-004's ADR-0017 erasure participant exists. The test harness drops the schema; it never deletes rows.
 CREATE FUNCTION engagement.reject_delete() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -346,7 +349,8 @@ CREATE TABLE engagement.suppressions (
   user_id uuid NOT NULL,
   channel text NOT NULL CONSTRAINT suppressions_channel_check
     CHECK (channel IN ('IN_APP', 'EMAIL')),
-  -- opaque code: no list is seeded
+  -- opaque code: no list is seeded. No lift operation exists yet (interim, fail-closed): who may lift
+  -- a suppression, whether it binds the user or an address, and opt-back-in are OD-ENG-001-03
   reason_code text NOT NULL CONSTRAINT suppressions_reason_code_check
     CHECK (reason_code ~ '^[A-Z][A-Z0-9_]{0,63}$'),
   effective_at timestamptz NOT NULL CONSTRAINT suppressions_effective_at_check
@@ -357,7 +361,7 @@ CREATE TABLE engagement.suppressions (
 CREATE INDEX suppressions_user_channel_idx
   ON engagement.suppressions (user_id, channel, effective_at);
 
-COMMENT ON TABLE engagement.suppressions IS 'CONFIDENTIAL: a record that a user must not be messaged on a channel (append only; no lift).';
+COMMENT ON TABLE engagement.suppressions IS 'CONFIDENTIAL: a record that a user must not be messaged on a channel (append only; no lift operation exists yet: interim, fail-closed, OD-ENG-001-03).';
 COMMENT ON COLUMN engagement.suppressions.user_id IS 'CONFIDENTIAL: the Customer & Identity user suppressed; never logged.';
 
 -- Review (OD-W7-06 option A: private feedback; decision D-11) -----------------------------------
@@ -370,7 +374,7 @@ CREATE TABLE engagement.reviews (
   requested_of_user_id uuid NOT NULL,
   requested_at timestamptz NOT NULL CONSTRAINT reviews_requested_at_check
     CHECK (isfinite(requested_at)),
-  -- OD-W7-06 option A: nothing is published or moderated, so only these two states apply
+  -- OD-W7-06 option A: nothing is published; no moderation flow is decided; only these two states
   state text NOT NULL DEFAULT 'REQUESTED' CONSTRAINT reviews_state_check
     CHECK (state IN ('REQUESTED', 'SUBMITTED')),
   state_changed_at timestamptz NOT NULL DEFAULT now(),
@@ -383,7 +387,11 @@ CREATE TABLE engagement.reviews (
   -- submitted exactly when SUBMITTED, finite and not before the request
   CONSTRAINT reviews_submitted_check
     CHECK ((state = 'SUBMITTED') = (submitted_at IS NOT NULL)
-      AND (submitted_at IS NULL OR (isfinite(submitted_at) AND submitted_at >= requested_at)))
+      AND (submitted_at IS NULL OR (isfinite(submitted_at) AND submitted_at >= requested_at))),
+  -- OD-ENG-001-01: no answer can be stored until the founder names the questions, so no review can
+  -- be submitted yet. The expand migration that adds the answer columns drops this one CHECK. Named
+  -- to sort after reviews_state_check, so an unknown state is still reported by the state CHECK.
+  CONSTRAINT reviews_submission_undecided_check CHECK (state = 'REQUESTED')
 );
 
 CREATE INDEX reviews_requested_of_state_idx ON engagement.reviews (requested_of_user_id, state);

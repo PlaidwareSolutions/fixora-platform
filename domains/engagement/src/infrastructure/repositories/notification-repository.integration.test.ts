@@ -435,4 +435,130 @@ describe('FIX-ENG-001: the Notification aggregate', () => {
     expect(logged).not.toContain(NEEDLE_TEXT);
     expect(logged).not.toContain(NEEDLE_PROVIDER);
   });
+
+  test('the idempotent create for an event inserts once and returns the same notice on a replay, without aborting the transaction (review m2)', async () => {
+    const { templateVersion } = await inTx((tx) => createTemplateWithVersion(tx));
+    const input = {
+      recipientUserId: newId(),
+      notificationType: 'TECHNICIAN_ASSIGNED',
+      channel: 'IN_APP' as const,
+      templateVersionId: templateVersion.id,
+      sourceEventId: newId(),
+    };
+    const first = await inTx((tx) => repo.createNotificationForEvent(tx, input));
+    expect(first.created).toBe(true);
+    const replay = await inTx(async (tx) => {
+      const again = await repo.createNotificationForEvent(tx, { ...input, id: newId() });
+      // the transaction is still usable after the replay met the key
+      const after = await repo.loadNotification(tx, again.notification.id);
+      return { again, after };
+    });
+    expect(replay.again).toEqual({ created: false, notification: first.notification });
+    expect(replay.after).toEqual(first.notification);
+    await expect(
+      inTx((tx) =>
+        repo.createNotificationForEvent(tx, { ...input, sourceEventId: undefined as never }),
+      ),
+    ).rejects.toThrow(/sourceEventId must be a lowercase uuid/);
+  });
+
+  test("a result for another notification's attempt is refused before the version is checked (review m7)", async () => {
+    const one = await inTx((tx) => createNotification(tx));
+    const other = await inTx((tx) => createNotification(tx));
+    const { deliveryAttempt } = await inTx((tx) =>
+      repo.appendDeliveryAttempt(tx, other.id, 1, { attemptedAt: at }),
+    );
+    // a stale version too: the attempt check comes first, so the answer is not VERSION_CONFLICT
+    const crossed = await refusal(
+      inTx((tx) =>
+        repo.recordDeliveryOutcome(tx, one.id, 7, {
+          deliveryAttemptId: deliveryAttempt.id,
+          outcomeCode: 'DELIVERED',
+          outcomeRecordedAt: later(1),
+        }),
+      ),
+    );
+    expect(crossed.code).toBe('ENGAGEMENT_DELIVERY_ATTEMPT_NOT_FOUND');
+    expect((await inTx((tx) => repo.loadNotification(tx, one.id)))?.version).toBe(1);
+  });
+
+  test('every remaining identity column of a notification and an attempt is fixed (review m4)', async () => {
+    const notification = await inTx((tx) => createNotification(tx));
+    const { templateVersion } = await inTx((tx) => createTemplateWithVersion(tx));
+    for (const [column, value] of [
+      ['channel', 'EMAIL'],
+      ['template_version_id', templateVersion.id],
+      ['related_record_type', 'WORK_ORDER'],
+      ['created_at', later(60)],
+    ] as const) {
+      const moved = await direct(
+        `UPDATE engagement.notifications SET ${column} = $2 WHERE id = $1`,
+        [notification.id, value],
+      );
+      expect(moved.constraint, column).toBe('notifications_identity_fixed');
+    }
+    const other = await inTx((tx) => createNotification(tx));
+    const { deliveryAttempt } = await inTx((tx) =>
+      repo.appendDeliveryAttempt(tx, notification.id, 1, { attemptedAt: at }),
+    );
+    for (const [column, value] of [
+      ['notification_id', other.id],
+      ['attempted_at', later(60)],
+      ['created_at', later(60)],
+    ] as const) {
+      const moved = await direct(
+        `UPDATE engagement.delivery_attempts SET ${column} = $2 WHERE id = $1`,
+        [deliveryAttempt.id, value],
+      );
+      expect(moved.constraint, column).toBe('delivery_attempts_identity_fixed');
+    }
+  });
+
+  test('each code, number, instant and version CHECK of the aggregate fires by name (review m4)', async () => {
+    const { templateVersion } = await inTx((tx) => createTemplateWithVersion(tx));
+    const insertNotice = (type: string, relatedType: string | null) =>
+      direct(
+        `INSERT INTO engagement.notifications
+           (recipient_user_id, notification_type, channel, template_version_id,
+            related_record_type, related_record_id)
+         VALUES (gen_random_uuid(), $1, 'IN_APP', $2, $3,
+           CASE WHEN $3::text IS NULL THEN NULL ELSE gen_random_uuid() END)`,
+        [type, templateVersion.id, relatedType],
+      );
+    expect((await insertNotice('lower_case', null)).constraint).toBe(
+      'notifications_notification_type_check',
+    );
+    expect((await insertNotice('WORK_COMPLETED', 'work order')).constraint).toBe(
+      'notifications_related_record_type_check',
+    );
+    const notification = await inTx((tx) => createNotification(tx));
+    expect(
+      (
+        await direct(`UPDATE engagement.notifications SET version = 0 WHERE id = $1`, [
+          notification.id,
+        ])
+      ).constraint,
+    ).toBe('notifications_version_check');
+    const insertAttempt = (attemptNumber: number, attemptedAt: string) =>
+      direct(
+        `INSERT INTO engagement.delivery_attempts (notification_id, attempt_number, attempted_at)
+         VALUES ($1, $2, $3::timestamptz)`,
+        [notification.id, attemptNumber, attemptedAt],
+      );
+    expect((await insertAttempt(0, at.toISOString())).constraint).toBe(
+      'delivery_attempts_attempt_number_check',
+    );
+    expect((await insertAttempt(5, 'infinity')).constraint).toBe(
+      'delivery_attempts_attempted_at_check',
+    );
+    const { deliveryAttempt } = await inTx((tx) =>
+      repo.appendDeliveryAttempt(tx, notification.id, 1, { attemptedAt: at }),
+    );
+    const badCode = await direct(
+      `UPDATE engagement.delivery_attempts SET outcome_code = 'delivered', outcome_recorded_at = $2
+       WHERE id = $1`,
+      [deliveryAttempt.id, later(1)],
+    );
+    expect(badCode.constraint).toBe('delivery_attempts_outcome_code_check');
+  });
 });

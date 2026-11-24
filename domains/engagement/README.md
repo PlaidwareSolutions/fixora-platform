@@ -25,23 +25,33 @@ push. Email stays switched off until counsel answers and a provider is chosen.
 
 ## The schema
 
-| Table                    | Aggregate                         | Shape                                                                                                                                                           | Class        |
-| ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `message_templates`      | MessageTemplate (root, `version`) | one per opaque key and channel; identity fixed                                                                                                                  | INTERNAL     |
-| `template_versions`      | MessageTemplate                   | append only, numbered per template under its version; channel held equal to the template's; Fixora wording (invariant 4)                                        | INTERNAL     |
-| `notifications`          | Notification (root, `version`)    | recipient by user reference; the seven states of section 5; names a template version of its own channel; one per event, recipient, type and channel             | CONFIDENTIAL |
-| `delivery_attempts`      | Notification                      | numbered per notification under its version; provider reference and outcome written once; the provider reference is metadata, never a key (invariant 5)         | CONFIDENTIAL |
-| `preference_projections` | (projection)                      | Customer & Identity preferences by user, channel and topic; only a strictly later change is applied (invariant 1)                                               | CONFIDENTIAL |
-| `suppressions`           | Suppression                       | append only, by user and channel, opaque reason; no lift; never an address                                                                                      | CONFIDENTIAL |
-| `reviews`                | Review (root, `version`)          | private feedback request per job (`reviews_work_order_key`, OD-W7-06); `REQUESTED`, `SUBMITTED`; no score, no publication, no answer column yet (OD-ENG-001-01) | CONFIDENTIAL |
-| `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired by FIX-ENG-004                                                    | INTERNAL     |
+| Table                    | Aggregate                         | Shape                                                                                                                                                                             | Class        |
+| ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `message_templates`      | MessageTemplate (root, `version`) | one per opaque key and channel; identity fixed                                                                                                                                    | INTERNAL     |
+| `template_versions`      | MessageTemplate                   | append only, numbered per template under its version; channel held equal to the template's; Fixora wording (invariant 4)                                                          | INTERNAL     |
+| `notifications`          | Notification (root, `version`)    | recipient by user reference; the seven states of section 5; names a template version of its own channel; one per event, recipient, type and channel                               | CONFIDENTIAL |
+| `delivery_attempts`      | Notification                      | numbered per notification under its version; provider reference and outcome written once; the provider reference is metadata, never a key (invariant 5)                           | CONFIDENTIAL |
+| `preference_projections` | (projection)                      | Customer & Identity preferences by user, channel and topic; only a strictly later change is applied (invariant 1)                                                                 | CONFIDENTIAL |
+| `suppressions`           | Suppression                       | append only, by user and channel, opaque reason; no lift operation yet (interim, fail-closed, OD-ENG-001-03); never an address                                                    | CONFIDENTIAL |
+| `reviews`                | Review (root, `version`)          | private feedback request per job (`reviews_work_order_key`, OD-W7-06); `REQUESTED`, `SUBMITTED`; no score, no publication; no answer column and no submission yet (OD-ENG-001-01) | CONFIDENTIAL |
+| `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired by FIX-ENG-004                                                                      | INTERNAL     |
 
 User, work-order, related-record and event ids are bare references with no foreign key into
 another schema. Every child write is taken under its root's version (compared and bumped), so it
-cannot land after a state move the caller has not seen. No row of the seven entity tables is ever
-deleted (OD-W7-14), and no column holds a contact address, a score, rendered content, a schedule, a
-period or a price. Every table has a **deferred** retention class in `@fixora/platform-retention`
-(OD-W7-14); the idempotency-key class is activated by FIX-ENG-004.
+cannot land after a state move the caller has not seen. No row of the seven entity tables can be
+deleted while OD-W7-14 is open, and no column holds a contact address, a score, rendered content, a
+schedule, a period or a price. Every table has a **deferred** retention class in
+`@fixora/platform-retention` (OD-W7-14); the idempotency-key class is activated by FIX-ENG-004.
+
+## Erasure and export (not built here)
+
+Engagement keeps rows by user id. **Account erasure** (ADR-0017) is a separate path from the
+retention period of OD-W7-14: FIX-ENG-004 owns the erasure participant (it consumes
+`USER_DELETION_DUE`) and its expand migration relaxes the specific delete and update guards that
+path needs. Until it is merged, account erasure must not be activated for real users
+(`docs/runbooks/account-erasure.md`): erased users' ids would stay here, including
+`preference_projections`, a copy of the preferences Identity erases with the account. **The privacy
+export** has no Engagement section yet; who builds it is OD-ENG-001-02 (recommended: FIX-ENG-004).
 
 ## Boundary
 

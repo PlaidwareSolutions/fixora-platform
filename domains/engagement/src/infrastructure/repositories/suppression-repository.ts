@@ -9,8 +9,9 @@ import { assertTransaction, insertOne } from './sql.js';
 
 /**
  * The Suppression repository (FIX-ENG-001 decisions D-1, D-10). A suppression is an immutable record
- * that a user must not be messaged on a channel: append only, no lift (specification section 17:
- * never broaden contact eligibility). It names its subject by user reference and channel, never an
+ * that a user must not be messaged on a channel: append only. No lift operation exists yet: an
+ * interim, fail-closed choice (specification section 17: never broaden contact eligibility), not a
+ * decided rule; who may lift one and what it attaches to are OD-ENG-001-03. It names its subject by user reference and channel, never an
  * address or a hash of one (OD-W7-14 with counsel; FIX-ID-008 owns addresses).
  */
 

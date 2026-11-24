@@ -220,14 +220,23 @@ describe('FIX-ENG-001: the MessageTemplate aggregate', () => {
       `UPDATE engagement.message_templates SET channel = 'EMAIL' WHERE id = $1`,
       [template.id],
     );
-    // the version's composite key fires or the guard does: either way the move is refused
-    expect([
-      'message_templates_identity_fixed',
-      'template_versions_template_channel_fkey',
-    ]).toContain(rechanneled.constraint);
+    // the BEFORE UPDATE guard fires before the versions' composite key is checked
+    expect(rechanneled.constraint).toBe('message_templates_identity_fixed');
     const deleted = await direct(`DELETE FROM engagement.message_templates WHERE id = $1`, [
       template.id,
     ]);
     expect(deleted.constraint).toBe('message_templates_no_delete');
+  });
+
+  test('the template key CHECK and the version CHECK fire by name (review m4)', async () => {
+    const lower = await direct(
+      `INSERT INTO engagement.message_templates (template_key, channel) VALUES ('lower', 'IN_APP')`,
+    );
+    expect(lower.constraint).toBe('message_templates_template_key_check');
+    const { template } = await inTx((tx) => createTemplateWithVersion(tx));
+    const zero = await direct(`UPDATE engagement.message_templates SET version = 0 WHERE id = $1`, [
+      template.id,
+    ]);
+    expect(zero.constraint).toBe('message_templates_version_check');
   });
 });

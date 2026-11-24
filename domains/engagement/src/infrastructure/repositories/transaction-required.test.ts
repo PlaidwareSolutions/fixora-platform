@@ -23,7 +23,7 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
       'suppressionRepository',
       'templateRepository',
     ]);
-    expect(entries).toHaveLength(22);
+    expect(entries).toHaveLength(23);
   });
 
   test.each(entries)('$name', async ({ call }) => {
