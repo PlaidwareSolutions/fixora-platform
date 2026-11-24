@@ -79,9 +79,10 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 58 routes under /manage, every one authenticated', () => {
-    // FIX-SUP-006: 54 to 58 (listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills)
-    expect(staff).toHaveLength(58);
+  test('the staff routes are the 59 routes under /manage, every one authenticated', () => {
+    // FIX-SUP-006: 54 to 59 (listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills,
+    // and overrideTechnicianAvailability, the staff fallback write of review m2)
+    expect(staff).toHaveLength(59);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

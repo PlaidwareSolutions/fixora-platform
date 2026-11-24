@@ -377,14 +377,18 @@ with no contract change.
 
 ## Marketplace Supply routes (FIX-SUP-002)
 
-`src/routes/supply.ts` mounts 47 routes of Marketplace Supply in total: 32 public-side routes under
-`/api/v1` and 15 staff routes under `/api/v1/manage`. FIX-SUP-006 added the technician's own
+`src/routes/supply.ts` mounts 48 routes of Marketplace Supply in total: 32 public-side routes under
+`/api/v1` and 16 staff routes under `/api/v1/manage`. FIX-SUP-006 added the technician's own
 availability (`GET` and `POST /technicians/{technicianId}/my-availability`, `technician.self.availability.*`,
 whose organization is resolved only when the record named is the caller's own, so every other record
 answers the same 403) and four staff routes: `GET` and `POST /manage/trades`,
 `POST /manage/trades/{tradeId}/skills` (`trade.manage`) and `POST /manage/technicians/{technicianId}/skills`
 (`technician.skills.revise`, invariant 4 independence and a reason); the three mutations are staff power
-actions (a sign-in within 15 minutes, OD-SUP-006-01). The public side holds the contractor, technician
+actions (a sign-in within 15 minutes, OD-SUP-006-01). The FIX-SUP-006 review added the staff fallback write
+`overrideTechnicianAvailability` under `/manage` (`technician.availability.override`) and retired the
+administrator write `setTechnicianAvailability` (published still, it refuses every caller): the
+company's administrator reads a technician's availability and no longer writes it (OD-W4-11 A); a
+`REJECTED` or `INACTIVE` record is closed to its own technician's self routes. The public side holds the contractor, technician
 and credential commands and queries (`/contractors/{contractorId}/...`, `/technicians/{technicianId}/...`,
 `/credentials/{credentialId}/...`, `GET /contractors/{contractorId}/technicians/me`, and the
 technician's oldest open slot `GET /contractors/{contractorId}/technicians/claimable`, FIX-VS-003

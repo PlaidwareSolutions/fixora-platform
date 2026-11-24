@@ -2312,6 +2312,12 @@ export interface OperationTypes {
     readonly body: ExpectedVersionRequest;
     readonly data: TechnicianResponse;
   };
+  readonly overrideTechnicianAvailability: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: SetAvailabilityRequest;
+    readonly data: TechnicianResponse;
+  };
   readonly recordBackgroundCheck: {
     readonly params: { readonly technicianId: string; };
     readonly query: undefined;

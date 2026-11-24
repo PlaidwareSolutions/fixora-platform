@@ -115,6 +115,7 @@ export {
   SUPPLY_PERMISSIONS,
   TECHNICIAN_ACTIVATE,
   TECHNICIAN_APPROVE,
+  TECHNICIAN_AVAILABILITY_OVERRIDE,
   TECHNICIAN_AVAILABILITY_SET,
   TECHNICIAN_DEACTIVATE,
   TECHNICIAN_ELIGIBILITY_READ,
@@ -133,7 +134,11 @@ export {
   TECHNICIAN_SUSPEND,
   TRADE_MANAGE,
 } from '../application/commands/runtime.js';
-export { ONBOARDING_STEPS, SKILLS_REVISABLE } from '../application/commands/technician-commands.js';
+export {
+  ONBOARDING_STEPS,
+  SELF_AVAILABILITY_CLOSED,
+  SKILLS_REVISABLE,
+} from '../application/commands/technician-commands.js';
 export {
   PAYMENT_MANUAL_POLICY_NAME,
   PAYMENT_MANUAL_POLICY_VERSION,

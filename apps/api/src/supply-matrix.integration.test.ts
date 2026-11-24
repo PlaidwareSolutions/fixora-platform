@@ -15,9 +15,9 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-SUP-005 acceptance criterion 1: every Marketplace Supply route has allow and deny cases, over
  * the real pipeline, the real PostgreSQL and the real Customer & Identity `Authorizer` with the
  * migrated seeds (ADR-0012 R9 as amended: the organization is `supply.contractors.id`, resolved from
- * the resource by the route). One row per route (47: 32 public-side, 15 staff; FIX-SUP-006 added
+ * the resource by the route). One row per route (48: 32 public-side, 16 staff; FIX-SUP-006 added
  * the two technician-self availability routes and the four reference-data and skill-revision staff
- * routes). An **allow** is a
+ * routes, and review m2's staff fallback write; the administrator write is retired: it refuses everyone). An **allow** is a
  * success that writes (a read answers 200 with data), never merely "authorised". Every **deny** is
  * run first, and the fingerprint of everything the request could have written (state, versions,
  * operation records, audit rows, outbox rows, confirmations, evidence) must be identical afterwards.
@@ -214,6 +214,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     ...selfDeny(c),
     { label: 'self vs other (another technician of A)', who: c.colleague, ...FORBIDDEN },
     { label: 'self vs other (the first technician of A)', who: c.a.tech, ...FORBIDDEN },
+    // review m3: staff hold no technician-self key, so platform scope reaches no one's own record
+    { label: 'staff (platform_admin holds no self key)', who: c.staff, ...FORBIDDEN },
   ];
   /** The denials of a staff route. */
   const staffDeny = (c: Cast): Attempt[] => [
@@ -597,6 +599,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       },
     },
     {
+      // RETIRED by review m2 (OD-W4-11 A): the operation stays published but no one is allowed, the
+      // company's administrator (who holds the key since 0032) and staff included
       operationId: 'setTechnicianAvailability',
       permission: 'technician.availability.set',
       kind: 'public',
@@ -607,8 +611,16 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           path: `/technicians/${technician.id}/availability`,
           body: { expected_version: technician.version, windows: [] },
           ids: { technicians: [technician.id] },
-          allow: [{ label: 'administrator of A', who: c.a.admin, status: 200 }],
-          deny: adminDeny(c, true),
+          allow: [],
+          deny: [
+            ...adminDeny(c, true),
+            {
+              label: "administrator of A (the technician's own company)",
+              who: c.a.admin,
+              ...FORBIDDEN,
+            },
+            { label: 'staff (platform scope)', who: c.staff, ...FORBIDDEN },
+          ],
           writes: false,
         };
       },
@@ -762,7 +774,14 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           allow: [{ label: 'the technician (own record)', who: person, status: 200 }],
           deny: [
             ...ownAvailabilityDeny(c),
-            { label: 'the technician, suspended', who: person, suspended: true, ...FORBIDDEN },
+            // the person's Identity account suspended; the Supply states of the record (SUSPENDED
+            // open, REJECTED and INACTIVE closed, review m1) are the dedicated test below
+            {
+              label: 'the technician, Identity account suspended',
+              who: person,
+              suspended: true,
+              ...FORBIDDEN,
+            },
           ],
           writes: true,
         };
@@ -823,6 +842,24 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       },
     },
     // ---- staff routes -----------------------------------------------------------------------
+    // FIX-SUP-006 review m2 (OD-W4-11 A): the staff fallback write of a technician's availability
+    {
+      operationId: 'overrideTechnicianAvailability',
+      permission: 'technician.availability.override',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/availability`,
+          body: { expected_version: technician.version, windows: [] },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: true,
+        };
+      },
+    },
     // FIX-SUP-006: reference data and the post-review skill change
     {
       operationId: 'listTradesWithSkills',
@@ -1109,7 +1146,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (47: 32 public-side, 15 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (48: 32 public-side, 16 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
@@ -1120,8 +1157,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    // FIX-SUP-006: 41 to 47
-    expect(supply).toHaveLength(47);
+    // FIX-SUP-006: 41 to 48
+    expect(supply).toHaveLength(48);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -1135,7 +1172,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     for (const route of emitted) {
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
-    expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(15);
+    expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(16);
     expect(rows.filter((row) => row.kind === 'public')).toHaveLength(32);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
@@ -1227,9 +1264,10 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   );
 
   test('the size of the matrix is pinned', () => {
-    // 47 routes; the counts change only with a row, a person or a case added or removed on purpose
-    // FIX-SUP-006: 58 to 64 allows, 303 to 355 denials (six rows)
-    expect(executed).toEqual({ allow: 64, deny: 355 });
+    // 48 routes; the counts change only with a row, a person or a case added or removed on purpose
+    // FIX-SUP-006: 58 to 64 allows, 303 to 367 denials (seven rows; review m2 retired the administrator
+    // write, which now allows no one, and m3 added staff to the two self rows)
+    expect(executed).toEqual({ allow: 64, deny: 367 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {

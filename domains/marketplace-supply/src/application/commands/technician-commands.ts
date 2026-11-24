@@ -729,6 +729,14 @@ export function setTechnicianAvailability(
 }
 
 /**
+ * The states in which a technician may not declare availability for themself (FIX-SUP-006 review m1,
+ * lead ruling): the terminal ones. `SUSPENDED` and the onboarding states may still set it (supply
+ * intent; matching needs `ACTIVE` anyway). The route resolves no organization for such a record, so
+ * the refusal is the route's one non-participant answer; this list is shared with that resolver.
+ */
+export const SELF_AVAILABILITY_CLOSED: readonly TechnicianStatus[] = ['REJECTED', 'INACTIVE'];
+
+/**
  * `SetAvailability` by the technician themself (FIX-SUP-006; OD-W4-11 A): the same command, refused
  * unless the technician record is the caller's own. The route already resolved the organization only
  * for the caller's own record, so this check is the domain's own guard behind it, not the gate.
@@ -775,7 +783,11 @@ function replaceAvailability(
     );
     const aggregate = await runtime.technicians.loadTechnician(tx, input.technicianId);
     if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
-    if (ownOnly && aggregate.technician.userId !== actor.userId) {
+    if (
+      ownOnly &&
+      (aggregate.technician.userId !== actor.userId ||
+        SELF_AVAILABILITY_CLOSED.includes(aggregate.technician.status))
+    ) {
       throw new AppError(SUPPLY_ACTOR_NOT_PERMITTED);
     }
     if (!fresh) {

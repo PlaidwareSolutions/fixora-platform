@@ -21,6 +21,21 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  *      technician of two companies is authorised in the company that holds the record named.
  */
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A response body with its two per-request identifiers checked and masked; everything else kept. */
+function masked(body: Record<string, unknown>): Record<string, unknown> {
+  const meta = body.meta as Record<string, unknown> | undefined;
+  if (meta === undefined) return body;
+  const ids = Object.fromEntries(
+    Object.entries(meta).map(([key, value]) => {
+      if (key !== 'correlation_id' && key !== 'request_id') return [key, value];
+      if (typeof value !== 'string' || !UUID.test(value)) throw new Error(`meta.${key} is no id`);
+      return [key, '<id>'];
+    }),
+  );
+  return { ...body, meta: ids };
+}
+
 const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 const SESSIONS = {
   'not-recent': {
@@ -162,6 +177,21 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
     );
     expect([stale.status, stale.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
     expect(await count('SELECT count(*)::text AS n FROM supply.trades')).toBe(3);
+    // two simultaneous creates of one code over HTTP: exactly one 201 and one 409 (review m4)
+    const raced = await Promise.all(
+      [0, 1].map(() =>
+        world.post(staff, 'createTrade', '/manage/trades', { trade_code: 'FIXTURE_RACE' }),
+      ),
+    );
+    expect(raced.map((answer) => [answer.status, answer.code ?? null]).sort()).toEqual([
+      [201, null],
+      [409, 'SUPPLY_WRITE_CONFLICT'],
+    ]);
+    expect(
+      await count(
+        "SELECT count(*)::text AS n FROM supply.trades WHERE trade_code = 'FIXTURE_RACE'",
+      ),
+    ).toBe(1);
   });
 
   describe('AC2: the post-review skill change', () => {
@@ -216,6 +246,22 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       await world.endMembership(company.id, colleagueStaff.userId);
       const colleague = await world.post(colleagueStaff, 'reviseTechnicianSkills', path, body());
       expect([colleague.status, colleague.code]).toEqual([403, 'SUPPLY_SELF_APPROVAL_REFUSED']);
+      // the technician themself holding staff is not independent (review m4)
+      const selfStaff = await world.staffUser();
+      await world.enroll(selfStaff, company.id, 'technician');
+      const ownRecord = await world.technicianAt(company, 'REVIEW', { person: selfStaff });
+      const selfRevise = await world.post(
+        selfStaff,
+        'reviseTechnicianSkills',
+        `/manage/technicians/${ownRecord.id}/skills`,
+        { expected_version: ownRecord.version, skill_ids: [hvac], reason_code: 'FIXTURE_REASON' },
+      );
+      expect([selfRevise.status, selfRevise.code]).toEqual([403, 'SUPPLY_SELF_APPROVAL_REFUSED']);
+      // memberships that cannot be read fail closed (the harness's Identity scope fault, review m4)
+      world.api.supply.control.scope = 'reject';
+      const unreadable = await world.post(staff, 'reviseTechnicianSkills', path, body());
+      world.api.supply.control.scope = 'real';
+      expect([unreadable.status, unreadable.code]).toEqual([403, 'SUPPLY_DECIDER_SCOPE_UNKNOWN']);
       // a reason is required
       const reasonless = await world.post(staff, 'reviseTechnicianSkills', path, {
         expected_version: technician.version,
@@ -333,15 +379,38 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       const colleague = await world.technicianAt(companyA, 'PROFILE_STARTED');
       const foreign = await world.technicianAt(companyB, 'PROFILE_STARTED');
       const slot = await world.invite(companyA); // an invited slot: no person owns it
+      // review m1: the caller's OWN records in terminal states are closed alike (one company each:
+      // a person holds one record per company)
+      const companyR = await world.company();
+      await world.enroll(me, companyR.id, 'technician');
+      const toReject = await world.technicianAt(companyR, 'REVIEW', { person: me });
+      const rejected = await world.post(
+        staff,
+        'rejectTechnician',
+        `/manage/technicians/${toReject.id}/reject`,
+        { expected_version: toReject.version, reason_code: 'FIXTURE_REASON' },
+      );
+      expect([rejected.status, rejected.data.status]).toEqual([200, 'REJECTED']);
+      const companyI = await world.company();
+      await world.enroll(me, companyI.id, 'technician');
+      const toEnd = await world.technicianAt(companyI, 'PROFILE_STARTED', { person: me });
+      const ended = await world.post(
+        companyI.admin,
+        'deactivateTechnician',
+        `/technicians/${toEnd.id}/deactivate`,
+        { expected_version: toEnd.version, reason_code: 'FIXTURE_REASON' },
+      );
+      expect([ended.status, ended.data.status]).toEqual([200, 'INACTIVE']);
       const targets = {
         colleague: colleague.id,
         foreign: foreign.id,
         slot: slot.id,
+        ownRejected: toReject.id,
+        ownInactive: toEnd.id,
         unknown: randomUUID(),
       };
-      const before = await world.fingerprint({
-        technicians: [mine.id, colleague.id, foreign.id, slot.id],
-      });
+      const all = [mine.id, colleague.id, foreign.id, slot.id, toReject.id, toEnd.id];
+      const before = await world.fingerprint({ technicians: all });
       const answers: Record<string, unknown> = {};
       for (const [label, id] of Object.entries(targets)) {
         const read = await world.get(me, 'getMyAvailability', `/technicians/${id}/my-availability`);
@@ -349,27 +418,85 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
           me,
           'setMyAvailability',
           `/technicians/${id}/my-availability`,
-          {
-            expected_version: 1,
-            windows: [WINDOW],
-          },
+          { expected_version: 1, windows: [WINDOW] },
         );
-        answers[label] = [read.status, read.body.error, write.status, write.body.error];
+        // the whole response body, not only the error object (review m4); only the two per-request
+        // identifiers in `meta` differ by nature, and they are checked to be identifiers and masked
+        answers[label] = [read.status, masked(read.body), write.status, masked(write.body)];
       }
       const reference = answers.unknown;
-      expect(reference).toEqual([
-        403,
-        expect.objectContaining({ code: 'AUTH_FORBIDDEN' }),
-        403,
-        expect.objectContaining({ code: 'AUTH_FORBIDDEN' }),
-      ]);
-      // unknown vs foreign vs not-permitted: byte-identical refusals, no existence oracle
-      for (const label of ['colleague', 'foreign', 'slot']) {
-        expect([label, answers[label]]).toEqual([label, reference]);
+      const forbidden: unknown = {
+        error: expect.objectContaining({ code: 'AUTH_FORBIDDEN' }) as unknown,
+        meta: { correlation_id: '<id>', request_id: '<id>' },
+      };
+      expect(reference).toEqual([403, forbidden, 403, forbidden]);
+      // unknown vs foreign vs not-permitted vs closed: identical refusals, no existence oracle
+      for (const label of ['colleague', 'foreign', 'slot', 'ownRejected', 'ownInactive']) {
+        expect([label, JSON.stringify(answers[label])]).toEqual([label, JSON.stringify(reference)]);
       }
+      expect(await world.fingerprint({ technicians: all })).toEqual(before);
+    });
+
+    test('review m1: a SUSPENDED technician still reads and sets their own availability (supply intent)', async () => {
+      const company = await world.company();
+      const person = await world.member(company.id, 'technician');
+      const approved = await world.technicianAt(company, 'APPROVED', { person });
+      const suspended = await world.post(
+        staff,
+        'suspendTechnician',
+        `/manage/technicians/${approved.id}/suspend`,
+        { expected_version: approved.version, reason_code: 'FIXTURE_REASON' },
+      );
+      expect([suspended.status, suspended.data.status]).toEqual([200, 'SUSPENDED']);
+      const path = `/technicians/${approved.id}/my-availability`;
+      expect((await world.get(person, 'getMyAvailability', path)).status).toBe(200);
+      const saved = await world.post(person, 'setMyAvailability', path, {
+        expected_version: suspended.data.version,
+        windows: [WINDOW],
+      });
+      expect(saved.status).toBe(200);
+    });
+
+    test('review m2 (OD-W4-11 A): the company administrator reads but no longer writes a technician availability; staff keep the audited fallback', async () => {
+      const company = await world.company();
+      const person = await world.member(company.id, 'technician');
+      const technician = await world.technicianAt(company, 'PROFILE_STARTED', { person });
+      const read = await world.get(
+        company.admin,
+        'getTechnicianAvailability',
+        `/technicians/${technician.id}/availability`,
+      );
+      expect(read.status).toBe(200);
+      const body = { expected_version: technician.version, windows: [WINDOW] };
+      // the retired administrator write, on the administrator's own company's technician
+      const refused = await world.post(
+        company.admin,
+        'setTechnicianAvailability',
+        `/technicians/${technician.id}/availability`,
+        body,
+      );
+      expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      // nor can the administrator reach the staff fallback
+      const notStaff = await world.post(
+        company.admin,
+        'overrideTechnicianAvailability',
+        `/manage/technicians/${technician.id}/availability`,
+        body,
+      );
+      expect([notStaff.status, notStaff.code]).toEqual([403, 'AUTH_FORBIDDEN']);
       expect(
-        await world.fingerprint({ technicians: [mine.id, colleague.id, foreign.id, slot.id] }),
-      ).toEqual(before);
+        await count(
+          'SELECT count(*)::text AS n FROM supply.availability WHERE technician_id = $1',
+          [technician.id],
+        ),
+      ).toBe(0);
+      const byStaff = await world.post(
+        staff,
+        'overrideTechnicianAvailability',
+        `/manage/technicians/${technician.id}/availability`,
+        body,
+      );
+      expect([byStaff.status, byStaff.data.version]).toEqual([200, technician.version + 1]);
     });
 
     test('a technician of two companies is authorised in the company that holds the record named, and loses it there when that membership ends', async () => {

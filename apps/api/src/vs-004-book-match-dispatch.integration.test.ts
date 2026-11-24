@@ -271,17 +271,17 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       skillId,
     ]);
     const slot = await world.get(company.admin, 'getTechnician', `/technicians/${ref.id}`);
+    // FIX-SUP-006 review m2 (OD-W4-11 A): the technician sets their own availability
     const set = await world.post(
-      company.admin,
-      'setTechnicianAvailability',
-      `/technicians/${ref.id}/availability`,
+      ref.person,
+      'setMyAvailability',
+      `/technicians/${ref.id}/my-availability`,
       {
         expected_version: slot.data.version,
         windows: [{ starts_at: iso(-DAY), ends_at: iso(30 * DAY) }],
       },
     );
-    if (set.status !== 200)
-      throw new Error(`setTechnicianAvailability answered ${String(set.status)}`);
+    if (set.status !== 200) throw new Error(`setMyAvailability answered ${String(set.status)}`);
     roster.set(ref.id, { person: ref.person, name });
     COMPANY[ref.id] = company === companyA ? 'A' : 'B';
     return ref.id;

@@ -16,6 +16,7 @@ import { evaluateEligibility } from '../../domain/state-machines/eligibility.js'
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { activeAgreementVersion } from '../commands/contractor-commands.js';
 import { readOutsideInputs } from '../commands/eligibility-inputs.js';
+import { SELF_AVAILABILITY_CLOSED } from '../commands/technician-commands.js';
 import type { SupplyRuntime } from '../commands/runtime.js';
 import {
   type AvailabilityResponse,
@@ -104,7 +105,8 @@ export interface SupplyQueries {
    * `undefined` for an unknown or malformed id, for another person's record (a colleague's, another
    * company's) and for an invited slot with no person yet. The technician-self availability routes
    * resolve their organization with it, so every record that is not the caller's is refused by the
-   * authoriser with one and the same answer.
+   * authoriser with one and the same answer. A `REJECTED` or `INACTIVE` record resolves to nothing too
+   * (review m1): the technician's own availability routes are closed on a terminal record.
    */
   contractorOfOwnTechnician(technicianId: string, userId: string): Promise<string | undefined>;
   contractorOfCredential(credentialId: string): Promise<string | undefined>;
@@ -190,7 +192,11 @@ export function createSupplyQueries(
     getMyAvailability: (technicianId, userId) =>
       read(async (tx) => {
         const aggregate = await technicianOrThrow(tx, technicianId);
-        if (aggregate.technician.userId === null || aggregate.technician.userId !== userId) {
+        if (
+          aggregate.technician.userId === null ||
+          aggregate.technician.userId !== userId ||
+          SELF_AVAILABILITY_CLOSED.includes(aggregate.technician.status)
+        ) {
           throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
         }
         return toAvailabilityResponse(aggregate);
@@ -289,6 +295,8 @@ export function createSupplyQueries(
         if (!isUuid(technicianId) || !isUuid(userId)) return undefined;
         const aggregate = await runtime.technicians.loadTechnician(tx, technicianId);
         if (aggregate?.technician.userId !== userId) return undefined;
+        // FIX-SUP-006 review m1: a terminal record is nobody's to declare availability on
+        if (SELF_AVAILABILITY_CLOSED.includes(aggregate.technician.status)) return undefined;
         return aggregate.technician.contractorId;
       }),
 

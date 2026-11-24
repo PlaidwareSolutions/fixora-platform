@@ -191,6 +191,10 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A.
 - **Placeholder until decided (fails closed).** All three refuse a sign-in older than 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`); the staff member signs in again.
 
+### G-SUP-006-1 A mistyped trade or skill code cannot be corrected (lead item; raised by the FIX-SUP-006 review, m5)
+
+**Not a founder decision; recorded so it is not forgotten.** Trades and skills have no update and no delete by design (a renamed trade is a new code, and matching, zones and skills point at the rows). A code typed wrong on Staging or Production therefore stays and is shown in the contractor's trade options. **Now:** the staff-script and run-sheet runbooks say to read `listTradesWithSkills` first, use `--dry-run`, and type `HVAC`, `PLUMBING`, `ELECTRICAL` (and the `_SERVICE` skills) exactly. **Remedy:** a retire flag (hidden from new choices, kept for history) with the Wave 8 trade screen, FIX-MGMT-003.
+
 ## 3. Ambiguities in the sources the founder may wish to clarify
 
 - A-1: who cancels a service request and who publishes `SERVICE_REQUEST_CANCELLED` (consumed by Fulfillment, produced by no specification).

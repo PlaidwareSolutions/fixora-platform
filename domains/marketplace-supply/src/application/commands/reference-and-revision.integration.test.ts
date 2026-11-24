@@ -573,5 +573,74 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       );
       expect(await r().app.queries.contractorOfOwnTechnician(slot.data.id, userId)).toBe(undefined);
     });
+
+    test('review m1: a REJECTED or INACTIVE record is closed to its own technician (read, write, organization); a SUSPENDED one stays open', async () => {
+      const c = r().app.commands;
+      const rejected = await technicianAt('REVIEW');
+      const done = await r().run((tx) =>
+        c.rejectTechnician(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          technicianId: rejected.technician.id,
+          body: { expected_version: rejected.technician.version, reason_code: 'FIXTURE_REASON' },
+        }),
+      );
+      expect(done.data.status).toBe('REJECTED');
+      const inactive = await technicianAt('PROFILE_STARTED');
+      const ended = await r().run((tx) =>
+        c.deactivateTechnician(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          technicianId: inactive.technician.id,
+          body: { expected_version: inactive.technician.version, reason_code: 'FIXTURE_REASON' },
+        }),
+      );
+      expect(ended.data.status).toBe('INACTIVE');
+      for (const [subject, version] of [
+        [rejected, done.data.version],
+        [inactive, ended.data.version],
+      ] as const) {
+        const { technician, userId } = subject;
+        expect(await r().app.queries.contractorOfOwnTechnician(technician.id, userId)).toBe(
+          undefined,
+        );
+        expect(
+          (await appRejection(r().app.queries.getMyAvailability(technician.id, userId))).code,
+        ).toBe('SUPPLY_TECHNICIAN_NOT_FOUND');
+        const refused = await appRejection(
+          r().run((tx) =>
+            c.setMyAvailability(tx, {
+              actor: user(userId),
+              operationId: newOperation(),
+              technicianId: technician.id,
+              body: { expected_version: version, windows: [window] },
+            }),
+          ),
+        );
+        expect(refused.code).toBe('SUPPLY_ACTOR_NOT_PERMITTED');
+      }
+      const approved = await technicianAt('APPROVED');
+      const suspended = await r().run((tx) =>
+        c.suspendTechnician(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          technicianId: approved.technician.id,
+          body: { expected_version: approved.technician.version, reason_code: 'FIXTURE_REASON' },
+        }),
+      );
+      expect(suspended.data.status).toBe('SUSPENDED');
+      expect(
+        await r().app.queries.contractorOfOwnTechnician(approved.technician.id, approved.userId),
+      ).toBe(approved.contractorId);
+      const saved = await r().run((tx) =>
+        c.setMyAvailability(tx, {
+          actor: user(approved.userId),
+          operationId: newOperation(),
+          technicianId: approved.technician.id,
+          body: { expected_version: suspended.data.version, windows: [window] },
+        }),
+      );
+      expect(saved.outcome).toBe('changed');
+    });
   });
 });

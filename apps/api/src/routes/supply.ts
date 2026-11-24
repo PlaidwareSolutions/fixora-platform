@@ -23,6 +23,7 @@ import {
   type SupplyPermission,
   TECHNICIAN_ACTIVATE,
   TECHNICIAN_APPROVE,
+  TECHNICIAN_AVAILABILITY_OVERRIDE,
   TECHNICIAN_AVAILABILITY_SET,
   TECHNICIAN_DEACTIVATE,
   TECHNICIAN_ELIGIBILITY_READ,
@@ -622,11 +623,19 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ok(await queries.getAvailability(pathId(request, 'technicianId', 'technician_id'))),
     }),
     route({
+      // RETIRED by FIX-SUP-006 review m2 (OD-W4-11 A, the technician sets their own; option C "both"
+      // was rejected). The published operation stays, because removing it is a breaking contract change
+      // (OAS_BREAKING against main), but it resolves no organization for anyone, so the authoriser
+      // refuses every caller with the one 403 and nothing is read or written. Its key's seeded grants
+      // cannot be deleted by a migration (DATA-002 M7). Staff use overrideTechnicianAvailability.
       method: 'POST',
       path: '/technicians/:technicianId/availability',
       operationId: 'setTechnicianAvailability',
       permission: TECHNICIAN_AVAILABILITY_SET,
-      organization: ofTechnician,
+      organization: (request) => {
+        pathId(request, 'technicianId', 'technician_id');
+        return Promise.resolve(undefined);
+      },
       versioned: true,
       errors: [
         REQUEST_INVALID,
@@ -879,6 +888,31 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
     }),
 
     // staff decisions (under /manage) ---------------------------------------------------------------------
+    route({
+      // FIX-SUP-006 review m2 (OD-W4-11 A): the technician sets their own availability; this write is
+      // the audited staff fallback only, a staff route with the staff session rules. The company's
+      // administrator reads availability (getTechnicianAvailability) and no longer writes it.
+      method: 'POST',
+      path: '/technicians/:technicianId/availability',
+      operationId: 'overrideTechnicianAvailability',
+      permission: TECHNICIAN_AVAILABILITY_OVERRIDE,
+      staff: true,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        VERSION_CONFLICT,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.setTechnicianAvailability(
+            transactionOf(request),
+            technicianCommand(request),
+          ),
+        ),
+    }),
     // FIX-SUP-006: the reference data, entered by staff through the audited script (D-5)
     route({
       method: 'GET',
