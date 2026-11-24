@@ -95,7 +95,7 @@ test.describe.serial('FIX-FUL-006 booking from a published result, on the real s
     const labels = await page.locator('label').filter({ has: windows }).allInnerTexts();
     expect(labels.length).toBeGreaterThan(0);
     for (const label of labels) {
-      expect(label).toMatch(
+      expect(label.trim()).toMatch(
         /^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, (morning, 8 AM to 12 PM|afternoon, 12 PM to 5 PM), Central Time$/,
       );
     }

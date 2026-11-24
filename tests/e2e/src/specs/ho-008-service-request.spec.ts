@@ -1,12 +1,22 @@
 import type { Page, Route } from '@playwright/test';
 
-import { API_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+  test,
+  WEB_ORIGIN,
+} from '../harness/index.js';
 
 /**
- * FIX-HO-008 against a STUBBED API origin for the diagnosis result and the service-request routes
- * (the real server does not send a booking offer yet: plan hand-off H-1). The session is the real
- * fixture sign-in. Every sentence about the commitment is the stub's governed text; the client's
- * own wording is plain chrome. axe runs on every main state.
+ * FIX-HO-008 against a STUBBED API origin for the states the real server cannot be put in on demand
+ * (failures, refusals, retries, hostile bodies); the real booking journey is proved UNMOCKED in
+ * `ful-006-booking-offer.spec.ts` (FIX-FUL-006). Since FIX-FUL-006 the offer comes from Fulfillment's
+ * `getBookingOffer` and the case's requests from `listCaseServiceRequests`, and every 2xx this spec
+ * serves is held to the published contract (FIX-FUL-007's guard): `notice` is always null (OD-W4-08).
+ * The session is the real fixture sign-in. axe runs on every main state.
  */
 test.describe.configure({ timeout: 60_000 });
 
@@ -14,11 +24,23 @@ const CASE = '11111111-1111-4111-8111-111111111111';
 const PROPERTY = '22222222-2222-4222-8222-222222222222';
 const REQUEST = '33333333-3333-4333-8333-333333333333';
 const W = [1, 2, 3].map((day) => ({
-  starts_at: `2030-03-0${String(day)}T15:00:00.000Z`,
-  ends_at: `2030-03-0${String(day)}T17:00:00.000Z`,
+  starts_at: `2030-03-0${String(day)}T14:00:00.000Z`,
+  ends_at: `2030-03-0${String(day)}T18:00:00.000Z`,
+  part_of_day: 'MORNING',
 }));
+/** What the client sends back: the instants only. */
+const sent = (w: { starts_at: string; ends_at: string }) => ({
+  starts_at: w.starts_at,
+  ends_at: w.ends_at,
+});
+/** Fields served on purpose although no route sends them (the client's allowlist is proved). */
+const DELIBERATE: readonly string[] = ['price', 'html', 'quote', 'technician_name'];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
 const CORS = {
-  'access-control-allow-origin': 'http://127.0.0.1:3101',
+  'access-control-allow-origin': WEB_ORIGIN,
   'access-control-expose-headers': 'x-correlation-id,idempotency-replayed',
   'access-control-allow-headers': '*',
   'access-control-allow-methods': 'GET,POST,OPTIONS',
@@ -32,11 +54,24 @@ const offer = (over: Record<string, unknown> = {}) => ({
   urgency: 'STANDARD',
   max_windows: 2,
   allowed_windows: W,
-  notice: 'SERVER COMMITMENT NOTICE',
+  time_zone: 'America/Chicago',
+  notice: null,
   ...over,
 });
 
-const resultBody = (booking: unknown) => ({
+const caseBody = {
+  diagnostic_case_id: CASE,
+  property_id: PROPERTY,
+  equipment_id: null,
+  status: 'CUSTOMER_DECISION',
+  version: 4,
+  created_at: '2030-01-01T00:00:00.000Z',
+  intake_answer_count: 0,
+  intake_answers: [],
+  media: [],
+};
+
+const resultBody = () => ({
   label: 'PRELIMINARY',
   technician_confirmed: false,
   diagnostic_case_id: CASE,
@@ -62,7 +97,6 @@ const resultBody = (booking: unknown) => ({
     booking_notice: 'SERVER BOOKING',
     reviewed_notice: null,
   },
-  ...(booking === undefined ? {} : { booking_offer: booking }),
 });
 
 const statusBody = {
@@ -94,6 +128,7 @@ interface Stub {
 }
 
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -124,7 +159,19 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     answer(route, 200, { data: statusBody }),
   );
   await page.route(`${API_ORIGIN}/api/v1/diagnostics/*/result`, (route) =>
-    answer(route, 200, { data: resultBody(stub.booking) }),
+    answer(route, 200, { data: resultBody() }),
+  );
+  await page.route(`${API_ORIGIN}/api/v1/diagnostics/${CASE}`, (route) =>
+    answer(route, 200, { data: caseBody }),
+  );
+  // FIX-FUL-006: the offer and the case's requests, Fulfillment's reads on the case's property
+  await page.route(
+    `${API_ORIGIN}/api/v1/properties/${PROPERTY}/diagnostics/${CASE}/booking-offer`,
+    (route) => answer(route, 200, { data: { booking_offer: stub.booking ?? null } }),
+  );
+  await page.route(
+    `${API_ORIGIN}/api/v1/properties/${PROPERTY}/diagnostics/${CASE}/service-requests`,
+    (route) => answer(route, 200, { data: { service_requests: [] } }),
   );
   await page.route(`${API_ORIGIN}/api/v1/service-requests`, async (route) => {
     const request = route.request();
@@ -147,6 +194,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) =>
     answer(route, 200, {
       data: requestBody(stub.requestState, {
+        // the household's read names the current appointment (FIX-FUL-007 D-6); none here
+        current_appointment_id: null,
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
         html: '<img src=x alt=HOSTILE>',
@@ -175,7 +224,8 @@ test('eligible result shows the action, an ineligible one hides it and the book 
   await expect(page.getByTestId('booking-entry')).toBeVisible();
   await checkAccessibility();
 
-  // a malformed offer is no offer; so is an absent one: never inferred
+  // a malformed offer is no offer; so is an absent one: never inferred (served malformed on purpose)
+  servesMalformedOnPurpose();
   for (const none of [undefined, null, offer({ max_windows: 0 }), offer({ urgency: 'x y' })]) {
     stub.booking = none;
     await page.goto(`/diagnose/result?case=${CASE}`);
@@ -215,7 +265,8 @@ test('create sends the offered trade and urgency with an idempotency key; a retr
   await expect(page.getByRole('heading', { name: 'Check your request' })).toBeFocused();
   await expect(page.getByTestId('booking-review')).toBeVisible();
   await expect(page.getByTestId('booking-honest')).toContainText('No technician is booked yet');
-  await expect(page.getByTestId('booking-notice')).toHaveText('SERVER COMMITMENT NOTICE');
+  // OD-W4-08: the server sends no commitment wording, so none is shown
+  await expect(page.getByTestId('booking-notice')).toHaveCount(0);
   await checkAccessibility();
   // nothing was sent by choosing and reviewing
   expect(stub.created).toHaveLength(0);
@@ -233,7 +284,7 @@ test('create sends the offered trade and urgency with an idempotency key; a retr
     diagnostic_case_id: CASE,
     trade_code: 'TEST_TRADE',
     urgency: 'STANDARD',
-    availability_windows: [W[0], W[1]],
+    availability_windows: W.slice(0, 2).map(sent),
   });
   await checkAccessibility();
 });
@@ -407,7 +458,6 @@ test('no screen of the flow shows a price, an estimate or a payment word', async
     seen.push(await text(page));
   }
   for (const page_ of seen) {
-    const stripped = page_.replace('SERVER COMMITMENT NOTICE', '');
-    expect(PRICE.test(stripped), stripped).toBe(false);
+    expect(PRICE.test(page_), page_).toBe(false);
   }
 });
