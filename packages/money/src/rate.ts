@@ -41,9 +41,10 @@ const abs = (value: bigint): bigint => (value < 0n ? -value : value);
  */
 export function divideRounded(numerator: bigint, denominator: bigint, mode: RoundingMode): bigint {
   if (!isRoundingMode(mode)) throw new MoneyError('MONEY_INVALID_ROUNDING_MODE');
-  if (typeof numerator !== 'bigint' || typeof denominator !== 'bigint' || denominator <= 0n) {
+  if (typeof numerator !== 'bigint' || typeof denominator !== 'bigint') {
     throw new MoneyError('MONEY_NOT_INTEGER');
   }
+  if (denominator <= 0n) throw new MoneyError('MONEY_INVALID_DIVISOR');
   const quotient = numerator / denominator; // truncates toward zero
   const remainder = numerator % denominator; // has the sign of the numerator
   if (remainder === 0n) return quotient;

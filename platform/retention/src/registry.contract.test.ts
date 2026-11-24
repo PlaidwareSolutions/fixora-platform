@@ -223,6 +223,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'commerce-processing-fee',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.processing_fees',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-refund',
         'deferred',
         '@fixora/domain-commerce',
@@ -347,6 +354,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-payment-capture',
         'commerce-platform-fee',
         'commerce-payee-amount',
+        'commerce-processing-fee',
         'commerce-refund',
         'commerce-dispute',
         'commerce-payout',

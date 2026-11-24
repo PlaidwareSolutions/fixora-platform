@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
+import { subtract } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import type { Payout, PayoutAdjustment, PayoutRepository } from '../../domain/aggregates/model.js';
 import { COMMERCE_PAYOUT_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import {
   assertThat,
+  isAmount,
   isDate,
   isNonZeroAmount,
   isPositiveAmount,
@@ -20,15 +22,18 @@ import { type PayoutState, isPayoutState } from '../../domain/value-objects/voca
 import { amountOf, assertTransaction, bumpPayout, insertOne, saveVersioned } from './sql.js';
 
 /**
- * The Payout repository (FIX-COM-001 decisions D-1, D-2, D-11). A payout pays one payee share to
- * the contractor company (FD-11); the database holds its amount, payment and payee equal to the
- * share's, and one payout per share. Saved by compare-and-set; an adjustment is signed, non-zero,
+ * The Payout repository (FIX-COM-001 decisions D-1, D-2, D-11, D-29). A payout pays one payee share
+ * less the processing fee of the same capture to the contractor company (FD-11; founder round 18:
+ * the contractor absorbs the card processing fee); the database holds the share, the fee, the
+ * payment, the capture and the payee equal to the recorded rows, the amount to their difference,
+ * and one payout per share. Saved by compare-and-set; an adjustment is signed, non-zero,
  * append only and written under the payout's version. Eligibility, holds and timing are FIX-COM-003
  * and OD-W6-07's: no column holds a window or a schedule.
  */
 
-const PAYOUT_COLUMNS = `id, payee_amount_id, payment_id, currency, payee_organization_id,
-  amount_minor::text AS amount_minor, provider, provider_payout_reference, state, state_changed_at,
+const PAYOUT_COLUMNS = `id, payee_amount_id, processing_fee_id, payment_id, payment_capture_id,
+  currency, payee_organization_id, payee_share_minor::text AS payee_share_minor,
+  processing_fee_minor::text AS processing_fee_minor, amount_minor::text AS amount_minor, provider, provider_payout_reference, state, state_changed_at,
   version, created_at, updated_at`;
 const ADJUSTMENT_COLUMNS = `id, payout_id, currency, amount_minor::text AS amount_minor,
   recorded_at, created_at`;
@@ -36,9 +41,13 @@ const ADJUSTMENT_COLUMNS = `id, payout_id, currency, amount_minor::text AS amoun
 interface PayoutRow extends QueryRow {
   readonly id: string;
   readonly payee_amount_id: string;
+  readonly processing_fee_id: string;
   readonly payment_id: string;
+  readonly payment_capture_id: string;
   readonly currency: string;
   readonly payee_organization_id: string;
+  readonly payee_share_minor: string;
+  readonly processing_fee_minor: string;
   readonly amount_minor: string;
   readonly provider: string;
   readonly provider_payout_reference: string | null;
@@ -62,8 +71,12 @@ const toPayout = (row: PayoutRow): Payout =>
   Object.freeze({
     id: row.id,
     payeeAmountId: row.payee_amount_id,
+    processingFeeId: row.processing_fee_id,
     paymentId: row.payment_id,
+    paymentCaptureId: row.payment_capture_id,
     payeeOrganizationId: row.payee_organization_id,
+    payeeShare: amountOf(row.payee_share_minor, row.currency),
+    processingFee: amountOf(row.processing_fee_minor, row.currency),
     amount: amountOf(row.amount_minor, row.currency),
     provider: row.provider,
     providerPayoutReference: row.provider_payout_reference,
@@ -107,28 +120,44 @@ export function createPayoutRepository(): PayoutRepository {
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isUuid(input.payeeAmountId), operation, 'payeeAmountId', 'a lowercase uuid');
+      assertThat(isUuid(input.processingFeeId), operation, 'processingFeeId', 'a lowercase uuid');
       assertThat(isUuid(input.paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(isUuid(input.paymentCaptureId), operation, 'paymentCaptureId', 'a lowercase uuid');
       assertThat(
         isUuid(input.payeeOrganizationId),
         operation,
         'payeeOrganizationId',
         'a lowercase uuid',
       );
-      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      assertThat(isAmount(input.payeeShare), operation, 'payeeShare', 'a Money');
+      assertThat(isAmount(input.processingFee), operation, 'processingFee', 'a Money');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      // what is paid out is the share less the processing fee; a non-positive result is not paid
+      // out (who carries that loss is FD-11 follow-up F-6, open)
+      const amount = subtract(input.payeeShare, input.processingFee);
+      assertThat(
+        isPositiveAmount(amount),
+        operation,
+        'payeeShare',
+        'larger than the processing fee',
+      );
       const row = await insertOne<PayoutRow>(
         tx,
         operation,
         `INSERT INTO commerce.payouts
-           (id, payee_amount_id, payment_id, amount_minor, currency, payee_organization_id,
-            provider)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${PAYOUT_COLUMNS}`,
+           (id, payee_amount_id, processing_fee_id, payment_id, payment_capture_id, amount_minor,
+            currency, payee_share_minor, processing_fee_minor, payee_organization_id, provider)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${PAYOUT_COLUMNS}`,
         [
           id,
           input.payeeAmountId,
+          input.processingFeeId,
           input.paymentId,
-          input.amount.amountMinor,
-          input.amount.currency,
+          input.paymentCaptureId,
+          amount.amountMinor,
+          amount.currency,
+          input.payeeShare.amountMinor,
+          input.processingFee.amountMinor,
           input.payeeOrganizationId,
           input.provider,
         ],

@@ -23,7 +23,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
       'providerEventRepository',
       'reconciliationRepository',
     ]);
-    expect(entries).toHaveLength(31);
+    expect(entries).toHaveLength(33);
   });
 
   test.each(entries)('$name', async ({ call }) => {

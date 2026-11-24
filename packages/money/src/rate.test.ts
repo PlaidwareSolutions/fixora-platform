@@ -39,7 +39,9 @@ describe('rounding happens only by a named mode (M-11)', () => {
     expect(codeOf(() => divideRounded(1n, 2n, undefined as never))).toBe(
       'MONEY_INVALID_ROUNDING_MODE',
     );
-    expect(codeOf(() => divideRounded(1n, 0n, 'down'))).toBe('MONEY_NOT_INTEGER');
+    expect(codeOf(() => divideRounded(1n, 0n, 'down'))).toBe('MONEY_INVALID_DIVISOR');
+    expect(codeOf(() => divideRounded(1n, -10n, 'down'))).toBe('MONEY_INVALID_DIVISOR');
+    expect(codeOf(() => divideRounded(1 as never, 10n, 'down'))).toBe('MONEY_NOT_INTEGER');
   });
 
   // numerator / 10: exact, below half, exactly half (odd and even quotient), above half, both signs

@@ -8,8 +8,15 @@ import { type Money, money } from './money.js';
  * it is a safe JavaScript `number`; the API serializer, the event writer and the generated client
  * convert only through `toWire` and `fromWire` (M-8).
  */
+/**
+ * The JSON integer of M-7, named so that a wire amount is never a bare `number` annotation
+ * (`ARCH_MONEY_NUMBER_FIELD`, M-15): a field typed `WireInteger` is the wire boundary M-8 converts.
+ * Only this package and generated contract code hold one.
+ */
+export type WireInteger = number;
+
 export interface MoneyWire {
-  readonly amount_minor: number;
+  readonly amount_minor: WireInteger;
   readonly currency: string;
 }
 

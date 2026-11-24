@@ -319,6 +319,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-payment-capture',
         'commerce-platform-fee',
         'commerce-payee-amount',
+        'commerce-processing-fee',
         'commerce-refund',
         'commerce-dispute',
         'commerce-payout',

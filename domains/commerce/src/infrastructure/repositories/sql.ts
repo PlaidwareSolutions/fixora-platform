@@ -49,6 +49,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'platform_fees_capture_key',
   'payee_amounts_pkey',
   'payee_amounts_fee_key',
+  'processing_fees_pkey',
+  'processing_fees_capture_key',
   'refunds_pkey',
   'refunds_completed_fixed',
   'refunds_provider_reference_fixed',

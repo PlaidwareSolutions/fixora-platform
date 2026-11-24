@@ -43,4 +43,4 @@ export { allocate, splitFee } from './split.js';
 export type { FeeSplit } from './split.js';
 export { moneyFromMinorText, parseDecimal, toDecimalString } from './decimal.js';
 export { fromWire, toWire } from './wire.js';
-export type { MoneyWire } from './wire.js';
+export type { MoneyWire, WireInteger } from './wire.js';

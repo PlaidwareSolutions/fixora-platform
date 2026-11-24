@@ -264,9 +264,9 @@ describe('FIX-COM-001: the Payment repository', () => {
           'payment_authorizations_append_only',
         );
       }
-      expect(constraintOf(await rejection(raw('TRUNCATE commerce.payment_authorizations')))).toBe(
-        'payment_authorizations_append_only',
-      );
+      expect(
+        constraintOf(await rejection(raw('TRUNCATE commerce.payment_authorizations CASCADE'))),
+      ).toBe('payment_authorizations_append_only');
     });
 
     test('a zero or negative amount is the caller TypeError before any statement', async () => {
@@ -351,7 +351,7 @@ describe('FIX-COM-001: the Payment repository', () => {
 
     test('a capture is append only and taken under the payment version', async () => {
       const { payment, capture } = await inTx((tx) => createCapturedPayment(tx));
-      expect(payment.version).toBe(2);
+      expect(payment.version).toBe(3);
       expect(
         constraintOf(
           await rejection(
@@ -373,36 +373,36 @@ describe('FIX-COM-001: the Payment repository', () => {
     });
   });
 
-  describe('the fee split (D-9; ADR-0018 M-12)', () => {
+  describe('the fee split (D-9; ADR-0018 M-12: from the approved price of a named scope version)', () => {
+    type Captured = Awaited<ReturnType<typeof createCapturedPayment>>;
     const split = (
-      paymentId: string,
-      version: number,
-      captureId: string,
-      basis: bigint,
+      { payment, authorization, capture }: Captured,
       bps: number,
+      overrides: Record<string, unknown> = {},
+      version = payment.version,
     ) =>
       inTx((tx) =>
-        repo.recordFeeSplit(tx, paymentId, version, {
-          paymentCaptureId: captureId,
-          basis: usd(basis),
+        repo.recordFeeSplit(tx, payment.id, version, {
+          paymentCaptureId: capture.id,
+          paymentAuthorizationId: authorization.id,
+          scopeVersionId: authorization.scopeVersionId,
+          basis: authorization.amount,
           rate: basisPoints(bps),
           ...FEE_POLICY,
           computedAt: later(1),
-        }),
+          ...overrides,
+        } as never),
       );
 
-    test('12.5 percent of $125.50: fee $15.68 rounded down, the contractor company receives $109.82, recorded with the policy version', async () => {
-      const { payment, capture } = await inTx((tx) => createCapturedPayment(tx, usd(12_550n)));
-      const { split: recorded, rootVersion } = await split(
-        payment.id,
-        payment.version,
-        capture.id,
-        12_550n,
-        1250,
-      );
+    test('12.5 percent of $125.50: fee $15.68 rounded down, the contractor company receives $109.82, recorded with the scope version and the policy version', async () => {
+      const captured = await inTx((tx) => createCapturedPayment(tx, usd(12_550n)));
+      const { payment, authorization } = captured;
+      const { split: recorded, rootVersion } = await split(captured, 1250);
       expect(rootVersion).toBe(payment.version + 1);
       expect(recorded.platformFee).toMatchObject({
         basis: usd(12_550n),
+        paymentAuthorizationId: authorization.id,
+        scopeVersionId: authorization.scopeVersionId,
         rate: { bps: 1250n },
         amount: usd(1568n),
         policyName: 'commerce.platform-fee',
@@ -418,7 +418,7 @@ describe('FIX-COM-001: the Payment repository', () => {
       expect(await inTx((tx) => repo.listFeeSplits(tx, payment.id))).toEqual([recorded]);
     });
 
-    test('random captured amounts and rates: the stored parts always sum to the capture and the fee never exceeds the rate', async () => {
+    test('random approved prices and rates: the stored parts always sum to the price and the fee never exceeds the rate', async () => {
       let seed = 41;
       const next = () => {
         seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
@@ -427,14 +427,8 @@ describe('FIX-COM-001: the Payment repository', () => {
       for (let i = 0; i < 40; i += 1) {
         const basis = BigInt(1 + (next() % 10_000_000));
         const bps = next() % 10_001;
-        const { payment, capture } = await inTx((tx) => createCapturedPayment(tx, usd(basis)));
-        const { split: recorded } = await split(
-          payment.id,
-          payment.version,
-          capture.id,
-          basis,
-          bps,
-        );
+        const captured = await inTx((tx) => createCapturedPayment(tx, usd(basis)));
+        const { split: recorded } = await split(captured, bps);
         const fee = recorded.platformFee.amount.amountMinor;
         expect(fee + recorded.payeeAmount.amount.amountMinor).toBe(basis);
         expect(fee * 10_000n <= basis * BigInt(bps)).toBe(true);
@@ -445,53 +439,95 @@ describe('FIX-COM-001: the Payment repository', () => {
     });
 
     test('one split per capture: a second is COMMERCE_WRITE_CONFLICT and writes nothing', async () => {
-      const { payment, capture } = await inTx((tx) => createCapturedPayment(tx));
-      await split(payment.id, payment.version, capture.id, 12_550n, 1000);
-      expect(
-        await refusal(split(payment.id, payment.version + 1, capture.id, 12_550n, 1000)),
-      ).toEqual({ code: 'COMMERCE_WRITE_CONFLICT', constraint: 'platform_fees_capture_key' });
-      expect(await inTx((tx) => repo.listFeeSplits(tx, payment.id))).toHaveLength(1);
+      const captured = await inTx((tx) => createCapturedPayment(tx));
+      await split(captured, 1000);
+      expect(await refusal(split(captured, 1000, {}, captured.payment.version + 1))).toEqual({
+        code: 'COMMERCE_WRITE_CONFLICT',
+        constraint: 'platform_fees_capture_key',
+      });
+      expect(await inTx((tx) => repo.listFeeSplits(tx, captured.payment.id))).toHaveLength(1);
     });
 
-    test('the basis is held to the captured amount, and to a capture of the same payment', async () => {
-      const { payment, capture } = await inTx((tx) => createCapturedPayment(tx, usd(12_550n)));
-      expect(await refusal(split(payment.id, payment.version, capture.id, 12_549n, 1000))).toEqual({
+    test('M-12: the basis is held to the approved price the authorization of the named scope version holds', async () => {
+      const captured = await inTx((tx) => createCapturedPayment(tx, usd(12_550n)));
+      // another price than the one held for that scope version
+      expect(await refusal(split(captured, 1000, { basis: usd(12_549n) }))).toEqual({
         code: 'COMMERCE_WRITE_REJECTED',
-        constraint: 'platform_fees_capture_fkey',
+        constraint: 'platform_fees_approved_price_fkey',
       });
-      const other = await inTx((tx) => createPayment(tx));
-      expect(await refusal(split(other.id, other.version, capture.id, 12_550n, 1000))).toEqual({
+      // the right price under another scope version
+      expect(await refusal(split(captured, 1000, { scopeVersionId: newId() }))).toEqual({
         code: 'COMMERCE_WRITE_REJECTED',
-        constraint: 'platform_fees_capture_fkey',
+        constraint: 'platform_fees_approved_price_fkey',
+      });
+    });
+
+    test('the interim rule (OD-COM-001-01): a fee is taken only on a capture of exactly the approved price, of the same payment', async () => {
+      const payment = await inTx((tx) => createPayment(tx));
+      const held = await inTx((tx) =>
+        repo.appendAuthorization(tx, payment.id, payment.version, {
+          scopeVersionId: newId(),
+          amount: usd(12_550n),
+          authorizedAt: at,
+        }),
+      );
+      const short = await inTx((tx) =>
+        repo.recordCapture(tx, payment.id, held.rootVersion, {
+          amount: usd(12_000n),
+          capturedAt: at,
+        }),
+      );
+      expect(
+        await refusal(
+          split(
+            {
+              payment: { ...payment, version: short.rootVersion },
+              authorization: held.authorization,
+              capture: short.capture,
+            },
+            1000,
+          ),
+        ),
+      ).toEqual({ code: 'COMMERCE_WRITE_REJECTED', constraint: 'platform_fees_capture_fkey' });
+      const other = await inTx((tx) => createCapturedPayment(tx, usd(12_550n)));
+      const mine = await inTx((tx) => createCapturedPayment(tx, usd(12_550n)));
+      expect(await refusal(split({ ...mine, capture: other.capture }, 1000))).toMatchObject({
+        code: 'COMMERCE_WRITE_REJECTED',
       });
     });
 
     test('the database refuses a fee that is not rounded down and a share that is not exactly the rest', async () => {
-      const { payment, capture } = await inTx((tx) => createCapturedPayment(tx, usd(12_550n)));
-      const feeId = newId();
-      // 12.5 percent of 12550 is 1568.75: 1569 is a rounded-up fee
-      expect(
-        await refusal(
-          raw(
-            `INSERT INTO commerce.platform_fees (id, payment_id, currency, payment_capture_id, basis_minor,
-               rate_bps, amount_minor, policy_name, policy_version, computed_at)
-             VALUES ($1, $2, 'USD', $3, 12550, 1250, 1569, 'commerce.platform-fee', 1, $4)`,
-            [feeId, payment.id, capture.id, at],
-          ),
-        ),
-      ).toMatchObject({ constraint: 'platform_fees_round_down_check' });
-      await raw(
-        `INSERT INTO commerce.platform_fees (id, payment_id, currency, payment_capture_id, basis_minor,
-           rate_bps, amount_minor, policy_name, policy_version, computed_at)
-         VALUES ($1, $2, 'USD', $3, 12550, 1250, 1568, 'commerce.platform-fee', 1, $4)`,
-        [feeId, payment.id, capture.id, at],
+      const { payment, authorization, capture } = await inTx((tx) =>
+        createCapturedPayment(tx, usd(12_550n)),
       );
-      const payee = (fee: number, share: number) =>
+      const feeId = newId();
+      const fee = (amount: number) =>
+        raw(
+          `INSERT INTO commerce.platform_fees (id, payment_id, currency, payment_capture_id,
+             payment_authorization_id, scope_version_id, basis_minor, rate_bps, amount_minor,
+             policy_name, policy_version, computed_at)
+           VALUES ($1, $2, 'USD', $3, $4, $5, 12550, 1250, $6, 'commerce.platform-fee', 1, $7)`,
+          [
+            feeId,
+            payment.id,
+            capture.id,
+            authorization.id,
+            authorization.scopeVersionId,
+            amount,
+            at,
+          ],
+        );
+      // 12.5 percent of 12550 is 1568.75: 1569 is a rounded-up fee
+      expect(await refusal(fee(1569))).toMatchObject({
+        constraint: 'platform_fees_round_down_check',
+      });
+      await fee(1568);
+      const payee = (feeMinor: number, share: number) =>
         raw(
           `INSERT INTO commerce.payee_amounts (payment_id, currency, payee_organization_id,
              payment_capture_id, platform_fee_id, basis_minor, platform_fee_minor, amount_minor)
            VALUES ($1, 'USD', $2, $3, $4, 12550, $5, $6)`,
-          [payment.id, payment.payeeOrganizationId, capture.id, feeId, fee, share],
+          [payment.id, payment.payeeOrganizationId, capture.id, feeId, feeMinor, share],
         );
       expect(await refusal(payee(1568, 10_983))).toMatchObject({
         constraint: 'payee_amounts_rest_check',
@@ -526,28 +562,103 @@ describe('FIX-COM-001: the Payment repository', () => {
       }
     });
 
-    test('a rate above 10,000 basis points or a missing policy is refused before any statement (OD-W6-05: no policy, no fee)', async () => {
-      const { payment, capture } = await inTx((tx) => createCapturedPayment(tx));
+    test('a rate above 10,000 basis points, a missing policy or a missing scope version is refused before any statement (OD-W6-05: no policy, no fee)', async () => {
+      const captured = await inTx((tx) => createCapturedPayment(tx));
       for (const input of [
         { rate: { bps: 10_001n } },
         { rate: 1250 },
         { policyName: '' },
         { policyVersion: 0 },
+        { scopeVersionId: undefined },
+        { paymentAuthorizationId: 'x' },
       ]) {
-        await expect(
+        await expect(split(captured, 1250, input)).rejects.toThrow(TypeError);
+      }
+      expect(await inTx((tx) => repo.listFeeSplits(tx, captured.payment.id))).toEqual([]);
+    });
+  });
+
+  describe('processing fees (founder round 18: the contractor absorbs the card processing fee; D-29)', () => {
+    test('one per capture, under the payment version, zero allowed, append only', async () => {
+      const { payment, capture } = await inTx((tx) => createCapturedPayment(tx));
+      const { processingFee, rootVersion } = await inTx((tx) =>
+        repo.recordProcessingFee(tx, payment.id, payment.version, {
+          paymentCaptureId: capture.id,
+          amount: usd(394n),
+          providerReference: 'txn_1',
+          recordedAt: later(2),
+        }),
+      );
+      expect(rootVersion).toBe(payment.version + 1);
+      expect(processingFee).toMatchObject({ amount: usd(394n), paymentCaptureId: capture.id });
+      expect(
+        await refusal(
           inTx((tx) =>
-            repo.recordFeeSplit(tx, payment.id, payment.version, {
+            repo.recordProcessingFee(tx, payment.id, rootVersion, {
               paymentCaptureId: capture.id,
-              basis: usd(12_550n),
-              rate: basisPoints(1250),
-              ...FEE_POLICY,
-              computedAt: at,
-              ...(input as object),
+              amount: usd(0n),
+              recordedAt: later(3),
             }),
           ),
-        ).rejects.toThrow(TypeError);
+        ),
+      ).toEqual({ code: 'COMMERCE_WRITE_CONFLICT', constraint: 'processing_fees_capture_key' });
+      expect(await inTx((tx) => repo.listProcessingFees(tx, payment.id))).toEqual([processingFee]);
+      for (const sql of [
+        'UPDATE commerce.processing_fees SET amount_minor = 0 WHERE id = $1',
+        'DELETE FROM commerce.processing_fees WHERE id = $1',
+      ]) {
+        expect(constraintOf(await rejection(raw(sql, [processingFee.id]))), sql).toBe(
+          'processing_fees_append_only',
+        );
       }
-      expect(await inTx((tx) => repo.listFeeSplits(tx, payment.id))).toEqual([]);
+    });
+
+    test('a negative fee is refused at the edge and by the database; a capture of another payment is refused; a stale version writes nothing', async () => {
+      const { payment, capture } = await inTx((tx) => createCapturedPayment(tx));
+      await expect(
+        inTx((tx) =>
+          repo.recordProcessingFee(tx, payment.id, payment.version, {
+            paymentCaptureId: capture.id,
+            amount: usd(-1n),
+            recordedAt: at,
+          }),
+        ),
+      ).rejects.toThrow(TypeError);
+      expect(
+        await refusal(
+          raw(
+            `INSERT INTO commerce.processing_fees (payment_id, currency, payment_capture_id, amount_minor, recorded_at)
+             VALUES ($1, 'USD', $2, -1, $3)`,
+            [payment.id, capture.id, at],
+          ),
+        ),
+      ).toMatchObject({ constraint: 'processing_fees_amount_minor_check' });
+      const other = await inTx((tx) => createPayment(tx));
+      expect(
+        await refusal(
+          inTx((tx) =>
+            repo.recordProcessingFee(tx, other.id, other.version, {
+              paymentCaptureId: capture.id,
+              amount: usd(1n),
+              recordedAt: at,
+            }),
+          ),
+        ),
+      ).toEqual({ code: 'COMMERCE_WRITE_REJECTED', constraint: 'processing_fees_capture_fkey' });
+      expect(
+        (
+          await appRejection(
+            inTx((tx) =>
+              repo.recordProcessingFee(tx, payment.id, payment.version - 1, {
+                paymentCaptureId: capture.id,
+                amount: usd(1n),
+                recordedAt: at,
+              }),
+            ),
+          )
+        ).code,
+      ).toBe('VERSION_CONFLICT');
+      expect(await inTx((tx) => repo.listProcessingFees(tx, payment.id))).toEqual([]);
     });
   });
 
@@ -661,6 +772,31 @@ describe('FIX-COM-001: the Payment repository', () => {
           ),
         ),
       ).toEqual({ code: 'COMMERCE_WRITE_CONFLICT', constraint: 'disputes_provider_reference_key' });
+      expect(opened.dispute.provider).toBe(payment.provider);
+      // one record per provider dispute object (review m5): the same reference on another payment of
+      // the same provider is the same dispute
+      const second = await inTx((tx) => createCapturedPayment(tx));
+      expect(
+        await refusal(
+          inTx((tx) =>
+            repo.openDispute(tx, second.payment.id, second.payment.version, {
+              amount: usd(1n),
+              providerReference: 'dp_1',
+              openedAt: at,
+            }),
+          ),
+        ),
+      ).toEqual({ code: 'COMMERCE_WRITE_CONFLICT', constraint: 'disputes_provider_reference_key' });
+      // the provider is held to the payment's
+      expect(
+        await refusal(
+          raw(
+            `INSERT INTO commerce.disputes (payment_id, currency, amount_minor, provider, provider_reference, opened_at)
+             VALUES ($1, 'USD', 1, 'other-provider', 'dp_2', $2)`,
+            [second.payment.id, at],
+          ),
+        ),
+      ).toMatchObject({ constraint: 'disputes_payment_provider_fkey' });
       const resolved = await inTx((tx) =>
         repo.resolveDispute(tx, payment.id, opened.rootVersion, {
           disputeId: opened.dispute.id,

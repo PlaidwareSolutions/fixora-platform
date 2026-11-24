@@ -19,6 +19,8 @@ export const MONEY_ERROR_CODES = Object.freeze([
   'MONEY_INVALID_TEXT',
   /** A rate that is not an integer number of basis points from 0 to 10,000 (M-10). */
   'MONEY_INVALID_RATE',
+  /** A division by zero or by a negative divisor (M-11). */
+  'MONEY_INVALID_DIVISOR',
   /** A rounding mode that is not one of the named modes (M-11). */
   'MONEY_INVALID_ROUNDING_MODE',
   /** Allocation weights that are not non-negative integers with a positive sum (M-12). */
@@ -37,6 +39,7 @@ const MESSAGES: Readonly<Record<MoneyErrorCode, string>> = Object.freeze({
   MONEY_TOO_PRECISE: 'The amount has more decimal places than the currency allows.',
   MONEY_INVALID_TEXT: 'The amount is not a plain decimal number.',
   MONEY_INVALID_RATE: 'The rate must be a whole number of basis points from 0 to 10000.',
+  MONEY_INVALID_DIVISOR: 'The divisor must be a positive whole number.',
   MONEY_INVALID_ROUNDING_MODE: 'The rounding mode is not a named mode.',
   MONEY_INVALID_WEIGHTS: 'The weights must be non-negative whole numbers with a positive sum.',
   MONEY_INVALID_WIRE: 'The value is not a money object.',

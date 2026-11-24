@@ -13,6 +13,7 @@ import type {
   PaymentRepository,
   PayeeAmount,
   PlatformFee,
+  ProcessingFee,
   Refund,
 } from '../../domain/aggregates/model.js';
 import {
@@ -22,6 +23,7 @@ import {
 } from '../../domain/errors/commerce-errors.js';
 import {
   assertThat,
+  isAmount,
   isDate,
   isPolicyName,
   isPositiveAmount,
@@ -64,14 +66,16 @@ const AUTHORIZATION_COLUMNS = `id, payment_id, currency, sequence_number, scope_
   amount_minor::text AS amount_minor, provider_reference, authorized_at, created_at`;
 const CAPTURE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor,
   provider_reference, captured_at, created_at`;
-const FEE_COLUMNS = `id, payment_id, currency, payment_capture_id, basis_minor::text AS basis_minor,
-  rate_bps, amount_minor::text AS amount_minor, policy_name, policy_version, computed_at, created_at`;
+const FEE_COLUMNS = `id, payment_id, currency, payment_capture_id, payment_authorization_id,
+  scope_version_id, basis_minor::text AS basis_minor, rate_bps, amount_minor::text AS amount_minor, policy_name, policy_version, computed_at, created_at`;
 const PAYEE_COLUMNS = `id, payment_id, currency, payee_organization_id, payment_capture_id,
   platform_fee_id, basis_minor::text AS basis_minor,
   platform_fee_minor::text AS platform_fee_minor, amount_minor::text AS amount_minor, created_at`;
 const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, status,
   provider_reference, requested_at, completed_at, created_at, updated_at`;
-const DISPUTE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor,
+const PROCESSING_FEE_COLUMNS = `id, payment_id, currency, payment_capture_id,
+  amount_minor::text AS amount_minor, provider_reference, recorded_at, created_at`;
+const DISPUTE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, provider,
   provider_reference, status, opened_at, resolved_at, created_at, updated_at`;
 
 interface PaymentRow extends QueryRow {
@@ -116,6 +120,8 @@ interface FeeRow extends QueryRow {
   readonly payment_id: string;
   readonly currency: string;
   readonly payment_capture_id: string;
+  readonly payment_authorization_id: string;
+  readonly scope_version_id: string;
   readonly basis_minor: string;
   readonly rate_bps: number;
   readonly amount_minor: string;
@@ -138,6 +144,17 @@ interface PayeeRow extends QueryRow {
   readonly created_at: Date;
 }
 
+interface ProcessingFeeRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly payment_capture_id: string;
+  readonly amount_minor: string;
+  readonly provider_reference: string | null;
+  readonly recorded_at: Date;
+  readonly created_at: Date;
+}
+
 interface RefundRow extends QueryRow {
   readonly id: string;
   readonly payment_id: string;
@@ -156,6 +173,7 @@ interface DisputeRow extends QueryRow {
   readonly payment_id: string;
   readonly currency: string;
   readonly amount_minor: string;
+  readonly provider: string;
   readonly provider_reference: string;
   readonly status: DisputeStatus;
   readonly opened_at: Date;
@@ -207,6 +225,8 @@ const toFee = (row: FeeRow): PlatformFee =>
     id: row.id,
     paymentId: row.payment_id,
     paymentCaptureId: row.payment_capture_id,
+    paymentAuthorizationId: row.payment_authorization_id,
+    scopeVersionId: row.scope_version_id,
     basis: amountOf(row.basis_minor, row.currency),
     rate: basisPoints(row.rate_bps),
     amount: amountOf(row.amount_minor, row.currency),
@@ -229,6 +249,17 @@ const toPayee = (row: PayeeRow): PayeeAmount =>
     createdAt: row.created_at,
   });
 
+const toProcessingFee = (row: ProcessingFeeRow): ProcessingFee =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    paymentCaptureId: row.payment_capture_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    providerReference: row.provider_reference,
+    recordedAt: row.recorded_at,
+    createdAt: row.created_at,
+  });
+
 const toRefund = (row: RefundRow): Refund =>
   Object.freeze({
     id: row.id,
@@ -247,6 +278,7 @@ const toDispute = (row: DisputeRow): Dispute =>
     id: row.id,
     paymentId: row.payment_id,
     amount: amountOf(row.amount_minor, row.currency),
+    provider: row.provider,
     providerReference: row.provider_reference,
     status: row.status,
     openedAt: row.opened_at,
@@ -467,6 +499,13 @@ export function createPaymentRepository(): PaymentRepository {
       assertTransaction(tx, operation);
       assertChildArguments(operation, paymentId, expectedVersion, input);
       assertThat(isUuid(input.paymentCaptureId), operation, 'paymentCaptureId', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.paymentAuthorizationId),
+        operation,
+        'paymentAuthorizationId',
+        'a lowercase uuid',
+      );
+      assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
       assertThat(isPositiveAmount(input.basis), operation, 'basis', 'a positive Money');
       assertThat(isRate(input.rate), operation, 'rate', 'a basis-point Rate');
       assertThat(isPolicyName(input.policyName), operation, 'policyName', 'a policy name');
@@ -477,7 +516,7 @@ export function createPaymentRepository(): PaymentRepository {
         'a positive integer',
       );
       assertThat(isDate(input.computedAt), operation, 'computedAt', 'a valid Date');
-      // ADR-0018 M-12: computed once, here; the database holds the same rule
+      // ADR-0018 M-12: computed once, here, from the approved price; the database holds the same rule
       const { platformFee, payeeAmount } = splitFee(input.basis, input.rate);
       const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
       const payee = (
@@ -491,14 +530,16 @@ export function createPaymentRepository(): PaymentRepository {
         tx,
         operation,
         `INSERT INTO commerce.platform_fees
-           (id, payment_id, basis_minor, currency, payment_capture_id, rate_bps, amount_minor,
-            policy_name, policy_version, computed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${FEE_COLUMNS}`,
+           (id, payment_id, basis_minor, currency, payment_capture_id, payment_authorization_id,
+            scope_version_id, rate_bps, amount_minor, policy_name, policy_version, computed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ${FEE_COLUMNS}`,
         [
           randomUUID(),
           paymentId,
           ...amountParams(input.basis),
           input.paymentCaptureId,
+          input.paymentAuthorizationId,
+          input.scopeVersionId,
           Number(input.rate.bps),
           platformFee.amountMinor,
           input.policyName,
@@ -554,6 +595,55 @@ export function createPaymentRepository(): PaymentRepository {
           return Object.freeze({ platformFee: toFee(row), payeeAmount: toPayee(share) });
         }),
       );
+    },
+
+    async recordProcessingFee(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'recordProcessingFee';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.paymentCaptureId), operation, 'paymentCaptureId', 'a lowercase uuid');
+      assertThat(
+        isAmount(input.amount) && input.amount.amountMinor >= 0n,
+        operation,
+        'amount',
+        'a non-negative Money',
+      );
+      assertThat(
+        isOptionalReference(input.providerReference),
+        operation,
+        'providerReference',
+        'a provider reference',
+      );
+      assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = await insertOne<ProcessingFeeRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.processing_fees
+           (id, payment_id, amount_minor, currency, payment_capture_id, provider_reference,
+            recorded_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${PROCESSING_FEE_COLUMNS}`,
+        [
+          randomUUID(),
+          paymentId,
+          ...amountParams(input.amount),
+          input.paymentCaptureId,
+          input.providerReference ?? null,
+          input.recordedAt,
+        ],
+      );
+      return Object.freeze({ processingFee: toProcessingFee(row), rootVersion });
+    },
+
+    async listProcessingFees(tx: Transaction, paymentId) {
+      assertTransaction(tx, 'listProcessingFees');
+      assertThat(isUuid(paymentId), 'listProcessingFees', 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<ProcessingFeeRow>(
+        `SELECT ${PROCESSING_FEE_COLUMNS} FROM commerce.processing_fees WHERE payment_id = $1
+         ORDER BY recorded_at, id`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toProcessingFee));
     },
 
     async requestRefund(tx: Transaction, paymentId, expectedVersion, input) {
@@ -643,9 +733,11 @@ export function createPaymentRepository(): PaymentRepository {
       const row = await insertOne<DisputeRow>(
         tx,
         operation,
+        // the provider key is the payment's (held equal by disputes_payment_provider_fkey)
         `INSERT INTO commerce.disputes
-           (id, payment_id, amount_minor, currency, provider_reference, opened_at)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${DISPUTE_COLUMNS}`,
+           (id, payment_id, amount_minor, currency, provider, provider_reference, opened_at)
+         SELECT $1, $2, $3, $4, p.provider, $5, $6 FROM commerce.payments p WHERE p.id = $2
+         RETURNING ${DISPUTE_COLUMNS}`,
         [id, paymentId, ...amountParams(input.amount), input.providerReference, input.openedAt],
       );
       return Object.freeze({ dispute: toDispute(row), rootVersion });

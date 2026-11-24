@@ -20,28 +20,34 @@ export interface Money {
 export const MAX_AMOUNT_MINOR = 9_007_199_254_740_991n;
 export const MIN_AMOUNT_MINOR = -MAX_AMOUNT_MINOR;
 
-const BRAND: unique symbol = Symbol('fixora.money');
+/**
+ * The brand that marks a value `money()` built. A registered symbol, so two copies of this package
+ * loaded in one process (a bundler duplicate) recognise each other's values (review m3).
+ */
+const BRAND: unique symbol = Symbol.for('fixora.money') as never;
 
-/** Builds a `Money`. `amountMinor` may be a `bigint` or a safe-integer `number`. */
-export function money(amountMinor: bigint | number, currency: string): Money {
-  let count: bigint;
-  if (typeof amountMinor === 'bigint') {
-    count = amountMinor;
-  } else if (typeof amountMinor === 'number' && Number.isInteger(amountMinor)) {
-    if (!Number.isSafeInteger(amountMinor)) throw new MoneyError('MONEY_OUT_OF_RANGE');
-    count = BigInt(amountMinor);
-  } else {
-    throw new MoneyError('MONEY_NOT_INTEGER');
-  }
-  if (count > MAX_AMOUNT_MINOR || count < MIN_AMOUNT_MINOR) {
+/**
+ * Builds a `Money` from a `bigint` count of minor units (M-1). A `number` is never accepted here:
+ * the wire boundary converts once, through `fromWire`, and the database boundary through
+ * `moneyFromMinorText` (M-8). `JSON.stringify` of a `Money` writes the wire shape of M-7 (a
+ * non-enumerable `toJSON`), so a logger or serializer handed one never meets a raw `bigint`.
+ */
+export function money(amountMinor: bigint, currency: string): Money {
+  if (typeof amountMinor !== 'bigint') throw new MoneyError('MONEY_NOT_INTEGER');
+  if (amountMinor > MAX_AMOUNT_MINOR || amountMinor < MIN_AMOUNT_MINOR) {
     throw new MoneyError('MONEY_OUT_OF_RANGE');
   }
-  const value = { amountMinor: count, currency: currencyCode(currency) };
+  const code = currencyCode(currency);
+  const value = { amountMinor, currency: code };
   Object.defineProperty(value, BRAND, { value: true, enumerable: false });
+  Object.defineProperty(value, 'toJSON', {
+    value: () => ({ amount_minor: Number(amountMinor), currency: code }),
+    enumerable: false,
+  });
   return Object.freeze(value);
 }
 
-/** True for a value `money()` built (a structurally similar object literal is not a `Money`). */
+/** True for a value `money()` built, by this or another copy of the package. */
 export const isMoney = (value: unknown): value is Money =>
   typeof value === 'object' &&
   value !== null &&

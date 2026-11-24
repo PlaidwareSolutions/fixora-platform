@@ -41,14 +41,35 @@ describe('the currency table (ADR-0018 M-2, M-3)', () => {
 });
 
 describe('construction (M-1, M-6)', () => {
-  test('a bigint or a safe-integer number builds a frozen value', () => {
+  test('a bigint builds a frozen value; a number is refused, even a safe integer (review m2)', () => {
     const a = money(12550n, 'USD');
     expect(a).toEqual({ amountMinor: 12550n, currency: 'USD' });
     expect(Object.isFrozen(a)).toBe(true);
-    expect(money(12550, 'USD')).toEqual(a);
+    expect(codeOf(() => money(12550 as never, 'USD'))).toBe('MONEY_NOT_INTEGER');
     expect(isMoney(a)).toBe(true);
     expect(isMoney({ amountMinor: 12550n, currency: 'USD' })).toBe(false);
     expect(isMoney(null)).toBe(false);
+  });
+
+  test('the brand is a registered symbol, so a value from another copy of the package is recognised (review m3)', () => {
+    const fromAnotherCopy = Object.defineProperty(
+      { amountMinor: 1n, currency: 'USD' },
+      Symbol.for('fixora.money'),
+      {
+        value: true,
+      },
+    );
+    expect(isMoney(fromAnotherCopy)).toBe(true);
+    expect(Object.getOwnPropertySymbols(money(1n, 'USD'))).toEqual([Symbol.for('fixora.money')]);
+  });
+
+  test('JSON.stringify writes the wire shape instead of throwing on the bigint (review m9)', () => {
+    expect(JSON.stringify(money(12_550n, 'USD'))).toBe('{"amount_minor":12550,"currency":"USD"}');
+    expect(JSON.stringify({ total: money(-5n, 'USD') })).toBe(
+      '{"total":{"amount_minor":-5,"currency":"USD"}}',
+    );
+    // toJSON is not enumerable: structural equality and spreading see only the two fields
+    expect(Object.keys(money(1n, 'USD'))).toEqual(['amountMinor', 'currency']);
   });
 
   test('the bounds are exactly ±(2^53 − 1) minor units', () => {
@@ -58,11 +79,10 @@ describe('construction (M-1, M-6)', () => {
     expect(money(MIN_AMOUNT_MINOR, 'USD').amountMinor).toBe(MIN_AMOUNT_MINOR);
     expect(codeOf(() => money(MAX_AMOUNT_MINOR + 1n, 'USD'))).toBe('MONEY_OUT_OF_RANGE');
     expect(codeOf(() => money(MIN_AMOUNT_MINOR - 1n, 'USD'))).toBe('MONEY_OUT_OF_RANGE');
-    expect(codeOf(() => money(Number.MAX_SAFE_INTEGER + 1, 'USD'))).toBe('MONEY_OUT_OF_RANGE');
   });
 
-  test('a fraction, NaN, an infinity or a string is MONEY_NOT_INTEGER', () => {
-    for (const value of [0.5, 125.5, Number.NaN, Number.POSITIVE_INFINITY, '125', null]) {
+  test('a number of any kind, NaN, an infinity or a string is MONEY_NOT_INTEGER', () => {
+    for (const value of [0.5, 125.5, 125, Number.NaN, Number.POSITIVE_INFINITY, '125', null]) {
       expect(
         codeOf(() => money(value as never, 'USD')),
         String(value),

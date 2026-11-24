@@ -23,6 +23,7 @@ const ENTITY_TABLES = Object.freeze({
   PaymentCapture: 'payment_captures',
   PlatformFee: 'platform_fees',
   PayeeAmount: 'payee_amounts',
+  ProcessingFee: 'processing_fees',
   Refund: 'refunds',
   Dispute: 'disputes',
   Payout: 'payouts',
@@ -47,6 +48,9 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'refunds.amount_minor': 'positive',
   'disputes.amount_minor': 'positive',
   'payouts.amount_minor': 'positive',
+  'payouts.payee_share_minor': 'non-negative',
+  'payouts.processing_fee_minor': 'non-negative',
+  'processing_fees.amount_minor': 'non-negative',
   'payout_adjustments.amount_minor': 'signed',
   'reconciliation_items.difference_minor': 'signed',
 };
@@ -168,6 +172,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       'payment_authorizations',
       'payment_captures',
       'platform_fees',
+      'processing_fees',
       'refunds',
       'disputes',
     ]) {
@@ -184,8 +189,22 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     expect(def('platform_fees_capture_fkey')).toBe(
       'FOREIGN KEY (payment_capture_id, payment_id, currency, basis_minor) REFERENCES commerce.payment_captures(id, payment_id, currency, amount_minor)',
     );
+    // M-12: the basis is the approved price the authorization of the named scope version holds
+    expect(def('platform_fees_approved_price_fkey')).toBe(
+      'FOREIGN KEY (payment_authorization_id, payment_id, currency, scope_version_id, basis_minor) REFERENCES commerce.payment_authorizations(id, payment_id, currency, scope_version_id, amount_minor)',
+    );
+    // D-29: a payout is held to the share and to the processing fee of the same capture
     expect(def('payouts_payee_amount_fkey')).toBe(
-      'FOREIGN KEY (payee_amount_id, payment_id, currency, payee_organization_id, amount_minor) REFERENCES commerce.payee_amounts(id, payment_id, currency, payee_organization_id, amount_minor)',
+      'FOREIGN KEY (payee_amount_id, payment_id, currency, payment_capture_id, payee_organization_id, payee_share_minor) REFERENCES commerce.payee_amounts(id, payment_id, currency, payment_capture_id, payee_organization_id, amount_minor)',
+    );
+    expect(def('payouts_processing_fee_fkey')).toBe(
+      'FOREIGN KEY (processing_fee_id, payment_id, currency, payment_capture_id, processing_fee_minor) REFERENCES commerce.processing_fees(id, payment_id, currency, payment_capture_id, amount_minor)',
+    );
+    expect(def('processing_fees_capture_fkey')).toBe(
+      'FOREIGN KEY (payment_capture_id, payment_id, currency) REFERENCES commerce.payment_captures(id, payment_id, currency)',
+    );
+    expect(def('disputes_payment_provider_fkey')).toBe(
+      'FOREIGN KEY (payment_id, provider) REFERENCES commerce.payments(id, provider)',
     );
   });
 
@@ -195,6 +214,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     );
     expect(await definitionOf('payee_amounts_rest_check')).toBe(
       'CHECK ((amount_minor = (basis_minor - platform_fee_minor)))',
+    );
+    expect(await definitionOf('payouts_net_check')).toBe(
+      'CHECK ((amount_minor = (payee_share_minor - processing_fee_minor)))',
     );
     expect(await definitionOf('platform_fees_rate_bps_check')).toBe(
       'CHECK (((rate_bps >= 0) AND (rate_bps <= 10000)))',
@@ -299,7 +321,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(13);
+    expect(comments).toHaveLength(14);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ? /^INTERNAL:/ : /^CONFIDENTIAL:/,
@@ -319,6 +341,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payment_captures.provider_reference',
         'refunds.provider_reference',
         'disputes.provider_reference',
+        'payment_authorizations.scope_version_id',
+        'platform_fees.scope_version_id',
+        'processing_fees.provider_reference',
         'payouts.provider_payout_reference',
         'payout_adjustments.amount_minor',
         'provider_events.provider_event_id',
@@ -380,6 +405,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payment_id',
         'currency',
         'payment_capture_id',
+        'payment_authorization_id',
+        'scope_version_id',
         'basis_minor',
         'rate_bps',
         'amount_minor',
@@ -412,11 +439,22 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
         'updated_at',
       ],
+      processing_fees: [
+        'id',
+        'payment_id',
+        'currency',
+        'payment_capture_id',
+        'amount_minor',
+        'provider_reference',
+        'recorded_at',
+        'created_at',
+      ],
       disputes: [
         'id',
         'payment_id',
         'currency',
         'amount_minor',
+        'provider',
         'provider_reference',
         'status',
         'opened_at',
@@ -427,9 +465,13 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       payouts: [
         'id',
         'payee_amount_id',
+        'processing_fee_id',
         'payment_id',
+        'payment_capture_id',
         'currency',
         'payee_organization_id',
+        'payee_share_minor',
+        'processing_fee_minor',
         'amount_minor',
         'provider',
         'provider_payout_reference',

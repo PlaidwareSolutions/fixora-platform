@@ -71,13 +71,16 @@ export interface PaymentChange {
 
 // payment aggregate: the children ---------------------------------------------------------------
 
-/** A hold the provider confirmed; an adjustment is the next numbered row (append only, D-7). */
+/**
+ * A hold the provider confirmed for the approved price of a scope version (OD-W6-04 option A: the
+ * homeowner approves that exact price); a raised hold is the next numbered row (append only, D-7).
+ */
 export interface PaymentAuthorization {
   readonly id: string;
   readonly paymentId: string;
   readonly sequenceNumber: number;
   readonly scopeVersionId: string;
-  /** The total held as of this record. */
+  /** The approved price of that scope version, held in full. */
   readonly amount: Money;
   readonly providerReference: string | null;
   readonly authorizedAt: Date;
@@ -107,11 +110,17 @@ export interface NewPaymentCapture {
   readonly capturedAt: Date;
 }
 
-/** Fixora's fee on one capture (D-9): the basis times the rate, rounded down (M-12). */
+/**
+ * Fixora's fee on one capture (D-9): the approved price of a named scope version times the rate,
+ * rounded down (ADR-0018 M-12).
+ */
 export interface PlatformFee {
   readonly id: string;
   readonly paymentId: string;
   readonly paymentCaptureId: string;
+  readonly paymentAuthorizationId: string;
+  readonly scopeVersionId: string;
+  /** The approved price (M-12's "price"). */
   readonly basis: Money;
   readonly rate: Rate;
   readonly amount: Money;
@@ -140,19 +149,45 @@ export interface FeeSplitRecord {
 }
 
 /**
- * The split of one capture, computed once at write by `@fixora/money` `splitFee` from the captured
- * amount and the rate of the named policy version; the database holds the basis equal to the
- * capture and the parts to the round-down rule. With no active fee policy there is no split
- * (OD-W6-05): FIX-COM-002 fails closed before calling this.
+ * The split of one capture, computed once at write by `@fixora/money` `splitFee` from the approved
+ * price of a named scope version and the rate of the named policy version (ADR-0018 M-12). The
+ * database holds the basis equal to the price the authorization of that scope version holds, the
+ * capture equal to it too (the interim rule of OD-COM-001-01) and the parts to the round-down rule.
+ * With no active fee policy there is no split (OD-W6-05): FIX-COM-002 fails closed before this.
  */
 export interface NewFeeSplit {
   readonly paymentCaptureId: string;
-  /** The captured amount (held equal to the capture by the database). */
+  readonly paymentAuthorizationId: string;
+  readonly scopeVersionId: string;
+  /** The approved price of that scope version. */
   readonly basis: Money;
   readonly rate: Rate;
   readonly policyName: string;
   readonly policyVersion: number;
   readonly computedAt: Date;
+}
+
+/**
+ * The card processing fee the provider charged on one capture, which the contractor absorbs out of
+ * its share (founder round 18, OD-W6-05; decision D-29). Its amount is the provider's, learned
+ * through the port (FIX-COM-006); nothing here computes it.
+ */
+export interface ProcessingFee {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly paymentCaptureId: string;
+  readonly amount: Money;
+  readonly providerReference: string | null;
+  readonly recordedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewProcessingFee {
+  readonly paymentCaptureId: string;
+  /** Zero or more, in the payment's currency. */
+  readonly amount: Money;
+  readonly providerReference?: string | null;
+  readonly recordedAt: Date;
 }
 
 export interface Refund {
@@ -185,6 +220,8 @@ export interface Dispute {
   readonly id: string;
   readonly paymentId: string;
   readonly amount: Money;
+  /** The payment's provider key (held equal by the database). */
+  readonly provider: string;
   readonly providerReference: string;
   readonly status: DisputeStatus;
   readonly openedAt: Date;
@@ -242,6 +279,15 @@ export interface PaymentRepository {
   ): Promise<UnderVersion<'split', FeeSplitRecord>>;
   listFeeSplits(tx: Transaction, paymentId: string): Promise<readonly FeeSplitRecord[]>;
 
+  /** A second processing fee for the same capture is `COMMERCE_WRITE_CONFLICT`. */
+  recordProcessingFee(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewProcessingFee,
+  ): Promise<UnderVersion<'processingFee', ProcessingFee>>;
+  listProcessingFees(tx: Transaction, paymentId: string): Promise<readonly ProcessingFee[]>;
+
   requestRefund(
     tx: Transaction,
     paymentId: string,
@@ -257,7 +303,7 @@ export interface PaymentRepository {
   ): Promise<UnderVersion<'refund', Refund>>;
   listRefunds(tx: Transaction, paymentId: string): Promise<readonly Refund[]>;
 
-  /** The same provider dispute twice on one payment is `COMMERCE_WRITE_CONFLICT`. */
+  /** The same provider dispute twice is `COMMERCE_WRITE_CONFLICT`. */
   openDispute(
     tx: Transaction,
     paymentId: string,
@@ -275,13 +321,17 @@ export interface PaymentRepository {
 
 // payout aggregate ------------------------------------------------------------------------------
 
-/** The payout of one payee share to the contractor company (D-11). */
+/** The payout of one payee share less its processing fee to the contractor company (D-11, D-29). */
 export interface Payout {
   readonly id: string;
   readonly payeeAmountId: string;
+  readonly processingFeeId: string;
   readonly paymentId: string;
+  readonly paymentCaptureId: string;
   readonly payeeOrganizationId: string;
-  /** Equal to the share at creation (held by the database). */
+  readonly payeeShare: Money;
+  readonly processingFee: Money;
+  /** `payeeShare − processingFee`, held by the database; always positive. */
   readonly amount: Money;
   readonly provider: string;
   readonly providerPayoutReference: string | null;
@@ -292,12 +342,20 @@ export interface Payout {
   readonly updatedAt: Date;
 }
 
+/**
+ * The share and the processing fee are the recorded rows' values (held by the database); the
+ * repository writes their difference. A share not larger than its processing fee cannot be paid out
+ * and is the caller's `TypeError`: who carries that loss is open (FD-11 follow-up F-6).
+ */
 export interface NewPayout {
   readonly id?: string;
   readonly payeeAmountId: string;
+  readonly processingFeeId: string;
   readonly paymentId: string;
+  readonly paymentCaptureId: string;
   readonly payeeOrganizationId: string;
-  readonly amount: Money;
+  readonly payeeShare: Money;
+  readonly processingFee: Money;
   readonly provider: string;
 }
 

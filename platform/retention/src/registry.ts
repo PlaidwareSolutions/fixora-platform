@@ -349,6 +349,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     "The contractor company's share of a capture, the rest after the fee (append only).",
   ),
   commerceRecord(
+    'commerce-processing-fee',
+    'commerce.processing_fees',
+    'CONFIDENTIAL',
+    "The card processing fee the provider charged on a capture, absorbed from the contractor company's share (append only).",
+  ),
+  commerceRecord(
     'commerce-refund',
     'commerce.refunds',
     'CONFIDENTIAL',

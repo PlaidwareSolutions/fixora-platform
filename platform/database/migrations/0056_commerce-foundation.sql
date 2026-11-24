@@ -1,12 +1,13 @@
 -- 0056_commerce-foundation.sql (FIX-COM-001)
 -- owner: commerce
 --
--- Twelve entities of Commerce in the commerce schema (Commerce Domain Specification sections 3 to
--- 6, 12, 13, 17 and 18; Day-4 section 24; Architecture Constitution sections 14 and 15; Data
--- Architecture sections 5 to 10 and 25; ADR-0018 M-4 to M-6 and M-12; FIX-COM-001 decisions D-1 to
--- D-28). Written only by the domain's repositories through the caller's Transaction. The aggregates
--- are: the payment with its authorizations, captures, platform fees, payee amounts, refunds and
--- disputes; the payout with its adjustments; and the reconciliation item. Provider events and
+-- Twelve entities of Commerce, and the processing-fee record of decision D-29, in the commerce
+-- schema (Commerce Domain Specification sections 3 to 6, 12, 13, 17 and 18; Day-4 section 24;
+-- Architecture Constitution sections 14 and 15; Data Architecture sections 5 to 10 and 25; ADR-0018
+-- M-4 to M-6 and M-12; FIX-COM-001 decisions D-1 to D-29). Written only by the domain's
+-- repositories through the caller's Transaction. The aggregates are: the payment with its
+-- authorizations, captures, platform fees, payee amounts, processing fees, refunds and disputes; the
+-- payout with its adjustments; and the reconciliation item. Provider events and
 -- customer payment profile references are standalone append-only records. Subscription, Membership
 -- and Entitlement are not created (W6-C7). The payment and payout states are constrained text with
 -- the values of specification section 5; the legal moves between them are FIX-COM-003's: no
@@ -18,8 +19,12 @@
 -- Every row holding amounts carries one currency column with the format CHECK and the separately
 -- named <table>_currency_supported CHECK (M-5); every child of a payment references (payment_id,
 -- currency) and every adjustment (payout_id, currency), so the database refuses a mixed-currency
--- pair. The platform fee is rounded down from the captured amount at the recorded rate and the
--- payee amount is exactly the rest, both held by CHECKs and composite keys (M-12). No column holds
+-- pair. The platform fee is the approved price of a named Service Execution scope version (the
+-- amount the homeowner approved, held by its authorization) times the recorded rate, rounded down,
+-- and the payee amount is exactly the rest, both held by CHECKs and composite keys (M-12). Until
+-- partial capture is decided (OD-COM-001-01) a capture with a fee equals that approved price. The
+-- card processing fee the contractor absorbs (founder round 18, OD-W6-05) is its own recorded amount
+-- per capture, and a payout is exactly the payee share less it (FIX-COM-001 decision D-29). No column holds
 -- a fee rate default, a minimum, a cap, a tax line, a window or a schedule (OD-W6-05, 07, 10, FD-10,
 -- FD-12): those are versioned policy (ADR-0010) or later decisions, never columns or defaults.
 --
@@ -29,9 +34,9 @@
 -- payment method is the provider's (OD-W6-18 option A: no method kept for reuse). Provider
 -- identifiers are opaque integration metadata, never a primary key (Constitution section 14 rule
 -- 3); provider events keep normalised fields only, never a payload. Authorizations, captures, fees,
--- payee amounts, adjustments, provider events and profile references are append only; refunds and
--- disputes move once, forward, with every financial fact fixed. No row of the twelve entity tables
--- is ever deleted (OD-W6-14: records are kept under deferred retention classes until counsel and a
+-- payee amounts, processing fees, adjustments, provider events and profile references are append
+-- only; refunds and disputes move once, forward, with every financial fact fixed. No row of the
+-- thirteen record tables is ever deleted (OD-W6-14: records are kept under deferred retention classes until counsel and a
 -- CPA name periods); only commerce.aggregate_operations, the idempotency keys, has no delete guard,
 -- because its expiry operation will remove keys 30 days old (FD-14 statement 8). Work order, scope
 -- version, user and organization ids are bare identifiers of other domains with no foreign key and
@@ -90,7 +95,9 @@ CREATE TABLE commerce.payments (
   -- the targets of the composite keys that hold every child to this payment's currency and payee
   CONSTRAINT payments_id_currency_key UNIQUE (id, currency),
   CONSTRAINT payments_id_currency_payee_key UNIQUE (id, currency, payee_organization_id),
-  CONSTRAINT payments_provider_reference_key UNIQUE (provider, provider_payment_reference)
+  CONSTRAINT payments_provider_reference_key UNIQUE (provider, provider_payment_reference),
+  -- the target that holds a dispute's provider to its payment's (review m5)
+  CONSTRAINT payments_id_provider_key UNIQUE (id, provider)
 );
 
 CREATE INDEX payments_work_order_idx ON commerce.payments (work_order_id);
@@ -152,7 +159,8 @@ CREATE TABLE commerce.payment_authorizations (
     CHECK (sequence_number >= 1),
   -- the approved Service Execution scope version whose price is held: by reference
   scope_version_id uuid NOT NULL,
-  -- the total held as of this record
+  -- the approved price of that scope version: the exact amount the homeowner approved (OD-W6-04
+  -- option A), held in full; a raised hold is a later row for a later scope version (OD-W6-03)
   amount_minor bigint NOT NULL CONSTRAINT payment_authorizations_amount_minor_check
     CHECK (amount_minor BETWEEN 1 AND 9007199254740991),
   provider_reference text CONSTRAINT payment_authorizations_provider_reference_check
@@ -162,11 +170,15 @@ CREATE TABLE commerce.payment_authorizations (
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT payment_authorizations_currency_supported CHECK (currency IN ('USD')),
   CONSTRAINT payment_authorizations_sequence_key UNIQUE (payment_id, sequence_number),
+  -- the target of the fee's price key: a fee basis is the approved price of a named scope version
+  CONSTRAINT payment_authorizations_approved_price_key
+    UNIQUE (id, payment_id, currency, scope_version_id, amount_minor),
   CONSTRAINT payment_authorizations_payment_fkey FOREIGN KEY (payment_id, currency)
     REFERENCES commerce.payments (id, currency)
 );
 
-COMMENT ON TABLE commerce.payment_authorizations IS 'CONFIDENTIAL: a card hold the provider confirmed for a payment, numbered; an adjustment is a later row (append only).';
+COMMENT ON TABLE commerce.payment_authorizations IS 'CONFIDENTIAL: a card hold the provider confirmed for the approved price of a scope version, numbered; an adjustment is a later row (append only).';
+COMMENT ON COLUMN commerce.payment_authorizations.scope_version_id IS 'CONFIDENTIAL: the Service Execution scope version whose approved price is held (by reference, no foreign key); never logged.';
 COMMENT ON COLUMN commerce.payment_authorizations.provider_reference IS 'CONFIDENTIAL: the provider''s opaque authorization identifier; never logged.';
 
 -- Payment capture (Day-4 section 24.1; decision D-7) ---------------------------------------------
@@ -185,6 +197,7 @@ CREATE TABLE commerce.payment_captures (
   CONSTRAINT payment_captures_currency_supported CHECK (currency IN ('USD')),
   -- the target of the fee's basis key: a fee is computed on exactly this captured amount
   CONSTRAINT payment_captures_id_amount_key UNIQUE (id, payment_id, currency, amount_minor),
+  CONSTRAINT payment_captures_id_payment_key UNIQUE (id, payment_id, currency),
   CONSTRAINT payment_captures_payment_fkey FOREIGN KEY (payment_id, currency)
     REFERENCES commerce.payments (id, currency)
 );
@@ -201,7 +214,12 @@ CREATE TABLE commerce.platform_fees (
   payment_id uuid NOT NULL,
   currency text NOT NULL CONSTRAINT platform_fees_currency_check CHECK (currency ~ '^[A-Z]{3}$'),
   payment_capture_id uuid NOT NULL,
-  -- the captured amount the fee is computed from (held equal by the capture key below)
+  -- the authorization that holds the approved price, and the scope version it was approved for
+  -- (Service Execution, by reference): M-12 computes from "an approved scope version"
+  payment_authorization_id uuid NOT NULL,
+  scope_version_id uuid NOT NULL,
+  -- M-12's price: the exact amount the homeowner approved for that scope version (held equal to the
+  -- authorization's amount by the price key below)
   basis_minor bigint NOT NULL CONSTRAINT platform_fees_basis_minor_check
     CHECK (basis_minor BETWEEN 1 AND 9007199254740991),
   -- the rate of the policy version applied, in basis points (M-10); a fact of the decision, never a
@@ -219,13 +237,19 @@ CREATE TABLE commerce.platform_fees (
     CHECK (isfinite(computed_at)),
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT platform_fees_currency_supported CHECK (currency IN ('USD')),
-  -- M-12: the fee is the captured amount times the rate, rounded down to the minor unit
+  -- M-12: the fee is the approved price times the rate, rounded down to the minor unit
   CONSTRAINT platform_fees_round_down_check
     CHECK (amount_minor = div(basis_minor::numeric * rate_bps, 10000)),
   -- one fee per capture, computed once and never recomputed
   CONSTRAINT platform_fees_capture_key UNIQUE (payment_capture_id),
   CONSTRAINT platform_fees_split_key
     UNIQUE (id, payment_id, currency, payment_capture_id, basis_minor, amount_minor),
+  -- the basis is the approved price of the named scope version, as its authorization holds it
+  CONSTRAINT platform_fees_approved_price_fkey
+    FOREIGN KEY (payment_authorization_id, payment_id, currency, scope_version_id, basis_minor)
+    REFERENCES commerce.payment_authorizations (id, payment_id, currency, scope_version_id,
+      amount_minor),
+  -- interim rule (OD-COM-001-01 placeholder): the capture a fee is taken on equals that price
   CONSTRAINT platform_fees_capture_fkey
     FOREIGN KEY (payment_capture_id, payment_id, currency, basis_minor)
     REFERENCES commerce.payment_captures (id, payment_id, currency, amount_minor),
@@ -235,7 +259,8 @@ CREATE TABLE commerce.platform_fees (
 
 CREATE INDEX platform_fees_payment_idx ON commerce.platform_fees (payment_id);
 
-COMMENT ON TABLE commerce.platform_fees IS 'CONFIDENTIAL: Fixora''s platform fee on one capture, with the policy version and rate it was computed from (append only).';
+COMMENT ON TABLE commerce.platform_fees IS 'CONFIDENTIAL: Fixora''s platform fee on one capture, computed from the approved price of a named scope version with the policy version and rate (append only).';
+COMMENT ON COLUMN commerce.platform_fees.scope_version_id IS 'CONFIDENTIAL: the Service Execution scope version whose approved price is the fee basis (by reference, no foreign key); never logged.';
 
 -- Payee amount: the contractor company's share (FD-11; ADR-0018 M-12; decisions D-6, D-9) -------
 
@@ -260,7 +285,7 @@ CREATE TABLE commerce.payee_amounts (
   CONSTRAINT payee_amounts_rest_check CHECK (amount_minor = basis_minor - platform_fee_minor),
   CONSTRAINT payee_amounts_fee_key UNIQUE (platform_fee_id),
   CONSTRAINT payee_amounts_payout_key
-    UNIQUE (id, payment_id, currency, payee_organization_id, amount_minor),
+    UNIQUE (id, payment_id, currency, payment_capture_id, payee_organization_id, amount_minor),
   CONSTRAINT payee_amounts_fee_fkey
     FOREIGN KEY (platform_fee_id, payment_id, currency, payment_capture_id, basis_minor,
       platform_fee_minor)
@@ -273,7 +298,39 @@ CREATE TABLE commerce.payee_amounts (
 CREATE INDEX payee_amounts_payment_idx ON commerce.payee_amounts (payment_id);
 CREATE INDEX payee_amounts_payee_idx ON commerce.payee_amounts (payee_organization_id, created_at);
 
-COMMENT ON TABLE commerce.payee_amounts IS 'CONFIDENTIAL: the payee''s share of one capture, the rest after the platform fee; the payee is the contractor company (FD-11; append only).';
+COMMENT ON TABLE commerce.payee_amounts IS 'CONFIDENTIAL: the payee''s share of one capture, the approved price less the platform fee; the payee is the contractor company (FD-11; append only).';
+
+-- Processing fee: the card processing fee the contractor absorbs (founder round 18, OD-W6-05;
+-- ADR-0018 M-12: "its own amount with its own rule"; decision D-29) ----------------------------
+
+CREATE TABLE commerce.processing_fees (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  payment_id uuid NOT NULL,
+  currency text NOT NULL CONSTRAINT processing_fees_currency_check CHECK (currency ~ '^[A-Z]{3}$'),
+  payment_capture_id uuid NOT NULL,
+  -- the amount the provider reports for this capture (FIX-COM-006 learns it); never computed here
+  amount_minor bigint NOT NULL CONSTRAINT processing_fees_amount_minor_check
+    CHECK (amount_minor BETWEEN 0 AND 9007199254740991),
+  provider_reference text CONSTRAINT processing_fees_provider_reference_check
+    CHECK (provider_reference ~ '^[\x21-\x7e]{1,255}$'),
+  recorded_at timestamptz NOT NULL CONSTRAINT processing_fees_recorded_at_check
+    CHECK (isfinite(recorded_at)),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT processing_fees_currency_supported CHECK (currency IN ('USD')),
+  -- one processing fee per capture, recorded once
+  CONSTRAINT processing_fees_capture_key UNIQUE (payment_capture_id),
+  CONSTRAINT processing_fees_payout_key
+    UNIQUE (id, payment_id, currency, payment_capture_id, amount_minor),
+  CONSTRAINT processing_fees_capture_fkey FOREIGN KEY (payment_capture_id, payment_id, currency)
+    REFERENCES commerce.payment_captures (id, payment_id, currency),
+  CONSTRAINT processing_fees_payment_fkey FOREIGN KEY (payment_id, currency)
+    REFERENCES commerce.payments (id, currency)
+);
+
+CREATE INDEX processing_fees_payment_idx ON commerce.processing_fees (payment_id);
+
+COMMENT ON TABLE commerce.processing_fees IS 'CONFIDENTIAL: the card processing fee the provider charged on one capture, absorbed from the contractor company''s share (founder round 18; append only).';
+COMMENT ON COLUMN commerce.processing_fees.provider_reference IS 'CONFIDENTIAL: the provider''s opaque identifier of the fee record; never logged.';
 
 -- Refund (decision D-10) -------------------------------------------------------------------------
 
@@ -356,6 +413,8 @@ CREATE TABLE commerce.disputes (
   currency text NOT NULL CONSTRAINT disputes_currency_check CHECK (currency ~ '^[A-Z]{3}$'),
   amount_minor bigint NOT NULL CONSTRAINT disputes_amount_minor_check
     CHECK (amount_minor BETWEEN 1 AND 9007199254740991),
+  -- the payment's provider key, held equal to it (key below)
+  provider text NOT NULL CONSTRAINT disputes_provider_check CHECK (provider ~ '^[a-z][a-z0-9-]{0,31}$'),
   -- a dispute is provider-driven: it always carries the provider's reference
   provider_reference text NOT NULL CONSTRAINT disputes_provider_reference_check
     CHECK (provider_reference ~ '^[\x21-\x7e]{1,255}$'),
@@ -370,8 +429,10 @@ CREATE TABLE commerce.disputes (
   CONSTRAINT disputes_resolution_check
     CHECK ((status = 'RESOLVED') = (resolved_at IS NOT NULL)
       AND (resolved_at IS NULL OR (isfinite(resolved_at) AND resolved_at >= opened_at))),
-  -- a dispute the provider reports twice is one dispute
-  CONSTRAINT disputes_provider_reference_key UNIQUE (payment_id, provider_reference),
+  -- one record per provider dispute object (review m5): a dispute reported twice is one dispute
+  CONSTRAINT disputes_provider_reference_key UNIQUE (provider, provider_reference),
+  CONSTRAINT disputes_payment_provider_fkey FOREIGN KEY (payment_id, provider)
+    REFERENCES commerce.payments (id, provider),
   CONSTRAINT disputes_payment_fkey FOREIGN KEY (payment_id, currency)
     REFERENCES commerce.payments (id, currency)
 );
@@ -386,6 +447,7 @@ BEGIN
     OR NEW.payment_id IS DISTINCT FROM OLD.payment_id
     OR NEW.currency IS DISTINCT FROM OLD.currency
     OR NEW.amount_minor IS DISTINCT FROM OLD.amount_minor
+    OR NEW.provider IS DISTINCT FROM OLD.provider
     OR NEW.provider_reference IS DISTINCT FROM OLD.provider_reference
     OR NEW.opened_at IS DISTINCT FROM OLD.opened_at
     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
@@ -419,12 +481,20 @@ COMMENT ON COLUMN commerce.disputes.provider_reference IS 'CONFIDENTIAL: the pro
 
 CREATE TABLE commerce.payouts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- the one payee share this payout pays, of one payment, to the contractor company (FD-11)
+  -- the one payee share this payout pays, of one capture, to the contractor company (FD-11), and
+  -- the processing fee of the same capture that the contractor absorbs (D-29)
   payee_amount_id uuid NOT NULL,
+  processing_fee_id uuid NOT NULL,
   payment_id uuid NOT NULL,
+  payment_capture_id uuid NOT NULL,
   currency text NOT NULL CONSTRAINT payouts_currency_check CHECK (currency ~ '^[A-Z]{3}$'),
   payee_organization_id uuid NOT NULL,
-  -- equal to the share at creation (key below); a zero share is never paid out (M-6)
+  -- held equal to the share and to the processing fee (keys below)
+  payee_share_minor bigint NOT NULL CONSTRAINT payouts_payee_share_minor_check
+    CHECK (payee_share_minor BETWEEN 0 AND 9007199254740991),
+  processing_fee_minor bigint NOT NULL CONSTRAINT payouts_processing_fee_minor_check
+    CHECK (processing_fee_minor BETWEEN 0 AND 9007199254740991),
+  -- what is paid out: the share less the processing fee; never zero or negative (M-6)
   amount_minor bigint NOT NULL CONSTRAINT payouts_amount_minor_check
     CHECK (amount_minor BETWEEN 1 AND 9007199254740991),
   provider text NOT NULL CONSTRAINT payouts_provider_check CHECK (provider ~ '^[a-z][a-z0-9-]{0,31}$'),
@@ -442,9 +512,16 @@ CREATE TABLE commerce.payouts (
   CONSTRAINT payouts_payee_amount_key UNIQUE (payee_amount_id),
   CONSTRAINT payouts_id_currency_key UNIQUE (id, currency),
   CONSTRAINT payouts_provider_reference_key UNIQUE (provider, provider_payout_reference),
+  -- every payout reconciles to recorded rows: share less processing fee, exactly
+  CONSTRAINT payouts_net_check CHECK (amount_minor = payee_share_minor - processing_fee_minor),
   CONSTRAINT payouts_payee_amount_fkey
-    FOREIGN KEY (payee_amount_id, payment_id, currency, payee_organization_id, amount_minor)
-    REFERENCES commerce.payee_amounts (id, payment_id, currency, payee_organization_id, amount_minor)
+    FOREIGN KEY (payee_amount_id, payment_id, currency, payment_capture_id, payee_organization_id,
+      payee_share_minor)
+    REFERENCES commerce.payee_amounts (id, payment_id, currency, payment_capture_id,
+      payee_organization_id, amount_minor),
+  CONSTRAINT payouts_processing_fee_fkey
+    FOREIGN KEY (processing_fee_id, payment_id, currency, payment_capture_id, processing_fee_minor)
+    REFERENCES commerce.processing_fees (id, payment_id, currency, payment_capture_id, amount_minor)
 );
 
 CREATE INDEX payouts_payee_state_idx ON commerce.payouts (payee_organization_id, state);
@@ -457,7 +534,11 @@ AS $$
 BEGIN
   IF NEW.id IS DISTINCT FROM OLD.id
     OR NEW.payee_amount_id IS DISTINCT FROM OLD.payee_amount_id
+    OR NEW.processing_fee_id IS DISTINCT FROM OLD.processing_fee_id
     OR NEW.payment_id IS DISTINCT FROM OLD.payment_id
+    OR NEW.payment_capture_id IS DISTINCT FROM OLD.payment_capture_id
+    OR NEW.payee_share_minor IS DISTINCT FROM OLD.payee_share_minor
+    OR NEW.processing_fee_minor IS DISTINCT FROM OLD.processing_fee_minor
     OR NEW.currency IS DISTINCT FROM OLD.currency
     OR NEW.payee_organization_id IS DISTINCT FROM OLD.payee_organization_id
     OR NEW.amount_minor IS DISTINCT FROM OLD.amount_minor
@@ -487,7 +568,7 @@ CREATE TRIGGER payouts_no_truncate
   BEFORE TRUNCATE ON commerce.payouts
   FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_delete();
 
-COMMENT ON TABLE commerce.payouts IS 'CONFIDENTIAL: the payout of one payee share to the contractor company (no eligibility window or schedule: OD-W6-07).';
+COMMENT ON TABLE commerce.payouts IS 'CONFIDENTIAL: the payout of one payee share less its processing fee to the contractor company (no eligibility window or schedule: OD-W6-07).';
 COMMENT ON COLUMN commerce.payouts.provider_payout_reference IS 'CONFIDENTIAL: the provider''s opaque payout identifier; never logged.';
 
 -- Payout adjustment (ADR-0018 M-6 signed; decision D-11) ----------------------------------------
@@ -679,6 +760,13 @@ CREATE TRIGGER payee_amounts_append_only
   FOR EACH ROW EXECUTE FUNCTION commerce.reject_append_only_change();
 CREATE TRIGGER payee_amounts_no_truncate
   BEFORE TRUNCATE ON commerce.payee_amounts
+  FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_append_only_change();
+
+CREATE TRIGGER processing_fees_append_only
+  BEFORE UPDATE OR DELETE ON commerce.processing_fees
+  FOR EACH ROW EXECUTE FUNCTION commerce.reject_append_only_change();
+CREATE TRIGGER processing_fees_no_truncate
+  BEFORE TRUNCATE ON commerce.processing_fees
   FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_append_only_change();
 
 CREATE TRIGGER payout_adjustments_append_only

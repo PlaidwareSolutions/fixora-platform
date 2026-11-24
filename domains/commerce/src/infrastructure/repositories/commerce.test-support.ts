@@ -12,7 +12,11 @@ import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-o
 
 import { type Money, money } from '@fixora/money';
 
-import type { Payment, PaymentCapture } from '../../domain/aggregates/model.js';
+import type {
+  Payment,
+  PaymentAuthorization,
+  PaymentCapture,
+} from '../../domain/aggregates/model.js';
 import { paymentRepository } from './payment-repository.js';
 
 /**
@@ -99,19 +103,35 @@ export const createPayment = (
     currency: 'USD',
   });
 
-/** A payment with one capture of `amount`; returns both, the payment at its new version. */
+/**
+ * A payment held for the approved price `amount` of one scope version and captured for exactly that
+ * price (the interim rule of OD-COM-001-01); returns all three, the payment at its new version.
+ */
 export async function createCapturedPayment(
   tx: Transaction,
   amount: Money = usd(12_550n),
-): Promise<{ readonly payment: Payment; readonly capture: PaymentCapture }> {
+): Promise<{
+  readonly payment: Payment;
+  readonly authorization: PaymentAuthorization;
+  readonly capture: PaymentCapture;
+}> {
   const payment = await createPayment(tx);
+  const held = await paymentRepository.appendAuthorization(tx, payment.id, payment.version, {
+    scopeVersionId: newId(),
+    amount,
+    authorizedAt: at,
+  });
   const { capture, rootVersion } = await paymentRepository.recordCapture(
     tx,
     payment.id,
-    payment.version,
+    held.rootVersion,
     { amount, capturedAt: at },
   );
-  return { payment: { ...payment, version: rootVersion }, capture };
+  return {
+    payment: { ...payment, version: rootVersion },
+    authorization: held.authorization,
+    capture,
+  };
 }
 
 // suite lifecycle -------------------------------------------------------------------------------
