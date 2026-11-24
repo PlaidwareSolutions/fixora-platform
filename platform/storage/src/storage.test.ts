@@ -58,6 +58,7 @@ describe('the entry point', () => {
         'privacyExportSection',
         'privacyExportSettingsFrom',
         'privacyExportWithoutStorage',
+        'r2EndpointOrigin',
         'readObjectMetadata',
         'storageSection',
         'storageSettingsFrom',
@@ -595,5 +596,18 @@ describe('delete (FIX-DIAG-008, ADR-0017 phase 3)', () => {
     expect(store.deleted()).toEqual([KEY, KEY]);
     store.failDeletes(new Error('down'));
     await expect(store.delete(KEY, CONTEXT)).rejects.toThrow('down');
+  });
+});
+
+describe('r2EndpointOrigin (FIX-DIAG-009)', () => {
+  test('is the origin the adapter signs for by default, and refuses anything but an account id', () => {
+    expect(entry.r2EndpointOrigin(ACCOUNT)).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com`);
+    const link = createR2ObjectStore({ settings: settings(), now: () => NOW }).signRead({
+      key: KEY,
+    });
+    expect(new URL(link.url.reveal()).origin).toBe(entry.r2EndpointOrigin(ACCOUNT));
+    for (const bad of ['', 'evil.example.com/x', ACCOUNT.toUpperCase(), `${ACCOUNT}0`]) {
+      expect(() => entry.r2EndpointOrigin(bad)).toThrow(TypeError);
+    }
   });
 });

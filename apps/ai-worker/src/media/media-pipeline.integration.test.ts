@@ -709,7 +709,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
       expect(r.provider.calls()).toBe(0);
     });
 
-    test('an admission that cannot run (no governed limits) is retried and then fails the asset, which was never admitted', async () => {
+    test('FIX-DIAG-006 m3, fixed by FIX-DIAG-009 (D-1): an admission refused for configuration (no governed limits) leaves the asset retryable; a later delivery with the limits processes it and resolves the row', async () => {
       const noLimits = createDiagnosisApplication({
         database: db(),
         logger,
@@ -722,8 +722,14 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
       const r = rig({ app: noLimits });
       const c = await openCase();
       const assetId = await uploadAsset(c, 'video/mp4', 1000);
-      expect(await drive(r.processor, await jobFor(c, assetId), 2)).toBe('exhausted');
-      expect(await assetRow(assetId)).toMatchObject({ processing_status: 'FAILED' });
+      const job = await jobFor(c, assetId);
+      expect(await drive(r.processor, job, 2)).toBe('exhausted');
+      // never admitted, never final: no terminal FAILED, no completion event
+      expect(await assetRow(assetId)).toMatchObject({
+        processing_status: 'UPLOADED',
+        processing_failure_code: null,
+      });
+      expect(await completedEvents(c.caseId)).toEqual([]);
       expect(await openFailures(assetId)).toEqual([
         expect.objectContaining({
           job_type: 'ai-media:ValidateMedia',
@@ -731,6 +737,12 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
         }),
       ]);
       expect(r.toolkit.calls.probe).toBe(0);
+      // the configuration is fixed: the same event, delivered again, admits and processes the asset
+      const fixed = rig();
+      fixed.toolkit.script(keyOf(c, assetId), videoScript);
+      await fixed.processor.process({ ...job, attempt: 1, final: false });
+      expect((await assetRow(assetId)).processing_status).toBe('PROCESSED');
+      expect(await openFailures(assetId)).toEqual([]);
     });
 
     test('a job that is not a valid MEDIA_UPLOADED dispatch is recorded once and never applied', async () => {
