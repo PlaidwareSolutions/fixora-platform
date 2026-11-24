@@ -135,6 +135,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
       'scope_changes USING btree (work_order_id, status)',
       // OD-W5-06 option A: one pending change per work order
       "scope_changes_one_pending_per_work_order_key ON service.scope_changes USING btree (work_order_id) WHERE (status = 'PENDING'::text)",
+      // FIX-SVC-003 D-6, migration 0054: open = not in the machine's terminal states
+      "work_orders_one_open_per_service_request_key ON service.work_orders USING btree (service_request_id) WHERE (state <> ALL (ARRAY['CLOSED'::text, 'CANCELLED'::text]))",
       'completion_evidence USING btree (work_order_id, evidence_kind)',
       'aggregate_operations USING btree (recorded_at)',
     ]) {

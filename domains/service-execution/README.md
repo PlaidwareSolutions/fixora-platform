@@ -10,10 +10,20 @@ Service Execution domain module. Owning PostgreSQL schema: `service`. Specificat
 **FIX-SVC-001: the schema, aggregate and repository foundation** (implementation record
 `docs/implementation/FIX-SVC-001-plan.md`). Migration `0053_service-foundation.sql` creates the
 eleven entities of specification section 3 and the idempotency-key table; the repositories inside
-this package are the only code that writes them. There is no command, query, route, policy, event,
-consumer or job yet: the state machine and invariants are FIX-SVC-003, the commands and queries
-FIX-SVC-002, the events FIX-SVC-004. `manifest.yaml` is unchanged: it already declares the schema
-and the entities.
+this package are the only code that writes them.
+
+**FIX-SVC-003: the state machines and invariants** (implementation record
+`docs/implementation/FIX-SVC-003-plan.md`). `src/domain/state-machines/` holds the transition
+tables and pure operations for `WorkOrder` (exactly the 16 arrows of specification section 5),
+`ScopeChange` and `CompletionEvidence`, the rules of invariants 1 to 6, and the child-record rules
+(which work-order state allows which record). Each operation returns the change to save under the
+version it read and a transition record for the outbox, or throws a stable `SERVICE_*` refusal
+having written nothing. Migration `0054_service-open-work-order.sql` holds at most one open work
+order per service request. `CANCELLED` is entered only after a rejected scope change
+(OD-SVC-003-01); completion is refused until the OD-W5-08 configuration is supplied.
+
+There is no command, query, route, policy evaluation, event, consumer or job yet: the commands and
+queries are FIX-SVC-002, the events FIX-SVC-004. `manifest.yaml` is unchanged.
 
 ## The schema
 
@@ -54,9 +64,12 @@ holds an amount, a price or a payment (OD-W5-04), an address, a role, a window o
 
 ## Tests
 
-- `pnpm test`: unit tests (vocabularies against specification section 5 and Data Architecture
+- `pnpm test`: unit tests (the state machines driven through every state and operation and held
+  equal to specification section 5 and to the plan, the invariants, the child-record rules, the
+  source scans; vocabularies against specification section 5 and Data Architecture
   sections 8 and 16, input checks, DTOs, errors, the public contract, the boundary scan, the
   transaction check of every repository method, the retention registration of every table).
 - `pnpm test:integration` with `DATABASE_URL` naming the dedicated test database: the schema suite
   (exact columns, vocabularies equal their CHECKs, no cross-schema key, comments, no-delete triggers)
-  and the three repository suites, each guard broken once. Fails closed without the variable.
+  the three repository suites, each guard broken once, and the state-machine suite (the full path
+  to `CLOSED` and to `CANCELLED` through the operations; racing decisions, requests and creations). Fails closed without the variable.

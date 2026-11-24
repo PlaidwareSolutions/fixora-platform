@@ -52,7 +52,9 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/docs/04-domains/06-service-execution.md",
+        "$TURBO_ROOT$/docs/04-domains/05-marketplace-fulfillment.md",
         "$TURBO_ROOT$/docs/05-platform/data-architecture.md",
+        "$TURBO_ROOT$/docs/implementation/FIX-SVC-003-plan.md",
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },
