@@ -186,6 +186,8 @@ describe('the offered starts (lead ruling items 1 and 3)', () => {
       starts_at: '2030-01-05T15:00:00.000Z',
       ends_at: '2030-01-05T17:00:00.000Z',
     });
+    // the stated length, whatever it is
+    expect(windowFor(at('2030-01-05T15:00:00Z'), 90).ends_at).toBe('2030-01-05T16:30:00.000Z');
   });
 });
 

@@ -56,6 +56,8 @@ const job = (extra: Record<string, unknown> = {}) => ({
   version: 1,
   current_appointment_id: null,
   can_schedule: true,
+  arrival_window_minutes: 120,
+  time_zone: null,
   ...extra,
 });
 const confirmed = {
@@ -162,13 +164,15 @@ function schedulePosts(page: Page): Posted[] {
   return posts;
 }
 
-/** Opens the form and fills a window inside the one range (14:00 to 17:00 UTC, the meeting of the two). */
+/**
+ * Opens the form and chooses the 15:00 UTC start (the meeting of the two is 14:00 to 17:00 UTC: with
+ * the stated 120 minutes the starts are 14:00, 14:30 and 15:00).
+ */
 async function openAndFill(page: Page): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/visit-time`);
-  await expect(page.getByTestId('visit-range')).toHaveCount(1);
-  await page.getByTestId('visit-range').check();
-  await page.getByTestId('visit-start').fill('2030-01-05T15:00');
-  await page.getByTestId('visit-end').fill('2030-01-05T17:00');
+  await page.getByTestId('visit-date').selectOption({ index: 1 });
+  await page.getByTestId('visit-start').selectOption('2030-01-05T15:00:00.000Z');
+  await expect(page.getByTestId('visit-preview')).toContainText('3:00 PM UTC to');
 }
 
 const SENT_BODY = '{"starts_at":"2030-01-05T15:00:00.000Z","ends_at":"2030-01-05T17:00:00.000Z"}';
@@ -337,7 +341,7 @@ test.describe('Set the visit time (mocked states)', () => {
       'the length',
       422,
       error('FULFILLMENT_APPOINTMENT_WINDOW_INVALID', { reason: 'LENGTH' }),
-      'visit_window_length',
+      'notice:window_length',
       'exactly the length Fixora sets',
     ],
     [
@@ -346,14 +350,21 @@ test.describe('Set the visit time (mocked states)', () => {
       error('FULFILLMENT_APPOINTMENT_WINDOW_INVALID', {
         reason: 'OUTSIDE_TECHNICIAN_AVAILABILITY',
       }),
-      'visit_window_outside_availability',
+      'notice:window_outside_availability',
       'inside your availability',
+    ],
+    [
+      'booking rules (the homeowner times are too soon)',
+      422,
+      error('FULFILLMENT_APPOINTMENT_WINDOW_INVALID', { reason: 'TOO_SOON' }),
+      'notice:window_rules_sooner',
+      'sooner than Fixora allows for booking this visit',
     ],
     [
       'an overlap',
       409,
       error('FULFILLMENT_APPOINTMENT_OVERLAP'),
-      'visit_overlap',
+      'notice:overlap',
       'overlaps another appointment of yours',
     ],
     [
@@ -393,10 +404,17 @@ test.describe('Set the visit time (mocked states)', () => {
       await mock(page, { schedule: (route) => answer(route, status, body) });
       await openAndFill(page);
       await page.getByTestId('send-visit-time').click();
-      const result = page.locator(`[data-state="${kind}"]`);
+      const result = kind.startsWith('notice:')
+        ? page.locator(`[data-notice="${kind.slice('notice:'.length)}"]`)
+        : page.locator(`[data-state="${kind}"]`);
       await expect(result).toContainText(text);
       await expect(result).toContainText('Nothing was changed');
       await expect(page.getByTestId('back-to-jobs')).toBeVisible();
+      // review 4: a window refusal returns to the choice, with the job read again
+      if (kind.startsWith('notice:')) {
+        await expect(page.getByTestId('visit-form')).toBeVisible();
+        await expect(result).toBeFocused();
+      }
       // no block reason or server text is shown
       expect(await page.locator('main').innerText()).not.toMatch(/CREDENTIAL_EXPIRED|ops_review/);
     });
@@ -430,7 +448,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.getByTestId('job-appointment')).toHaveAttribute('href', `/schedule/${APPT}`);
   });
 
-  test('no range, a job that may not be scheduled and a structural problem: no send', async ({
+  test('nothing to offer, no stated length, a job that may not be scheduled, and a missing choice: no send', async ({
     page,
     signInAs,
     checkAccessibility,
@@ -448,12 +466,27 @@ test.describe('Set the visit time (mocked states)', () => {
         }),
     });
     await page.goto(`/jobs/${REQUEST}/visit-time`);
-    await expect(page.locator('[data-state="visit_no_ranges"]')).toContainText('No time to offer');
+    await expect(page.locator('[data-state="visit_no_overlap"]')).toContainText(
+      "does not overlap the homeowner's times",
+    );
     await expect(page.getByTestId('visit-to-availability')).toHaveAttribute(
       'href',
       '/availability',
     );
     await checkAccessibility();
+
+    await page.unrouteAll();
+    await mock(page, {
+      jobs: (r) =>
+        answer(r, 200, {
+          data: { assignments: [job({ arrival_window_minutes: null })], next_after: null },
+        }),
+    });
+    await page.reload();
+    await expect(page.locator('[data-state="visit_no_arrival"]')).toContainText(
+      'cannot offer times for this job right now',
+    );
+    await expect(page.getByTestId('visit-form')).toHaveCount(0);
 
     await page.unrouteAll();
     await mock(page, {
@@ -464,14 +497,89 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.locator('[data-state="visit_not_schedulable"]')).toBeVisible();
     await expect(page.getByTestId('visit-form')).toHaveCount(0);
 
+    // review 5f: a missing choice marks the control invalid and moves focus to it
     await page.unrouteAll();
     await mock(page);
     await page.reload();
-    await page.getByTestId('visit-range').check();
-    await page.getByTestId('visit-start').fill('2030-01-05T12:00');
-    await page.getByTestId('visit-end').fill('2030-01-05T14:00');
     await page.getByTestId('send-visit-time').click();
-    await expect(page.getByTestId('visit-problem')).toContainText('inside the time you chose');
+    await expect(page.getByTestId('visit-problem')).toContainText('Choose a day.');
+    await expect(page.getByTestId('visit-date')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByTestId('visit-date')).toBeFocused();
+    await page.getByTestId('visit-date').selectOption({ index: 1 });
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.getByTestId('visit-start')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByTestId('visit-start')).toBeFocused();
     expect(posts).toEqual([]);
+  });
+
+  test('times in the zone the server states, named; changing the day clears the start', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      jobs: (r) =>
+        answer(r, 200, {
+          data: { assignments: [job({ time_zone: 'America/Chicago' })], next_after: null },
+        }),
+    });
+    await page.goto(`/jobs/${REQUEST}/visit-time`);
+    await expect(page.getByTestId('visit-zone')).toContainText('Central Time (America/Chicago)');
+    await page.getByTestId('visit-date').selectOption({ index: 1 });
+    await expect(page.locator('#visit-start option').nth(1)).toHaveText('8:00 AM CST');
+    await page.getByTestId('visit-start').selectOption({ index: 3 });
+    await expect(page.getByTestId('visit-preview')).toContainText('9:00 AM CST to');
+    await expect(page.getByTestId('visit-preview')).toContainText('11:00 AM CST');
+    await checkAccessibility();
+    await page.getByTestId('visit-date').selectOption({ index: 0 });
+    await expect(page.getByTestId('visit-start')).toHaveValue('');
+    await expect(page.getByTestId('visit-preview')).toContainText('Choose a day and a time');
+  });
+
+  test('review 5d: an answer that Fixora could not take it (503) says it was not set, and "Try again" resends the same key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let down = true;
+    await mock(page, {
+      schedule: (route) =>
+        down
+          ? answer(route, 503, error('FULFILLMENT_POLICY_UNAVAILABLE'))
+          : answer(route, 201, confirmed),
+    });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.getByTestId('visit-not-taken')).toContainText('so it was not set');
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).not.toContainText(
+      'may or may not',
+    );
+    down = false;
+    await page.getByTestId('visit-check').click();
+    await expect(page.locator('[data-state="visit_scheduled"]')).toBeVisible();
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+  });
+
+  test('review 5b: a stored send whose job is gone can be checked or forgotten on this device', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { schedule: (route) => route.abort('connectionreset') });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toBeVisible();
+    await page.unrouteAll();
+    await mock(page, {
+      jobs: (r) => answer(r, 200, { data: { assignments: [], next_after: null } }),
+    });
+    await page.reload();
+    await expect(page.getByTestId('visit-orphan-note')).toContainText('no longer in your jobs');
+    await page.getByTestId('visit-forget').click();
+    await expect(page.locator('[data-state="visit_absent"]')).toBeVisible();
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(!stored?.includes(REQUEST)).toBe(true);
   });
 });

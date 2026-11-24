@@ -1102,6 +1102,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             credential_code?: unknown;
             requester_token?: unknown;
             property_id?: unknown;
+            with_region?: unknown;
           };
           const tokens = Array.isArray(body.tokens)
             ? body.tokens.filter((t): t is string => typeof t === 'string')
@@ -1136,6 +1137,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 typeof body.expires_in_seconds === 'number' ? body.expires_in_seconds : 7200,
               ...(requesterSubject === undefined ? {} : { requesterSubject }),
               ...(typeof body.property_id === 'string' ? { propertyId: body.property_id } : {}),
+              ...(body.with_region === true ? { withRegion: true } : {}),
             }),
           );
           return;

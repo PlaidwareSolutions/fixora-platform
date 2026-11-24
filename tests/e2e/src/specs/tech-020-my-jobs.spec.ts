@@ -37,6 +37,8 @@ interface Job {
   readonly availability_windows: readonly { starts_at: string; ends_at: string }[];
   readonly current_appointment_id: string | null;
   readonly can_schedule: boolean;
+  readonly arrival_window_minutes: number | null;
+  readonly time_zone: string | null;
 }
 
 /** The one job of a list (the test fails if there is not exactly one). */
@@ -93,26 +95,41 @@ function posts(page: Page): { path: string; key: string | undefined }[] {
   return seen;
 }
 
-/** `datetime-local` text of an instant's UTC minute. */
-const minute = (ms: number): string => new Date(ms).toISOString().slice(0, 16);
-
-/**
- * Fills the form with an arrival window of the fixture version's length (120 minutes, a value the
- * TEST knows because it authored the fixture version; the app is never told it) starting 30 minutes
- * into the only range, which is the homeowner's window (the seeded availability covers it).
- */
-async function fillVisit(page: Page, job: Job): Promise<{ startsAt: string; endsAt: string }> {
-  const window = job.availability_windows[0];
-  if (window === undefined) throw new Error('the job carries no homeowner window');
-  const start = Math.ceil((Date.parse(window.starts_at) + 30 * 60_000) / 60_000) * 60_000;
-  const end = start + 120 * 60_000;
-  await expect(page.getByTestId('visit-range')).toHaveCount(1);
-  await page.getByTestId('visit-range').check();
-  await page.getByTestId('visit-start').fill(minute(start));
-  await page.getByTestId('visit-end').fill(minute(end));
-  return { startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() };
+/** Every start the form offers, as instants, read from the day and start choices. */
+async function offeredStarts(page: Page): Promise<number[]> {
+  const days = await page
+    .getByTestId('visit-date')
+    .locator('option')
+    .evaluateAll((options) =>
+      options.map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ''),
+    );
+  const starts: number[] = [];
+  for (const day of days) {
+    await page.getByTestId('visit-date').selectOption(day);
+    const values = await page
+      .getByTestId('visit-start')
+      .locator('option')
+      .evaluateAll((options) =>
+        options.map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ''),
+      );
+    starts.push(...values.map((v) => Date.parse(v)));
+  }
+  return starts;
 }
 
+/**
+ * Chooses the SECOND offered start of the first offered day (one start, as a person does; the end is
+ * the app's, from the server's arrival length) and returns it.
+ */
+async function chooseStart(page: Page): Promise<string> {
+  const day = page.getByTestId('visit-date');
+  await day.selectOption({ index: 1 });
+  const start = page.getByTestId('visit-start');
+  await start.selectOption({ index: 2 });
+  const value = await start.inputValue();
+  await expect(page.getByTestId('visit-preview')).toContainText('Arrive between');
+  return value;
+}
 /** The words the server states for the technician's appointment (its own single read). */
 async function serverWords(technician: TestPrincipal, appointmentId: string): Promise<string[]> {
   return data<{ allowed_actions: string[] }>(
@@ -156,7 +173,7 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     const owner = await mintPrincipal('homeowner');
     const householdId = await createHouseholdFor(owner);
     const propertyId = await createPropertyFor(owner, householdId);
-    const world = await seedOffers(1, { requester: owner, propertyId });
+    const world = await seedOffers(1, { requester: owner, propertyId, withRegion: true });
     const seeded = world.offers[0];
     if (seeded === undefined) throw new Error('no offer was seeded');
     const { technician } = seeded;
@@ -175,8 +192,12 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     const job = only(jobs);
     expect(job.service_request_id).toBe(world.requestId);
     expect([job.can_schedule, job.current_appointment_id]).toEqual([true, null]);
+    // the server states the arrival length of the active version and the zone of the region's market
+    expect([job.arrival_window_minutes, job.time_zone]).toEqual([120, 'America/Chicago']);
     const card = page.getByTestId('my-jobs-list').getByTestId('job');
     await expect(card).toHaveCount(1);
+    await expect(card.getByTestId('job-zone')).toHaveText('Central Time (America/Chicago)');
+    await expect(card.getByTestId('job-window').first()).toContainText(/ C[SD]T/);
     await expect(card.getByTestId('job-area')).toHaveText('99701');
     await expect(card.getByTestId('job-visit')).toHaveText('Not set yet.');
     await expect(card.getByTestId('job-brief')).toHaveAttribute(
@@ -191,8 +212,23 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     await card.getByTestId('job-schedule').click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${world.requestId}/visit-time$`));
     await expect(page.getByTestId('visit-form')).toBeVisible();
+    await expect(page.getByTestId('visit-zone')).toContainText('Central Time (America/Chicago)');
     await checkAccessibility();
-    const window = await fillVisit(page, job);
+    // every offered start lies where the command can take it: inside the homeowner's window (the
+    // seeded availability covers it), the whole stated length fitting, not in the past; a start whose
+    // window would run past the homeowner's end is NOT offered
+    const home = job.availability_windows[0];
+    if (home === undefined) throw new Error('the job carries no homeowner window');
+    const offered = await offeredStarts(page);
+    expect(offered.length).toBeGreaterThan(0);
+    for (const at of offered) {
+      expect(at).toBeGreaterThanOrEqual(Date.parse(home.starts_at));
+      expect(at + 120 * 60_000).toBeLessThanOrEqual(Date.parse(home.ends_at));
+      expect(at).toBeGreaterThan(Date.now() - 60_000);
+    }
+    expect(offered).not.toContain(Date.parse(home.ends_at) - 60 * 60_000);
+    await expect(page.locator('#visit-start option').nth(1)).toHaveText(/ C[SD]T$/);
+    const chosen = await chooseStart(page);
     // a double tap: two synchronous clicks before the page re-renders
     await page.evaluate(() => {
       const button = document.querySelector<HTMLButtonElement>('[data-testid="send-visit-time"]');
@@ -218,13 +254,22 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     ).appointments.filter((a) => a.service_request_id === world.requestId);
     expect(appointments).toHaveLength(1);
     const appointmentId = (appointments[0] as { id: string }).id;
-    expect(Date.parse(appointments[0]?.window_starts_at ?? '')).toBe(Date.parse(window.startsAt));
+    // the appointment is at the chosen start and has exactly the policy's length (never typed)
+    expect(Date.parse(appointments[0]?.window_starts_at ?? '')).toBe(Date.parse(chosen));
+    const created = appointments[0] as unknown as {
+      window_starts_at: string;
+      window_ends_at: string;
+    };
+    expect(Date.parse(created.window_ends_at) - Date.parse(created.window_starts_at)).toBe(
+      120 * 60_000,
+    );
     await checkAccessibility();
 
     // the appointment page shows exactly the server's words
     await page.getByTestId('visit-open-appointment').click();
     await expect(page).toHaveURL(new RegExp(`/schedule/${appointmentId}$`));
     await expect(page.getByTestId('appointment-state')).toHaveText('Confirmed.');
+    await expect(page.getByTestId('appointment-zone')).toHaveText('Central Time (America/Chicago)');
     await expect(page.getByTestId('en-route')).toBeVisible();
     expect(await shownWords(page)).toEqual(await serverWords(technician, appointmentId));
 
@@ -237,10 +282,10 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     await expect(card.getByTestId('job-schedule')).toHaveCount(0);
 
     // the homeowner's request shows the scheduled visit (reached from the request, no hand-built address)
-    const home = await homeownerTab(browser, owner.token);
-    await home.goto(`${WEB_ORIGIN}/diagnose/request?request=${world.requestId}`);
-    await expect(home.getByTestId('appointment')).toHaveAttribute('data-outcome', 'scheduled');
-    await home.context().close();
+    const homeowner = await homeownerTab(browser, owner.token);
+    await homeowner.goto(`${WEB_ORIGIN}/diagnose/request?request=${world.requestId}`);
+    await expect(homeowner.getByTestId('appointment')).toHaveAttribute('data-outcome', 'scheduled');
+    await homeowner.context().close();
   });
 
   test('a staff-assigned job (no offer) appears in My jobs and is scheduled through the form', async ({
@@ -263,7 +308,8 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     await expect(card).toHaveCount(1);
     await expect(card.getByTestId('job-visit')).toHaveText('Not set yet.');
     await card.getByTestId('job-schedule').click();
-    await fillVisit(page, only(jobs));
+    expect(only(jobs).arrival_window_minutes).toBe(120);
+    await chooseStart(page);
     await page.getByTestId('send-visit-time').click();
     await expect(page.locator('[data-state="visit_scheduled"]')).toContainText(
       'Fixora confirmed it',
@@ -311,5 +357,60 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     );
     await expect(page.getByTestId('visit-form')).toHaveCount(0);
     expect(await page.locator('main').innerText()).not.toContain(world.requestId);
+  });
+  test('a tampered request (a wrong length sent with the stored key) is refused by the server and the page says so truthfully, then offers the choice again', async ({
+    page,
+  }) => {
+    await ensureFixtureZone();
+    const world = await seedOffers(1, { withRegion: true });
+    const seeded = world.offers[0];
+    if (seeded === undefined) throw new Error('no offer was seeded');
+    data(
+      await api(seeded.technician, 'POST', `/technician/job-offers/${seeded.offerId}/accept`, {}),
+      200,
+      'acceptJobOffer',
+    );
+    const job = only(await jobsOf(seeded.technician));
+    const home = job.availability_windows[0];
+    if (home === undefined) throw new Error('the job carries no homeowner window');
+    await signIn(page, seeded.technician.token);
+    // a send stored on this device whose window is 60 minutes, not the 120 the server states
+    const start = Math.ceil(Date.parse(home.starts_at) / 1_800_000) * 1_800_000;
+    await page.evaluate(
+      ([requestId, startsAt, endsAt]) => {
+        localStorage.setItem(
+          'fixora.technician.action-intents.v1',
+          JSON.stringify({
+            version: 1,
+            intents: [
+              {
+                subjectId: requestId,
+                action: 'schedule',
+                idempotencyKey: crypto.randomUUID(),
+                correlationId: crypto.randomUUID(),
+                payload: { starts_at: startsAt, ends_at: endsAt },
+                createdAt: Date.now(),
+                offline: false,
+                sent: true,
+              },
+            ],
+          }),
+        );
+      },
+      [
+        world.requestId,
+        new Date(start).toISOString(),
+        new Date(start + 60 * 60_000).toISOString(),
+      ] as const,
+    );
+    await page.goto(`/jobs/${world.requestId}/visit-time`);
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toBeVisible();
+    await page.getByTestId('visit-check').click();
+    const notice = page.getByTestId('visit-notice');
+    await expect(notice).toHaveAttribute('data-notice', 'window_length');
+    await expect(notice).toContainText('exactly the length Fixora sets');
+    await expect(notice).toContainText('Nothing was changed');
+    await expect(page.getByTestId('visit-form')).toBeVisible();
+    expect((await jobsOf(seeded.technician))[0]?.current_appointment_id).toBeNull();
   });
 });

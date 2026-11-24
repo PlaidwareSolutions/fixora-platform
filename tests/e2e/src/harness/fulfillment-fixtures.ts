@@ -51,6 +51,8 @@ export async function seedOffers(
     /** FIX-FUL-007: the registered homeowner who makes the request, and their property. */
     readonly requester?: TestPrincipal;
     readonly propertyId?: string;
+    /** FIX-TECH-020: the request carries the fixture zone's service region (call `ensureFixtureZone` first). */
+    readonly withRegion?: boolean;
   } = {},
 ): Promise<SeededRequest> {
   const staff = await mintPlatformAdmin();
@@ -74,6 +76,7 @@ export async function seedOffers(
       : { expires_in_seconds: options.expiresInSeconds }),
     ...(options.requester === undefined ? {} : { requester_token: options.requester.token }),
     ...(options.propertyId === undefined ? {} : { property_id: options.propertyId }),
+    ...(options.withRegion === true ? { with_region: true } : {}),
   });
   const world = (await response.json()) as {
     request_id: string;
