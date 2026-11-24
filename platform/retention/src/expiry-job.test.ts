@@ -201,6 +201,7 @@ describe('createRetentionExpiryJob refuses to start', () => {
       'RETENTION_OPERATION_UNBOUND consumer-dedupe-marker',
       'RETENTION_OPERATION_UNBOUND supply-aggregate-operation',
       'RETENTION_OPERATION_UNBOUND fulfillment-aggregate-operation',
+      'RETENTION_OPERATION_UNBOUND identity-privacy-export',
     ]);
   });
 

@@ -316,6 +316,22 @@ describe('FIX-ID-006 Part C privacy export', () => {
           }),
         ),
       );
+    // the overdue reading is the time the oldest request became due (its ready_at plus the window),
+    // not its ready_at: a window one day shorter moves the answer one day earlier
+    const late = new Date(T0.getTime() + 8 * 24 * HOUR);
+    const dueAt = (days: number) =>
+      unit(() =>
+        db().transaction((tx) =>
+          PRIVACY_EXPORT_RETENTION.oldestOverdue(tx, {
+            asOf: late,
+            cutoff: new Date(late.getTime() - days * 24 * HOUR),
+          }),
+        ),
+      );
+    const [dueSeven, dueSix] = [await dueAt(7), await dueAt(6)];
+    if (dueSeven === null || dueSix === null) throw new Error('an overdue export was expected');
+    expect(dueSeven.getTime() - dueSix.getTime()).toBe(24 * HOUR);
+    expect(dueSeven.getTime()).toBeLessThanOrEqual(T0.getTime() + 7 * 24 * HOUR);
     expect((await expire(new Date(T0.getTime() + 6 * 24 * HOUR))).deleted).toBe(0);
     expect((await expire(new Date(T0.getTime() + 8 * 24 * HOUR))).deleted).toBeGreaterThanOrEqual(
       1,

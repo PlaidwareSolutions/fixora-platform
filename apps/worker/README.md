@@ -47,7 +47,11 @@ run logs one line and records its outcome, per-class counts and correlation in i
 `src/retention.ts` binds each active class to its owner's operation (`RETENTION_BINDINGS`):
 `http-idempotency-key` to `HTTP_IDEMPOTENCY_RETENTION` of `@fixora/platform-idempotency`,
 `delivered-outbox-event` and `resolved-job-failure` to `DELIVERED_OUTBOX_RETENTION` and
-`RESOLVED_JOB_FAILURE_RETENTION` of `@fixora/platform-outbox`. The deferred classes
+`RESOLVED_JOB_FAILURE_RETENTION` of `@fixora/platform-outbox`. The classes a domain owns are bound in
+`src/bootstrap.ts`, the composition module: the Supply and Fulfillment operation keys and, since
+2026-11-23, `identity-privacy-export` to `PRIVACY_EXPORT_RETENTION` of Customer & Identity (finished
+privacy exports are marked expired after 7 days; the `privacy-export-cleanup` job then deletes their
+files). The deferred classes
 (`consumer-dedupe-marker`, `webhook-receipt-marker`) are bound to nothing and never run. A new class is
 one registry entry and one binding here; the job and the scheduler do not change. The worker runs
 `activeRetentionBindings(RETENTION_CLASSES, RETENTION_BINDINGS)`, which leaves out a binding whose
@@ -156,8 +160,9 @@ A row is deleted by the retention job 30 days after publication whether or not i
   campaigns and the rest of Initial Deployment Specification section 62), which arrive with their
   owners and reuse the scheduler, and the Operations case for a material failure (Initial Deployment
   Specification section 19).
-- Expiry of consumer and webhook markers, raw media, R2 objects or audit records: those classes are
-  deferred or not registered (see the retention package README).
+- Expiry of webhook markers, raw media or audit records: those classes are deferred or not registered
+  (see the retention package README). The only stored files this deployable deletes are privacy
+  export files (the `privacy-export-cleanup` job).
 - Anything of the AI worker: since FIX-DEP-001 it has a placeholder start-up of its own; its AI and media processing still has no owner.
 
 ## Tests
