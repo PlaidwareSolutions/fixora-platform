@@ -18,7 +18,7 @@ The catalog has 227 rows, 23 in Wave 5: FIX-SVC (5), FIX-RISK-007 (1), FIX-VS-00
 
 ## Entry gates
 
-1. Wave 4 exit gate met (`FIX-VS-004` DONE, including Part 2). An early start of lane A needs the owner's approval; FIX-VS-005 cannot start before FIX-VS-004 is DONE.
+1. Wave 4 exit gate met (`FIX-VS-004` DONE, including Part 2). An early start of lane A needs the owner's approval; FIX-VS-005 cannot start before FIX-VS-004 is DONE. The owner approved the early start of lane A (FIX-SVC-001 onward) on 2026-11-23, before FIX-VS-004 Part 2; FIX-VS-005 still cannot start before FIX-VS-004 is DONE.
 2. The founder approves this sequence and the outline.
 3. OD-W5-01 decided (catalog corrections and specification amendments); OD-W5-03 and OD-W5-08 decided before sequence 03 is planned for build; OD-W5-02 decided before sequence 05.
 4. Each requirement's plan approved before it starts.
