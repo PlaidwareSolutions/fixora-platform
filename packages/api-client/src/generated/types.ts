@@ -1017,6 +1017,7 @@ export type ConcludeHeldCaseRequest = {
   readonly recommendation_code: string;
   readonly scope_content?: Readonly<Record<string, unknown>>;
   readonly notes?: string;
+  readonly trade_code?: string | null;
 };
 
 /** The outcome of a human review, at the case version the reviewer read. */
@@ -1197,6 +1198,7 @@ export type PreliminaryResultResponse = {
     readonly text: string;
   }>;
   readonly scope: Readonly<Record<string, unknown>> | null;
+  readonly trade_code?: string | null;
   readonly presentation: {
     readonly wording_set_id: string;
     readonly wording_version: number;
@@ -1276,7 +1278,7 @@ export type DiagnosticEvidenceResponse = {
   }>;
 };
 
-/** The analyses of a case with their version references. */
+/** The analyses of a case with their version references, and its recorded results (A-52). */
 export type AITraceResponse = {
   readonly diagnostic_case_id: string;
   readonly analyses: ReadonlyArray<{
@@ -1287,6 +1289,14 @@ export type AITraceResponse = {
     readonly prompt_version_id: string;
     readonly rule_version_id: string;
     readonly property_context_version: number;
+    readonly recorded_at: string;
+  }>;
+  readonly results: ReadonlyArray<{
+    readonly recommendation_id: string;
+    readonly recommendation_code: string;
+    readonly source_type: string;
+    readonly human_review_id: string | null;
+    readonly trade_code: string | null;
     readonly recorded_at: string;
   }>;
 };
@@ -1639,11 +1649,11 @@ export type DispatchExceptionsResponse = {
   }>;
 };
 
-/** The booking: the property, the case it is made from, the trade, standard urgency and the windows in which the homeowner is available. */
+/** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
 export type CreateServiceRequestRequest = {
   readonly property_id: string;
   readonly diagnostic_case_id: string;
-  readonly trade_code: string;
+  readonly trade_code?: string;
   readonly urgency: string;
   readonly availability_windows: ReadonlyArray<{
     readonly starts_at: string;

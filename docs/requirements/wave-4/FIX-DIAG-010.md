@@ -1,11 +1,11 @@
 # FIX-DIAG-010 - Diagnosis & AI: the reviewer names the bookable trade on a published result
 
-**Status:** READY  
+**Status:** IN PROGRESS (built on `req/FIX-DIAG-010-reviewer-trade`; plan `docs/implementation/FIX-DIAG-010-plan.md`)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 17 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
-**Participating domains:** Diagnosis & AI (owner), Marketplace Supply (trade read port)  
+**Participating domains:** Diagnosis & AI (owner), Marketplace Supply (trade read port), Marketplace Fulfillment (the booking route now takes the trade from the published result and `trade_code` in the booking request became optional: the only server-side enforcement of "a result with no trade offers no booking", so it was built here; plan D-9)  
 **Client applications:** none (the reviewer uses the staff script, OD-W2-05; the Operations review screen follows its own row)  
 **Dependencies:** FIX-DIAG-005, FIX-DIAG-007, FIX-SUP-006  
 **Required reading:** Diagnosis & AI Domain Specification amendments A-20, A-27 to A-30, A-51; Marketplace Supply Domain Specification amendment of 2026-11-09 (FIX-CON-007, `ListTrades`); OD-W4-12 (`docs/execution/wave-4/founder-decisions-needed.md`); `docs/implementation/FIX-HO-008-plan.md` H-1; `docs/execution/wave-4/exit-readiness-plan.md` gap G-2 and decision D-2b

@@ -60,10 +60,23 @@ import type { BriefMediaResult, TechnicianBriefReaders } from './technician-brie
  */
 export interface FulfillmentRoutesOptions {
   readonly application: FulfillmentApplication;
-  /** Built by the bootstrap over Diagnosis (S4): the case's property and status; `undefined` when unknown. */
+  /**
+   * Built by the bootstrap over Diagnosis (S4; `readBookingCase` on the decision pool, FIX-DIAG-010):
+   * the case's status and the bookable trade the reviewer gave its published result (`null`: none,
+   * not bookable); `undefined` when the case is unknown or of another property than the one the
+   * caller was authorised on (one answer, decided before any result is read).
+   */
   readonly diagnosisCase: (
     caseId: string,
-  ) => Promise<{ readonly propertyId: string; readonly status: string } | undefined>;
+    propertyId: string,
+  ) => Promise<
+    | {
+        readonly propertyId: string;
+        readonly status: string;
+        readonly tradeCode: string | null;
+      }
+    | undefined
+  >;
   /** Built by the bootstrap over Home Intelligence (S4): the property's area and geography scope. */
   readonly propertyArea: (propertyId: string) => Promise<
     | {
@@ -504,7 +517,11 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         if (typeof caseId !== 'string' || !UUID.test(caseId)) {
           throw requestInvalid(['diagnostic_case_id']);
         }
-        if (typeof body.trade_code !== 'string') throw requestInvalid(['trade_code']);
+        // FIX-DIAG-010 (D-9): the trade is the published result's, never the client's. The field is
+        // optional and kept for compatibility: when sent it must be that same trade
+        if (body.trade_code !== undefined && typeof body.trade_code !== 'string') {
+          throw requestInvalid(['trade_code']);
+        }
         if (typeof body.urgency !== 'string') throw requestInvalid(['urgency']);
         const rawWindows = body.availability_windows;
         if (!Array.isArray(rawWindows)) throw requestInvalid(['availability_windows']);
@@ -517,9 +534,18 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           };
         });
         // the case must be of this property and in a state that awaits the customer (S4)
-        const found = await diagnosisCase(caseId);
+        const found = await diagnosisCase(caseId, propertyId);
         if (found?.propertyId !== propertyId) throw new AppError(NOT_FOUND);
         if (!BOOKABLE_CASE_STATUSES.includes(found.status)) {
+          throw new AppError(error('FULFILLMENT_TRADE_NOT_BOOKABLE'));
+        }
+        // a result whose reviewer named no trade offers no booking; a client trade that differs from
+        // the result's is not what the result offers (A-52)
+        const tradeCode = found.tradeCode;
+        if (
+          tradeCode === null ||
+          (body.trade_code !== undefined && body.trade_code !== tradeCode)
+        ) {
           throw new AppError(error('FULFILLMENT_TRADE_NOT_BOOKABLE'));
         }
         const area = await propertyArea(propertyId);
@@ -528,7 +554,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           actor: actingUser(request),
           operationId: crypto.randomUUID(),
           propertyId,
-          diagnosis: { caseId, status: found.status, tradeCode: body.trade_code },
+          diagnosis: { caseId, status: found.status, tradeCode },
           urgency: body.urgency,
           windows,
           serviceRegionId: area.serviceRegionId,

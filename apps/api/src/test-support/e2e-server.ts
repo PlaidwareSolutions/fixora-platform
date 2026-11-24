@@ -68,7 +68,12 @@ import { consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
-import { createMediaConsentAdapter } from '../composition/diagnosis.js';
+import {
+  createDiagnosisBookingReader,
+  createMediaConsentAdapter,
+  createTradeCatalogAdapter,
+} from '../composition/diagnosis.js';
+import { readBookingCase } from '../composition/diagnosis-booking.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
@@ -419,6 +424,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     telemetry: NOOP_TELEMETRY,
     outbox,
     consent: createMediaConsentAdapter(identityFacade),
+    // FIX-DIAG-010: the production trade-catalog adapter over Supply's facade on the decision pool
+    tradeCatalog: createTradeCatalogAdapter(
+      createMarketplaceSupplyFacade({ database: decisionDatabase }),
+    ),
     store: storage.store,
     mediaLimits: {
       allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
@@ -625,6 +634,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // facade, real candidate pool over the Supply facade and the Trust & Risk readers). Only the
   // INPUTS no route creates yet (a service request, its offers, the technician's eligibility facts)
   // are seeded by the control server below; every read and write under test is the real route.
+  // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
+  const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
   const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
   const fulfillment = composeFulfillmentApplication({
     database,
@@ -779,17 +790,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 .filter((row) => row.status === 'ACTIVE')
                 .map((row) => row.technicianId),
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
-            // booking is not driven from this composition: a request is seeded, never created by a route
-            diagnosisCase: async (caseId) => {
-              try {
-                const found = await diagnosis.application.queries.getDiagnosticCase(caseId);
-                return { propertyId: found.property_id, status: found.status };
-              } catch (error) {
-                if (isAppError(error) && error.code === 'DIAGNOSIS_CASE_NOT_FOUND')
-                  return undefined;
-                throw error;
-              }
-            },
+            // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
+            diagnosisCase: (caseId, propertyId) =>
+              readBookingCase(diagnosisBooking, caseId, propertyId),
             propertyArea: async (propertyId) => {
               let property;
               try {

@@ -11,6 +11,8 @@ import {
   DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED,
   DIAGNOSIS_REVIEW_NOT_FOUND,
   DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED,
+  DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE,
+  DIAGNOSIS_TRADE_UNKNOWN,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isCode, isText } from '../../domain/value-objects/checks.js';
 import {
@@ -59,6 +61,31 @@ export interface ConcludeHeldCommandInput {
 const MAX_NOTES = 4000;
 const PRESENT_STEP = 'present-result';
 
+/** What Supply answered about a reviewer's trade, read before any Diagnosis read or lock (D-4). */
+type TradeVerdict = 'NONE' | 'KNOWN' | 'UNKNOWN' | 'UNAVAILABLE';
+
+/**
+ * FIX-DIAG-010 (A-52, plan D-3, D-4): asks the trade-catalog port whether Supply holds the code. It
+ * never throws: an absent port, a rejection or an answer that is not a boolean is `UNAVAILABLE`
+ * (ADR-0011 S6). The caller applies the verdict only after the conclude transition, so the refusals
+ * of the actor, the state, the version and the evidence floor keep their order.
+ */
+async function readTradeVerdict(
+  runtime: DiagnosisRuntime,
+  tradeCode: string | null,
+): Promise<TradeVerdict> {
+  if (tradeCode === null) return 'NONE';
+  if (runtime.tradeCatalog === undefined) return 'UNAVAILABLE';
+  try {
+    const known: unknown = await runtime.tradeCatalog.isKnownTrade(tradeCode);
+    if (known === true) return 'KNOWN';
+    if (known === false) return 'UNKNOWN';
+    return 'UNAVAILABLE';
+  } catch {
+    return 'UNAVAILABLE';
+  }
+}
+
 export async function concludeHeldCaseWithResult(
   runtime: DiagnosisRuntime,
   tx: Transaction,
@@ -82,6 +109,7 @@ export async function concludeHeldCaseWithResult(
       'recommendation_code',
       'scope_content',
       'notes',
+      'trade_code',
     ]);
     const code = body.recommendation_code;
     if (!isCode(code)) throw requestInvalid(['recommendation_code']);
@@ -106,6 +134,17 @@ export async function concludeHeldCaseWithResult(
     }
     const notes = body.notes === undefined ? null : body.notes;
     if (notes !== null && !isText(notes, MAX_NOTES)) throw requestInvalid(['notes']);
+    // A-52: one bookable trade by code, or none (absent and null are the same statement: the result
+    // offers no booking). The code is opaque here; Supply holds the list (D-3).
+    const rawTrade = body.trade_code ?? null;
+    let tradeCode: string | null = null;
+    if (rawTrade !== null) {
+      if (!isCode(rawTrade)) throw requestInvalid(['trade_code']);
+      tradeCode = rawTrade;
+    }
+    // read before any Diagnosis read or lock (no lock is held across a cross-domain read), applied
+    // after the transition below (D-4)
+    const tradeVerdict = await readTradeVerdict(runtime, tradeCode);
     const review = await runtime.reviews.loadReview(tx, readId(input.reviewId, 'review_id'));
     if (review === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
     const aggregate = await loadCaseOrNotFound(runtime, tx, review.diagnosticCaseId);
@@ -135,6 +174,11 @@ export async function concludeHeldCaseWithResult(
         },
       };
     }
+    // D-4: the named reviewer, the state, the version and the evidence floor have now been checked
+    // by the transition; an unknown or unreadable trade refuses here and the whole unit of work
+    // (the review completion included) rolls back, so nothing is stored
+    if (tradeVerdict === 'UNKNOWN') throw new AppError(DIAGNOSIS_TRADE_UNKNOWN);
+    if (tradeVerdict === 'UNAVAILABLE') throw new AppError(DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE);
     const recommendation = await runtime.results.addRecommendation(tx, {
       diagnosticCaseId: aggregate.case.id,
       recommendationCode: code,
@@ -143,6 +187,7 @@ export async function concludeHeldCaseWithResult(
       humanReviewId: review.id,
       confidence: null,
       recordedAt: runtime.clock(),
+      tradeCode,
     });
     let scopeCreated: PreliminaryScope | undefined;
     if (scope !== undefined && holdsNoFigures(scope)) {
@@ -169,6 +214,8 @@ export async function concludeHeldCaseWithResult(
         outcome: 'RESULT_READY',
         recommendation_id: recommendation.id,
         scope_version: scopeCreated?.scopeVersion ?? null,
+        // A-52: the trade the reviewer named, an opaque reference code, or null (no booking)
+        trade_code: recommendation.tradeCode,
       },
     });
     await publish(runtime, tx, [

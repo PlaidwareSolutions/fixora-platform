@@ -680,6 +680,14 @@ describe('the command line', () => {
     assert.equal(run(['describe', 'createProperty']).status, 2);
   });
 
+  test('describe shows the reviewer the bookable trade of a result and the pilot codes (FIX-DIAG-010)', () => {
+    const out = execFileSync(process.execPath, [SCRIPT, 'describe', 'concludeHeldCaseWithResult'], {
+      encoding: 'utf8',
+    });
+    assert.match(out, /"trade_code"/);
+    for (const code of ['HVAC', 'PLUMBING', 'ELECTRICAL']) assert.match(out, new RegExp(code));
+  });
+
   test('the session is not an argument: --token and --session are refused and never echoed', () => {
     for (const flag of ['--token', '--session']) {
       const result = run([

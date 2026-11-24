@@ -247,9 +247,10 @@ export interface RecommendationRow extends QueryRow {
   readonly source_type: RecommendationSource;
   readonly confidence: string | number | null;
   readonly recorded_at: Date;
+  readonly trade_code: string | null;
 }
 export const RECOMMENDATION_COLUMNS =
-  'id, diagnostic_case_id, ai_analysis_id, human_review_id, recommendation_code, source_type, confidence, recorded_at';
+  'id, diagnostic_case_id, ai_analysis_id, human_review_id, recommendation_code, source_type, confidence, recorded_at, trade_code';
 export const toRecommendation = (row: RecommendationRow): Recommendation =>
   Object.freeze({
     id: row.id,
@@ -260,6 +261,7 @@ export const toRecommendation = (row: RecommendationRow): Recommendation =>
     sourceType: row.source_type,
     confidence: toNumber(row.confidence),
     recordedAt: row.recorded_at,
+    tradeCode: row.trade_code,
   });
 
 export interface ScopeRow extends QueryRow {
