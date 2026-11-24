@@ -1,0 +1,654 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Transaction } from '@fixora/platform-database';
+import * as testing from '@fixora/platform-database/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import type { ServiceApplication } from '../../contracts/application.js';
+import { useTestDatabase } from '../../infrastructure/repositories/service.test-support.js';
+import { workOrderRepository } from '../../infrastructure/repositories/work-order-repository.js';
+import {
+  CONDITIONS,
+  OUTCOME_CODES,
+  type Party,
+  type World,
+  composeFor,
+  newWorld,
+  op,
+  seedAssignment,
+  user,
+} from './application.test-support.js';
+
+/**
+ * FIX-SVC-002 command and query integration on real PostgreSQL (plan section 8): every command of
+ * specification section 7 through the composed application, the repositories and the audit table;
+ * the ports are in-memory stand-ins.
+ */
+
+async function codeOf(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+    throw error;
+  }
+  throw new Error('expected a refusal');
+}
+
+describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const db = handle.db;
+  // a command runs in a request's unit of work: the audit row needs its correlation
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      handle.inTx(work),
+    );
+  let world: World;
+  let app: ServiceApplication;
+
+  const fresh = (options?: Parameters<typeof composeFor>[2]) => {
+    world = newWorld();
+    app = composeFor(db(), world, options);
+  };
+
+  const auditCount = async (workOrderId: string, action?: string): Promise<number> =>
+    inTx(async (tx) => {
+      const rows = await tx.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM platform.audit_events
+          WHERE resource_type = 'work_order' AND resource_id = $1 AND ($2::text IS NULL OR action = $2)`,
+        [workOrderId, action ?? null],
+      );
+      return rows.rows[0]?.n ?? 0;
+    });
+
+  const create = async (party: Party, staff = op()) =>
+    inTx((tx) =>
+      app.commands.createWorkOrder(tx, {
+        actor: user(staff),
+        operationId: op(),
+        assignmentId: party.assignmentId,
+      }),
+    );
+
+  const asTech = (party: Party, workOrderId: string, extra: Record<string, unknown> = {}) => ({
+    actor: user(party.technicianUserId),
+    operationId: op(),
+    workOrderId,
+    ...extra,
+  });
+
+  /** Created, accepted, scope confirmed (visit caught up to ARRIVED), work started. */
+  async function inProgress(party: Party): Promise<string> {
+    const id = (await create(party)).aggregateId;
+    await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+    await inTx((tx) =>
+      app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+    );
+    await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
+    return id;
+  }
+
+  async function pendingChange(party: Party, id: string) {
+    const requested = await inTx((tx) =>
+      app.commands.requestScopeChange(
+        tx,
+        asTech(party, id, { workDescription: 'Clear the drain and replace the trap.' }),
+      ),
+    );
+    return requested.data.scope_change as {
+      id: string;
+      version: number;
+      proposed_scope_version_id: string;
+    };
+  }
+
+  describe('CreateWorkOrder (D-3, D-4, D-6)', () => {
+    test('creates the work order of a live assignment; a second call returns it unchanged', async () => {
+      fresh();
+      const party = seedAssignment(world);
+      const first = await create(party);
+      expect(first.outcome).toBe('created');
+      expect(first.data.work_order).toMatchObject({
+        service_request_id: party.requestId,
+        state: 'CREATED',
+        version: 1,
+      });
+      const again = await create(party);
+      expect(again.outcome).toBe('unchanged');
+      expect(again.aggregateId).toBe(first.aggregateId);
+      expect(await auditCount(first.aggregateId, 'work-order.create')).toBe(1);
+      expect(world.recorded.at(-1)?.records[0]).toMatchObject({ operation: 'createWorkOrder' });
+    });
+
+    test('an unknown assignment is 404, an ended one 409, an unreadable one 503; nothing is written', async () => {
+      fresh();
+      const party = seedAssignment(world);
+      world.assignments.delete(party.assignmentId);
+      expect(await codeOf(create(party))).toBe('SERVICE_ASSIGNMENT_NOT_FOUND');
+      const ended = seedAssignment(world);
+      const fact = world.assignments.get(ended.assignmentId);
+      if (fact === undefined) throw new Error('seed');
+      world.assignments.set(ended.assignmentId, { ...fact, endedAt: new Date() });
+      expect(await codeOf(create(ended))).toBe('SERVICE_ASSIGNMENT_ENDED');
+      const down = seedAssignment(world);
+      world.failFulfillment = true;
+      expect(await codeOf(create(down))).toBe('SERVICE_PORT_UNAVAILABLE');
+      world.failFulfillment = false;
+      const listed = await inTx((tx) =>
+        workOrderRepository.listWorkOrdersForServiceRequest(tx, ended.requestId),
+      );
+      expect(listed).toEqual([]);
+    });
+
+    test('OD-SVC-003-01 option N: after Fulfillment ended the assignment and reassigned, the old work order (before IN_PROGRESS) is superseded and the new one created', async () => {
+      fresh();
+      const first = seedAssignment(world);
+      const oldId = (await create(first)).aggregateId;
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(first, oldId)));
+      // a second assignment while the first is live: refused, the first stays open
+      const second = seedAssignment(world, { requestId: first.requestId });
+      expect(await codeOf(create(second))).toBe('SERVICE_OPEN_WORK_ORDER_EXISTS');
+      // the GAP-2 takeover ended the first assignment
+      const fact = world.assignments.get(first.assignmentId);
+      if (fact === undefined) throw new Error('seed');
+      world.assignments.set(first.assignmentId, { ...fact, endedAt: new Date() });
+      const created = await create(second);
+      expect(created.outcome).toBe('created');
+      const all = await inTx((tx) =>
+        workOrderRepository.listWorkOrdersForServiceRequest(tx, first.requestId),
+      );
+      expect(all.map((w) => [w.id === oldId, w.state])).toEqual([
+        [true, 'CANCELLED'],
+        [false, 'CREATED'],
+      ]);
+      expect(await auditCount(oldId, 'work-order.supersede')).toBe(1);
+      const records = world.recorded.at(-1)?.records ?? [];
+      expect(records.map((r) => r.operation)).toEqual(['supersedeWorkOrder', 'createWorkOrder']);
+    });
+
+    test('a work order IN_PROGRESS is never superseded: the new one is refused and the old one is unchanged', async () => {
+      fresh();
+      const first = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const oldId = await inProgress(first);
+      const fact = world.assignments.get(first.assignmentId);
+      if (fact === undefined) throw new Error('seed');
+      world.assignments.set(first.assignmentId, { ...fact, endedAt: new Date() });
+      const second = seedAssignment(world, { requestId: first.requestId });
+      expect(await codeOf(create(second))).toBe('SERVICE_OPEN_WORK_ORDER_EXISTS');
+      const old = await inTx((tx) => workOrderRepository.loadWorkOrder(tx, oldId));
+      expect(old?.state).toBe('IN_PROGRESS');
+    });
+  });
+
+  describe('the technician path: accept, finding, scope, visit catch-up, start, task, part', () => {
+    test('accept runs beginTechnicianReview; confirm scope catches the visit up to the live appointment', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = (await create(party)).aggregateId;
+      const accepted = await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+      expect(accepted.data.work_order).toMatchObject({ state: 'TECH_REVIEW', version: 3 });
+      expect(world.recorded.at(-1)?.records.map((r) => r.to)).toEqual(['ACCEPTED', 'TECH_REVIEW']);
+      const finding = await inTx((tx) =>
+        app.commands.recordTechnicianFinding(
+          tx,
+          asTech(party, id, { description: 'Blocked condensate line.', observedAt: new Date() }),
+        ),
+      );
+      expect(finding.data.finding).toMatchObject({ source_type: 'TECHNICIAN_CONFIRMED' });
+      const confirmed = await inTx((tx) =>
+        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the line.' })),
+      );
+      expect(confirmed.data.work_order).toMatchObject({ state: 'ARRIVED' });
+      expect(world.recorded.at(-1)?.records.map((r) => r.operation)).toEqual([
+        'confirmScope',
+        'confirmScope',
+        'recordVisitScheduled',
+        'recordTechnicianEnRoute',
+        'recordTechnicianArrived',
+      ]);
+      const started = await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
+      expect(started.data.work_order).toMatchObject({ state: 'IN_PROGRESS' });
+    });
+
+    test('a visit that has not reached SCHEDULED leaves the work order at SCOPE_CONFIRMED; an unreadable fact refuses the confirmation', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'UNSCHEDULED' });
+      const id = (await create(party)).aggregateId;
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+      world.failFulfillment = true;
+      expect(
+        await codeOf(
+          inTx((tx) => app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'x' }))),
+        ),
+      ).toBe('SERVICE_PORT_UNAVAILABLE');
+      world.failFulfillment = false;
+      const confirmed = await inTx((tx) =>
+        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the line.' })),
+      );
+      expect(confirmed.data.work_order).toMatchObject({ state: 'SCOPE_CONFIRMED' });
+    });
+
+    test('tasks and parts only under the current authorised scope (invariant 3); a part task is optional', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const scope = await app.queries.getCurrentScope(
+        { kind: 'TECHNICIAN', userId: party.technicianUserId },
+        id,
+      );
+      const v1 = scope.current?.id;
+      const task = await inTx((tx) =>
+        app.commands.recordWorkTask(
+          tx,
+          asTech(party, id, {
+            scopeVersionId: v1,
+            description: 'Flushed.',
+            completedAt: new Date(),
+          }),
+        ),
+      );
+      const taskId = (task.data.work_task as { id: string }).id;
+      const part = await inTx((tx) =>
+        app.commands.recordInstalledPart(
+          tx,
+          asTech(party, id, {
+            description: 'P-trap',
+            quantity: 1,
+            installedAt: new Date(),
+            workTaskId: taskId,
+            serialNumber: 'SN-1',
+          }),
+        ),
+      );
+      expect(part.data.installed_part).toMatchObject({ work_task_id: taskId, quantity: 1 });
+      const loose = await inTx((tx) =>
+        app.commands.recordInstalledPart(
+          tx,
+          asTech(party, id, { description: 'Sealant', quantity: 1, installedAt: new Date() }),
+        ),
+      );
+      expect(loose.data.installed_part).toMatchObject({ work_task_id: null });
+      // a pending proposal stops all work (invariant 3)
+      const change = await pendingChange(party, id);
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.recordWorkTask(
+              tx,
+              asTech(party, id, {
+                scopeVersionId: change.proposed_scope_version_id,
+                description: 'Replaced the trap.',
+                completedAt: new Date(),
+              }),
+            ),
+          ),
+        ),
+      ).toBe('SERVICE_WRITE_NOT_ALLOWED_IN_STATE');
+      // a second request while one is pending (OD-W5-06)
+      expect(await codeOf(pendingChange(party, id))).toBe('SERVICE_SCOPE_CHANGE_PENDING');
+    });
+
+    test('bad input is a 400 naming the field, never a 500 from the repository', async () => {
+      fresh();
+      const party = seedAssignment(world);
+      const id = (await create(party)).aggregateId;
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.recordTechnicianFinding(
+              tx,
+              asTech(party, id, { description: '   ', observedAt: new Date() }),
+            ),
+          ),
+        ),
+      ).toBe('SERVICE_REQUEST_INVALID');
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'x'.repeat(4001) })),
+          ),
+        ),
+      ).toBe('SERVICE_REQUEST_INVALID');
+    });
+  });
+
+  describe('the homeowner decision (OD-W5-05, invariant 4)', () => {
+    test('the creator approves: the change and the work order move together and work resumes under the new scope', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const change = await pendingChange(party, id);
+      const status = await app.queries.getCustomerApprovalStatus(
+        { kind: 'HOMEOWNER', userId: party.homeownerUserId },
+        id,
+      );
+      expect(status.pending).toMatchObject({
+        scope_change_id: change.id,
+        version: change.version,
+        base_work_description: 'Clear the drain.',
+        proposed_work_description: 'Clear the drain and replace the trap.',
+      });
+      const approved = await inTx((tx) =>
+        app.commands.approveScopeChange(tx, {
+          actor: user(party.homeownerUserId),
+          operationId: op(),
+          workOrderId: id,
+          scopeChangeId: change.id,
+          expectedChangeVersion: change.version,
+          proposedScopeVersionId: change.proposed_scope_version_id,
+        }),
+      );
+      expect(approved.data.work_order).toMatchObject({ state: 'IN_PROGRESS' });
+      expect(approved.data.scope_change).toMatchObject({ status: 'APPROVED' });
+      expect(world.recorded.at(-1)?.records.map((r) => `${r.aggregate}:${r.to}`)).toEqual([
+        'WorkOrder:CUSTOMER_APPROVED',
+        'ScopeChange:APPROVED',
+        'WorkOrder:IN_PROGRESS',
+      ]);
+      const current = await app.queries.getCurrentScope(
+        { kind: 'HOMEOWNER', userId: party.homeownerUserId },
+        id,
+      );
+      expect(current.current?.id).toBe(change.proposed_scope_version_id);
+      // work under the newly approved scope is now accepted (invariant 3)
+      const task = await inTx((tx) =>
+        app.commands.recordWorkTask(
+          tx,
+          asTech(party, id, {
+            scopeVersionId: change.proposed_scope_version_id,
+            description: 'Replaced the trap.',
+            completedAt: new Date(),
+          }),
+        ),
+      );
+      expect(task.outcome).toBe('changed');
+      expect(await auditCount(id, 'work-order.scope-change.approve')).toBe(1);
+    });
+
+    test('a stale change version or proposal is a conflict and writes nothing', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const change = await pendingChange(party, id);
+      const decide = (extra: Record<string, unknown>) =>
+        inTx((tx) =>
+          app.commands.approveScopeChange(tx, {
+            actor: user(party.homeownerUserId),
+            operationId: op(),
+            workOrderId: id,
+            scopeChangeId: change.id,
+            expectedChangeVersion: change.version,
+            proposedScopeVersionId: change.proposed_scope_version_id,
+            ...extra,
+          }),
+        );
+      expect(await codeOf(decide({ expectedChangeVersion: change.version + 1 }))).toBe(
+        'SERVICE_SCOPE_VERSION_STALE',
+      );
+      expect(await codeOf(decide({ proposedScopeVersionId: id }))).toBe(
+        'SERVICE_SCOPE_VERSION_STALE',
+      );
+      const after = await app.queries.getCustomerApprovalStatus(
+        { kind: 'HOMEOWNER', userId: party.homeownerUserId },
+        id,
+      );
+      expect(after.work_order_state).toBe('SCOPE_CHANGE_PENDING');
+      expect(after.pending?.version).toBe(change.version);
+      expect(await auditCount(id, 'work-order.scope-change.approve')).toBe(0);
+    });
+
+    test('anyone but the creator gets the non-participant answer; a rejection waits in CUSTOMER_REJECTED', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const change = await pendingChange(party, id);
+      const body = (actor: string) => ({
+        actor: user(actor),
+        operationId: op(),
+        workOrderId: id,
+        scopeChangeId: change.id,
+        expectedChangeVersion: change.version,
+        proposedScopeVersionId: change.proposed_scope_version_id,
+      });
+      expect(await codeOf(inTx((tx) => app.commands.approveScopeChange(tx, body(op()))))).toBe(
+        'SERVICE_ACTOR_NOT_PERMITTED',
+      );
+      expect(
+        await codeOf(
+          inTx((tx) => app.commands.approveScopeChange(tx, body(party.technicianUserId))),
+        ),
+      ).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+      const rejected = await inTx((tx) =>
+        app.commands.rejectScopeChange(tx, body(party.homeownerUserId)),
+      );
+      expect(rejected.data.work_order).toMatchObject({ state: 'CUSTOMER_REJECTED' });
+    });
+  });
+
+  describe('identity and idempotency', () => {
+    test('another technician, a suspended assignee and an unknown work order answer alike (D-13, D-18)', async () => {
+      fresh();
+      const party = seedAssignment(world);
+      const id = (await create(party)).aggregateId;
+      const stranger = seedAssignment(world);
+      const refusals = [
+        await codeOf(inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(stranger, id)))),
+        await codeOf(inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, op())))),
+      ];
+      world.technicians.set(party.technicianUserId, [
+        { technicianId: party.technicianId, status: 'SUSPENDED' },
+      ]);
+      refusals.push(
+        await codeOf(inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)))),
+      );
+      expect(refusals).toEqual(Array(3).fill('SERVICE_ACTOR_NOT_PERMITTED'));
+      world.failTechnicians = true;
+      expect(await codeOf(inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id))))).toBe(
+        'SERVICE_PORT_UNAVAILABLE',
+      );
+    });
+
+    test('the same operation id replays unchanged; for another command it is a mismatch; a stale expected version conflicts', async () => {
+      fresh();
+      const party = seedAssignment(world);
+      const id = (await create(party)).aggregateId;
+      const operationId = op();
+      const first = await inTx((tx) =>
+        app.commands.acceptWorkOrder(tx, { ...asTech(party, id), operationId }),
+      );
+      const replay = await inTx((tx) =>
+        app.commands.acceptWorkOrder(tx, { ...asTech(party, id), operationId }),
+      );
+      expect(replay.outcome).toBe('unchanged');
+      expect(replay.data.work_order).toEqual(first.data.work_order);
+      expect(
+        await codeOf(
+          inTx((tx) => app.commands.startWork(tx, { ...asTech(party, id), operationId })),
+        ),
+      ).toBe('SERVICE_IDEMPOTENCY_MISMATCH');
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.recordTechnicianFinding(
+              tx,
+              asTech(party, id, {
+                expectedVersion: 1,
+                description: 'Late.',
+                observedAt: new Date(),
+              }),
+            ),
+          ),
+        ),
+      ).toBe('VERSION_CONFLICT');
+    });
+  });
+
+  describe('evidence, completion, sign-off, outcome, closure', () => {
+    test('the decided limits gate the link; the server verifies the object before attaching; a new request abandons the unconfirmed one', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const ask = (extra: Record<string, unknown>) =>
+        inTx((tx) =>
+          app.commands.requestCompletionEvidenceUpload(tx, {
+            actor: user(party.technicianUserId),
+            operationId: op(),
+            workOrderId: id,
+            evidenceKind: 'AFTER',
+            contentType: 'image/jpeg',
+            sizeBytes: 1000,
+            ...extra,
+          }),
+        );
+      expect(await codeOf(ask({ contentType: 'video/mp4' }))).toBe(
+        'SERVICE_EVIDENCE_LIMIT_EXCEEDED',
+      );
+      expect(await codeOf(ask({ sizeBytes: 20_971_521 }))).toBe('SERVICE_EVIDENCE_LIMIT_EXCEEDED');
+      const first = await ask({});
+      const firstEvidence = first.data.evidence as { id: string };
+      expect(first.data.upload).toMatchObject({ method: 'PUT' });
+      const second = await ask({ sizeBytes: 2000 });
+      const evidence = second.data.evidence as { id: string };
+      const list = await app.queries.getCompletionEvidence(
+        { kind: 'TECHNICIAN', userId: party.technicianUserId },
+        id,
+      );
+      expect(list.evidence.map((e) => [e.id, e.processing_status])).toEqual([
+        [firstEvidence.id, 'REJECTED'],
+        [evidence.id, 'PENDING_UPLOAD'],
+      ]);
+      expect(JSON.stringify(list)).not.toMatch(/work-orders\/|memory-bucket/);
+      const attach = () =>
+        inTx((tx) =>
+          app.commands.attachCompletionEvidence(tx, {
+            actor: user(party.technicianUserId),
+            operationId: op(),
+            workOrderId: id,
+            evidenceId: evidence.id,
+          }),
+        );
+      expect(await codeOf(attach())).toBe('SERVICE_EVIDENCE_NOT_UPLOADED');
+      const key = world.store.issued().at(-1)?.key ?? '';
+      expect(key).toBe(`work-orders/${id}/after/${evidence.id}`);
+      world.store.put(key, { contentType: 'image/png', sizeBytes: 2000 });
+      expect(await codeOf(attach())).toBe('SERVICE_EVIDENCE_MISMATCH');
+      world.store.remove(key);
+      world.store.put(key, { contentType: 'image/jpeg', sizeBytes: 2000 });
+      const attached = await attach();
+      expect(attached.data.evidence).toMatchObject({ processing_status: 'UPLOADED' });
+      expect((await attach()).outcome).toBe('unchanged');
+
+      // completion: no governed list refuses (OD-W5-08); a list met completes
+      const complete = () =>
+        inTx((tx) =>
+          app.commands.completeWork(tx, {
+            actor: user(party.technicianUserId),
+            operationId: op(),
+            workOrderId: id,
+          }),
+        );
+      expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED');
+      world.conditions = { ...CONDITIONS, requiredEvidence: [{ kind: 'BEFORE', minimum: 1 }] };
+      expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_NOT_MET');
+      world.conditions = CONDITIONS;
+      const completed = await complete();
+      expect(completed.data.work_order).toMatchObject({ state: 'COMPLETED' });
+
+      // sign-off by a person at the homeowner's instruction (OD-W5-09): review opened first
+      const staff = op();
+      const signed = await inTx((tx) =>
+        app.commands.recordCustomerSignoff(tx, {
+          actor: user(staff),
+          operationId: op(),
+          workOrderId: id,
+        }),
+      );
+      expect(signed.data.work_order).toMatchObject({ state: 'CUSTOMER_REVIEW' });
+      const signoff = await inTx((tx) => workOrderRepository.loadCustomerSignoff(tx, id));
+      expect(signoff).toMatchObject({
+        signedOffByUserId: party.homeownerUserId,
+        recordedByUserId: staff,
+      });
+      expect(await auditCount(id, 'work-order.signoff.recorded-for-homeowner')).toBe(1);
+
+      // the outcome needs the governed list (OD-SVC-002-02)
+      const outcome = () =>
+        inTx((tx) =>
+          app.commands.recordServiceOutcome(tx, {
+            actor: user(staff),
+            operationId: op(),
+            workOrderId: id,
+            outcomeCode: 'TEST_RESOLVED',
+          }),
+        );
+      expect(await codeOf(outcome())).toBe('SERVICE_OUTCOME_CODES_UNCONFIGURED');
+      world.outcomeCodes = OUTCOME_CODES;
+      expect((await outcome()).data.outcome).toMatchObject({ outcome_code: 'TEST_RESOLVED' });
+      const closed = await inTx((tx) =>
+        app.commands.closeWorkOrder(tx, { actor: user(staff), operationId: op(), workOrderId: id }),
+      );
+      expect(closed.data.work_order).toMatchObject({ state: 'CLOSED' });
+      const view = await app.queries.getServiceOutcome(
+        { kind: 'HOMEOWNER', userId: party.homeownerUserId },
+        id,
+      );
+      expect(view.outcome?.outcome_code).toBe('TEST_RESOLVED');
+    });
+
+    test('with no store or no limits, no link is issued (OD-SVC-001-01 placeholder)', async () => {
+      fresh({ limits: false });
+      let party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      let id = await inProgress(party);
+      const ask = (p: Party, workOrderId: string) =>
+        inTx((tx) =>
+          app.commands.requestCompletionEvidenceUpload(tx, {
+            actor: user(p.technicianUserId),
+            operationId: op(),
+            workOrderId,
+            evidenceKind: 'BEFORE',
+            contentType: 'image/jpeg',
+            sizeBytes: 10,
+          }),
+        );
+      expect(await codeOf(ask(party, id))).toBe('SERVICE_EVIDENCE_LIMITS_NOT_SET');
+      fresh({ store: false });
+      party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      id = await inProgress(party);
+      expect(await codeOf(ask(party, id))).toBe('SERVICE_STORAGE_UNAVAILABLE');
+    });
+  });
+
+  describe('queries (section 8 and A-3)', () => {
+    test('the homeowner reads no finding and no evidence; the lists return summaries', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const homeowner = { kind: 'HOMEOWNER' as const, userId: party.homeownerUserId };
+      expect(await codeOf(app.queries.getTechnicianFindings(homeowner, id))).toBe(
+        'SERVICE_ACTOR_NOT_PERMITTED',
+      );
+      expect(await codeOf(app.queries.getCompletionEvidence(homeowner, id))).toBe(
+        'SERVICE_ACTOR_NOT_PERMITTED',
+      );
+      const history = await app.queries.getScopeHistory(homeowner, id);
+      expect(history.versions).toHaveLength(1);
+      const mine = await app.queries.listMyWorkOrders(party.technicianUserId);
+      expect(mine.work_orders.map((w) => w.id)).toEqual([id]);
+      const ofRequest = await app.queries.listWorkOrdersForServiceRequest(party.requestId);
+      expect(ofRequest.work_orders.map((w) => w.id)).toEqual([id]);
+      expect(Object.keys(ofRequest.work_orders[0] ?? {}).sort()).toEqual([
+        'id',
+        'service_request_id',
+        'state',
+        'state_changed_at',
+        'version',
+      ]);
+      expect(await codeOf(app.queries.getWorkOrder({ kind: 'STAFF', userId: op() }, op()))).toBe(
+        'SERVICE_WORK_ORDER_NOT_FOUND',
+      );
+    });
+  });
+});
