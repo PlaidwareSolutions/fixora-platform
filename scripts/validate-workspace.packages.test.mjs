@@ -41,6 +41,7 @@ const CANONICAL_PACKAGES = [
   'packages/design-system',
   'packages/eslint-config',
   'packages/event-types',
+  'packages/money',
   'packages/observability',
   'packages/shared-types',
   'packages/test-utils',
@@ -87,7 +88,7 @@ describe('FIX-REPO-003 workspace package contract', () => {
     for (const root of fixtures) rmSync(root, { recursive: true, force: true });
   });
 
-  test('the repository passes and contains exactly the eight deployables, thirteen domains, eleven shared packages, the architecture test suite and the browser end-to-end suite (FIX-HO-001)', () => {
+  test('the repository passes and contains exactly the eight deployables, thirteen domains, twelve shared packages (FIX-COM-001 added packages/money, ADR-0018 M-14), the architecture test suite and the browser end-to-end suite (FIX-HO-001)', () => {
     const result = validateWorkspace(repoRoot);
     assert.deepEqual(result.findings, []);
     assert.deepEqual(result.packages, CANONICAL_PACKAGES);

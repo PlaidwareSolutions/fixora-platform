@@ -7,25 +7,72 @@ Commerce domain module. Owning PostgreSQL schema: `commerce`. Specification:
 
 ## Status
 
-Skeleton created by FIX-REPO-004. The package compiles, typechecks and lints; `manifest.yaml`
-declares the boundary transcribed from the specification; both contract entry points are
-intentionally empty. Entities, state machines, commands, queries, repositories, migrations, events
-and tests arrive with the domain's foundation requirements (Build System Reference section 14,
-Layer 2). The schema itself is created by FIX-DATA-001. Nothing is added ahead of those
-requirements.
+**FIX-COM-001: the schema, aggregate and repository foundation** (implementation record
+`docs/implementation/FIX-COM-001-plan.md`). Migration `0055_commerce-foundation.sql` creates the
+twelve Wave 6 entities of specification section 3, the processing-fee record of the founder's
+round-18 rule and the idempotency-key table; the repositories
+inside this package are the only code that writes them. `Subscription`, `Membership` and
+`Entitlement` are not created (W6-C7). There is no command, query, route, policy, event, consumer,
+job or provider call yet: the state machines and invariants are FIX-COM-003, the commands and
+queries FIX-COM-002, the provider port FIX-COM-006, the events FIX-COM-004. Wave 6 moves test money
+only (OD-W6-09).
+
+Every amount is the `Money` value of `@fixora/money` (ADR-0018): a `bigint` count of minor units
+with a currency code, read from the database as text (M-8). The payee is the contractor company
+(FD-11): the specification's `TechnicianAmount` is `PayeeAmount` here, by the dated amendment of
+2026-11-24; `manifest.yaml` transcribes the section 3 table as written (the workspace validator
+holds it to the specification text) and notes the reading in a comment.
+
+## The schema
+
+| Table                                 | Aggregate                            | Shape                                                                                                                                                                                                                                                                                                                           | Class        |
+| ------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `payments`                            | Payment (root, `version`)            | work order, payer, payee organization, provider key, provider reference written once, currency; the 9 states of section 5; no amount on the root                                                                                                                                                                                | CONFIDENTIAL |
+| `payment_authorizations`              | Payment                              | append only, numbered per payment; each row the total held under an approved scope version (the hold rises by a new row, OD-W6-03)                                                                                                                                                                                              | CONFIDENTIAL |
+| `payment_captures`                    | Payment                              | append only, positive amount                                                                                                                                                                                                                                                                                                    | CONFIDENTIAL |
+| `platform_fees`                       | Payment                              | append only, one per capture; carries the scope version and its authorization, and the basis is held to the approved price that authorization holds (ADR-0018 M-12); the capture is held to that price too (interim rule, OD-COM-001-01); `rate_bps`, policy name and version; the fee is the basis times the rate rounded down | CONFIDENTIAL |
+| `payee_amounts`                       | Payment                              | append only, one per fee; exactly the approved price less the fee; the payee held to the payment's contractor company                                                                                                                                                                                                           | CONFIDENTIAL |
+| `processing_fees`                     | Payment                              | append only, one per capture; the card processing fee the provider charged, which the contractor absorbs (founder round 18); its amount is the provider's                                                                                                                                                                       | CONFIDENTIAL |
+| `refunds`                             | Payment                              | the request fixed once written; `REQUESTED` to `COMPLETED` once; no reason column (audited)                                                                                                                                                                                                                                     | CONFIDENTIAL |
+| `disputes`                            | Payment                              | provider-driven, one per provider dispute object (`(provider, provider_reference)`, the provider held to the payment's); `OPENED` to `RESOLVED` once; no outcome or evidence column (OD-W6-13)                                                                                                                                  | CONFIDENTIAL |
+| `payouts`                             | Payout (root, `version`)             | one per payee share; the share, the processing fee of the same capture, the payment and the payee held to the recorded rows; the amount is exactly share less fee and positive; the 7 states of section 5; no window or schedule (OD-W6-07)                                                                                     | CONFIDENTIAL |
+| `payout_adjustments`                  | Payout                               | append only, signed, never zero (positive increases what the payee receives)                                                                                                                                                                                                                                                    | CONFIDENTIAL |
+| `reconciliation_items`                | ReconciliationItem (root, `version`) | an opaque kind, the payment, payout or provider event concerned, a signed difference; resolved once by a person (OD-W6-25)                                                                                                                                                                                                      | CONFIDENTIAL |
+| `provider_events`                     | (standalone)                         | normalised fields only, no payload and no amount; once per `(provider, provider_event_id)` (invariant 3); append only                                                                                                                                                                                                           | CONFIDENTIAL |
+| `customer_payment_profile_references` | (standalone)                         | the provider's customer identifier of a payer; no payment method (OD-W6-18 option A); append only                                                                                                                                                                                                                               | CONFIDENTIAL |
+| `aggregate_operations`                | (idempotency key)                    | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired by FIX-COM-004; not the provider-call record of OD-W6-24                                                                                                                                                                          | INTERNAL     |
+
+Every amount is `bigint NOT NULL`, named `*_minor`, bounded to ±(2^53 − 1); every table holding an
+amount has one `currency` with the format and supported checks, and every child references its
+parent by `(id, currency)`, so the database refuses a mixed-currency pair. Every child write is
+taken under its root's version (compared and bumped). Work order, scope version, user and
+organization ids are bare references with no foreign key into another schema. No row of the thirteen
+record tables is ever deleted, and no column holds a card, security code, bank account or tax
+identifier, a fee rate default, a minimum, a cap, a window or free text. Every table has a
+**deferred** retention class in `@fixora/platform-retention` (OD-W6-14); the idempotency-key class
+is activated by FIX-COM-004.
 
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-commerce` resolves to
-  `src/contracts/public.ts` and `@fixora/domain-commerce/events` to `src/contracts/events.ts`. The
-  `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported
-  by another package.
-- No dependency on another domain package is declared. Cross-domain interaction goes through public
-  interfaces or canonical events (Architecture Constitution section 3); how synchronous
-  public-interface calls are wired between modules is not decided by FIX-REPO-004 (see
-  `domains/README.md`).
-- Layers under `src/` follow Repository & Workspace Specification section 5; `domains/README.md`
-  documents the layout and the validator rules that keep it.
-- Compiled with `@fixora/tsconfig/library.json`: no Node.js globals until a requirement adds
-  Node-dependent infrastructure and switches the preset.
-- Other domains never write the `commerce` schema, and this domain never writes theirs.
+  `src/contracts/public.ts` (the closed vocabularies; no DTO before FIX-COM-002) and
+  `@fixora/domain-commerce/events` to `src/contracts/events.ts` (empty until FIX-COM-004). The
+  `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
+  another package; the contract test holds the runtime export list.
+- Every repository method takes the caller's `Transaction` and opens none; a call outside one is a
+  `TypeError`. Repositories log nothing, write no audit row and no event, evaluate no policy and
+  decide no state move.
+- `boundary.test.ts` scans all of `src/`: no SQL names another schema and the only imports are own
+  modules, `node:crypto`, `@fixora/money` and the platform database, errors and shared-types
+  packages.
+- Compiled with `@fixora/tsconfig/node.json` (the Node crypto and the database client need it).
+
+## Tests
+
+- `pnpm test`: unit tests (vocabularies against specification sections 5 and 9, input checks, log
+  context, errors, the public contract, the boundary scan, the transaction check of every
+  repository method, the retention registration of every table).
+- `pnpm test:integration` with `DATABASE_URL` naming the dedicated test database: the schema suite
+  (exact columns, the ADR-0018 amount and currency rules, no card, bank or tax column, vocabularies
+  equal their CHECKs, no cross-schema key, comments, no-delete triggers) and the payment, payout and
+  record repository suites, each guard broken once. Fails closed without the variable.

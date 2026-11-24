@@ -186,6 +186,105 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.aggregate_operations',
         'INTERNAL',
       ],
+      // FIX-COM-001 D-14: every commerce table, deferred (OD-W6-14; the key class until FIX-COM-004)
+      [
+        'commerce-payment',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payment-authorization',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payment_authorizations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payment-capture',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payment_captures',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-platform-fee',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.platform_fees',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payee-amount',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_amounts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-processing-fee',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.processing_fees',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-refund',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.refunds',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-dispute',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.disputes',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payouts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout-adjustment',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_adjustments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-reconciliation-item',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.reconciliation_items',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-provider-event',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_events',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-customer-payment-profile-reference',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.customer_payment_profile_references',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-aggregate-operation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.aggregate_operations',
+        'INTERNAL',
+      ],
     ]);
   });
 
@@ -248,16 +347,36 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-outcome',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
       ['service-aggregate-operation', expect.stringContaining('FIX-SVC-004')],
+      // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
+      ...[
+        'commerce-payment',
+        'commerce-payment-authorization',
+        'commerce-payment-capture',
+        'commerce-platform-fee',
+        'commerce-payee-amount',
+        'commerce-processing-fee',
+        'commerce-refund',
+        'commerce-dispute',
+        'commerce-payout',
+        'commerce-payout-adjustment',
+        'commerce-reconciliation-item',
+        'commerce-provider-event',
+        'commerce-customer-payment-profile-reference',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
+      ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'service-aggregate-operation'
+          : entry.id === 'service-aggregate-operation' ||
+              entry.id === 'commerce-aggregate-operation'
             ? /FD-14 statement 8/
             : entry.id.startsWith('service-')
               ? /OD-W5-11/
-              : /redelivery horizon/,
+              : entry.id.startsWith('commerce-')
+                ? /OD-W6-14/
+                : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

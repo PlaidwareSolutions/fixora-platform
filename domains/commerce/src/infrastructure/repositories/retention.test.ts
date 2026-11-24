@@ -1,0 +1,59 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { RETENTION_CLASSES } from '@fixora/platform-retention';
+import { describe, expect, test } from 'vitest';
+
+/**
+ * FIX-COM-001 decision D-14 (OD-W6-14, FD-14 statement 8): every table the commerce migration
+ * creates has exactly one retention class, owned by this package and deferred, so nothing in the
+ * schema is ever expired by the job until a reviewed registry change activates its class. The
+ * financial records wait for OD-W6-14 (counsel with a CPA): nothing is deleted. The idempotency
+ * key's 30 days are decided but dark until FIX-COM-004 binds its operation. HONEST LIMIT: this test
+ * cannot detect FIX-COM-004 never activating that class; the obligation is the FIX-COM-004 hand-off
+ * of the plan (section 7).
+ */
+const migrations = fileURLToPath(
+  new URL('../../../../../platform/database/migrations/', import.meta.url),
+);
+const file = readdirSync(migrations).find((name) => name.endsWith('_commerce-foundation.sql'));
+const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
+const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
+
+describe('FIX-COM-001 D-14: one deferred retention class per commerce table', () => {
+  test('the migration creates the fourteen tables', () => {
+    expect(tables).toHaveLength(14);
+  });
+
+  test('every table has exactly one class, and every commerce class names a table of the migration', () => {
+    for (const table of tables) {
+      expect(
+        commerce.filter((entry) => entry.table === table),
+        table,
+      ).toHaveLength(1);
+    }
+    expect(commerce.map((entry) => entry.table).sort()).toEqual([...tables].sort());
+  });
+
+  test('every commerce class is deferred, owned by this package and blocked by its decision', () => {
+    for (const entry of commerce) {
+      expect(entry.status, entry.id).toBe('deferred');
+      expect(entry.owner, entry.id).toBe('@fixora/domain-commerce');
+      expect(entry.id, entry.id).toMatch(/^commerce-/);
+      if (entry.status !== 'deferred') continue;
+      expect(entry.blockedBy, entry.id).toMatch(
+        entry.table === 'commerce.aggregate_operations' ? /FIX-COM-004/ : /OD-W6-14/,
+      );
+    }
+  });
+
+  test('each class carries the classification of its table comment', () => {
+    for (const entry of commerce) {
+      const comment = new RegExp(
+        `COMMENT ON TABLE ${entry.table.replace('.', '\\.')} IS '([A-Z]+):`,
+      ).exec(sql)?.[1];
+      expect(entry.classification, entry.id).toBe(comment);
+    }
+  });
+});

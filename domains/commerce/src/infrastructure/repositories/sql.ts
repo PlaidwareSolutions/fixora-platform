@@ -1,0 +1,208 @@
+import { type CurrencyCode, type Money, currencyCode, moneyFromMinorText } from '@fixora/money';
+import {
+  DATABASE_CONSTRAINT_VIOLATION,
+  DATABASE_STATEMENT_FAILED,
+  type QueryParam,
+  type QueryResult,
+  type QueryRow,
+  type Transaction,
+  versionedUpdate,
+} from '@fixora/platform-database';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
+import { isRecord } from '@fixora/shared-types';
+
+import {
+  COMMERCE_PAYMENT_NOT_FOUND,
+  COMMERCE_PAYOUT_NOT_FOUND,
+  COMMERCE_WRITE_CONFLICT,
+  COMMERCE_WRITE_REJECTED,
+} from '../../domain/errors/commerce-errors.js';
+
+/**
+ * What the Commerce repositories share (the `sql.ts` pattern of FIX-SUP-001, FIX-FUL-001 and
+ * FIX-SVC-001): the `Transaction` check, the translation of a rejected write, the compare-and-set
+ * save, the bump of the root version a child write is taken under, and the M-8 amount read. The
+ * repositories name only `commerce.*` tables, bind every value and log nothing.
+ */
+
+const REJECTED_WRITE_CODES: ReadonlySet<string> = new Set([
+  DATABASE_CONSTRAINT_VIOLATION.code,
+  DATABASE_STATEMENT_FAILED.code,
+]);
+
+/**
+ * The unique constraints and once-only guards whose violation is a conflict with an existing record,
+ * not an internal fault (decision D-19): an id a retried create already holds, an authorization
+ * number already taken, a second fee or payee share for a capture, a second payout of a share, a
+ * provider event, dispute or provider reference recorded twice, a provider reference already
+ * written, a completed refund, a resolved dispute or reconciliation item, and a second profile
+ * reference. A violation of any other constraint stays a rejected write.
+ */
+export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
+  'payments_pkey',
+  'payments_provider_reference_key',
+  'payments_provider_reference_fixed',
+  'payment_authorizations_pkey',
+  'payment_authorizations_sequence_key',
+  'payment_captures_pkey',
+  'platform_fees_pkey',
+  'platform_fees_capture_key',
+  'payee_amounts_pkey',
+  'payee_amounts_fee_key',
+  'processing_fees_pkey',
+  'processing_fees_capture_key',
+  'refunds_pkey',
+  'refunds_completed_fixed',
+  'refunds_provider_reference_fixed',
+  'disputes_pkey',
+  'disputes_provider_reference_key',
+  'disputes_resolved_fixed',
+  'payouts_pkey',
+  'payouts_payee_amount_key',
+  'payouts_provider_reference_key',
+  'payouts_provider_reference_fixed',
+  'payout_adjustments_pkey',
+  'provider_events_pkey',
+  'provider_events_provider_event_key',
+  'reconciliation_items_pkey',
+  'reconciliation_items_resolved_fixed',
+  'customer_payment_profile_references_pkey',
+  'customer_payment_profile_references_reference_key',
+  'customer_payment_profile_references_payer_key',
+]);
+
+/** The constraint PostgreSQL named, read from the cause chain. */
+function constraintOf(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    const constraint: unknown = (current as { constraint?: unknown }).constraint;
+    if (typeof constraint === 'string') return constraint;
+    current = current.cause;
+  }
+  return undefined;
+}
+
+export function assertTransaction(tx: unknown, operation: string): asserts tx is Transaction {
+  if (!isRecord(tx) || typeof tx.query !== 'function') {
+    throw new TypeError(`${operation}: tx must be a Transaction`);
+  }
+}
+
+/**
+ * A violation of one of the constraints a caller can meet by writing a record that already exists
+ * becomes `COMMERCE_WRITE_CONFLICT` (409); any other constraint violation or refused statement (a
+ * guard trigger, a mixed currency, a fee not rounded down included) becomes `COMMERCE_WRITE_REJECTED`
+ * (500). The FIX-DATA-003 error stays as `cause`; availability and serialization failures keep their
+ * own codes; anything else is returned unchanged.
+ */
+export function translateWriteFailure(error: unknown): unknown {
+  if (isAppError(error) && REJECTED_WRITE_CODES.has(error.code)) {
+    const constraint = constraintOf(error);
+    if (constraint !== undefined && CONFLICT_CONSTRAINTS.has(constraint)) {
+      return new AppError(COMMERCE_WRITE_CONFLICT, { cause: error });
+    }
+    return new AppError(COMMERCE_WRITE_REJECTED, { cause: error });
+  }
+  return error;
+}
+
+export async function write<Row extends QueryRow = QueryRow>(
+  tx: Transaction,
+  sql: string,
+  params: readonly QueryParam[],
+): Promise<QueryResult<Row>> {
+  try {
+    return await tx.query<Row>(sql, params);
+  } catch (error) {
+    throw translateWriteFailure(error);
+  }
+}
+
+/** The one row an INSERT ... RETURNING wrote. */
+export async function insertOne<Row extends QueryRow>(
+  tx: Transaction,
+  operation: string,
+  sql: string,
+  params: readonly QueryParam[],
+): Promise<Row> {
+  const row = (await write<Row>(tx, sql, params)).rows[0];
+  if (row === undefined) throw new Error(`${operation}: the inserted row cannot be read`);
+  return row;
+}
+
+/**
+ * A compare-and-set save: `updateSql` is the aggregate's UPDATE (it sets `version = version + 1`
+ * and compares `version = $n`), `currentVersionSql` reads the stored version by id. A missing row
+ * is the aggregate's own not-found; a stale caller is `VERSION_CONFLICT` with the current version.
+ * Returns the new version.
+ */
+export async function saveVersioned(
+  tx: Transaction,
+  input: {
+    readonly id: string;
+    readonly updateSql: string;
+    readonly updateParams: readonly QueryParam[];
+    readonly currentVersionSql: string;
+    readonly notFound: ErrorDefinition;
+  },
+): Promise<number> {
+  let outcome;
+  try {
+    outcome = await versionedUpdate(tx, {
+      update: { sql: input.updateSql, params: input.updateParams },
+      current: { sql: input.currentVersionSql, params: [input.id] },
+    });
+  } catch (error) {
+    throw translateWriteFailure(error);
+  }
+  if (outcome.outcome === 'not-found') throw new AppError(input.notFound);
+  // every update here compares only id and version, so an unapplied one at the same version is a fault
+  if (outcome.outcome === 'not-applied')
+    throw new Error('saveVersioned: the update was not applied');
+  return outcome.version;
+}
+
+const BUMP_PAYMENT_SQL = `UPDATE commerce.payments SET version = version + 1, updated_at = now()
+  WHERE id = $1 AND version = $2 RETURNING version`;
+const PAYMENT_VERSION_SQL = 'SELECT version FROM commerce.payments WHERE id = $1';
+const BUMP_PAYOUT_SQL = `UPDATE commerce.payouts SET version = version + 1, updated_at = now()
+  WHERE id = $1 AND version = $2 RETURNING version`;
+const PAYOUT_VERSION_SQL = 'SELECT version FROM commerce.payouts WHERE id = $1';
+
+/**
+ * Compares and bumps the payment version a child write is taken under (decision D-2): two commands
+ * that read the same version cannot both write. Returns the new version.
+ */
+export const bumpPayment = (
+  tx: Transaction,
+  paymentId: string,
+  expectedVersion: number,
+): Promise<number> =>
+  saveVersioned(tx, {
+    id: paymentId,
+    updateSql: BUMP_PAYMENT_SQL,
+    updateParams: [paymentId, expectedVersion],
+    currentVersionSql: PAYMENT_VERSION_SQL,
+    notFound: COMMERCE_PAYMENT_NOT_FOUND,
+  });
+
+/** The same for a payout and its adjustments. */
+export const bumpPayout = (
+  tx: Transaction,
+  payoutId: string,
+  expectedVersion: number,
+): Promise<number> =>
+  saveVersioned(tx, {
+    id: payoutId,
+    updateSql: BUMP_PAYOUT_SQL,
+    updateParams: [payoutId, expectedVersion],
+    currentVersionSql: PAYOUT_VERSION_SQL,
+    notFound: COMMERCE_PAYOUT_NOT_FOUND,
+  });
+
+/** ADR-0018 M-8: an amount column read as `<column>::text` and built with `BigInt`. */
+export const amountOf = (text: string, currency: string): Money =>
+  moneyFromMinorText(text, currency);
+
+/** The currency column of a row, already held to the supported set by its CHECKs. */
+export const currencyOf = (text: string): CurrencyCode => currencyCode(text);
