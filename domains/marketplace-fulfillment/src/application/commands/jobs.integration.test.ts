@@ -528,6 +528,33 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     expect(await stateOf(c)).toBe('MANUAL_DISPATCH');
   });
 
+  test("second review item 2: the job asks the pool in its retry mode; a person's call does not", async () => {
+    const a = world.technician();
+    const seen: (boolean | undefined)[] = [];
+    const spy = {
+      assess: () => Promise.reject(new Error('unused')),
+      assessOne: (request: { rejectUnavailable?: boolean }) => {
+        seen.push(request.rejectUnavailable);
+        return Promise.reject(new Error('eligibility source unavailable: block state'));
+      },
+    };
+    const first = await readyToOffer([a.technicianId]);
+    await run(world.buildWorker({ pool: spy }).dispatchRetry);
+    expect(await stateOf(first.requestId)).toBe('OFFERING');
+    const b = world.technician();
+    const second = await readyToOffer([b.technicianId]);
+    const { app } = world.build({ pool: spy });
+    await inTx((tx) =>
+      app.commands.offerJob(tx, {
+        actor: user(randomUUID()),
+        operationId: randomUUID(),
+        requestId: second.requestId,
+      }),
+    );
+    expect(seen).toEqual([true, undefined]);
+    expect(await stateOf(second.requestId)).toBe('MANUAL_DISPATCH');
+  });
+
   test('FIX-FUL-009: a request in MANUAL_DISPATCH is left alone by every job', async () => {
     const a = world.technician();
     world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
