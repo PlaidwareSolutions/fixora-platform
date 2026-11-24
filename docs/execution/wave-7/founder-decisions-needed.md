@@ -291,7 +291,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A, with supersession "a technician-confirmed fact supersedes reported, template and inferred facts, never another technician-confirmed fact without a person", and a replaced unit kept as a superseded fact with its successor, pending OI-1. Wording closed at planning.
 - **Placeholder until decided (fails closed).** C: no equipment fact is written from an event.
 
-### (e) Raised at planning
+### (e) Raised at planning and by requirement plans
 
 ### OD-HO-018-01 Re-offering the homeowner install offer after "Not now" (product; raised by FIX-HO-018, 2026-11-24)
 
@@ -310,6 +310,28 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) The owner supplies artwork at 192, 512, 512 maskable and 180 (Apple) pixels. (B) Keep the placeholders for the alpha.
 - **Engineering recommendation.** A before invited homeowners.
 - **Placeholder until decided.** Generated placeholders (a white "F" on the app's accent colour) in `apps/homeowner/public/icons/`, replaceable file for file.
+
+### OD-ENG-001-01 The private feedback questions and their answers (founder; raised by the FIX-ENG-001 plan; completes OD-W7-06 option A)
+
+- **Question.** OD-W7-06 option A (round 19) decided private feedback to Fixora after a job and that "the founder names the feedback questions before the form is used". Which questions does the form ask, and what kind of answer does each take (a fixed choice from a list the founder names, a yes or no, free text, and how long)? No star score is allowed (round 19).
+- **Why.** The `engagement.reviews` table (FIX-ENG-001) records that feedback was requested for a job and when it was submitted; the answers need columns whose shape depends on the questions. Engineering proposes no question and no answer type.
+- **Blocks.** Recording any feedback content: `SubmitReview` in FIX-ENG-002 and the feedback part of FIX-HO-014. Not FIX-ENG-001.
+- **Placeholder until decided (fails closed).** `engagement.reviews` has no answer column, so no feedback content can be stored; `SubmitReview` refuses with a stable code until an expand migration adds the founder's questions. A request may be recorded; nothing is shown to anyone.
+
+### OD-ENG-001-02 Who builds the Engagement section of the privacy export (lead; raised by the FIX-ENG-001 review)
+
+- **Question.** FIX-ID-006 Part C builds the privacy export from one section per domain: each domain consumes `PRIVACY_EXPORT_REQUESTED` and writes its own section, and Identity's preparation job marks an export `FAILED` if an expected section is missing (FIX-ID-006 plan C2 to C4). From FIX-ENG-001 on, Engagement holds personal records by user id (notifications, delivery attempts, preference projections, suppressions, review requests). No Wave 7 row names the Engagement section: FIX-ENG-004 consumes `PRIVACY_EXPORT_READY` and `USER_DELETION_DUE` but not `PRIVACY_EXPORT_REQUESTED`.
+- **Blocks.** A complete privacy export once Engagement holds real users' rows. Not FIX-ENG-001 (no real user's row exists).
+- **Options.** (A) FIX-ENG-004 Part A adds the `PRIVACY_EXPORT_REQUESTED` consumer and the Engagement section, and Identity's expected-section list gains `engagement` in the same change. (B) A new row in Wave 7. (C) Defer to Wave 8.
+- **Engineering recommendation.** A: FIX-ENG-004 already builds Engagement's consumers and its erasure participant; export and erasure belong together (ADR-0017, FD-14 statement 3). The expected-section list must change in the same release as the consumer, or every export fails.
+- **Placeholder until decided (fails closed).** The export carries no Engagement section; no real user's data may be held in `engagement` in an environment where export is live for real users. (Today every account is a test account.)
+
+### OD-ENG-001-03 Lifting a suppression, and what it attaches to (founder with counsel; raised by the FIX-ENG-001 review)
+
+- **Question.** Who may lift a suppression and how (the person, Fixora staff through an audited path, or nobody)? Does a suppression attach to the person or to a specific contact address, so that a hard bounce on an old address does not shut out a newly verified one once FIX-ID-008 exists? Must a person be able to opt back in after a stop or a complaint?
+- **Why.** The specification names only `CreateSuppression`. FIX-ENG-001 builds no lift and keys a suppression by user and channel (Engagement holds no address). "Never broaden contact eligibility" (specification section 17) makes no-lift the fail-closed interim, not a decided rule.
+- **Blocks.** Any lift or opt-back-in path (FIX-ENG-003 transition, FIX-ENG-002 command); an address-scoped suppression (FIX-ENG-006 with FIX-ID-008).
+- **Placeholder until decided (fails closed).** No lift operation exists: a suppression stays in force. Added to the counsel annex (`counsel-annex-messaging-2026-11.md`, M-5 item 4).
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

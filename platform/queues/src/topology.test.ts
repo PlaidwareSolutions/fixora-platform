@@ -17,7 +17,14 @@ describe('the queue topology', () => {
     expect(Object.isFrozen(QUEUE_NAMES)).toBe(true);
     expect(isQueueName('core-jobs')).toBe(true);
     expect(isQueueName('bull')).toBe(false);
-    expect(EVENT_QUEUE_ROUTES).toEqual({});
+    // FIX-DIAG-009 D-6: exactly the two events the AI worker consumes, both to ai-media
+    expect(EVENT_QUEUE_ROUTES).toEqual({
+      'fixora.diagnosis_ai.media_uploaded': 'ai-media',
+      'fixora.diagnosis_ai.diagnostic_case_submitted': 'ai-media',
+    });
+    expect(queueFor('fixora.diagnosis_ai.media_uploaded')).toBe('ai-media');
+    expect(queueFor('fixora.diagnosis_ai.diagnostic_case_submitted')).toBe('ai-media');
+    expect(queueFor('fixora.diagnosis_ai.media_processing_completed')).toBe('core-jobs');
     expect(Object.isFrozen(EVENT_QUEUE_ROUTES)).toBe(true);
     expect(DEFAULT_EVENT_QUEUE).toBe('core-jobs');
     expect(queueFor('fixora.customer_identity.consent_granted')).toBe('core-jobs');

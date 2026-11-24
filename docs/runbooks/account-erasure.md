@@ -19,6 +19,8 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 3. Create, approve and activate a `trust-risk.deletion-veto-window` policy version. **Until a version is ACTIVE no intent can clear.**
 4. Only then give the workflow its delay rule. The value is decided: **14 days** (founder round 15, 2026-11-14, `docs/01-business/founder-decisions/founder-round-15.md`), but it is applied only at this step, after steps 2 and 3. Before this step nothing is due, in any environment.
 
+**Before step 4 for real users (FIX-ENG-001, 2026-11-24):** Engagement holds rows by user id from FIX-ENG-001; do not activate erasure for real users before FIX-ENG-004's erasure participant is merged. Its tables refuse DELETE until that participant's expand migration relaxes them (ADR-0017), and `engagement.preference_projections` copies the preferences Identity erases with the account.
+
 **Recovering a stranded intent** (it was recorded before step 2 was done): do not edit the tables. With the consumer composed, republish the intent through the outbox mechanisms of the Diagnosis runbook ("Recovering a stuck delivery"): the row either was parked (`retryParked`) or settled without a consumer owed, in which case ask engineering to re-publish the stored `ACCOUNT_ERASURE_REQUESTED` envelope to the new consumer. Nothing was erased in the meantime.
 
 ## Behaviour to know

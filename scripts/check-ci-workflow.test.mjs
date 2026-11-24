@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 import {
+  MEDIA_TOOLS_COMMAND,
   PREPARE_COMMAND,
   REQUIRED_COMMANDS,
   WORKFLOW_PATH,
@@ -31,7 +32,10 @@ describe('the CI workflow', () => {
     assert.deepEqual(checkWorkflow(workflow), []);
     assert.deepEqual(
       runCommands(workflow).filter(
-        (command) => command.startsWith('pnpm ') && command !== PREPARE_COMMAND,
+        (command) =>
+          command.startsWith('pnpm ') &&
+          command !== PREPARE_COMMAND &&
+          command !== MEDIA_TOOLS_COMMAND,
       ),
       [...REQUIRED_COMMANDS],
     );
@@ -182,5 +186,28 @@ describe('the documentation-only scope (2026-11-01)', () => {
     assert.ok(codes(moved).includes('CI_PREPARE_MISPLACED'));
     const withoutId = workflow.replace('        id: scope\n', '');
     assert.ok(codes(withoutId).includes('CI_CONDITION_NOT_ALLOWED'));
+  });
+
+  test('FIX-DIAG-009: the FFmpeg step runs right after the preparation, only on a media change, and nowhere else', () => {
+    assert.ok(
+      workflow.includes(
+        `- run: ${MEDIA_TOOLS_COMMAND}\n        if: steps.scope.outputs.media_tools == 'true'\n`,
+      ),
+    );
+    const unconditional = workflow.replace(
+      "      - run: pnpm ci:media-tools\n        if: steps.scope.outputs.media_tools == 'true'\n",
+      '      - run: pnpm ci:media-tools\n        if: always()\n',
+    );
+    assert.ok(codes(unconditional).includes('CI_CONDITION_NOT_ALLOWED'));
+    const moved = workflow
+      .replace(
+        "      - run: pnpm ci:media-tools\n        if: steps.scope.outputs.media_tools == 'true'\n",
+        '',
+      )
+      .replace(
+        '      - run: pnpm build\n',
+        "      - run: pnpm ci:media-tools\n        if: steps.scope.outputs.media_tools == 'true'\n      - run: pnpm build\n",
+      );
+    assert.ok(codes(moved).includes('CI_PREPARE_MISPLACED'));
   });
 });

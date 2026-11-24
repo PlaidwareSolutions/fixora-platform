@@ -250,6 +250,10 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
         if (!verdict.ok) code = verdict.reason;
         else if (verdict.kind !== family || !(FAMILIES as readonly string[]).includes(family)) {
           code = 'MEDIA_UNSUPPORTED';
+        } else if (verdict.keptAsUploaded === true && plan.content_type !== 'image/heic') {
+          // review m-G: a file kept as uploaded without decoding (a HEIF signature) must be what was
+          // declared; a JPEG or PNG declaration over a HEIF body is refused, not kept
+          code = 'MEDIA_UNSUPPORTED';
         } else if (plan.max_duration_seconds !== null) {
           // with a limit set, a video or audio whose length cannot be told is not admitted: only an
           // image has no duration (a limit that fails open on an unreadable length is no limit)
@@ -270,7 +274,14 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
             ),
           );
         }
-        outcome('ValidateMedia', code === undefined ? 'ok' : 'rejected', Date.now() - started);
+        // the closed outcome names a photo kept as uploaded (no decode, no derived object), so the
+        // record of what the worker did is in the step metrics and the log, never a guess
+        const kept = verdict.ok && verdict.keptAsUploaded === true;
+        outcome(
+          'ValidateMedia',
+          code === undefined ? (kept ? 'kept_as_uploaded' : 'ok') : 'rejected',
+          Date.now() - started,
+        );
         return code;
       })();
       if (rejection !== undefined) return 'rejected';
