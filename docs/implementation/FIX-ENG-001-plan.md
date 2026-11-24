@@ -4,7 +4,7 @@
 **Branch:** `req/FIX-ENG-001-engagement-foundation`, worktree `/Users/nawaz/projects/fixora-eng001`, from `main` at `04f36b36`. Not pushed; no pull request yet.
 **Early start:** the founder approved on 2026-11-23 (round 19, OD-W7-02) that the messaging foundation (FIX-ENG-001, FIX-ENG-003, FIX-ENG-002) may start beside Wave 5, Wave 5 having priority when both are ready. OD-W7-01 (the sequence) is decided.
 **Decisions that bind (not reopened):** ADR-0011 and ADR-0012 Accepted; FD-14 statement 8 (idempotency keys 30 days); founder round 19: OD-W7-03 option B (in-app plus email, email switched off until counsel answers OD-W7-12 and the owner picks a provider, OD-W7-15; no text message and no phone push in Wave 7), OD-W7-06 option A (private feedback only to Fixora after a job: no star score, nothing published, nothing shown to the contractor as a rating; referrals move to Wave 9; the founder names the feedback questions before the form is used); lead-adopted OD-W7-14 (deferred retention class; counsel's answer open), OD-W7-18 option A (topic keys are proposals for FIX-ENG-002's plan). Open with fail-closed placeholders: OD-W7-10 (no time-based send), OD-W7-11 (no conversation table, command or route), OD-W7-12 and 13 (counsel), OD-W7-14 (nothing deleted by a job).
-**Edits:** `domains/engagement/**`, one migration (`0057`; numbers `0055` and `0056` are reserved by the lead for two parallel lanes), the bundled-migration lists (`platform/database/src/testing.ts`), one upgrade case in `platform/database/src/migrations-gate.integration.test.ts`, the retention registry (`platform/retention`: registry, contract test, README), the worker start-up pin that lists deferred classes (`apps/worker/src/bootstrap.integration.test.ts`), `turbo.json` (one task entry), `pnpm-lock.yaml` (the domain importer, edited by hand: the offline install cannot resolve), the requirement status line and one new entry in the Wave 7 founder register. The specification, the manifest's declared boundary, `contracts/**`, `apps/api/**`, the permission seed and `docs/progress/**` are not touched.
+**Edits:** `domains/engagement/**`, one migration (`0057`; numbers `0055` and `0056` are reserved by the lead for two parallel lanes), the bundled-migration lists (`platform/database/src/testing.ts`), one upgrade case in `platform/database/src/migrations-gate.integration.test.ts`, the retention registry (`platform/retention`: registry, contract test, README), the worker start-up pin that lists deferred classes (`apps/worker/src/bootstrap.integration.test.ts`), `turbo.json` (one task entry), `pnpm-lock.yaml` (the domain importer, edited by hand: the offline install cannot resolve), the requirement status line and three new entries in the Wave 7 founder register. After the review: a dated amendment note in the Engagement specification (no entity, state or command changed), one added question in the counsel annex (M-5 item 4) and one pre-activation line in `docs/runbooks/account-erasure.md`. The manifest's declared boundary, `contracts/**`, `apps/api/**`, the permission seed and `docs/progress/**` are not touched.
 
 ## 1. Check before building (facts read on `main` at `04f36b36`)
 
@@ -193,17 +193,35 @@ Each rule was broken once by hand (a scripted one-edit mutation of the named fil
 | 48 | Review TRUNCATE guard removed | `schema.integration` |
 | 49 | Delivery result recorded without the notification compare-and-set | `notification-repository.integration` |
 
+**Review round (2026-11-24): 25 of 25 caught.** The twelve earlier rows the review changes touch were rerun (15, 18, 22 to 26, 35, 37, 41, 43, 49), all caught, and thirteen rows were added for the review's new rules:
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 50 | OD-ENG-001-01 submission guard removed (review m6) | `review-repository.integration` |
+| 51 | Idempotent create for an event without `ON CONFLICT` (review m2) | `notification-repository.integration` |
+| 52 | Delivery result: attempt ownership no longer checked before the version (review m7) | `notification-repository.integration` |
+| 53 | Lower-case template key allowed | `template-repository.integration` |
+| 54 | Lower-case notification type allowed | `notification-repository.integration` |
+| 55 | Infinite attempt time allowed | `notification-repository.integration` |
+| 56 | Infinite request time allowed | `review-repository.integration` |
+| 57 | Infinite projection source time allowed | `suppression-and-preference.integration` |
+| 58 | Any command text allowed in operation keys | `suppression-and-preference.integration` |
+| 59 | Notification channel no longer fixed by the guard | `notification-repository.integration` |
+| 60 | Review `created_at` no longer fixed | `review-repository.integration` |
+| 61 | An attempt may move to another notification | `notification-repository.integration` |
+| 62 | Notification version CHECK removed | `notification-repository.integration` |
+
 Not broken by hand: the log-needle test (it passes only while no repository logs row content, which it asserts); the D-25 upgrade case (an end-to-end proof, not a single rule).
 
 ## 9. Validation (real numbers)
 
-On the branch head, local PostgreSQL 16 (`fixora_test_eng001`) and Redis database 15. **Numbering stand-ins:** `0055` and `0056` are reserved for two parallel lanes and do not exist on this branch, and `db:validate` refuses a gap (`MIGRATION_VERSION_GAP`), so every check that reads the migration set ran with two local, uncommitted stand-ins (`0055_local-stand-in.sql`, `0056_local-stand-in.sql`, owner `service-execution`, each re-stating an existing table comment word for word: a no-op). They were deleted afterwards. On the branch alone `db:validate` fails until the two reserved migrations merge first.
+Rerun after the review round, on the branch head, with local PostgreSQL 16 (`fixora_test_eng001`) and Redis database 15. **Numbering stand-ins:** `0055` and `0056` are reserved for two parallel lanes and do not exist on this branch, and `db:validate` refuses a gap (`MIGRATION_VERSION_GAP`), so every check that reads the migration set ran with two local, uncommitted stand-ins (`0055_local-stand-in.sql`, `0056_local-stand-in.sql`, owner `service-execution`, each re-stating an existing table comment word for word: a no-op), deleted afterwards. On the branch alone `db:validate` fails until the two reserved migrations merge first; the lead merges `main` in after them.
 
 | Check | Result |
 | --- | --- |
 | `pnpm install --frozen-lockfile --offline` | lockfile up to date (the domain importer edited by hand, mirroring Service Execution's) |
 | `pnpm build` | 53 of 53 tasks successful |
-| `pnpm lint` (workspace validator, secrets scan, root lint, every package) | 86 of 86 tasks successful |
+| `pnpm lint` | 86 of 86 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
 | `pnpm format:check` | all files pass |
 | `pnpm typecheck` | 84 of 84 tasks successful |
 | `pnpm test:architecture` | 27 tests passed |
@@ -212,14 +230,35 @@ On the branch head, local PostgreSQL 16 (`fixora_test_eng001`) and Redis databas
 | `pnpm run events:validate` | OK, 180 catalogued event types, 88 registered contracts, unchanged |
 | `check-planning-docs.mjs` | OK (135 files) |
 | `pnpm run workspace:test` | 1396 passed, 0 failed |
-| Domain unit / contract | 9 files, 53 tests / 1 file, 5 tests passed |
-| Domain integration (real PostgreSQL) | 5 files, 50 tests passed |
+| Domain unit / contract | 9 files, 54 tests / 1 file, 5 tests passed |
+| Domain integration (real PostgreSQL) | 5 files, 60 tests passed |
 | `platform/retention` unit / contract | 7 files, 61 tests / 1 file, 4 tests passed |
-| `platform/database` unit | 24 files, 402 tests passed |
-| `platform/database` integration | First run (the whole suite): 53 of 56 passed; the D-25 case failed on its own fixture (an Identity user inserted `ACTIVE`, which `users_status_guard` refuses at insert) and two later cases of the same file failed only because it left the gate's database half set up. After the fix, `migrations-gate.integration.test.ts` alone: D-25 passed, with 6 of 9 passing; the three failures (FIX-HOME-001 D12 and FIX-HOME-003 D12 timing out at 5 s, FIX-SVC-001 D-26 a serialization failure) are cases this branch does not touch, run under a load average near 20 from the other lanes; they passed in the first run. Not rerun again, as instructed |
-| `apps/worker` unit / `bootstrap.integration` | 12 files, 86 tests / 1 file, 4 tests passed (the eight deferred engagement classes listed at start-up) |
+| `platform/database` unit / integration | 24 files, 402 tests / 6 files, 56 tests passed (the D-25 case included; run once, at the end, after the review round) |
+| `apps/worker` unit / `bootstrap.integration` | 12 files, 86 tests / 1 file, 4 tests passed |
+| Before the review round | the first `platform/database` integration run failed the D-25 case on its own fixture (an Identity user inserted `ACTIVE`, which `users_status_guard` refuses at insert), fixed in `4d6651ea`; a rerun of the gate file alone then passed D-25 but timed out or hit a serialization failure on three untouched cases under a load average near 20. The run above, at a load near 7, passed all 56 |
 | Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (CI runs them); the rest of `apps/worker` integration; PostgreSQL 18 (CI runs it) |
 
 ## 10. Completion
 
-Built under the founder's early start of the messaging foundation (round 19, OD-W7-02). Review tier HIGH and a security review are next; the reviewer reads section 4 (D-2, D-4, D-8, D-10, D-11 and D-13 are the judgment calls) and section 7. DONE only by the reconciliation after merge to `main`, which must follow the two lanes holding `0055` and `0056`. After merge: migration `0057` applies on Development and Staging before the workers start, so the smoke ledger moves to 0057; the worker logs eight more deferred classes at start-up. No route, no Railway variable, no permission, no event, no provider.
+Built under the founder's early start of the messaging foundation (round 19, OD-W7-02). Reviewed at tier HIGH (record below); a security review is next. DONE only by the reconciliation after merge to `main`, which must follow the two lanes holding `0055` and `0056`. After merge: migration `0057` applies on Development and Staging before the workers start, so the smoke ledger moves to 0057; the worker logs eight more deferred classes at start-up. No route, no Railway variable, no permission, no event, no provider.
+
+## Review record (tier HIGH, one independent reviewer, 2026-11-24)
+
+No Blocker; three Majors and nine minors. Each citation was checked against the source before any change; none was found wrong.
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| M1 | Erasure and export not handed off; the delete guards would block erasure | Confirmed: FIX-ENG-004's primary flow step 2 consumes `USER_DELETION_DUE`; migration `0006` says `identity.communication_preferences` is "erased with the account"; FIX-ID-006 Part C builds one section per domain (plan C2 to C4) and no Wave 7 row names Engagement's. Fixed without weakening the schema: D-12 and section 7 name FIX-ENG-004 the owner of the erasure participant and its guard-relaxing expand migration under ADR-0017, separate from OD-W7-14's period, and state the consequence; the runbook's activation list gains the precondition line before its last switch; the export section is **OD-ENG-001-02** (no row owns it; recommendation FIX-ENG-004 Part A, with Identity's expected-section list in the same release); the `engagement-preference-projection` and `engagement-notification` reasons no longer call erasure open |
+| M2 | "No lift" presented as a rule | Confirmed (the specification names only `CreateSuppression`). Schema kept; wording changed to "no lift operation exists yet (interim, fail-closed)" in D-10, the migration, the repository and the README; **OD-ENG-001-03** registered and added to the counsel annex as M-5 item 4 (questions only); the lift transition handed to FIX-ENG-003 and its command to FIX-ENG-002 |
+| M3 | AC-1 asks for Wave 6 data once Wave 6 merges | Recorded in D-25, section 7 and the completion: the lead's merge step adds one Commerce row after `0056`; the test marks the two places `EXTENSION POINT (FIX-ENG-001 review M3)` with no dead code |
+| m1 | No specification note; MODERATED over-claimed | Dated amendment added to `docs/04-domains/09-engagement.md` (entity list untouched; no `**Section 7` bullet). D-4 now says "nothing published" rules out `PUBLISHED` only; `MODERATED` is unbuilt because no moderation flow for private feedback is decided, handed to FIX-ENG-003 |
+| m2 | A unique violation aborts the consumer's transaction; the key includes the type | `createNotificationForEvent` added (`ON CONFLICT ... DO NOTHING`, returns the existing notice, transaction stays usable), tested and broken by hand (row 51); the catalogue-change duplicate and the platform marker as first line recorded for FIX-ENG-004 |
+| m3 | Provider timestamps would hit the CHECK | Hand-off to FIX-ENG-006: `outcomeRecordedAt` is Fixora's receive time |
+| m4 | CHECKs and guard columns no test fired | Named tests added for every listed CHECK (template key, notification type, related record type, outcome code, attempted at, attempt number, requested at, source occurred at, command, the three version CHECKs) and for the remaining identity columns; the rechannel test asserts the guard (it fires before the composite key) |
+| m5 | Projection tie rule | Hand-off to FIX-ENG-002 (tolerable only because consent and preferences are re-read live before any send); a concurrent-upsert test added |
+| m6 | SUBMITTED possible with no answers | Schema guard chosen (D-11): one CHECK `reviews_submission_undecided_check`, dropped by the expand migration that adds the answers; the submission rules are tested in a rolled-back transaction without it; broken by hand (row 50). Named to sort after `reviews_state_check` so an unknown state is still reported by the state CHECK |
+| m7 | Bump before the attempt check | Fixed: ownership checked first; tested with a stale version (the answer is `ENGAGEMENT_DELIVERY_ATTEMPT_NOT_FOUND`, not `VERSION_CONFLICT`); row 52 |
+| m8 | README "never deleted" | "while OD-W7-14 is open", with an erasure and export section |
+| m9 | `related_record_type` could leak a fact | Hand-off to FIX-ENG-002: held to the catalogue, never naming another domain's sensitive fact |
+| m10 | This record | Added |
+
