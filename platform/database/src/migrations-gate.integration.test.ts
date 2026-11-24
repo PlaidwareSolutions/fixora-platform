@@ -541,7 +541,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
              observed_at) VALUES ($1, $2, $3, 'The drain line is blocked.', now())`,
           [ids.finding, ids.workOrder, ids.technician],
         ],
-        [`INSERT INTO identity.users (id, status) VALUES ($1, 'ACTIVE')`, [ids.user]],
+        [`INSERT INTO identity.users (id, status) VALUES ($1, 'PENDING_VERIFICATION')`, [ids.user]],
         [
           `INSERT INTO identity.communication_preferences (user_id, channel, topic, enabled)
            VALUES ($1, 'email', 'service_updates', true)`,

@@ -299,6 +299,17 @@ describe('FIX-ENG-001: the Notification aggregate', () => {
       [deliveryAttempt.id],
     );
     expect(rewrite.constraint).toBe('delivery_attempts_result_fixed');
+    // each result column is guarded on its own: the code alone, then the instant alone
+    const recoded = await direct(
+      `UPDATE engagement.delivery_attempts SET outcome_code = 'BOUNCED' WHERE id = $1`,
+      [deliveryAttempt.id],
+    );
+    expect(recoded.constraint).toBe('delivery_attempts_result_fixed');
+    const retimed = await direct(
+      `UPDATE engagement.delivery_attempts SET outcome_recorded_at = $2 WHERE id = $1`,
+      [deliveryAttempt.id, later(4)],
+    );
+    expect(retimed.constraint).toBe('delivery_attempts_result_fixed');
   });
 
   test("a result for another notification's attempt is not found and writes nothing", async () => {
