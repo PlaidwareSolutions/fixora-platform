@@ -2,13 +2,13 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
 
 /**
  * The in-flight intent of a technician write (FIX-TECH-004 D6; Client Experience Standard sections 14
- * and 20): the one `Idempotency-Key` of a reschedule, a cancel, an availability save or the start
- * or submit of the technician's own profile (FIX-VS-003 section 7.5), written
+ * and 20): the one `Idempotency-Key` of a reschedule, a cancel, an availability save, the start
+ * or submit of the technician's own profile (FIX-VS-003 section 7.5) or a visit time (FIX-TECH-020), written
  * BEFORE the request is sent and reused on every retry, including after a reload, together with the
  * EXACT payload it was made for (the server replays a key only for the same body). Local and
  * non-authoritative. It holds ids, the action, window instants or a reason code: no name, address,
  * token or answer. Entries are keyed by subject (an appointment id, a technician id, or a profile
- * step and a technician id). Storage may
+ * step and a technician id, or a request id for a visit time). Storage may
  * be unavailable; every access is guarded and the screen works from memory then.
  */
 export type ActionKind =
@@ -18,7 +18,9 @@ export type ActionKind =
   | 'en_route'
   | 'arrived'
   | 'profile_start'
-  | 'profile_submit';
+  | 'profile_submit'
+  /** FIX-TECH-020: setting the visit time of a job (subject: the request id). */
+  | 'schedule';
 export type Payload = Readonly<Record<string, unknown>>;
 
 export interface ActionIntent {
@@ -51,6 +53,7 @@ const ACTIONS: readonly string[] = [
   'arrived',
   'profile_start',
   'profile_submit',
+  'schedule',
 ];
 
 interface StorageLike {

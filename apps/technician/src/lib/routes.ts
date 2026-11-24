@@ -6,6 +6,8 @@ export const ROUTES = Object.freeze({
   home: '/home',
   /** The job-offer inbox (FIX-TECH-002). */
   offers: '/offers',
+  /** My jobs: every live assignment, offer-born and staff-assigned (FIX-TECH-020). */
+  jobs: '/jobs',
   /** The schedule: upcoming appointments (FIX-TECH-004). */
   schedule: '/schedule',
   /** The technician's own availability (FIX-TECH-004, OD-W4-11). */
@@ -21,3 +23,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export const briefPath = (requestId: string): string | undefined =>
   UUID.test(requestId) ? `/jobs/${requestId}/brief` : undefined;
+
+/**
+ * "Set the visit time" of a job (FIX-TECH-020 D-1). The id comes from a server response and is
+ * UUID-validated as `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const visitTimePath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/visit-time` : undefined;

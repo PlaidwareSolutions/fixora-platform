@@ -7,9 +7,11 @@ import { APPOINTMENT_OPERATIONS } from './appointments';
 import { AVAILABILITY_OPERATIONS } from './availability';
 import { BRIEF_OPERATIONS } from './brief';
 import { CONTEXT_OPERATIONS } from './context';
+import { JOB_OPERATIONS } from './jobs';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
 import { PROFILE_ACTION_OPERATIONS } from './profile-onboarding';
+import { VISIT_TIME_OPERATIONS } from './visit-time';
 
 /**
  * FIX-TECH-001 source scans: the app calls only the three self-scoped operations, decides from no
@@ -71,6 +73,9 @@ describe('FIX-TECH-001 source scans', () => {
         ...AVAILABILITY_OPERATIONS,
         ...BRIEF_OPERATIONS,
         ...PROFILE_ACTION_OPERATIONS,
+        // FIX-TECH-020: the technician's own job list and the visit time
+        ...JOB_OPERATIONS,
+        ...VISIT_TIME_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -194,6 +199,11 @@ describe('FIX-TECH-001 source scans', () => {
       'components/appointments.tsx',
       'components/appointment-detail.tsx',
       'components/availability.tsx',
+      // FIX-TECH-020 joins the same scans (no rule restated, no request id on screen)
+      'lib/jobs.ts',
+      'lib/visit-time.ts',
+      'components/my-jobs.tsx',
+      'components/visit-time.tsx',
     ]) {
       expect(names, required).toContain(required);
     }
@@ -268,6 +278,8 @@ describe('FIX-TECH-001 source scans', () => {
       'components/appointments.tsx',
       'components/appointment-detail.tsx',
       'components/availability.tsx',
+      'components/my-jobs.tsx',
+      'components/visit-time.tsx',
     ]) {
       const text = code(join(SRC, name));
       expect(text, name).not.toMatch(

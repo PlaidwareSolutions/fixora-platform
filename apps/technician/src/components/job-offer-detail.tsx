@@ -92,7 +92,12 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
       </dl>
       <p className="notice" data-testid="assignment-note">
         This is all the server shows you of this job. Customer name, address and contact are not
-        shown here. This screen has no action to schedule, cancel or change the job.
+        shown here. Set the visit time from My jobs.
+      </p>
+      <p>
+        <Link href={ROUTES.jobs} data-testid="to-my-jobs">
+          Go to My jobs
+        </Link>
       </p>
     </section>
   );
