@@ -1,0 +1,105 @@
+# FIX-COM-004 - Commerce: canonical events and consumers
+
+**Status:** READY
+**Wave:** 6 - Commerce
+**Sequence:** 08 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-RISK-009, whose claim events it consumes (W6-C2).
+**Priority:** P0
+**Owner:** commerce
+**Participating domains:** Commerce, Service Execution, Trust & Risk, Marketplace Supply (consumer named by W6-C6), Customer & Identity (account erasure)
+**Client applications:** -
+**Dependencies:** FIX-COM-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-API-005, FIX-SVC-004 (Wave 5), FIX-RISK-009, FIX-RISK-010
+**Required reading:** Commerce Domain Specification sections 9, 10, 16 and 17; Canonical Event Catalog; API and Contract Specification section 22; `platform/webhooks/README.md`; `platform/idempotency/README.md` ("Webhook receipts"); `platform/retention/src/registry.ts` (`webhook-receipt-marker`); ADR-0011, ADR-0017; FIX-FUL-004 and FIX-SVC-004 records (the pattern); `docs/execution/wave-6/outline.md`; `docs/execution/wave-6/founder-decisions-needed.md`
+
+> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Write Commerce's canonical events through the transactional outbox, consume the Service Execution and Trust & Risk events of section 10 idempotently, apply verified provider webhooks once, and run the payment and payout jobs of section 16 on the isolated `payments` queue.
+
+## User / Actor
+
+System: outbox dispatcher, consumers, the webhook handler and jobs.
+
+## Preconditions
+
+- FIX-COM-002 and FIX-RISK-009 are DONE; Wave 5's FIX-SVC-004 is DONE.
+- The seventeen Commerce events are catalogued and `pending` in the registry; versions and payloads are set by the plan.
+
+## Primary Flow
+
+1. Register payload schemas and examples for the fifteen non-membership events (`PAYMENT_CREATED`, `PAYMENT_AUTHORIZED`, `PAYMENT_AUTHORIZATION_FAILED`, `PAYMENT_CAPTURED`, `PAYMENT_CAPTURE_FAILED`, `REFUND_REQUESTED`, `REFUND_COMPLETED`, `DISPUTE_OPENED`, `DISPUTE_RESOLVED`, `PAYOUT_ELIGIBLE`, `PAYOUT_HELD`, `PAYOUT_RELEASED`, `PAYOUT_PAID`, `PAYOUT_FAILED`, `RECONCILIATION_EXCEPTION_CREATED`) and attach an outbox row to each transition record of FIX-COM-003.
+2. Consume `SCOPE_CONFIRMED`, `SCOPE_CHANGE_APPROVED`, `WORK_COMPLETED`, `CUSTOMER_SIGNED_OFF`, `CLAIM_OPENED`, `CLAIM_CLOSED` and `ELIGIBILITY_BLOCK_CREATED` with `consumeOnce`; what each one does follows OD-W6-03 and OD-W6-07 (for example, `CLAIM_OPENED` places a payout hold).
+3. Handle `POST /webhooks/payments/<provider>` with the port's verifier and `receiveOnce`, record the normalised `ProviderEvent`, and apply it through `RecordProviderEvent` asynchronously (`ProcessProviderWebhook`; API specification section 22).
+4. Implement `ReconcilePayments`, `EvaluatePayouts`, `ReleaseEligiblePayouts` and `RetryFailedPayout` with idempotency, retry, timeout, backoff, terminal failure and Ops escalation; `SubscriptionRenewalProjection` is out (W6-C7).
+5. Close the cross-domain hand-offs W6-C6 assigns here: Commerce's participation in account erasure (ADR-0017) and Service Execution's `PAYMENT_AUTHORIZED` consumer only if OD-W6-03 makes authorization a prerequisite to work.
+
+## Business Rules / Invariants
+
+- Events are appended in the transaction of the state change.
+- A provider webhook is verified, deduplicated by the provider's event id and normalised before it affects any workflow (invariant 3; Constitution section 14 rule 5, section 15 rule 4).
+- A webhook that arrives before the API call that caused it, out of order or for an unknown payment is recorded and reconciled, never applied out of order; the plan names the ordering field.
+- Payout release is never automatic under the placeholder (OD-W6-07); a job evaluates eligibility and reports.
+- A reconciliation mismatch creates a `ReconciliationItem` and `RECONCILIATION_EXCEPTION_CREATED`; nothing is corrected automatically (OD-W6-25).
+- Consumers create no hidden cross-domain write access.
+
+## Policy Decisions
+
+None new; jobs read policy values from versions.
+
+## Authorization
+
+The webhook route is authenticated by its verifier only. Consumers and jobs act as registered system actors (ADR-0012).
+
+## API Contracts
+
+The webhook route `/webhooks/payments/<provider>` (FIX-COM-006 composes the verifier). No client route.
+
+## Events Published
+
+The fifteen listed above (v1).
+
+## Events Consumed
+
+`SCOPE_CONFIRMED`, `SCOPE_CHANGE_APPROVED`, `WORK_COMPLETED`, `CUSTOMER_SIGNED_OFF`, `CLAIM_OPENED`, `CLAIM_CLOSED`, `ELIGIBILITY_BLOCK_CREATED`.
+
+## Background Jobs
+
+`ProcessProviderWebhook`, `ReconcilePayments`, `EvaluatePayouts`, `ReleaseEligiblePayouts`, `RetryFailedPayout`, on the `payments` queue. Set by the plan.
+
+## Data Changes
+
+Outbox and dedupe rows; event contracts under `contracts/events/commerce/`; the registry entries move from `pending` to `registered`. The `webhook-receipt-marker` retention class stays deferred until FIX-COM-006 Part 2 binds a provider's redelivery horizon.
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Set by the plan, following the specification, the provider-call ADR and the FIX-FUL-004 and FIX-SVC-004 records.
+
+## Acceptance Criteria
+
+- [ ] Each event is written in the same transaction as its state change (atomicity test).
+- [ ] A duplicate, a re-signed changed body and an out-of-order webhook each change state at most once and correctly.
+- [ ] Duplicate delivery of each consumed event changes nothing.
+- [ ] An open claim holds the related payout; its close lifts only that hold.
+- [ ] Each job has a documented idempotency, retry and terminal-failure behaviour and an Ops escalation.
+- [ ] The W6-C6 hand-offs are closed or explicitly handed on with their reason.
+
+## Tests
+
+Set by the plan, against the scripted fake and the test verifier. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- Receipts and notifications (Engagement, Wave 7).
+- The Operations consumer of `PAYMENT_CAPTURE_FAILED` (Wave 8).
+- Fraud-signal consumption of `PAYMENT_CAPTURED` (FIX-RISK-011).
+- Membership events and jobs (W6-C7).
+
+## Open Decisions
+
+OD-W6-03, OD-W6-07, OD-W6-14, OD-W6-16, OD-W6-25.
+
+Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
