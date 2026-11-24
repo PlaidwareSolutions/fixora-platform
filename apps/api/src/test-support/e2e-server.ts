@@ -993,6 +993,20 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 204, {});
           return;
         }
+        // FIX-FUL-007: a FIXTURE scheduling version (the shape OD-W4-04 decided: a 120-minute arrival
+        // window, 1 to 14 days ahead, two reschedules per side; the fixture trade), authored through
+        // Trust & Risk's own commands; until a test calls this every scheduling command fails closed
+        if (request.method === 'POST' && url.pathname === '/fulfillment/scheduling-policy') {
+          await activateVersion('fulfillment.scheduling', {
+            bookableTradeCodes: ['PLUMBING'],
+            arrivalWindowMinutes: 120,
+            leadDays: 1,
+            horizonDays: 14,
+            maxReschedulesPerSide: 2,
+          });
+          send(response, 204, {});
+          return;
+        }
         // FIX-TECH-003: the inputs no route creates yet (see `e2e-fulfillment.ts`)
         if (request.method === 'POST' && url.pathname === '/fulfillment/offers') {
           const body = (await readJson(request)) as {
@@ -1000,6 +1014,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             tokens?: unknown;
             expires_in_seconds?: unknown;
             credential_code?: unknown;
+            requester_token?: unknown;
+            property_id?: unknown;
           };
           const tokens = Array.isArray(body.tokens)
             ? body.tokens.filter((t): t is string => typeof t === 'string')
@@ -1014,6 +1030,15 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             send(response, 400, {});
             return;
           }
+          // FIX-FUL-007: an optional homeowner (a registered principal) and property for the request
+          const requesterSubject =
+            typeof body.requester_token === 'string'
+              ? provider.subjectOf(body.requester_token)
+              : undefined;
+          if (typeof body.requester_token === 'string' && requesterSubject === undefined) {
+            send(response, 400, {});
+            return;
+          }
           send(
             response,
             201,
@@ -1023,6 +1048,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               credentialCode: body.credential_code,
               expiresInSeconds:
                 typeof body.expires_in_seconds === 'number' ? body.expires_in_seconds : 7200,
+              ...(requesterSubject === undefined ? {} : { requesterSubject }),
+              ...(typeof body.property_id === 'string' ? { propertyId: body.property_id } : {}),
             }),
           );
           return;

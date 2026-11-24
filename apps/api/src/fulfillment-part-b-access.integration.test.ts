@@ -249,7 +249,9 @@ describe('FIX-FUL-002 Part B: technician and homeowner appointment routes with t
       owner.principal,
     );
     expect(mine.status).toBe(200);
+    // FIX-FUL-007: what this viewer may do now, in the homeowner's shape
     expect(Object.keys(mine.data).sort()).toEqual([
+      'allowed_actions',
       'id',
       'service_request_id',
       'state',

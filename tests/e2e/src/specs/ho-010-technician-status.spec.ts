@@ -53,6 +53,7 @@ async function install(
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        current_appointment_id: APPT,
         eta: 'HOSTILE ETA',
       },
     }),
@@ -93,7 +94,8 @@ async function install(
   return stub;
 }
 
-const open = (page: Page) => page.goto(`/diagnose/request?request=${REQUEST}&appointment=${APPT}`);
+// FIX-FUL-007 D-9: the card is the request's current appointment; the address names only the request
+const open = (page: Page) => page.goto(`/diagnose/request?request=${REQUEST}`);
 const text = (page: Page) => page.locator('main, body').first().innerText();
 const outcome = (page: Page) => page.getByTestId('appointment');
 

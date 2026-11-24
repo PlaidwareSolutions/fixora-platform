@@ -99,7 +99,7 @@ async function mock(page: Page, brief: Handler): Promise<string[]> {
       });
     }
     if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) return brief(route);
-    if (path === `/appointments/${APPT}`) {
+    if (path === `/technician/appointments/${APPT}`) {
       return answer(route, 200, {
         data: {
           id: APPT,

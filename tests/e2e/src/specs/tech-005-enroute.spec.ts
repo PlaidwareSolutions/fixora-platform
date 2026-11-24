@@ -22,7 +22,18 @@ const CORS = {
 };
 const INTENTS_KEY = 'fixora.technician.action-intents.v1';
 
+/**
+ * FIX-FUL-007: a command's answer carries no allowance on the real server, so after a confirmed
+ * command the page reads the appointment again. This mocked origin answers that read with the
+ * appointment its last confirmed command returned (reset by every `mock`), as a real server would.
+ */
+let afterCommand: unknown;
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  const data = (body as { data?: { appointment?: unknown } } | null)?.data;
+  if (route.request().method() === 'POST' && status === 200 && data?.appointment !== undefined) {
+    afterCommand = data.appointment;
+  }
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -91,6 +102,7 @@ function recordPosts(page: Page): Posted[] {
 /** One dispatcher over the API origin: the self reads, the schedule, the detail, the writes, availability. */
 async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
   const seen: string[] = [];
+  afterCommand = undefined;
   await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
     const request = route.request();
     const method = request.method();
@@ -133,7 +145,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
     if (path === '/technician/appointments' && method === 'GET') {
       return (mocks.list ?? ((r) => answer(r, 200, { data: { appointments: [] } })))(route);
     }
-    if (path === `/appointments/${APPT}` && method === 'GET') {
+    if (path === `/technician/appointments/${APPT}` && method === 'GET') {
+      if (afterCommand !== undefined) return answer(route, 200, { data: afterCommand });
       return (mocks.one ?? ((r) => answer(r, 200, { data: appointment() })))(route);
     }
     if (/^\/technician\/service-requests\/[^/]+\/assignment$/.test(path)) {

@@ -182,6 +182,16 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A.
 - **Placeholder until decided (fails closed).** With no block values in the active scheduling version, no booking offer is made.
 
+### OD-FUL-007-01 How a homeowner is offered a replacement time (lead, product mechanic; founder if option B; raised by the FIX-FUL-007 plan)
+
+**Open (fails closed).**
+
+- **Question.** The homeowner's reschedule command takes an exact arrival window the homeowner proposes (FIX-FUL-002), and the homeowner's screen offers only the windows the server lists (FIX-HO-009 H-3). Round 20 (OD-W4-17) decided that a homeowner picks morning or afternoon blocks and the technician places the 120-minute arrival window. Which times may the server offer a homeowner who wants to move a visit?
+- **Blocks.** The homeowner's reschedule on the tracking screen (it is never offered); not the exit journey (book, match, schedule, en route, arrived), and not cancelling.
+- **Options.** (A) The homeowner's reschedule becomes a request for new blocks (the OD-W4-17 shape, offered from the active scheduling version), and the technician places the new arrival window: a command change, owned by FIX-FUL-006 or FIX-FUL-008. (B) The server offers exact arrival windows derived from the technician's declared availability on a grain the founder names (a value). (C) No homeowner reschedule: the homeowner cancels and books again.
+- **Recommendation.** A (one model for booking and rebooking, no new value).
+- **Placeholder until decided (fails closed).** `allowed_actions.reschedule.windows` on the homeowner's appointment is always empty, so the screen shows no reschedule; the command is unchanged and the technician's reschedule is offered as the server allows.
+
 ## 3. Ambiguities in the sources the founder may wish to clarify
 
 - A-1: who cancels a service request and who publishes `SERVICE_REQUEST_CANCELLED` (consumed by Fulfillment, produced by no specification).

@@ -24,7 +24,18 @@ const CORS = {
 };
 const INTENTS_KEY = 'fixora.technician.action-intents.v1';
 
+/**
+ * FIX-FUL-007: a command's answer carries no allowance on the real server, so after a confirmed
+ * command the page reads the appointment again. This mocked origin answers that read with the
+ * appointment its last confirmed command returned (reset by every `mock`), as a real server would.
+ */
+let afterCommand: unknown;
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  const data = (body as { data?: { appointment?: unknown } } | null)?.data;
+  if (route.request().method() === 'POST' && status === 200 && data?.appointment !== undefined) {
+    afterCommand = data.appointment;
+  }
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -99,6 +110,7 @@ const heldAvailability = (version = 4, windows: unknown[] = []) => ({
 /** One dispatcher over the API origin: the self reads, the schedule, the detail, the writes, availability. */
 async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
   const seen: string[] = [];
+  afterCommand = undefined;
   await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
     const request = route.request();
     const method = request.method();
@@ -141,7 +153,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
     if (path === '/technician/appointments' && method === 'GET') {
       return (mocks.list ?? ((r) => answer(r, 200, { data: { appointments: [] } })))(route);
     }
-    if (path === `/appointments/${APPT}` && method === 'GET') {
+    if (path === `/technician/appointments/${APPT}` && method === 'GET') {
+      if (afterCommand !== undefined) return answer(route, 200, { data: afterCommand });
       return (mocks.one ?? ((r) => answer(r, 200, { data: appointment() })))(route);
     }
     if (/^\/technician\/service-requests\/[^/]+\/assignment$/.test(path)) {
@@ -381,22 +394,19 @@ test.describe('the appointment detail: address and contact only when the respons
     await checkAccessibility();
   });
 
-  test('a technician refused the request-side read falls back to the own list; a row that is not there is not available', async ({
+  test('FIX-FUL-007 D-5: the detail reads the technician own appointment; a refusal is the answer and no list is read in its place', async ({
     page,
     signInAs,
   }) => {
     await signInAs('homeowner');
     const seen = await mock(page, {
-      one: (route) => answer(route, 403, error('AUTH_FORBIDDEN')),
+      one: (route) => answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED')),
       list: (route) => answer(route, 200, { data: { appointments: [appointment('SCHEDULED')] } }),
     });
     await page.goto(`/schedule/${APPT}`);
-    await expect(page.getByTestId('appointment-state')).toHaveText('Scheduled.');
-    expect(seen).toContain('GET /technician/appointments');
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await mock(page, { one: (route) => answer(route, 403, error('AUTH_FORBIDDEN')) });
-    await page.goto(`/schedule/${APPT}`);
     await expect(page.locator('[data-state="forbidden"]')).toContainText('not available to you');
+    expect(seen).toContain(`GET /technician/appointments/${APPT}`);
+    expect(seen).not.toContain('GET /technician/appointments');
   });
 
   test('an unreadable assignment leaves the area stated as not stated, never guessed', async ({

@@ -43,6 +43,8 @@ interface Posted {
 }
 interface Stub {
   requestState: string;
+  /** FIX-FUL-007 D-6: the appointment the request names as current (the card's only source). */
+  current: string | null;
   /** The appointments the server holds, by id. */
   appointments: Record<string, Record<string, unknown>>;
   /** One answer per POST, in order; the last repeats. `undefined` body means success. */
@@ -76,6 +78,7 @@ async function answer(route: Route, status: number, body: unknown): Promise<void
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   const stub: Stub = {
     requestState: 'SCHEDULED',
+    current: APPT,
     appointments: { [APPT]: appointment({ allowed_actions: ALLOWED }) },
     posts: [{ status: 200 }],
     posted: [],
@@ -91,6 +94,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        current_appointment_id: stub.current,
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
       },
@@ -129,6 +133,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     if (!stub.applied.includes(key)) {
       stub.applied.push(key);
       if (path === 'reschedule') {
+        stub.current = APPT2;
         stub.appointments[APPT] = appointment({ state: 'RESCHEDULED' });
         stub.appointments[APPT2] = appointment({
           id: APPT2,
@@ -147,10 +152,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
 }
 
 const text = (page: Page) => page.locator('main, body').first().innerText();
-const open = (page: Page, appointment_: string | null = APPT) =>
-  page.goto(
-    `/diagnose/request?request=${REQUEST}${appointment_ === null ? '' : `&appointment=${appointment_}`}`,
-  );
+// FIX-FUL-007 D-9: the card is found from the request's current appointment, never from the address
+const open = (page: Page) => page.goto(`/diagnose/request?request=${REQUEST}`);
 
 const STATES: [string, string, string][] = [
   ['CREATED', 'matching', 'Looking for a technician'],
@@ -171,8 +174,8 @@ for (const [state, outcome, title] of STATES) {
     checkAccessibility,
   }) => {
     await signInAs('homeowner');
-    await install(page, { requestState: state });
-    await open(page, null);
+    await install(page, { requestState: state, current: null });
+    await open(page);
     await expect(page.getByTestId('request-outcome')).toHaveAttribute('data-outcome', outcome);
     await expect(page.getByTestId('request-title')).toHaveText(title);
     await checkAccessibility();
@@ -184,7 +187,7 @@ for (const [state, outcome, title] of STATES) {
       await expect(page.getByTestId('request-text')).toContainText(
         'waiting for a person at Fixora',
       );
-    // no appointment id in the address: no appointment is asked for or shown
+    // the request names no current appointment: no appointment is asked for or shown
     await expect(page.getByTestId('appointment')).toHaveCount(0);
   });
 }
@@ -209,23 +212,31 @@ test('the appointment shows the server window and survives a reload; hostile fie
   expect(await text(page)).not.toMatch(/\bETA\b|on the way|arrives?\b/i);
 });
 
-test('an appointment of another request, a malformed id and an unknown one never show a window', async ({
+test('an appointment of another request, a malformed id and an unknown one never show a window; an address parameter is ignored', async ({
   page,
   signInAs,
 }) => {
   await signInAs('homeowner');
-  await install(page, {
+  const stub = await install(page, {
     appointments: { [APPT]: appointment({ service_request_id: OTHER_REQUEST }) },
   });
   await open(page);
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'neutral');
   await expect(page.getByTestId('appointment-window')).toHaveCount(0);
-  await open(page, 'not-an-id');
+  stub.current = 'not-an-id';
+  await open(page);
   await expect(page.getByTestId('request-outcome')).toBeVisible();
   await expect(page.getByTestId('appointment')).toHaveCount(0);
-  await open(page, APPT2);
+  stub.current = APPT2;
+  await open(page);
   await expect(page.getByTestId('appointment')).toHaveCount(0);
   await expect(page.locator('[data-state]')).toBeVisible();
+  // FIX-FUL-007 D-9: an appointment id in the address is not read; the request's current one is
+  stub.current = APPT;
+  stub.appointments[APPT] = appointment({ allowed_actions: ALLOWED });
+  await page.goto(`/diagnose/request?request=${REQUEST}&appointment=${APPT2}`);
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'scheduled');
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
 });
 
 test('reschedule and cancel are hidden unless the server lists them and the appointment can change', async ({
@@ -303,8 +314,10 @@ test('a reschedule is pending until the server answers, then reads the replaceme
   await expect(page.getByTestId('appointment-status')).not.toContainText('confirmed');
   expect(stub.applied).toHaveLength(0);
   release();
-  await expect(page).toHaveURL(new RegExp(`appointment=${APPT2}$`));
+  // FIX-FUL-007 D-9: the request names the replacement; the address does not change
   await expect(page.getByTestId('appointment-status')).toHaveText('Fixora confirmed the new time.');
+  await expect(page.getByTestId('appointment-window')).toContainText('Sunday, March 3');
+  expect(page.url()).not.toContain('appointment=');
   await expect(page.getByTestId('appointment-window')).toContainText('Sunday, March 3');
   expect(stub.posted).toHaveLength(1);
   expect(stub.posted[0]?.path).toBe('reschedule');
@@ -330,7 +343,7 @@ test('a retry after a 503 reuses the key and the server applies the change once'
   await page.getByTestId('reschedule-open').click();
   await page.getByTestId('reschedule-window').first().check();
   await page.getByTestId('reschedule-send').click();
-  await expect(page).toHaveURL(new RegExp(`appointment=${APPT2}$`));
+  await expect(page.getByTestId('appointment-status')).toHaveText('Fixora confirmed the new time.');
   expect(stub.posted).toHaveLength(2);
   expect(stub.posted[1]?.key).toBe(stub.posted[0]?.key);
   expect(stub.applied).toHaveLength(1);
