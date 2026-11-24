@@ -7,6 +7,7 @@ import {
   type SafetyPolicyPort,
   type TradeCatalogPort,
   createDiagnosisApplication,
+  createDiagnosisBookingReader,
   type MediaLimits,
   governanceWithEvidenceReturns,
 } from '@fixora/domain-diagnosis-ai/application';
@@ -76,6 +77,12 @@ export function createRetentionHoldAdapter(
     },
   });
 }
+
+/**
+ * FIX-DIAG-010 review items 2, 3: the booking's Diagnosis read, built by each composition on its
+ * decision pool (ADR-0011 P1) and handed to `readBookingCase`.
+ */
+export { createDiagnosisBookingReader };
 
 /**
  * FIX-DIAG-010 (A-52, plan D-3): over Supply's `listTradeCodes` (`ListTrades`) on the decision pool.

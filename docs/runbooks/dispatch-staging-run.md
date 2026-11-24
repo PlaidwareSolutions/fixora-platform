@@ -126,7 +126,7 @@ Then Staff A: `listPolicies` shows the three versions ACTIVE.
 
 ### 3. A published result for the Homeowner (BLOCKED: R-1)
 
-The booking route accepts only a case of the property in `PRELIMINARY_RESULT_READY` or `CUSTOMER_DECISION` (`domains/marketplace-fulfillment/src/application/commands/request-commands.ts` lines 62 to 65). On Staging no case can get there today (R-1). Once R-1 is closed, the shortest legitimate path is the reviewer leg of [Diagnosis review](diagnosis-review.md), for a case **held for a person** (`NO_ACTIVE_SAFETY_POLICY`):
+The booking route accepts only a case of the property in `CUSTOMER_DECISION` whose published result names a trade the reviewer chose (FIX-DIAG-010; `BOOKABLE_CASE_STATUSES` in `domains/marketplace-fulfillment/src/application/commands/request-commands.ts`). **Results published before FIX-DIAG-010 carry no trade and cannot be booked: conclude a new case for the run.** On Staging no case can get there today (R-1). Once R-1 is closed, the shortest legitimate path is the reviewer leg of [Diagnosis review](diagnosis-review.md), for a case **held for a person** (`NO_ACTIVE_SAFETY_POLICY`):
 
 1. Staff A: `getDiagnosticCase` on case `c159d494-1458-4fa8-89e9-cbf23007bb63` (Homeowner session, or the Homeowner's status screen). If it still sits in `SUBMITTED`, it cannot be routed (`DIAGNOSIS_INVALID_STATE_TRANSITION`); the Homeowner starts a new case on `/diagnose` for the same property (intake, consent, one short recording, submit), exactly as the Wave 2 journey did. Confirm at the step which case is used.
 2. Staff A: `listHeldCases`; the case is listed with its version and a reason.

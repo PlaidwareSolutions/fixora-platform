@@ -65,6 +65,7 @@ import {
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
+  createDiagnosisBookingReader,
   createTradeCatalogAdapter,
   createRetentionHoldAdapter,
   createSafetyPolicyAdapter,
@@ -398,6 +399,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // cross-domain eligibility Fulfillment needs. Supply's plain facts, Trust & Risk's requirement set
     // and block state, and Home Intelligence's region check are each read at depth 1 on the decision
     // pool; the policy port is Trust & Risk's own facade.
+    // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
+    const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
     const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
     const fulfillment = composeFulfillmentApplication({
       database,
@@ -510,7 +513,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             technicianBrief: composeTechnicianBrief({ diagnosis, home: homeIntelligence }),
             // S4: the case a booking is made from; `undefined` when unknown
             // FIX-DIAG-010 (D-9): the case and the trade its reviewer gave the published result
-            diagnosisCase: (caseId) => readBookingCase(diagnosis.queries, caseId),
+            diagnosisCase: (caseId, propertyId) =>
+              readBookingCase(diagnosisBooking, caseId, propertyId),
             // S4: the property's area and the geography scope of its policy subject
             propertyArea: async (propertyId) => {
               let property;

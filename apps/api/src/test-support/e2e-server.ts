@@ -68,7 +68,11 @@ import { consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
-import { createMediaConsentAdapter, createTradeCatalogAdapter } from '../composition/diagnosis.js';
+import {
+  createDiagnosisBookingReader,
+  createMediaConsentAdapter,
+  createTradeCatalogAdapter,
+} from '../composition/diagnosis.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
@@ -630,6 +634,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // facade, real candidate pool over the Supply facade and the Trust & Risk readers). Only the
   // INPUTS no route creates yet (a service request, its offers, the technician's eligibility facts)
   // are seeded by the control server below; every read and write under test is the real route.
+  // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
+  const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
   const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
   const fulfillment = composeFulfillmentApplication({
     database,
@@ -785,7 +791,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 .map((row) => row.technicianId),
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
             // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
-            diagnosisCase: (caseId) => readBookingCase(diagnosis.application.queries, caseId),
+            diagnosisCase: (caseId, propertyId) =>
+              readBookingCase(diagnosisBooking, caseId, propertyId),
             propertyArea: async (propertyId) => {
               let property;
               try {

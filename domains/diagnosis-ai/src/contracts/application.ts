@@ -203,6 +203,12 @@ export {
   type StaticMediaConsent,
   createStaticMediaConsent,
 } from '../application/ports/media-consent.js';
+// FIX-DIAG-010 review items 2, 3: the booking read the API composes on the decision pool
+export {
+  type BookingFacts,
+  type DiagnosisBookingReader,
+  createDiagnosisBookingReader,
+} from '../application/queries/booking-facts.js';
 export {
   type TradeCatalogPort,
   type StaticTradeCatalog,
