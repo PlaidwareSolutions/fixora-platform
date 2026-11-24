@@ -182,6 +182,15 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A.
 - **Placeholder until decided (fails closed).** With no block values in the active scheduling version, no booking offer is made.
 
+### OD-SUP-006-01 Three Supply staff mutations join the 15-minute recent sign-in list (founder ratification; raised by the FIX-SUP-006 plan, D-4)
+
+**Not blocking. The stricter rule applies until the founder says otherwise.** ADR-0014 decision 2 says the routes that need a sign-in within 15 minutes are "the founder's list" (OD-HO-001-04 item 6: assigning roles, reinstating users, approving or activating policies, legal holds; round 8 added three; FIX-RISK-012 added the eligibility-block override). The exit-readiness plan approved in round 20 asks of FIX-SUP-006's staff commands a "recent second factor", and the lead asked that the post-review skill change be a power action. FIX-SUP-006 therefore declares `createTrade`, `createSkill` and `reviseTechnicianSkills` as power actions (the FIX-RISK-012 precedent: the requirement declares, the founder sees the list grown).
+
+- **Question.** Keep these three on the 15-minute list?
+- **Options.** (A) Keep all three (a skill revision changes who can be matched to a home; reference data is rare and shapes matching). (B) Keep only `reviseTechnicianSkills`; the two creates need the staff rules only (two factors, an 8-hour session), like `createContractor`. (C) Remove all three.
+- **Recommendation.** A.
+- **Placeholder until decided (fails closed).** All three refuse a sign-in older than 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`); the staff member signs in again.
+
 ## 3. Ambiguities in the sources the founder may wish to clarify
 
 - A-1: who cancels a service request and who publishes `SERVICE_REQUEST_CANCELLED` (consumed by Fulfillment, produced by no specification).
