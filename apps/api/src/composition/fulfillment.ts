@@ -215,6 +215,20 @@ export function createFulfillmentPolicyAdapter(
 }
 
 /**
+ * The user's technician rows whose Supply status is exactly `ACTIVE` (FIX-TECH-006 M1, the brief's
+ * proof). FIX-FUL-008 (founder round 17, GAP-1): the same proof refuses a suspended assignee on the
+ * five progress commands, so the brief route and the identity port share this one function.
+ */
+export function activeTechnicianIdsOf(
+  supply: Pick<MarketplaceSupplyFacade, 'techniciansOfUser'>,
+): (userId: string) => Promise<readonly string[]> {
+  return async (userId: string) =>
+    (await supply.techniciansOfUser(userId))
+      .filter((row) => row.status === 'ACTIVE')
+      .map((row) => row.technicianId);
+}
+
+/**
  * Who a signed-in user is as a technician (FIX-FUL-002 Part B; ADR-0011 S2, S6; lead ruling of the fix
  * round): identity resolves PER RESOURCE, so the port returns EVERY working row of the user and the
  * user a technician row belongs to. Two Supply facade reads on the decision pool, ids only. A
@@ -226,6 +240,8 @@ export function createTechnicianIdentityAdapter(
   return Object.freeze({
     techniciansOfUser: async (userId: string) =>
       (await supply.techniciansOfUser(userId)).map((row) => row.technicianId),
+    // FIX-FUL-008 GAP-1: the brief's proof, composed once (the brief route reads the same function)
+    activeTechniciansOfUser: activeTechnicianIdsOf(supply),
     userOfTechnician: async (technicianId: string) =>
       (await supply.technicianAffiliation(technicianId))?.userId ?? null,
   });

@@ -1,0 +1,313 @@
+import type { Transaction } from '@fixora/platform-database';
+
+import type {
+  DeliveryChannel,
+  NotificationState,
+  OperationAggregate,
+  ReviewState,
+} from '../value-objects/vocabulary.js';
+
+/**
+ * The aggregates and repository interfaces of Engagement (FIX-ENG-001 decisions D-1 to D-16).
+ * Domain-private: `contracts/public.ts` exports vocabularies only. Every repository method takes
+ * the caller's `Transaction` and opens none; a call outside one is a `TypeError`. The repositories
+ * write no audit row and no event, evaluate no policy, read no consent and decide no state move:
+ * commands do (FIX-ENG-002, FIX-ENG-003, FIX-ENG-004). A root save is a compare-and-set on
+ * `version`, and EVERY child write (a template version; a delivery attempt and its result) compares
+ * and bumps its root's version in the same transaction, so it is written only under the version the
+ * command read (the FIX-SVC-001 review M2 lesson). An unknown root is its own not-found error.
+ *
+ * Ids of other domains (users, work orders, related records, events) are opaque lower-case uuids:
+ * no repository reads another schema. No contact address exists anywhere here (outline G-5).
+ */
+
+// message template aggregate: the root and its immutable versions (decision D-5) ---------------
+
+export interface MessageTemplate {
+  readonly id: string;
+  readonly templateKey: string;
+  readonly channel: DeliveryChannel;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewMessageTemplate {
+  readonly id?: string;
+  /** An opaque code; no catalogue is seeded (OD-W7-18 is FIX-ENG-002's). */
+  readonly templateKey: string;
+  readonly channel: DeliveryChannel;
+}
+
+export interface TemplateVersion {
+  readonly id: string;
+  readonly messageTemplateId: string;
+  readonly channel: DeliveryChannel;
+  readonly versionNumber: number;
+  readonly subjectText: string | null;
+  readonly bodyText: string;
+  readonly createdAt: Date;
+}
+
+/** Numbered by the repository as the next version of the template; never changed afterwards. */
+export interface NewTemplateVersion {
+  readonly id?: string;
+  /** One line, Fixora-authored (counsel approves wording before real users, OD-W7-13). */
+  readonly subjectText?: string | null;
+  readonly bodyText: string;
+}
+
+export interface AppendedTemplateVersion {
+  readonly templateVersion: TemplateVersion;
+  /** The template's version after the append. */
+  readonly messageTemplateVersion: number;
+}
+
+export interface TemplateRepository {
+  createTemplate(tx: Transaction, input: NewMessageTemplate): Promise<MessageTemplate>;
+  loadTemplate(tx: Transaction, id: string): Promise<MessageTemplate | undefined>;
+  findTemplate(
+    tx: Transaction,
+    templateKey: string,
+    channel: DeliveryChannel,
+  ): Promise<MessageTemplate | undefined>;
+  /** Under the template's expected version: a stale version is `VERSION_CONFLICT` and writes nothing. */
+  appendTemplateVersion(
+    tx: Transaction,
+    messageTemplateId: string,
+    expectedVersion: number,
+    input: NewTemplateVersion,
+  ): Promise<AppendedTemplateVersion>;
+  loadTemplateVersion(tx: Transaction, id: string): Promise<TemplateVersion | undefined>;
+  listTemplateVersions(
+    tx: Transaction,
+    messageTemplateId: string,
+  ): Promise<readonly TemplateVersion[]>;
+}
+
+// notification aggregate: the root and its delivery attempts (decisions D-6, D-7) --------------
+
+export interface Notification {
+  readonly id: string;
+  readonly recipientUserId: string;
+  readonly notificationType: string;
+  readonly channel: DeliveryChannel;
+  readonly templateVersionId: string;
+  readonly relatedRecordType: string | null;
+  readonly relatedRecordId: string | null;
+  readonly sourceEventId: string | null;
+  readonly state: NotificationState;
+  readonly stateChangedAt: Date;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewNotification {
+  readonly id?: string;
+  /** A Customer & Identity user: never an address. */
+  readonly recipientUserId: string;
+  /** An opaque code; the catalogue is FIX-ENG-002's (OD-W7-18). */
+  readonly notificationType: string;
+  readonly channel: DeliveryChannel;
+  /** A version of a template on the same channel (invariant 4; the database holds it). */
+  readonly templateVersionId: string;
+  /** The record the notice is about: both or neither. */
+  readonly relatedRecordType?: string | null;
+  readonly relatedRecordId?: string | null;
+  /** One notice per event, recipient, type and channel (decision D-6). */
+  readonly sourceEventId?: string | null;
+}
+
+/** A save compares `version` and bumps it. Only the state moves; which moves are legal is FIX-ENG-003's. */
+export interface NotificationChange {
+  readonly id: string;
+  readonly state: NotificationState;
+  readonly version: number;
+}
+
+export interface DeliveryAttempt {
+  readonly id: string;
+  readonly notificationId: string;
+  readonly attemptNumber: number;
+  readonly attemptedAt: Date;
+  readonly providerReference: string | null;
+  readonly outcomeCode: string | null;
+  readonly outcomeRecordedAt: Date | null;
+  readonly createdAt: Date;
+}
+
+/** Numbered by the repository as the next attempt of the notification. */
+export interface NewDeliveryAttempt {
+  readonly id?: string;
+  readonly attemptedAt: Date;
+}
+
+/** Each result column is written once (decision D-7). */
+export interface DeliveryOutcome {
+  readonly deliveryAttemptId: string;
+  /** An opaque code: the outcome vocabulary is FIX-ENG-003 and FIX-ENG-006's. */
+  readonly outcomeCode: string;
+  readonly outcomeRecordedAt: Date;
+  /** Opaque adapter metadata (invariant 5); omitted or null keeps what is stored. */
+  readonly providerReference?: string | null;
+}
+
+export interface NotificationChildWrite<T> {
+  readonly deliveryAttempt: T;
+  /** The notification's version after the write. */
+  readonly notificationVersion: number;
+}
+
+/** The outcome of an idempotent create for an event: the notice created now, or the one created before. */
+export interface NotificationForEvent {
+  readonly created: boolean;
+  readonly notification: Notification;
+}
+
+export interface NotificationRepository {
+  createNotification(tx: Transaction, input: NewNotification): Promise<Notification>;
+  /**
+   * The idempotent create a consumer uses (review m2): `sourceEventId` is required; a replay of the
+   * same event, recipient, type and channel inserts nothing, never aborts the transaction, and
+   * returns the notice already created with `created: false`.
+   */
+  createNotificationForEvent(
+    tx: Transaction,
+    input: NewNotification & { readonly sourceEventId: string },
+  ): Promise<NotificationForEvent>;
+  loadNotification(tx: Transaction, id: string): Promise<Notification | undefined>;
+  saveNotification(tx: Transaction, change: NotificationChange): Promise<Notification>;
+  appendDeliveryAttempt(
+    tx: Transaction,
+    notificationId: string,
+    expectedVersion: number,
+    input: NewDeliveryAttempt,
+  ): Promise<NotificationChildWrite<DeliveryAttempt>>;
+  recordDeliveryOutcome(
+    tx: Transaction,
+    notificationId: string,
+    expectedVersion: number,
+    input: DeliveryOutcome,
+  ): Promise<NotificationChildWrite<DeliveryAttempt>>;
+  listDeliveryAttempts(
+    tx: Transaction,
+    notificationId: string,
+  ): Promise<readonly DeliveryAttempt[]>;
+}
+
+// review aggregate (decision D-11) -------------------------------------------------------------
+
+export interface Review {
+  readonly id: string;
+  readonly workOrderId: string;
+  readonly requestedOfUserId: string;
+  readonly requestedAt: Date;
+  readonly state: ReviewState;
+  readonly stateChangedAt: Date;
+  readonly submittedAt: Date | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+/** One request per job (OD-W7-06 option A): a second is `ENGAGEMENT_REVIEW_ALREADY_REQUESTED`. */
+export interface NewReview {
+  readonly id?: string;
+  /** The Service Execution work order: the job, by reference. */
+  readonly workOrderId: string;
+  readonly requestedOfUserId: string;
+  readonly requestedAt: Date;
+}
+
+/** `submittedAt` is present exactly when the state is `SUBMITTED` and is written once. */
+export interface ReviewChange {
+  readonly id: string;
+  readonly state: ReviewState;
+  readonly submittedAt: Date | null;
+  readonly version: number;
+}
+
+export interface ReviewRepository {
+  createReview(tx: Transaction, input: NewReview): Promise<Review>;
+  loadReview(tx: Transaction, id: string): Promise<Review | undefined>;
+  findReviewByWorkOrder(tx: Transaction, workOrderId: string): Promise<Review | undefined>;
+  saveReview(tx: Transaction, change: ReviewChange): Promise<Review>;
+}
+
+// suppression (immutable record, decision D-10) ------------------------------------------------
+
+export interface Suppression {
+  readonly id: string;
+  readonly userId: string;
+  readonly channel: DeliveryChannel;
+  readonly reasonCode: string;
+  readonly effectiveAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewSuppression {
+  readonly id?: string;
+  /** By user reference and channel, never an address (OD-W7-14, FIX-ID-008). */
+  readonly userId: string;
+  readonly channel: DeliveryChannel;
+  /** An opaque code; no list is seeded. */
+  readonly reasonCode: string;
+  readonly effectiveAt: Date;
+}
+
+export interface SuppressionRepository {
+  createSuppression(tx: Transaction, input: NewSuppression): Promise<Suppression>;
+  listSuppressions(tx: Transaction, userId: string): Promise<readonly Suppression[]>;
+}
+
+// preference projection (decision D-8) ---------------------------------------------------------
+
+export interface PreferenceProjection {
+  readonly userId: string;
+  readonly channel: DeliveryChannel;
+  readonly topic: string;
+  readonly enabled: boolean;
+  readonly sourceOccurredAt: Date;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface PreferenceChange {
+  readonly userId: string;
+  readonly channel: DeliveryChannel;
+  /** Customer & Identity's topic key (format of migration 0006; vocabulary OD-W7-18). */
+  readonly topic: string;
+  readonly enabled: boolean;
+  /** The time of the Customer & Identity change: only a strictly later one is applied. */
+  readonly sourceOccurredAt: Date;
+}
+
+export interface ProjectedPreference {
+  /** False when the stored row reflects a change at least as recent: nothing was written. */
+  readonly applied: boolean;
+  readonly preference: PreferenceProjection;
+}
+
+export interface PreferenceProjectionRepository {
+  projectPreference(tx: Transaction, change: PreferenceChange): Promise<ProjectedPreference>;
+  listPreferences(tx: Transaction, userId: string): Promise<readonly PreferenceProjection[]>;
+}
+
+// idempotency key (decision D-15) --------------------------------------------------------------
+
+export interface OperationRepository {
+  /** Records the operation id once; `recorded` is false when it was already recorded. */
+  recordOperation(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+    command: string,
+  ): Promise<{ readonly recorded: boolean }>;
+  /** The command recorded under the operation id, or undefined. */
+  commandOf(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+  ): Promise<string | undefined>;
+}

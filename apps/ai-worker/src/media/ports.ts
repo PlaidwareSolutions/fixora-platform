@@ -26,6 +26,11 @@ export type ProbeResult =
       /** The family the object really is, from its content (not from its declared type). */
       readonly kind: 'video' | 'audio' | 'image';
       readonly durationSeconds: number | null;
+      /**
+       * FIX-DIAG-009 (security review M4): a photo the worker verified by its container signature
+       * and keeps as uploaded, with no decode and no derived object (a HEIC photo).
+       */
+      readonly keptAsUploaded?: boolean;
     }
   | { readonly ok: false; readonly reason: 'MEDIA_CORRUPT' | 'MEDIA_UNSUPPORTED' };
 

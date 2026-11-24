@@ -122,6 +122,8 @@ export interface SeededVisit {
   readonly requestId: string;
   readonly appointmentId: string;
   readonly technician: TestPrincipal;
+  /** FIX-FUL-008: the assignee's technician row, for a staff decision on it (suspend). */
+  readonly technicianId: string;
 }
 
 /**
@@ -166,7 +168,12 @@ export async function seedVisit(
     201,
     'scheduleAppointment',
   );
-  return { requestId: world.requestId, appointmentId: scheduled.appointment.id, technician };
+  return {
+    requestId: world.requestId,
+    appointmentId: scheduled.appointment.id,
+    technician,
+    technicianId: seeded.technicianId,
+  };
 }
 
 /**

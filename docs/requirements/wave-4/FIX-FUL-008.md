@@ -1,6 +1,6 @@
 # FIX-FUL-008 - Marketplace Fulfillment: the suspended-assignee rule and the staff takeover (GAP-1, GAP-2)
 
-**Status:** READY  
+**Status:** IN PROGRESS (built on `req/FIX-FUL-008-gap1-gap2`; plan `docs/implementation/FIX-FUL-008-plan.md`)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 20 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
@@ -82,6 +82,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Out of Scope
 
 - The Service Execution half (rule N, Wave 5 plans).
+- *Amended 2026-11-24 (FIX-FUL-008 review m4):* except the narrowing of Service Execution's existing supersession predicate to the takeover's end reason, which the FIX-SVC-002 amendment and its hand-off H-4 assign to this builder (plan D-14).
 - Cancellation, no-show and unfulfilled rules (OD-W4-10 rest).
 
 ## Open Decisions

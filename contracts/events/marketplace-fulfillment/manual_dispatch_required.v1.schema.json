@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:fixora:events:marketplace_fulfillment:manual_dispatch_required:v1",
   "title": "fixora.marketplace_fulfillment.manual_dispatch_required payload, version 1",
-  "description": "Automation could not place the request safely and a person must decide (EscalateManualDispatch, or a fail-closed routing). reason_code is the closed code of the decision record. Registered by FIX-FUL-004 (plan decisions D-1 to D-6). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
+  "description": "Automation could not place the request safely and a person must decide (EscalateManualDispatch, or a fail-closed routing). reason_code is the closed code of the decision record. Registered by FIX-FUL-004 (plan decisions D-1 to D-6). FIX-FUL-008 (plan D-10) added two optional fields in v1 (a compatible additive change, canonical event catalog section 5): ended_assignment_id and assignment_end_reason are present only when the move ended an assignment, which only the staff takeover does (reason_code STAFF_TAKEOVER), and always together (dependentRequired). Identifiers, closed statuses, counts and instants only: never an address, postal code, name, phone number, coordinates, availability window or free text (Marketplace Fulfillment specification sections 9 and 18).",
   "type": "object",
   "additionalProperties": false,
   "required": ["service_request_id", "state", "reason_code", "escalated_at"],
@@ -23,6 +23,18 @@
     "escalated_at": {
       "type": "string",
       "format": "date-time"
+    },
+    "ended_assignment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "assignment_end_reason": {
+      "type": "string",
+      "enum": ["STAFF_TAKEOVER"]
     }
+  },
+  "dependentRequired": {
+    "ended_assignment_id": ["assignment_end_reason"],
+    "assignment_end_reason": ["ended_assignment_id"]
   }
 }

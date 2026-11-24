@@ -117,17 +117,23 @@ export function createWorld(env: {
   // technician identity: both directions, scripted by the test
   const userOfTech = new Map<string, string>();
   const techOfUser = new Map<string, string[]>();
+  /** FIX-FUL-008 GAP-1: technician rows whose Supply status is not ACTIVE (still working rows). */
+  const suspended = new Set<string>();
+  const activeOf = (userId: string): string[] =>
+    (techOfUser.get(userId) ?? []).filter((id) => !suspended.has(id));
   const availability = new Map<string, readonly TimeSpan[]>();
   const findingOverride = new Map<
     string,
     (request: { serviceRequestId: string }) => EligibilityFinding | Error | null
   >();
-  const calls = { assessOne: 0 };
+  const calls = { assessOne: 0, standing: 0 };
   /** Awaited at the start of every technician identity lookup: a test holds a command before its first read. */
   const hooks: {
     identity: ((userId: string) => Promise<void>) | undefined;
     owner: ((technicianId: string) => Promise<void>) | undefined;
-  } = { identity: undefined, owner: undefined };
+    /** FIX-FUL-008 review m5c: called at every standing read (a test records what is open then). */
+    standing: (() => void) | undefined;
+  } = { identity: undefined, owner: undefined, standing: undefined };
 
   function technician(technicianId: string = randomUUID()): {
     technicianId: string;
@@ -188,6 +194,11 @@ export function createWorld(env: {
           await hooks.identity?.(userId);
           return techOfUser.get(userId) ?? [];
         },
+        activeTechniciansOfUser: async (userId) => {
+          calls.standing += 1;
+          hooks.standing?.();
+          return Promise.resolve(activeOf(userId));
+        },
         userOfTechnician: async (technicianId) => {
           await hooks.owner?.(technicianId);
           return userOfTech.get(technicianId) ?? null;
@@ -213,6 +224,7 @@ export function createWorld(env: {
       ...(options.noPool === true ? {} : { pool }),
       technicians: {
         techniciansOfUser: (userId) => Promise.resolve(techOfUser.get(userId) ?? []),
+        activeTechniciansOfUser: (userId) => Promise.resolve(activeOf(userId)),
         userOfTechnician: (technicianId) => Promise.resolve(userOfTech.get(technicianId) ?? null),
       },
       matching: { wired: options.wired ?? true },
@@ -388,6 +400,7 @@ export function createWorld(env: {
     findingOverride,
     userOfTech,
     techOfUser,
+    suspended,
     setNow: (date: Date) => {
       clockNow = date;
     },

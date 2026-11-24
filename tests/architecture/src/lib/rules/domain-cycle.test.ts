@@ -137,7 +137,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
         pkg.declaredPorts.map((port) => `${pkg.dir} ${port.port} ${port.provider}`),
       );
     // FIX-ID-004 D11 adds Customer & Identity's RetentionHolds query port on Trust & Risk;
-    // FIX-DIAG-010 adds Diagnosis's TradeCatalog query port on Marketplace Supply
+    // FIX-DIAG-010 adds Diagnosis's TradeCatalog query port on Marketplace Supply;
+    // FIX-TECH-020 adds Fulfillment's RegionTimeZone query port on Home Intelligence
     expect(declared).toEqual([
       'domains/customer-identity RetentionHolds trust-risk',
       'domains/diagnosis-ai MediaConsent customer-identity',
@@ -145,6 +146,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/diagnosis-ai RetentionHold trust-risk',
       'domains/diagnosis-ai TradeCatalog marketplace-supply',
       'domains/home-intelligence WaitlistConsent customer-identity',
+      'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
     ]);
     expect(domainCycleRule(workspace)).toEqual([]);
   });

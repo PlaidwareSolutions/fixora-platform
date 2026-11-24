@@ -51,16 +51,9 @@ export interface JobView {
   readonly timeZone: string | null;
 }
 
-const MAX_ARRIVAL_MINUTES = 24 * 60;
-
-/** Read as untrusted: a whole number of minutes, at least 1 and at most a day; anything else is none. */
+/** Read as untrusted: a whole number of minutes, at least 1 (the contract's bound); anything else is none. */
 function arrivalOf(value: unknown): number | null {
-  return typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= MAX_ARRIVAL_MINUTES
-    ? value
-    : null;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null;
 }
 
 export function toJob(item: TechnicianAssignmentListItem): JobView {

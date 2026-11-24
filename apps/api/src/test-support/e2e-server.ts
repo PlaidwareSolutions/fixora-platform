@@ -81,6 +81,7 @@ import {
   composeFulfillmentApplication,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  activeTechnicianIdsOf,
   createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
@@ -800,10 +801,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
-            activeTechnicianIdsOfUser: async (userId) =>
-              (await fulfillmentSupply.techniciansOfUser(userId))
-                .filter((row) => row.status === 'ACTIVE')
-                .map((row) => row.technicianId),
+            activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
             // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
             diagnosisCase: (caseId, propertyId) =>

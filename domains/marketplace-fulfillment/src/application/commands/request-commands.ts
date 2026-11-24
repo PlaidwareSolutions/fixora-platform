@@ -443,7 +443,11 @@ export async function cancelServiceRequest(
     }
     const active = await runtime.assignments.loadActiveAssignment(tx, requestId);
     if (active !== undefined) {
-      const ended = endAssignment(active, { request: saved, endedAt: now });
+      const ended = endAssignment(active, {
+        request: saved,
+        endedAt: now,
+        reason: 'REQUEST_CANCELLED',
+      });
       await runtime.assignments.endAssignment(tx, ended.end);
       records.push(ended.transition);
     }

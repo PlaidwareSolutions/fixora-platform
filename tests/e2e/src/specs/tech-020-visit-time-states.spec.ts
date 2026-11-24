@@ -346,9 +346,10 @@ test.describe('Set the visit time (mocked states)', () => {
     [
       'the length',
       422,
+      // review M1: the window sent WAS the stated length, so no other start would be accepted
       error('FULFILLMENT_APPOINTMENT_WINDOW_INVALID', { reason: 'LENGTH' }),
-      'notice:window_length',
-      'exactly the length Fixora sets',
+      'visit_job_not_bookable',
+      'Choosing another time would not change this',
     ],
     [
       'outside the availability',
@@ -363,8 +364,8 @@ test.describe('Set the visit time (mocked states)', () => {
       'booking rules (the homeowner times are too soon)',
       422,
       error('FULFILLMENT_APPOINTMENT_WINDOW_INVALID', { reason: 'TOO_SOON' }),
-      'notice:window_rules_sooner',
-      'sooner than Fixora allows for booking this visit',
+      'visit_window_rules_sooner',
+      'Choosing another time would not change this',
     ],
     [
       'an overlap',
@@ -416,10 +417,15 @@ test.describe('Set the visit time (mocked states)', () => {
       await expect(result).toContainText(text);
       await expect(result).toContainText('Nothing was changed');
       await expect(page.getByTestId('back-to-jobs')).toBeVisible();
-      // review 4: a window refusal returns to the choice, with the job read again
+      // review 4: a window refusal returns to the choice, with the job read again; review M1: a
+      // refusal no other start can cure does not, and points to Fixora
       if (kind.startsWith('notice:')) {
         await expect(page.getByTestId('visit-form')).toBeVisible();
         await expect(result).toBeFocused();
+      } else if (kind === 'visit_job_not_bookable' || kind === 'visit_window_rules_sooner') {
+        await expect(result).toContainText('Contact Fixora');
+        await expect(page.getByTestId('visit-form')).toHaveCount(0);
+        await expect(page.getByTestId('visit-choose-again')).toHaveCount(0);
       }
       // no block reason or server text is shown
       expect(await page.locator('main').innerText()).not.toMatch(/CREDENTIAL_EXPIRED|ops_review/);

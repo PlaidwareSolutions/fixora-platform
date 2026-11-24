@@ -48,3 +48,11 @@ export const cancelRequest = (request: ServiceRequest) => requestMove(request, '
 
 /** No command (A-2): a legal move whose trigger arrives with FIX-FUL-004's time-driven jobs. */
 export const markUnfulfilled = (request: ServiceRequest) => requestMove(request, 'markUnfulfilled');
+
+/**
+ * FIX-FUL-008 (founder round 17, GAP-2): the staff takeover, `ASSIGNED|SCHEDULED -> MANUAL_DISPATCH`.
+ * Reachable only through `TakeOverServiceRequest`, which ends the assignment (`STAFF_TAKEOVER`),
+ * withdraws the open offers and cancels the cancellable visits in the same transaction.
+ */
+export const takeOverAssignment = (request: ServiceRequest) =>
+  requestMove(request, 'takeOverAssignment');

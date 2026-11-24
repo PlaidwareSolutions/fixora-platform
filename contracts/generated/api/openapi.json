@@ -18358,6 +18358,7 @@
           "DIAGNOSIS_RESULT_NOT_READY",
           "DIAGNOSIS_STORAGE_UNAVAILABLE",
           "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_REQUEST_INVALID",
           "INTERNAL_UNEXPECTED"
         ]
@@ -19280,6 +19281,132 @@
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/service-requests/{requestId}/take-over": {
+      "post": {
+        "operationId": "takeOverServiceRequest",
+        "summary": "Take over an assigned or scheduled request (staff)",
+        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOverServiceRequestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request back in manual dispatch, the assignment the takeover ended and the visits it cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TakeOverServiceRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
           "FULFILLMENT_WRITE_CONFLICT",
           "FULFILLMENT_WRITE_REJECTED",
@@ -29806,14 +29933,6 @@
           "allowed_actions": {
             "$ref": "#/components/schemas/TechnicianAppointmentActions"
           },
-          "arrival_window_minutes": {
-            "description": "FIX-TECH-020, on getTechnicianAppointment only (never on a list row): the decided arrival-window length (minutes) of the scheduling version that applies to this request's stored scope, asked as the scheduling command asks it (its own context builder, a preview that records nothing, the decided values of the version named). A window the technician sends must be exactly this long. Null when no version is active or the value cannot be read: the command would refuse then too.",
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1
-          },
           "time_zone": {
             "description": "FIX-TECH-020, on getTechnicianAppointment only: the IANA time zone of the request's service region (its market's zone, read from Home Intelligence), for display only: every instant stays UTC on the wire and every rule compares instants. Null when unknown.",
             "type": [
@@ -30540,6 +30659,104 @@
           }
         }
       },
+      "StaffAssignmentResponse": {
+        "description": "An assignment as staff see it. end_reason (FIX-FUL-008) says why it ended: REQUEST_CANCELLED, STAFF_TAKEOVER, or UNRECORDED for an assignment ended before the reason was stored; null while live.",
+        "type": "object",
+        "required": [
+          "id",
+          "match_candidate_id",
+          "service_request_id",
+          "assigned_at",
+          "ended_at",
+          "end_reason",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "match_candidate_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "end_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "REQUEST_CANCELLED",
+              "STAFF_TAKEOVER",
+              "UNRECORDED",
+              null
+            ]
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "TakeOverServiceRequestRequest": {
+        "description": "The request version the staff member read (the dispatch exception list carries it) and a closed reason code (never free text).",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          }
+        }
+      },
+      "TakeOverServiceRequestResponse": {
+        "description": "The request back in MANUAL_DISPATCH, the assignment the takeover ended (end_reason STAFF_TAKEOVER) and the ids of the visits it cancelled.",
+        "type": "object",
+        "required": [
+          "request",
+          "ended_assignment",
+          "cancelled_appointment_ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/ServiceRequestResponse"
+          },
+          "ended_assignment": {
+            "$ref": "#/components/schemas/StaffAssignmentResponse"
+          },
+          "cancelled_appointment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "AssignTechnicianResponse": {
         "description": "The assignment a manual dispatch created and the request as it now is.",
         "type": "object",
@@ -30551,43 +30768,7 @@
         "properties": {
           "assignment": {
             "type": "object",
-            "required": [
-              "id",
-              "match_candidate_id",
-              "service_request_id",
-              "assigned_at",
-              "ended_at",
-              "version"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "match_candidate_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "service_request_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "assigned_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "ended_at": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              },
-              "version": {
-                "type": "integer"
-              }
-            }
+            "$ref": "#/components/schemas/StaffAssignmentResponse"
           },
           "request": {
             "type": "object",

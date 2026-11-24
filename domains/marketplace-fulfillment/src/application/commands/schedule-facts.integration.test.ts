@@ -91,7 +91,9 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
       done.data.appointment.id,
       ALL_WORDS,
     );
-    expect([read.arrival_window_minutes, read.time_zone]).toEqual([120, 'America/Chicago']);
+    // review m1: the single read states the zone only (no second preview for a length no screen reads)
+    expect(read.time_zone).toBe('America/Chicago');
+    expect(Object.keys(read)).not.toContain('arrival_window_minutes');
     // the list rows of the schedule never carry them (the single read is their place)
     const rows = await app.queries.listMyAppointments(t.userId, EVERY_ROW);
     expect(rows.every((r) => !('arrival_window_minutes' in r) && !('time_zone' in r))).toBe(true);
@@ -125,6 +127,42 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
       }),
     );
     expect(done.data.appointment.state).toBe('CONFIRMED');
+  });
+
+  test('review M1: a version activated after booking that DENIES the request (too soon, too short) states no length, and the command refuses every start', async () => {
+    const t = world.technician();
+    const job = await world.seedAssigned(t.technicianId);
+    const start = at('2026-11-12T10:00:00Z');
+    const cases = [
+      // the homeowner window starts 45 hours after the request: a two-day lead makes it too soon
+      { values: { leadDays: 2 }, reason: 'TOO_SOON', length: 120 },
+      // an arrival length longer than the homeowner's 8-hour window: too short, whatever the start
+      { values: { arrivalWindowMinutes: 600 }, reason: 'LENGTH', length: 600 },
+    ];
+    for (const c of cases) {
+      const { app } = world.build({
+        active: {
+          ...ALL,
+          'fulfillment.scheduling': { ...ALL['fulfillment.scheduling'], ...c.values },
+        },
+      });
+      expect((await jobOf(app, t.userId, job.requestId)).arrival_window_minutes).toBeNull();
+      const refused = await appRejection(
+        inTx((tx) =>
+          app.commands.scheduleAppointment(tx, {
+            actor: user(t.userId),
+            operationId: randomUUID(),
+            requestId: job.requestId,
+            windowStartsAt: start,
+            windowEndsAt: new Date(start.getTime() + c.length * 60_000),
+          }),
+        ),
+      );
+      expect([refused.code, refused.details]).toEqual([
+        'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
+        { reason: c.reason },
+      ]);
+    }
   });
 
   test('null wherever the command would refuse for the policy: no version, unreadable values, no preview', async () => {
@@ -193,6 +231,58 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
       return { seen, database };
     }
 
+    test('review m2: the single read keeps one transaction, one preview, one values read, one pool read and ONE zone read, none with the transaction open', async () => {
+      const t = world.technician();
+      const job = await world.seedAssigned(t.technicianId, { serviceRegionId: REGION });
+      const start = at('2026-11-12T10:00:00Z');
+      const done = await inTx((tx) =>
+        world.build().app.commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId: job.requestId,
+          windowStartsAt: start,
+          windowEndsAt: new Date(start.getTime() + 120 * 60_000),
+        }),
+      );
+      const { seen, database } = counting();
+      const zones = zonePort(() => seen.open);
+      let values = 0;
+      let openAtValues = -1;
+      const counted = world.build({
+        database,
+        regionTimeZones: zones.port,
+        policyOptions: {
+          onValuesOf: () => {
+            values += 1;
+            openAtValues = Math.max(openAtValues, seen.open);
+          },
+        },
+      });
+      let openAtPreview = -1;
+      const standing = world.calls.standing;
+      const previews = counted.policy.previews.length;
+      const original = counted.policy.preview?.bind(counted.policy);
+      if (original === undefined) throw new Error('the fixture port previews');
+      (counted.policy as { preview: typeof original }).preview = (request) => {
+        openAtPreview = Math.max(openAtPreview, seen.open);
+        return original(request);
+      };
+      const read = await counted.app.queries.getTechnicianAppointment(
+        t.userId,
+        done.data.appointment.id,
+        ALL_WORDS,
+      );
+      expect(read.time_zone).toBe('America/Chicago');
+      expect(seen.transactions).toBe(1);
+      expect(seen.statements).toBeLessThanOrEqual(7);
+      expect(counted.policy.previews.length - previews).toBe(1);
+      expect(values).toBe(1);
+      expect(zones.calls).toEqual([{ ids: [REGION], open: 0 }]);
+      expect([openAtPreview, openAtValues]).toEqual([0, 0]);
+      // merged with FIX-FUL-008: its one standing read joins the bound, outside the transaction too
+      expect(world.calls.standing - standing).toBe(1);
+    });
+
     test('a page of jobs: four statements, one preview per distinct scope, one values read per version, one zone read, none inside the transaction', async () => {
       const t = world.technician();
       for (let i = 0; i < 4; i += 1) {
@@ -218,8 +308,11 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
         openAtPreview = Math.max(openAtPreview, seen.open);
         return original(request);
       };
+      const standing = world.calls.standing;
       const page = await counted.app.queries.listMyAssignments(t.userId, EVERY_ROW, { limit: 50 });
       expect(page.assignments).toHaveLength(5);
+      // merged with FIX-FUL-008: one standing read per page, before the transaction
+      expect(world.calls.standing - standing).toBe(1);
       expect(seen).toMatchObject({ transactions: 1, statements: 4 });
       expect(counted.policy.previews.length - previews).toBe(2); // two distinct scopes
       expect(values).toBe(1); // one version

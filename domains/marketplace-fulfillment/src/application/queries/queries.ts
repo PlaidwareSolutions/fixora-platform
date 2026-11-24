@@ -24,7 +24,11 @@ import {
   isLiveAppointment,
   openAppointment,
 } from '../../domain/state-machines/appointment-operations.js';
-import type { VisitAction } from '../../domain/state-machines/visit-allowance.js';
+import {
+  type AssigneeStanding,
+  type VisitAction,
+  assigneeMayAct,
+} from '../../domain/state-machines/visit-allowance.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
@@ -482,23 +486,22 @@ export async function technicianAppointmentView(
   runtime: FulfillmentRuntime,
   gathered: TechnicianVisit,
   permitted: ReadonlySet<VisitAction>,
+  standing: AssigneeStanding,
   zones?: RegionTimeZonePort,
 ): Promise<TechnicianAppointmentDto> {
   const allowed = await visitAllowance(
     runtime,
     gathered.visit,
-    { side: 'TECHNICIAN', isParty: true, permitted },
+    { side: 'TECHNICIAN', isParty: true, permitted, standing },
     gathered.reschedule,
   );
-  // FIX-TECH-020: the arrival length and the zone, after the transaction closed (review M3)
+  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
+  // stated here (review m1): no screen reads it from this read, and asking it would need a second
+  // preview beside the allowance's
   const { request } = gathered.visit;
-  const arrival = await arrivalMinutesByRequest(runtime, [
-    { request, windows: gathered.reschedule.homeownerWindows },
-  ]);
   const zone = await timeZonesByRegion(zones, [request.serviceRegionId]);
   return Object.freeze({
     ...toTechnicianAppointmentDto(gathered.visit.appointment, allowed),
-    arrival_window_minutes: arrival.get(request.id) ?? null,
     time_zone:
       request.serviceRegionId === null ? null : (zone.get(request.serviceRegionId) ?? null),
   });
@@ -515,6 +518,8 @@ export async function listMyAppointments(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   rows: TechnicianRows,
+  /** FIX-FUL-008 GAP-1: the caller's rows in good standing, read before the transaction opened. */
+  active: ReadonlySet<string>,
 ): Promise<readonly TechnicianAppointmentDto[]> {
   if (rows.size === 0) return Object.freeze([]);
   const list = await runtime.appointments.listAppointmentsForTechnician(
@@ -540,6 +545,7 @@ export async function listMyAppointments(
         side: 'TECHNICIAN',
         isParty: true,
         permitted: rows.get(assignment.technicianId) ?? NO_ACTIONS,
+        standing: active.has(assignment.technicianId) ? 'ACTIVE' : 'NOT_ACTIVE',
       },
     );
     views.push(toTechnicianAppointmentDto(appointment, allowed));
@@ -626,6 +632,8 @@ export async function gatherMyAssignments(
   tx: Transaction,
   rows: TechnicianRows,
   page: AssignmentPage,
+  /** FIX-FUL-008 GAP-1: the caller's rows in good standing, read before the transaction opened. */
+  active: ReadonlySet<string>,
 ): Promise<GatheredAssignments> {
   if (!Number.isSafeInteger(page.limit) || page.limit < 1 || page.limit > LIST_LIMIT) {
     throw requestInvalid(['limit']);
@@ -657,9 +665,10 @@ export async function gatherMyAssignments(
       Object.freeze({
         ...toTechnicianAssignmentDto(assignment, request, windows.get(request.id) ?? []),
         current_appointment_id: current?.id ?? null,
-        can_schedule: accepts(() =>
-          openAppointment({ request, assignment, otherAppointments: own }),
-        ),
+        // GAP-1: the scheduling command refuses an assignee not in good standing (the same predicate)
+        can_schedule:
+          assigneeMayAct(active.has(assignment.technicianId) ? 'ACTIVE' : 'NOT_ACTIVE') &&
+          accepts(() => openAppointment({ request, assignment, otherAppointments: own })),
       }),
     );
   }

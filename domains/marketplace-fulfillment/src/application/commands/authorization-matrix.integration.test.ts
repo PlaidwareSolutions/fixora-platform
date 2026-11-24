@@ -323,6 +323,26 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       otherwise: 'TypeError',
     },
     {
+      // FIX-FUL-008 (GAP-2): any user may be the audited script's actor at the command layer; the
+      // route's staff key, factors and recent sign-in are the HTTP matrix's
+      command: 'takeOverServiceRequest',
+      make: scheduled,
+      run: async (ctx, actor) => {
+        const version = (await world.loadRequest(ctx.requestId)).version;
+        return inTx((tx) =>
+          app.commands.takeOverServiceRequest(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            expectedVersion: version,
+            reasonCode: 'TEST_TAKEOVER',
+          }),
+        );
+      },
+      expect: ALL_USERS,
+      otherwise: 'TypeError',
+    },
+    {
       command: 'withdrawAdmission',
       make: async () => {
         const ctx = await offering();

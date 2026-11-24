@@ -179,13 +179,12 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
           'version',
           'window_ends_at',
           'window_starts_at',
-          // FIX-TECH-020: the single read alone; this harness composes no scheduling version and no
-          // zone source, so both are null (the domain suite and the browser proof read real values)
-          'arrival_window_minutes',
+          // FIX-TECH-020: the single read alone states the zone; this harness composes no zone
+          // source, so it is null (the domain suite and the browser proof read real values)
           'time_zone',
         ].sort(),
       );
-      expect([got.data.arrival_window_minutes, got.data.time_zone]).toEqual([null, null]);
+      expect(got.data.time_zone).toBeNull();
       // the list carries the same words for the same row
       const list = await get('listMyAppointments', '/technician/appointments', companyA.tech);
       const row = (list.data.appointments as { id: string; allowed_actions: string[] }[]).find(
@@ -199,7 +198,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     const mine = await seed();
     const ended = await seed();
     await sql(
-      "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute' WHERE id = $1",
+      "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute', end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
       [ended.assignmentId],
     );
     const answers = new Set<string>();
@@ -359,7 +358,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       });
       const ended = await seed({ tech: listerTech });
       await sql(
-        "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute' WHERE id = $1",
+        "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute', end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
         [ended.assignmentId],
       );
       await seed({ tech: colleagueTechnicianId });

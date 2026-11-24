@@ -124,14 +124,14 @@ async function offeredStarts(page: Page): Promise<number[]> {
 }
 
 /**
- * Chooses the SECOND offered start of the first offered day (one start, as a person does; the end is
+ * Chooses the FIRST offered start of the first offered day (one start, as a person does; the end is
  * the app's, from the server's arrival length) and returns it.
  */
 async function chooseStart(page: Page): Promise<string> {
   const day = page.getByTestId('visit-date');
   await day.selectOption({ index: 1 });
   const start = page.getByTestId('visit-start');
-  await start.selectOption({ index: 2 });
+  await start.selectOption({ index: 1 });
   const value = await start.inputValue();
   await expect(page.getByTestId('visit-preview')).toContainText('Arrive between');
   return value;
@@ -232,7 +232,10 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
       expect(at + 120 * 60_000).toBeLessThanOrEqual(Date.parse(home.ends_at));
       expect(at).toBeGreaterThan(Date.now() - 60_000);
     }
-    expect(offered).not.toContain(Date.parse(home.ends_at) - 60 * 60_000);
+    // the latest offered start is the last one whose whole window fits; one step later would not
+    const last = offered.at(-1) ?? 0;
+    expect(last + 120 * 60_000).toBeLessThanOrEqual(Date.parse(home.ends_at));
+    expect(last + 30 * 60_000 + 120 * 60_000).toBeGreaterThan(Date.parse(home.ends_at));
     await expect(page.locator('#visit-start option').nth(1)).toHaveText(/ C[SD]T$/);
     const chosen = await chooseStart(page);
     // a double tap: two synchronous clicks before the page re-renders

@@ -20,11 +20,14 @@ export interface AssignmentContext {
   readonly technicianId: string;
   /** When Fulfillment made the assignment. */
   readonly assignedAt: Date;
-  /**
-   * When Fulfillment ended the assignment; `null` while it is live. Fulfillment stores no end reason
-   * yet (review M2): the GAP-2 takeover, once built, must expose one.
-   */
+  /** When Fulfillment ended the assignment; `null` while it is live. */
   readonly endedAt: Date | null;
+  /**
+   * Why Fulfillment ended it, as Fulfillment states it (FIX-FUL-008), `null` while live. Only
+   * `STAFF_TAKEOVER` (the GAP-2 takeover, founder round 17) matters here: rule N supersedes on it and
+   * on nothing else (`ASSIGNMENT_ENDED_BY_TAKEOVER`).
+   */
+  readonly endReason: string | null;
   /** The Fulfillment state of the assignment's service request, as read. */
   readonly serviceRequestState: string;
   readonly liveAppointment: LiveAppointmentFact | null;

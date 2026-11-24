@@ -73,6 +73,10 @@ import {
   withdrawAdmission,
 } from '../application/commands/withdraw-admission.js';
 import {
+  type TakeOverServiceRequestInput,
+  takeOverServiceRequest,
+} from '../application/commands/takeover-commands.js';
+import {
   type CancelServiceRequestInput,
   type CreateServiceRequestInput,
   type EscalateManualDispatchInput,
@@ -85,6 +89,8 @@ import {
 import {
   FULFILLMENT_COMMANDS_COUNTER,
   type FulfillmentRuntime,
+  activeTechnicianIdsOf,
+  standingOf,
 } from '../application/commands/runtime.js';
 import {
   type AssignmentPage,
@@ -116,6 +122,7 @@ import {
 } from '../application/queries/booking-offer.js';
 import type { VisitAction } from '../domain/state-machines/visit-allowance.js';
 import { isUuid } from '../domain/value-objects/checks.js';
+import type { AssignmentEndReason } from '../domain/value-objects/vocabulary.js';
 import { appointmentRepository } from '../infrastructure/repositories/appointment-repository.js';
 import { assignmentRepository } from '../infrastructure/repositories/assignment-repository.js';
 import { dispatchAttemptRepository } from '../infrastructure/repositories/dispatch-attempt-repository.js';
@@ -237,6 +244,11 @@ export type {
   OfferedWindowDto,
 } from '../application/queries/booking-offer.js';
 export type { AppointmentSide } from '../application/commands/appointment-commands.js';
+export type { TakeOverServiceRequestResult } from '../application/commands/takeover-commands.js';
+export {
+  ASSIGNMENT_END_REASONS,
+  type AssignmentEndReason,
+} from '../domain/value-objects/vocabulary.js';
 
 /**
  * What a route needs about a request BEFORE its transaction opens (ADR-0011 S5: the resource a
@@ -263,11 +275,14 @@ export interface AssignmentContextFacts {
   readonly technicianId: string;
   /** When the assignment was made: a reassignment is an assignment made after another ended. */
   readonly assignedAt: Date;
-  /**
-   * When the assignment ended; `null` while live. Fulfillment stores no end REASON (migration 0041:
-   * nothing defined one): a cancellation and, once built, the GAP-2 takeover both only set it.
-   */
+  /** When the assignment ended; `null` while live. */
   readonly endedAt: Date | null;
+  /**
+   * Why it ended (FIX-FUL-008 D-9), `null` while live: `REQUEST_CANCELLED`, `STAFF_TAKEOVER` (the
+   * GAP-2 takeover, the only end Service Execution's rule N supersedes on) or `UNRECORDED` (ended
+   * before the reason was stored).
+   */
+  readonly endReason: AssignmentEndReason | null;
   /** The state of the assignment's service request, as stored. */
   readonly serviceRequestState: string;
   /**
@@ -338,6 +353,11 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: CancelServiceRequestInput,
     ) => ReturnType<typeof cancelServiceRequest>;
+    /** FIX-FUL-008 (GAP-2): the staff takeover of an assigned or scheduled request. */
+    readonly takeOverServiceRequest: (
+      tx: Transaction,
+      input: TakeOverServiceRequestInput,
+    ) => ReturnType<typeof takeOverServiceRequest>;
     // Part B
     readonly acceptJobOffer: (
       tx: Transaction,
@@ -549,6 +569,7 @@ export function composeFulfillmentApplication(
     offerJob: (tx, input) => offerJob(runtime, tx, input),
     escalateManualDispatch: (tx, input) => escalateManualDispatch(runtime, tx, input),
     cancelServiceRequest: (tx, input) => cancelServiceRequest(runtime, tx, input),
+    takeOverServiceRequest: (tx, input) => takeOverServiceRequest(runtime, tx, input),
     acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
     declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
     expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),
@@ -593,22 +614,34 @@ export function composeFulfillmentApplication(
       ),
     appointmentAssignee: (userId, appointmentId) =>
       read((tx) => appointmentAssignee(runtime, tx, userId, appointmentId)),
-    getTechnicianAppointment: async (userId, appointmentId, permitted, proven) =>
-      technicianAppointmentView(
+    // FIX-FUL-008 GAP-1: the assignee's standing is read after the transaction closed (D-14)
+    getTechnicianAppointment: async (userId, appointmentId, permitted, proven) => {
+      const gathered = await read((tx) =>
+        gatherTechnicianVisit(runtime, tx, userId, appointmentId, proven),
+      );
+      return technicianAppointmentView(
         runtime,
-        await read((tx) => gatherTechnicianVisit(runtime, tx, userId, appointmentId, proven)),
+        gathered,
         permitted,
+        await standingOf(runtime, userId, gathered.visit.assignment.technicianId),
+        // FIX-TECH-020: the zone, read after the transaction closed
         deps.regionTimeZones,
-      ),
-    // the organizations are resolved BEFORE the read transaction opens (no authorizer call inside it)
+      );
+    },
+    // the organizations, and (FIX-FUL-008 GAP-1) the caller's standing, are read BEFORE the read
+    // transaction opens: no authorizer or Supply call while a Fulfillment connection is held
     listMyAppointments: async (userId, scope) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
-      return read((tx) => listMyAppointments(runtime, tx, rows));
+      if (rows.size === 0) return Object.freeze([]);
+      const active = await activeTechnicianIdsOf(runtime, userId);
+      return read((tx) => listMyAppointments(runtime, tx, rows, active));
     },
     listMyAssignments: async (userId, scope, page) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
+      const active =
+        rows.size === 0 ? new Set<string>() : await activeTechnicianIdsOf(runtime, userId);
       // FIX-TECH-020: the arrival length and the zone after the read transaction closed
-      const gathered = await read((tx) => gatherMyAssignments(runtime, tx, rows, page));
+      const gathered = await read((tx) => gatherMyAssignments(runtime, tx, rows, page, active));
       return listMyAssignments(runtime, gathered, deps.regionTimeZones);
     },
     getTechnicianEta: (requestId) => read((tx) => getTechnicianEta(runtime, tx, requestId)),
@@ -653,6 +686,7 @@ export function composeFulfillmentApplication(
           technicianId: assignment.technicianId,
           assignedAt: assignment.assignedAt,
           endedAt: assignment.endedAt,
+          endReason: assignment.endReason,
           serviceRequestState: request.state,
           liveAppointment:
             live === undefined

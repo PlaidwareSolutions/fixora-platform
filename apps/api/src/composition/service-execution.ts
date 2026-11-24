@@ -29,6 +29,8 @@ export interface FulfillmentContextLookups {
         readonly technicianId: string;
         readonly assignedAt: Date;
         readonly endedAt: Date | null;
+        /** FIX-FUL-008: why it ended (Fulfillment's closed code), `null` while live. */
+        readonly endReason: string | null;
         readonly serviceRequestState: string;
         readonly liveAppointment: { readonly appointmentId: string; readonly state: string } | null;
       }
@@ -56,6 +58,7 @@ export function createServiceFulfillmentAdapter(
             technicianId: found.technicianId,
             assignedAt: found.assignedAt,
             endedAt: found.endedAt,
+            endReason: found.endReason,
             serviceRequestState: found.serviceRequestState,
             liveAppointment: found.liveAppointment,
           });

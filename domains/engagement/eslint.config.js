@@ -1,6 +1,6 @@
-import { base } from '@fixora/eslint-config';
+import { node } from '@fixora/eslint-config';
 
 export default [
-  ...base,
+  ...node,
   { languageOptions: { parserOptions: { tsconfigRootDir: import.meta.dirname } } },
 ];

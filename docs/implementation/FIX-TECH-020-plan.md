@@ -124,7 +124,7 @@ None blocking. Two gaps registered in `docs/execution/wave-4/founder-decisions-n
 
 B1, B8 and B10 were broken in one build of the app (three different code paths) and each named browser test failed on its own assertion.
 
-### 7.3 Not run or not verified
+### 7.3 Not run or not verified (first round; **superseded by 8.5 and 9.3**)
 
 The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the chromium browser project (no homeowner file changed; the homeowner page is asserted from the technician project); `platform/database` integration (no migration or database code touched); any apps/api integration suite (no server or shared harness changed); anything deployed. `apps/api/dist/e2e` had to be rebuilt by hand (`tsc -p tsconfig.e2e.json`): `pnpm build` does not build it and the copy in the worktree predated FIX-SUP-006.
 
@@ -150,14 +150,14 @@ The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction)
 | --- | --- | --- | --- | --- |
 | `TechnicianAssignmentListItem` | `arrival_window_minutes` | `integer \| null`, min 1 | always | `schedulingAsk` -> `previewPolicy` -> `valuesOf` -> `arrivalMinutesOf` (the schedule command's path), per distinct scope |
 | `TechnicianAssignmentListItem` | `time_zone` | `string \| null`, max 64 | always | `RegionTimeZonePort` over Home Intelligence `ListMarkets` (region -> its market's `time_zone`) |
-| `TechnicianAppointmentResponse` | `arrival_window_minutes`, `time_zone` | as above | `getTechnicianAppointment` only | as above, for the appointment's request |
+| `TechnicianAppointmentResponse` | `time_zone` (the arrival length was removed from this read in round 3, m1) | as above | `getTechnicianAppointment` only | as above, for the appointment's request |
 
 ### 8.3 Call bounds before and after
 
 | Read | Before (FIX-FUL-007 pins) | After |
 | --- | --- | --- |
 | `listMyAssignments`, any page length | 1 transaction, 4 statements; no outside call | 1 transaction, **4 statements (unchanged)**; after it closes: **1 preview per distinct scope, 1 values read per version, 1 zone read** (Home Intelligence `ListMarkets`, one transaction); none while the transaction is open (pinned: `schedule-facts.integration.test.ts` "bounds") |
-| `getTechnicianAppointment` | 1 transaction, at most 7 statements; 1 preview, 1 values read, 1 pool read, none inside | statements unchanged; **2 previews (+1), up to 2 values reads (+1), 1 pool read, 1 zone read (+1)**, none inside the transaction (pin in `visit-allowance.integration.test.ts` moved from 1 to 2 previews) |
+| `getTechnicianAppointment` | 1 transaction, at most 7 statements; 1 preview, 1 values read, 1 pool read, none inside | round 2: 2 previews, 2 values reads, 1 zone read. **Round 3 (m1): back to 1 preview and 1 values read (no arrival length on this read), plus 1 zone read (+1)**, none with the transaction open; pinned by `schedule-facts.integration.test.ts` "review m2" (previews, values reads, zone reads, statements, and the open-transaction count at each outside call); the `visit-allowance` pin is back at 1 preview |
 | `listMyAppointments` | 3 statements, no outside call | unchanged (no new field on its rows) |
 
 ### 8.4 DST behaviour (America/Chicago, `lib/zoned-time.test.ts`)
@@ -201,3 +201,78 @@ The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction)
 | C6 | Review 5d: a 503 read as "may or may not" | `visit-time.test.ts` "review 5d" (5) |
 | C7 | Review 4: TOO_SOON without its own words | `visit-time.test.ts` the window refusal table |
 | C8 | No stated length guessed as 120 | `jobs.test.ts` "the arrival length is a whole number of minutes ..." |
+
+## 9. Review record, round 3 (tier STANDARD, one independent reviewer, 2026-11-24)
+
+Verdict: no Blocker, one Major, ten minors; mergeable after fixes. Fixed on the branch (draft PR #408, `origin/main` `666087c0` merged in by the lead).
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| M1 | When the applying version refuses the request itself (TOO_SOON, TOO_FAR, WINDOW_TOO_SHORT: fixed for the request, whatever the start), the list still stated a length, so every offered start was refused and the person looped; WINDOW_TOO_SHORT arrived as LENGTH and the page said the window was not the set length | **Server:** `arrival_window_minutes` is null unless the version ALLOWS the request. The list keeps one preview per distinct scope and one values read per version, and judges each request with the scheduling policy's own pure `evaluate` over the command's own `schedulingAsk` context (the function Trust & Risk runs for the command; no second rule, no extra call). The existing "cannot offer times right now" state then shows. **Client:** a refusal no other start can cure (TOO_SOON, TOO_FAR, and LENGTH when the window sent was the stated length) shows neutral words, "Choosing another time would not change this. Contact Fixora about this job.", and does not return to the choice; a LENGTH refusal of a window that was NOT the stated length (stale or tampered) still returns to the choice with the length read again. Tests: integration "review M1: a version activated after booking that DENIES the request" (a two-day lead: TOO_SOON; a 600-minute length over an 8-hour window: LENGTH; the list states null and the command refuses), unit "review M1" (too soon, too far, too short; one allowed and one denied in one scope), client unit `refusalIsForTheJob`, component "review M1", mocked browser (LENGTH with the stated length and TOO_SOON: no form, no "choose again", "Contact Fixora") |
+| m1 | The single read asked a second preview and values read | Reuse of the allowance's version needs `visitAllowance` (the FIX-FUL-008 seam) to return its decision, so the field was **dropped** from `getTechnicianAppointment` and from `TechnicianAppointmentResponse` (no screen reads it there; never on `main`). The single read is back to 1 preview and 1 values read |
+| m2 | The single read's bounds not pinned as 8.3 states | New `schedule-facts.integration.test.ts` "review m2": one transaction, at most 7 statements, 1 preview, 1 values read, 1 zone read, and the transaction count at the preview, the values read and the zone read all 0 |
+| m3 | A vacuous browser assertion | Replaced: the last offered start plus the stated length fits the homeowner window, and one step later would not |
+| m4 | A meeting that fits but is off the :00/:30 marks could be reported `no_fit` | `offerStarts` also offers the meeting's own (clipped) start and its latest fitting start; DST labelling unchanged (unit "review m4") |
+| m5 | Starts clashing with the technician's own appointments were offered | The form reads `listMyAppointments` once and hides starts whose window overlaps an appointment in `SCHEDULED`, `CONFIRMED`, `EN_ROUTE` or `ARRIVED` (the states the server's calendar check counts), as a display hint only; a failed read hides nothing; all hidden is the new `all_busy` state with a link to the schedule (unit "review m5", component) |
+| m6 | A client maximum the contract does not have | `MAX_ARRIVAL_MINUTES` dropped: any safe integer of at least 1 is kept |
+| m7 | The new port not recorded | Fulfillment specification (the FIX-TECH-020 amendment): a section 11 bullet; ADR-0011 "Wave 4 port" engineering note in the Wave 3 style; `ports:` in `domains/marketplace-fulfillment/manifest.yaml` with the single entry `RegionTimeZone` -> `home-intelligence` `ListMarkets` (`kind: query`); `scripts/validate-workspace.mjs` accepts it (REPO_DOMAIN_MANIFEST_PORT) and the architecture suite passes |
+| m8 | The adapter is not over a facade on the decision pool (P1) | **Recorded, not changed:** the Home Intelligence facade (`createHomeIntelligenceFacade`: `getGeographyPath`, `listServiceRegions`) exposes no market zone, so the adapter stays over the composition-root application query `ListMarkets` (its own read transaction on the request pool). Adding a facade operation would be a second shared-file edit to another domain; the ADR-0011 note names it as the follow-up that restores P1 |
+| m9 | TOO_SOON/TOO_FAR titles spoke of the chosen time | Titles now: "The homeowner's times are sooner/later than Fixora now allows for booking this visit" |
+| m10 | 7.3 stale; no round-3 record | 7.3 marked superseded; this section |
+| note | CONTEXT_INVALID treated as "no version" | Now like the `windowStats` TypeError: the next request of the same scope asks (unit test) |
+| note | The HOME-006 scan | Not changed |
+
+### 9.1 Break-by-hand of round 3 (each reverted from a committed tree; tree clean)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| R1 | Server M1: the length stated whatever the version's outcome for the request | unit "review M1" (2); integration "review M1: a version activated after booking that DENIES the request" |
+| R2 | Note: CONTEXT_INVALID read as "no version" | unit "review note: a context the schema refuses lets the next request of the scope ask" |
+| R3 | Client M1: every refusal returns to the choice | unit "review M1: a refusal no other start can cure"; mocked browser "a refusal for the length ..." and "... booking rules (the homeowner times are too soon) ..." (2 failed) |
+| R4 | m4: the meeting's own and latest fitting starts not offered | unit "a meeting that starts off the step ..." and "review m4" (2) |
+| R5 | m5: clashing starts not hidden | unit "review m5" |
+
+### 9.2 Evidence of round 3
+
+| Suite | Result |
+| --- | --- |
+| Battery: install, build, lint, format:check, typecheck, test:architecture (30), contracts:validate, test:contract, events:validate, bundles:check, check-planning-docs (140), workspace:test (1399 passed, 0 failed) | all exit 0 |
+| Fulfillment unit / integration (whole package) | 24 files, 308 passed / 21 files, 373 passed (`schedule-facts` 7, including "review M1" and "review m2") |
+| API unit; API integration (`fulfillment-visit-read`, `fulfillment-matrix`, `bootstrap`, `tech-006-brief`, `vs-004-book-match-dispatch`) | 48 files, 967 passed; 5 files, 82 passed, 2 expected fail (the GAP-1/GAP-2 pins) |
+| Technician app unit | 33 files, 499 passed, 1 todo |
+| Browser: `tech-020` (4 unmocked, 18 mocked, contract-guarded) | 22 passed |
+| Browser: whole technician project (`--no-deps`) | 131 passed |
+
+**Pins:** the single read's preview pin in `visit-allowance.integration.test.ts` is back at 1 (round 2 had moved it to 2); no route, operation, permission or matrix count moved. `TechnicianAppointmentResponse` lost the round-2 `arrival_window_minutes` (never on `main`).
+
+### 9.3 Not run
+
+The repository-wide `pnpm test:integration` and `pnpm test:e2e`; the chromium browser project (no homeowner file changed); the other apps/api integration suites (the shared harness is unchanged); `platform/database` integration (no migration); anything deployed.
+
+## 10. Merge with FIX-FUL-008 (stack order: #406, #407, #410, #411, then this #408)
+
+Merged `origin/req/FIX-FUL-008-gap1-gap2` into this branch. Six conflicts, each resolved by keeping both lanes:
+
+| File | Resolution |
+| --- | --- |
+| `apps/api/src/bootstrap.ts`, `apps/api/src/test-support/e2e-server.ts` | Both imports kept (`activeTechnicianIdsOf` from FIX-FUL-008, `createRegionTimeZoneAdapter` from this lane) |
+| `queries.ts` | `technicianAppointmentView(runtime, gathered, permitted, standing, zones?)`: FIX-FUL-008's standing feeds the allowance; the zone is read after it, outside the transaction. `gatherMyAssignments(runtime, tx, rows, page, active)` returns this lane's `GatheredAssignments`; FIX-FUL-008's `can_schedule` (`assigneeMayAct` AND the state rule) is kept unchanged inside it |
+| `contracts/application.ts` | The single read: FIX-FUL-008's standing read after the transaction, then the zone port. The job list: the standing read (`activeTechnicianIdsOf`) BEFORE the transaction, the gather inside, the arrival length and the zone AFTER it |
+| Fulfillment specification | Every amendment kept, in order: FIX-FUL-007, FIX-DIAG-010, FIX-FUL-008, then FIX-TECH-020 |
+| ADR-0011 | Both notes kept: the FIX-DIAG-010 Wave 4 port, then this lane's ("Wave 4 port, second") |
+
+**A frozen (non-ACTIVE) assignee.** Its job item still states the arrival length under this lane's rule (the version's answer for the request does not depend on the assignee), but `can_schedule` is false (FIX-FUL-008), and the technician app checks `can_schedule` before the length, so the form is not shown (the "No visit time can be set here right now" state). The appointment read gives it no words (FIX-FUL-008, unchanged).
+
+**Call bounds after the merge (re-derived from the merged code, both lanes' pins hold):**
+
+| Read | Fulfillment transaction | Outside calls (none while the transaction is open) |
+| --- | --- | --- |
+| `listMyAssignments` (any page length) | 1 transaction, 4 statements | before it: 1 standing read (FIX-FUL-008); after it: 1 preview per distinct scope, 1 values read per version, 1 zone read |
+| `getTechnicianAppointment` | 1 transaction, at most 7 statements | after it: 1 standing read (FIX-FUL-008), 1 preview, 1 values read, 1 pool read, 1 zone read |
+| `listMyAppointments` | 1 transaction, 3 statements | before it: 1 standing read (FIX-FUL-008); no other |
+
+The standing count is now also asserted in this lane's two bounds tests (`schedule-facts.integration.test.ts`); FIX-FUL-008's pins in `visit-allowance.integration.test.ts` are unchanged.
+
+**Second merge (FIX-FUL-008 at `c4215a74`)** brought FIX-DIAG-010's `TradeCatalog` into the architecture suite's pinned list of declared ports (`tests/architecture/src/lib/rules/domain-cycle.test.ts`); this lane's `RegionTimeZone` is added after it, in manifest order (6 -> 7 entries).
+
+**Evidence of the stack merge.** Battery: install, build, lint, format:check, typecheck, test:architecture (30), contracts:validate (no regeneration needed), test:contract, events:validate, db:validate (61 migrations, 0060 and 0061 from the stack), bundles:check, check-planning-docs, workspace:test (1422 passed). The whole CI unit step `turbo run test`: 78 of 78 tasks (run with `--concurrency=1`: under a load average above 100, `ai-worker`'s `main.test.ts` and Fulfillment's generated-state test timed out in the parallel run and pass alone). Fulfillment unit 314, whole integration package 22 files, 388 passed. API unit 50 files, 988 passed; API integration (`fulfillment-visit-read`, `fulfillment-matrix`, `bootstrap`, `tech-006-brief`, `vs-004-book-match-dispatch`, `service-routes`, `supply-matrix`) 7 files, 152 passed (FIX-FUL-008 turned the two GAP pins into passing rows). Technician app unit 499 (+1 todo). Browser, whole technician project (now including `ful-008-takeover`): 132 passed.

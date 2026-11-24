@@ -116,7 +116,7 @@ reference), the other thirteen `INTERNAL`. No payload carries an address, a post
 number, coordinates, the homeowner's availability windows or free text. Each event is appended in the
 transaction of its state change by the outbox transition sink; events of one transaction share a
 correlation and are not ordered among themselves (`APPOINTMENT_RESCHEDULED` names its replacement).
-`SERVICE_REQUEST_CANCELLED` (named by the specification's consumed list, produced by none: ambiguity A-1) is **not** registered and not consumed: exactly fourteen events, no consumer without a producer.
+`SERVICE_REQUEST_CANCELLED` (named by the specification's consumed list, produced by none: ambiguity A-1) is **not** registered and not consumed: exactly fourteen events, no consumer without a producer. FIX-FUL-008 added two **optional** fields to `MANUAL_DISPATCH_REQUIRED` v1, a compatible additive change in the same version (canonical event catalog section 5; no consumer is implemented, Operations declares a planned one in `domains/operations/manifest.yaml:66`), always together: `ended_assignment_id` and `assignment_end_reason` (`STAFF_TAKEOVER`), present only when the move into manual dispatch ended an assignment, which only the staff takeover does.
 
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 

@@ -1,0 +1,353 @@
+import * as testing from '@fixora/platform-database/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  DELIVERY_CHANNELS,
+  NOTIFICATION_STATES,
+  OPERATION_AGGREGATES,
+  REVIEW_STATES,
+} from '../../domain/value-objects/vocabulary.js';
+import { refusal, useTestDatabase } from './engagement.test-support.js';
+
+/**
+ * AC-1, AC-2 and AC-4 of FIX-ENG-001 against a real PostgreSQL: migration `0059` creates the seven
+ * entity tables Wave 7 uses and the idempotency table and nothing else (no conversation, message or
+ * referral), no foreign key crosses a schema, no column stores what the founder's decisions and the
+ * open decisions forbid, every table has exactly the columns the plan names, every vocabulary equals
+ * its named CHECK, and the provider reference is never a key.
+ */
+const ENTITY_TABLES = Object.freeze({
+  MessageTemplate: 'message_templates',
+  TemplateVersion: 'template_versions',
+  Notification: 'notifications',
+  DeliveryAttempt: 'delivery_attempts',
+  PreferenceProjection: 'preference_projections',
+  Suppression: 'suppressions',
+  Review: 'reviews',
+} as const);
+
+describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
+  const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
+  const rows = <T extends Record<string, unknown>>(sql: string, params: unknown[] = []) =>
+    inTx(
+      async (tx) =>
+        (await tx.query<T & Record<string, never>>(sql, params as never[])).rows as unknown as T[],
+    );
+  const literalsOf = async (constraint: string): Promise<string[]> => {
+    const [row] = await rows<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conname = $1 AND connamespace = 'engagement'::regnamespace`,
+      [constraint],
+    );
+    expect(row, constraint).toBeDefined();
+    return [...(row?.def ?? '').matchAll(/'([^']+)'::text/g)].map((m) => m[1] ?? '').sort();
+  };
+  const columnNames = async (): Promise<string[]> =>
+    (
+      await rows<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'engagement'`,
+      )
+    ).map((r) => r.column_name);
+
+  test('the Wave 7 entities have their tables, the idempotency table exists, and nothing else: no conversation, message or referral (D-2)', async () => {
+    const tables = (
+      await rows<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'engagement'`,
+      )
+    ).map((r) => r.table_name);
+    expect(tables.sort()).toEqual([...Object.values(ENTITY_TABLES), 'aggregate_operations'].sort());
+    expect(tables.some((name) => /conversation|message$|messages|referral/.test(name))).toBe(false);
+  });
+
+  test('no foreign key leaves the engagement schema, and no other schema points into it (D-3)', async () => {
+    const crossing = await rows<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'f'
+         AND (connamespace = 'engagement'::regnamespace OR confrelid IN
+              (SELECT oid FROM pg_class WHERE relnamespace = 'engagement'::regnamespace))
+         AND (SELECT relnamespace FROM pg_class WHERE oid = conrelid) <>
+             (SELECT relnamespace FROM pg_class WHERE oid = confrelid)`,
+    );
+    expect(crossing).toEqual([]);
+  });
+
+  test('no column stores a contact address, another channel, a score, content, a schedule, a period or a price (D-14)', async () => {
+    const forbidden =
+      /(^|_)(email|phone|sms|push|address|contact|device|token|msisdn|hash|rating|ratings|score|stars?|published|publication|moderat\w*|referral\w*|conversation\w*|answer\w*|variables?|payload|rendered|preview|scheduled|schedule|quiet|frequency|reminder|ttl|duration|window|deadline|expires|retention_days|retention_period|price|amount|payment|fee|cost|role|permission|membership|provider_name|vendor|technician_id|contractor_id)(_|$)/;
+    expect((await columnNames()).filter((name) => forbidden.test(name))).toEqual([]);
+  });
+
+  test('a version column exists on the three roots and nowhere else (D-16)', async () => {
+    const withVersion = (
+      await rows<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.columns
+         WHERE table_schema = 'engagement' AND column_name = 'version'`,
+      )
+    ).map((r) => r.table_name);
+    expect(withVersion.sort()).toEqual(['message_templates', 'notifications', 'reviews']);
+  });
+
+  test('no row is seeded: no template, no catalogue, no preference', async () => {
+    const counts = await rows<{ total: string }>(
+      `SELECT (SELECT count(*) FROM engagement.message_templates)
+            + (SELECT count(*) FROM engagement.template_versions)
+            + (SELECT count(*) FROM engagement.notifications)
+            + (SELECT count(*) FROM engagement.preference_projections)
+            + (SELECT count(*) FROM engagement.suppressions)
+            + (SELECT count(*) FROM engagement.reviews)
+            + (SELECT count(*) FROM engagement.aggregate_operations) AS total`,
+    );
+    expect(counts[0]?.total).toBe('0');
+  });
+
+  test('every vocabulary equals its named CHECK; every channel column holds IN_APP and EMAIL only (OD-W7-03)', async () => {
+    const pairs: readonly (readonly [string, readonly string[]])[] = [
+      ['notifications_state_check', NOTIFICATION_STATES],
+      ['reviews_state_check', REVIEW_STATES],
+      ['message_templates_channel_check', DELIVERY_CHANNELS],
+      ['template_versions_channel_check', DELIVERY_CHANNELS],
+      ['notifications_channel_check', DELIVERY_CHANNELS],
+      ['preference_projections_channel_check', DELIVERY_CHANNELS],
+      ['suppressions_channel_check', DELIVERY_CHANNELS],
+      ['aggregate_operations_aggregate_type_check', OPERATION_AGGREGATES],
+    ];
+    for (const [constraint, values] of pairs) {
+      expect(await literalsOf(constraint), constraint).toEqual([...values].sort());
+    }
+    const channelColumns = (
+      await rows<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.columns
+         WHERE table_schema = 'engagement' AND column_name = 'channel'`,
+      )
+    ).map((r) => r.table_name);
+    expect(channelColumns.sort()).toEqual(
+      [
+        'message_templates',
+        'notifications',
+        'preference_projections',
+        'suppressions',
+        'template_versions',
+      ].sort(),
+    );
+  });
+
+  test('the review states exclude MODERATED and PUBLISHED: a PUBLISHED review is refused (OD-W7-06)', async () => {
+    const refused = await refusal(
+      inTx((tx) =>
+        tx.query(
+          `INSERT INTO engagement.reviews (work_order_id, requested_of_user_id, requested_at, state)
+           VALUES (gen_random_uuid(), gen_random_uuid(), now(), 'PUBLISHED')`,
+        ),
+      ),
+    );
+    expect(refused.constraint).toBe('reviews_state_check');
+  });
+
+  test('the provider reference is never a key: no primary key, unique constraint, unique index or foreign key holds it (invariant 5)', async () => {
+    const keyed = await rows<{ name: string }>(
+      `SELECT c.conname AS name FROM pg_constraint c
+       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+       WHERE c.connamespace = 'engagement'::regnamespace AND c.contype IN ('p', 'u', 'f')
+         AND a.attname = 'provider_reference'
+       UNION
+       SELECT i.indexrelid::regclass::text FROM pg_index i
+       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+       WHERE i.indisunique AND a.attname = 'provider_reference'
+         AND i.indrelid = 'engagement.delivery_attempts'::regclass`,
+    );
+    expect(keyed).toEqual([]);
+  });
+
+  test('state, recipient, user, time and reference fields used by operational queries are indexed (specification section 12)', async () => {
+    const indexes = (
+      await rows<{ indexdef: string }>(
+        `SELECT indexdef FROM pg_indexes WHERE schemaname = 'engagement'`,
+      )
+    ).map((r) => r.indexdef);
+    for (const leading of [
+      'notifications USING btree (recipient_user_id, created_at)',
+      'notifications USING btree (state, state_changed_at)',
+      'notifications_source_event_key ON engagement.notifications USING btree (source_event_id, recipient_user_id, notification_type, channel) WHERE (source_event_id IS NOT NULL)',
+      'delivery_attempts_number_key ON engagement.delivery_attempts USING btree (notification_id, attempt_number)',
+      'delivery_attempts USING btree (provider_reference) WHERE (provider_reference IS NOT NULL)',
+      'template_versions_number_key ON engagement.template_versions USING btree (message_template_id, version_number)',
+      'message_templates_key_channel_key ON engagement.message_templates USING btree (template_key, channel)',
+      'suppressions USING btree (user_id, channel, effective_at)',
+      'reviews_work_order_key ON engagement.reviews USING btree (work_order_id)',
+      'reviews USING btree (requested_of_user_id, state)',
+      'reviews USING btree (state, state_changed_at)',
+      'aggregate_operations USING btree (recorded_at)',
+    ]) {
+      expect(
+        indexes.some((i) => i.includes(leading)),
+        leading,
+      ).toBe(true);
+    }
+  });
+
+  test('every table carries its classification comment; user references, the provider reference and template wording are marked (D-17)', async () => {
+    const comments = await rows<{ name: string; comment: string | null }>(
+      `SELECT c.relname AS name, obj_description(c.oid) AS comment
+       FROM pg_class c WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r'`,
+    );
+    expect(comments).toHaveLength(8);
+    const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
+    for (const row of comments) {
+      expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
+    }
+    for (const name of ['message_templates', 'template_versions', 'aggregate_operations']) {
+      expect(level(name), name).toBe('INTERNAL');
+    }
+    for (const name of [
+      'notifications',
+      'delivery_attempts',
+      'preference_projections',
+      'suppressions',
+      'reviews',
+    ]) {
+      expect(level(name), name).toBe('CONFIDENTIAL');
+    }
+    const columns = await rows<{ name: string; comment: string | null }>(
+      `SELECT c.relname || '.' || a.attname AS name, col_description(c.oid, a.attnum) AS comment
+       FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+       WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r' AND a.attnum > 0
+         AND col_description(c.oid, a.attnum) IS NOT NULL`,
+    );
+    expect(columns.map((r) => r.name).sort()).toEqual(
+      [
+        'template_versions.subject_text',
+        'template_versions.body_text',
+        'notifications.recipient_user_id',
+        'delivery_attempts.provider_reference',
+        'preference_projections.user_id',
+        'suppressions.user_id',
+        'reviews.requested_of_user_id',
+      ].sort(),
+    );
+    for (const row of columns) {
+      expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED): .*never logged/);
+      if (row.name.includes('_user_id') || row.name.endsWith('.user_id')) {
+        expect(row.comment, row.name).toMatch(/^CONFIDENTIAL:/);
+      }
+    }
+  });
+
+  test('every table has EXACTLY the columns the plan names: nothing for an address, a score or an open decision slips in', async () => {
+    const expected: Readonly<Record<string, readonly string[]>> = {
+      message_templates: ['id', 'template_key', 'channel', 'version', 'created_at', 'updated_at'],
+      template_versions: [
+        'id',
+        'message_template_id',
+        'channel',
+        'version_number',
+        'subject_text',
+        'body_text',
+        'created_at',
+      ],
+      notifications: [
+        'id',
+        'recipient_user_id',
+        'notification_type',
+        'channel',
+        'template_version_id',
+        'related_record_type',
+        'related_record_id',
+        'source_event_id',
+        'state',
+        'state_changed_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      delivery_attempts: [
+        'id',
+        'notification_id',
+        'attempt_number',
+        'attempted_at',
+        'provider_reference',
+        'outcome_code',
+        'outcome_recorded_at',
+        'created_at',
+      ],
+      preference_projections: [
+        'user_id',
+        'channel',
+        'topic',
+        'enabled',
+        'source_occurred_at',
+        'created_at',
+        'updated_at',
+      ],
+      suppressions: ['id', 'user_id', 'channel', 'reason_code', 'effective_at', 'created_at'],
+      reviews: [
+        'id',
+        'work_order_id',
+        'requested_of_user_id',
+        'requested_at',
+        'state',
+        'state_changed_at',
+        'submitted_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      aggregate_operations: [
+        'aggregate_type',
+        'aggregate_id',
+        'operation_id',
+        'command',
+        'recorded_at',
+      ],
+    };
+    const actual = await rows<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'engagement'`,
+    );
+    const byTable = new Map<string, string[]>();
+    for (const { table_name, column_name } of actual) {
+      byTable.set(table_name, [...(byTable.get(table_name) ?? []), column_name]);
+    }
+    expect([...byTable.keys()].sort()).toEqual(Object.keys(expected).sort());
+    for (const [table, columns] of Object.entries(expected)) {
+      expect((byTable.get(table) ?? []).sort(), table).toEqual([...columns].sort());
+    }
+  });
+
+  test('every entity table refuses DELETE and TRUNCATE by a trigger; only the idempotency keys are deletable (D-12)', async () => {
+    const triggers = await rows<{ table_name: string; events: string }>(
+      `SELECT c.relname AS table_name,
+              coalesce(string_agg(CASE WHEN t.tgtype & 8 <> 0 THEN 'DELETE' END, ','), '') ||
+              ',' || coalesce(string_agg(CASE WHEN t.tgtype & 32 <> 0 THEN 'TRUNCATE' END, ','), '')
+                AS events
+       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+       WHERE c.relnamespace = 'engagement'::regnamespace AND NOT t.tgisinternal
+       GROUP BY c.relname`,
+    );
+    const guarded = new Set(
+      triggers
+        .filter((t) => t.events.includes('DELETE') && t.events.includes('TRUNCATE'))
+        .map((t) => t.table_name),
+    );
+    for (const table of Object.values(ENTITY_TABLES)) expect(guarded.has(table), table).toBe(true);
+    expect(guarded.has('aggregate_operations')).toBe(false);
+  });
+
+  test('each entity table refuses TRUNCATE with its own named guard (DELETE: each repository suite)', async () => {
+    const guards: Readonly<Record<string, string>> = {
+      message_templates: 'message_templates_no_delete',
+      template_versions: 'template_versions_append_only',
+      notifications: 'notifications_no_delete',
+      delivery_attempts: 'delivery_attempts_no_delete',
+      preference_projections: 'preference_projections_no_delete',
+      suppressions: 'suppressions_append_only',
+      reviews: 'reviews_no_delete',
+    };
+    for (const [table, guard] of Object.entries(guards)) {
+      // CASCADE reaches the referencing tables, but the named table's trigger fires first
+      const truncated = await refusal(
+        inTx((tx) => tx.query(`TRUNCATE engagement.${table} CASCADE`)),
+      );
+      expect(truncated.constraint, table).toBe(guard);
+    }
+  });
+});

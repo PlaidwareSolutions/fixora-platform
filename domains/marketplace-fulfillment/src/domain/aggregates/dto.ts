@@ -7,6 +7,7 @@ import type {
 } from './model.js';
 import type {
   AppointmentState,
+  AssignmentEndReason,
   JobOfferState,
   ServiceRequestState,
 } from '../value-objects/vocabulary.js';
@@ -44,6 +45,8 @@ export interface AssignmentDto {
   readonly service_request_id: string;
   readonly assigned_at: string;
   readonly ended_at: string | null;
+  /** FIX-FUL-008: why it ended (a closed code); null while live. Staff answers only. */
+  readonly end_reason: AssignmentEndReason | null;
   readonly version: number;
 }
 
@@ -86,6 +89,7 @@ export const toAssignmentDto = (value: Assignment): AssignmentDto =>
     service_request_id: value.serviceRequestId,
     assigned_at: value.assignedAt.toISOString(),
     ended_at: iso(value.endedAt),
+    end_reason: value.endReason,
     version: value.version,
   });
 
@@ -145,8 +149,6 @@ export const toHomeownerAppointmentDto = (
 /** What the assigned technician may do now (FIX-TECH-004 D3, FIX-TECH-005 D2): the server's words. */
 export interface TechnicianAppointmentDto extends AppointmentDto {
   readonly allowed_actions: readonly VisitAction[];
-  /** FIX-TECH-020: on the technician's single read only (never on a list row). */
-  readonly arrival_window_minutes?: number | null;
   /** FIX-TECH-020: on the technician's single read only; display only. */
   readonly time_zone?: string | null;
 }

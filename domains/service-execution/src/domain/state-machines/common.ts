@@ -70,6 +70,8 @@ export const PRECONDITIONS = Object.freeze([
   'RECORDER_IS_SIGNER',
   'TIME_BEFORE_UPLOAD_REQUEST',
   'ASSIGNMENT_NOT_ENDED',
+  // FIX-FUL-008 D-11: rule N supersedes only an assignment Fulfillment ended through the takeover
+  'ASSIGNMENT_NOT_TAKEN_OVER',
   'NOT_REASSIGNED',
   'REQUEST_CLOSED',
   'NO_REJECTION_PATH_CHOICE',

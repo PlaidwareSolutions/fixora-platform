@@ -108,10 +108,10 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     expect(two).toContain('data-testid="visit-notice-companies"');
     expect(two).not.toContain('visit-to-availability');
     expect(html(form({ notice: { kind: 'window_rules_sooner' } }))).toContain(
-      'sooner than Fixora allows for booking this visit',
+      'sooner than Fixora now allows for booking this visit',
     );
     expect(html(form({ notice: { kind: 'window_rules_later' } }))).toContain(
-      'later than Fixora allows for booking this visit',
+      'later than Fixora now allows for booking this visit',
     );
   });
 
@@ -192,6 +192,26 @@ describe('the settled states: truthful copy and a way forward', () => {
         /suspend|credential|licen|insurance|ended|removed|expired/i,
       );
     }
+  });
+
+  it('review M1: a refusal no other start can cure says so and does not send the person back to choose', () => {
+    const rules = settled({ kind: 'window_length' }, { forJob: true });
+    expect(rules).toContain('data-state="visit_job_not_bookable"');
+    expect(rules).toContain('Choosing another time would not change this');
+    expect(rules).toContain('Contact Fixora');
+    expect(rules).not.toContain('visit-choose-again');
+    expect(rules).not.toContain('exactly the length');
+    const sooner = settled({ kind: 'window_rules_sooner' }, { forJob: true });
+    expect(sooner).toContain('homeowner&#x27;s times are sooner');
+    expect(sooner).not.toContain('visit-choose-again');
+    // a length refusal of a window that was NOT the stated length still offers the choice again
+    expect(settled({ kind: 'window_length' })).toContain('visit-choose-again');
+  });
+
+  it('review m5: every fitting time clashes with another appointment: said, with a link to the schedule', () => {
+    const out = html(form({ offer: { kind: 'all_busy' } }));
+    expect(out).toContain('overlaps another appointment of yours');
+    expect(out).toContain('href="/schedule"');
   });
 
   it('review 5g: changed shows the job as listed now and offers to choose again', () => {
