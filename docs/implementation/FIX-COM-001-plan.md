@@ -142,12 +142,93 @@ Nothing is invented.
 
 ## 8. Break-by-hand record
 
-Filled at completion.
+Each rule was broken once by a scripted one-edit mutation of the named file (the migration, a repository, a vocabulary, the registry, `@fixora/money` or the architecture rule), the named suite was run on local PostgreSQL 16 against `fixora_test_com001`, it failed, and the file was restored with `git checkout` (the tree matched the committed head afterwards). **51 of 51 caught.** Row 27 is refused one gate earlier, by `db:validate`; row 30 shows the new architecture rule catching a float amount anywhere in the migrations directory.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | Supported currency widened to EUR (M-5) | `payment-repository.integration` |
+| 2 | Capture amount bound admits zero (M-6) | `payment-repository.integration` |
+| 3 | Fee rounded half-up instead of down (M-12) | `payment-repository.integration` |
+| 4 | Payee share no longer held to the rest (M-12) | `payment-repository.integration` |
+| 5 | Fee basis no longer held to the captured amount | `payment-repository.integration` |
+| 6 | Capture references the payment without its currency (M-5) | `payment-repository.integration` |
+| 7 | Payee share no longer held to the payment payee (FD-11) | `payment-repository.integration` |
+| 8 | Two payouts of one share allowed | `payout-repository.integration` |
+| 9 | Zero payout adjustment allowed (M-6) | `payout-repository.integration` |
+| 10 | Payer no longer fixed on a payment | `payment-repository.integration` |
+| 11 | Payment provider reference rewritable | `payment-repository.integration` |
+| 12 | Payment DELETE guard removed | `payment-repository.integration` |
+| 13 | Completed refund may complete again | `payment-repository.integration` |
+| 14 | Refund completion before its request allowed | `payment-repository.integration` |
+| 15 | Same provider dispute twice allowed | `payment-repository.integration` |
+| 16 | Resolved dispute may be resolved again | `payment-repository.integration` |
+| 17 | Authorization append-only trigger removed | `payment-repository.integration` |
+| 18 | Authorization number key removed | `payment-repository.integration` |
+| 19 | Provider event recorded twice allowed (invariant 3) | `records-repository.integration` |
+| 20 | Provider event append-only trigger removed | `records-repository.integration` |
+| 21 | Resolved reconciliation item may be resolved again | `records-repository.integration` |
+| 22 | Reconciliation resolution without a person allowed | `records-repository.integration` |
+| 23 | Second profile reference per payer allowed | `records-repository.integration` |
+| 24 | A card_number column added (AC-4) | `schema.integration` |
+| 25 | Capture amount as numeric (AC-3) | `schema.integration` |
+| 26 | A version column on refunds | `schema.integration` |
+| 27 | A cross-schema foreign key into service | `db:validate` (`MIGRATION_FOREIGN_SCHEMA_REFERENCE`) |
+| 28 | Payments classification lowered to INTERNAL | `schema.integration` |
+| 29 | Signed column comment loses its meaning of positive (M-6) | `schema.integration` |
+| 30 | A float amount in a migration (ARCH_MONEY_COLUMN_TYPE, repository-wide) | `pnpm test:architecture` (`ARCH_MONEY_COLUMN_TYPE`) |
+| 31 | Authorization appended without the payment compare-and-set | `payment-repository.integration` |
+| 32 | Adjustment appended without the payout compare-and-set | `payout-repository.integration` |
+| 33 | Fee split parts swapped in the repository | `payment-repository.integration` |
+| 34 | A conflict constraint mapped as rejected | `sql.test` |
+| 35 | Transaction check dropped from listRefunds | `transaction-required.test` |
+| 36 | A repository exported from public.ts | `public.contract.test` |
+| 37 | A repository statement reads another schema | `boundary.test` |
+| 38 | SETTLED added to the payment states | `vocabulary.test` |
+| 39 | A FAILED refund status invented | `vocabulary.test` |
+| 40 | Retention class of commerce.refunds pointed elsewhere | `platform/retention` `registry.contract.test` |
+| 41 | Commerce record class made active-looking (blocker removed) | `platform/retention` `registry.contract.test` |
+| 42 | Fee split rounds half-up (money) | `packages/money` `split.test` |
+| 43 | Parser rounds instead of refusing excess precision (M-17) | `packages/money` `decimal.test` |
+| 44 | Bound widened by one (M-6) | `packages/money` `money.test` |
+| 45 | Mixed-currency addition allowed (M-9) | `packages/money` `money.test` |
+| 46 | Allocation ties broken against listing order | `packages/money` `split.test` |
+| 47 | Allocation leaves the remainder undistributed | `packages/money` `split.test` |
+| 48 | half-even rounds ties up | `packages/money` `rate.test` |
+| 49 | fromWire accepts an extra key (M-7) | `packages/money` `wire.test` |
+| 50 | Arch rule no longer refuses numeric | `tests/architecture` `money-column-type.test` |
+| 51 | Arch rule no longer requires the supported check | `tests/architecture` `money-column-type.test` |
+
+Not broken by hand: the log-needle test (it passes only while no repository logs a provider reference, which it asserts); the D-26 upgrade case (an end-to-end proof, not a single rule).
 
 ## 9. Validation (real numbers)
 
-Filled at completion.
+On the branch head, with local PostgreSQL 16 (`fixora_test_com001`) and Redis database 14. **Migration numbering:** `db:validate` requires contiguous versions, so `0056` alone fails it with exactly one finding, `MIGRATION_VERSION_GAP` (expected `0055`). For every local run below an **uncommitted** placeholder `0055_local-placeholder.sql` (owner `platform`, re-setting the existing `platform.audit_events` comment to its identical text) filled the gap; it was deleted afterwards and is in no commit. The real `0055` of the parallel lane must land on `main` first, or this migration is renumbered (D-24).
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | up to date. `pnpm install --offline` refused ("Offline Node.js resolution is not supported"), so the two importers were edited by hand: `packages/money` mirrors `packages/shared-types`, `domains/commerce` mirrors `domains/service-execution` plus `@fixora/money` |
+| `pnpm build` | 54 of 54 tasks successful |
+| `pnpm lint` (workspace validator, secrets scan, root lint, every package) | 88 of 88 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
+| `pnpm format:check` | all files pass |
+| `pnpm typecheck` | 86 of 86 tasks successful |
+| `pnpm test:architecture` | 28 tests passed (one more: `ARCH_MONEY_COLUMN_TYPE`) |
+| `pnpm run db:validate` | OK, 56 migrations (0001..0056) with the placeholder; without it, the one gap finding above |
+| `pnpm run contracts:validate` | OK, 171 operations, unchanged from `main` |
+| `pnpm run events:validate` | OK, 180 catalogued event types, 88 registered contracts, unchanged |
+| `pnpm run bundles:check` | OK, 5 web clients, 118 files; geography check 180 files, 0 findings (no client imports `@fixora/money` yet) |
+| `check-planning-docs.mjs` | OK (135 files) |
+| `pnpm run workspace:test` | 1396 of 1396 passed (the package pin gains `packages/money`) |
+| `packages/money` unit | 5 files, 48 tests passed (the fee split over every price 0 to 100,000 at six rates: 600,006 cases; 2,000 random prices at the M-6 range; 3,000 random allocations) |
+| `domains/commerce` unit / contract | 9 files, 60 tests / 1 file, 4 tests passed |
+| `domains/commerce` integration (real PostgreSQL) | 4 files, 54 tests passed |
+| `platform/database` unit | 24 files, 402 tests passed |
+| `platform/database` integration (run once, as instructed) | 5 of 6 files passed, including `migrations-gate.integration` with the D-26 upgrade case; **`migrations.integration.test.ts` (FIX-DATA-002's scratch-directory suite) failed 13 of 15**: its first assertion, `holders()` = 0, read 1, and that helper counts advisory locks of the migration key across the whole cluster (`pg_locks` is not filtered by database), so another lane's runner holding the lock at that moment fails it; the later failures follow from it (leftover probe files: `MIGRATION_VERSION_DUPLICATE` of `0004_probe-broken.sql`). That suite reads only its own scratch directory, never the repository migrations. Not rerun, per the one-run instruction: **to be confirmed on CI** |
+| `platform/retention` unit / contract | 7 files, 61 tests / 1 file, 4 tests passed |
+| `apps/worker` unit / `bootstrap.integration` | 12 files, 86 tests / 1 file, 4 tests passed |
+| `tests/architecture` lib | 32 files, 201 tests passed |
+| Other registry and money readers | `platform/idempotency` 58, `domains/marketplace-fulfillment` 290, `domains/service-execution` 191 tests passed |
+| Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (other lanes share the cluster; CI runs them); the rest of `apps/worker` integration; PostgreSQL 18 (CI runs it); a rerun of `migrations.integration.test.ts` |
 
 ## 10. Completion
 
-Filled at completion.
+Built under the early start of founder round 18, after the owner accepted ADR-0018 (merge of pull request #396). Review tier HIGH and a security review are next; the reviewer reads section 4 (D-5, D-7, D-9, D-10, D-11 and D-13 are the judgment calls), section 6 (OD-COM-001-01) and section 7 (the two M-15 rules handed off). DONE only by the reconciliation after merge to `main`. Before merge: the parallel lane's `0055` lands first (section 9). After merge: migration `0056` applies on Development and Staging before the workers start, so the smoke ledger moves to 0056; the worker logs thirteen more deferred classes at start-up. No route, no Railway variable, no permission, no event, no provider, no money moves.
