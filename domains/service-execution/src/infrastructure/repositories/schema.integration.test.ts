@@ -77,6 +77,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
     expect(crossing).toEqual([]);
   });
 
+  // `reason` stays forbidden: OD-W5-06 option A decides no reason column (only its placeholder spoke of
+  // recorded reasons), and the outcome after a rejection is a work-order fact for FIX-SVC-002
   test('no column stores a price, a payment, an address, a role, a window or a policy value (D-15, OD-W5-04)', async () => {
     const forbidden =
       /(^|_)(price|fee|fees|payment|payments|amount|currency|cents|charge|cost|quote|estimate|tax|discount|refund|payout|street|address|latitude|longitude|role|permission|membership|ttl|duration|window|deadline|reminder|retention_days|retention_period|expires|limit|max|reason|threshold|checklist)(_|$)/;
@@ -131,6 +133,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
       'work_orders USING btree (service_request_id)',
       'work_orders_assignment_key ON service.work_orders USING btree (assignment_id)',
       'scope_changes USING btree (work_order_id, status)',
+      // OD-W5-06 option A: one pending change per work order
+      "scope_changes_one_pending_per_work_order_key ON service.scope_changes USING btree (work_order_id) WHERE (status = 'PENDING'::text)",
       'completion_evidence USING btree (work_order_id, evidence_kind)',
       'aggregate_operations USING btree (recorded_at)',
     ]) {
@@ -171,6 +175,7 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'installed_parts.serial_number',
         'completion_evidence.object_key',
         'customer_signoffs.signed_off_by_user_id',
+        'customer_signoffs.recorded_by_user_id',
         'service_outcomes.summary',
       ].sort(),
     );
@@ -290,6 +295,7 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'work_order_id',
         'technician_completion_id',
         'signed_off_by_user_id',
+        'recorded_by_user_id',
         'signed_off_at',
         'created_at',
       ],

@@ -36,6 +36,14 @@ describe('the repository helpers (FIX-SVC-001 D-19)', () => {
     }
   });
 
+  test('a second pending scope change is its own typed 409, not the generic conflict (OD-W5-06)', () => {
+    const error = translateWriteFailure(
+      violation('scope_changes_one_pending_per_work_order_key'),
+    ) as AppError;
+    expect(error.code).toBe('SERVICE_SCOPE_CHANGE_PENDING');
+    expect(error.status).toBe(409);
+  });
+
   test('every conflict constraint is a service key or guard name', () => {
     for (const name of CONFLICT_CONSTRAINTS) expect(name).toMatch(/_(pkey|key|fixed)$/);
   });

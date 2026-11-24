@@ -28,6 +28,7 @@
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-retention": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
@@ -39,7 +40,6 @@
   "dependencies": {
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
-    "@fixora/platform-observability": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

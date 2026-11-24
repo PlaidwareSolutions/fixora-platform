@@ -1169,9 +1169,6 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
-      '@fixora/platform-observability':
-        specifier: workspace:*
-        version: link:../../platform/observability
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -1182,6 +1179,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/platform-retention':
         specifier: workspace:*
         version: link:../../platform/retention

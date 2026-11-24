@@ -3,7 +3,8 @@
  * Each list is held equal to its named CHECK constraint of migration `0053` by the schema suite.
  * The work-order states are those of Service Execution specification section 5 (both blocks); the
  * moves between them are FIX-SVC-003's. A value no source defines is not here: outcome codes stay
- * opaque (OD-W5-09), and withdrawal or expiry of a scope change waits for OD-W5-06.
+ * opaque (OD-W5-09). OD-W5-06 (option A, decided) sets no expiry and no automatic outcome, so a
+ * scope change has no expired or withdrawn value.
  */
 
 export const WORK_ORDER_STATES = Object.freeze([

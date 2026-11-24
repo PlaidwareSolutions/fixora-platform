@@ -62,29 +62,73 @@ describe('FIX-SVC-001: the CompletionEvidence aggregate', () => {
     expect(await inTx((tx) => repo.listEvidence(tx, workOrder.id))).toHaveLength(4);
   });
 
-  test('the object key is held to its own work order and kind, and is unique', async () => {
+  test('the object key is held to its own work order and kind, and is unique: by the repository first, by the CHECK behind it', async () => {
     const workOrder = await inTx((tx) => createWorkOrder(tx));
     const other = await inTx((tx) => createWorkOrder(tx));
-    const create = (objectKey: string, kind: EvidenceKind = 'AFTER') =>
-      refusal(inTx((tx) => repo.createEvidence(tx, newEvidence(workOrder.id, kind, objectKey))));
-    expect(await create(`work-orders/${other.id}/after/photo.jpg`)).toMatchObject({
-      code: 'SERVICE_WRITE_REJECTED',
-      constraint: 'completion_evidence_object_key_check',
-    });
-    expect(await create(`work-orders/${workOrder.id}/before/photo.jpg`)).toMatchObject({
-      constraint: 'completion_evidence_object_key_check',
-    });
-    expect(await create(`work-orders/${workOrder.id}/after/../photo.jpg`)).toMatchObject({
-      constraint: 'completion_evidence_object_key_check',
-    });
-    expect(await create(`diagnostics/${workOrder.id}/original/photo.jpg`)).toMatchObject({
-      constraint: 'completion_evidence_object_key_check',
-    });
+    const wrongKeys = [
+      `work-orders/${other.id}/after/photo.jpg`,
+      `work-orders/${workOrder.id}/before/photo.jpg`,
+      `work-orders/${workOrder.id}/after/../photo.jpg`,
+      `work-orders/${workOrder.id}/after/${'a'.repeat(201)}`,
+      `diagnostics/${workOrder.id}/original/photo.jpg`,
+    ];
+    for (const objectKey of wrongKeys) {
+      await expect(
+        inTx((tx) => repo.createEvidence(tx, newEvidence(workOrder.id, 'AFTER', objectKey))),
+        objectKey,
+      ).rejects.toThrow(TypeError);
+      expect(
+        await direct(
+          `INSERT INTO service.completion_evidence
+             (work_order_id, evidence_kind, bucket, object_key, content_type, size_bytes, uploaded_by)
+           VALUES ($1, 'AFTER', 'fixora-test-private', $2, 'image/jpeg', 1, $3)`,
+          [workOrder.id, objectKey, newId()],
+        ),
+        objectKey,
+      ).toMatchObject({ constraint: 'completion_evidence_object_key_check' });
+    }
+    // the longest name both accept
+    await inTx((tx) =>
+      repo.createEvidence(
+        tx,
+        newEvidence(workOrder.id, 'AFTER', `work-orders/${workOrder.id}/after/${'a'.repeat(200)}`),
+      ),
+    );
     const key = `work-orders/${workOrder.id}/after/photo.jpg`;
     await inTx((tx) => repo.createEvidence(tx, newEvidence(workOrder.id, 'AFTER', key)));
-    expect(await create(key)).toEqual({
-      code: 'SERVICE_WRITE_CONFLICT',
-      constraint: 'completion_evidence_object_key_key',
+    expect(
+      await refusal(inTx((tx) => repo.createEvidence(tx, newEvidence(workOrder.id, 'AFTER', key)))),
+    ).toEqual({ code: 'SERVICE_WRITE_CONFLICT', constraint: 'completion_evidence_object_key_key' });
+  });
+
+  test('the bucket, the media type and the checksum have one shape (review m15)', async () => {
+    const workOrder = await inTx((tx) => createWorkOrder(tx));
+    const insert = (bucket: string, contentType: string, checksum: string | null) =>
+      direct(
+        `INSERT INTO service.completion_evidence
+           (work_order_id, evidence_kind, bucket, object_key, content_type, size_bytes, uploaded_by,
+            checksum)
+         VALUES ($1, 'AFTER', $2, $3, $4, 1, $5, $6)`,
+        [
+          workOrder.id,
+          bucket,
+          `work-orders/${workOrder.id}/after/${newId()}`,
+          contentType,
+          newId(),
+          checksum,
+        ],
+      );
+    expect(await insert('Fixora_Bucket', 'image/jpeg', null)).toMatchObject({
+      constraint: 'completion_evidence_bucket_check',
+    });
+    expect(await insert('fixora-test-private', 'image', null)).toMatchObject({
+      constraint: 'completion_evidence_content_type_check',
+    });
+    expect(await insert('fixora-test-private', 'image/jpeg', 'bad\u0001sum')).toMatchObject({
+      constraint: 'completion_evidence_checksum_check',
+    });
+    expect(await insert('fixora-test-private', 'image/jpeg', '')).toMatchObject({
+      constraint: 'completion_evidence_checksum_check',
     });
   });
 
@@ -250,7 +294,8 @@ describe('FIX-SVC-001: the CompletionEvidence aggregate', () => {
     expect(
       await direct('DELETE FROM service.completion_evidence WHERE id = $1', [created.id]),
     ).toMatchObject({ constraint: 'completion_evidence_no_delete' });
-    expect(await direct('TRUNCATE service.completion_evidence')).toMatchObject({
+    expect(await direct('TRUNCATE service.completion_evidence')).toEqual({
+      code: 'DATABASE_CONSTRAINT_VIOLATION',
       constraint: 'completion_evidence_no_delete',
     });
   });

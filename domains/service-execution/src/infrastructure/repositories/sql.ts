@@ -11,6 +11,7 @@ import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-err
 import { isRecord } from '@fixora/shared-types';
 
 import {
+  SERVICE_SCOPE_CHANGE_PENDING,
   SERVICE_WORK_ORDER_NOT_FOUND,
   SERVICE_WRITE_CONFLICT,
   SERVICE_WRITE_REJECTED,
@@ -64,6 +65,11 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'service_outcomes_supersedes_key',
 ]);
 
+/** Constraints whose violation has its own typed conflict rather than the generic one. */
+const TYPED_CONFLICTS: ReadonlyMap<string, ErrorDefinition> = new Map([
+  ['scope_changes_one_pending_per_work_order_key', SERVICE_SCOPE_CHANGE_PENDING],
+]);
+
 /** The constraint PostgreSQL named, read from the cause chain. */
 function constraintOf(error: unknown): string | undefined {
   let current: unknown = error;
@@ -83,7 +89,8 @@ export function assertTransaction(tx: unknown, operation: string): asserts tx is
 
 /**
  * A violation of one of the constraints a caller can meet by writing a record that already exists
- * becomes `SERVICE_WRITE_CONFLICT` (409); any other constraint violation or refused statement (a
+ * becomes `SERVICE_WRITE_CONFLICT` (409), or its typed conflict (a second pending scope change is
+ * `SERVICE_SCOPE_CHANGE_PENDING`); any other constraint violation or refused statement (a
  * guard trigger included) becomes `SERVICE_WRITE_REJECTED` (500). The FIX-DATA-003 error stays as
  * `cause`; availability and serialization failures keep their own codes; anything else is
  * returned unchanged.
@@ -91,6 +98,8 @@ export function assertTransaction(tx: unknown, operation: string): asserts tx is
 export function translateWriteFailure(error: unknown): unknown {
   if (isAppError(error) && REJECTED_WRITE_CODES.has(error.code)) {
     const constraint = constraintOf(error);
+    const typed = constraint === undefined ? undefined : TYPED_CONFLICTS.get(constraint);
+    if (typed !== undefined) return new AppError(typed, { cause: error });
     if (constraint !== undefined && CONFLICT_CONSTRAINTS.has(constraint)) {
       return new AppError(SERVICE_WRITE_CONFLICT, { cause: error });
     }

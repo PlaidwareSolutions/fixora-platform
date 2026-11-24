@@ -49,10 +49,11 @@ import {
 
 /**
  * The WorkOrder aggregate repository (FIX-SVC-001 decisions D-1 to D-11, D-17): the root, saved by
- * compare-and-set, and its append-only children. A scope version and a scope confirmation are
- * taken under the work-order version (compared and bumped); the other children are appended
- * without it, because nothing in them races. It writes the state it is given: which moves are
- * legal is FIX-SVC-003's, and which child may be written in which state is FIX-SVC-002's.
+ * compare-and-set, and its append-only children. Every child is written under the work-order
+ * version the caller read (compared and bumped in the same transaction), because a child races
+ * with the state moves of its work order: a finding or a part must not land after a concurrent
+ * completion or cancellation the caller has not seen. It writes the state it is given: which moves
+ * are legal is FIX-SVC-003's, and which child may be written in which state is FIX-SVC-002's.
  */
 
 const SELECT_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders WHERE id = $1`;
@@ -127,25 +128,27 @@ export function createWorkOrderRepository(): WorkOrderRepository {
 
     // findings (invariant 1) ----------------------------------------------------------------------
 
-    async appendFinding(tx: Transaction, input) {
+    async appendFinding(tx: Transaction, workOrderId, expectedVersion, input) {
       const operation = 'appendFinding';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       const supersedes = input.supersedesFindingId ?? null;
-      assertThat(isUuid(input.workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
       assertThat(isUuid(input.technicianId), operation, 'technicianId', 'a lowercase uuid');
       assertThat(isText(input.description), operation, 'description', 'text of 1 to 4000');
       assertThat(isDate(input.observedAt), operation, 'observedAt', 'a valid Date');
       assertThat(uuidOrNull(supersedes), operation, 'supersedesFindingId', 'a uuid or null');
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       const row = await insertOne<FindingRow>(
         tx,
         operation,
         `INSERT INTO service.technician_findings
            (work_order_id, technician_id, description, observed_at, supersedes_finding_id)
          VALUES ($1, $2, $3, $4, $5) RETURNING ${FINDING_COLUMNS}`,
-        [input.workOrderId, input.technicianId, input.description, input.observedAt, supersedes],
+        [workOrderId, input.technicianId, input.description, input.observedAt, supersedes],
       );
-      return toFinding(row);
+      return Object.freeze({ finding: toFinding(row), workOrderVersion });
     },
 
     async listFindings(tx: Transaction, workOrderId) {
@@ -265,11 +268,12 @@ export function createWorkOrderRepository(): WorkOrderRepository {
 
     // tasks and parts (invariants 3 and 6) --------------------------------------------------------
 
-    async appendWorkTask(tx: Transaction, input) {
+    async appendWorkTask(tx: Transaction, workOrderId, expectedVersion, input) {
       const operation = 'appendWorkTask';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
-      assertThat(isUuid(input.workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
       assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
       assertThat(isText(input.description), operation, 'description', 'text of 1 to 4000');
       assertThat(
@@ -279,6 +283,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         'a lowercase uuid',
       );
       assertThat(isDate(input.completedAt), operation, 'completedAt', 'a valid Date');
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       const row = await insertOne<WorkTaskRow>(
         tx,
         operation,
@@ -286,14 +291,14 @@ export function createWorkOrderRepository(): WorkOrderRepository {
            (work_order_id, scope_version_id, description, performed_by_technician_id, completed_at)
          VALUES ($1, $2, $3, $4, $5) RETURNING ${WORK_TASK_COLUMNS}`,
         [
-          input.workOrderId,
+          workOrderId,
           input.scopeVersionId,
           input.description,
           input.performedByTechnicianId,
           input.completedAt,
         ],
       );
-      return toWorkTask(row);
+      return Object.freeze({ workTask: toWorkTask(row), workOrderVersion });
     },
 
     async listWorkTasks(tx: Transaction, workOrderId) {
@@ -307,7 +312,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       return Object.freeze(rows.map(toWorkTask));
     },
 
-    async appendInstalledPart(tx: Transaction, input) {
+    async appendInstalledPart(tx: Transaction, workOrderId, expectedVersion, input) {
       const operation = 'appendInstalledPart';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
@@ -318,7 +323,8 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         serialNumber: input.serialNumber ?? null,
         supersedes: input.supersedesInstalledPartId ?? null,
       };
-      assertThat(isUuid(input.workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
       assertThat(uuidOrNull(fields.workTaskId), operation, 'workTaskId', 'a uuid or null');
       assertThat(isText(input.description), operation, 'description', 'text of 1 to 4000');
       for (const [field, value] of [
@@ -342,6 +348,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         'supersedesInstalledPartId',
         'a uuid or null',
       );
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       const row = await insertOne<InstalledPartRow>(
         tx,
         operation,
@@ -350,7 +357,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
             quantity, installed_by_technician_id, installed_at, supersedes_installed_part_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${INSTALLED_PART_COLUMNS}`,
         [
-          input.workOrderId,
+          workOrderId,
           fields.workTaskId,
           input.description,
           fields.manufacturer,
@@ -362,7 +369,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
           fields.supersedes,
         ],
       );
-      return toInstalledPart(row);
+      return Object.freeze({ installedPart: toInstalledPart(row), workOrderVersion });
     },
 
     async listInstalledParts(tx: Transaction, workOrderId) {
@@ -378,11 +385,12 @@ export function createWorkOrderRepository(): WorkOrderRepository {
 
     // completion, sign-off and outcome ------------------------------------------------------------
 
-    async recordTechnicianCompletion(tx: Transaction, input) {
+    async recordTechnicianCompletion(tx: Transaction, workOrderId, expectedVersion, input) {
       const operation = 'recordTechnicianCompletion';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
-      assertThat(isUuid(input.workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
       assertThat(
         isUuid(input.completedByTechnicianId),
         operation,
@@ -390,15 +398,16 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         'a lowercase uuid',
       );
       assertThat(isDate(input.completedAt), operation, 'completedAt', 'a valid Date');
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       const row = await insertOne<CompletionRow>(
         tx,
         operation,
         `INSERT INTO service.technician_completions
            (work_order_id, completed_by_technician_id, completed_at)
          VALUES ($1, $2, $3) RETURNING ${COMPLETION_COLUMNS}`,
-        [input.workOrderId, input.completedByTechnicianId, input.completedAt],
+        [workOrderId, input.completedByTechnicianId, input.completedAt],
       );
-      return toCompletion(row);
+      return Object.freeze({ completion: toCompletion(row), workOrderVersion });
     },
 
     async loadTechnicianCompletion(tx: Transaction, workOrderId) {
@@ -415,11 +424,12 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       return row === undefined ? undefined : toCompletion(row);
     },
 
-    async recordCustomerSignoff(tx: Transaction, input) {
+    async recordCustomerSignoff(tx: Transaction, workOrderId, expectedVersion, input) {
       const operation = 'recordCustomerSignoff';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
-      assertThat(isUuid(input.workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
       assertThat(
         isUuid(input.technicianCompletionId),
         operation,
@@ -427,21 +437,26 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         'a lowercase uuid',
       );
       assertThat(isUuid(input.signedOffByUserId), operation, 'signedOffByUserId', 'a uuid');
+      const recordedBy = input.recordedByUserId ?? null;
+      assertThat(uuidOrNull(recordedBy), operation, 'recordedByUserId', 'a uuid or null');
       assertThat(isDate(input.signedOffAt), operation, 'signedOffAt', 'a valid Date');
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       const row = await insertOne<SignoffRow>(
         tx,
         operation,
         `INSERT INTO service.customer_signoffs
-           (work_order_id, technician_completion_id, signed_off_by_user_id, signed_off_at)
-         VALUES ($1, $2, $3, $4) RETURNING ${SIGNOFF_COLUMNS}`,
+           (work_order_id, technician_completion_id, signed_off_by_user_id, recorded_by_user_id,
+            signed_off_at)
+         VALUES ($1, $2, $3, $4, $5) RETURNING ${SIGNOFF_COLUMNS}`,
         [
-          input.workOrderId,
+          workOrderId,
           input.technicianCompletionId,
           input.signedOffByUserId,
+          recordedBy,
           input.signedOffAt,
         ],
       );
-      return toSignoff(row);
+      return Object.freeze({ signoff: toSignoff(row), workOrderVersion });
     },
 
     async loadCustomerSignoff(tx: Transaction, workOrderId) {
@@ -456,18 +471,20 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       return row === undefined ? undefined : toSignoff(row);
     },
 
-    async appendServiceOutcome(tx: Transaction, input) {
+    async appendServiceOutcome(tx: Transaction, workOrderId, expectedVersion, input) {
       const operation = 'appendServiceOutcome';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       const summary = input.summary ?? null;
       const supersedes = input.supersedesOutcomeId ?? null;
-      assertThat(isUuid(input.workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
       assertThat(isCode(input.outcomeCode), operation, 'outcomeCode', 'an upper-case code');
       assertThat(textOrNull(summary), operation, 'summary', 'text of 1 to 4000 or null');
       assertThat(isUuid(input.recordedByActorId), operation, 'recordedByActorId', 'a uuid');
       assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
       assertThat(uuidOrNull(supersedes), operation, 'supersedesOutcomeId', 'a uuid or null');
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       const row = await insertOne<OutcomeRow>(
         tx,
         operation,
@@ -476,7 +493,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
             supersedes_outcome_id)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${OUTCOME_COLUMNS}`,
         [
-          input.workOrderId,
+          workOrderId,
           input.outcomeCode,
           summary,
           input.recordedByActorId,
@@ -484,7 +501,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
           supersedes,
         ],
       );
-      return toOutcome(row);
+      return Object.freeze({ outcome: toOutcome(row), workOrderVersion });
     },
 
     async listServiceOutcomes(tx: Transaction, workOrderId) {

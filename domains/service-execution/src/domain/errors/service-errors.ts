@@ -65,10 +65,25 @@ export const SERVICE_WRITE_REJECTED = defineError({
   owner: OWNER,
 });
 
+/**
+ * OD-W5-06 option A: a work order has at most one pending scope change. A request while one is
+ * pending is refused and writes nothing; once the pending change is decided a new one may be
+ * requested. Raised for `scope_changes_one_pending_per_work_order_key`.
+ */
+export const SERVICE_SCOPE_CHANGE_PENDING = defineError({
+  code: 'SERVICE_SCOPE_CHANGE_PENDING',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The work order already has a pending scope change.',
+  owner: OWNER,
+});
+
 export const SERVICE_ERRORS = Object.freeze([
   SERVICE_WORK_ORDER_NOT_FOUND,
   SERVICE_SCOPE_CHANGE_NOT_FOUND,
   SERVICE_COMPLETION_EVIDENCE_NOT_FOUND,
+  SERVICE_SCOPE_CHANGE_PENDING,
   SERVICE_WRITE_CONFLICT,
   SERVICE_WRITE_REJECTED,
 ]);

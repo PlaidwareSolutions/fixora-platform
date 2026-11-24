@@ -34,6 +34,9 @@ describe('the repository input checks (FIX-SVC-001 D-22)', () => {
     expect(MAX_IDENTIFIER_LENGTH).toBe(200);
     expect(isText('Replaced the capacitor.\n\tChecked the drain.\r\n')).toBe(true);
     expect(isText('')).toBe(false);
+    // review m9: at least one non-whitespace character, as `~ '\S'` requires
+    expect(isText(' \n\t ')).toBe(false);
+    expect(isText(' x ')).toBe(true);
     expect(isText('a'.repeat(4000))).toBe(true);
     expect(isText('a'.repeat(4001))).toBe(false);
     // counted in code points, as char_length counts them: 4000 astral characters fit

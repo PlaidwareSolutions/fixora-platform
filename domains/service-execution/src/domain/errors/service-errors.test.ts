@@ -9,6 +9,7 @@ describe('the stable errors (FIX-SVC-001 D-19)', () => {
     expect(codes.sort()).toEqual([
       'SERVICE_COMPLETION_EVIDENCE_NOT_FOUND',
       'SERVICE_SCOPE_CHANGE_NOT_FOUND',
+      'SERVICE_SCOPE_CHANGE_PENDING',
       'SERVICE_WORK_ORDER_NOT_FOUND',
       'SERVICE_WRITE_CONFLICT',
       'SERVICE_WRITE_REJECTED',

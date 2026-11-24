@@ -13,12 +13,16 @@
 -- Fail-closed shape. No column holds an amount, a price, a fee, a cost, a payment or an estimate
 -- (OD-W5-04 option A: a scope version records the work authorised, never what it costs). No column
 -- holds a role, a permission or a membership (ADR-0012 R8), an address or a position (OD-W4-09,
--- OD-W4-05), an approval window, a reminder period, a retention duration, a file limit or a
--- checklist condition (OD-W5-06, 07, 08, 09, 11, OD-SVC-001-01): those come later as versioned
--- policy or governed configuration (ADR-0010), not as columns or defaults. The history of the work
+-- OD-W4-05), a reminder period, a retention duration, a file limit or a checklist condition
+-- (OD-W5-07, 08, 09, 11, OD-SVC-001-01): those come later as versioned policy or governed
+-- configuration (ADR-0010), not as columns or defaults. OD-W5-06 (option A, decided in round 17)
+-- sets no expiry and no automatic outcome, and one pending scope change per work order: a partial
+-- unique index holds the second. The history of the work
 -- (findings, scope versions, confirmations, tasks, parts, completion, sign-off, outcomes) is append
--- only; a correction is a new row naming the row it supersedes. No row of any table is ever deleted
--- (OD-W5-11: records are kept under a deferred retention class until a period is named). A
+-- only; a correction is a new row naming the row it supersedes. No row of the eleven entity tables
+-- is ever deleted (OD-W5-11: records are kept under a deferred retention class until a period is
+-- named); only service.aggregate_operations, the idempotency keys, has no delete guard, because
+-- FIX-SVC-004's expiry operation removes keys 30 days old (FD-14 statement 8). A
 -- technician finding is technician-confirmed by construction (invariant 1); a scope change can be
 -- decided once and a stale decision loses on the version (invariant 4). Service request,
 -- assignment, technician, user and actor ids are bare identifiers of other domains with no foreign
@@ -121,7 +125,7 @@ CREATE TABLE service.technician_findings (
   source_type text NOT NULL DEFAULT 'TECHNICIAN_CONFIRMED'
     CONSTRAINT technician_findings_source_type_check CHECK (source_type = 'TECHNICIAN_CONFIRMED'),
   description text NOT NULL CONSTRAINT technician_findings_description_check
-    CHECK (char_length(description) BETWEEN 1 AND 4000
+    CHECK (char_length(description) BETWEEN 1 AND 4000 AND description ~ '\S'
       AND description !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   observed_at timestamptz NOT NULL CONSTRAINT technician_findings_observed_at_check
     CHECK (isfinite(observed_at)),
@@ -152,7 +156,7 @@ CREATE TABLE service.scope_versions (
   based_on_scope_version_id uuid,
   -- the work authorised (OD-W5-04: never an amount)
   work_description text NOT NULL CONSTRAINT scope_versions_work_description_check
-    CHECK (char_length(work_description) BETWEEN 1 AND 4000
+    CHECK (char_length(work_description) BETWEEN 1 AND 4000 AND work_description ~ '\S'
       AND work_description !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   authored_by_technician_id uuid NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -205,7 +209,7 @@ CREATE TABLE service.scope_changes (
   requested_by_technician_id uuid NOT NULL,
   requested_at timestamptz NOT NULL CONSTRAINT scope_changes_requested_at_check
     CHECK (isfinite(requested_at)),
-  -- the outcomes of the section 5 branch; withdrawal and expiry wait for OD-W5-06
+  -- the outcomes of the section 5 branch; OD-W5-06 option A: no expiry and no automatic outcome
   status text NOT NULL DEFAULT 'PENDING' CONSTRAINT scope_changes_status_check
     CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
   status_changed_at timestamptz NOT NULL DEFAULT now(),
@@ -235,6 +239,11 @@ CREATE TABLE service.scope_changes (
 
 CREATE INDEX scope_changes_work_order_status_idx ON service.scope_changes (work_order_id, status);
 CREATE INDEX scope_changes_status_requested_idx ON service.scope_changes (status, requested_at);
+
+-- OD-W5-06 option A: one pending change per work order; a second request while one is pending is
+-- refused, and once the first is decided a new one may be requested
+CREATE UNIQUE INDEX scope_changes_one_pending_per_work_order_key
+  ON service.scope_changes (work_order_id) WHERE status = 'PENDING';
 
 -- What a change proposes is fixed once it exists, and a decided change stays as decided.
 CREATE FUNCTION service.scope_changes_guard() RETURNS trigger
@@ -282,7 +291,7 @@ CREATE TABLE service.work_tasks (
   -- the scope version the task was performed under (invariant 3 is checkable afterwards)
   scope_version_id uuid NOT NULL,
   description text NOT NULL CONSTRAINT work_tasks_description_check
-    CHECK (char_length(description) BETWEEN 1 AND 4000
+    CHECK (char_length(description) BETWEEN 1 AND 4000 AND description ~ '\S'
       AND description !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   performed_by_technician_id uuid NOT NULL,
   completed_at timestamptz NOT NULL CONSTRAINT work_tasks_completed_at_check
@@ -308,16 +317,16 @@ CREATE TABLE service.installed_parts (
   work_order_id uuid NOT NULL,
   work_task_id uuid,
   description text NOT NULL CONSTRAINT installed_parts_description_check
-    CHECK (char_length(description) BETWEEN 1 AND 4000
+    CHECK (char_length(description) BETWEEN 1 AND 4000 AND description ~ '\S'
       AND description !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   manufacturer text CONSTRAINT installed_parts_manufacturer_check
-    CHECK (char_length(manufacturer) BETWEEN 1 AND 200
+    CHECK (char_length(manufacturer) BETWEEN 1 AND 200 AND manufacturer ~ '\S'
       AND manufacturer !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   model_number text CONSTRAINT installed_parts_model_number_check
-    CHECK (char_length(model_number) BETWEEN 1 AND 200
+    CHECK (char_length(model_number) BETWEEN 1 AND 200 AND model_number ~ '\S'
       AND model_number !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   serial_number text CONSTRAINT installed_parts_serial_number_check
-    CHECK (char_length(serial_number) BETWEEN 1 AND 200
+    CHECK (char_length(serial_number) BETWEEN 1 AND 200 AND serial_number ~ '\S'
       AND serial_number !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   quantity integer NOT NULL CONSTRAINT installed_parts_quantity_check CHECK (quantity >= 1),
   installed_by_technician_id uuid NOT NULL,
@@ -482,17 +491,24 @@ CREATE TABLE service.customer_signoffs (
   technician_completion_id uuid NOT NULL,
   -- Customer & Identity user who signed off: by reference
   signed_off_by_user_id uuid NOT NULL,
+  -- OD-W5-09: the person who recorded it at the homeowner's explicit instruction, when not the
+  -- homeowner; Customer & Identity user, by reference
+  recorded_by_user_id uuid,
   signed_off_at timestamptz NOT NULL CONSTRAINT customer_signoffs_signed_off_at_check
     CHECK (isfinite(signed_off_at)),
   created_at timestamptz NOT NULL DEFAULT now(),
   -- one sign-off per work order
   CONSTRAINT customer_signoffs_work_order_key UNIQUE (work_order_id),
+  -- a recorder is named only when someone other than the signer entered it
+  CONSTRAINT customer_signoffs_recorded_by_check
+    CHECK (recorded_by_user_id IS NULL OR recorded_by_user_id <> signed_off_by_user_id),
   CONSTRAINT customer_signoffs_completion_fkey FOREIGN KEY (technician_completion_id, work_order_id)
     REFERENCES service.technician_completions (id, work_order_id)
 );
 
 COMMENT ON TABLE service.customer_signoffs IS 'CONFIDENTIAL: the homeowner''s sign-off of a technician completion (append only).';
 COMMENT ON COLUMN service.customer_signoffs.signed_off_by_user_id IS 'CONFIDENTIAL: the Customer & Identity user who signed off; never logged.';
+COMMENT ON COLUMN service.customer_signoffs.recorded_by_user_id IS 'CONFIDENTIAL: the person who recorded the sign-off at the homeowner''s explicit instruction (OD-W5-09), null when the homeowner did; never logged.';
 
 -- Service outcome (invariant 6; decision D-11) --------------------------------------------------
 
@@ -503,7 +519,7 @@ CREATE TABLE service.service_outcomes (
   outcome_code text NOT NULL CONSTRAINT service_outcomes_outcome_code_check
     CHECK (outcome_code ~ '^[A-Z][A-Z0-9_]{0,63}$'),
   summary text CONSTRAINT service_outcomes_summary_check
-    CHECK (char_length(summary) BETWEEN 1 AND 4000
+    CHECK (char_length(summary) BETWEEN 1 AND 4000 AND summary ~ '\S'
       AND summary !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'),
   -- the actor who recorded it (no actor kind is decided, outline A-9): by reference
   recorded_by_actor_id uuid NOT NULL,

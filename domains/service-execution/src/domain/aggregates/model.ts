@@ -18,8 +18,10 @@ import type {
  * method takes the caller's `Transaction` and opens none; a call outside one is a `TypeError`. The
  * repositories write no audit row and no event, evaluate no policy and decide no state move:
  * commands do (FIX-SVC-002, FIX-SVC-003, FIX-SVC-004). A root save is a compare-and-set on
- * `version`; a child write that must not race (a scope version, a scope confirmation) compares and
- * bumps the work-order version.
+ * `version`, and EVERY child write (finding, scope version, confirmation, task, part, completion,
+ * sign-off, outcome) compares and bumps the work-order version in the same transaction: a child
+ * races with the state moves of its work order, so it is written only under the version the
+ * command read. An unknown work order is `SERVICE_WORK_ORDER_NOT_FOUND`.
  *
  * Ids of other domains (service request, assignment, technician, user, actor) are opaque lower-case
  * uuids: no repository reads another schema.
@@ -68,7 +70,6 @@ export interface TechnicianFinding {
 }
 
 export interface NewTechnicianFinding {
-  readonly workOrderId: string;
   /** Must be the work order's technician (the database holds it equal). */
   readonly technicianId: string;
   readonly description: string;
@@ -122,7 +123,6 @@ export interface WorkTask {
 }
 
 export interface NewWorkTask {
-  readonly workOrderId: string;
   /** The scope version the task was performed under (decision D-9). */
   readonly scopeVersionId: string;
   readonly description: string;
@@ -146,7 +146,6 @@ export interface InstalledPart {
 }
 
 export interface NewInstalledPart {
-  readonly workOrderId: string;
   readonly workTaskId?: string | null;
   readonly description: string;
   readonly manufacturer?: string | null;
@@ -168,7 +167,6 @@ export interface TechnicianCompletion {
 
 /** One per work order (decision D-11); completion conditions are OD-W5-08's, not columns. */
 export interface NewTechnicianCompletion {
-  readonly workOrderId: string;
   readonly completedByTechnicianId: string;
   readonly completedAt: Date;
 }
@@ -178,15 +176,18 @@ export interface CustomerSignoff {
   readonly workOrderId: string;
   readonly technicianCompletionId: string;
   readonly signedOffByUserId: string;
+  /** The person who recorded it at the homeowner's explicit instruction (OD-W5-09); null when the homeowner did. */
+  readonly recordedByUserId: string | null;
   readonly signedOffAt: Date;
   readonly createdAt: Date;
 }
 
 /** One per work order, naming the completion it signs off (decision D-11). */
 export interface NewCustomerSignoff {
-  readonly workOrderId: string;
   readonly technicianCompletionId: string;
   readonly signedOffByUserId: string;
+  /** OD-W5-09: set only when a person records it for the homeowner; never the signer. */
+  readonly recordedByUserId?: string | null;
   readonly signedOffAt: Date;
 }
 
@@ -202,7 +203,6 @@ export interface ServiceOutcome {
 }
 
 export interface NewServiceOutcome {
-  readonly workOrderId: string;
   /** Opaque: no list is seeded (OD-W5-09). */
   readonly outcomeCode: string;
   readonly summary?: string | null;
@@ -211,6 +211,16 @@ export interface NewServiceOutcome {
   readonly supersedesOutcomeId?: string | null;
 }
 
+/** What a child write returns: the row and the work-order version it bumped to. */
+export type UnderVersion<K extends string, T> = Readonly<Record<K, T>> & {
+  readonly workOrderVersion: number;
+};
+
+/**
+ * Every child write takes the work order, the version the caller read and the child, compares and
+ * bumps the work-order version, then inserts; a stale version is `VERSION_CONFLICT` and writes
+ * nothing (decision D-7 as amended by review M2).
+ */
 export interface WorkOrderRepository {
   /** A second work order for the same assignment is `SERVICE_WRITE_CONFLICT`. */
   createWorkOrder(tx: Transaction, input: NewWorkOrder): Promise<WorkOrder>;
@@ -218,58 +228,81 @@ export interface WorkOrderRepository {
   loadWorkOrderByAssignment(tx: Transaction, assignmentId: string): Promise<WorkOrder | undefined>;
   saveWorkOrder(tx: Transaction, next: WorkOrderChange): Promise<WorkOrder>;
 
-  appendFinding(tx: Transaction, input: NewTechnicianFinding): Promise<TechnicianFinding>;
-  /** Every finding of the work order, superseded ones included, oldest first. */
+  appendFinding(
+    tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
+    input: NewTechnicianFinding,
+  ): Promise<UnderVersion<'finding', TechnicianFinding>>;
+  /** Every finding of the work order, superseded ones included, oldest observation first. */
   listFindings(tx: Transaction, workOrderId: string): Promise<readonly TechnicianFinding[]>;
 
-  /**
-   * Appends the next numbered scope version under the work-order version the caller read: the
-   * version is compared and bumped (two writers cannot both make version n), then the row is
-   * inserted. Returns the version and the new work-order version.
-   */
+  /** Appends the next numbered scope version (two writers cannot both make version n). */
   appendScopeVersion(
     tx: Transaction,
     workOrderId: string,
     expectedVersion: number,
     input: NewScopeVersion,
-  ): Promise<{ readonly scopeVersion: ScopeVersion; readonly workOrderVersion: number }>;
+  ): Promise<UnderVersion<'scopeVersion', ScopeVersion>>;
   loadScopeVersion(tx: Transaction, id: string): Promise<ScopeVersion | undefined>;
   /** Every scope version of the work order, by number. */
   listScopeVersions(tx: Transaction, workOrderId: string): Promise<readonly ScopeVersion[]>;
 
-  /** Confirms one scope version, once, under the work-order version the caller read. */
+  /** Confirms one scope version, once. */
   confirmScopeVersion(
     tx: Transaction,
     workOrderId: string,
     expectedVersion: number,
     input: NewScopeConfirmation,
-  ): Promise<{ readonly confirmation: ScopeConfirmation; readonly workOrderVersion: number }>;
+  ): Promise<UnderVersion<'confirmation', ScopeConfirmation>>;
   listScopeConfirmations(
     tx: Transaction,
     workOrderId: string,
   ): Promise<readonly ScopeConfirmation[]>;
 
-  appendWorkTask(tx: Transaction, input: NewWorkTask): Promise<WorkTask>;
+  appendWorkTask(
+    tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
+    input: NewWorkTask,
+  ): Promise<UnderVersion<'workTask', WorkTask>>;
   listWorkTasks(tx: Transaction, workOrderId: string): Promise<readonly WorkTask[]>;
 
-  appendInstalledPart(tx: Transaction, input: NewInstalledPart): Promise<InstalledPart>;
+  appendInstalledPart(
+    tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
+    input: NewInstalledPart,
+  ): Promise<UnderVersion<'installedPart', InstalledPart>>;
   listInstalledParts(tx: Transaction, workOrderId: string): Promise<readonly InstalledPart[]>;
 
   /** A second completion of the work order is `SERVICE_WRITE_CONFLICT`. */
   recordTechnicianCompletion(
     tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
     input: NewTechnicianCompletion,
-  ): Promise<TechnicianCompletion>;
+  ): Promise<UnderVersion<'completion', TechnicianCompletion>>;
   loadTechnicianCompletion(
     tx: Transaction,
     workOrderId: string,
   ): Promise<TechnicianCompletion | undefined>;
 
   /** A second sign-off of the work order is `SERVICE_WRITE_CONFLICT`. */
-  recordCustomerSignoff(tx: Transaction, input: NewCustomerSignoff): Promise<CustomerSignoff>;
+  recordCustomerSignoff(
+    tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
+    input: NewCustomerSignoff,
+  ): Promise<UnderVersion<'signoff', CustomerSignoff>>;
   loadCustomerSignoff(tx: Transaction, workOrderId: string): Promise<CustomerSignoff | undefined>;
 
-  appendServiceOutcome(tx: Transaction, input: NewServiceOutcome): Promise<ServiceOutcome>;
+  appendServiceOutcome(
+    tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
+    input: NewServiceOutcome,
+  ): Promise<UnderVersion<'outcome', ServiceOutcome>>;
   /** Every outcome of the work order, superseded ones included, oldest first. */
   listServiceOutcomes(tx: Transaction, workOrderId: string): Promise<readonly ServiceOutcome[]>;
 }
@@ -312,6 +345,7 @@ export interface ScopeChangeDecisionInput {
 }
 
 export interface ScopeChangeRepository {
+  /** A second pending change of the work order is `SERVICE_SCOPE_CHANGE_PENDING` (OD-W5-06). */
   createScopeChange(tx: Transaction, input: NewScopeChange): Promise<ScopeChange>;
   loadScopeChange(tx: Transaction, id: string): Promise<ScopeChange | undefined>;
   /** Every change of the work order, oldest request first. */

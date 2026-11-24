@@ -18,7 +18,11 @@ const FORBIDDEN_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 // eslint-disable-next-line no-control-regex
 const CHECKSUM_FORBIDDEN = /[\u0000-\u001f\u007f-\u009f]/;
 
-/** The longest free text a row holds (finding, scope, task, part, outcome summary), in code points. */
+/**
+ * The longest free text a row holds (finding, scope, task, part, outcome summary), in code points:
+ * a storage bound, not a product rule, equal to the largest free-text bound already in the API
+ * contract (the Diagnosis human-review `notes`, `maxLength: 4000`).
+ */
 export const MAX_TEXT_LENGTH = 4000;
 /** The longest short identifier (manufacturer, model number, serial number), in code points. */
 export const MAX_IDENTIFIER_LENGTH = 200;
@@ -46,9 +50,13 @@ export const isChecksum = (value: unknown): value is string =>
   value.length <= 256 &&
   !CHECKSUM_FORBIDDEN.test(value);
 
-/** Text of 1 to `max` code points with no control character but tab, line feed and carriage return. */
+/**
+ * Text of 1 to `max` code points with at least one non-whitespace character and no control
+ * character but tab, line feed and carriage return (the `~ '\S'` rule of migrations 0006 and 0010).
+ */
 export function isText(value: unknown, max: number = MAX_TEXT_LENGTH): value is string {
-  if (typeof value !== 'string' || FORBIDDEN_CONTROL.test(value)) return false;
+  if (typeof value !== 'string' || FORBIDDEN_CONTROL.test(value) || !/\S/u.test(value))
+    return false;
   // code points, as PostgreSQL's char_length counts them
   const length = Array.from(value).length;
   return length >= 1 && length <= max;

@@ -198,13 +198,14 @@ export const toCompletion = (row: CompletionRow): TechnicianCompletion =>
   });
 
 export const SIGNOFF_COLUMNS = `id, work_order_id, technician_completion_id, signed_off_by_user_id,
-  signed_off_at, created_at`;
+  recorded_by_user_id, signed_off_at, created_at`;
 
 export interface SignoffRow extends QueryRow {
   readonly id: string;
   readonly work_order_id: string;
   readonly technician_completion_id: string;
   readonly signed_off_by_user_id: string;
+  readonly recorded_by_user_id: string | null;
   readonly signed_off_at: Date;
   readonly created_at: Date;
 }
@@ -215,6 +216,7 @@ export const toSignoff = (row: SignoffRow): CustomerSignoff =>
     workOrderId: row.work_order_id,
     technicianCompletionId: row.technician_completion_id,
     signedOffByUserId: row.signed_off_by_user_id,
+    recordedByUserId: row.recorded_by_user_id,
     signedOffAt: row.signed_off_at,
     createdAt: row.created_at,
   });

@@ -94,7 +94,19 @@ const UPDATE_SQL = `UPDATE service.completion_evidence SET
   WHERE id = $1 AND version = $7 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM service.completion_evidence WHERE id = $1';
 
-const MAX_OBJECT_KEY_LENGTH = 1024;
+/**
+ * The object key `completion_evidence_object_key_check` accepts, checked before any statement so
+ * the caller gets its own TypeError rather than a rejected write: Data Architecture section 16's
+ * `work-orders/{work_order_id}/{kind}/` prefix and a name of 1 to 200 safe characters.
+ */
+const OBJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+export const objectKeyPrefix = (workOrderId: string, kind: EvidenceKind): string =>
+  `work-orders/${workOrderId}/${kind.toLowerCase().replaceAll('_', '-')}/`;
+const isObjectKeyOf = (value: unknown, workOrderId: string, kind: EvidenceKind): boolean => {
+  if (typeof value !== 'string') return false;
+  const prefix = objectKeyPrefix(workOrderId, kind);
+  return value.startsWith(prefix) && OBJECT_NAME.test(value.slice(prefix.length));
+};
 const dateOrNull = (value: unknown): boolean => value === null || isDate(value);
 
 export function createCompletionEvidenceRepository(): CompletionEvidenceRepository {
@@ -114,12 +126,10 @@ export function createCompletionEvidenceRepository(): CompletionEvidenceReposito
       assertThat(isEvidenceKind(input.evidenceKind), operation, 'evidenceKind', 'a known kind');
       assertThat(isBucket(input.bucket), operation, 'bucket', 'a bucket name');
       assertThat(
-        typeof input.objectKey === 'string' &&
-          input.objectKey.length >= 1 &&
-          input.objectKey.length <= MAX_OBJECT_KEY_LENGTH,
+        isObjectKeyOf(input.objectKey, input.workOrderId, input.evidenceKind),
         operation,
         'objectKey',
-        'an object key',
+        'work-orders/{workOrderId}/{kind}/{name}',
       );
       assertThat(isContentType(input.contentType), operation, 'contentType', 'a media type');
       assertThat(isPositiveInteger(input.sizeBytes), operation, 'sizeBytes', 'a positive integer');

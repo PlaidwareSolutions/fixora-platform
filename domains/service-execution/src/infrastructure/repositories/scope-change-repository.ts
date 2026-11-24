@@ -20,8 +20,9 @@ import { assertTransaction, insertOne, saveVersioned } from './sql.js';
 /**
  * The ScopeChange repository (FIX-SVC-001 decisions D-1, D-8, D-17; invariants 3 and 4), saved by
  * compare-and-set: a stale decision is `VERSION_CONFLICT` and writes nothing, and the database keeps
- * a decided change as decided. Who may decide, and whether a work order may have more than one
- * pending change (OD-W5-05, OD-W5-06), are FIX-SVC-002 and FIX-SVC-003's.
+ * a decided change as decided. OD-W5-06 option A (decided): one pending change per work order, so a
+ * second request while one is pending is `SERVICE_SCOPE_CHANGE_PENDING` and writes nothing; there is
+ * no expiry and no automatic outcome. Who may decide (OD-W5-05) is FIX-SVC-002's.
  */
 
 const COLUMNS = `id, work_order_id, base_scope_version_id, proposed_scope_version_id,

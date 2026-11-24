@@ -182,9 +182,62 @@ describe('FIX-SVC-001: the ScopeChange aggregate', () => {
     ).toBe('SERVICE_SCOPE_CHANGE_NOT_FOUND');
   });
 
+  test('one pending change per work order (OD-W5-06): a second is SERVICE_SCOPE_CHANGE_PENDING; once decided, a new one is accepted', async () => {
+    const { workOrder, proposed, change } = await inTx(pendingChange);
+    const appendVersion = (basedOn: string) =>
+      inTx(async (tx) => {
+        const current = await workOrderRepository.loadWorkOrder(tx, workOrder.id);
+        return (
+          await workOrderRepository.appendScopeVersion(tx, workOrder.id, current?.version ?? 0, {
+            basedOnScopeVersionId: basedOn,
+            workDescription: 'A further change.',
+            authoredByTechnicianId: workOrder.technicianId,
+          })
+        ).scopeVersion;
+      });
+    const third = await appendVersion(proposed.id);
+    const request = () =>
+      inTx((tx) =>
+        repo.createScopeChange(tx, {
+          workOrderId: workOrder.id,
+          baseScopeVersionId: proposed.id,
+          proposedScopeVersionId: third.id,
+          requestedByTechnicianId: workOrder.technicianId,
+          requestedAt: later(25),
+        }),
+      );
+    expect(await refusal(request())).toEqual({
+      code: 'SERVICE_SCOPE_CHANGE_PENDING',
+      constraint: 'scope_changes_one_pending_per_work_order_key',
+    });
+    expect(await inTx((tx) => repo.listScopeChanges(tx, workOrder.id))).toEqual([change]);
+    await inTx((tx) =>
+      repo.decideScopeChange(tx, {
+        id: change.id,
+        status: 'REJECTED',
+        decidedByUserId: newId(),
+        decidedAt: later(26),
+        version: 1,
+      }),
+    );
+    expect(await request()).toMatchObject({ status: 'PENDING', proposedScopeVersionId: third.id });
+    // another work order's pending change is independent
+    expect((await inTx(pendingChange)).change.status).toBe('PENDING');
+  });
+
   test('a change names two distinct versions of its own work order, by its technician; a proposed version is in one change', async () => {
-    const { workOrder, base, proposed } = await inTx(pendingChange);
+    const { workOrder, base, proposed, change } = await inTx(pendingChange);
     const other = await inTx((tx) => createWorkOrderWithScope(tx));
+    // decided first, so that the one-pending rule does not answer before the rule under test
+    await inTx((tx) =>
+      repo.decideScopeChange(tx, {
+        id: change.id,
+        status: 'REJECTED',
+        decidedByUserId: newId(),
+        decidedAt: later(21),
+        version: 1,
+      }),
+    );
     const create = (fields: {
       readonly baseScopeVersionId?: string;
       readonly proposedScopeVersionId?: string;
@@ -255,7 +308,8 @@ describe('FIX-SVC-001: the ScopeChange aggregate', () => {
     expect(
       await direct('DELETE FROM service.scope_changes WHERE id = $1', [change.id]),
     ).toMatchObject({ constraint: 'scope_changes_no_delete' });
-    expect(await direct('TRUNCATE service.scope_changes')).toMatchObject({
+    expect(await direct('TRUNCATE service.scope_changes')).toEqual({
+      code: 'DATABASE_CONSTRAINT_VIOLATION',
       constraint: 'scope_changes_no_delete',
     });
   });

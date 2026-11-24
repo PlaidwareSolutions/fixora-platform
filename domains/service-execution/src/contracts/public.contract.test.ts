@@ -32,6 +32,10 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/Price|Payment|Amount|ObjectKey|Bucket/);
   });
 
+  test('no DTO is published ahead of FIX-SVC-002 (review m13)', () => {
+    expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
+  });
+
   test('the events entry exports nothing: events arrive with FIX-SVC-004', async () => {
     const events = await import('./events.js');
     expect(Object.keys(events)).toEqual([]);
