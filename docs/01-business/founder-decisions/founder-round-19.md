@@ -39,3 +39,7 @@ The owner answered the Wave 7 round in chat on 2026-11-23. The round opens Wave 
 ## What this round does not settle
 
 No requirement has started. Approval does not approve any draft's body, choose a provider, authorise messaging spend, approve any wording for real people or name any period. Each draft needs its plan.
+
+## Addendum 2026-11-24 (owner)
+
+The owner approved the early start of FIX-HO-018 (homeowner PWA install and update, Wave 7 sequence 08) beside Wave 5, which OD-W7-02 above had not named. Wave 5 keeps priority when both are ready, and FIX-HO-018 still holds the `apps/homeowner` owner slot only when it is free. This changes only the start of FIX-HO-018: the sequence, the other entry gates and every decision above stand.
