@@ -253,7 +253,11 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
 
   test('no active scheduling version, an unreadable version, a port with no preview: RESCHEDULE is not offered (the reason is not told) and the other words stay', async () => {
     const visit = await scheduledVisit();
-    const noVersion = world.build({ active: { ...ALL, 'fulfillment.scheduling': undefined } });
+    const noVersion = world.build({
+      active: Object.fromEntries(
+        Object.entries(ALL).filter(([name]) => name !== 'fulfillment.scheduling'),
+      ),
+    });
     const cases = [
       noVersion,
       world.build({ policyOptions: { valuesFail: true } }),

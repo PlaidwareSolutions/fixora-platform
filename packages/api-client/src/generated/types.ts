@@ -1678,7 +1678,7 @@ export type TechnicianAppointmentResponse = {
 export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
 
 /** The technician's own appointments of live assignments, soonest first, each with the server's words. */
-export type TechnicianAppointmentListResponse = {
+export type AppointmentListResponse = {
   readonly appointments: readonly TechnicianAppointmentResponse[];
 };
 
@@ -2690,7 +2690,7 @@ export interface OperationTypes {
     readonly params: undefined;
     readonly query: undefined;
     readonly body: undefined;
-    readonly data: TechnicianAppointmentListResponse;
+    readonly data: AppointmentListResponse;
   };
   readonly getTechnicianAppointment: {
     readonly params: { readonly appointmentId: string; };

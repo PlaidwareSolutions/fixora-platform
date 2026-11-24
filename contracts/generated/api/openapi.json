@@ -17037,7 +17037,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/TechnicianAppointmentListResponse"
+                      "$ref": "#/components/schemas/AppointmentListResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -25238,7 +25238,7 @@
           ]
         }
       },
-      "TechnicianAppointmentListResponse": {
+      "AppointmentListResponse": {
         "description": "The technician's own appointments of live assignments, soonest first, each with the server's words.",
         "type": "object",
         "required": [

@@ -130,15 +130,13 @@ describe('readDecidedPolicyValues', () => {
   });
 
   test('FIX-FUL-007 D-2: the facade preview answers the active version and records nothing; with no active version it is refused like an evaluation', async () => {
+    // the decision table only (a domain reads platform tables through the platform packages)
     const counts = async () =>
-      db().transaction(async (tx) => ({
-        decisions: (
-          await tx.query<{ n: string }>('SELECT count(*)::text AS n FROM risk.policy_decisions')
-        ).rows[0]?.n,
-        audit: (
-          await tx.query<{ n: string }>('SELECT count(*)::text AS n FROM platform.audit_events')
-        ).rows[0]?.n,
-      }));
+      (
+        await db().transaction((tx) =>
+          tx.query<{ n: string }>('SELECT count(*)::text AS n FROM risk.policy_decisions'),
+        )
+      ).rows[0]?.n;
     const request = {
       policyName: POLICY,
       subject: { type: 'technician', id: randomUUID() },
@@ -159,11 +157,22 @@ describe('readDecidedPolicyValues', () => {
     await expect(facade([]).previewPolicy({ ...request, context: {} })).rejects.toMatchObject({
       code: 'POLICY_CONTEXT_INVALID',
     });
-    // retire every version: the preview then fails closed with the no-active-version refusal
-    await db().transaction((tx) =>
-      tx.query(
-        "UPDATE risk.policy_versions SET state = 'RETIRED', effective_to = now() WHERE state = 'ACTIVE'",
-      ),
+    // retire the active version through the lifecycle command: the preview then fails closed
+    const active = (
+      await db().transaction((tx) =>
+        tx.query<{ id: string; version: number }>(
+          "SELECT id, version FROM risk.policy_versions WHERE state = 'ACTIVE' LIMIT 1",
+        ),
+      )
+    ).rows[0];
+    if (active === undefined) throw new Error('no active version');
+    await inRequest(db(), (tx) =>
+      operations(view, { declared }).retire.handle(tx, {
+        versionId: active.id,
+        expectedVersion: active.version,
+        reason: REASON,
+        actor: newUser(),
+      }),
     );
     await expect(facade([]).previewPolicy(request)).rejects.toMatchObject({
       code: 'POLICY_UNRESOLVED',

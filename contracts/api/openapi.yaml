@@ -12371,7 +12371,7 @@ paths:
                 additionalProperties: false
                 properties:
                   data:
-                    $ref: '#/components/schemas/TechnicianAppointmentListResponse'
+                    $ref: '#/components/schemas/AppointmentListResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -18128,7 +18128,7 @@ components:
       type: array
       maxItems: 4
       items: { type: string, enum: [RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED] }
-    TechnicianAppointmentListResponse:
+    AppointmentListResponse:
       description: "The technician's own appointments of live assignments, soonest first, each with the server's words."
       type: object
       required: [appointments]
