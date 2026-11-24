@@ -48,6 +48,11 @@ export interface AppointmentView {
   /** The actions the SERVER's response allows; empty when it states none. */
   readonly allowed: readonly AppointmentAction[];
   readonly disclosure: Disclosure | null;
+  /**
+   * FIX-TECH-020: the IANA zone of the job's area as the technician's single read states it (display
+   * only); null on a list row or when the server states none.
+   */
+  readonly timeZone: string | null;
 }
 
 const MAX_TEXT = 300;
@@ -59,6 +64,12 @@ function ownText(from: Record<string, unknown>, key: string): string | undefined
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
   return text === '' || text.length > MAX_TEXT ? undefined : text;
+}
+
+/** The stated zone, read as untrusted: an own string of at most 64 characters, else none. */
+function zoneTextOf(raw: Record<string, unknown>): string | null {
+  const value = Object.hasOwn(raw, 'time_zone') ? raw.time_zone : undefined;
+  return typeof value === 'string' && value !== '' && value.length <= 64 ? value : null;
 }
 
 /** The server's allowance as an allowlist: only the exact words, once each; anything else is dropped. */
@@ -103,6 +114,7 @@ export function toView(
     requestId: appointment.service_request_id,
     allowed: allowedActionsOf(raw),
     disclosure: disclosureOf(raw),
+    timeZone: zoneTextOf(raw),
   });
 }
 

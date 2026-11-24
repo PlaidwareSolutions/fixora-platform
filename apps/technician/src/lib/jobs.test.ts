@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   JOB_OPERATIONS,
   JOB_PAGE_SIZE,
+  MAX_FIND_PAGES,
   MAX_JOB_PAGES,
   findMyJob,
   loadMyJobs,
@@ -26,6 +27,8 @@ const item = (over: Partial<TechnicianAssignmentListItem> = {}): TechnicianAssig
   version: 1,
   current_appointment_id: null,
   can_schedule: true,
+  arrival_window_minutes: 120,
+  time_zone: 'America/Chicago',
   ...over,
 });
 const page = (assignments: TechnicianAssignmentListItem[], next: string | null = null) => ({
@@ -81,9 +84,20 @@ describe('the job list (FIX-TECH-020 D-2 to D-4)', () => {
       windows: [{ startsAt: '2030-01-05T14:00:00Z', endsAt: '2030-01-05T18:00:00Z' }],
       appointmentId: null,
       canSchedule: true,
+      arrivalMinutes: 120,
+      timeZone: 'America/Chicago',
     });
     expect(Object.isFrozen(job)).toBe(true);
     expect(JSON.stringify(job)).not.toMatch(/Hostile|Pat|88888888/);
+  });
+
+  it('the arrival length is a whole number of minutes from 1 to a day, else none; an empty zone is none', () => {
+    for (const bad of [0, -5, 1.5, 24 * 60 + 1, '120', null, Number.NaN]) {
+      expect(toJob({ ...item(), arrival_window_minutes: bad } as never).arrivalMinutes).toBeNull();
+    }
+    expect(toJob(item({ arrival_window_minutes: 90 })).arrivalMinutes).toBe(90);
+    expect(toJob(item({ time_zone: '' })).timeZone).toBeNull();
+    expect(toJob(item({ time_zone: null })).timeZone).toBeNull();
   });
 
   it('can_schedule is true only when the server says exactly true', () => {
@@ -149,5 +163,23 @@ describe('the job list (FIX-TECH-020 D-2 to D-4)', () => {
     expect(absent.ok && absent.data).toEqual({ kind: 'absent' });
     const refused = await findMyJob(scripted(refusal(403, 'AUTH_FORBIDDEN')).api, R1, 'c');
     expect(refused.ok && refused.data).toEqual({ kind: 'absent' });
+  });
+
+  it('review 5a: the deep link pages past the list bound to the end; beyond MAX_FIND_PAGES nothing is concluded', async () => {
+    const deep = Array.from({ length: MAX_JOB_PAGES + 2 }, (_, i) =>
+      page([item({ id: `a${String(i)}`, service_request_id: `x${String(i)}` })], `a${String(i)}`),
+    );
+    deep.push(page([item({ id: 'last', service_request_id: R2 })]));
+    const { api, seen } = scripted(...deep);
+    const found = await findMyJob(api, R2, 'c');
+    expect(found.ok && found.data.kind).toBe('found');
+    expect(seen).toHaveLength(MAX_JOB_PAGES + 3);
+    const endless = Array.from({ length: MAX_FIND_PAGES + 5 }, (_, i) =>
+      page([item({ id: `b${String(i)}`, service_request_id: `y${String(i)}` })], `b${String(i)}`),
+    );
+    const bounded = scripted(...endless);
+    const reached = await findMyJob(bounded.api, R2, 'c');
+    expect(reached.ok && reached.data).toEqual({ kind: 'not_reached' });
+    expect(bounded.seen).toHaveLength(MAX_FIND_PAGES);
   });
 });

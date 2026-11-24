@@ -204,15 +204,22 @@ describe('FIX-TECH-001 source scans', () => {
       'lib/visit-time.ts',
       'components/my-jobs.tsx',
       'components/visit-time.tsx',
+      'lib/zoned-time.ts',
     ]) {
       expect(names, required).toContain(required);
     }
     for (const name of names) {
       const text = code(join(SRC, name));
       expect(text, name).not.toMatch(/console\./);
-      // no rule of the server is restated: lead time, allowance, overlap, window length
+      // no rule of the server is restated: lead time, allowance, overlap, window length.
+      // FIX-TECH-020 (lead ruling, review 4) narrows this DELIBERATELY for one file: the settle
+      // table of `lib/visit-time.ts` reads the server's window reasons TOO_SOON and TOO_FAR by name
+      // to give each its own truthful words; it computes nothing with them (no lead time, no
+      // horizon), and every other file keeps the ban
       expect(text, name).not.toMatch(
-        /RESCHEDULE_LIMIT_REACHED|TOO_SOON|TOO_FAR|lead[ _-]?time|\b14 \* 24/i,
+        name === 'lib/visit-time.ts'
+          ? /RESCHEDULE_LIMIT_REACHED|lead[ _-]?time|\b14 \* 24/i
+          : /RESCHEDULE_LIMIT_REACHED|TOO_SOON|TOO_FAR|lead[ _-]?time|\b14 \* 24/i,
       );
       expect(text, name).not.toMatch(/latitude|longitude|\bprice|earning|distance|role_keys/i);
       // the request id is passed to one call and never put on the screen
@@ -271,6 +278,24 @@ describe('FIX-TECH-001 source scans', () => {
       );
       if (name !== 'lib/security-headers.ts') expect(text, name).not.toMatch(/\bgeolocation\b/i);
     }
+  });
+
+  it('FIX-TECH-020: the only zone used is the one the server states; never the device zone, never a literal zone', () => {
+    // every zone-aware format lives in the one module, which takes the zone from a server field
+    for (const name of files.map((f) => relative(SRC, f).split(sep).join('/'))) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(/resolvedOptions\(\)\.timeZone|getTimezoneOffset|toLocale/);
+      expect(text, name).not.toMatch(/['"](America|Europe|Asia|Pacific|US)\/[A-Za-z_]+['"]/);
+    }
+    const zoned = code(join(SRC, 'lib/zoned-time.ts'));
+    // `timeZone:` is only ever set to the server-stated zone id (or UTC)
+    for (const use of zoned.matchAll(/timeZone:\s*([^,}\n]+)/g)) {
+      expect(use[1]?.trim(), use[0]).toMatch(/^(zone\.id|stated|zoneId|id)$/);
+    }
+    // the visit-time form offers no native date or time control (a zoneless local-looking value)
+    expect(code(join(SRC, 'components/visit-time.tsx'))).not.toMatch(
+      /type="(datetime-local|date|time)"/,
+    );
   });
 
   it('FIX-TECH-004: times are never rendered in a guessed zone', () => {

@@ -42,6 +42,25 @@ export interface JobView {
   readonly appointmentId: string | null;
   /** The server's answer: the scheduling command's state rule accepts now (H-1). */
   readonly canSchedule: boolean;
+  /**
+   * The arrival-window length the server states for this job (the active scheduling version's value,
+   * FIX-TECH-020 lead ruling); null when it states none (then no time can be offered).
+   */
+  readonly arrivalMinutes: number | null;
+  /** The IANA zone of the job's service region as the server states it; null when unknown. */
+  readonly timeZone: string | null;
+}
+
+const MAX_ARRIVAL_MINUTES = 24 * 60;
+
+/** Read as untrusted: a whole number of minutes, at least 1 and at most a day; anything else is none. */
+function arrivalOf(value: unknown): number | null {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_ARRIVAL_MINUTES
+    ? value
+    : null;
 }
 
 export function toJob(item: TechnicianAssignmentListItem): JobView {
@@ -58,6 +77,11 @@ export function toJob(item: TechnicianAssignmentListItem): JobView {
     appointmentId: item.current_appointment_id,
     // read as untrusted: only the exact boolean true opens the form
     canSchedule: (item.can_schedule as unknown) === true,
+    arrivalMinutes: arrivalOf(item.arrival_window_minutes as unknown),
+    timeZone:
+      typeof (item.time_zone as unknown) === 'string' && item.time_zone !== ''
+        ? item.time_zone
+        : null,
   });
 }
 
@@ -122,25 +146,42 @@ export async function loadMyJobs(
   };
 }
 
+/**
+ * The most pages the visit-time deep link reads to find its job (review 5a): 2,000 live jobs, far
+ * beyond any technician's load; beyond it the page says the job was not found among those read
+ * (a registered limit, never "not yours").
+ */
+export const MAX_FIND_PAGES = 40;
+
 export type FoundJob =
   | { readonly kind: 'found'; readonly job: JobView }
   /** Not among the caller's jobs (not theirs, ended, unknown: one answer) or the list was refused. */
-  | { readonly kind: 'absent' };
+  | { readonly kind: 'absent' }
+  /** Not among the first `MAX_FIND_PAGES` pages, and more remain: nothing is concluded. */
+  | { readonly kind: 'not_reached' };
 
-/** The caller's job for one request, from the same bounded list (D-5). */
+/** The caller's job for one request: every page in turn until it is found or the list ends (D-5). */
 export async function findMyJob(
   api: Reader,
   requestId: string,
   correlationId: string,
 ): Promise<ApiResult<FoundJob>> {
-  const answer = await loadMyJobs(api, correlationId);
-  if (!answer.ok) return answer;
-  const job =
-    answer.data.kind === 'jobs'
-      ? answer.data.jobs.find((j) => j.requestId === requestId)
-      : undefined;
-  return {
-    ...answer,
-    data: job === undefined ? { kind: 'absent' } : { kind: 'found', job },
-  };
+  let after: string | undefined;
+  for (let page = 0; page < MAX_FIND_PAGES; page += 1) {
+    const answer = await api.call('listMyAssignments', {
+      query: after === undefined ? { limit: JOB_PAGE_SIZE } : { limit: JOB_PAGE_SIZE, after },
+      correlationId,
+    });
+    if (!answer.ok) {
+      if (classifyFailure(answer.failure) === 'forbidden') {
+        return { ok: true, status: 200, replayed: false, correlationId, data: { kind: 'absent' } };
+      }
+      return answer;
+    }
+    const item = answer.data.assignments.find((a) => a.service_request_id === requestId);
+    if (item !== undefined) return { ...answer, data: { kind: 'found', job: toJob(item) } };
+    if (answer.data.next_after === null) return { ...answer, data: { kind: 'absent' } };
+    after = answer.data.next_after;
+  }
+  return { ok: true, status: 200, replayed: false, correlationId, data: { kind: 'not_reached' } };
 }

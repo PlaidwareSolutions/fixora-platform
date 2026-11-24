@@ -75,9 +75,15 @@ describe('the appointment view model is a strict allowlist (FIX-TECH-004 D2)', (
       'requestId',
       'startsAt',
       'state',
+      'timeZone',
       'version',
     ]);
     expect(JSON.stringify(view)).not.toMatch(/Hostile|555-0100|Pat|"price"/);
+    // FIX-TECH-020: the stated zone is read as an own short string, else none
+    expect(view.timeZone).toBeNull();
+    expect(toView(row({ time_zone: 'America/Chicago' })).timeZone).toBe('America/Chicago');
+    expect(toView(row({ time_zone: 'x'.repeat(65) })).timeZone).toBeNull();
+    expect(toView(row({ time_zone: 5 })).timeZone).toBeNull();
     expect(view.disclosure).toBeNull();
     expect(view.allowed).toEqual([]);
   });

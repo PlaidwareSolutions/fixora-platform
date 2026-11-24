@@ -14,6 +14,8 @@ const job = (over: Partial<JobView> = {}): JobView => ({
   windows: [{ startsAt: '2030-01-05T14:00:00Z', endsAt: '2030-01-05T18:00:00Z' }],
   appointmentId: null,
   canSchedule: true,
+  arrivalMinutes: 120,
+  timeZone: null,
   ...over,
 });
 const card = (j: JobView, onVisitPage = false) =>
@@ -24,7 +26,7 @@ describe('a job (FIX-TECH-020 D-4)', () => {
     const out = card(job());
     expect(out).toContain('PLUMBING');
     expect(out).toContain('77406');
-    expect(out).toContain('Homeowner is available (UTC)');
+    expect(out).toContain('data-testid="job-zone">UTC</span>');
     expect(out).toContain('Sat, Jan 5, 2:00 PM UTC');
     expect(out).toContain('dateTime="2030-01-05T14:00:00Z"');
     expect(out.replace(/href="[^"]*"/g, '')).not.toContain('99999999');
@@ -59,6 +61,13 @@ describe('a job (FIX-TECH-020 D-4)', () => {
     expect(out).not.toContain('/jobs/');
   });
 
+  it('FIX-TECH-020: with a zone stated, the windows are in that zone and the zone is named', () => {
+    const out = card(job({ timeZone: 'America/Chicago' }));
+    expect(out).toContain('Central Time (America/Chicago)');
+    expect(out).toContain('Sat, Jan 5, 8:00 AM CST');
+    expect(out).not.toContain('2:00 PM UTC');
+  });
+
   it('on the visit-time page the card does not link to itself', () => {
     expect(card(job(), true)).not.toContain('visit-time');
   });
@@ -78,7 +87,7 @@ describe('the list (D-2, D-12)', () => {
     const out = body({ kind: 'jobs', jobs: [job(), job({ assignmentId: 'a2' })], more: false });
     expect(out).toContain('Your jobs (2)');
     expect(out).toContain('data-testid="my-jobs-list"');
-    expect(out).toContain('Times are shown in UTC');
+    expect(out).toContain('time zone of its area');
     expect(out).not.toMatch(/role="status"|data-state="(empty|loading|forbidden)"/);
     expect(out).not.toContain('jobs-more');
   });

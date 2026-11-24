@@ -6,7 +6,10 @@ import {
   VISIT_TIME_OPERATIONS,
   candidateRanges,
   loadOwnAvailability,
-  proposeVisit,
+  START_STEP_MINUTES,
+  isWindowRefusal,
+  offerStarts,
+  windowFor,
   resolvesSchedule,
   sendSchedule,
   settleSchedule,
@@ -131,28 +134,58 @@ describe('candidate ranges (FIX-TECH-020 D-6)', () => {
   });
 });
 
-describe('the typed window (structure only)', () => {
-  const range = w('2030-01-05T14:00:00.000Z', '2030-01-05T18:00:00.000Z');
-  it('is the body when both ends are real minutes inside the chosen range and in order', () => {
-    expect(proposeVisit(range, '2030-01-05T14:30', '2030-01-05T16:30')).toEqual({
-      ok: true,
-      payload: { starts_at: '2030-01-05T14:30:00.000Z', ends_at: '2030-01-05T16:30:00.000Z' },
-    });
-    // the length is the server's: any ordered window inside the range goes
-    expect(proposeVisit(range, '2030-01-05T14:00', '2030-01-05T14:05').ok).toBe(true);
-    expect(proposeVisit(range, '2030-01-05T14:00', '2030-01-05T18:00').ok).toBe(true);
+describe('the offered starts (lead ruling items 1 and 3)', () => {
+  const now = at('2030-01-01T00:00:00Z');
+  const home = [w('2030-01-05T14:00:00Z', '2030-01-05T18:00:00Z')];
+  const open = [w('2030-01-04T00:00:00Z', '2030-01-06T00:00:00Z')];
+
+  it('every step from the start of the meeting while the whole arrival window fits', () => {
+    const offer = offerStarts(home, open, 120, now);
+    expect(START_STEP_MINUTES).toBe(30);
+    expect(offer.kind === 'starts' && offer.starts.map((s) => new Date(s).toISOString())).toEqual([
+      '2030-01-05T14:00:00.000Z',
+      '2030-01-05T14:30:00.000Z',
+      '2030-01-05T15:00:00.000Z',
+      '2030-01-05T15:30:00.000Z',
+      '2030-01-05T16:00:00.000Z',
+    ]);
   });
-  it.each([
-    ['no range chosen', undefined, '2030-01-05T14:30', '2030-01-05T16:30', 'range'],
-    ['no start', range, '', '2030-01-05T16:30', 'start'],
-    ['February 30', range, '2030-02-30T14:30', '2030-01-05T16:30', 'start'],
-    ['no end', range, '2030-01-05T14:30', 'x', 'end'],
-    ['end before start', range, '2030-01-05T16:30', '2030-01-05T14:30', 'order'],
-    ['equal ends', range, '2030-01-05T16:30', '2030-01-05T16:30', 'order'],
-    ['start before the range', range, '2030-01-05T13:59', '2030-01-05T15:00', 'outside'],
-    ['end after the range', range, '2030-01-05T17:00', '2030-01-05T18:01', 'outside'],
-  ])('%s', (_name, r, start, end, problem) => {
-    expect(proposeVisit(r, start, end)).toEqual({ ok: false, problem });
+
+  it('uses the stated length, never a constant: a 90-minute length fits one more start', () => {
+    const offer = offerStarts(home, open, 90, now);
+    expect(offer.kind === 'starts' && offer.starts.length).toBe(6);
+  });
+
+  it('a meeting that starts off the step offers the next step; nothing before now (device clock)', () => {
+    const offer = offerStarts(
+      [w('2030-01-05T14:10:00Z', '2030-01-05T18:00:00Z')],
+      open,
+      120,
+      at('2030-01-05T14:45:00Z'),
+    );
+    expect(offer.kind === 'starts' && offer.starts.map((s) => new Date(s).toISOString())).toEqual([
+      '2030-01-05T15:00:00.000Z',
+      '2030-01-05T15:30:00.000Z',
+      '2030-01-05T16:00:00.000Z',
+    ]);
+  });
+
+  it('names the empty side: no homeowner time left, no overlap, overlap too short', () => {
+    expect(offerStarts(home, open, 120, at('2030-01-05T18:00:00Z')).kind).toBe('no_homeowner_time');
+    expect(offerStarts([], open, 120, now).kind).toBe('no_homeowner_time');
+    expect(
+      offerStarts(home, [w('2030-01-06T14:00:00Z', '2030-01-06T18:00:00Z')], 120, now).kind,
+    ).toBe('no_overlap');
+    expect(
+      offerStarts(home, [w('2030-01-05T14:00:00Z', '2030-01-05T15:30:00Z')], 120, now).kind,
+    ).toBe('no_fit');
+  });
+
+  it('the body: the end is the start plus the stated length', () => {
+    expect(windowFor(at('2030-01-05T15:00:00Z'), 120)).toEqual({
+      starts_at: '2030-01-05T15:00:00.000Z',
+      ends_at: '2030-01-05T17:00:00.000Z',
+    });
   });
 });
 
@@ -190,6 +223,7 @@ describe("the technician's own availability (FIX-SUP-006 self routes, D-7)", () 
     expect(answer.ok && answer.data).toEqual({
       kind: 'windows',
       records: 2,
+      skipped: 0,
       windows: [
         { startsAt: '2030-01-05T14:00:00Z', endsAt: '2030-01-05T18:00:00Z' },
         { startsAt: '2030-01-06T14:00:00Z', endsAt: '2030-01-06T18:00:00Z' },
@@ -201,7 +235,25 @@ describe("the technician's own availability (FIX-SUP-006 self routes, D-7)", () 
     ).toEqual(['getMyAvailability', 'getMyAvailability']);
   });
 
-  it('a refused (closed) record is skipped; no record answering is "none"', async () => {
+  it('a refused (closed) record is skipped and counted; no record answering is "none"', async () => {
+    const counted = await loadOwnAvailability(
+      scripted(
+        memberships('c1', 'c2'),
+        ok(tech('t1', 'c1')),
+        company,
+        ok(tech('t2', 'c2')),
+        company,
+        failure(403, 'AUTH_FORBIDDEN'),
+        held('t2', []),
+      ).api,
+      'c',
+    );
+    expect(counted.ok && counted.data).toEqual({
+      kind: 'windows',
+      windows: [],
+      records: 1,
+      skipped: 1,
+    });
     const one = await loadOwnAvailability(
       scripted(memberships('c1'), ok(tech('t1', 'c1')), company, failure(403, 'AUTH_FORBIDDEN'))
         .api,
@@ -297,8 +349,10 @@ describe('the settle table (plan section 3): every refusal by its code', () => {
     ['IN_THE_PAST', 'window_past'],
     ['OUTSIDE_HOMEOWNER_WINDOWS', 'window_outside_homeowner'],
     ['OUTSIDE_TECHNICIAN_AVAILABILITY', 'window_outside_availability'],
-    // a reason the technician's choice cannot cause, an unknown one, a prototype key, none
-    ['TOO_FAR', 'window_invalid'],
+    // the policy's two reasons about the homeowner's stored times have their own words (review 4)
+    ['TOO_SOON', 'window_rules_sooner'],
+    ['TOO_FAR', 'window_rules_later'],
+    // an unknown reason, a prototype key, none
     ['SOMETHING_NEW', 'window_invalid'],
     ['__proto__', 'window_invalid'],
     [undefined, 'window_invalid'],
@@ -312,6 +366,8 @@ describe('the settle table (plan section 3): every refusal by its code', () => {
     );
     expect(settled).toEqual({ kind });
     expect(resolvesSchedule(settled)).toBe(true);
+    // review 4: every window refusal returns the person to the choice
+    expect(isWindowRefusal(settled)).toBe(true);
   });
 
   it.each([
@@ -338,17 +394,33 @@ describe('the settle table (plan section 3): every refusal by its code', () => {
     [503, 'FULFILLMENT_POLICY_UNAVAILABLE'],
     [503, 'FULFILLMENT_PORT_UNAVAILABLE'],
     [503, 'DATABASE_UNAVAILABLE'],
-    [409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'],
+    [429, 'RATE_LIMITED'],
     [401, 'AUTH_CREDENTIAL_EXPIRED'],
+  ])(
+    'review 5d: %i %s is a definite "not taken": not set, the key is kept',
+    async (status, code) => {
+      const settled = await settle(failure(status, code));
+      expect(settled).toEqual({ kind: 'not_delivered' });
+      expect(resolvesSchedule(settled)).toBe(false);
+    },
+  );
+
+  it.each([
+    [409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'],
     [500, 'INTERNAL_UNEXPECTED'],
+    // a commit the database could not report: unknown, whatever its status says
+    [503, 'DATABASE_COMMIT_UNKNOWN'],
   ])('%i %s is no answer: not final, the key is kept', async (status, code) => {
     const settled = await settle(failure(status, code));
     expect(settled).toEqual({ kind: 'unconfirmed' });
     expect(resolvesSchedule(settled)).toBe(false);
   });
 
-  it('a lost connection is no answer; a reused key is a failure with its reference', async () => {
+  it('a lost connection and a timeout are no answer; a reused key is a failure with its reference', async () => {
     expect(await settle({ ok: false, failure: { kind: 'network', correlationId: 'x' } })).toEqual({
+      kind: 'unconfirmed',
+    });
+    expect(await settle({ ok: false, failure: { kind: 'timeout', correlationId: 'x' } })).toEqual({
       kind: 'unconfirmed',
     });
     expect(await settle(failure(409, 'IDEMPOTENCY_KEY_REUSED'))).toEqual({

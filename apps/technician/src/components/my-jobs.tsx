@@ -14,7 +14,7 @@ import { type JobView, type JobWindow, type JobsAnswer, loadMyJobs } from '../li
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { type Poller, createPoller } from '../lib/poller';
 import { ROUTES, briefPath, visitTimePath } from '../lib/routes';
-import { whenUtc } from '../lib/time';
+import { type Zone, whenIn, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -25,12 +25,21 @@ const CLOCK = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 });
 
-/** One homeowner window, in UTC with the label (FIX-TECH-004 A1; gap G-TECH-020-1). */
-export function JobWindowText({ window }: { readonly window: JobWindow }) {
+/**
+ * A window in the zone the server stated for the job, each end carrying its zone abbreviation (so a
+ * window across a DST change reads truthfully); UTC with the label when no zone was stated.
+ */
+export function ZonedWindowText({
+  window,
+  zone,
+}: {
+  readonly window: JobWindow;
+  readonly zone: Zone;
+}) {
   return (
     <>
-      <time dateTime={window.startsAt}>{whenUtc(window.startsAt)}</time> to{' '}
-      <time dateTime={window.endsAt}>{whenUtc(window.endsAt)}</time>
+      <time dateTime={window.startsAt}>{whenIn(window.startsAt, zone)}</time> to{' '}
+      <time dateTime={window.endsAt}>{whenIn(window.endsAt, zone)}</time>
     </>
   );
 }
@@ -51,6 +60,7 @@ export function JobCard({
   const brief = briefPath(job.requestId);
   const visit = visitTimePath(job.requestId);
   const heading = `job-${job.assignmentId}`;
+  const zone = zoneOf(job.timeZone);
   return (
     <article className="profile offer" aria-labelledby={heading} data-testid="job">
       <h3 id={heading}>
@@ -59,7 +69,9 @@ export function JobCard({
         <span data-testid="job-area">{job.postalCode ?? 'an area not stated'}</span>
       </h3>
       <dl>
-        <dt>Homeowner is available (UTC)</dt>
+        <dt>
+          Homeowner is available (<span data-testid="job-zone">{zone.label}</span>)
+        </dt>
         <dd>
           {job.windows.length === 0 ? (
             <span data-testid="job-no-windows">No windows stated</span>
@@ -67,7 +79,7 @@ export function JobCard({
             <ul className="plain">
               {job.windows.map((w) => (
                 <li key={`${w.startsAt}|${w.endsAt}`} data-testid="job-window">
-                  <JobWindowText window={w} />
+                  <ZonedWindowText window={w} zone={zone} />
                 </li>
               ))}
             </ul>
@@ -147,8 +159,9 @@ export function JobsBody({
   return (
     <>
       <p className="notice" data-testid="jobs-note">
-        Times are shown in UTC: Fixora does not send your market's time zone yet. This page checks
-        again every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
+        Each job's times are shown in the time zone of its area, as Fixora states it (UTC when it
+        states none). This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
+        it is open.
       </p>
       <p>{refreshButton}</p>
       {freshness}

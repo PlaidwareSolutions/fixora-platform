@@ -15,16 +15,16 @@ import { type AppointmentView, toView } from './appointments';
 import { loadAvailability } from './availability';
 import { loadTechnicianContext } from './context';
 import type { JobWindow } from './jobs';
-import { parseUtcInput } from './time';
 
 /**
- * "Set the visit time" (FIX-TECH-020 D-6 to D-9; OD-W4-04 A): the assigned technician places the
- * arrival window inside one of the homeowner's windows and inside their own declared availability,
- * and `scheduleAppointment` decides. The client offers the ranges it can know from data it may read
- * (the homeowner's windows on the job, the technician's own availability) and checks only structure;
- * the arrival length, the overlap with other appointments, eligibility, freshness and the policy are
- * the server's, and its answer is final. Every instant is UTC: no technician response states a zone
- * (gap G-TECH-020-1).
+ * "Set the visit time" (FIX-TECH-020 D-6 to D-9; OD-W4-04 A; lead ruling after review): the assigned
+ * technician picks ONE start and the window's end is the start plus the arrival length the SERVER
+ * states for the job (`arrival_window_minutes`, the active scheduling version's value: never a
+ * constant here). Starts are offered only inside the meeting of a homeowner window with the
+ * technician's own availability, where the whole window fits, not before the device's now, stepped
+ * every `START_STEP_MINUTES`. Overlap with other appointments, eligibility, freshness and the policy
+ * stay the server's, and its answer is final. Times are shown in the job's zone as the server states
+ * it (`zoned-time.ts`), else in UTC with the label.
  */
 export const VISIT_TIME_OPERATIONS = Object.freeze(['scheduleAppointment'] as const);
 
@@ -72,33 +72,64 @@ export function candidateRanges(
   );
 }
 
-export type VisitProposal =
-  | {
-      readonly ok: true;
-      readonly payload: { readonly starts_at: string; readonly ends_at: string };
-    }
-  | { readonly ok: false; readonly problem: 'range' | 'start' | 'end' | 'order' | 'outside' };
+/**
+ * The step between offered starts (an engineering choice, not a business value: a person picks a
+ * start from a short list rather than typing a minute). Starts fall on whole multiples of the step
+ * since the epoch, which are the :00 and :30 marks of every zone whose offset is a whole half hour.
+ */
+export const START_STEP_MINUTES = 30;
+const STEP_MS = START_STEP_MINUTES * 60_000;
+
+export type Offer =
+  /** The starts that can be chosen, as instants (earliest first). */
+  | { readonly kind: 'starts'; readonly starts: readonly number[] }
+  /** Every homeowner window of the job has ended (by the device clock), or the job states none. */
+  | { readonly kind: 'no_homeowner_time' }
+  /** The homeowner's remaining times and the technician's availability do not meet. */
+  | { readonly kind: 'no_overlap' }
+  /** They meet, but no arrival window of the stated length fits inside a meeting. */
+  | { readonly kind: 'no_fit' };
 
 /**
- * The typed window as the request body. Structural checks only: a range is chosen, both entries are
- * real minutes (read as UTC), the end is after the start, and both lie inside the chosen range. The
- * window's length is the server's rule and is not known here.
+ * What the form can offer (item 3 of the lead ruling): each refusal names the empty side in neutral
+ * words; no number is restated.
  */
-export function proposeVisit(
-  range: VisitRange | undefined,
-  startText: string,
-  endText: string,
-): VisitProposal {
-  if (range === undefined) return { ok: false, problem: 'range' };
-  const start = parseUtcInput(startText);
-  if (start === undefined) return { ok: false, problem: 'start' };
-  const end = parseUtcInput(endText);
-  if (end === undefined) return { ok: false, problem: 'end' };
-  if (ms(end) <= ms(start)) return { ok: false, problem: 'order' };
-  if (ms(start) < ms(range.startsAt) || ms(end) > ms(range.endsAt)) {
-    return { ok: false, problem: 'outside' };
+export function offerStarts(
+  homeowner: readonly JobWindow[],
+  availability: readonly JobWindow[],
+  arrivalMinutes: number,
+  nowMs: number,
+): Offer {
+  if (!homeowner.some((h) => Number.isFinite(ms(h.endsAt)) && ms(h.endsAt) > nowMs)) {
+    return { kind: 'no_homeowner_time' };
   }
-  return { ok: true, payload: { starts_at: start, ends_at: end } };
+  const ranges = candidateRanges(homeowner, availability, nowMs);
+  if (ranges.length === 0) return { kind: 'no_overlap' };
+  const length = arrivalMinutes * 60_000;
+  const starts = new Set<number>();
+  for (const range of ranges) {
+    const from = Math.max(ms(range.startsAt), nowMs);
+    for (
+      let at = Math.ceil(from / STEP_MS) * STEP_MS;
+      at + length <= ms(range.endsAt);
+      at += STEP_MS
+    ) {
+      starts.add(at);
+    }
+  }
+  if (starts.size === 0) return { kind: 'no_fit' };
+  return { kind: 'starts', starts: Object.freeze([...starts].sort((a, b) => a - b)) };
+}
+
+/** The request body for a chosen start: the end is the start plus the server's arrival length. */
+export function windowFor(
+  startMs: number,
+  arrivalMinutes: number,
+): { readonly starts_at: string; readonly ends_at: string } {
+  return {
+    starts_at: new Date(startMs).toISOString(),
+    ends_at: new Date(startMs + arrivalMinutes * 60_000).toISOString(),
+  };
 }
 
 export type OwnAvailability =
@@ -107,6 +138,8 @@ export type OwnAvailability =
       readonly windows: readonly JobWindow[];
       /** How many technician records were read (more than one: D-7, the union is shown). */
       readonly records: number;
+      /** Records whose availability the server refused (a closed record): said, never silent. */
+      readonly skipped: number;
     }
   /** The person holds no technician record the server will answer for. */
   | { readonly kind: 'none' };
@@ -126,17 +159,24 @@ export async function loadOwnAvailability(
   if (context.data.kind === 'none') return { ...base, data: { kind: 'none' } };
   const windows: JobWindow[] = [];
   let records = 0;
+  let skipped = 0;
   for (const profile of context.data.profiles) {
     const held = await loadAvailability(api, profile.technician.id, correlationId);
     if (!held.ok) {
-      if (classifyFailure(held.failure) === 'forbidden') continue;
+      if (classifyFailure(held.failure) === 'forbidden') {
+        skipped += 1;
+        continue;
+      }
       return held;
     }
     records += 1;
     windows.push(...held.data.windows);
   }
   if (records === 0) return { ...base, data: { kind: 'none' } };
-  return { ...base, data: { kind: 'windows', windows: Object.freeze(windows), records } };
+  return {
+    ...base,
+    data: { kind: 'windows', windows: Object.freeze(windows), records, skipped },
+  };
 }
 
 const sessionExpired = (answer: ApiResult<unknown>): boolean =>
@@ -184,6 +224,9 @@ export type ScheduleSettled =
   | { readonly kind: 'window_outside_homeowner' }
   /** reason `OUTSIDE_TECHNICIAN_AVAILABILITY`. */
   | { readonly kind: 'window_outside_availability' }
+  /** reason `TOO_SOON` / `TOO_FAR`: the booking rules no longer allow the homeowner's times (window-independent). */
+  | { readonly kind: 'window_rules_sooner' }
+  | { readonly kind: 'window_rules_later' }
   /** The window was refused with no reason this app can state. */
   | { readonly kind: 'window_invalid' }
   /** `FULFILLMENT_APPOINTMENT_OVERLAP`. */
@@ -199,21 +242,23 @@ export type ScheduleSettled =
   /** Not this caller's job (not theirs, ended, unknown: one answer). */
   | { readonly kind: 'forbidden' }
   | { readonly kind: 'invalid' }
-  /** No answer could be had: NOT final, the key is kept. */
+  /** Fixora answered that it could not take the request now (503, rate limited, signed out): NOT set, the key is kept. */
+  | { readonly kind: 'not_delivered' }
+  /** No answer could be had (timeout, network, an unreadable or ambiguous answer): NOT final, the key is kept. */
   | { readonly kind: 'unconfirmed' }
   | { readonly kind: 'failed'; readonly state: string; readonly reference: string };
 
-const NO_ANSWER: ReadonlySet<string> = new Set([
+/** Review 5d: only these leave the outcome unknown (the request may have been taken). */
+const UNKNOWN: ReadonlySet<string> = new Set([
   'timeout',
   'offline',
-  'unavailable',
   'in_progress',
-  'rate_limited',
-  'session_expired',
   // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
   'unexpected',
   'aborted',
 ]);
+/** Review 5d: the server answered that it did not take the request (nothing was set). */
+const NOT_TAKEN: ReadonlySet<string> = new Set(['unavailable', 'rate_limited', 'session_expired']);
 
 /** The window reasons the technician's own choice can cause, by the server's closed list. */
 const WINDOW_REASONS: Readonly<Record<string, ScheduleSettled['kind']>> = Object.freeze({
@@ -221,6 +266,9 @@ const WINDOW_REASONS: Readonly<Record<string, ScheduleSettled['kind']>> = Object
   IN_THE_PAST: 'window_past',
   OUTSIDE_HOMEOWNER_WINDOWS: 'window_outside_homeowner',
   OUTSIDE_TECHNICIAN_AVAILABILITY: 'window_outside_availability',
+  // the policy's two reasons about the homeowner's stored times (window-independent): own copy, review 4
+  TOO_SOON: 'window_rules_sooner',
+  TOO_FAR: 'window_rules_later',
 });
 
 export function settleSchedule(
@@ -246,10 +294,16 @@ export function settleSchedule(
   if (state === 'forbidden' || state === 'not_found') return { kind: 'forbidden' };
   if (state === 'conflict') return { kind: 'changed' };
   if (state === 'validation') return { kind: 'invalid' };
-  if (NO_ANSWER.has(state)) return { kind: 'unconfirmed' };
+  // a commit whose outcome the database could not report is UNKNOWN, whatever its status says
+  if (code === 'DATABASE_COMMIT_UNKNOWN' || UNKNOWN.has(state)) return { kind: 'unconfirmed' };
+  if (NOT_TAKEN.has(state)) return { kind: 'not_delivered' };
   return { kind: 'failed', state, reference: failure.correlationId };
 }
 
-/** Only a definitive answer resolves the intent; "no answer" keeps the key for another try. */
+/** Only a definitive answer resolves the intent; "no answer" and "not taken" keep the key for another try. */
 export const resolvesSchedule = (settled: ScheduleSettled): boolean =>
-  settled.kind !== 'unconfirmed';
+  settled.kind !== 'unconfirmed' && settled.kind !== 'not_delivered';
+
+/** A refusal of the window: the job is read again and the person is returned to the choice (review 4). */
+export const isWindowRefusal = (settled: ScheduleSettled): boolean =>
+  settled.kind.startsWith('window_') || settled.kind === 'overlap';
