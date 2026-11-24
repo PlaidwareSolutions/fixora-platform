@@ -11,7 +11,9 @@ import {
   changedPaths,
   isDocumentationOnly,
   isDocumentationPath,
+  isMediaPath,
   pruneCache,
+  pushedPaths,
 } from './ci-prepare.mjs';
 
 describe('the CI scope', () => {
@@ -73,5 +75,53 @@ describe('the CI cache housekeeping', () => {
     assert.equal(pruneCache(dir, now), 2);
     assert.deepEqual(readdirSync(dir), ['fresh.tar.zst']);
     assert.equal(pruneCache(join(dir, 'absent'), now), 0);
+  });
+});
+
+describe('the media tools scope (FIX-DIAG-009)', () => {
+  test('a change to the AI worker or the three packages its real-binary suites run through needs FFmpeg; nothing else does', () => {
+    for (const path of [
+      'apps/ai-worker/src/media/toolkit/ffmpeg-toolkit.ts',
+      'apps/ai-worker/src/media/pipeline.test.ts',
+      'apps/ai-worker/src/processing.ts',
+      'apps/ai-worker/src/analysis/orchestrator.ts',
+      'apps/ai-worker/src/bootstrap.ts',
+      'apps/ai-worker/src/main.ts',
+      'apps/ai-worker/src/test-support/test-media.ts',
+      'domains/diagnosis-ai/src/application/commands/worker-commands.ts',
+      'platform/storage/src/r2.ts',
+      'platform/queues/src/topology.ts',
+      'scripts/ci-media-tools.mjs',
+    ]) {
+      assert.equal(isMediaPath(path), true, path);
+    }
+    for (const path of [
+      'apps/api/src/media/x.ts',
+      'domains/marketplace-supply/src/x.ts',
+      'platform/database/src/x.ts',
+      'docs/implementation/FIX-DIAG-009-plan.md',
+      '',
+    ]) {
+      assert.equal(isMediaPath(path), false, path);
+    }
+  });
+
+  test('a push is judged by its own commit; anything else, or an unreadable diff, gives none', () => {
+    const calls = [];
+    const run = (command, args) => {
+      calls.push([command, ...args]);
+      return 'apps/ai-worker/src/media/x.ts\n';
+    };
+    assert.deepEqual(pushedPaths({ GITHUB_EVENT_NAME: 'push' }, run), [
+      'apps/ai-worker/src/media/x.ts',
+    ]);
+    assert.deepEqual(calls, [['git', 'diff', '--name-only', 'HEAD^1', 'HEAD']]);
+    assert.equal(pushedPaths({ GITHUB_EVENT_NAME: 'pull_request' }, run), undefined);
+    assert.equal(
+      pushedPaths({ GITHUB_EVENT_NAME: 'push' }, () => {
+        throw new Error('no parent');
+      }),
+      undefined,
+    );
   });
 });

@@ -223,6 +223,7 @@ function producerEvents(): readonly OutboxEventInput[] {
     sourceType: 'AI_INFERRED',
     confidence: null,
     recordedAt: NOW,
+    tradeCode: null,
   };
   const scope: PreliminaryScope = {
     id: id(),

@@ -292,6 +292,63 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.aggregate_operations',
         'INTERNAL',
       ],
+      // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14; the key class until FIX-ENG-004)
+      [
+        'engagement-message-template',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.message_templates',
+        'INTERNAL',
+      ],
+      [
+        'engagement-template-version',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.template_versions',
+        'INTERNAL',
+      ],
+      [
+        'engagement-notification',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.notifications',
+        'CONFIDENTIAL',
+      ],
+      [
+        'engagement-delivery-attempt',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.delivery_attempts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'engagement-preference-projection',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.preference_projections',
+        'CONFIDENTIAL',
+      ],
+      [
+        'engagement-suppression',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.suppressions',
+        'CONFIDENTIAL',
+      ],
+      [
+        'engagement-review',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.reviews',
+        'CONFIDENTIAL',
+      ],
+      [
+        'engagement-aggregate-operation',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.aggregate_operations',
+        'INTERNAL',
+      ],
     ]);
   });
 
@@ -372,19 +429,33 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-customer-payment-profile-reference',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
+      // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period; the key for FIX-ENG-004
+      ...[
+        'engagement-message-template',
+        'engagement-template-version',
+        'engagement-notification',
+        'engagement-delivery-attempt',
+        'engagement-preference-projection',
+        'engagement-suppression',
+        'engagement-review',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
+      ['engagement-aggregate-operation', expect.stringContaining('FIX-ENG-004')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
           : entry.id === 'service-aggregate-operation' ||
-              entry.id === 'commerce-aggregate-operation'
+              entry.id === 'commerce-aggregate-operation' ||
+              entry.id === 'engagement-aggregate-operation'
             ? /FD-14 statement 8/
             : entry.id.startsWith('service-')
               ? /OD-W5-11/
               : entry.id.startsWith('commerce-')
                 ? /OD-W6-14/
-                : /redelivery horizon/,
+                : entry.id.startsWith('engagement-')
+                  ? /OD-W7-14[\s\S]*never purged automatically/
+                  : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

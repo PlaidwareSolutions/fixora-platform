@@ -4,7 +4,7 @@
 **Branch / worktree:** `req/FIX-FUL-008-gap1-gap2`, `/Users/nawaz/projects/fixora-ful008`, from `req/FIX-FUL-007-visit-read-model` (`3e62b40c`: `main` plus FIX-SUP-006 and FIX-FUL-007, both in review and merging today).
 **Builder's brief:** `docs/execution/wave-4/exit-readiness-plan.md` section 2.7 (gap G-10); founder round 17 (the rule); founder round 20 (D-1 approves the row, D-6 lead-adopted: build it now).
 **Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option, **lead-adopted**, and the plan was implemented at once. No founder, legal or commercial value is set. Two register items are raised (section 7): **OD-FUL-008-01** (a takeover while the technician is on the way or has arrived; fails closed) and **OD-FUL-008-02** (the takeover joins the 15-minute list; founder ratification, the stricter rule applies).
-**Migration:** one expand migration in the `fulfillment` schema, `00XX_fulfillment-assignment-end-reason.sql` (placeholder number; the lead allots it at merge). **Permission:** none new (the takeover is authorised by the existing `dispatch.assign`, D-4).
+**Migration:** one expand migration in the `fulfillment` schema, `0061_fulfillment-assignment-end-reason.sql`. **Permission:** none new (the takeover is authorised by the existing `dispatch.assign`, D-4).
 
 ## 1. Understanding
 
@@ -118,7 +118,7 @@ All three are recorded in `docs/execution/wave-4/founder-decisions-needed.md`.
 - **Service Execution (`domains/service-execution`):** the port's `endReason`; `supersedeWorkOrder` refuses any end but `STAFF_TAKEOVER` (`ASSIGNMENT_NOT_TAKEN_OVER`); `CreateWorkOrder` asks the pure rule (no copied predicate).
 - **API (`apps/api`):** the route `takeOverServiceRequest` (staff, power action, `concurrency: 'expected-version'`); the five technician visit routes take the brief's proof first (D-2: `assigned` for schedule, the new `active-appointment` gate for the four appointment routes); `activeTechnicianIdsOf` composed once and shared by the brief route and the identity port (bootstrap, the E2E server and the test API); the Service Execution adapter passes `endReason`.
 - **Contracts:** `contracts/api/openapi.yaml` (one operation, three schemas, `end_reason` on the staff assignment), regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*`; `MANUAL_DISPATCH_REQUIRED` v1 schema, examples and payload type (two optional fields).
-- **Migration:** `platform/database/migrations/00XX_fulfillment-assignment-end-reason.sql` (placeholder; validated locally as 0059, never committed under that number).
+- **Migration:** `platform/database/migrations/0061_fulfillment-assignment-end-reason.sql` (numbered 0061 by the lead at merge, after FIX-ENG-001's 0059 and FIX-DIAG-010's 0060).
 - **Docs:** this plan; the Fulfillment specification amendment of 2026-11-24 (FIX-FUL-008); the Service Execution amendment's predicate (no longer interim); FIX-SVC-002 plan H-4 closed; the FIX-FUL-003 plan's table; `docs/runbooks/staff-script.md` (the takeover table) and `docs/runbooks/dispatch-staging-run.md` (phase 9 note, the new phase 9b, R-8 update); OD-FUL-008-01 and 02 and the OD-W4-10 note in the Wave 4 register; the events README; the requirement's status IN PROGRESS.
 - **Tests:** `takeover.integration.test.ts` (domain, 7); GAP-1 cases in `visit-allowance.integration.test.ts` and the pure property test; the VS-004 rows 6b and 6c (the pins); the matrix row and the not-recent test; the migration gate's upgrade test (UNRECORDED backfill); `tests/e2e/src/specs/ful-008-takeover.spec.ts` (technician project; `playwright.config.ts` routes `ful-NNN-*` specs there).
 
@@ -173,7 +173,7 @@ B7 was first left out (the route's `ACTIVE` check alone is not observable over H
 
 - The repository-wide `pnpm test:integration` and `pnpm test:e2e` (the brief forbids them); the browser chromium project (no client code changed); PostgreSQL 18.
 - Staging: nothing was called. Phase 9b of the run sheet is optional and not yet rehearsed.
-- Whether another lane takes migration number 0059 first: the placeholder stays `00XX`.
+- Migration number: settled as 0061 at merge.
 
 ## 9. Review record (tier HIGH, one independent reviewer, 2026-11-24)
 

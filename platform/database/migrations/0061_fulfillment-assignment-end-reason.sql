@@ -1,4 +1,4 @@
--- 00XX_fulfillment-assignment-end-reason.sql (FIX-FUL-008; number allotted by the lead at merge)
+-- 0061_fulfillment-assignment-end-reason.sql (FIX-FUL-008)
 -- owner: marketplace-fulfillment
 --
 -- Why an assignment ended (FIX-FUL-008 plan D-9; founder round 17, GAP-2; OD-SVC-003-01 option N,

@@ -99,6 +99,11 @@ import {
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import {
+  createDiagnosisBookingReader,
+  createTradeCatalogAdapter,
+} from '../composition/diagnosis.js';
+import { readBookingCase } from '../composition/diagnosis-booking.js';
+import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
@@ -769,6 +774,8 @@ export async function startIdentityApi(
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
+    // FIX-DIAG-010: the production trade-catalog adapter over Supply's facade on the decision pool
+    tradeCatalog: createTradeCatalogAdapter(createMarketplaceSupplyFacade({ database: decision })),
     propertyContext: async (propertyId) => {
       const property = await home.queries.getProperty(propertyId);
       return {
@@ -872,6 +879,8 @@ export async function startIdentityApi(
     telemetry: riskTelemetry,
     outbox,
   });
+  // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
+  const diagnosisBooking = createDiagnosisBookingReader({ database: decision });
   const serviceSupply = createMarketplaceSupplyFacade({ database: faults });
   const serviceExecution = {
     application: composeServiceApplication({
@@ -946,14 +955,9 @@ export async function startIdentityApi(
             createMarketplaceSupplyFacade({ database: faults }),
           ),
           technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
-          diagnosisCase: async (caseId) => {
-            try {
-              const found = await diagnosis.application.queries.getDiagnosticCase(caseId);
-              return { propertyId: found.property_id, status: found.status };
-            } catch {
-              return undefined;
-            }
-          },
+          // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
+          diagnosisCase: (caseId, propertyId) =>
+            readBookingCase(diagnosisBooking, caseId, propertyId),
           propertyArea: async (propertyId) => {
             try {
               const property = await home.queries.getProperty(propertyId);

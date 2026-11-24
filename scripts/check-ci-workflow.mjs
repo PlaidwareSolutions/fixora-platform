@@ -64,6 +64,13 @@ export const REQUIRED_COMMANDS = Object.freeze([
  */
 export const PREPARE_COMMAND = 'pnpm ci:prepare';
 
+/**
+ * FIX-DIAG-009 (security review M3): the media-tools step installs FFmpeg right after the preparation,
+ * and only when it found a change to the AI worker's media code (its one allowed condition).
+ */
+export const MEDIA_TOOLS_COMMAND = 'pnpm ci:media-tools';
+export const MEDIA_TOOLS_CONDITION = "if: steps.scope.outputs.media_tools == 'true'";
+
 /** The one condition a step may carry: skipped for a documentation-only pull request. */
 export const DOCS_ONLY_CONDITION = "if: steps.scope.outputs.docs_only != 'true'";
 
@@ -142,7 +149,26 @@ export function checkWorkflow(text) {
   ) {
     fail('CI_PREPARE_MISPLACED', `${PREPARE_COMMAND} runs once, right after the frozen install`);
   }
+  const mediaAt = commands.indexOf(MEDIA_TOOLS_COMMAND);
+  if (
+    mediaAt !== -1 &&
+    (mediaAt !== prepareAt + 1 || commands.lastIndexOf(MEDIA_TOOLS_COMMAND) !== mediaAt)
+  ) {
+    fail(
+      'CI_PREPARE_MISPLACED',
+      `${MEDIA_TOOLS_COMMAND} runs once, right after ${PREPARE_COMMAND}`,
+    );
+  }
   for (const { condition, command } of conditions(text)) {
+    if (command === MEDIA_TOOLS_COMMAND) {
+      if (condition !== MEDIA_TOOLS_CONDITION) {
+        fail(
+          'CI_CONDITION_NOT_ALLOWED',
+          `${MEDIA_TOOLS_COMMAND} carries only "${MEDIA_TOOLS_CONDITION}"`,
+        );
+      }
+      continue;
+    }
     if (condition !== DOCS_ONLY_CONDITION || !SKIPPABLE_COMMANDS.includes(command)) {
       fail(
         'CI_CONDITION_NOT_ALLOWED',
@@ -157,7 +183,8 @@ export function checkWorkflow(text) {
     );
   }
   const pnpmCommands = commands.filter(
-    (command) => command.startsWith('pnpm ') && command !== PREPARE_COMMAND,
+    (command) =>
+      command.startsWith('pnpm ') && command !== PREPARE_COMMAND && command !== MEDIA_TOOLS_COMMAND,
   );
   const expected = [...REQUIRED_COMMANDS];
   if (pnpmCommands.length !== expected.length || pnpmCommands.some((c, i) => c !== expected[i])) {

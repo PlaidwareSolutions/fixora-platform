@@ -507,13 +507,17 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     stranger = await activeUser(a());
     propertyId = diagnosis.propertyId;
     property2Id = await newProperty(owner, ZIP_UNCOVERED);
-    caseId = (await publishedCase(a(), diagnosis)).caseId;
-    case2Id = (await publishedCase(a(), { ...diagnosis, propertyId: property2Id })).caseId;
-    // the trade catalogue: reference data no route creates (as the TECH-003 seed)
+    // the trade catalogue: reference data no route creates (as the TECH-003 seed); it exists before
+    // the reviewer names it on the result (FIX-DIAG-010: the code is checked against Supply)
     const trade = await sql<{ id: string }>(
       `INSERT INTO supply.trades (trade_code) VALUES ('PLUMBING')
          ON CONFLICT (trade_code) DO UPDATE SET trade_code = EXCLUDED.trade_code RETURNING id`,
     );
+    // FIX-DIAG-010: the reviewer names the bookable trade with the result; the booking takes it
+    caseId = (await publishedCase(a(), diagnosis, undefined, 'PLUMBING')).caseId;
+    case2Id = (
+      await publishedCase(a(), { ...diagnosis, propertyId: property2Id }, undefined, 'PLUMBING')
+    ).caseId;
     const skill = await sql<{ id: string }>(
       `INSERT INTO supply.skills (trade_id, skill_code) VALUES ($1, 'PLUMBING_GENERAL') RETURNING id`,
       [trade[0]?.id ?? ''],

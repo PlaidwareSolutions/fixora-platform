@@ -26,7 +26,7 @@ import {
   createRedisStore,
   redisSection,
 } from '@fixora/platform-queues';
-import type { ObjectStore } from '@fixora/platform-storage';
+import { type ObjectStore, optionalStorageSection } from '@fixora/platform-storage';
 
 import type { OrchestratorSettings } from './analysis/orchestrator.js';
 import type { MultimodalReasoningProvider, SendConsentPort } from './analysis/ports.js';
@@ -43,7 +43,18 @@ import {
 } from './media/limits-config.js';
 import type { DerivedObjectWriter, MediaToolkit, TranscriptionProvider } from './media/ports.js';
 import type { MediaPipelineSettings } from './media/pipeline.js';
-import { type AnalysisJobsOptions, createMediaWorker } from './media/worker.js';
+import {
+  type MediaProcessingConfiguration,
+  diagnosisProcessingSection,
+  diagnosisProcessingSwitchSection,
+  mediaProcessingFrom,
+} from './media/processing-config.js';
+import {
+  type AnalysisJobsOptions,
+  type RouteOnlyJobsOptions,
+  createMediaWorker,
+  isRouteOnly,
+} from './media/worker.js';
 
 /**
  * What turns the orchestrator on beside the media jobs (FIX-DIAG-007 plan D-13, Part 2 plan P2-1).
@@ -64,8 +75,9 @@ export interface AnalysisRequestOptions {
 
 /**
  * What turns the media jobs on (FIX-DIAG-006 plan D-14). Absent, the process is the unchanged
- * placeholder. No deployment passes it yet: it needs the `storage` variables on `fixora-ai-worker`,
- * FFmpeg in the image, a transcription vendor (OD-W2-01) and the founder's media limits (OD-W2-02).
+ * placeholder. A test passes it directly; a deployment gets it only from `composeMedia` with
+ * `DIAGNOSIS_PROCESSING=on` (FIX-DIAG-009): the `storage` variables, FFmpeg in the image and the
+ * decided media limits (OD-W2-02). No transcription vendor is chosen (OD-W2-01), so none is passed.
  */
 export interface MediaJobsOptions {
   readonly store: ObjectStore;
@@ -75,8 +87,11 @@ export interface MediaJobsOptions {
   /** The governed limits and settings of the Diagnosis application; the placeholder refuses every asset. */
   readonly governance?: DiagnosisGovernance;
   readonly pipeline: MediaPipelineSettings;
-  /** Turns the orchestrator on (FIX-DIAG-007); absent, only the media jobs run. No deployment passes it. */
-  readonly analysis?: AnalysisRequestOptions;
+  /**
+   * Turns the orchestrator on (FIX-DIAG-007); absent, only the media jobs run. A deployment passes
+   * only the route-only mode (FIX-DIAG-009), through `composeMedia`; a provider is a test's fake.
+   */
+  readonly analysis?: AnalysisRequestOptions | RouteOnlyJobsOptions;
   readonly worker: EventJobWorkerSettings;
   readonly queue?: QueueName;
   /** Test-only: a queue prefix replacing `fixora:{environment}:queue`. */
@@ -85,9 +100,24 @@ export interface MediaJobsOptions {
   readonly repositoryRoot?: string;
 }
 
+/**
+ * Builds the media jobs of a switched-on start-up from its validated configuration (FIX-DIAG-009
+ * plan D-4): the real store, toolkit and writer, and the route-only orchestration. `main.ts` passes
+ * `composeMediaFromConfiguration`; a refusal (FFmpeg absent) is a `ConfigError`.
+ */
+export type MediaComposer = (
+  processing: MediaProcessingConfiguration,
+  context: { readonly logger: Logger },
+) => Promise<MediaJobsOptions>;
+
 export interface AiWorkerBootstrapOptions {
-  /** Turns the media jobs on; absent, this is the placeholder. */
+  /** Turns the media jobs on as a test composes them; absent, the configuration decides. */
   readonly media?: MediaJobsOptions;
+  /**
+   * Composes the media jobs when `DIAGNOSIS_PROCESSING` is `on`; never called otherwise, so with the
+   * switch unset or `off` the process is the unchanged placeholder.
+   */
+  readonly composeMedia?: MediaComposer;
   /** The environment the process reads its configuration from; `process.env` in production. */
   readonly source: ConfigSource;
   /** Aborting it stops the placeholder; `startAiWorker` then closes everything and resolves. */
@@ -114,18 +144,40 @@ export const MIGRATION_GATE = Object.freeze({ waitMs: 240_000, intervalMs: 5_000
  * is chosen (Part 2 plan P2-1): fails closed on every combination that is not an explicit,
  * complete choice.
  */
+interface ResolveContext {
+  readonly redis: RedisStore;
+  readonly environment: Parameters<typeof createLock>[1]['environment'];
+  readonly jobTimeoutMs: number;
+}
 export function resolveAnalysis(
   requested: AnalysisRequestOptions | undefined,
   selection: AiProviderSelection,
-  context: {
-    readonly redis: RedisStore;
-    readonly environment: Parameters<typeof createLock>[1]['environment'];
-    readonly jobTimeoutMs: number;
-  },
-): AnalysisJobsOptions | undefined {
+  context: ResolveContext,
+): AnalysisJobsOptions | undefined;
+export function resolveAnalysis(
+  requested: AnalysisRequestOptions | RouteOnlyJobsOptions | undefined,
+  selection: AiProviderSelection,
+  context: ResolveContext,
+): AnalysisJobsOptions | RouteOnlyJobsOptions | undefined;
+export function resolveAnalysis(
+  requested: AnalysisRequestOptions | RouteOnlyJobsOptions | undefined,
+  selection: AiProviderSelection,
+  context: ResolveContext,
+): AnalysisJobsOptions | RouteOnlyJobsOptions | undefined {
   if (requested === undefined) return undefined;
+  // FIX-DIAG-009 D-5: the route-only mode holds no provider and is composed only while none is
+  // selected; it sends nothing anywhere, so it is not refused in production
+  if ('mode' in requested) {
+    if (selection.provider !== 'none') {
+      throw new TypeError(
+        'fixora-ai-worker: route-only orchestration composes no provider, and DIAGNOSIS_AI_PROVIDER selects one; refused',
+      );
+    }
+    return { mode: 'route-only' };
+  }
+  const asked: AnalysisRequestOptions = requested;
   if (selection.provider === 'none') {
-    if (requested.provider === undefined) {
+    if (asked.provider === undefined) {
       throw new TypeError(
         'fixora-ai-worker: analysis was requested but DIAGNOSIS_AI_PROVIDER is none; no provider is composed',
       );
@@ -135,17 +187,17 @@ export function resolveAnalysis(
       throw new TypeError('fixora-ai-worker: an injected AI provider is refused in production');
     }
     return {
-      provider: requested.provider,
-      settings: requested.settings,
-      ...(requested.consent === undefined ? {} : { consent: requested.consent }),
+      provider: asked.provider,
+      settings: asked.settings,
+      ...(asked.consent === undefined ? {} : { consent: asked.consent }),
     };
   }
-  if (requested.provider !== undefined) {
+  if (asked.provider !== undefined) {
     throw new TypeError(
       'fixora-ai-worker: a provider was passed while DIAGNOSIS_AI_PROVIDER selects one; refused as ambiguous',
     );
   }
-  if (requested.consent === undefined) {
+  if (asked.consent === undefined) {
     throw new TypeError(
       'fixora-ai-worker: a real AI provider needs the consent port; nothing is sent without it',
     );
@@ -153,10 +205,10 @@ export function resolveAnalysis(
   return {
     provider: createRealProvider(
       selection,
-      requested.providerFetch === undefined ? {} : { fetch: requested.providerFetch },
+      asked.providerFetch === undefined ? {} : { fetch: asked.providerFetch },
     ),
-    settings: requested.settings,
-    consent: requested.consent,
+    settings: asked.settings,
+    consent: asked.consent,
     // the lease outlives nothing the job bound does not: the job is abandoned at jobTimeoutMs
     lease: createLock(context.redis, {
       environment: context.environment,
@@ -220,24 +272,63 @@ async function closing(
  * schema baseline, never creating structure, then waiting at the migration gate of FIX-DEP-007 D4) and the Redis store, ping Redis, log the start line, wait
  * for the signal, then close the store and the database. A close error never replaces a start-up
  * error (it is logged), and `fixora-ai-worker stopped` is logged only after a successful start; a
- * signal before the start line is `main.ts`'s to handle (it exits at once). It consumes no queue and
- * does no AI or media work: that processing and its R2 and AI configuration have no owner yet. A configuration error
- * throws before anything is opened; nothing here reads a secret except the two adapters that need it.
+ * signal before the start line is `main.ts`'s to handle (it exits at once). Unless
+ * `DIAGNOSIS_PROCESSING` is `on` (FIX-DIAG-009), it consumes no queue and does no AI or media work.
+ * A configuration error throws before anything is opened, and so does an unusable FFmpeg when the
+ * switch is on; nothing here reads a secret except the adapters that need it.
  */
 export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<void> {
   const { config } = loadServerConfig({
     source: options.source,
-    sections: [databaseSection, redisSection, diagnosisAiSection, diagnosisMediaSection],
+    sections: [
+      databaseSection,
+      redisSection,
+      diagnosisAiSection,
+      diagnosisMediaSection,
+      diagnosisProcessingSwitchSection,
+    ],
   });
   // fail closed before anything opens: a selected provider with a missing key or version, or in
   // production while the vendor terms are unsigned, is a configuration error (OD-W2-09)
   const aiSelection = aiProviderSelectionFrom(config.diagnosisAi, config.runtime.APP_ENV);
   // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (admission refuses)
   const mediaLimits = mediaLimitsFromConfig(config.diagnosisMedia);
+  // FIX-DIAG-009 D-4 (security review M5): with the switch unset or off nothing else is read, so the
+  // placeholder ignores every storage and processing key. Only with the switch on are they loaded
+  // and validated, and then a missing key, the limits, a provider or production refuse here by key
+  let processing: MediaProcessingConfiguration | undefined;
+  if (config.diagnosisProcessingSwitch.DIAGNOSIS_PROCESSING === 'on') {
+    const switched = loadServerConfig({
+      source: options.source,
+      sections: [optionalStorageSection, diagnosisProcessingSection],
+    }).config;
+    processing = mediaProcessingFrom({
+      environment: config.runtime.APP_ENV,
+      processing: switched.diagnosisProcessing,
+      storage: switched.storage,
+      limits: mediaLimits,
+      aiProvider: aiSelection.provider,
+    });
+  }
+  if (processing !== undefined) {
+    if (options.media !== undefined) {
+      throw new TypeError(
+        'fixora-ai-worker: DIAGNOSIS_PROCESSING is on and a media composition was passed; refused as ambiguous',
+      );
+    }
+    if (options.composeMedia === undefined) {
+      throw new TypeError(
+        'fixora-ai-worker: DIAGNOSIS_PROCESSING is on but this start-up has no media composer',
+      );
+    }
+  }
   const logger = createLogger({
     identity: serviceIdentityFrom(config.runtime),
     sink: options.sink ?? createStdoutSink(),
   });
+  // the real store, toolkit and writer, before anything opens: an unusable FFmpeg refuses here
+  const configured =
+    processing === undefined ? undefined : await options.composeMedia?.(processing, { logger });
   const database = (options.createDatabase ?? createDatabase)({ config: config.database, logger });
   const createStore = options.createStore ?? createRedisStore;
   // a property, not a local: it is set inside the start-up closure below
@@ -258,7 +349,7 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
         await closing(
           async () => {
             await redis.ping();
-            const media = options.media;
+            const media = options.media ?? configured;
             if (media === undefined) {
               logger.info('fixora-ai-worker started (placeholder: no AI or media processing)');
               progress.started = true;
@@ -273,7 +364,8 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
             });
             logger.info('fixora-ai-worker analysis', {
               ai_provider: aiSelection.provider,
-              analysis: analysis === undefined ? 'off' : 'on',
+              analysis:
+                analysis === undefined ? 'off' : isRouteOnly(analysis) ? 'route-only' : 'on',
             });
             const identity = serviceIdentityFrom(config.runtime);
             const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
