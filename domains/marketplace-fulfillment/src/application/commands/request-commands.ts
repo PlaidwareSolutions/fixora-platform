@@ -53,16 +53,16 @@ import {
 
 /**
  * The facts a route reads from Diagnosis (ADR-0011 S4), passed in typed. A request may be booked
- * only from a case whose result exists and awaits the customer's decision. PROVISIONAL: Diagnosis
- * names no "bookable" status and carries no trade, so FIX-HO-008 confirms these two states and where
- * the trade comes from; until then the trade is the caller's choice from the server's bookable list
- * (the command checks it against the decided scheduling version) and safety-escalated or draft cases
- * are refused.
+ * only from a case whose result is published and awaits the customer's decision: `CUSTOMER_DECISION`
+ * alone. The trade is the one the named reviewer gave the published result (FIX-DIAG-010, Diagnosis
+ * amendment A-52), read by the route with the case and never taken from the client; the command
+ * still checks it against the decided scheduling version's bookable list, and safety-escalated or
+ * draft cases are refused. FIX-DIAG-010 review item 7 removed `PRELIMINARY_RESULT_READY`: a case in
+ * that state has no served result (the household's result read refuses it) and therefore no trade,
+ * so it could no longer be booked through the route; the constant now says so, and the command
+ * refuses it with the same `FULFILLMENT_TRADE_NOT_BOOKABLE` as any case that is not ready.
  */
-export const BOOKABLE_CASE_STATUSES = Object.freeze([
-  'PRELIMINARY_RESULT_READY',
-  'CUSTOMER_DECISION',
-]);
+export const BOOKABLE_CASE_STATUSES = Object.freeze(['CUSTOMER_DECISION']);
 
 /** The urgency words the policy context schema enumerates: structural, not founder data (OD-W4-12 decides which is bookable). */
 const URGENCY_WORDS: readonly string[] = ['STANDARD', 'URGENT', 'EMERGENCY'];
@@ -413,7 +413,11 @@ export async function cancelServiceRequest(
     }
     const active = await runtime.assignments.loadActiveAssignment(tx, requestId);
     if (active !== undefined) {
-      const ended = endAssignment(active, { request: saved, endedAt: now });
+      const ended = endAssignment(active, {
+        request: saved,
+        endedAt: now,
+        reason: 'REQUEST_CANCELLED',
+      });
       await runtime.assignments.endAssignment(tx, ended.end);
       records.push(ended.transition);
     }

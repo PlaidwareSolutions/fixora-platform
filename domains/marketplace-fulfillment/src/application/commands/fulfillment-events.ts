@@ -149,12 +149,26 @@ export function matchCandidatesGeneratedEvent(
   );
 }
 
+/**
+ * `MANUAL_DISPATCH_REQUIRED` v1. `ended`: the assignment the move ended, given only by the staff
+ * takeover (FIX-FUL-008 D-10); the two optional fields then name it and its reason, which must be
+ * `STAFF_TAKEOVER`, an end of this request.
+ */
 export function manualDispatchRequiredEvent(
   context: EventContext,
   saved: ServiceRequest,
   reasonCode: string,
+  ended?: Assignment,
 ): OutboxEventInput {
   requireState(saved.state, MANUAL_DISPATCH_REQUIRED, ['MANUAL_DISPATCH'], 'request');
+  if (
+    ended !== undefined &&
+    (ended.serviceRequestId !== saved.id ||
+      ended.endedAt === null ||
+      ended.endReason !== 'STAFF_TAKEOVER')
+  ) {
+    throw new TypeError('MANUAL_DISPATCH_REQUIRED: the ended assignment is not this takeover');
+  }
   return envelope(
     context,
     MANUAL_DISPATCH_REQUIRED,
@@ -165,6 +179,9 @@ export function manualDispatchRequiredEvent(
       state: saved.state,
       reason_code: reasonCode,
       escalated_at: iso(saved.stateChangedAt),
+      ...(ended === undefined
+        ? {}
+        : { ended_assignment_id: ended.id, assignment_end_reason: ended.endReason }),
     },
   );
 }

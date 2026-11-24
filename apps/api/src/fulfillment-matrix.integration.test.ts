@@ -12,7 +12,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-FUL-005 (plan D-1 to D-4, D-6, D-9, D-10; section 3.1): every Marketplace Fulfillment route
  * against every actor kind, over the real HTTP pipeline, the real PostgreSQL and the real Customer &
- * Identity `Authorizer` with the migrated seeds. One row per route (29; FIX-FUL-007 added two). Every actor of the cast meets
+ * Identity `Authorizer` with the migrated seeds. One row per route (30; FIX-FUL-007 added two, FIX-FUL-008 one). Every actor of the cast meets
  * every route: the row names who is ALLOWED and what an allowed call answers; everyone else is DENIED
  * (401 anonymous, 403 otherwise, the staff session rules on the staff routes) and every deny must leave
  * the fixture's fingerprint unchanged (nothing written). An allowed call is a success where the domain
@@ -66,6 +66,13 @@ const SESSIONS = {
     emailVerified: false,
     sessionStartedAt: hours(9),
   },
+  // FIX-FUL-008: two factors, a session of 30 minutes, the last sign-in 20 minutes ago
+  'not-recent': {
+    authenticatedAt: minutes(20),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: minutes(30),
+  },
 } as const;
 
 interface Seed {
@@ -109,24 +116,26 @@ const TECHNICIAN_RESOURCE = new Set([
   'acceptJobOffer',
   'declineJobOffer',
   'getAssignment',
+]);
+// FIX-TECH-006: the brief proves the live assignment BEFORE the pipeline authorizes, so every
+// authenticated non-assigned actor of every kind meets the one domain refusal, never AUTH_FORBIDDEN
+// FIX-FUL-007 D-5: the technician's own appointment read proves the live assignment first, the same way
+// FIX-FUL-008 (founder round 17, GAP-1): the five technician visit commands take the brief's proof
+// (the live assignment AND an ACTIVE Supply row) first, the same way
+const ASSIGNMENT_PROVEN_FIRST = new Set([
+  'getTechnicianDiagnosticBrief',
+  'getTechnicianAppointment',
   'scheduleAppointment',
   'rescheduleAppointmentAsTechnician',
   'cancelAppointmentAsTechnician',
   'markTechnicianEnRoute',
   'markTechnicianArrived',
 ]);
-// FIX-TECH-006: the brief proves the live assignment BEFORE the pipeline authorizes, so every
-// authenticated non-assigned actor of every kind meets the one domain refusal, never AUTH_FORBIDDEN
-// FIX-FUL-007 D-5: the technician's own appointment read proves the live assignment first, the same way
-const ASSIGNMENT_PROVEN_FIRST = new Set([
-  'getTechnicianDiagnosticBrief',
-  'getTechnicianAppointment',
-]);
 const WINDOW = { starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:00Z' };
 const SELF: readonly Kind[] = ['tech', 'colleague', 'otherTech'];
 
 // the grid has had 13 actor kinds since FIX-FUL-005 (the old title said 12); FIX-TECH-006 added a row, not a kind
-describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor kinds)', () => {
+describe('FIX-FUL-005 the Fulfillment authorization matrix (30 routes x 13 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -461,6 +470,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
       // no eligibility source composed: the same check refuses, nobody is silently assigned
       allow: { who: ['staff'], status: 422, code: 'FULFILLMENT_ELIGIBILITY_UNDETERMINED' },
     },
+    {
+      // FIX-FUL-008 (founder round 17, GAP-2): the staff takeover, a power action under dispatch.assign
+      operationId: 'takeOverServiceRequest',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'SCHEDULED', assignment: true, appointment: 'CONFIRMED' },
+      path: (s) => `/manage/service-requests/${s.requestId}/take-over`,
+      body: () => ({ expected_version: 1, reason_code: 'MATRIX_TAKEOVER' }),
+      allow: { who: ['staff'], status: 200 },
+    },
     // ---- technician, organization-typed (the contractor of the resource's technician row) ----------
     {
       operationId: 'listMyJobOffers',
@@ -630,7 +650,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 29 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 30 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -638,7 +658,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    expect(ROWS).toHaveLength(29);
+    expect(ROWS).toHaveLength(30);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
@@ -863,6 +883,41 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
     };
     await scan(technicianRows, 'tech');
     await scan(staffRows, 'staff');
+  });
+
+  test('FIX-FUL-008: the takeover is a power action: a staff session signed in more than 15 minutes ago is refused, nothing written; the routine dispatch routes still accept it', async () => {
+    const staff = staffPerson();
+    const stale = sessionAs(staff.principal, 'not-recent');
+    const seeded = await seed(rowOf('takeOverServiceRequest').seed);
+    const before = await fingerprint(seeded);
+    const got = await a().call({
+      operationId: 'takeOverServiceRequest',
+      method: 'POST',
+      path: `/api/v1/manage/service-requests/${seeded.requestId}/take-over`,
+      principal: stale,
+      key: randomUUID(),
+      body: { expected_version: 1, reason_code: 'MATRIX_TAKEOVER' },
+    });
+    expect([got.status, got.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+    expect(await fingerprint(seeded)).toBe(before);
+    const listed = await a().call({
+      operationId: 'listOpenDispatchExceptions',
+      method: 'GET',
+      path: '/api/v1/manage/dispatch-exceptions',
+      principal: stale,
+    });
+    expect(listed.status).toBe(200);
+    // and a stale version is a conflict, not an overwrite
+    const conflict = await a().call({
+      operationId: 'takeOverServiceRequest',
+      method: 'POST',
+      path: `/api/v1/manage/service-requests/${seeded.requestId}/take-over`,
+      principal: staff.principal,
+      key: randomUUID(),
+      body: { expected_version: 7, reason_code: 'MATRIX_TAKEOVER' },
+    });
+    expect([conflict.status, conflict.code]).toEqual([409, 'VERSION_CONFLICT']);
+    expect(await fingerprint(seeded)).toBe(before);
   });
 
   test('H-S1 retry: the same Idempotency-Key replays the stored answer once; the same key with another body is refused; one audit row', async () => {

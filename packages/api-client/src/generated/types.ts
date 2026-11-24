@@ -1017,6 +1017,7 @@ export type ConcludeHeldCaseRequest = {
   readonly recommendation_code: string;
   readonly scope_content?: Readonly<Record<string, unknown>>;
   readonly notes?: string;
+  readonly trade_code?: string | null;
 };
 
 /** The outcome of a human review, at the case version the reviewer read. */
@@ -1197,6 +1198,7 @@ export type PreliminaryResultResponse = {
     readonly text: string;
   }>;
   readonly scope: Readonly<Record<string, unknown>> | null;
+  readonly trade_code?: string | null;
   readonly presentation: {
     readonly wording_set_id: string;
     readonly wording_version: number;
@@ -1276,7 +1278,7 @@ export type DiagnosticEvidenceResponse = {
   }>;
 };
 
-/** The analyses of a case with their version references. */
+/** The analyses of a case with their version references, and its recorded results (A-52). */
 export type AITraceResponse = {
   readonly diagnostic_case_id: string;
   readonly analyses: ReadonlyArray<{
@@ -1287,6 +1289,14 @@ export type AITraceResponse = {
     readonly prompt_version_id: string;
     readonly rule_version_id: string;
     readonly property_context_version: number;
+    readonly recorded_at: string;
+  }>;
+  readonly results: ReadonlyArray<{
+    readonly recommendation_id: string;
+    readonly recommendation_code: string;
+    readonly source_type: string;
+    readonly human_review_id: string | null;
+    readonly trade_code: string | null;
     readonly recorded_at: string;
   }>;
 };
@@ -1639,11 +1649,11 @@ export type DispatchExceptionsResponse = {
   }>;
 };
 
-/** The booking: the property, the case it is made from, the trade, standard urgency and the windows in which the homeowner is available. */
+/** The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's. */
 export type CreateServiceRequestRequest = {
   readonly property_id: string;
   readonly diagnostic_case_id: string;
-  readonly trade_code: string;
+  readonly trade_code?: string;
   readonly urgency: string;
   readonly availability_windows: ReadonlyArray<{
     readonly starts_at: string;
@@ -1871,16 +1881,33 @@ export type AssignTechnicianRequest = {
   readonly assignee_technician_id: string;
 };
 
+/** An assignment as staff see it. end_reason (FIX-FUL-008) says why it ended: REQUEST_CANCELLED, STAFF_TAKEOVER, or UNRECORDED for an assignment ended before the reason was stored; null while live. */
+export type StaffAssignmentResponse = {
+  readonly id: string;
+  readonly match_candidate_id: string;
+  readonly service_request_id: string;
+  readonly assigned_at: string;
+  readonly ended_at: string | null;
+  readonly end_reason: "REQUEST_CANCELLED" | "STAFF_TAKEOVER" | "UNRECORDED" | null;
+  readonly version: number;
+};
+
+/** The request version the staff member read (the dispatch exception list carries it) and a closed reason code (never free text). */
+export type TakeOverServiceRequestRequest = {
+  readonly expected_version: number;
+  readonly reason_code: string;
+};
+
+/** The request back in MANUAL_DISPATCH, the assignment the takeover ended (end_reason STAFF_TAKEOVER) and the ids of the visits it cancelled. */
+export type TakeOverServiceRequestResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly ended_assignment: StaffAssignmentResponse;
+  readonly cancelled_appointment_ids: readonly string[];
+};
+
 /** The assignment a manual dispatch created and the request as it now is. */
 export type AssignTechnicianResponse = {
-  readonly assignment: {
-    readonly id: string;
-    readonly match_candidate_id: string;
-    readonly service_request_id: string;
-    readonly assigned_at: string;
-    readonly ended_at: string | null;
-    readonly version: number;
-  };
+  readonly assignment: StaffAssignmentResponse;
   readonly request: {
     readonly id: string;
     readonly state: string;
@@ -2664,6 +2691,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: ServiceRequestCommandResponse;
+  };
+  readonly takeOverServiceRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: TakeOverServiceRequestRequest;
+    readonly data: TakeOverServiceRequestResponse;
   };
   readonly listWorkOrdersForServiceRequestAsStaff: {
     readonly params: { readonly requestId: string; };

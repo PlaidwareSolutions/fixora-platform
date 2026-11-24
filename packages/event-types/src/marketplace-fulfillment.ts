@@ -95,4 +95,10 @@ export interface ManualDispatchRequiredPayloadV1 {
   /** The closed code of the decision record that sent the request to a person. */
   readonly reason_code: string;
   readonly escalated_at: string;
+  /**
+   * FIX-FUL-008 (optional, additive in v1): present only when the move ended an assignment, the staff
+   * takeover; the ended assignment and why it ended.
+   */
+  readonly ended_assignment_id?: string;
+  readonly assignment_end_reason?: 'STAFF_TAKEOVER';
 }

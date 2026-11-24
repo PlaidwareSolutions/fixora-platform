@@ -50,6 +50,7 @@ import {
   escalateToManualDispatch,
   markUnfulfilled,
   startMatching,
+  takeOverAssignment,
 } from './service-request-operations.js';
 import { specificationStates } from './spec-states.test-support.js';
 import {
@@ -187,6 +188,7 @@ const driveRequest: Record<ServiceRequestOperation, (s: ServiceRequestState) => 
     escalateToManualDispatch: (s) => escalateToManualDispatch(ctxRequest(s)).change,
     cancelRequest: (s) => cancelRequest(ctxRequest(s)).change,
     markUnfulfilled: (s) => markUnfulfilled(ctxRequest(s)).change,
+    takeOverAssignment: (s) => takeOverAssignment(ctxRequest(s)).change,
   };
 
 const sentOffer = (s: JobOfferState) =>
@@ -345,12 +347,17 @@ describe('every (state, operation) pair is driven through the real operation', (
   test('the Assignment phases: ACTIVE ends once, ENDED is final', () => {
     expect(ASSIGNMENT_OPERATIONS).toEqual(['endAssignment']);
     const cancelled = request('CANCELLED');
-    expect(endAssignment(assignment(), { request: cancelled, endedAt: NOW }).transition.to).toBe(
-      'ENDED',
-    );
+    const reason = 'REQUEST_CANCELLED' as const;
+    expect(
+      endAssignment(assignment(), { request: cancelled, endedAt: NOW, reason }).transition.to,
+    ).toBe('ENDED');
     expect(
       codeOf(() =>
-        endAssignment(assignment({ endedAt: NOW }), { request: cancelled, endedAt: LATER }),
+        endAssignment(assignment({ endedAt: NOW }), {
+          request: cancelled,
+          endedAt: LATER,
+          reason,
+        }),
       ).code,
     ).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
     expect(ASSIGNMENT_MACHINE.terminal).toEqual(['ENDED']);

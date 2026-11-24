@@ -42,6 +42,8 @@ operations:
     - UpdateOperationalLocation
     - MarkTechnicianArrived
     - EscalateManualDispatch
+    # Amendment 2026-11-24 (FIX-FUL-008)
+    - TakeOverServiceRequest
   # Section 8
   queries:
     - GetServiceRequest

@@ -37,7 +37,7 @@ export {
   privacyExportKey,
   withObjectBytes,
 } from './bytes.js';
-export { createR2ObjectStore } from './r2.js';
+export { createR2ObjectStore, r2EndpointOrigin } from './r2.js';
 export type { R2ObjectStoreOptions } from './r2.js';
 export type {
   ObjectStore,

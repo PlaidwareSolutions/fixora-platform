@@ -47,7 +47,7 @@ describe('the plan tables and the code', () => {
   });
 
   test('the tables hold the planned number of rows, independent of the plan file', () => {
-    expect(SERVICE_REQUEST_TRANSITIONS).toHaveLength(16);
+    expect(SERVICE_REQUEST_TRANSITIONS).toHaveLength(18);
     expect(JOB_OFFER_TRANSITIONS).toHaveLength(6);
     expect(APPOINTMENT_TRANSITIONS).toHaveLength(13);
     expect(ASSIGNMENT_TRANSITIONS).toHaveLength(1);

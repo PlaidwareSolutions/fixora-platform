@@ -35,7 +35,9 @@ import {
   type PreliminaryResultResponse,
   type TechnicianBriefMediaResponse,
   type TechnicianDiagnosticBriefResponse,
+  resultTradeCode,
   toCaseResponse,
+  toResultEntry,
   toReviewResponse,
   toTraceEntry,
 } from './dto.js';
@@ -264,16 +266,23 @@ export function listDiagnosticCases(
 const PUBLISHED = new Set(['CUSTOMER_DECISION', 'CLOSED']);
 
 /** A-46: a recorded stop (stored `deny` check, escalated analysis or review) overrides any result. */
-async function stopRecorded(deps: QueryDeps, tx: Transaction, caseId: string): Promise<boolean> {
-  const analyses = await deps.runtime.analyses.listAnalyses(tx, caseId);
-  const reviews = await deps.runtime.reviews.listReviewsForCase(tx, caseId);
-  const check = await deps.runtime.app.findLatestSafetyCheck(tx, caseId);
+export async function stopRecordedIn(
+  repositories: Pick<DiagnosisRuntime, 'analyses' | 'reviews' | 'app'>,
+  tx: Transaction,
+  caseId: string,
+): Promise<boolean> {
+  const analyses = await repositories.analyses.listAnalyses(tx, caseId);
+  const reviews = await repositories.reviews.listReviewsForCase(tx, caseId);
+  const check = await repositories.app.findLatestSafetyCheck(tx, caseId);
   const outcomes = [
     ...analyses.map((a) => a.analysis.outcome),
     ...reviews.map((review) => review.outcome),
   ];
   return isStopRecorded(check?.outcome, outcomes);
 }
+
+const stopRecorded = (deps: QueryDeps, tx: Transaction, caseId: string): Promise<boolean> =>
+  stopRecordedIn(deps.runtime, tx, caseId);
 
 /**
  * Labelled preliminary and not technician-confirmed; carries no figure (AC-08). FIX-HO-007 (A-45,
@@ -315,6 +324,8 @@ export const getPreliminaryResult = (
               scope_version: scope.scopeVersion,
               content: deps.runtime.release ? null : scope.content,
             },
+      // A-52: the reviewer's bookable trade, or null; the same rule as the booking read
+      trade_code: resultTradeCode(recommendations),
       presentation: resultPresentation(
         wording,
         recommendations.map((r) => r.sourceType),
@@ -394,6 +405,10 @@ export const getAITrace = (deps: QueryDeps, caseId: string): Promise<AITraceResp
     Object.freeze({
       diagnostic_case_id: aggregate.case.id,
       analyses: (await deps.runtime.analyses.listAnalyses(tx, aggregate.case.id)).map(toTraceEntry),
+      // A-52: the recorded results, so the reviewer reads back the trade they named
+      results: (await deps.runtime.results.listRecommendations(tx, aggregate.case.id)).map(
+        toResultEntry,
+      ),
     }),
   );
 

@@ -259,6 +259,7 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
         },
       });
       let openAtPreview = -1;
+      const standing = world.calls.standing;
       const previews = counted.policy.previews.length;
       const original = counted.policy.preview?.bind(counted.policy);
       if (original === undefined) throw new Error('the fixture port previews');
@@ -278,6 +279,8 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
       expect(values).toBe(1);
       expect(zones.calls).toEqual([{ ids: [REGION], open: 0 }]);
       expect([openAtPreview, openAtValues]).toEqual([0, 0]);
+      // merged with FIX-FUL-008: its one standing read joins the bound, outside the transaction too
+      expect(world.calls.standing - standing).toBe(1);
     });
 
     test('a page of jobs: four statements, one preview per distinct scope, one values read per version, one zone read, none inside the transaction', async () => {
@@ -305,8 +308,11 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
         openAtPreview = Math.max(openAtPreview, seen.open);
         return original(request);
       };
+      const standing = world.calls.standing;
       const page = await counted.app.queries.listMyAssignments(t.userId, EVERY_ROW, { limit: 50 });
       expect(page.assignments).toHaveLength(5);
+      // merged with FIX-FUL-008: one standing read per page, before the transaction
+      expect(world.calls.standing - standing).toBe(1);
       expect(seen).toMatchObject({ transactions: 1, statements: 4 });
       expect(counted.policy.previews.length - previews).toBe(2); // two distinct scopes
       expect(values).toBe(1); // one version

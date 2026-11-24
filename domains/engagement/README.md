@@ -7,25 +7,73 @@ Engagement domain module. Owning PostgreSQL schema: `engagement`. Specification:
 
 ## Status
 
-Skeleton created by FIX-REPO-004. The package compiles, typechecks and lints; `manifest.yaml`
-declares the boundary transcribed from the specification; both contract entry points are
-intentionally empty. Entities, state machines, commands, queries, repositories, migrations, events
-and tests arrive with the domain's foundation requirements (Build System Reference section 14,
-Layer 2). The schema itself is created by FIX-DATA-001. Nothing is added ahead of those
-requirements.
+**FIX-ENG-001: the schema, aggregate and repository foundation** (implementation record
+`docs/implementation/FIX-ENG-001-plan.md`). Migration `0059_engagement-foundation.sql` creates the
+seven entities Wave 7 uses and the idempotency-key table; the repositories inside this package are
+the only code that writes them. There is no command, query, route, policy, event, consumer, job or
+provider adapter yet: the state machines and invariants are FIX-ENG-003, the commands, queries and
+the in-app channel FIX-ENG-002, the events and consumers FIX-ENG-004, the provider adapters
+FIX-ENG-006. Contact addresses are Customer & Identity's (FIX-ID-008): Engagement stores recipients
+by user reference only.
+
+**Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
+is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:
+referrals move to Wave 9 with Growth). `manifest.yaml` still declares all ten entities because it
+transcribes the specification, which owns them; each arrives as an expand migration when its
+decision brings it in. Channels are in-app and email only (OD-W7-03): no text message, no phone
+push. Email stays switched off until counsel answers and a provider is chosen.
+
+## The schema
+
+| Table                    | Aggregate                         | Shape                                                                                                                                                                             | Class        |
+| ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `message_templates`      | MessageTemplate (root, `version`) | one per opaque key and channel; identity fixed                                                                                                                                    | INTERNAL     |
+| `template_versions`      | MessageTemplate                   | append only, numbered per template under its version; channel held equal to the template's; Fixora wording (invariant 4)                                                          | INTERNAL     |
+| `notifications`          | Notification (root, `version`)    | recipient by user reference; the seven states of section 5; names a template version of its own channel; one per event, recipient, type and channel                               | CONFIDENTIAL |
+| `delivery_attempts`      | Notification                      | numbered per notification under its version; provider reference and outcome written once; the provider reference is metadata, never a key (invariant 5)                           | CONFIDENTIAL |
+| `preference_projections` | (projection)                      | Customer & Identity preferences by user, channel and topic; only a strictly later change is applied (invariant 1)                                                                 | CONFIDENTIAL |
+| `suppressions`           | Suppression                       | append only, by user and channel, opaque reason; no lift operation yet (interim, fail-closed, OD-ENG-001-03); never an address                                                    | CONFIDENTIAL |
+| `reviews`                | Review (root, `version`)          | private feedback request per job (`reviews_work_order_key`, OD-W7-06); `REQUESTED`, `SUBMITTED`; no score, no publication; no answer column and no submission yet (OD-ENG-001-01) | CONFIDENTIAL |
+| `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired by FIX-ENG-004                                                                      | INTERNAL     |
+
+User, work-order, related-record and event ids are bare references with no foreign key into
+another schema. Every child write is taken under its root's version (compared and bumped), so it
+cannot land after a state move the caller has not seen. No row of the seven entity tables can be
+deleted while OD-W7-14 is open, and no column holds a contact address, a score, rendered content, a
+schedule, a period or a price. Every table has a **deferred** retention class in
+`@fixora/platform-retention` (OD-W7-14); the idempotency-key class is activated by FIX-ENG-004.
+
+## Erasure and export (not built here)
+
+Engagement keeps rows by user id. **Account erasure** (ADR-0017) is a separate path from the
+retention period of OD-W7-14: FIX-ENG-004 owns the erasure participant (it consumes
+`USER_DELETION_DUE`) and its expand migration relaxes the specific delete and update guards that
+path needs. Until it is merged, account erasure must not be activated for real users
+(`docs/runbooks/account-erasure.md`): erased users' ids would stay here, including
+`preference_projections`, a copy of the preferences Identity erases with the account. **The privacy
+export** has no Engagement section yet; who builds it is OD-ENG-001-02 (recommended: FIX-ENG-004).
 
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-engagement` resolves to
-  `src/contracts/public.ts` and `@fixora/domain-engagement/events` to `src/contracts/events.ts`. The
-  `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported
-  by another package.
-- No dependency on another domain package is declared. Cross-domain interaction goes through public
-  interfaces or canonical events (Architecture Constitution section 3); how synchronous
-  public-interface calls are wired between modules is not decided by FIX-REPO-004 (see
-  `domains/README.md`).
-- Layers under `src/` follow Repository & Workspace Specification section 5; `domains/README.md`
-  documents the layout and the validator rules that keep it.
-- Compiled with `@fixora/tsconfig/library.json`: no Node.js globals until a requirement adds
-  Node-dependent infrastructure and switches the preset.
+  `src/contracts/public.ts` (the closed vocabularies; no DTO until FIX-ENG-002) and
+  `@fixora/domain-engagement/events` to `src/contracts/events.ts` (empty until FIX-ENG-004). The
+  `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
+  another package; the contract test holds the runtime export list.
+- Every repository method takes the caller's `Transaction` and opens none; a call outside one is a
+  `TypeError`. Repositories log nothing, write no audit row and no event, read no consent and decide
+  no state move.
+- `boundary.test.ts` scans all of `src/`: no SQL names another schema and the only imports are own
+  modules, `node:crypto` and the platform database, errors and shared-types packages.
+- Compiled with `@fixora/tsconfig/node.json` (the Node crypto and the database client need it).
 - Other domains never write the `engagement` schema, and this domain never writes theirs.
+
+## Tests
+
+- `pnpm test`: unit tests (vocabularies against specification section 5 and founder round 19, input
+  checks, errors, the public contract, the boundary scan, the transaction check of every repository
+  method, the retention registration of every table).
+- `pnpm test:integration` with `DATABASE_URL` naming the dedicated test database: the schema suite
+  (exact tables and columns, vocabularies equal their CHECKs, no cross-schema key, no key on the
+  provider reference, comments, no-delete triggers) and the four repository suites, each guard
+  broken once. Fails closed without the variable.

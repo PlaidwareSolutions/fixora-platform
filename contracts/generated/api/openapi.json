@@ -10132,7 +10132,7 @@
       "post": {
         "operationId": "concludeHeldCaseWithResult",
         "summary": "Conclude a case held for a person with a reviewer-written result",
-        "description": "ConcludeHeldCaseWithResult (amendments A-20, A-25 to A-30): the named reviewer, the user the review names, concludes a case whose safety check named no active policy with a preliminary result they write: a recommendation code and an optional scope, neither with any price or estimate figure. The result is labelled preliminary and its source is HUMAN_REVIEWED. A refused case (a deny, a check that names a policy and did not allow) is refused with DIAGNOSIS_CASE_HELD and ends only in a safety close; a case whose check allowed uses the ordinary completion; an escalated case is refused. Permission diagnostic.review.complete.",
+        "description": "ConcludeHeldCaseWithResult (amendments A-20, A-25 to A-30): the named reviewer, the user the review names, concludes a case whose safety check named no active policy with a preliminary result they write: a recommendation code and an optional scope, neither with any price or estimate figure, and optionally the one bookable trade the result needs (A-52), checked against Marketplace Supply's trades. The result is labelled preliminary and its source is HUMAN_REVIEWED. A refused case (a deny, a check that names a policy and did not allow) is refused with DIAGNOSIS_CASE_HELD and ends only in a safety close; a case whose check allowed uses the ordinary completion; an escalated case is refused. Permission diagnostic.review.complete.",
         "security": [
           {
             "bearerAuth": []
@@ -10255,6 +10255,8 @@
           "DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE",
           "DIAGNOSIS_SAFETY_ESCALATION_ACTIVE",
           "DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED",
+          "DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE",
+          "DIAGNOSIS_TRADE_UNKNOWN",
           "DIAGNOSIS_WRITE_REJECTED",
           "EXPECTED_VERSION_INVALID",
           "EXPECTED_VERSION_REQUIRED",
@@ -16558,7 +16560,7 @@
       "post": {
         "operationId": "createServiceRequest",
         "summary": "Create a service request",
-        "description": "CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision. The homeowner states when they are available; booking is refused unless the scheduling policy allows it (fail closed). Permission service-request.create.",
+        "description": "CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner states when they are available; booking is refused unless the scheduling policy allows it (fail closed). Permission service-request.create.",
         "security": [
           {
             "bearerAuth": []
@@ -18171,6 +18173,7 @@
           "DIAGNOSIS_RESULT_NOT_READY",
           "DIAGNOSIS_STORAGE_UNAVAILABLE",
           "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_REQUEST_INVALID",
           "INTERNAL_UNEXPECTED"
         ]
@@ -19093,6 +19096,132 @@
           "FULFILLMENT_PRECONDITION_NOT_MET",
           "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_RESCHEDULE_LIMIT",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/service-requests/{requestId}/take-over": {
+      "post": {
+        "operationId": "takeOverServiceRequest",
+        "summary": "Take over an assigned or scheduled request (staff)",
+        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOverServiceRequestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request back in manual dispatch, the assignment the takeover ended and the visits it cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TakeOverServiceRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
           "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
           "FULFILLMENT_WRITE_CONFLICT",
           "FULFILLMENT_WRITE_REJECTED",
@@ -26579,6 +26708,14 @@
           "notes": {
             "type": "string",
             "maxLength": 4000
+          },
+          "trade_code": {
+            "description": "The one bookable trade this result needs (amendment A-52, FIX-DIAG-010): a code of the trades Marketplace Supply holds (listTradesWithSkills), checked when the result is concluded. Examples, the pilot trades: \"HVAC\", \"PLUMBING\", \"ELECTRICAL\". null or absent: the result names no trade and offers no booking. It cannot be changed once the result is published. An unknown code is DIAGNOSIS_TRADE_UNKNOWN; when the trades cannot be read, DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE (retry). Nothing is written on either.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
           }
         }
       },
@@ -27360,6 +27497,13 @@
             ],
             "additionalProperties": true
           },
+          "trade_code": {
+            "description": "The bookable trade the named reviewer gave this result (A-52), an opaque code of Marketplace Supply's trades, or null: the result names no trade and offers no booking. Always sent by the server. No trade name and no booking data (the booking offer is Fulfillment's read).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "presentation": {
             "description": "The governed wording of the result screen (A-45). The client adds no wording of its own.",
             "type": "object",
@@ -27704,11 +27848,12 @@
         }
       },
       "AITraceResponse": {
-        "description": "The analyses of a case with their version references.",
+        "description": "The analyses of a case with their version references, and its recorded results (A-52).",
         "type": "object",
         "required": [
           "diagnostic_case_id",
-          "analyses"
+          "analyses",
+          "results"
         ],
         "additionalProperties": false,
         "properties": {
@@ -27756,6 +27901,51 @@
                 },
                 "property_context_version": {
                   "type": "integer"
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "results": {
+            "description": "The recorded results of the case (A-52), so a reviewer reads back what was stored: identifiers and codes only, no scope, notes or wording.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "recommendation_id",
+                "recommendation_code",
+                "source_type",
+                "human_review_id",
+                "trade_code",
+                "recorded_at"
+              ],
+              "properties": {
+                "recommendation_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "recommendation_code": {
+                  "type": "string"
+                },
+                "source_type": {
+                  "type": "string"
+                },
+                "human_review_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "trade_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "recorded_at": {
                   "type": "string",
@@ -29160,12 +29350,11 @@
         }
       },
       "CreateServiceRequestRequest": {
-        "description": "The booking: the property, the case it is made from, the trade, standard urgency and the windows in which the homeowner is available.",
+        "description": "The booking: the property, the case it is made from, standard urgency and the windows in which the homeowner is available. The trade is the one the reviewer gave the published result (FIX-DIAG-010, A-52), never the client's.",
         "type": "object",
         "required": [
           "property_id",
           "diagnostic_case_id",
-          "trade_code",
           "urgency",
           "availability_windows"
         ],
@@ -29180,6 +29369,7 @@
             "format": "uuid"
           },
           "trade_code": {
+            "description": "Optional, kept for compatibility: the trade is taken from the published result. When sent it must be that same trade, or the booking is refused FULFILLMENT_TRADE_NOT_BOOKABLE.",
             "type": "string"
           },
           "urgency": {
@@ -30173,6 +30363,104 @@
           }
         }
       },
+      "StaffAssignmentResponse": {
+        "description": "An assignment as staff see it. end_reason (FIX-FUL-008) says why it ended: REQUEST_CANCELLED, STAFF_TAKEOVER, or UNRECORDED for an assignment ended before the reason was stored; null while live.",
+        "type": "object",
+        "required": [
+          "id",
+          "match_candidate_id",
+          "service_request_id",
+          "assigned_at",
+          "ended_at",
+          "end_reason",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "match_candidate_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "end_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "REQUEST_CANCELLED",
+              "STAFF_TAKEOVER",
+              "UNRECORDED",
+              null
+            ]
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "TakeOverServiceRequestRequest": {
+        "description": "The request version the staff member read (the dispatch exception list carries it) and a closed reason code (never free text).",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          }
+        }
+      },
+      "TakeOverServiceRequestResponse": {
+        "description": "The request back in MANUAL_DISPATCH, the assignment the takeover ended (end_reason STAFF_TAKEOVER) and the ids of the visits it cancelled.",
+        "type": "object",
+        "required": [
+          "request",
+          "ended_assignment",
+          "cancelled_appointment_ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/ServiceRequestResponse"
+          },
+          "ended_assignment": {
+            "$ref": "#/components/schemas/StaffAssignmentResponse"
+          },
+          "cancelled_appointment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "AssignTechnicianResponse": {
         "description": "The assignment a manual dispatch created and the request as it now is.",
         "type": "object",
@@ -30184,43 +30472,7 @@
         "properties": {
           "assignment": {
             "type": "object",
-            "required": [
-              "id",
-              "match_candidate_id",
-              "service_request_id",
-              "assigned_at",
-              "ended_at",
-              "version"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "match_candidate_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "service_request_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "assigned_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "ended_at": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              },
-              "version": {
-                "type": "integer"
-              }
-            }
+            "$ref": "#/components/schemas/StaffAssignmentResponse"
           },
           "request": {
             "type": "object",

@@ -779,4 +779,107 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
     const stranger = world.technician();
     expect(await app.queries.listMyAppointments(stranger.userId, EVERY_ROW)).toEqual([]);
   });
+
+  test('T-C13 (FIX-FUL-008 review m5a): a staff takeover racing the technician (en route, then a first visit time), both reads first (5 rounds each): exactly one wins, the other meets VERSION_CONFLICT, nothing half-written', async () => {
+    const STAFF = randomUUID();
+    const takeOver = (requestId: string, version: number) => () =>
+      inTx((tx) =>
+        app.commands.takeOverServiceRequest(tx, {
+          actor: user(STAFF),
+          operationId: randomUUID(),
+          requestId,
+          expectedVersion: version,
+          reasonCode: 'RACE_TAKEOVER',
+        }),
+      );
+    const visits = async (requestId: string) =>
+      inTx((tx) => appointmentRepository.listAppointmentsForRequest(tx, requestId));
+    const ends = async (requestId: string) =>
+      (
+        await db().transaction((tx) =>
+          tx.query<{ ended: boolean; end_reason: string | null }>(
+            'SELECT ended_at IS NOT NULL AS ended, end_reason FROM fulfillment.assignments WHERE service_request_id = $1',
+            [requestId],
+          ),
+        )
+      ).rows;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const t = world.technician();
+      const assigned = await world.seedAssigned(t.technicianId);
+      const visit = await inTx((tx) =>
+        app.commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId: assigned.requestId,
+          windowStartsAt: at('2026-11-12T10:00:00Z'),
+          windowEndsAt: at('2026-11-12T12:00:00Z'),
+        }),
+      );
+      const version = (await world.loadRequest(assigned.requestId)).version;
+      const enRoute = () =>
+        inTx((tx) =>
+          app.commands.markTechnicianEnRoute(tx, {
+            actor: user(t.userId),
+            operationId: randomUUID(),
+            appointmentId: visit.data.appointment.id,
+          }),
+        );
+      const results = await bothReadFirst(assigned.requestId, [
+        takeOver(assigned.requestId, version),
+        enRoute,
+      ]);
+      expect(fulfilled(results), `en route round ${String(round)}`).toHaveLength(1);
+      expect(results.filter((r) => r.status === 'rejected').map(codeOf)).toEqual([
+        'VERSION_CONFLICT',
+      ]);
+      const request = await world.loadRequest(assigned.requestId);
+      const [appointment] = await visits(assigned.requestId);
+      if (request.state === 'MANUAL_DISPATCH') {
+        expect(appointment?.state).toBe('CANCELLED');
+        expect(await ends(assigned.requestId)).toEqual([
+          { ended: true, end_reason: 'STAFF_TAKEOVER' },
+        ]);
+      } else {
+        expect(request.state).toBe('SCHEDULED');
+        expect(appointment?.state).toBe('EN_ROUTE');
+        expect(await ends(assigned.requestId)).toEqual([{ ended: false, end_reason: null }]);
+      }
+    }
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const t = world.technician();
+      const assigned = await world.seedAssigned(t.technicianId);
+      const version = (await world.loadRequest(assigned.requestId)).version;
+      const schedule = () =>
+        inTx((tx) =>
+          app.commands.scheduleAppointment(tx, {
+            actor: user(t.userId),
+            operationId: randomUUID(),
+            requestId: assigned.requestId,
+            windowStartsAt: at('2026-11-12T10:00:00Z'),
+            windowEndsAt: at('2026-11-12T12:00:00Z'),
+          }),
+        );
+      const results = await bothReadFirst(assigned.requestId, [
+        takeOver(assigned.requestId, version),
+        schedule,
+      ]);
+      expect(fulfilled(results), `schedule round ${String(round)}`).toHaveLength(1);
+      expect(results.filter((r) => r.status === 'rejected').map(codeOf)).toEqual([
+        'VERSION_CONFLICT',
+      ]);
+      const request = await world.loadRequest(assigned.requestId);
+      const appointments = await visits(assigned.requestId);
+      if (request.state === 'MANUAL_DISPATCH') {
+        // the schedule's decision rows rolled back with it: no visit was ever made
+        expect(appointments).toEqual([]);
+        expect(await ends(assigned.requestId)).toEqual([
+          { ended: true, end_reason: 'STAFF_TAKEOVER' },
+        ]);
+      } else {
+        expect(request.state).toBe('SCHEDULED');
+        expect(appointments.map((a) => a.state)).toEqual(['CONFIRMED']);
+        expect(await ends(assigned.requestId)).toEqual([{ ended: false, end_reason: null }]);
+      }
+    }
+  });
 });

@@ -60,10 +60,23 @@ import type { BriefMediaResult, TechnicianBriefReaders } from './technician-brie
  */
 export interface FulfillmentRoutesOptions {
   readonly application: FulfillmentApplication;
-  /** Built by the bootstrap over Diagnosis (S4): the case's property and status; `undefined` when unknown. */
+  /**
+   * Built by the bootstrap over Diagnosis (S4; `readBookingCase` on the decision pool, FIX-DIAG-010):
+   * the case's status and the bookable trade the reviewer gave its published result (`null`: none,
+   * not bookable); `undefined` when the case is unknown or of another property than the one the
+   * caller was authorised on (one answer, decided before any result is read).
+   */
   readonly diagnosisCase: (
     caseId: string,
-  ) => Promise<{ readonly propertyId: string; readonly status: string } | undefined>;
+    propertyId: string,
+  ) => Promise<
+    | {
+        readonly propertyId: string;
+        readonly status: string;
+        readonly tradeCode: string | null;
+      }
+    | undefined
+  >;
   /** Built by the bootstrap over Home Intelligence (S4): the property's area and geography scope. */
   readonly propertyArea: (propertyId: string) => Promise<
     | {
@@ -201,6 +214,10 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     readonly permission: Holder;
     readonly resource?: RouteAccess['resource'];
     readonly staff?: boolean;
+    /** A staff power action: a sign-in within 15 minutes as well (FIX-FUL-008 D-4). */
+    readonly power?: boolean;
+    /** The body carries `expected_version`, validated by the pipeline (FIX-API-004). */
+    readonly versioned?: boolean;
     /**
      * A technician route: authorised in the contractor of the resource's technician row (`offer`,
      * `appointment`, `request`: the active assignment's) or, with no single resource, the user's first
@@ -209,7 +226,13 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
      * extending it to these routes is the lead's call (recorded in plan Appendix F).
      */
     readonly technician?:
-      'offer' | 'appointment' | 'request' | 'assigned' | 'own-appointment' | 'self';
+      | 'offer'
+      | 'appointment'
+      | 'request'
+      | 'assigned'
+      | 'own-appointment'
+      | 'active-appointment'
+      | 'self';
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse> | ApiResponse;
   }): RouteDefinition {
@@ -228,7 +251,11 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       ...(input.method === 'POST'
         ? { body: 'json' as const, idempotency: 'required' as const, serializationRetries: 2 }
         : {}),
-      access: input.staff === true ? staffAccess(declared) : declared,
+      ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+      access:
+        input.staff === true
+          ? staffAccess(declared, { powerAction: input.power === true })
+          : declared,
       errors: input.errors,
       handle: async (request) => input.handle(request),
     });
@@ -243,11 +270,28 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
   async function proveActiveAssignee(userId: string, requestId: string): Promise<string> {
     await queries.getAssignment(userId, requestId);
     const technicianId = await lookups.technicianOfRequest(requestId);
-    const active = await activeTechnicianIdsOfUser(userId);
-    if (technicianId === undefined || !active.includes(technicianId)) {
+    if (technicianId === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+    await requireActiveRow(userId, technicianId);
+    return technicianId;
+  }
+
+  /**
+   * The brief's standing proof, the one place the routes ask it (FIX-FUL-008 review m1): the caller's
+   * technician row is among the rows Supply reports `ACTIVE` (`activeTechnicianIdsOf`, the function
+   * the composition also hands the domain's identity port, so the status test exists once). Not
+   * active: the one `FULFILLMENT_ACTOR_NOT_PERMITTED`; Supply unreadable: the typed, retryable
+   * `FULFILLMENT_PORT_UNAVAILABLE`, as the commands answer (never a pass, never a 500).
+   */
+  async function requireActiveRow(userId: string, technicianId: string): Promise<void> {
+    let active: readonly string[];
+    try {
+      active = await activeTechnicianIdsOfUser(userId);
+    } catch {
+      throw new AppError(error('FULFILLMENT_PORT_UNAVAILABLE'));
+    }
+    if (!active.includes(technicianId)) {
       throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
     }
-    return technicianId;
   }
 
   /**
@@ -333,10 +377,34 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
   >();
 
   function organizationOf(
-    kind: 'offer' | 'appointment' | 'request' | 'assigned' | 'own-appointment' | 'self',
+    kind:
+      | 'offer'
+      | 'appointment'
+      | 'request'
+      | 'assigned'
+      | 'own-appointment'
+      | 'active-appointment'
+      | 'self',
     permission: FulfillmentPermission,
   ): (request: ApiRequest) => Promise<string | undefined> {
     return async (request) => {
+      if (kind === 'active-appointment') {
+        // FIX-FUL-008 (founder round 17, GAP-1): the technician's visit commands take the brief's
+        // proof BEFORE the organization is named: the caller owns the technician row of the
+        // appointment's LIVE assignment (FIX-FUL-007 D-5) AND that row's Supply status is ACTIVE.
+        // An unknown visit, a colleague's, another company's, a user who is no technician, the
+        // displaced technician and a suspended assignee all answer the one
+        // `FULFILLMENT_ACTOR_NOT_PERMITTED`, byte for byte. The command proves both again in its
+        // own transaction.
+        const actor = request.actor;
+        if (actor?.kind !== 'user') return undefined;
+        const technicianId = await queries.appointmentAssignee(
+          actor.id,
+          pathId(request, 'appointmentId', 'appointment_id'),
+        );
+        await requireActiveRow(actor.id, technicianId);
+        return contractorOfTechnician(technicianId);
+      }
       if (kind === 'own-appointment') {
         // FIX-FUL-007 D-5: the caller's own appointment of a LIVE assignment is proved BEFORE the
         // organization is named, with the one `FULFILLMENT_ACTOR_NOT_PERMITTED` for an unknown
@@ -504,7 +572,11 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         if (typeof caseId !== 'string' || !UUID.test(caseId)) {
           throw requestInvalid(['diagnostic_case_id']);
         }
-        if (typeof body.trade_code !== 'string') throw requestInvalid(['trade_code']);
+        // FIX-DIAG-010 (D-9): the trade is the published result's, never the client's. The field is
+        // optional and kept for compatibility: when sent it must be that same trade
+        if (body.trade_code !== undefined && typeof body.trade_code !== 'string') {
+          throw requestInvalid(['trade_code']);
+        }
         if (typeof body.urgency !== 'string') throw requestInvalid(['urgency']);
         const rawWindows = body.availability_windows;
         if (!Array.isArray(rawWindows)) throw requestInvalid(['availability_windows']);
@@ -517,9 +589,18 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           };
         });
         // the case must be of this property and in a state that awaits the customer (S4)
-        const found = await diagnosisCase(caseId);
+        const found = await diagnosisCase(caseId, propertyId);
         if (found?.propertyId !== propertyId) throw new AppError(NOT_FOUND);
         if (!BOOKABLE_CASE_STATUSES.includes(found.status)) {
+          throw new AppError(error('FULFILLMENT_TRADE_NOT_BOOKABLE'));
+        }
+        // a result whose reviewer named no trade offers no booking; a client trade that differs from
+        // the result's is not what the result offers (A-52)
+        const tradeCode = found.tradeCode;
+        if (
+          tradeCode === null ||
+          (body.trade_code !== undefined && body.trade_code !== tradeCode)
+        ) {
           throw new AppError(error('FULFILLMENT_TRADE_NOT_BOOKABLE'));
         }
         const area = await propertyArea(propertyId);
@@ -528,7 +609,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           actor: actingUser(request),
           operationId: crypto.randomUUID(),
           propertyId,
-          diagnosis: { caseId, status: found.status, tradeCode: body.trade_code },
+          diagnosis: { caseId, status: found.status, tradeCode },
           urgency: body.urgency,
           windows,
           serviceRegionId: area.serviceRegionId,
@@ -892,6 +973,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       errors: [
         REQUEST_INVALID,
         error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        // FIX-FUL-008 review m1: Supply unreadable during the standing proof
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
         ...technicianBrief.errors,
       ],
       handle: async (request) => {
@@ -950,7 +1033,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/service-requests/:requestId/appointment',
       operationId: 'scheduleAppointment',
       permission: TECHNICIAN_APPOINTMENT_SCHEDULE,
-      technician: 'request',
+      technician: 'assigned',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         const window = windowBody(request);
@@ -969,7 +1052,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/reschedule',
       operationId: 'rescheduleAppointmentAsTechnician',
       permission: TECHNICIAN_APPOINTMENT_RESCHEDULE,
-      technician: 'appointment',
+      technician: 'active-appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         const window = windowBody(request);
@@ -986,7 +1069,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/cancel',
       operationId: 'cancelAppointmentAsTechnician',
       permission: TECHNICIAN_APPOINTMENT_CANCEL,
-      technician: 'appointment',
+      technician: 'active-appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         const reasonCode = reasonBody(request);
@@ -1002,7 +1085,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/en-route',
       operationId: 'markTechnicianEnRoute',
       permission: TECHNICIAN_APPOINTMENT_PROGRESS,
-      technician: 'appointment',
+      technician: 'active-appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         readBody(request.body, []);
@@ -1019,7 +1102,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       path: '/technician/appointments/:appointmentId/arrived',
       operationId: 'markTechnicianArrived',
       permission: TECHNICIAN_APPOINTMENT_PROGRESS,
-      technician: 'appointment',
+      technician: 'active-appointment',
       errors: PART_B_ERRORS,
       handle: async (request) => {
         readBody(request.body, []);
@@ -1072,6 +1155,39 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           operationId: crypto.randomUUID(),
           requestId,
           assigneeTechnicianId: body.assignee_technician_id,
+        });
+        return ok(result.data);
+      },
+    }),
+    // FIX-FUL-008 (founder round 17, GAP-2): the staff takeover of an assigned or scheduled request,
+    // one audited edge back to MANUAL_DISPATCH; then `assignTechnician` resolves it. Authorised by
+    // the assigner's permission (D-4) and a power action (a sign-in within 15 minutes)
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/take-over',
+      operationId: 'takeOverServiceRequest',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      power: true,
+      versioned: true,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['expected_version', 'reason_code']);
+        const version = request.expectedVersion;
+        if (version === undefined) throw requestInvalid(['expected_version']);
+        if (
+          typeof body.reason_code !== 'string' ||
+          !/^[A-Z][A-Z0-9_]{0,63}$/.test(body.reason_code)
+        ) {
+          throw requestInvalid(['reason_code']);
+        }
+        const result = await commands.takeOverServiceRequest(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          expectedVersion: version,
+          reasonCode: body.reason_code,
         });
         return ok(result.data);
       },

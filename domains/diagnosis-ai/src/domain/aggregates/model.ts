@@ -384,6 +384,12 @@ export interface Recommendation {
   readonly sourceType: RecommendationSource;
   readonly confidence: number | null;
   readonly recordedAt: Date;
+  /**
+   * The bookable trade the named reviewer gave the result (FIX-DIAG-010, A-52): an opaque code of
+   * Marketplace Supply's trades, or `null` when the result names none (no booking). Only a
+   * `HUMAN_REVIEWED` row may carry one; it never changes once recorded.
+   */
+  readonly tradeCode: string | null;
 }
 
 export interface NewRecommendation {
@@ -396,6 +402,8 @@ export interface NewRecommendation {
   readonly sourceType: RecommendationSource;
   readonly confidence?: number | null;
   readonly recordedAt: Date;
+  /** FIX-DIAG-010: a reviewer's trade, `HUMAN_REVIEWED` only; absent or `null` names none. */
+  readonly tradeCode?: string | null;
 }
 
 /** Non-final by construction (invariant 5). */

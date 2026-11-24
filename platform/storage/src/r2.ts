@@ -37,6 +37,18 @@ export interface R2ObjectStoreOptions {
   readonly fetch?: typeof fetch;
 }
 
+/**
+ * The origin of the R2 S3 endpoint of an account (`https://<account>.r2.cloudflarestorage.com`), the
+ * one `createR2ObjectStore` signs for by default. A reader of signed links (the AI worker's media
+ * toolkit, FIX-DIAG-009) refuses a link of any other origin.
+ */
+export function r2EndpointOrigin(accountId: string): string {
+  if (typeof accountId !== 'string' || !/^[0-9a-f]{32}$/.test(accountId)) {
+    throw new TypeError('r2EndpointOrigin: accountId must be a 32-character lower-case hex id');
+  }
+  return `https://${accountId}.r2.cloudflarestorage.com`;
+}
+
 function isAbortSignal(value: unknown): value is AbortSignal {
   return typeof AbortSignal !== 'undefined' && value instanceof AbortSignal;
 }
@@ -55,9 +67,7 @@ export function createR2ObjectStore(options: R2ObjectStoreOptions): ObjectStore 
       `createR2ObjectStore: signedUrlTtlSeconds must be an integer from 1 to ${String(MAX_SIGNED_URL_TTL_SECONDS)}`,
     );
   }
-  const endpoint = new URL(
-    options.endpoint ?? `https://${settings.accountId}.r2.cloudflarestorage.com`,
-  );
+  const endpoint = new URL(options.endpoint ?? r2EndpointOrigin(settings.accountId));
   const now = options.now ?? ((): Date => new Date());
   const http = options.fetch ?? fetch;
 

@@ -222,21 +222,30 @@ describe('dispatchTechnicianManually: invariant 6', () => {
   });
 });
 
-describe('endAssignment: ACTIVE -> ENDED', () => {
-  test('is legal only once its request is CANCELLED, and not before the assignment began', () => {
+describe('endAssignment: ACTIVE -> ENDED, with its reason (FIX-FUL-008 D-8)', () => {
+  test('REQUEST_CANCELLED is legal only once its request is CANCELLED, and not before the assignment began', () => {
     const cancelled = request('CANCELLED');
-    const result = endAssignment(assignment(), { request: cancelled, endedAt: NOW });
-    expect(result.end).toEqual({ id: assignment().id, endedAt: NOW, version: 1 });
-    for (const state of ['OFFERING', 'ASSIGNED', 'SCHEDULED', 'UNFULFILLED'] as const) {
+    const reason = 'REQUEST_CANCELLED' as const;
+    const result = endAssignment(assignment(), { request: cancelled, endedAt: NOW, reason });
+    expect(result.end).toEqual({ id: assignment().id, endedAt: NOW, version: 1, reason });
+    for (const state of [
+      'OFFERING',
+      'ASSIGNED',
+      'SCHEDULED',
+      'UNFULFILLED',
+      'MANUAL_DISPATCH',
+    ] as const) {
       expect(
-        codeOf(() => endAssignment(assignment(), { request: request(state), endedAt: NOW })).code,
-      ).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
+        codeOf(() => endAssignment(assignment(), { request: request(state), endedAt: NOW, reason }))
+          .details,
+      ).toEqual({ precondition: 'REQUEST_NOT_CANCELLED' });
     }
     expect(
       codeOf(() =>
         endAssignment(assignment(), {
           request: request('CANCELLED', { id: OTHER_REQUEST_ID }),
           endedAt: NOW,
+          reason,
         }),
       ).code,
     ).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
@@ -245,8 +254,42 @@ describe('endAssignment: ACTIVE -> ENDED', () => {
         endAssignment(assignment(), {
           request: cancelled,
           endedAt: new Date(EARLIER.getTime() - 1),
+          reason,
         }),
       ).code,
     ).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
+  });
+
+  test('STAFF_TAKEOVER is legal only once the takeover moved its request to MANUAL_DISPATCH (GAP-2)', () => {
+    const reason = 'STAFF_TAKEOVER' as const;
+    const result = endAssignment(assignment(), {
+      request: request('MANUAL_DISPATCH'),
+      endedAt: NOW,
+      reason,
+    });
+    expect(result.end.reason).toBe('STAFF_TAKEOVER');
+    expect(result.transition).toMatchObject({
+      aggregate: 'Assignment',
+      from: 'ACTIVE',
+      to: 'ENDED',
+    });
+    for (const state of ['ASSIGNED', 'SCHEDULED', 'CANCELLED', 'OFFERING'] as const) {
+      expect(
+        codeOf(() => endAssignment(assignment(), { request: request(state), endedAt: NOW, reason }))
+          .details,
+      ).toEqual({ precondition: 'REQUEST_NOT_MANUAL_DISPATCH' });
+    }
+  });
+
+  test('no command may record UNRECORDED or an unknown reason: a programming error', () => {
+    for (const reason of ['UNRECORDED', 'OTHER', undefined]) {
+      expect(() =>
+        endAssignment(assignment(), {
+          request: request('CANCELLED'),
+          endedAt: NOW,
+          reason: reason as never,
+        }),
+      ).toThrow(TypeError);
+    }
   });
 });

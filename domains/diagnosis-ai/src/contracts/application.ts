@@ -134,6 +134,7 @@ import {
   DOMAIN,
 } from '../application/commands/runtime.js';
 import { type MediaConsentPort, isMediaConsentPort } from '../application/ports/media-consent.js';
+import { type TradeCatalogPort, isTradeCatalogPort } from '../application/ports/trade-catalog.js';
 import type { RetentionHoldPort } from '../application/ports/retention-hold.js';
 import { type SafetyPolicyPort, isSafetyPolicyPort } from '../application/ports/safety-policy.js';
 import {
@@ -202,6 +203,17 @@ export {
   type StaticMediaConsent,
   createStaticMediaConsent,
 } from '../application/ports/media-consent.js';
+// FIX-DIAG-010 review items 2, 3: the booking read the API composes on the decision pool
+export {
+  type BookingFacts,
+  type DiagnosisBookingReader,
+  createDiagnosisBookingReader,
+} from '../application/queries/booking-facts.js';
+export {
+  type TradeCatalogPort,
+  type StaticTradeCatalog,
+  createStaticTradeCatalog,
+} from '../application/ports/trade-catalog.js';
 export {
   type SafetyPolicyDecision,
   type SafetyPolicyPort,
@@ -364,6 +376,12 @@ export interface DiagnosisApplicationOptions {
   readonly consent?: MediaConsentPort;
   readonly safety?: SafetyPolicyPort;
   readonly retentionHold?: RetentionHoldPort;
+  /**
+   * FIX-DIAG-010: Supply's trades, read when a reviewer names a bookable trade (A-52). Absent, a
+   * reviewer's trade is refused `DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE` (fail closed); a result without
+   * a trade does not read it.
+   */
+  readonly tradeCatalog?: TradeCatalogPort;
   readonly objectStore?: ObjectStore;
   /**
    * Whether a technician may be shown the homeowner's captured media (FIX-TECH-006, OD-W4-15).
@@ -467,6 +485,9 @@ export function createDiagnosisApplication(
   if (options.safety !== undefined && !isSafetyPolicyPort(options.safety)) {
     throw new TypeError(`${owner}: safety must be a SafetyPolicyPort`);
   }
+  if (options.tradeCatalog !== undefined && !isTradeCatalogPort(options.tradeCatalog)) {
+    throw new TypeError(`${owner}: tradeCatalog must be a TradeCatalogPort`);
+  }
   const governance = options.governance ?? placeholderGovernance();
   assertMediaLimits(governance.mediaLimits, owner);
   const intakeQuestions = intakeQuestionsOf(governance);
@@ -504,6 +525,7 @@ export function createDiagnosisApplication(
     app: applicationRepository,
     consent: options.consent,
     safety: options.safety,
+    tradeCatalog: options.tradeCatalog,
     store: options.objectStore,
     mediaLimits: governance.mediaLimits,
     release: options.release === true,

@@ -198,7 +198,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     const mine = await seed();
     const ended = await seed();
     await sql(
-      "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute' WHERE id = $1",
+      "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute', end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
       [ended.assignmentId],
     );
     const answers = new Set<string>();
@@ -358,7 +358,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       });
       const ended = await seed({ tech: listerTech });
       await sql(
-        "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute' WHERE id = $1",
+        "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute', end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
         [ended.assignmentId],
       );
       await seed({ tech: colleagueTechnicianId });

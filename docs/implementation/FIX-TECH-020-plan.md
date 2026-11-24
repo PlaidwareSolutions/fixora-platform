@@ -248,3 +248,27 @@ Verdict: no Blocker, one Major, ten minors; mergeable after fixes. Fixed on the 
 ### 9.3 Not run
 
 The repository-wide `pnpm test:integration` and `pnpm test:e2e`; the chromium browser project (no homeowner file changed); the other apps/api integration suites (the shared harness is unchanged); `platform/database` integration (no migration); anything deployed.
+
+## 10. Merge with FIX-FUL-008 (stack order: #406, #407, #410, #411, then this #408)
+
+Merged `origin/req/FIX-FUL-008-gap1-gap2` into this branch. Six conflicts, each resolved by keeping both lanes:
+
+| File | Resolution |
+| --- | --- |
+| `apps/api/src/bootstrap.ts`, `apps/api/src/test-support/e2e-server.ts` | Both imports kept (`activeTechnicianIdsOf` from FIX-FUL-008, `createRegionTimeZoneAdapter` from this lane) |
+| `queries.ts` | `technicianAppointmentView(runtime, gathered, permitted, standing, zones?)`: FIX-FUL-008's standing feeds the allowance; the zone is read after it, outside the transaction. `gatherMyAssignments(runtime, tx, rows, page, active)` returns this lane's `GatheredAssignments`; FIX-FUL-008's `can_schedule` (`assigneeMayAct` AND the state rule) is kept unchanged inside it |
+| `contracts/application.ts` | The single read: FIX-FUL-008's standing read after the transaction, then the zone port. The job list: the standing read (`activeTechnicianIdsOf`) BEFORE the transaction, the gather inside, the arrival length and the zone AFTER it |
+| Fulfillment specification | Every amendment kept, in order: FIX-FUL-007, FIX-DIAG-010, FIX-FUL-008, then FIX-TECH-020 |
+| ADR-0011 | Both notes kept: the FIX-DIAG-010 Wave 4 port, then this lane's ("Wave 4 port, second") |
+
+**A frozen (non-ACTIVE) assignee.** Its job item still states the arrival length under this lane's rule (the version's answer for the request does not depend on the assignee), but `can_schedule` is false (FIX-FUL-008), and the technician app checks `can_schedule` before the length, so the form is not shown (the "No visit time can be set here right now" state). The appointment read gives it no words (FIX-FUL-008, unchanged).
+
+**Call bounds after the merge (re-derived from the merged code, both lanes' pins hold):**
+
+| Read | Fulfillment transaction | Outside calls (none while the transaction is open) |
+| --- | --- | --- |
+| `listMyAssignments` (any page length) | 1 transaction, 4 statements | before it: 1 standing read (FIX-FUL-008); after it: 1 preview per distinct scope, 1 values read per version, 1 zone read |
+| `getTechnicianAppointment` | 1 transaction, at most 7 statements | after it: 1 standing read (FIX-FUL-008), 1 preview, 1 values read, 1 pool read, 1 zone read |
+| `listMyAppointments` | 1 transaction, 3 statements | before it: 1 standing read (FIX-FUL-008); no other |
+
+The standing count is now also asserted in this lane's two bounds tests (`schedule-facts.integration.test.ts`); FIX-FUL-008's pins in `visit-allowance.integration.test.ts` are unchanged.

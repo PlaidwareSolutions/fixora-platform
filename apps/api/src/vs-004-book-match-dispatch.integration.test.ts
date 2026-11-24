@@ -507,13 +507,17 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     stranger = await activeUser(a());
     propertyId = diagnosis.propertyId;
     property2Id = await newProperty(owner, ZIP_UNCOVERED);
-    caseId = (await publishedCase(a(), diagnosis)).caseId;
-    case2Id = (await publishedCase(a(), { ...diagnosis, propertyId: property2Id })).caseId;
-    // the trade catalogue: reference data no route creates (as the TECH-003 seed)
+    // the trade catalogue: reference data no route creates (as the TECH-003 seed); it exists before
+    // the reviewer names it on the result (FIX-DIAG-010: the code is checked against Supply)
     const trade = await sql<{ id: string }>(
       `INSERT INTO supply.trades (trade_code) VALUES ('PLUMBING')
          ON CONFLICT (trade_code) DO UPDATE SET trade_code = EXCLUDED.trade_code RETURNING id`,
     );
+    // FIX-DIAG-010: the reviewer names the bookable trade with the result; the booking takes it
+    caseId = (await publishedCase(a(), diagnosis, undefined, 'PLUMBING')).caseId;
+    case2Id = (
+      await publishedCase(a(), { ...diagnosis, propertyId: property2Id }, undefined, 'PLUMBING')
+    ).caseId;
     const skill = await sql<{ id: string }>(
       `INSERT INTO supply.skills (trade_id, skill_code) VALUES ($1, 'PLUMBING_GENERAL') RETURNING id`,
       [trade[0]?.id ?? ''],
@@ -1049,8 +1053,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         body,
       ),
     ];
-    for (const r of tries) refused(r, 403, 'AUTH_FORBIDDEN');
-    refused(
+    tries.push(
       await act(
         'colleague of the assigned technician schedules the job',
         techActor(colleague),
@@ -1059,10 +1062,6 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         `/technician/service-requests/${requestId}/appointment`,
         body,
       ),
-      403,
-      'FULFILLMENT_ACTOR_NOT_PERMITTED',
-    );
-    refused(
       await act(
         'technician of another company schedules the job',
         techActor(foreign),
@@ -1071,9 +1070,10 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         `/technician/service-requests/${requestId}/appointment`,
         body,
       ),
-      403,
-      'AUTH_FORBIDDEN',
     );
+    // FIX-FUL-008: the route takes the brief's proof first, so every non-assignee meets one refusal
+    for (const r of tries) refused(r, 403, 'FULFILLMENT_ACTOR_NOT_PERMITTED');
+    allIdentical(tries);
     expect(await fingerprint(requestId)).toBe(before);
     journeyAppointment = await schedule(
       'technician schedules the visit',
@@ -1118,41 +1118,26 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       `/technician/appointments/${journeyAppointment}/arrived`,
     );
     refused(early, 409, 'FULFILLMENT_INVALID_STATE_TRANSITION');
-    for (const who of [homeowner1(), strangerActor()]) {
-      refused(
+    // FIX-FUL-008: the route takes the brief's proof first, so every non-assignee meets one refusal
+    const others: CallResult[] = [];
+    for (const [name, who] of [
+      ['homeowner', homeowner1()],
+      ['stranger', strangerActor()],
+      ['colleague of the assigned technician', techActor(colleague)],
+      ['technician of another company', techActor(foreign)],
+    ] as const) {
+      others.push(
         await act(
-          'non-technician marks en route',
+          `${name} marks en route`,
           who,
           'markTechnicianEnRoute',
           'POST',
           `/technician/appointments/${journeyAppointment}/en-route`,
         ),
-        403,
-        'AUTH_FORBIDDEN',
       );
     }
-    refused(
-      await act(
-        'colleague of the assigned technician marks en route',
-        techActor(colleague),
-        'markTechnicianEnRoute',
-        'POST',
-        `/technician/appointments/${journeyAppointment}/en-route`,
-      ),
-      403,
-      'FULFILLMENT_ACTOR_NOT_PERMITTED',
-    );
-    refused(
-      await act(
-        'technician of another company marks en route',
-        techActor(foreign),
-        'markTechnicianEnRoute',
-        'POST',
-        `/technician/appointments/${journeyAppointment}/en-route`,
-      ),
-      403,
-      'AUTH_FORBIDDEN',
-    );
+    for (const r of others) refused(r, 403, 'FULFILLMENT_ACTOR_NOT_PERMITTED');
+    allIdentical(others);
     expect(await fingerprint(requestId)).toBe(before);
     const enRoute = await act(
       'technician marks en route',
@@ -1638,43 +1623,230 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     flagged = { requestId: id, technicianId: y.technician_id, appointmentId: apt };
   });
 
-  // Two gaps the proof found in the merged Wave 4 surfaces. Neither is fixed here (lead ruling R2:
-  // production changes are handed back as questions). Each asserts the DESIRED behaviour and is marked
-  // `fails`: the test passes while the gap exists and turns red the day it is closed, which is the signal
-  // to move the assertion into the matrix.
-  // Test 6 guards the precondition of both pins (a SCHEDULED, flagged request): a red test 6 is the loud
-  // signal; the pins' spurious-pass risk if it were skipped is accepted and recorded in the plan.
-  test.fails(
-    'GAP-2: a person can take over a flagged request through the interim routes (today escalate and assign are refused from SCHEDULED)',
-    async () => {
-      scenario = '6 suspension (gap)';
-      const escalated = await act(
-        'ops escalates the flagged request',
+  // GAP-1 and GAP-2 (founder round 17), built by FIX-FUL-008: the two `test.fails` pins of Part 1 are
+  // now ordinary rows. Test 6 leaves the precondition of both: a SCHEDULED request, flagged for a
+  // person, whose assigned technician is suspended with a CONFIRMED visit. GAP-1 runs first, on that
+  // frozen visit; GAP-2 then takes the request over and gives it to another eligible technician.
+  test("6b. GAP-1: the suspended assignee is refused on schedule, reschedule, cancel, en route and arrived with the stranger's bytes, sees no action, and nothing is written", async () => {
+    scenario = '6 suspension (GAP-1)';
+    expect(await requestState(flagged.requestId)).toBe('SCHEDULED');
+    const before = await fingerprint(flagged.requestId);
+    const suspendedTech = techActor(flagged.technicianId);
+    const visit = `/technician/appointments/${flagged.appointmentId}`;
+    const window = {
+      starts_at: iso(3 * DAY),
+      ends_at: iso(3 * DAY + 2 * HOUR),
+    };
+    const calls: [string, string, unknown][] = [
+      [
+        'scheduleAppointment',
+        `/technician/service-requests/${flagged.requestId}/appointment`,
+        window,
+      ],
+      ['rescheduleAppointmentAsTechnician', `${visit}/reschedule`, window],
+      ['cancelAppointmentAsTechnician', `${visit}/cancel`, { reason_code: 'OTHER' }],
+      ['markTechnicianEnRoute', `${visit}/en-route`, {}],
+      ['markTechnicianArrived', `${visit}/arrived`, {}],
+    ];
+    const results: CallResult[] = [];
+    for (const [operationId, path, body] of calls) {
+      const got = await act(
+        `the suspended technician: ${operationId}`,
+        suspendedTech,
+        operationId,
+        'POST',
+        path,
+        body,
+      );
+      refused(got, 403, 'FULFILLMENT_ACTOR_NOT_PERMITTED');
+      results.push(got);
+    }
+    // the same bytes a colleague of the same company meets on the same visit
+    const colleague = colleagueOf(flagged.technicianId);
+    results.push(
+      await act(
+        "a colleague marks en route on the suspended technician's visit",
+        techActor(colleague),
+        'markTechnicianEnRoute',
+        'POST',
+        `${visit}/en-route`,
+      ),
+    );
+    allIdentical(results);
+    expect(await fingerprint(flagged.requestId)).toBe(before);
+    // the words: the server offers the suspended assignee nothing on the visit and no visit time
+    const read = await act(
+      'the suspended technician reads the visit',
+      suspendedTech,
+      'getTechnicianAppointment',
+      'GET',
+      visit,
+    );
+    expect([read.status, read.data.allowed_actions]).toEqual([200, []]);
+    const jobs = await act(
+      'the suspended technician lists their jobs',
+      suspendedTech,
+      'listMyAssignments',
+      'GET',
+      '/technician/assignments',
+    );
+    const job = (
+      jobs.data.assignments as { service_request_id: string; can_schedule: boolean }[]
+    ).find((item) => item.service_request_id === flagged.requestId);
+    expect(job?.can_schedule).toBe(false);
+  });
+
+  test('6c. GAP-2: a person takes over the flagged SCHEDULED request (one audited edge) and assigns another eligible technician; the displaced technician can do nothing', async () => {
+    scenario = '6 suspension (GAP-2)';
+    // the person reads the request's version from the staff list
+    const listed = await act(
+      'ops lists the open dispatch exceptions',
+      ops(),
+      'listOpenDispatchExceptions',
+      'GET',
+      '/manage/dispatch-exceptions',
+    );
+    const entry = (
+      listed.data.exceptions as { service_request_id: string; version: number; state: string }[]
+    ).find((e) => e.service_request_id === flagged.requestId);
+    expect(entry?.state).toBe('SCHEDULED');
+    // the escalation route still has no edge out of SCHEDULED: the takeover is its own operation
+    refused(
+      await act(
+        'ops escalates the scheduled request',
         ops(),
         'escalateManualDispatch',
         'POST',
         `/manage/service-requests/${flagged.requestId}/escalate`,
         { reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' },
-      );
-      // desired: 200. Today the answer is exactly 409 FULFILLMENT_INVALID_STATE_TRANSITION, so this flips when the gap closes
-      expect([escalated.status, escalated.code]).toEqual([200, undefined]);
-    },
-  );
-
-  test.fails(
-    'GAP-1: a suspended technician cannot move the visit forward (today the en-route mark is accepted)',
-    async () => {
-      scenario = '6 suspension (gap)';
-      const enRoute = await act(
-        'the suspended technician marks en route',
-        techActor(flagged.technicianId),
-        'markTechnicianEnRoute',
+      ),
+      409,
+      'FULFILLMENT_INVALID_STATE_TRANSITION',
+    );
+    // review m5b: rule N through the real path. The old assignment already has its work order
+    // (Service Execution, the staff create of FIX-SVC-002), before anything is taken over
+    const oldAssignment = (
+      await sql<{ id: string }>(
+        'SELECT id FROM fulfillment.assignments WHERE service_request_id = $1 AND ended_at IS NULL',
+        [flagged.requestId],
+      )
+    )[0]?.id;
+    if (oldAssignment === undefined) throw new Error('no live assignment');
+    const oldWorkOrder = await act(
+      'ops creates the work order of the current assignment',
+      ops(),
+      'createWorkOrder',
+      'POST',
+      '/manage/work-orders',
+      { assignment_id: oldAssignment },
+    );
+    expect(oldWorkOrder.status).toBe(201);
+    const oldWorkOrderId = (oldWorkOrder.data.work_order as { id: string }).id;
+    const takenOver = await act(
+      'ops takes over the flagged request',
+      ops(),
+      'takeOverServiceRequest',
+      'POST',
+      `/manage/service-requests/${flagged.requestId}/take-over`,
+      { expected_version: entry?.version, reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' },
+      (r) => `request ${String((r.data.request as { state?: string } | undefined)?.state)}`,
+    );
+    expect([takenOver.status, takenOver.code]).toEqual([200, undefined]);
+    expect(takenOver.data.request).toMatchObject({ state: 'MANUAL_DISPATCH' });
+    expect(takenOver.data.ended_assignment).toMatchObject({ end_reason: 'STAFF_TAKEOVER' });
+    expect(takenOver.data.cancelled_appointment_ids).toEqual([flagged.appointmentId]);
+    expect(await requestState(flagged.requestId)).toBe('MANUAL_DISPATCH');
+    expect(await outboxTypes(flagged.requestId)).toEqual(
+      expect.arrayContaining(['manual_dispatch_required', 'appointment_cancelled']),
+    );
+    // the displaced technician reads and does nothing: the visit, the brief and the job are gone
+    for (const [operationId, method, path] of [
+      ['getTechnicianAppointment', 'GET', `/technician/appointments/${flagged.appointmentId}`],
+      [
+        'getTechnicianDiagnosticBrief',
+        'GET',
+        `/technician/service-requests/${flagged.requestId}/diagnostic-brief`,
+      ],
+      [
+        'cancelAppointmentAsTechnician',
         'POST',
-        `/technician/appointments/${flagged.appointmentId}/en-route`,
+        `/technician/appointments/${flagged.appointmentId}/cancel`,
+      ],
+    ] as const) {
+      refused(
+        await act(
+          `the displaced technician: ${operationId}`,
+          techActor(flagged.technicianId),
+          operationId,
+          method,
+          path,
+          method === 'POST' ? { reason_code: 'OTHER' } : undefined,
+        ),
+        403,
+        'FULFILLMENT_ACTOR_NOT_PERMITTED',
       );
-      expect(enRoute.status).toBeGreaterThanOrEqual(400);
-    },
-  );
+    }
+    // the proven person-resolves path: another technician who is ACTIVE and covers the area
+    const active = (
+      await sql<{ id: string }>(
+        "SELECT id FROM supply.technicians WHERE status = 'ACTIVE' AND id = ANY($1::uuid[])",
+        [`{${eligibleOthers(flagged.technicianId).join(',')}}`],
+      )
+    ).map((row) => row.id);
+    const next = active[0];
+    if (next === undefined) throw new Error('no eligible technician is left');
+    const assigned = await act(
+      'ops assigns another eligible technician',
+      ops(),
+      'assignTechnician',
+      'POST',
+      `/manage/service-requests/${flagged.requestId}/assign`,
+      { assignee_technician_id: next },
+    );
+    expect([assigned.status, assigned.code]).toEqual([200, undefined]);
+    expect(await requestState(flagged.requestId)).toBe('ASSIGNED');
+    const ends = await sql<{ technician_id: string; end_reason: string | null }>(
+      'SELECT technician_id, end_reason FROM fulfillment.assignments WHERE service_request_id = $1 ORDER BY assigned_at',
+      [flagged.requestId],
+    );
+    expect(ends.at(-2)).toEqual({
+      technician_id: flagged.technicianId,
+      end_reason: 'STAFF_TAKEOVER',
+    });
+    expect(ends.at(-1)).toEqual({ technician_id: next, end_reason: null });
+    // rule N: the work order of the new assignment supersedes the old one, which the takeover ended;
+    // no end reason was written by hand anywhere on this path
+    const newWorkOrder = await act(
+      'ops creates the work order of the new assignment',
+      ops(),
+      'createWorkOrder',
+      'POST',
+      '/manage/work-orders',
+      { assignment_id: (assigned.data.assignment as { id: string }).id },
+    );
+    expect(newWorkOrder.status).toBe(201);
+    const old = await act(
+      'ops reads the superseded work order',
+      ops(),
+      'getWorkOrderAsStaff',
+      'GET',
+      `/manage/work-orders/${oldWorkOrderId}`,
+    );
+    expect(old.data.state).toBe('CANCELLED');
+    // the takeover is audited with the actor, the authority and the bounded reason
+    const audit = await sql<{ actor_id: string; reason: string; authority: string }>(
+      `SELECT actor_id, reason, after_summary->>'authority' AS authority FROM platform.audit_events
+        WHERE resource_id = $1 AND action = 'service_request.take_over'`,
+      [flagged.requestId],
+    );
+    expect(audit).toEqual([
+      {
+        actor_id: staff.userId,
+        reason: 'ASSIGNED_TECHNICIAN_SUSPENDED',
+        authority: 'dispatch.assign',
+      },
+    ]);
+  });
 
   // =================================================================================================
   // 7. the evidence of the run and what the run must never have done

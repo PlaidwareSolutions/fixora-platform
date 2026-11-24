@@ -20,10 +20,15 @@ export function isQueueName(value: unknown): value is QueueName {
 export const EVENT_DISPATCH_JOB = 'event.dispatch';
 
 /**
- * Where an event type is published (FIX-EVT-003, decision D5). Empty in Wave 0: every event goes to
- * `core-jobs`; the first requirement that needs another queue for an event type adds its entry here.
+ * Where an event type is published (FIX-EVT-003, decision D5). Every event goes to `core-jobs` unless
+ * it has an entry here. FIX-DIAG-009 (plan D-6; FIX-DIAG-006 D-14, FIX-DIAG-007 D-13): the two
+ * Diagnosis events the AI worker consumes go to `ai-media`; no `core-jobs` consumer reads either.
+ * While the AI worker's processing is off they wait there, and are processed once it is switched on.
  */
-export const EVENT_QUEUE_ROUTES: Readonly<Record<string, QueueName>> = Object.freeze({});
+export const EVENT_QUEUE_ROUTES: Readonly<Record<string, QueueName>> = Object.freeze({
+  'fixora.diagnosis_ai.media_uploaded': 'ai-media',
+  'fixora.diagnosis_ai.diagnostic_case_submitted': 'ai-media',
+});
 
 export const DEFAULT_EVENT_QUEUE: QueueName = 'core-jobs';
 
