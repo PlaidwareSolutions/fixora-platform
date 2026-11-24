@@ -105,7 +105,8 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
       property_id: anyString,
       diagnostic_case_id: anyString,
       trade_code: 'PLUMBING',
-      service_region_id: null,
+      // FIX-FUL-006: a booking now carries its region (the blocks are judged in its zone)
+      service_region_id: FIXTURE_REGION,
       state: 'CREATED',
       requested_at: NOW.toISOString(),
     });

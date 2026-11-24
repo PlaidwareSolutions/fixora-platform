@@ -1581,18 +1581,15 @@ export type BackgroundCheckResponse = {
 
 /** FIX-FUL-006: the booking offer of a published result, or null when nothing can be booked now (no reason is given). */
 export type BookingOfferResponse = {
-  readonly booking_offer: BookingOffer | null;
-};
-
-/** What the household may book: the property, the trade the reviewer named, the urgency (STANDARD, OD-W4-12), how many blocks may be chosen at most, the IANA zone of the property's market and the offered blocks (each the morning or the afternoon block of a date, as instants: OD-W4-17). Every listed block is one createServiceRequest accepts now. notice is the booking wording (OD-W4-08, open): always null. No price, payment or commitment text. */
-export type BookingOffer = {
-  readonly property_id: string;
-  readonly trade_code: string;
-  readonly urgency: "STANDARD";
-  readonly max_windows: number;
-  readonly time_zone: string;
-  readonly allowed_windows: readonly OfferedBookingWindow[];
-  readonly notice: null;
+  readonly booking_offer: {
+    readonly property_id: string;
+    readonly trade_code: string;
+    readonly urgency: "STANDARD";
+    readonly max_windows: number;
+    readonly time_zone: string;
+    readonly allowed_windows: readonly OfferedBookingWindow[];
+    readonly notice: null;
+  } | null;
 };
 
 /** One offered block: its start and end instants and which part of the day it is in the zone of the offer. */

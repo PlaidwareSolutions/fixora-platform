@@ -69,6 +69,8 @@ const SESSIONS = {
 } as const;
 
 interface Seed {
+  /** FIX-FUL-006: the property in the path of the booking reads; absent: the fixture property. */
+  readonly property?: string;
   readonly caseId: string;
   readonly requestId: string;
   readonly candidateId: string;
@@ -335,6 +337,26 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
       }),
       // authorised, then refused by the domain: the case is unknown to Diagnosis here and no scheduling policy is composed
       allow: { who: ['owner'], status: 404, code: 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND' },
+    },
+    // FIX-FUL-006: the booking reads, on the property in the path (an unknown property: the same 403)
+    {
+      operationId: 'getBookingOffer',
+      permission: 'service-request.create',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'CREATED' },
+      path: (s) => `/properties/${s.property ?? propertyId}/diagnostics/${s.caseId}/booking-offer`,
+      allow: { who: ['owner'], status: 200 },
+    },
+    {
+      operationId: 'listCaseServiceRequests',
+      permission: 'service-request.read',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'CREATED' },
+      path: (s) =>
+        `/properties/${s.property ?? propertyId}/diagnostics/${s.caseId}/service-requests`,
+      allow: { who: ['owner', 'member'], status: 200 },
     },
     {
       operationId: 'getServiceRequest',
@@ -630,7 +652,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 29 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 31 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -638,7 +660,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    expect(ROWS).toHaveLength(29);
+    // FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
+    expect(ROWS).toHaveLength(31);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
@@ -697,6 +720,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
       if (!row.staff && /[0-9a-f]{8}-/.test(row.path(seeded))) {
         const unknown = {
           ...seeded,
+          property: randomUUID(),
           requestId: randomUUID(),
           offerId: randomUUID(),
           appointmentId: randomUUID(),

@@ -49,6 +49,7 @@ export type { ApiAnswer } from './home-fixtures.js';
 export {
   GUIDANCE,
   allowedInReview,
+  concludedCase,
   finishReview,
   readyCase,
   sentCase,
@@ -69,6 +70,7 @@ export {
   FULFILLMENT_CREDENTIAL,
   activateFulfillmentPolicies,
   activateSchedulingFixture,
+  ensureTrade,
   retireSchedulingFixture,
   fulfillmentRows,
   seedOffers,

@@ -737,6 +737,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
    * (a second call while it is active does nothing) and the spec can retire it in its teardown.
    */
   let schedulingFixture: { readonly id: string; readonly version: number } | undefined;
+  /** FIX-FUL-006: the FIXTURE booking-blocks version activated with it, retired with it. */
+  let blocksFixture: { readonly id: string; readonly version: number } | undefined;
   const activateFixturePolicy = async (codes: readonly string[]): Promise<void> => {
     await activateVersion(technicianCompliancePolicy.name, {
       requiredCredentialCodes: [...codes],
@@ -1069,14 +1071,24 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             horizonDays: 14,
             maxReschedulesPerSide: 2,
           });
+          // FIX-FUL-006: the FIXTURE booking-blocks version in the shape OD-W4-17 decided, with the
+          // owner-accepted STARTING values (8 am to 12 pm, 12 pm to 5 pm, Monday to Saturday) as
+          // test data; without it no offer is made and every booking is refused
+          blocksFixture ??= await activateVersion('fulfillment.booking-blocks', {
+            morningStartMinute: 480,
+            morningEndMinute: 720,
+            afternoonStartMinute: 720,
+            afternoonEndMinute: 1020,
+            offeredWeekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+          });
           send(response, 204, {});
           return;
         }
         // FIX-FUL-007 review m7: retires the fixture version through the lifecycle command, so a later
         // spec does not inherit an active scheduling version (idempotent: nothing active, nothing done)
         if (request.method === 'POST' && url.pathname === '/fulfillment/scheduling-policy/retire') {
-          const active = schedulingFixture;
-          if (active !== undefined) {
+          for (const active of [schedulingFixture, blocksFixture]) {
+            if (active === undefined) continue;
             await inContext(() =>
               database.transaction((tx) =>
                 risk.retirePolicyVersion(tx, {
@@ -1087,9 +1099,34 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 }),
               ),
             );
-            schedulingFixture = undefined;
           }
+          schedulingFixture = undefined;
+          blocksFixture = undefined;
           send(response, 204, {});
+          return;
+        }
+        // FIX-FUL-006: the one named stand-in for the media pipeline (FIX-VS-002 Part 1, FIX-VS-004
+        // Part 2a): one verified, PROCESSED upload row on a case, the floor of a reviewer's result
+        // (A-27). A metadata row only; no object is stored. No route creates it on the local stack
+        if (request.method === 'POST' && url.pathname === '/diagnosis/processed-media') {
+          const body = (await readJson(request)) as { case_id?: unknown };
+          const caseId = body.case_id;
+          if (typeof caseId !== 'string' || !/^[0-9a-f-]{36}$/.test(caseId)) {
+            send(response, 400, {});
+            return;
+          }
+          const id = crypto.randomUUID();
+          await database.transaction((tx) =>
+            tx.query(
+              `INSERT INTO diagnosis.media_assets
+                 (id, owner_entity_id, bucket, object_key, content_type, size_bytes, retention_policy,
+                  uploaded_by, uploaded_at, verified_at, processing_status)
+               VALUES ($1, $2, 'e2e-bucket', $3, 'video/mp4', 500, 'DIAGNOSTIC_RAW_MEDIA', $4, now(),
+                  now(), 'PROCESSED')`,
+              [id, caseId, `diagnostics/${caseId}/original/${id}`, crypto.randomUUID()],
+            ),
+          );
+          send(response, 201, { asset_id: id });
           return;
         }
         // FIX-TECH-003: the inputs no route creates yet (see `e2e-fulfillment.ts`)

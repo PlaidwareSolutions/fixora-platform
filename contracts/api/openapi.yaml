@@ -21166,25 +21166,22 @@ components:
       additionalProperties: false
       properties:
         booking_offer:
-          oneOf:
-            - $ref: '#/components/schemas/BookingOffer'
-            - type: 'null'
-    BookingOffer:
-      description: "What the household may book: the property, the trade the reviewer named, the urgency (STANDARD, OD-W4-12), how many blocks may be chosen at most, the IANA zone of the property's market and the offered blocks (each the morning or the afternoon block of a date, as instants: OD-W4-17). Every listed block is one createServiceRequest accepts now. notice is the booking wording (OD-W4-08, open): always null. No price, payment or commitment text."
-      type: object
-      required: [property_id, trade_code, urgency, max_windows, time_zone, allowed_windows, notice]
-      additionalProperties: false
-      properties:
-        property_id: { type: string, format: uuid }
-        trade_code: { type: string }
-        urgency: { type: string, enum: [STANDARD] }
-        max_windows: { type: integer, minimum: 1, maximum: 20 }
-        time_zone: { type: string }
-        allowed_windows:
-          type: array
-          minItems: 1
-          items: { $ref: '#/components/schemas/OfferedBookingWindow' }
-        notice: { type: 'null' }
+          description: "What the household may book, or null: the property, the trade the reviewer named, the urgency (STANDARD, OD-W4-12), how many blocks may be chosen at most, the IANA zone of the property's service region (its market's zone, through Fulfillment's RegionTimeZonePort, the source the technician reads use) and the offered blocks (each the morning or the afternoon block of a date, as instants: OD-W4-17). Every listed block is one createServiceRequest accepts now. notice is the booking wording (OD-W4-08, open): always null. No price, payment or commitment text."
+          type: [object, 'null']
+          required:
+            [property_id, trade_code, urgency, max_windows, time_zone, allowed_windows, notice]
+          additionalProperties: false
+          properties:
+            property_id: { type: string, format: uuid }
+            trade_code: { type: string }
+            urgency: { type: string, enum: [STANDARD] }
+            max_windows: { type: integer, minimum: 1, maximum: 20 }
+            time_zone: { type: string }
+            allowed_windows:
+              type: array
+              minItems: 1
+              items: { $ref: '#/components/schemas/OfferedBookingWindow' }
+            notice: { type: 'null' }
     OfferedBookingWindow:
       description: 'One offered block: its start and end instants and which part of the day it is in the zone of the offer.'
       type: object

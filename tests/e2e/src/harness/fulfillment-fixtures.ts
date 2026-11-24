@@ -185,3 +185,14 @@ export async function staffAssign(requestId: string, technicianId: string): Prom
     'assignTechnician',
   );
 }
+
+/**
+ * FIX-FUL-006: a trade created by staff through FIX-SUP-006's route (no SQL); an existing code is a
+ * conflict, which is fine for an idempotent fixture.
+ */
+export async function ensureTrade(staff: TestPrincipal, tradeCode: string): Promise<void> {
+  const answer = await api(staff, 'POST', '/manage/trades', { trade_code: tradeCode });
+  if (answer.status !== 201 && answer.status !== 409) {
+    throw new Error(`createTrade answered ${String(answer.status)}`);
+  }
+}
