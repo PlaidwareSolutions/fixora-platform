@@ -135,5 +135,7 @@ describe('composeMediaFromConfiguration', () => {
       expect(JSON.stringify(sink.records)).not.toContain('fixture-secret-value');
       expect(JSON.stringify(sink.records)).not.toContain('/');
     },
+    // starts the real FFmpeg binaries; the default 5 s is too tight on a loaded CI runner
+    30_000,
   );
 });
