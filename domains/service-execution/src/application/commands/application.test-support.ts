@@ -2,17 +2,18 @@ import { randomUUID } from 'node:crypto';
 
 import type { Database, Transaction } from '@fixora/platform-database';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { noActiveVersionError } from '@fixora/platform-policy';
 import type { ObjectStore } from '@fixora/platform-storage';
 
 import {
   type AssignmentContext,
-  type CompletionConditionsPort,
   type RequestParties,
   type ServiceApplication,
   type ServiceOutcomeCodes,
   type TechnicianRow,
   type TransitionContext,
   type TransitionSink,
+  completionEvidencePolicy,
   composeServiceApplication,
 } from '../../contracts/application.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
@@ -39,7 +40,13 @@ export interface World {
   readonly technicians: Map<string, TechnicianRow[]>;
   readonly store: TestStore;
   readonly recorded: { records: readonly TransitionRecord[]; context: TransitionContext }[];
-  conditions: unknown;
+  /**
+   * The ACTIVE version of `service.completion-evidence` in this stand-in for Trust & Risk, or `null`
+   * for none (POLICY_UNRESOLVED, basis NO_ACTIVE_VERSION). Evaluated by the REAL definition.
+   */
+  policyValues: CompletionValues | null;
+  /** The decisions the stand-in recorded, newest last. */
+  readonly decisions: { decisionId: string; outcome: string; reasonCodes: readonly string[] }[];
   outcomeCodes: ServiceOutcomeCodes | null;
   failFulfillment: boolean;
   failTechnicians: boolean;
@@ -47,10 +54,19 @@ export interface World {
   beforeFulfillmentRead: (() => Promise<void>) | undefined;
 }
 
-export const CONDITIONS = Object.freeze({
-  policyName: 'service.completion-evidence',
-  policyVersion: 1,
-  requiredEvidence: Object.freeze([Object.freeze({ kind: 'AFTER', minimum: 1 })]),
+export interface CompletionValues {
+  readonly minimumBeforeCount: number;
+  readonly minimumAfterCount: number;
+  readonly minimumScopeChangeCount: number;
+  readonly minimumCompletionCount: number;
+}
+
+/** A test version: one verified AFTER photo (no founder value: OD-W5-08's list is not supplied). */
+export const CONDITIONS: CompletionValues = Object.freeze({
+  minimumBeforeCount: 0,
+  minimumAfterCount: 1,
+  minimumScopeChangeCount: 0,
+  minimumCompletionCount: 0,
 });
 
 export const OUTCOME_CODES: ServiceOutcomeCodes = Object.freeze({
@@ -71,7 +87,8 @@ export function newWorld(store: TestStore): World {
     technicians: new Map(),
     store,
     recorded: [],
-    conditions: null,
+    policyValues: null,
+    decisions: [],
     outcomeCodes: null,
     failFulfillment: false,
     failTechnicians: false,
@@ -95,7 +112,6 @@ export function composeFor(
       return Promise.resolve();
     },
   });
-  const conditions: CompletionConditionsPort = { current: () => Promise.resolve(world.conditions) };
   return composeServiceApplication({
     database,
     logger: createLogger({
@@ -120,7 +136,31 @@ export function composeFor(
           ? Promise.reject(new Error('supply down'))
           : Promise.resolve(world.technicians.get(userId) ?? []),
     },
-    completionConditions: conditions,
+    policy: {
+      evaluate: (request) => {
+        if (request.policyName !== completionEvidencePolicy.name) {
+          return Promise.reject(new Error('unknown policy'));
+        }
+        if (world.policyValues === null) return Promise.reject(noActiveVersionError());
+        const evaluation = completionEvidencePolicy.evaluate(
+          request.context as never,
+          world.policyValues as never,
+        );
+        const decision = {
+          decisionId: randomUUID(),
+          policyName: completionEvidencePolicy.name,
+          policyVersion: 'v1',
+          outcome: evaluation.outcome,
+          reasonCodes: evaluation.reasons,
+        };
+        world.decisions.push(decision);
+        return Promise.resolve(decision);
+      },
+      valuesOf: () =>
+        world.policyValues === null
+          ? Promise.reject(new Error('no version'))
+          : Promise.resolve(world.policyValues as never),
+    },
     outcomeCodes: { current: () => Promise.resolve(world.outcomeCodes) },
     ...(options.store === false ? {} : { objectStore: world.store }),
     evidenceLimits: options.limits === false ? null : LIMITS,
@@ -136,6 +176,7 @@ export interface Party {
   readonly technicianUserId: string;
   readonly homeownerUserId: string;
   readonly propertyId: string;
+  readonly contractorId: string;
 }
 
 export function seedAssignment(
@@ -149,13 +190,16 @@ export function seedAssignment(
     technicianUserId: fields.technicianUserId ?? randomUUID(),
     homeownerUserId: fields.homeownerUserId ?? randomUUID(),
     propertyId: fields.propertyId ?? randomUUID(),
+    contractorId: fields.contractorId ?? randomUUID(),
   };
   const state = fields.appointmentState === undefined ? 'SCHEDULED' : fields.appointmentState;
   world.assignments.set(party.assignmentId, {
     assignmentId: party.assignmentId,
     serviceRequestId: party.requestId,
     technicianId: party.technicianId,
+    assignedAt: new Date(),
     endedAt: null,
+    serviceRequestState: 'ASSIGNED',
     liveAppointment: state === null ? null : { appointmentId: randomUUID(), state },
   });
   world.requests.set(party.requestId, {
@@ -164,10 +208,21 @@ export function seedAssignment(
     requesterUserId: party.homeownerUserId,
   });
   const rows = world.technicians.get(party.technicianUserId) ?? [];
-  rows.push({ technicianId: party.technicianId, status: 'ACTIVE' });
+  rows.push({
+    technicianId: party.technicianId,
+    contractorId: party.contractorId,
+    status: 'ACTIVE',
+  });
   world.technicians.set(party.technicianUserId, rows);
   return party;
 }
 
 export const user = (userId: string) => ({ type: 'user' as const, userId });
 export const op = (): string => randomUUID();
+
+/** Fulfillment ends an assignment (a cancellation or the GAP-2 takeover: the end carries no reason). */
+export function endAssignment(world: World, assignmentId: string, at: Date = new Date()): void {
+  const fact = world.assignments.get(assignmentId);
+  if (fact === undefined) throw new Error('no such assignment');
+  world.assignments.set(assignmentId, { ...fact, endedAt: at });
+}

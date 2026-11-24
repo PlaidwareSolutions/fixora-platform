@@ -33,7 +33,9 @@ import {
 } from '../application/commands/runtime.js';
 import {
   closeWorkOrderCommand,
+  confirmRejectionPathCommand,
   createWorkOrderCommand,
+  type CustomerSignoffInput,
   recordCustomerSignoffCommand,
   recordServiceOutcomeCommand,
   type CreateWorkOrderInput,
@@ -45,7 +47,9 @@ import {
   completeWorkCommand,
   confirmScopeCommand,
   recordInstalledPartCommand,
+  recordRejectionPathChoiceCommand,
   recordTechnicianFindingCommand,
+  type RejectionPathInput,
   recordWorkTaskCommand,
   requestScopeChangeCommand,
   startWorkCommand,
@@ -58,9 +62,9 @@ import type { EvidenceLimits, EvidenceStore } from '../application/ports/evidenc
 import type { ServiceFulfillmentPort } from '../application/ports/fulfillment.js';
 import {
   UNCONFIGURED,
-  type CompletionConditionsPort,
   type ServiceOutcomeCodesPort,
 } from '../application/ports/governed-configuration.js';
+import type { ServicePolicyPort } from '../application/ports/policy.js';
 import type { ServiceTechnicianPort } from '../application/ports/technician-identity.js';
 import {
   PENDING_TRANSITION_SINK,
@@ -71,6 +75,7 @@ import {
   getCompletionEvidence,
   getCurrentScope,
   getCustomerApprovalStatus,
+  getRejectionPath,
   getScopeHistory,
   getServiceOutcome,
   getTechnicianFindings,
@@ -94,6 +99,7 @@ export {
   WORK_ORDER_CREATE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
+  WORK_ORDER_REJECTION_PATH_CONFIRM,
   WORK_ORDER_STAFF_READ,
   type ServicePermission,
 } from '../application/commands/permissions.js';
@@ -103,9 +109,21 @@ export { SERVICE_RULE_ERRORS } from '../domain/errors/service-rule-errors.js';
 export { EVIDENCE_UPLOAD_LINK_SECONDS } from '../application/commands/evidence-commands.js';
 export { LIST_LIMIT, type WorkOrderViewer } from '../application/queries/queries.js';
 export { PENDING_TRANSITION_SINK, UNCONFIGURED };
+export {
+  COMPLETION_EVIDENCE_POLICY_NAME,
+  completionEvidencePolicy,
+  contextSchema as completionEvidenceContextSchema,
+} from '../policies/completion-evidence.js';
+export type {
+  ServicePolicyDecision,
+  ServicePolicyRequest,
+  ServicePolicyValues,
+} from '../application/ports/policy.js';
 export type {
   CommandResult,
-  CompletionConditionsPort,
+  CustomerSignoffInput,
+  RejectionPathInput,
+  ServicePolicyPort,
   CreateWorkOrderInput,
   EvidenceAttachInput,
   EvidenceLimits,
@@ -143,8 +161,11 @@ export interface ServiceApplicationDeps {
   readonly fulfillment?: ServiceFulfillmentPort;
   /** Absent: every technician command fails closed. */
   readonly technicians?: ServiceTechnicianPort;
-  /** Absent: completion is refused as unconfigured (OD-W5-08). */
-  readonly completionConditions?: CompletionConditionsPort;
+  /**
+   * Trust & Risk `EvaluatePolicy` and the decided values of `service.completion-evidence` (review
+   * M4; ADR-0010 PE-22). Absent: completion is refused as unconfigured (OD-W5-08).
+   */
+  readonly policy?: ServicePolicyPort;
   /** Absent: no outcome is recorded (OD-SVC-002-02). */
   readonly outcomeCodes?: ServiceOutcomeCodesPort;
   /** Composed only where the environment sets the storage section (FIX-DATA-004). */
@@ -174,7 +195,11 @@ export interface ServiceApplication {
     readonly requestCompletionEvidenceUpload: Command<EvidenceUploadInput>;
     readonly attachCompletionEvidence: Command<EvidenceAttachInput>;
     readonly completeWork: Command<WorkOrderCommandInput>;
-    readonly recordCustomerSignoff: Command<StaffWorkOrderInput>;
+    readonly recordCustomerSignoff: Command<CustomerSignoffInput>;
+    /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
+    readonly recordRejectionPathChoice: Command<RejectionPathInput>;
+    /** OD-W5-06 option A (review M3): a person confirms it; the work order moves. */
+    readonly confirmRejectionPath: Command<StaffWorkOrderInput>;
     readonly recordServiceOutcome: Command<ServiceOutcomeInput>;
     readonly closeWorkOrder: Command<StaffWorkOrderInput>;
   };
@@ -205,7 +230,14 @@ export interface ServiceApplication {
       viewer: WorkOrderViewer,
       id: string,
     ) => ReturnType<typeof getCustomerApprovalStatus>;
-    readonly listMyWorkOrders: (userId: string) => ReturnType<typeof listMyWorkOrders>;
+    readonly listMyWorkOrders: (
+      userId: string,
+      contractorId: string,
+    ) => ReturnType<typeof listMyWorkOrders>;
+    readonly getRejectionPath: (
+      viewer: WorkOrderViewer,
+      id: string,
+    ) => ReturnType<typeof getRejectionPath>;
     readonly listWorkOrdersForServiceRequest: (
       serviceRequestId: string,
     ) => ReturnType<typeof listWorkOrdersForServiceRequest>;
@@ -231,7 +263,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     operations: operationRepository,
     fulfillment: deps.fulfillment,
     technicians: deps.technicians,
-    completionConditions: deps.completionConditions ?? UNCONFIGURED,
+    policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
     store: deps.objectStore,
     evidenceLimits: deps.evidenceLimits ?? null,
@@ -265,6 +297,8 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     recordCustomerSignoff: (tx, input) => recordCustomerSignoffCommand(runtime, tx, input),
     recordServiceOutcome: (tx, input) => recordServiceOutcomeCommand(runtime, tx, input),
     closeWorkOrder: (tx, input) => closeWorkOrderCommand(runtime, tx, input),
+    recordRejectionPathChoice: (tx, input) => recordRejectionPathChoiceCommand(runtime, tx, input),
+    confirmRejectionPath: (tx, input) => confirmRejectionPathCommand(runtime, tx, input),
   });
   const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
     if (deps.database === undefined) {
@@ -283,7 +317,9 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     getServiceOutcome: (viewer, id) => read((tx) => getServiceOutcome(runtime, tx, viewer, id)),
     getCustomerApprovalStatus: (viewer, id) =>
       read((tx) => getCustomerApprovalStatus(runtime, tx, viewer, id)),
-    listMyWorkOrders: (userId) => read((tx) => listMyWorkOrders(runtime, tx, userId)),
+    listMyWorkOrders: (userId, contractorId) =>
+      read((tx) => listMyWorkOrders(runtime, tx, userId, contractorId)),
+    getRejectionPath: (viewer, id) => read((tx) => getRejectionPath(runtime, tx, viewer, id)),
     listWorkOrdersForServiceRequest: (serviceRequestId) =>
       read((tx) => listWorkOrdersForServiceRequest(runtime, tx, serviceRequestId)),
   });

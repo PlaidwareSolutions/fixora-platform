@@ -18,8 +18,15 @@ export interface AssignmentContext {
   readonly assignmentId: string;
   readonly serviceRequestId: string;
   readonly technicianId: string;
-  /** When Fulfillment ended the assignment; `null` while it is live. */
+  /** When Fulfillment made the assignment. */
+  readonly assignedAt: Date;
+  /**
+   * When Fulfillment ended the assignment; `null` while it is live. Fulfillment stores no end reason
+   * yet (review M2): the GAP-2 takeover, once built, must expose one.
+   */
   readonly endedAt: Date | null;
+  /** The Fulfillment state of the assignment's service request, as read. */
+  readonly serviceRequestState: string;
   readonly liveAppointment: LiveAppointmentFact | null;
 }
 

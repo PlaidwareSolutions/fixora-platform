@@ -4,6 +4,7 @@ import type { WorkOrder, WorkOrderChange } from '../../domain/aggregates/model.j
 import type { ServiceActor } from '../../domain/state-machines/common.js';
 import type { ScopeHistory } from '../../domain/state-machines/scope.js';
 import { isDate, isText } from '../../domain/value-objects/checks.js';
+import type { AssignmentContext } from '../ports/fulfillment.js';
 import {
   type CommandResult,
   type ServiceRuntime,
@@ -15,6 +16,7 @@ import {
   readId,
   requestInvalid,
   requireExpectedVersion,
+  requireLiveAssignment,
   technicianActorFor,
   unchanged,
   userActor,
@@ -40,12 +42,15 @@ export interface TechnicianContext {
   readonly actor: UserActor;
   readonly technician: ServiceActor;
   readonly workOrder: WorkOrder;
+  /** The live Fulfillment assignment, read before the first write (review M1, m4). */
+  readonly assignment: AssignmentContext;
   readonly now: Date;
 }
 
 /**
- * A technician command (D-13, D-18): an unknown work order, another technician's, and an assignee
- * whose row is not ACTIVE all answer the one non-participant refusal, before anything is claimed.
+ * A technician command (D-13, D-18): an unknown work order, another technician's, an assignee whose
+ * row is not ACTIVE and a work order whose assignment Fulfillment has ended (review M1) all answer
+ * the one non-participant refusal, before anything is claimed or written.
  */
 export async function asAssignedTechnician(
   runtime: ServiceRuntime,
@@ -60,11 +65,13 @@ export async function asAssignedTechnician(
     const workOrder = await runtime.workOrders.loadWorkOrder(tx, id);
     if (workOrder === undefined) throw notParticipant();
     const technician = await technicianActorFor(runtime, actor.userId, workOrder);
+    // every Fulfillment read happens before the first write, the operation claim included (m4)
+    const assignment = await requireLiveAssignment(runtime, workOrder);
     if (!(await claimOperation(runtime, tx, { type: 'WorkOrder', id }, input.operationId, name))) {
       return unchanged(workOrder);
     }
     requireExpectedVersion(workOrder.version, input.expectedVersion);
-    return work({ actor, technician, workOrder, now: runtime.clock() });
+    return work({ actor, technician, workOrder, assignment, now: runtime.clock() });
   });
 }
 

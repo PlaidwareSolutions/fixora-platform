@@ -1,22 +1,41 @@
 import type { Transaction } from '@fixora/platform-database';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { isNoActiveVersion } from '@fixora/platform-policy';
 
 import {
   toInstalledPartDto,
+  toRejectionPathChoiceDto,
   toScopeChangeDto,
   toScopeVersionDto,
   toTechnicianFindingDto,
   toWorkTaskDto,
 } from '../../domain/aggregates/dto.js';
-import type { WorkOrder } from '../../domain/aggregates/model.js';
+import type { CompletionEvidence, WorkOrder } from '../../domain/aggregates/model.js';
+import {
+  SERVICE_COMPLETION_CONDITIONS_NOT_MET,
+  SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED,
+} from '../../domain/errors/service-rule-errors.js';
+import {
+  type CompletionConditions,
+  countsAsEvidence,
+} from '../../domain/state-machines/completion.js';
+import { type TransitionRecord, moveTarget } from '../../domain/state-machines/common.js';
+import { WORK_ORDER_MACHINE } from '../../domain/state-machines/transitions.js';
+import {
+  EVIDENCE_KINDS,
+  type EvidenceKind,
+  isRejectionPath,
+} from '../../domain/value-objects/vocabulary.js';
+import { COMPLETION_EVIDENCE_POLICY_NAME } from '../../policies/completion-evidence.js';
 import { SERVICE_SCOPE_CHANGE_PENDING } from '../../domain/errors/service-errors.js';
 import {
   prepareFinding,
   prepareInstalledPart,
+  prepareRejectionPathChoice,
   prepareScopeVersion,
   prepareWorkTask,
+  rejectedChange,
 } from '../../domain/state-machines/child-writes.js';
-import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { authorisedScopeVersion, latestScopeVersion } from '../../domain/state-machines/scope.js';
 import {
   type VisitFact,
@@ -48,7 +67,6 @@ import {
   type CommandResult,
   type ServiceRuntime,
   type WorkOrderCommandData,
-  assignmentContext,
   auditWorkOrder,
   handOver,
   portUnavailable,
@@ -177,8 +195,9 @@ const VISIT_OPERATIONS: Readonly<
  * (based on the latest, computed here, D-7) and confirmed, then the visit moves already due for the
  * assignment's live appointment, read through the Fulfillment port, run in order, each under the
  * version the previous save returned (FIX-SVC-003 D-3 and its hand-off: this is what re-drives a work
- * order whose `TECHNICIAN_ARRIVED` came while it was behind). The fact is read before the first
- * write; an unreadable fact fails the command (S6), because nothing would re-drive the moves later.
+ * order whose `TECHNICIAN_ARRIVED` came while it was behind). The fact is the live assignment read
+ * before the first write (`asAssignedTechnician`); an unreadable fact fails the command (S6),
+ * because nothing would re-drive the moves later.
  */
 export const confirmScopeCommand = (
   runtime: ServiceRuntime,
@@ -187,8 +206,7 @@ export const confirmScopeCommand = (
 ): Promise<CommandResult<WorkOrderCommandData>> =>
   asAssignedTechnician(runtime, tx, input, 'ConfirmScope', async (c) => {
     const workDescription = text(input.workDescription, 'work_description');
-    const context = await assignmentContext(runtime, c.workOrder.assignmentId);
-    if (context === null) throw portUnavailable();
+    const context = c.assignment;
     const before = await scopeHistoryOf(runtime, tx, c.workOrder.id);
     const draft = prepareScopeVersion(c.workOrder, {
       actor: c.technician,
@@ -465,11 +483,104 @@ export const recordInstalledPartCommand = (
 
 // CompleteWork ---------------------------------------------------------------------------------------
 
+const SHORT_REASONS: Readonly<Record<string, EvidenceKind>> = Object.freeze({
+  BEFORE_EVIDENCE_SHORT: 'BEFORE',
+  AFTER_EVIDENCE_SHORT: 'AFTER',
+  SCOPE_CHANGE_EVIDENCE_SHORT: 'SCOPE_CHANGE',
+  COMPLETION_EVIDENCE_SHORT: 'COMPLETION',
+});
+const MINIMUM_PARAMETERS: readonly (readonly [EvidenceKind, string])[] = Object.freeze([
+  ['BEFORE', 'minimumBeforeCount'],
+  ['AFTER', 'minimumAfterCount'],
+  ['SCOPE_CHANGE', 'minimumScopeChangeCount'],
+  ['COMPLETION', 'minimumCompletionCount'],
+]);
+
+const unconfigured = (): AppError =>
+  new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, { details: { ops_review: true } });
+
 /**
- * `CompleteWork` (invariant 5; OD-W5-08): the governed completion conditions are read through their
- * port and passed to the rule; with none configured (production today) completion is refused with
- * `SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED` and reaches a person. Ending the assignment is
- * Fulfillment's, from the event (FIX-SVC-004, OD-W5-11; D-16): never a write here.
+ * The completion gate (review M4; ADR-0010 PE-22; OD-W5-08): `service.completion-evidence` is
+ * evaluated through Trust & Risk with the verified evidence counts as context; the decision is
+ * recorded by Trust & Risk and its id is stored with the completion. No active version, a `review`
+ * outcome, an empty or invalid version: not configured, a person resolves it (the fail-closed
+ * behaviour of before). A shortfall: `SERVICE_COMPLETION_CONDITIONS_NOT_MET` with the kinds. An
+ * allow: the decided version's values become the conditions the FIX-SVC-003 rule checks again.
+ * Any other failure is the retryable port error, never a pass (S6).
+ */
+async function completionGate(
+  runtime: ServiceRuntime,
+  context: { readonly workOrderId: string; readonly actorUserId: string },
+  evidence: readonly CompletionEvidence[],
+): Promise<{ readonly conditions: CompletionConditions; readonly decisionId: string }> {
+  if (runtime.policy === undefined) throw unconfigured();
+  const counts = new Map<EvidenceKind, number>();
+  for (const e of evidence) {
+    if (countsAsEvidence(e)) counts.set(e.evidenceKind, (counts.get(e.evidenceKind) ?? 0) + 1);
+  }
+  let decision;
+  try {
+    decision = await runtime.policy.evaluate({
+      policyName: COMPLETION_EVIDENCE_POLICY_NAME,
+      subject: { type: 'work_order', id: context.workOrderId },
+      scope: { geography: {} },
+      context: {
+        work_order_id: context.workOrderId,
+        before_count: counts.get('BEFORE') ?? 0,
+        after_count: counts.get('AFTER') ?? 0,
+        scope_change_count: counts.get('SCOPE_CHANGE') ?? 0,
+        completion_count: counts.get('COMPLETION') ?? 0,
+      },
+      operationId: runtime.newId(),
+      actor: { type: 'user', id: context.actorUserId },
+    });
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      throw unconfigured();
+    }
+    throw portUnavailable();
+  }
+  if (decision.outcome === 'deny') {
+    const missing = EVIDENCE_KINDS.filter((kind) =>
+      decision.reasonCodes.some((reason) => SHORT_REASONS[reason] === kind),
+    );
+    if (missing.length > 0) {
+      throw new AppError(SERVICE_COMPLETION_CONDITIONS_NOT_MET, {
+        details: { missing_kinds: missing },
+      });
+    }
+    throw unconfigured();
+  }
+  if (decision.outcome !== 'allow') throw unconfigured();
+  let values;
+  try {
+    values = await runtime.policy.valuesOf(decision);
+  } catch {
+    throw portUnavailable();
+  }
+  const version = /^v([1-9][0-9]*)$/.exec(decision.policyVersion)?.[1];
+  if (version === undefined) throw portUnavailable();
+  const requiredEvidence = MINIMUM_PARAMETERS.flatMap(([kind, parameter]) => {
+    const minimum = values[parameter];
+    return typeof minimum === 'number' && Number.isSafeInteger(minimum) && minimum > 0
+      ? [{ kind, minimum }]
+      : [];
+  });
+  return {
+    conditions: {
+      policyName: decision.policyName,
+      policyVersion: Number(version),
+      requiredEvidence,
+    },
+    decisionId: decision.decisionId,
+  };
+}
+
+/**
+ * `CompleteWork` (invariant 5; OD-W5-08): refused unless the completion evidence policy allows it
+ * (above); the FIX-SVC-003 rule checks the decided conditions again over the same evidence. A work
+ * order that is not in progress is refused before any decision is asked for. Ending the assignment
+ * is Fulfillment's, from the event (FIX-SVC-004, OD-W5-11; D-16): never a write here.
  */
 export const completeWorkCommand = (
   runtime: ServiceRuntime,
@@ -477,16 +588,18 @@ export const completeWorkCommand = (
   input: WorkOrderCommandInput,
 ): Promise<CommandResult<WorkOrderCommandData>> =>
   asAssignedTechnician(runtime, tx, input, 'CompleteWork', async (c) => {
-    let conditions: unknown;
-    try {
-      conditions = await runtime.completionConditions.current();
-    } catch {
-      throw portUnavailable();
-    }
+    // the state first: no policy decision is recorded for a completion the machine refuses anyway
+    moveTarget(WORK_ORDER_MACHINE, c.workOrder.state, 'completeWork');
+    const evidence = await runtime.evidence.listEvidence(tx, c.workOrder.id);
+    const gate = await completionGate(
+      runtime,
+      { workOrderId: c.workOrder.id, actorUserId: c.actor.userId },
+      evidence,
+    );
     const complete = completeWork(c.workOrder, {
       actor: c.technician,
-      conditions: (conditions ?? null) as never,
-      evidence: await runtime.evidence.listEvidence(tx, c.workOrder.id),
+      conditions: gate.conditions,
+      evidence,
       completedAt: c.now,
     });
     const completed = await save(runtime, tx, complete.change);
@@ -494,7 +607,7 @@ export const completeWorkCommand = (
       tx,
       completed.id,
       completed.version,
-      complete.completion,
+      { ...complete.completion, policyDecisionId: gate.decisionId },
     );
     const after = await reload(runtime, tx, c.workOrder.id);
     await handOver(runtime, tx, 'CompleteWork', [complete.transition], c.actor);
@@ -505,9 +618,72 @@ export const completeWorkCommand = (
       after,
       extra: {
         technician_completion_id: completion.id,
-        conditions_policy: complete.conditionsApplied.policyName,
-        conditions_version: complete.conditionsApplied.policyVersion,
+        policy_name: complete.conditionsApplied.policyName,
+        policy_version: complete.conditionsApplied.policyVersion,
+        policy_decision_id: gate.decisionId,
       },
     });
     return result('changed', after);
+  });
+
+// RecordRejectionPath (OD-W5-06 option A; review M3) -------------------------------------------------
+
+export interface RejectionPathInput extends WorkOrderCommandInput {
+  /** `RESUME` (continue under the last authorised scope) or `CANCEL` (stop). */
+  readonly choice: unknown;
+}
+
+/**
+ * `RecordRejectionPathChoice`: after the homeowner rejected a scope change, the work order's own
+ * technician records the path; nothing moves until a person confirms it (`ConfirmRejectionPath`).
+ */
+export const recordRejectionPathChoiceCommand = (
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  input: RejectionPathInput,
+): Promise<CommandResult<WorkOrderCommandData>> =>
+  asAssignedTechnician(runtime, tx, input, 'RecordRejectionPathChoice', async (c) => {
+    if (!isRejectionPath(input.choice)) throw requestInvalid(['choice']);
+    const choice = input.choice;
+    const scope = await scopeHistoryOf(runtime, tx, c.workOrder.id);
+    const rejected = rejectedChange(scope);
+    const write = prepareRejectionPathChoice(c.workOrder, {
+      actor: c.technician,
+      choice,
+      chosenAt: c.now,
+      scope,
+      existing:
+        rejected === undefined
+          ? undefined
+          : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id),
+    });
+    const recorded = await runtime.workOrders.recordRejectionPathChoice(
+      tx,
+      c.workOrder.id,
+      write.expectedVersion,
+      write.input,
+    );
+    const after = await reload(runtime, tx, c.workOrder.id);
+    await handOver(
+      runtime,
+      tx,
+      'RecordRejectionPathChoice',
+      [
+        childRecord(
+          'RejectionPathChoice',
+          'recordRejectionPathChoice',
+          recorded.choice.id,
+          c.workOrder,
+        ),
+      ],
+      c.actor,
+    );
+    await auditWorkOrder(runtime, tx, {
+      actor: c.actor,
+      action: 'work-order.rejection-path.record',
+      before: c.workOrder,
+      after,
+      extra: { scope_change_id: recorded.choice.scopeChangeId, choice },
+    });
+    return result('created', after, { rejection_path: toRejectionPathChoiceDto(recorded.choice) });
   });

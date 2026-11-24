@@ -21,6 +21,17 @@ const table = (number: number): string[] => {
   const section = rest.slice(0, rest.search(/^# \d+\. /m));
   return [...section.matchAll(/^\| `([^`]+)`/gm)].map((m) => m[1] ?? '');
 };
+/** The names a dated amendment adds to a section (the workspace validator's FIX-ID-002 D17 rule). */
+const amended = (number: number): string[] =>
+  spec
+    .split(/^(?=# )/m)
+    .filter((part) => /^# Amendment \d{4}-\d{2}-\d{2}: /.test(part))
+    .flatMap((part) => [
+      ...part.matchAll(
+        new RegExp(`^- \\*\\*Section ${String(number)}, [^*]+\\*\\*[^\`\\n]*\`([^\`]+)\``, 'gm'),
+      ),
+    ])
+    .map((m) => m[1] ?? '');
 const lower = (name: string): string => `${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 
 const app = application.composeServiceApplication({
@@ -30,16 +41,26 @@ const app = application.composeServiceApplication({
 });
 
 describe('FIX-SVC-002 application entry', () => {
-  test('every section 7 command exists, plus the upload request step of AttachCompletionEvidence', () => {
+  test('every section 7 command, as amended, exists, plus the upload request step of AttachCompletionEvidence', () => {
     const commands = Object.keys(app.commands).sort();
-    const expected = [...table(7).map(lower), 'requestCompletionEvidenceUpload'].sort();
+    expect(amended(7)).toEqual(['RecordRejectionPathChoice', 'ConfirmRejectionPath']);
+    const expected = [
+      ...table(7).map(lower),
+      ...amended(7).map(lower),
+      'requestCompletionEvidenceUpload',
+    ].sort();
     expect(commands).toEqual(expected);
-    expect(commands).toHaveLength(16);
+    expect(commands).toHaveLength(18);
   });
 
   test('every section 8 query exists, plus the two A-3 list queries', () => {
     expect(Object.keys(app.queries).sort()).toEqual(
-      [...table(8).map(lower), 'listMyWorkOrders', 'listWorkOrdersForServiceRequest'].sort(),
+      [
+        ...table(8).map(lower),
+        'listMyWorkOrders',
+        'listWorkOrdersForServiceRequest',
+        'getRejectionPath',
+      ].sort(),
     );
   });
 
@@ -60,7 +81,7 @@ describe('FIX-SVC-002 application entry', () => {
     expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(12);
   });
 
-  test('the nine permission keys, their resource types and their owner', () => {
+  test('the ten permission keys, their resource types and their owner', () => {
     expect(
       application.SERVICE_PERMISSIONS.map((p) => [p.permission.key, p.resourceType]).sort(),
     ).toEqual(
@@ -73,6 +94,7 @@ describe('FIX-SVC-002 application entry', () => {
         ['work-order.create', null],
         ['work-order.homeowner-instruction', null],
         ['work-order.read', 'property'],
+        ['work-order.rejection-path.confirm', null],
         ['work-order.staff-read', null],
       ].sort(),
     );
@@ -86,7 +108,44 @@ describe('FIX-SVC-002 application entry', () => {
     expect(app.transitionSink.kind).toBe('PENDING');
   });
 
-  test('the production configuration sources answer null until the founder supplies the content', async () => {
+  test('the production outcome-code source answers null until the founder supplies the list', async () => {
     await expect(application.UNCONFIGURED.current()).resolves.toBeNull();
+  });
+
+  test("review M4: the completion evidence policy is declared with its name, owner, parameters and reasons; values are a version's, never code", () => {
+    const policy = application.completionEvidencePolicy;
+    expect(policy.name).toBe(application.COMPLETION_EVIDENCE_POLICY_NAME);
+    expect(policy.name).toBe('service.completion-evidence');
+    expect(policy.owner).toBe('service-execution');
+    expect(Object.keys(policy.parameters).sort()).toEqual([
+      'minimumAfterCount',
+      'minimumBeforeCount',
+      'minimumCompletionCount',
+      'minimumScopeChangeCount',
+    ]);
+    const counts = { before_count: 1, after_count: 0, scope_change_count: 0, completion_count: 0 };
+    const values = {
+      minimumBeforeCount: 1,
+      minimumAfterCount: 1,
+      minimumScopeChangeCount: 0,
+      minimumCompletionCount: 0,
+    };
+    const context = { work_order_id: '00000000-0000-4000-8000-000000000001', ...counts };
+    expect(policy.evaluate(context, values)).toEqual({
+      outcome: 'deny',
+      reasons: ['AFTER_EVIDENCE_SHORT'],
+    });
+    expect(policy.evaluate({ ...context, after_count: 2 }, values)).toEqual({
+      outcome: 'allow',
+      reasons: ['CONDITIONS_MET'],
+    });
+    expect(
+      policy.evaluate(context, { ...values, minimumBeforeCount: 0, minimumAfterCount: 0 }),
+    ).toEqual({ outcome: 'deny', reasons: ['CONDITIONS_EMPTY'] });
+    expect(policy.evaluate(context, { ...values, minimumAfterCount: -1 })).toEqual({
+      outcome: 'deny',
+      reasons: ['VALUES_INVALID'],
+    });
+    expect(application.completionEvidenceContextSchema.additionalProperties).toBe(false);
   });
 });

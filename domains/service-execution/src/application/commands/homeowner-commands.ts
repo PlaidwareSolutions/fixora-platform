@@ -21,6 +21,7 @@ import {
   observed,
   readId,
   requestInvalid,
+  requireLiveAssignment,
   requireRequestCreator,
   result,
   userActor,
@@ -65,6 +66,8 @@ async function decide(
     const workOrder = await runtime.workOrders.loadWorkOrder(tx, workOrderId);
     if (workOrder === undefined) throw notParticipant();
     await requireRequestCreator(runtime, actor.userId, workOrder);
+    // review M1: an approval authorises work only while someone is assigned to do it
+    await requireLiveAssignment(runtime, workOrder);
     const change = await runtime.scopeChanges.loadScopeChange(tx, scopeChangeId);
     if (change?.workOrderId !== workOrder.id) throw new AppError(SERVICE_SCOPE_CHANGE_NOT_FOUND);
     if (

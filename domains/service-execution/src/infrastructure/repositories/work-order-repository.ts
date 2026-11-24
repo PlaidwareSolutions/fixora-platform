@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 
 import type { WorkOrderRepository } from '../../domain/aggregates/model.js';
-import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
+import {
+  SERVICE_WORK_ORDER_NOT_FOUND,
+  SERVICE_WRITE_CONFLICT,
+} from '../../domain/errors/service-errors.js';
 import {
   MAX_IDENTIFIER_LENGTH,
   assertThat,
@@ -15,8 +19,8 @@ import {
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
-import { isWorkOrderState } from '../../domain/value-objects/vocabulary.js';
-import { assertTransaction, bumpWorkOrder, insertOne, saveVersioned } from './sql.js';
+import { isRejectionPath, isWorkOrderState } from '../../domain/value-objects/vocabulary.js';
+import { assertTransaction, bumpWorkOrder, insertOne, saveVersioned, write } from './sql.js';
 import {
   COMPLETION_COLUMNS,
   CONFIRMATION_COLUMNS,
@@ -28,6 +32,8 @@ import {
   type InstalledPartRow,
   OUTCOME_COLUMNS,
   type OutcomeRow,
+  REJECTION_PATH_COLUMNS,
+  type RejectionPathRow,
   SCOPE_VERSION_COLUMNS,
   SIGNOFF_COLUMNS,
   type ScopeVersionRow,
@@ -41,6 +47,7 @@ import {
   toFinding,
   toInstalledPart,
   toOutcome,
+  toRejectionPathChoice,
   toScopeVersion,
   toSignoff,
   toWorkOrder,
@@ -60,7 +67,7 @@ const SELECT_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders WHERE 
 const SELECT_BY_ASSIGNMENT_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
   WHERE assignment_id = $1`;
 const SELECT_BY_REQUEST_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
-  WHERE service_request_id = $1 ORDER BY created_at, id`;
+  WHERE service_request_id = $1 ORDER BY created_at, id LIMIT $2`;
 const SELECT_BY_TECHNICIANS_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
   WHERE technician_id = ANY($1::uuid[]) ORDER BY created_at DESC, id LIMIT $2`;
 // state_changed_at moves only when the state does
@@ -111,11 +118,20 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       return row === undefined ? undefined : toWorkOrder(row);
     },
 
-    async listWorkOrdersForServiceRequest(tx: Transaction, serviceRequestId) {
+    async listWorkOrdersForServiceRequest(tx: Transaction, serviceRequestId, limit) {
       const operation = 'listWorkOrdersForServiceRequest';
       assertTransaction(tx, operation);
       assertThat(isUuid(serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
-      const rows = (await tx.query<WorkOrderRow>(SELECT_BY_REQUEST_SQL, [serviceRequestId])).rows;
+      assertThat(
+        limit === undefined || isPositiveInteger(limit),
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      // no bound: NULL is LIMIT ALL in PostgreSQL
+      const rows = (
+        await tx.query<WorkOrderRow>(SELECT_BY_REQUEST_SQL, [serviceRequestId, limit ?? null])
+      ).rows;
       return Object.freeze(rows.map(toWorkOrder));
     },
 
@@ -427,16 +443,96 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         'a lowercase uuid',
       );
       assertThat(isDate(input.completedAt), operation, 'completedAt', 'a valid Date');
+      const decisionId = input.policyDecisionId ?? null;
+      assertThat(uuidOrNull(decisionId), operation, 'policyDecisionId', 'a lowercase uuid or null');
       const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       const row = await insertOne<CompletionRow>(
         tx,
         operation,
         `INSERT INTO service.technician_completions
-           (work_order_id, completed_by_technician_id, completed_at)
-         VALUES ($1, $2, $3) RETURNING ${COMPLETION_COLUMNS}`,
-        [workOrderId, input.completedByTechnicianId, input.completedAt],
+           (work_order_id, completed_by_technician_id, completed_at, policy_decision_id)
+         VALUES ($1, $2, $3, $4) RETURNING ${COMPLETION_COLUMNS}`,
+        [workOrderId, input.completedByTechnicianId, input.completedAt, decisionId],
       );
       return Object.freeze({ completion: toCompletion(row), workOrderVersion });
+    },
+
+    // the path after a rejected change (OD-W5-06; migration 0058) ---------------------------------
+
+    async recordRejectionPathChoice(tx: Transaction, workOrderId, expectedVersion, input) {
+      const operation = 'recordRejectionPathChoice';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
+      assertThat(isUuid(input.scopeChangeId), operation, 'scopeChangeId', 'a lowercase uuid');
+      assertThat(isRejectionPath(input.choice), operation, 'choice', 'RESUME or CANCEL');
+      assertThat(
+        isUuid(input.chosenByTechnicianId),
+        operation,
+        'chosenByTechnicianId',
+        'a lowercase uuid',
+      );
+      assertThat(isDate(input.chosenAt), operation, 'chosenAt', 'a valid Date');
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
+      const row = await insertOne<RejectionPathRow>(
+        tx,
+        operation,
+        `INSERT INTO service.rejection_path_choices
+           (work_order_id, scope_change_id, choice, chosen_by_technician_id, chosen_at)
+         VALUES ($1, $2, $3, $4, $5) RETURNING ${REJECTION_PATH_COLUMNS}`,
+        [
+          workOrderId,
+          input.scopeChangeId,
+          input.choice,
+          input.chosenByTechnicianId,
+          input.chosenAt,
+        ],
+      );
+      return Object.freeze({ choice: toRejectionPathChoice(row), workOrderVersion });
+    },
+
+    async loadRejectionPathChoice(tx: Transaction, scopeChangeId) {
+      const operation = 'loadRejectionPathChoice';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(scopeChangeId), operation, 'scopeChangeId', 'a lowercase uuid');
+      const row = (
+        await tx.query<RejectionPathRow>(
+          `SELECT ${REJECTION_PATH_COLUMNS} FROM service.rejection_path_choices
+            WHERE scope_change_id = $1`,
+          [scopeChangeId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toRejectionPathChoice(row);
+    },
+
+    async confirmRejectionPathChoice(tx: Transaction, workOrderId, expectedVersion, input) {
+      const operation = 'confirmRejectionPathChoice';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
+      assertThat(isUuid(input.id), operation, 'id', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.confirmedByUserId),
+        operation,
+        'confirmedByUserId',
+        'a lowercase uuid',
+      );
+      assertThat(isDate(input.confirmedAt), operation, 'confirmedAt', 'a valid Date');
+      const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
+      const row = (
+        await write<RejectionPathRow>(
+          tx,
+          `UPDATE service.rejection_path_choices
+              SET confirmed_by_user_id = $3, confirmed_at = $4
+            WHERE id = $1 AND work_order_id = $2 AND confirmed_at IS NULL
+            RETURNING ${REJECTION_PATH_COLUMNS}`,
+          [input.id, workOrderId, input.confirmedByUserId, input.confirmedAt],
+        )
+      ).rows[0];
+      if (row === undefined) throw new AppError(SERVICE_WRITE_CONFLICT);
+      return Object.freeze({ choice: toRejectionPathChoice(row), workOrderVersion });
     },
 
     async loadTechnicianCompletion(tx: Transaction, workOrderId) {

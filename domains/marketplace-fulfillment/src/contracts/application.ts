@@ -218,8 +218,15 @@ export interface AssignmentContextFacts {
   readonly assignmentId: string;
   readonly serviceRequestId: string;
   readonly technicianId: string;
-  /** When the assignment ended (a cancellation, or the GAP-2 takeover once built); `null` while live. */
+  /** When the assignment was made: a reassignment is an assignment made after another ended. */
+  readonly assignedAt: Date;
+  /**
+   * When the assignment ended; `null` while live. Fulfillment stores no end REASON (migration 0041:
+   * nothing defined one): a cancellation and, once built, the GAP-2 takeover both only set it.
+   */
   readonly endedAt: Date | null;
+  /** The state of the assignment's service request, as stored. */
+  readonly serviceRequestState: string;
   /**
    * The assignment's live appointment: its newest appointment that a reschedule has not retired
    * (`RESCHEDULED`), with its state as stored; `null` when it has none.
@@ -500,6 +507,8 @@ export function composeFulfillmentApplication(
       return deps.database.transaction(async (tx) => {
         const assignment = await runtime.assignments.loadAssignment(tx, assignmentId);
         if (assignment === undefined) return undefined;
+        const request = await runtime.requests.loadServiceRequest(tx, assignment.serviceRequestId);
+        if (request === undefined) return undefined;
         const appointments = await runtime.appointments.listAppointmentsForRequest(
           tx,
           assignment.serviceRequestId,
@@ -512,7 +521,9 @@ export function composeFulfillmentApplication(
           assignmentId: assignment.id,
           serviceRequestId: assignment.serviceRequestId,
           technicianId: assignment.technicianId,
+          assignedAt: assignment.assignedAt,
           endedAt: assignment.endedAt,
+          serviceRequestState: request.state,
           liveAppointment:
             live === undefined
               ? null

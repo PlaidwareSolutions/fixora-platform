@@ -35,6 +35,7 @@ import {
   handOver,
   notParticipant,
   observed,
+  requireLiveAssignment,
   readId,
   requestInvalid,
   result,
@@ -83,6 +84,8 @@ async function asTechnicianOf(
   const workOrder = await runtime.workOrders.loadWorkOrder(tx, id);
   if (workOrder === undefined) throw notParticipant();
   const technician = await technicianActorFor(runtime, actor.userId, workOrder);
+  // review M1: no link and no attachment once Fulfillment ended the assignment
+  await requireLiveAssignment(runtime, workOrder);
   return { actor, workOrder, technician };
 }
 
@@ -122,6 +125,13 @@ const signed = (
 };
 
 /**
+ * Review m3 (d), (e): the content type is the client's declaration, bound into the signature (the
+ * store refuses a PUT with another type or size) and compared again on attach; no content sniffing
+ * exists (hand-off, as Supply's). No signed READ link is issued by this requirement: who may view
+ * work-order evidence is undecided (OD-W5-10 keeps the homeowner's view a separate privacy decision).
+ * Review m3 (a): an abandoned slot keeps its row (`REJECTED`, key and bucket kept), so a later
+ * cleanup can find an object uploaded to it; nothing is deleted (OD-W5-11).
+ *
  * The first step: a private slot and a link. Only while the technician is on site and the work is
  * not complete (FIX-SVC-003 D-10). OD-SVC-002-01 (how many files) is open, so no total is applied;
  * the one structural guard is one unconfirmed upload per work order: a new request abandons the
@@ -134,6 +144,9 @@ export async function requestCompletionEvidenceUpload(
 ): Promise<CommandResult<WorkOrderCommandData>> {
   const name = 'RequestCompletionEvidenceUpload';
   return observed(runtime, name, undefined, async () => {
+    // review m1: who the caller is comes first, so a non-participant learns nothing about the
+    // input rules or the configuration of the environment
+    const c = await asTechnicianOf(runtime, tx, input, name);
     const kind = input.evidenceKind;
     if (!isEvidenceKind(kind)) throw requestInvalid(['evidence_kind']);
     const contentType = input.contentType;
@@ -141,13 +154,13 @@ export async function requestCompletionEvidenceUpload(
     if (!isContentType(contentType)) throw requestInvalid(['content_type']);
     if (!isPositiveInteger(sizeBytes)) throw requestInvalid(['size_bytes']);
     const evidenceId = readId(input.operationId, 'operation_id');
-    const store = storeOf(runtime);
+    // review m3 (c): the stable configuration refusal before the retryable storage one
     const limits = runtime.evidenceLimits;
     if (limits === null) throw new AppError(SERVICE_EVIDENCE_LIMITS_NOT_SET);
+    const store = storeOf(runtime);
     if (!limits.allowedContentTypes.includes(contentType) || sizeBytes > limits.maxSizeBytes) {
       throw new AppError(SERVICE_EVIDENCE_LIMIT_EXCEEDED);
     }
-    const c = await asTechnicianOf(runtime, tx, input, name);
     const existing = await runtime.evidence.loadEvidence(tx, evidenceId);
     if (existing !== undefined) {
       // a domain-level retry of the same slot: sign a new link for it, nothing else changes
@@ -216,6 +229,12 @@ export interface EvidenceAttachInput {
   readonly operationId: unknown;
   readonly workOrderId: unknown;
   readonly evidenceId: unknown;
+  /**
+   * Review m4: the store is inspected while the request transaction is open, so the call is bounded
+   * by the caller's cancellation (the route passes the request's deadline signal). Never cancelled
+   * when absent (a job or a test).
+   */
+  readonly cancellation?: { readonly aborted: boolean };
 }
 
 /**
@@ -249,7 +268,7 @@ export async function attachCompletionEvidence(
     const verification = await verifyUpload(
       store,
       { key: evidence.objectKey, contentType: evidence.contentType, sizeBytes: evidence.sizeBytes },
-      { correlationId, cancellation: { aborted: false } },
+      { correlationId, cancellation: input.cancellation ?? { aborted: false } },
     );
     if (verification.outcome === 'missing') throw new AppError(SERVICE_EVIDENCE_NOT_UPLOADED);
     if (verification.outcome === 'mismatch') {

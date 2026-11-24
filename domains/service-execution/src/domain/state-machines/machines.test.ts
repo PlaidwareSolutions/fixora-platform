@@ -15,6 +15,7 @@ import {
   APPOINTMENT_ID,
   ASSIGNMENT_ID,
   HOMEOWNER,
+  REQUEST_ID,
   STAFF,
   T1,
   T2,
@@ -260,8 +261,10 @@ const driveWorkOrder: Record<WorkOrderOperation, (s: WorkOrderState) => { state:
   resumeAfterRejection: (s) => resumeAfterRejection(workOrder(s), afterRejection).change,
   cancelAfterRejection: (s) => cancelAfterRejection(workOrder(s), afterRejection).change,
   supersedeWorkOrder: (s) =>
-    supersedeWorkOrder(workOrder(s), { assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 } })
-      .change,
+    supersedeWorkOrder(workOrder(s), {
+      assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 },
+      reassignment: { assignmentId: APPOINTMENT_ID, serviceRequestId: REQUEST_ID, assignedAt: T2 },
+    }).change,
 };
 
 const driveScopeChange: Record<ScopeChangeOperation, (s: ScopeChangeStatus) => string> = {

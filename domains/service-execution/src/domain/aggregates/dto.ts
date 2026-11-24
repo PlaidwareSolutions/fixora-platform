@@ -1,6 +1,7 @@
 import type {
   CompletionEvidence,
   InstalledPart,
+  RejectionPathChoice,
   ScopeChange,
   ScopeVersion,
   ServiceOutcome,
@@ -252,4 +253,31 @@ export interface CustomerApprovalStatusDto {
 /** The A-3 list queries: summaries, newest first (technician) or oldest first (request). */
 export interface WorkOrderListDto {
   readonly work_orders: readonly WorkOrderDto[];
+}
+
+/** The technician's recorded path after a rejected change and whether a person confirmed it. */
+export interface RejectionPathChoiceDto {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly scope_change_id: string;
+  readonly choice: string;
+  readonly chosen_at: string;
+  readonly confirmed_at: string | null;
+}
+
+export const toRejectionPathChoiceDto = (value: RejectionPathChoice): RejectionPathChoiceDto =>
+  Object.freeze({
+    id: value.id,
+    work_order_id: value.workOrderId,
+    scope_change_id: value.scopeChangeId,
+    choice: value.choice,
+    chosen_at: value.chosenAt.toISOString(),
+    confirmed_at: iso(value.confirmedAt),
+  });
+
+/** `GetRejectionPath` (staff): the work order, and the recorded path of its latest rejection if any. */
+export interface RejectionPathViewDto {
+  readonly work_order_id: string;
+  readonly work_order_state: WorkOrderState;
+  readonly rejection_path: RejectionPathChoiceDto | null;
 }

@@ -818,7 +818,9 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
         assignmentId: assignment.id,
         serviceRequestId: assigned.requestId,
         technicianId: t.technicianId,
+        assignedAt: assignment.assignedAt,
         endedAt: null,
+        serviceRequestState: 'ASSIGNED',
         liveAppointment: null,
       });
       const first = await schedule(t.userId, assigned.requestId, A_START, A_END);

@@ -308,9 +308,131 @@ describe('FIX-SVC-001: the ScopeChange aggregate', () => {
     expect(
       await direct('DELETE FROM service.scope_changes WHERE id = $1', [change.id]),
     ).toMatchObject({ constraint: 'scope_changes_no_delete' });
-    expect(await direct('TRUNCATE service.scope_changes')).toEqual({
+    // CASCADE since 0058 (rejection_path_choices references a change): the table's own trigger fires first
+    expect(await direct('TRUNCATE service.scope_changes CASCADE')).toEqual({
       code: 'DATABASE_CONSTRAINT_VIOLATION',
       constraint: 'scope_changes_no_delete',
+    });
+  });
+
+  describe('the path after a rejection (FIX-SVC-002 review M3; migration 0058)', () => {
+    async function rejectedChange(tx: Transaction) {
+      const pending = await pendingChange(tx);
+      const decided = await repo.decideScopeChange(tx, {
+        id: pending.change.id,
+        status: 'REJECTED',
+        decidedByUserId: newId(),
+        decidedAt: later(30),
+        version: pending.change.version,
+      });
+      const workOrder = await workOrderRepository.loadWorkOrder(tx, pending.workOrder.id);
+      if (workOrder === undefined) throw new Error('no work order');
+      return { workOrder, change: decided };
+    }
+
+    test('recorded once per rejected change under the work-order version, confirmed once, never changed or deleted', async () => {
+      const { workOrder, change } = await inTx(rejectedChange);
+      const { choice, workOrderVersion } = await inTx((tx) =>
+        workOrderRepository.recordRejectionPathChoice(tx, workOrder.id, workOrder.version, {
+          scopeChangeId: change.id,
+          choice: 'RESUME',
+          chosenByTechnicianId: workOrder.technicianId,
+          chosenAt: later(40),
+        }),
+      );
+      expect(workOrderVersion).toBe(workOrder.version + 1);
+      expect(choice).toMatchObject({ choice: 'RESUME', confirmedAt: null });
+      // a second choice for the same change
+      expect(
+        await refusal(
+          inTx((tx) =>
+            workOrderRepository.recordRejectionPathChoice(tx, workOrder.id, workOrderVersion, {
+              scopeChangeId: change.id,
+              choice: 'CANCEL',
+              chosenByTechnicianId: workOrder.technicianId,
+              chosenAt: later(41),
+            }),
+          ),
+        ),
+      ).toMatchObject({
+        code: 'SERVICE_WRITE_CONFLICT',
+        constraint: 'rejection_path_choices_scope_change_key',
+      });
+      // a stale work-order version writes nothing
+      expect(
+        (
+          await refusal(
+            inTx((tx) =>
+              workOrderRepository.confirmRejectionPathChoice(tx, workOrder.id, workOrder.version, {
+                id: choice.id,
+                confirmedByUserId: newId(),
+                confirmedAt: later(50),
+              }),
+            ),
+          )
+        ).code,
+      ).toBe('VERSION_CONFLICT');
+      const confirmed = await inTx((tx) =>
+        workOrderRepository.confirmRejectionPathChoice(tx, workOrder.id, workOrderVersion, {
+          id: choice.id,
+          confirmedByUserId: newId(),
+          confirmedAt: later(50),
+        }),
+      );
+      expect(confirmed.choice.confirmedAt).toEqual(later(50));
+      expect(
+        await direct(`UPDATE service.rejection_path_choices SET choice = 'CANCEL' WHERE id = $1`, [
+          choice.id,
+        ]),
+      ).toMatchObject({ constraint: 'rejection_path_choices_fixed' });
+      expect(
+        await direct(
+          `UPDATE service.rejection_path_choices SET confirmed_by_user_id = $2 WHERE id = $1`,
+          [choice.id, newId()],
+        ),
+      ).toMatchObject({ constraint: 'rejection_path_choices_confirmation_fixed' });
+      expect(
+        await direct('DELETE FROM service.rejection_path_choices WHERE id = $1', [choice.id]),
+      ).toMatchObject({ constraint: 'rejection_path_choices_no_delete' });
+      expect(await direct('TRUNCATE service.rejection_path_choices')).toMatchObject({
+        constraint: 'rejection_path_choices_no_delete',
+      });
+    });
+
+    test('the chooser is the work order technician, the change of the same work order, the confirmation complete and not before the choice', async () => {
+      const { workOrder, change } = await inTx(rejectedChange);
+      const other = await inTx(rejectedChange);
+      const insert = (fields: Record<string, unknown>) =>
+        direct(
+          `INSERT INTO service.rejection_path_choices
+             (work_order_id, scope_change_id, choice, chosen_by_technician_id, chosen_at,
+              confirmed_by_user_id, confirmed_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            fields.workOrderId ?? workOrder.id,
+            fields.scopeChangeId ?? change.id,
+            fields.choice ?? 'RESUME',
+            fields.technicianId ?? workOrder.technicianId,
+            fields.chosenAt ?? later(40),
+            fields.confirmedBy ?? null,
+            fields.confirmedAt ?? null,
+          ],
+        );
+      expect(await insert({ technicianId: newId() })).toMatchObject({
+        constraint: 'rejection_path_choices_work_order_technician_fkey',
+      });
+      expect(await insert({ scopeChangeId: other.change.id })).toMatchObject({
+        constraint: 'rejection_path_choices_scope_change_fkey',
+      });
+      expect(await insert({ choice: 'MAYBE' })).toMatchObject({
+        constraint: 'rejection_path_choices_choice_check',
+      });
+      expect(await insert({ confirmedBy: newId() })).toMatchObject({
+        constraint: 'rejection_path_choices_confirmation_check',
+      });
+      expect(await insert({ confirmedBy: newId(), confirmedAt: later(10) })).toMatchObject({
+        constraint: 'rejection_path_choices_confirmed_at_check',
+      });
     });
   });
 });

@@ -594,21 +594,30 @@ export interface AssignmentEndFact {
   readonly endedAt: Date | null;
 }
 
+/** The request's current live assignment, the one the new work order is created for. */
+export interface ReassignmentFact {
+  readonly assignmentId: string;
+  readonly serviceRequestId: string;
+  readonly assignedAt: Date;
+}
+
 export interface SupersedeWorkOrderResult extends WorkOrderResult {
   /** The instant Fulfillment ended the assignment, for the caller's audit. */
   readonly assignmentEndedAt: Date;
 }
 
 /**
- * OD-SVC-003-01 option N (founder, 2026-11-24; FIX-SVC-002 D-3): a work order is closed as
- * `CANCELLED` only as a consequence of Fulfillment having already ended its assignment (the GAP-2
- * staff takeover, after which a new assignment exists), and only before `IN_PROGRESS`. It takes no
- * actor: nobody chooses it; the command that runs it (creating the new assignment's work order) is
- * audited. A live assignment refuses with `ASSIGNMENT_NOT_ENDED`; there is no general cancel.
+ * OD-SVC-003-01 option N (founder, 2026-11-24; FIX-SVC-002 D-3 as narrowed by review M2): a work
+ * order is closed as `CANCELLED` only as a consequence of Fulfillment having already ended its
+ * assignment through the staff takeover, after which a new assignment exists, and only before
+ * `IN_PROGRESS`. Fulfillment stores no end reason yet, so the INTERIM predicate is: the work order's
+ * assignment has ended AND the request's current live assignment is a different one of the same
+ * request made at or after that end (a reassignment happened). A cancelled request has no live
+ * assignment, so a cancellation alone never supersedes. It takes no actor: nobody chooses it.
  */
 export function supersedeWorkOrder(
   workOrder: WorkOrder,
-  input: { readonly assignment: AssignmentEndFact },
+  input: { readonly assignment: AssignmentEndFact; readonly reassignment: ReassignmentFact },
 ): SupersedeWorkOrderResult {
   const operation = 'supersedeWorkOrder';
   assertWorkOrder(workOrder, operation);
@@ -622,5 +631,17 @@ export function supersedeWorkOrder(
   const endedAt = a.endedAt ?? null;
   if (endedAt === null) throw precondition('ASSIGNMENT_NOT_ENDED');
   assertInstant(endedAt, operation, 'assignment.endedAt');
+  const next = inputField(input, 'reassignment');
+  assertThat(isRecord(next), operation, 'reassignment', 'a reassignment fact');
+  const r = next as Record<string, unknown>;
+  assertThat(isUuid(r.assignmentId), operation, 'reassignment.assignmentId', 'a lowercase uuid');
+  assertInstant(r.assignedAt, operation, 'reassignment.assignedAt');
+  if (
+    r.assignmentId === workOrder.assignmentId ||
+    r.serviceRequestId !== workOrder.serviceRequestId ||
+    r.assignedAt.getTime() < endedAt.getTime()
+  ) {
+    throw precondition('NOT_REASSIGNED');
+  }
   return Object.freeze({ ...result, assignmentEndedAt: endedAt });
 }

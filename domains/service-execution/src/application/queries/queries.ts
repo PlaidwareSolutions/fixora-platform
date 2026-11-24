@@ -9,7 +9,9 @@ import {
   type ServiceOutcomeViewDto,
   type TechnicianFindingsDto,
   type WorkOrderDto,
+  type RejectionPathViewDto,
   type WorkOrderListDto,
+  toRejectionPathChoiceDto,
   toCompletionEvidenceDto,
   toScopeChangeDto,
   toScopeVersionDto,
@@ -19,6 +21,7 @@ import {
 } from '../../domain/aggregates/dto.js';
 import type { WorkOrder } from '../../domain/aggregates/model.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
+import { rejectedChange } from '../../domain/state-machines/child-writes.js';
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
@@ -27,6 +30,7 @@ import {
   notParticipant,
   portUnavailable,
   requestInvalid,
+  requireLiveAssignment,
   technicianActorFor,
 } from '../commands/runtime.js';
 
@@ -61,7 +65,12 @@ async function visibleWorkOrder(
   }
   // an unknown work order answers like a foreign one (no existence oracle, D-18)
   if (workOrder === undefined) throw notParticipant();
-  if (viewer.kind === 'TECHNICIAN') await technicianActorFor(runtime, viewer.userId, workOrder);
+  if (viewer.kind === 'TECHNICIAN') {
+    await technicianActorFor(runtime, viewer.userId, workOrder);
+    // review M1: a displaced technician reads nothing once the assignment ended (the access-after
+    // period of OD-W4-09 is open: refuse); the homeowner's own reads are not tied to the assignment
+    await requireLiveAssignment(runtime, workOrder);
+  }
   return workOrder;
 }
 
@@ -205,12 +214,22 @@ export async function getCustomerApprovalStatus(
   });
 }
 
-/** A-3: the technician's own work orders (every ACTIVE row of the user), newest first. */
+/**
+ * A-3: the technician's own work orders in ONE contractor (review m2: the route is authorised in
+ * that contractor, so it returns only work orders of the caller's ACTIVE rows there), newest first,
+ * at most `LIST_LIMIT` and no cursor: the FIX-FUL-002 technician lists (`listMyJobOffers`,
+ * `listMyAppointments`) have the same newest-50 shape, and a technician holds a handful of open
+ * work orders in the alpha; paging is FIX-TECH-007's to ask for if a screen needs older ones.
+ * A displaced technician's work order stays listed by id and state only; every read of it refuses
+ * (review M1).
+ */
 export async function listMyWorkOrders(
   runtime: ServiceRuntime,
   tx: Transaction,
   userId: string,
+  contractorId: string,
 ): Promise<WorkOrderListDto> {
+  if (!isUuid(contractorId)) throw requestInvalid(['contractor_id']);
   if (runtime.technicians === undefined) throw portUnavailable();
   let rows;
   try {
@@ -218,9 +237,34 @@ export async function listMyWorkOrders(
   } catch {
     throw portUnavailable();
   }
-  const active = rows.filter((r) => r.status === 'ACTIVE').map((r) => r.technicianId);
+  const active = rows
+    .filter((r) => r.status === 'ACTIVE' && r.contractorId === contractorId)
+    .map((r) => r.technicianId);
   const workOrders = await runtime.workOrders.listWorkOrdersForTechnicians(tx, active, LIST_LIMIT);
   return Object.freeze({ work_orders: Object.freeze(workOrders.map(toWorkOrderDto)) });
+}
+
+/**
+ * Review M3 (staff, OD-W5-02): the work order and the path its technician recorded after the latest
+ * rejection, if any, so the person confirms what they read.
+ */
+export async function getRejectionPath(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<RejectionPathViewDto> {
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const rejected = rejectedChange(await scopeHistoryOf(runtime, tx, workOrder.id));
+  const choice =
+    rejected === undefined
+      ? undefined
+      : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    work_order_state: workOrder.state,
+    rejection_path: choice === undefined ? null : toRejectionPathChoiceDto(choice),
+  });
 }
 
 /** A-3: the work orders of a service request, oldest first (homeowner by property grant, staff). */

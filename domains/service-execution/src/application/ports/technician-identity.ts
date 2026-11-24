@@ -6,6 +6,8 @@
  */
 export interface TechnicianRow {
   readonly technicianId: string;
+  /** The contractor the row belongs to (review m2: a list is authorised per organization). */
+  readonly contractorId: string;
   /** Supply's technician status; only `ACTIVE` may act on a work order (OD-W4-10, fail closed). */
   readonly status: string;
 }

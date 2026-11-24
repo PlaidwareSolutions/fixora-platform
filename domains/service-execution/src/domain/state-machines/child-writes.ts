@@ -3,6 +3,8 @@ import { AppError } from '@fixora/platform-errors';
 import type {
   CustomerSignoff,
   InstalledPart,
+  NewRejectionPathChoice,
+  RejectionPathChoice,
   NewCompletionEvidence,
   NewCustomerSignoff,
   NewInstalledPart,
@@ -22,6 +24,7 @@ import {
 } from '../errors/service-rule-errors.js';
 import { SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
 import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
+import { type RejectionPath, isRejectionPath } from '../value-objects/vocabulary.js';
 import {
   type ServiceActor,
   assertOwnRows,
@@ -314,4 +317,51 @@ export function prepareEvidence(
     workOrderId: workOrder.id,
     uploadedBy: technicianId,
   });
+}
+
+/**
+ * OD-W5-06 option A (FIX-SVC-002 review M3): after the homeowner rejected a scope change, the work
+ * order's own technician records the path (RESUME on the last authorised scope, or CANCEL), once per
+ * rejected change, while the work order waits in `CUSTOMER_REJECTED`; a person then confirms it
+ * (`resumeAfterRejection` / `cancelAfterRejection`). The rejected change is the latest decided one.
+ */
+export function prepareRejectionPathChoice(
+  workOrder: WorkOrder,
+  input: {
+    readonly actor: ServiceActor;
+    readonly choice: RejectionPath;
+    readonly chosenAt: Date;
+    readonly scope: ScopeHistory;
+    readonly existing: RejectionPathChoice | undefined;
+  },
+): ChildWrite<NewRejectionPathChoice> {
+  const operation = 'prepareRejectionPathChoice';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  requireChildWriteState(workOrder, 'rejectionPathChoice');
+  assertThat(isRejectionPath(input.choice), operation, 'choice', 'RESUME or CANCEL');
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  const rejected = rejectedChange(input.scope);
+  if (rejected === undefined) throw precondition('SCOPE_CHANGE_NOT_PENDING');
+  if (input.existing !== undefined) {
+    assertOwnRows([input.existing], workOrder.id, operation, 'existing');
+    throw new AppError(SERVICE_WRITE_CONFLICT);
+  }
+  return childWrite(workOrder, {
+    scopeChangeId: rejected.id,
+    choice: input.choice,
+    chosenByTechnicianId: technicianId,
+    chosenAt: input.chosenAt,
+  });
+}
+
+/** The latest decided change of the history when it is a rejection, else `undefined`. */
+export function rejectedChange(scope: ScopeHistory): ScopeHistory['changes'][number] | undefined {
+  let latest: ScopeHistory['changes'][number] | undefined;
+  for (const c of scope.changes) {
+    if (c.decidedAt === null) continue;
+    if (latest?.decidedAt == null || c.decidedAt.getTime() > latest.decidedAt.getTime()) latest = c;
+  }
+  return latest?.status === 'REJECTED' ? latest : undefined;
 }

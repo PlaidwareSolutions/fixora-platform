@@ -171,10 +171,17 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       // a second assignment while the first is live: refused, the first stays open
       const second = seedAssignment(world, { requestId: first.requestId });
       expect(await codeOf(create(second))).toBe('SERVICE_OPEN_WORK_ORDER_EXISTS');
-      // the GAP-2 takeover ended the first assignment
+      // the GAP-2 takeover ended the first assignment, then the request was reassigned (review M2:
+      // the second assignment counts as the reassignment only when it was made after the end)
       const fact = world.assignments.get(first.assignmentId);
-      if (fact === undefined) throw new Error('seed');
-      world.assignments.set(first.assignmentId, { ...fact, endedAt: new Date() });
+      const next = world.assignments.get(second.assignmentId);
+      if (fact === undefined || next === undefined) throw new Error('seed');
+      const endedAt = new Date();
+      world.assignments.set(first.assignmentId, { ...fact, endedAt });
+      world.assignments.set(second.assignmentId, {
+        ...next,
+        assignedAt: new Date(endedAt.getTime() + 1),
+      });
       const created = await create(second);
       expect(created.outcome).toBe('created');
       const all = await inTx((tx) =>
@@ -464,7 +471,7 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         await codeOf(inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, op())))),
       ];
       world.technicians.set(party.technicianUserId, [
-        { technicianId: party.technicianId, status: 'SUSPENDED' },
+        { technicianId: party.technicianId, contractorId: party.contractorId, status: 'SUSPENDED' },
       ]);
       refusals.push(
         await codeOf(inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)))),
@@ -575,12 +582,32 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
             workOrderId: id,
           }),
         );
+      // review M4: no active version of service.completion-evidence: not configured, no decision
       expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED');
-      world.conditions = { ...CONDITIONS, requiredEvidence: [{ kind: 'BEFORE', minimum: 1 }] };
-      expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_NOT_MET');
-      world.conditions = CONDITIONS;
+      expect(world.decisions).toHaveLength(0);
+      // a version that requires nothing is not a list of conditions
+      world.policyValues = { ...CONDITIONS, minimumAfterCount: 0 };
+      expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED');
+      world.policyValues = { ...CONDITIONS, minimumBeforeCount: 1 };
+      try {
+        await complete();
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toMatchObject({
+          code: 'SERVICE_COMPLETION_CONDITIONS_NOT_MET',
+          details: { missing_kinds: ['BEFORE'] },
+        });
+      }
+      world.policyValues = CONDITIONS;
       const completed = await complete();
       expect(completed.data.work_order).toMatchObject({ state: 'COMPLETED' });
+      // the decision that allowed it is stored with the completion (specification section 14)
+      const stored = await inTx((tx) => workOrderRepository.loadTechnicianCompletion(tx, id));
+      expect(stored?.policyDecisionId).toBe(world.decisions.at(-1)?.decisionId);
+      expect(world.decisions.at(-1)).toMatchObject({
+        outcome: 'allow',
+        reasonCodes: ['CONDITIONS_MET'],
+      });
 
       // sign-off by a person at the homeowner's instruction (OD-W5-09): review opened first
       const staff = op();
@@ -589,6 +616,8 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
           actor: user(staff),
           operationId: op(),
           workOrderId: id,
+          instructionReference: 'Homeowner asked by phone to sign off; call ref 123.',
+          instructionReceivedAt: new Date(),
         }),
       );
       expect(signed.data.work_order).toMatchObject({ state: 'CUSTOMER_REVIEW' });
@@ -660,8 +689,12 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       );
       const history = await app.queries.getScopeHistory(homeowner, id);
       expect(history.versions).toHaveLength(1);
-      const mine = await app.queries.listMyWorkOrders(party.technicianUserId);
+      const mine = await app.queries.listMyWorkOrders(party.technicianUserId, party.contractorId);
       expect(mine.work_orders.map((w) => w.id)).toEqual([id]);
+      // review m2: the same user's rows in another contractor are not part of this list
+      expect(
+        (await app.queries.listMyWorkOrders(party.technicianUserId, op())).work_orders,
+      ).toEqual([]);
       const ofRequest = await app.queries.listWorkOrdersForServiceRequest(party.requestId);
       expect(ofRequest.work_orders.map((w) => w.id)).toEqual([id]);
       expect(Object.keys(ofRequest.work_orders[0] ?? {}).sort()).toEqual([

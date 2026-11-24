@@ -26,10 +26,8 @@ import type {
   RequestParties,
   ServiceFulfillmentPort,
 } from '../ports/fulfillment.js';
-import type {
-  CompletionConditionsPort,
-  ServiceOutcomeCodesPort,
-} from '../ports/governed-configuration.js';
+import type { ServiceOutcomeCodesPort } from '../ports/governed-configuration.js';
+import type { ServicePolicyPort } from '../ports/policy.js';
 import type { ServiceTechnicianPort } from '../ports/technician-identity.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
@@ -63,7 +61,8 @@ export interface ServiceRuntime {
   readonly operations: OperationRepository;
   readonly fulfillment: ServiceFulfillmentPort | undefined;
   readonly technicians: ServiceTechnicianPort | undefined;
-  readonly completionConditions: CompletionConditionsPort;
+  /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */
+  readonly policy: ServicePolicyPort | undefined;
   readonly outcomeCodes: ServiceOutcomeCodesPort;
   readonly store: EvidenceStore | undefined;
   readonly evidenceLimits: EvidenceLimits | null;
@@ -175,6 +174,30 @@ export async function requireRequestCreator(
   const parties = await requestParties(runtime, workOrder.serviceRequestId);
   if (parties?.requesterUserId !== userId) throw notParticipant();
   return parties;
+}
+
+/**
+ * Review M1: the work order's Fulfillment assignment must still be LIVE for anyone to act on the
+ * work order as its technician or as the homeowner deciding a change. Once Fulfillment ended it (a
+ * cancellation, or the GAP-2 takeover) the work order is frozen for both, with the one
+ * non-participant answer: a displaced technician can no longer start, record or upload, and an
+ * approval no longer authorises work nobody is assigned to. Read through the Fulfillment port before
+ * the first write; an unreadable fact is the retryable port error, never a pass (S6).
+ */
+export async function requireLiveAssignment(
+  runtime: ServiceRuntime,
+  workOrder: WorkOrder,
+): Promise<AssignmentContext> {
+  const context = await assignmentContext(runtime, workOrder.assignmentId);
+  if (
+    context === null ||
+    context.endedAt !== null ||
+    context.technicianId !== workOrder.technicianId ||
+    context.serviceRequestId !== workOrder.serviceRequestId
+  ) {
+    throw notParticipant();
+  }
+  return context;
 }
 
 // idempotency, sink, audit, telemetry ------------------------------------------------------------

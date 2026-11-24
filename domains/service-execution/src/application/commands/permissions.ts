@@ -65,7 +65,12 @@ export const WORK_ORDER_CREATE = declare({
 export const WORK_ORDER_HOMEOWNER_INSTRUCTION = declare({
   key: 'work-order.homeowner-instruction',
   description:
-    "Record a sign-off, an outcome or a closure at the homeowner's explicit instruction (staff, OD-W5-09).",
+    "Record the homeowner's sign-off at the homeowner's explicit instruction (staff, OD-W5-09).",
+});
+export const WORK_ORDER_REJECTION_PATH_CONFIRM = declare({
+  key: 'work-order.rejection-path.confirm',
+  description:
+    'Confirm the path a technician recorded after a rejected scope change (staff; OD-W5-06).',
 });
 export const WORK_ORDER_STAFF_READ = declare({
   key: 'work-order.staff-read',
@@ -81,5 +86,6 @@ export const SERVICE_PERMISSIONS: readonly ServicePermission[] = Object.freeze([
   SCOPE_CHANGE_DECIDE,
   WORK_ORDER_CREATE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
+  WORK_ORDER_REJECTION_PATH_CONFIRM,
   WORK_ORDER_STAFF_READ,
 ]);
