@@ -72,6 +72,7 @@ None of D-1 to D-10 is a Constitution section 31 trigger (no service, technology
 | H-1 | The Staging switch: set `FULFILLMENT_MATCHING_ENABLED=true` on Staging's `fixora-worker` after the three Fulfillment versions are ACTIVE (run sheet phase 2), back to `false` at phase 11; B11 checks it is off before the session | lead (the exit run) |
 | H-2 | FIX-VS-004 Part 2a: the local journey may now drive matching with the worker (the E2E stack's worker needs the variable `true`), or keep the staff calls; the browser journey does not change | FIX-VS-004 Part 2a |
 | H-3 | A third composition of the eligibility assembly (for example a future read model or a third deployable) must reuse the shared composition module; the guard refuses anything else | every later lane |
+| H-4 | Review m1's consequence: a failed step whose classifying re-read keeps failing on every run is counted `failed` but writes no `JOB_ERROR` row, so it never reaches the three-failure escalation by itself. It is retried every run and logged with its code; it reaches a person only through a staff call or the unfulfilled-request escalation, which waits for OD-W4-10 (`UnfulfilledRequestEscalation`, deferred) | founder (OD-W4-10); lead |
 
 ## 6. Files
 
@@ -148,6 +149,36 @@ Each rule was broken once in the source (the domain rebuilt where the named suit
 | R6 | M4: `DispatchRetry` offers nothing | API suite tests 1b and 4 |
 | R7 | m1: a failed re-read treated as "not moved" (the old behaviour) | `jobs.integration.test.ts` "review m1: ... writes no JOB_ERROR row" |
 | R8 | m1: the re-read asked once | `jobs.integration.test.ts` "review m1 boundary" |
-| R9 | m7: the job escalates an unavailable source at once | `jobs.integration.test.ts` "review m7" |
+| R9 | m7: the job escalates an unavailable source at once | `jobs.integration.test.ts` "review m7" (the test drives ONE unavailable failure, recorded as `JOB_ERROR_*` with no escalation; the three-failure escalation to `JOB_FAILED` itself is proven by "AC-06" in the same suite) |
 
 **Validation of the round (real output, after `git merge origin/main`).** `pnpm install --frozen-lockfile --offline` ok, `pnpm build` 54/54, `pnpm lint` 89/89, `pnpm format:check` ok, `pnpm typecheck` 87/87, `pnpm test:architecture` 31 passed (one new rule), `contracts:validate` OK (211 operations), `test:contract` 45/45, `events:validate` OK (88), `check-planning-docs` OK (140 files), `workspace:test` 1401 passed, `scripts/railway/manifest.test.mjs` 268 passed; unit: Fulfillment 301, Supply 163, worker 93, api 968 (the four guard tests moved to the architecture suite), architecture library 249; integration: Fulfillment 378 in 20 files, Supply 135 in 15, worker 73 in 12, api 178 passed and 2 expected fail in 10 files (the journey suite 7, VS-004 Part 1, the fulfillment access, matrix, part-B and visit-read suites, the Supply matrix, technician onboarding, the vertical slice, the diagnosis journey); browser: `tech-002` and `tech-003` 32 passed over the rebuilt E2E composition (8 unmocked). Not run: the platform/database suite (not touched), the repository-wide integration and e2e runs, Staging.
+
+### Second review (tier HIGH, the same reviewer, 2026-11-24): no Blocker, no Major, eight Minors
+
+Draft pull request #409; `origin/main` through #405 merged before the fixes.
+
+| Item | Ruling and what was done |
+| --- | --- |
+| 1 | `EscalateManualDispatch` (the job's `JOB_FAILED` routing) now writes its audit row for the matching job too: actor `system`, authority `fulfillment.matching-job`. Its reason is the escalation's reason code (`JOB_FAILED`), the rule the other three automatic steps follow (a result's routing reason, else `AUTOMATIC_DISPATCH_STEP`) and the code a person's escalation row already carries, so the reviewer's `AUTOMATIC_DISPATCH_STEP` was not used for this one row: it would hide why the request went to a person. D-11 now covers the four dispatch commands; test in `jobs.integration.test.ts` "AC-06" |
+| 2 | `PoolRequest.rejectUnavailable`, set by `GenerateMatchCandidates` and `OfferJob` only in the job's mode (`retryUnavailable`): an unreadable Trust & Risk requirement set (the reader's `POLICY_UNAVAILABLE` answer or a rejection), an `UNKNOWN` block state (the reader's "could not read" answer) or a rejecting region check makes the assessment REJECT, so the step rolls back and retries. Without the option the reading is unchanged (`INELIGIBLE`, `POLICY` or `ZONE`). Never eligible in either mode. Tests: `fulfillment.test.ts` (both modes, five outages, two definite answers), `jobs.integration.test.ts` (the job passes the mode, a person's call does not), the worker port test m3 (the real readers, both modes) |
+| 3 | The worker pool proof seeds an ACTIVE technician holding the trade, with a current credential, availability and a zone naming a service region, and an active compliance version; it asserts statements of `risk.`, `supply.` (including `supply.technicians`, `credentials` or `service_zones`) and `home.` on the decision pool and none of the three on the main pool |
+| 4 | The rule also refuses a `pool`, `policy` or `technicians` key after the `...composeFulfillmentPorts(...)` spread in the same object, and `decisionDatabase = database`; fixtures for both and for keys before the spread (allowed). The remaining lexical limit is stated in the rule comment and the README row. No API-side run-time pool proof: the API bootstrap's routes need a real sign-in provider, so it is not cheap; the API composes the same byte-identical function |
+| 5 | `identity-api.ts`: with the real ports, the shared wiring is the only wiring (the `technicians` override is gone); without them (every other suite) the harness keeps its own technician identity over the fault harness and composes no policy or pool, as before. All 64 API integration suites that start the harness were run, one file at a time |
+| 6 | `runtime.ts`: the audit doc comment states D-11 |
+| 7 | The stale mentions of the removed `apps/worker/src/fulfillment-ports.ts` are gone from the run sheet (R-9) and the file list (the D-3 row keeps its "since removed" history) |
+| 8 | Test 1b asserts that this request is the only `OFFERING` request without a live offer before the restart, so the `DispatchRetry` run line is this request's offer |
+| Also | The domain's default deferred reason is now `MATCHING_SWITCHED_OFF`; `ELIGIBILITY_ASSEMBLY_NOT_WIRED` is retired (the constant is removed from the application entry and the worker imports the domain's constant), so no caller can emit it by omission. R9's evidence says what the m7 test drives. Hand-off H-4 records the m1 consequence |
+
+**Break-by-hand (second review).** Each broken once, run, reverted; all failed as required.
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | Item 1: the job's escalation not audited | `jobs.integration.test.ts` "AC-06" |
+| S2 | Item 2: an unreadable requirement set read as none in the job's mode | `fulfillment.test.ts` "the requirement set cannot be read" and "the requirement reader rejects" |
+| S3 | Item 2: an unknown block state read as UNKNOWN in the job's mode | `fulfillment.test.ts` "the block state is unknown" and "the block reader rejects" |
+| S4 | Item 2: the command does not pass the job's mode to the pool | `jobs.integration.test.ts` "second review item 2" |
+| S5 | Item 4: a port replaced after the spread is not seen | rule test "second review item 4" |
+| S6 | Item 4: the main pool aliased as the decision pool is not seen | rule test "second review item 4" |
+
+
+**Validation of the second review (real output).** `pnpm build` 54/54, `pnpm lint` 89/89, `pnpm format:check` ok, `pnpm typecheck` 87/87, `pnpm test:architecture` 31 passed, `contracts:validate` OK (211), `test:contract` 45/45, `events:validate` OK (88), `check-planning-docs` OK (140), `workspace:test` 1401 passed, Railway manifest tests 268 passed; unit: Fulfillment 301, Supply 163, worker 93, api 974, architecture library 250; integration: Fulfillment 379 in 20 files, Supply 135 in 15, worker 73 in 12; api: all 64 suites that start the harness, one file at a time: 63 files passed (576 tests passed, 2 expected fail, 1 todo); `supply-matrix.integration.test.ts` failed once at suite level inside that long run (its 58 tests skipped) and passed 58 of 58 when re-run alone, unchanged, the concurrency sensitivity the common brief warns of.
