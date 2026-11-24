@@ -1,8 +1,8 @@
 # FIX-TECH-020 - Technician: my jobs and setting the visit time
 
-**Status:** DRAFT  
-**Wave:** 4 - Booking / Matching / Dispatch (proposed in `docs/execution/wave-4/exit-readiness-plan.md`)  
-**Sequence:** PROPOSED (lane D, after FIX-FUL-007; on the critical path)  
+**Status:** READY  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** 19 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
 **Owner:** platform (client)  
 **Participating domains:** Marketplace Fulfillment (through its routes)  
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-FUL-007, FIX-TECH-003, FIX-TECH-004  
 **Required reading:** Technician App Specification (`docs/03-apps/technician-app-specification.md`); Client Experience Standard; `docs/implementation/FIX-TECH-003-plan.md`; `docs/implementation/FIX-TECH-004-plan.md` (D1 to D10, H1, H5); OD-W4-04; `docs/execution/wave-4/exit-readiness-plan.md` gaps G-3 (availability consumer), G-6
 
-> DRAFT from the Wave 4 exit-readiness plan (owner decision of 2026-11-24, Option A). Not in the catalog yet. Who sets the visit time is decided (OD-W4-04 A: the assigned technician picks the 2-hour arrival window inside the homeowner's windows).
+> Added to Wave 4 by founder round 20 on 2026-11-24 (`docs/01-business/founder-decisions/founder-round-20.md`, D-1), from the Wave 4 exit-readiness plan (`docs/execution/wave-4/exit-readiness-plan.md`; the owner's choice of 2026-11-24, Option A: the exit runs through the real screens). **READY for planning.** It has no plan and its body is not approved as written; sections left at "Set by the plan" are decided when it is planned. Dependencies are the real ones. No founder, legal or commercial value is invented here: every unknown is a register item with a fail-closed placeholder. Migration numbers are allotted by the lead, never picked by the builder.
 
 ## Business Objective
 
@@ -86,7 +86,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-None blocking.
+None blocking. OD-W4-04 A (round 12): the technician sets the visit time. Times stay shown in UTC with a label (FIX-TECH-004 H1) unless the FIX-FUL-007 reads carry the request's local zone, in which case the plan may show local time beside UTC (small); otherwise H1 stays registered and is not built here.
 
 ## Definition of Done
 

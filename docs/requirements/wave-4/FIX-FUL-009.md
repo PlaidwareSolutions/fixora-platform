@@ -1,16 +1,16 @@
 # FIX-FUL-009 - Marketplace Fulfillment: automatic matching in the worker
 
-**Status:** DRAFT  
-**Wave:** 4 - Booking / Matching / Dispatch (proposed in `docs/execution/wave-4/exit-readiness-plan.md`)  
-**Sequence:** PROPOSED (lane A, after FIX-DIAG-009; on the critical path only if D-7 is A)  
+**Status:** READY  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** 21 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
 **Owner:** marketplace-fulfillment  
 **Participating domains:** Marketplace Fulfillment (owner), Marketplace Supply, Trust & Risk, Home Intelligence (read ports, as composed in `apps/api` today)  
 **Client applications:** none (`apps/worker`)  
-**Dependencies:** FIX-FUL-004, FIX-FUL-005, FIX-SUP-006 (a matchable technician exists)  
+**Dependencies:** FIX-FUL-004, FIX-FUL-005, FIX-SUP-006  
 **Required reading:** `docs/implementation/FIX-FUL-004-plan.md` (D-11, H-2, H-3); `apps/worker/src/fulfillment-config.ts`; `apps/api/src/composition/fulfillment.ts`; the guard `fulfillment-eligibility-assembly.test.ts`; ADR-0011; revised roadmap section 12 (the Wave 4 exit gate: "automated matching"); `docs/execution/wave-4/exit-readiness-plan.md` gap G-9 and decision D-7
 
-> DRAFT from the Wave 4 exit-readiness plan (owner decision of 2026-11-24, Option A). Not in the catalog yet. No matching value changes (OD-W4-02, 03, 14 decided). Nothing is switched on in production.
+> Added to Wave 4 by founder round 20 on 2026-11-24 (`docs/01-business/founder-decisions/founder-round-20.md`, D-1), from the Wave 4 exit-readiness plan (`docs/execution/wave-4/exit-readiness-plan.md`; the owner's choice of 2026-11-24, Option A: the exit runs through the real screens). **READY for planning.** It has no plan and its body is not approved as written; sections left at "Set by the plan" are decided when it is planned. Dependencies are the real ones. No founder, legal or commercial value is invented here: every unknown is a register item with a fail-closed placeholder. Migration numbers are allotted by the lead, never picked by the builder.
 
 ## Business Objective
 
@@ -84,7 +84,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-D-7 (lead).
+None blocking. D-7 lead-adopted in round 20: automatic matching is wired for the exit, the staff commands stay as the fallback. The lead's ruling on where the shared assembly lives is made in the plan.
 
 ## Definition of Done
 

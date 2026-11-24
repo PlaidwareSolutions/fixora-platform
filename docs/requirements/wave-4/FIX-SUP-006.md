@@ -1,16 +1,16 @@
 # FIX-SUP-006 - Marketplace Supply: operability for dispatch (trades and skills, staff skill change, the technician's own availability)
 
-**Status:** DRAFT  
-**Wave:** 4 - Booking / Matching / Dispatch (proposed in `docs/execution/wave-4/exit-readiness-plan.md`)  
-**Sequence:** PROPOSED (lane B, first)  
+**Status:** READY  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** 15 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
 **Owner:** marketplace-supply  
 **Participating domains:** Marketplace Supply (owner of the `supply` schema), Customer & Identity (permission seed)  
 **Client applications:** Technician (availability route, only if the route changes); staff through the audited script (OD-W4-01)  
-**Dependencies:** FIX-SUP-002, FIX-SUP-004, FIX-SUP-005, FIX-TECH-004, FIX-ID-005  
+**Dependencies:** FIX-SUP-002, FIX-SUP-004, FIX-SUP-005, FIX-ID-005, FIX-TECH-004  
 **Required reading:** Marketplace Supply Domain Specification (`docs/04-domains/04-marketplace-supply.md`) sections 6 to 8 and the amendments of 2026-11-08 to 2026-11-23; `docs/implementation/FIX-SUP-001-plan.md` D-12; `docs/implementation/FIX-SUP-002-plan.md` D14; `docs/implementation/FIX-CON-007-plan.md`; `docs/implementation/FIX-TECH-004-plan.md`; OD-W4-11; migration `0032_identity-supply-permissions.sql`; `docs/execution/wave-4/exit-readiness-plan.md` gaps G-3, G-5 and decision D-5
 
-> DRAFT from the Wave 4 exit-readiness plan (owner decision of 2026-11-24, Option A). Not in the catalog yet. No trade, skill or credential list is seeded or invented: codes are entered as data by staff, from the founder's answer (D-2a).
+> Added to Wave 4 by founder round 20 on 2026-11-24 (`docs/01-business/founder-decisions/founder-round-20.md`, D-1), from the Wave 4 exit-readiness plan (`docs/execution/wave-4/exit-readiness-plan.md`; the owner's choice of 2026-11-24, Option A: the exit runs through the real screens). **READY for planning.** It has no plan and its body is not approved as written; sections left at "Set by the plan" are decided when it is planned. Dependencies are the real ones. No founder, legal or commercial value is invented here: every unknown is a register item with a fail-closed placeholder. Migration numbers are allotted by the lead, never picked by the builder.
 
 ## Business Objective
 
@@ -37,6 +37,18 @@ Platform staff (named, second factor); the technician (their own availability).
 - Codes match the existing opaque-code pattern; a duplicate code is a conflict, not a second row.
 - A skill change after review never bypasses independence and always carries a reason.
 - Availability stays supply intent (invariant 5): it assigns nothing.
+
+## The pilot trades and the codes staff enter
+
+The pilot trades are HVAC, plumbing and electrical (founder round 20, D-2a; OD-W2-03's trade list). The codes are an engineering choice: stable, opaque, upper case, matching `^[A-Z][A-Z0-9_]{0,63}$`, never renamed once entered (a renamed trade is a new code):
+
+| Trade (founder's name) | `trade_code` | First skill, `skill_code` |
+| --- | --- | --- |
+| HVAC | `HVAC` | `HVAC_SERVICE` |
+| Plumbing | `PLUMBING` | `PLUMBING_SERVICE` |
+| Electrical | `ELECTRICAL` | `ELECTRICAL_SERVICE` |
+
+**Created by staff, not seeded.** The Supply specification does not seed reference data: migration `0029_supply-foundation.sql` creates `supply.trades` and `supply.skills` as "opaque codes, no seed", FIX-SUP-001 D-12 says the lists "arrive as data", and the FIX-CON-007 amendment adds `ListTrades` over "the trades held as data ... with no seed". So no migration inserts these rows: staff enter them through `CreateTrade` and `CreateSkill` in each environment (Development and Staging now, Production at its own time), each call audited. One skill per trade is the starting point; finer skills wait for a founder or counsel reason (the per-trade licence, credential and insurance requirements are OD-W3-02 and OD-W3-03, still with counsel, and are not encoded here).
 
 ## Policy Decisions
 
@@ -72,7 +84,7 @@ As FIX-SUP-002 and FIX-SUP-005: operation ids, audit rows for every write, versi
 
 ## Acceptance Criteria
 
-- [ ] Staff create a trade and a skill through the script; `ListTrades` shows the trade; no SQL is used.
+- [ ] Staff create the three pilot trades and their first skills through the script; `ListTrades` shows them; no SQL and no seed migration is used.
 - [ ] An active technician gains a skill only through the independent staff command; a contractor administrator is still refused `SUPPLY_SKILLS_LOCKED`.
 - [ ] A technician reads and saves their own availability through the technician app against the real server; another technician's record is refused.
 - [ ] The Supply matrix is updated and green.
@@ -88,7 +100,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-D-5 (lead-adoptable), D-2a (data only).
+None blocking. D-2a decided (founder round 20: HVAC, plumbing, electrical); D-5 lead-adopted (round 20). OD-W3-02 and OD-W3-03 stay with counsel.
 
 ## Definition of Done
 

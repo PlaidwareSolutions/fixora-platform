@@ -1,16 +1,16 @@
 # FIX-DIAG-010 - Diagnosis & AI: the reviewer names the bookable trade on a published result
 
-**Status:** DRAFT  
-**Wave:** 4 - Booking / Matching / Dispatch (proposed in `docs/execution/wave-4/exit-readiness-plan.md`)  
-**Sequence:** PROPOSED (lane C, before FIX-FUL-006)  
+**Status:** READY  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** 17 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI (owner), Marketplace Supply (trade read port)  
 **Client applications:** none (the reviewer uses the staff script, OD-W2-05; the Operations review screen follows its own row)  
-**Dependencies:** FIX-DIAG-005, FIX-DIAG-007, FIX-SUP-006 (trades exist to validate against; `ListTrades` exists since FIX-CON-007)  
+**Dependencies:** FIX-DIAG-005, FIX-DIAG-007, FIX-SUP-006  
 **Required reading:** Diagnosis & AI Domain Specification amendments A-20, A-27 to A-30, A-51; Marketplace Supply Domain Specification amendment of 2026-11-09 (FIX-CON-007, `ListTrades`); OD-W4-12 (`docs/execution/wave-4/founder-decisions-needed.md`); `docs/implementation/FIX-HO-008-plan.md` H-1; `docs/execution/wave-4/exit-readiness-plan.md` gap G-2 and decision D-2b
 
-> DRAFT from the Wave 4 exit-readiness plan (owner decision of 2026-11-24, Option A). **Conditional on D-2b = "the reviewer names it".** Not in the catalog yet. No trade list is invented: the trade is an opaque code that must exist in Supply's reference data.
+> Added to Wave 4 by founder round 20 on 2026-11-24 (`docs/01-business/founder-decisions/founder-round-20.md`, D-1), from the Wave 4 exit-readiness plan (`docs/execution/wave-4/exit-readiness-plan.md`; the owner's choice of 2026-11-24, Option A: the exit runs through the real screens). **READY for planning.** It has no plan and its body is not approved as written; sections left at "Set by the plan" are decided when it is planned. Dependencies are the real ones. No founder, legal or commercial value is invented here: every unknown is a register item with a fail-closed placeholder. Migration numbers are allotted by the lead, never picked by the builder.
 
 ## Business Objective
 
@@ -86,7 +86,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-D-2a (the list), D-2b (this design) of the exit-readiness plan.
+None blocking. D-2a decided (founder round 20: HVAC, plumbing, electrical, created in Supply by FIX-SUP-006); D-2b lead-adopted (round 20: the reviewer names the trade).
 
 ## Definition of Done
 

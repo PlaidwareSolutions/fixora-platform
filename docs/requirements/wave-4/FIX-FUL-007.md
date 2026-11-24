@@ -1,16 +1,16 @@
 # FIX-FUL-007 - Marketplace Fulfillment: the visit read model (allowed actions, the request's appointment, the technician's jobs)
 
-**Status:** DRAFT  
-**Wave:** 4 - Booking / Matching / Dispatch (proposed in `docs/execution/wave-4/exit-readiness-plan.md`)  
-**Sequence:** PROPOSED (lane D, first; on the critical path)  
+**Status:** READY  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** 16 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
 **Owner:** marketplace-fulfillment  
 **Participating domains:** Marketplace Fulfillment (owner)  
 **Client applications:** Homeowner (the appointment taken from the request); Technician (no change: it already reads the words)  
-**Dependencies:** FIX-FUL-002, FIX-FUL-003, FIX-HO-009, FIX-HO-010, FIX-TECH-004, FIX-TECH-005  
+**Dependencies:** FIX-FUL-002, FIX-FUL-003, FIX-FUL-005, FIX-HO-009, FIX-HO-010, FIX-TECH-004, FIX-TECH-005  
 **Required reading:** Marketplace Fulfillment Domain Specification sections 5, 7, 8 and amendments; `docs/implementation/FIX-TECH-004-plan.md` (D3, H2, H4); `docs/implementation/FIX-TECH-005-plan.md` (D2, H2); `docs/implementation/FIX-HO-009-plan.md` (H-1, H-3); `docs/implementation/FIX-HO-010-plan.md`; OD-W4-04, OD-W4-10; `docs/execution/wave-4/exit-readiness-plan.md` gaps G-4, G-6, G-7
 
-> DRAFT from the Wave 4 exit-readiness plan (owner decision of 2026-11-24, Option A). Not in the catalog yet. No cancellation, no-show or fee rule is invented: the homeowner cancel list stays the server's provisional list (OD-W4-10).
+> Added to Wave 4 by founder round 20 on 2026-11-24 (`docs/01-business/founder-decisions/founder-round-20.md`, D-1), from the Wave 4 exit-readiness plan (`docs/execution/wave-4/exit-readiness-plan.md`; the owner's choice of 2026-11-24, Option A: the exit runs through the real screens). **READY for planning.** It has no plan and its body is not approved as written; sections left at "Set by the plan" are decided when it is planned. Dependencies are the real ones. No founder, legal or commercial value is invented here: every unknown is a register item with a fail-closed placeholder. Migration numbers are allotted by the lead, never picked by the builder.
 
 ## Business Objective
 

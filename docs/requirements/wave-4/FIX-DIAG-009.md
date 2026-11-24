@@ -1,16 +1,16 @@
 # FIX-DIAG-009 - Diagnosis & AI: case processing on Staging without an AI provider
 
-**Status:** DRAFT  
-**Wave:** 4 - Booking / Matching / Dispatch (closes the Wave 4 exit gate; proposed in `docs/execution/wave-4/exit-readiness-plan.md`)  
-**Sequence:** PROPOSED (lane A of the exit-readiness plan, section 3)  
+**Status:** READY  
+**Wave:** 4 - Booking / Matching / Dispatch  
+**Sequence:** 14 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
 **Owner:** diagnosis-ai  
 **Participating domains:** Diagnosis & AI (owner of the `diagnosis` schema); platform queues and storage  
 **Client applications:** none (`apps/ai-worker`)  
-**Dependencies:** FIX-DIAG-006, FIX-DIAG-007 (Parts 1 and 2), FIX-VS-002 (media limits and store wiring), FIX-EVT-003, FIX-DATA-004, FIX-DEP-007  
+**Dependencies:** FIX-DIAG-006, FIX-DIAG-007, FIX-VS-002, FIX-EVT-003, FIX-DATA-004, FIX-DEP-007  
 **Required reading:** Diagnosis & AI Domain Specification (`docs/04-domains/03-diagnosis-ai.md`) sections 5, 9, 10, 16, 17 and amendments A-13, A-20, A-27, A-51; Initial Deployment Specification sections 16 and 22; `docs/implementation/FIX-DIAG-006-plan.md` (D-9, D-14, review m3); `docs/implementation/FIX-DIAG-007-plan.md` (D-13, P2-1, P2-4); `docs/implementation/FIX-VS-002-plan.md` sections 7 to 10; `docs/runbooks/diagnosis-slice.md`; `docs/runbooks/diagnosis-review.md`; `docs/execution/wave-4/exit-readiness-plan.md` gap G-1
 
-> DRAFT from the Wave 4 exit-readiness plan (owner decision of 2026-11-24, Option A). Not in the catalog yet: it moves to `docs/requirements/wave-4/` with its catalog row when the owner answers D-1. Its body is not approved as written; sections left at "Set by the plan" are decided when it is planned. No founder, legal or commercial value is invented: the AI provider stays off, and the owner gives the Staging switch-on cue (decision D-3).
+> Added to Wave 4 by founder round 20 on 2026-11-24 (`docs/01-business/founder-decisions/founder-round-20.md`, D-1), from the Wave 4 exit-readiness plan (`docs/execution/wave-4/exit-readiness-plan.md`; the owner's choice of 2026-11-24, Option A: the exit runs through the real screens). **READY for planning.** It has no plan and its body is not approved as written; sections left at "Set by the plan" are decided when it is planned. Dependencies are the real ones. No founder, legal or commercial value is invented here: every unknown is a register item with a fail-closed placeholder. Migration numbers are allotted by the lead, never picked by the builder.
 
 ## Business Objective
 
@@ -22,7 +22,7 @@ The registered AI worker actor (`diagnosis.ai-worker`); the homeowner (indirectl
 
 ## Preconditions
 
-- Owner cue (D-3): R2 credentials sealed on `fixora-ai-worker` in Development and Staging; yes to the switch on Staging.
+- The owner's cue is given (founder round 20, D-3); at the lead's cue the owner seals the R2 credentials on `fixora-ai-worker` in Development and Staging before the variables are applied.
 - No safety policy active on Staging (today's state: every case is held for a person).
 
 ## Primary Flow
@@ -95,7 +95,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-D-3 of the exit-readiness plan (owner cue). OD-W2-09 stays as it is.
+None blocking. D-3 decided (founder round 20): processing is switched on for Staging without an AI provider, a person writes every result, Production is unchanged; the owner seals the storage keys on `fixora-ai-worker` at the lead's cue (seal, then apply), and the switch takes effect when this requirement merges. OD-W2-09 stays as it is.
 
 ## Definition of Done
 

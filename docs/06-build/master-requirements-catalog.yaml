@@ -639,6 +639,24 @@ requirements:
   deps: FIX-DIAG-004,FIX-DIAG-006,FIX-ID-004,FIX-DATA-007,FIX-DATA-004,FIX-RISK-002
   priority: P0
   status: PLANNED
+- id: FIX-DIAG-009
+  title: 'Diagnosis & AI: case processing on Staging without an AI provider'
+  category: Domain
+  wave: 4
+  owner: diagnosis-ai
+  clients: '-'
+  deps: 'FIX-DIAG-006, FIX-DIAG-007, FIX-VS-002, FIX-EVT-003, FIX-DATA-004, FIX-DEP-007'
+  priority: P0
+  status: PLANNED
+- id: FIX-DIAG-010
+  title: 'Diagnosis & AI: the reviewer names the bookable trade on a published result'
+  category: Domain
+  wave: 4
+  owner: diagnosis-ai
+  clients: '-'
+  deps: 'FIX-DIAG-005, FIX-DIAG-007, FIX-SUP-006'
+  priority: P0
+  status: PLANNED
 - id: FIX-SUP-001
   title: 'Marketplace Supply: schema, aggregate and repository foundation'
   category: Domain
@@ -684,6 +702,15 @@ requirements:
   deps: FIX-SUP-002,FIX-SUP-004,FIX-ID-005,FIX-RISK-010,FIX-RISK-013
   priority: P0
   status: PLANNED
+- id: FIX-SUP-006
+  title: 'Marketplace Supply: operability for dispatch (trades and skills, staff skill change, the technician''s own availability)'
+  category: Domain
+  wave: 4
+  owner: marketplace-supply
+  clients: '-'
+  deps: 'FIX-SUP-002, FIX-SUP-004, FIX-SUP-005, FIX-ID-005, FIX-TECH-004'
+  priority: P0
+  status: PLANNED
 - id: FIX-FUL-001
   title: 'Marketplace Fulfillment: schema, aggregate and repository foundation'
   category: Domain
@@ -727,6 +754,42 @@ requirements:
   owner: marketplace-fulfillment
   clients: '-'
   deps: FIX-FUL-002,FIX-FUL-004,FIX-SUP-005,FIX-RISK-010,FIX-ID-005
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-006
+  title: 'Marketplace Fulfillment: booking from a published result (the booking offer)'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: Homeowner
+  deps: 'FIX-FUL-002, FIX-FUL-005, FIX-HO-008, FIX-HOME-006, FIX-DIAG-010, FIX-SUP-006'
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-007
+  title: 'Marketplace Fulfillment: the visit read model (allowed actions, the request''s appointment, the technician''s jobs)'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: Homeowner
+  deps: 'FIX-FUL-002, FIX-FUL-003, FIX-FUL-005, FIX-HO-009, FIX-HO-010, FIX-TECH-004, FIX-TECH-005'
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-008
+  title: 'Marketplace Fulfillment: the suspended-assignee rule and the staff takeover (GAP-1, GAP-2)'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: '-'
+  deps: 'FIX-FUL-005, FIX-FUL-007, FIX-TECH-006'
+  priority: P0
+  status: PLANNED
+- id: FIX-FUL-009
+  title: 'Marketplace Fulfillment: automatic matching in the worker'
+  category: Domain
+  wave: 4
+  owner: marketplace-fulfillment
+  clients: '-'
+  deps: 'FIX-FUL-004, FIX-FUL-005, FIX-SUP-006'
   priority: P0
   status: PLANNED
 - id: FIX-SVC-001
@@ -1222,7 +1285,7 @@ requirements:
   wave: 4
   owner: marketplace-fulfillment
   clients: Homeowner/Technician/Ops
-  deps: FIX-FUL-001,FIX-FUL-002,FIX-FUL-003,FIX-FUL-004,FIX-FUL-005,FIX-HO-008,FIX-HO-009,FIX-HO-010,FIX-TECH-002,FIX-TECH-003,FIX-TECH-004,FIX-TECH-005,FIX-TECH-006,FIX-VS-003,FIX-VS-002
+  deps: FIX-FUL-001,FIX-FUL-002,FIX-FUL-003,FIX-FUL-004,FIX-FUL-005,FIX-HO-008,FIX-HO-009,FIX-HO-010,FIX-TECH-002,FIX-TECH-003,FIX-TECH-004,FIX-TECH-005,FIX-TECH-006,FIX-VS-003,FIX-VS-002,FIX-DIAG-009,FIX-DIAG-010,FIX-SUP-006,FIX-FUL-006,FIX-FUL-007,FIX-FUL-008,FIX-FUL-009,FIX-TECH-020
   priority: P0
   status: PLANNED
 - id: FIX-VS-005
@@ -1656,6 +1719,15 @@ requirements:
   clients: Technician
   deps: 'FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-014, FIX-TECH-015, FIX-TECH-016, FIX-TECH-017, FIX-TECH-018, FIX-OBS-002'
   priority: P1
+  status: PLANNED
+- id: FIX-TECH-020
+  title: 'Technician: my jobs and setting the visit time'
+  category: Client
+  wave: 4
+  owner: platform
+  clients: Technician
+  deps: 'FIX-FUL-007, FIX-TECH-003, FIX-TECH-004'
+  priority: P0
   status: PLANNED
 - id: FIX-OPSW-001
   title: Authentication/role-gated shell

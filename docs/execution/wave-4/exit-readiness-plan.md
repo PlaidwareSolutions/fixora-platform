@@ -1,10 +1,10 @@
 # FIXORA
 # Wave 4 Exit Readiness Plan (FIX-VS-004 Part 2 through the real screens)
 
-**Status:** PROPOSED (planning only; no code). Drafted 2026-11-24 on branch `docs/wave-4-exit-readiness` from `main` `ba444a0e`.
+**Status:** APPROVED by founder round 20 on 2026-11-24 (`docs/01-business/founder-decisions/founder-round-20.md`): the eight rows are Wave 4 rows 14 to 21 (catalog 241, Wave 4 22), READY in `docs/requirements/wave-4/`; FIX-VS-004 is row 22 with its Part 2a. Sections 1, 2 and 4 are the record of the proposal as answered; section 3 is the final lane plan with the builders' briefs. Drafted 2026-11-24 on branch `docs/wave-4-exit-readiness` from `main` `ba444a0e`.
 **Owner decision it follows:** 2026-11-24, **Option A, build the missing pieces properly**: the book-match-dispatch journey must work through the real screens, because the cofounder will test the product in the browser, not through the staff script. Closing the wave through script stand-ins for the homeowner and technician steps (the "option B" rows of the run sheet's Readiness appendix) is no longer on the table.
 **Input:** the Readiness appendix R-1 to R-14 of `docs/runbooks/dispatch-staging-run.md`, re-verified line by line against the code on `ba444a0e` (section 1). Staging itself was not called: everything here is read from the repository.
-**Rule:** nothing here invents a founder, legal or commercial value. Every value the founder owns is a question in section 4 with a fail-closed placeholder. The draft requirements are in `docs/execution/wave-4/exit-readiness/` (section 5 says why they are not yet under `docs/requirements/wave-4/`).
+**Rule:** nothing here invents a founder, legal or commercial value. Every value the founder owns was a question in section 4; the answers are recorded there and in the round record.
 
 ---
 
@@ -221,26 +221,60 @@ Placed in FIX-VS-004's plan as a Part 2 addendum (the FIX-VS-003 precedent, `doc
 - **The "no mocked server on an exit journey" rule (propose, then the spec obeys it):** a source scan in `tests/e2e` fails if a `vs-*.spec.ts` file calls `page.route`, `route.fulfill` or mounts a stub route set against the API origin. Seeding is allowed only through the control server for inputs no route creates, each named in the spec header.
 - **Proposed, not built: a provisional-read register in the contract suite.** Every client field read outside the generated types (today `booking_offer`, `allowed_actions` twice, `customer_disclosure`, the HO-009 appointment id) is listed in one register with its hand-off id and owning requirement. A contract test fails when (a) a client reads a raw field that is not in the register, or (b) a registered field's owning requirement is DONE while the OpenAPI response does not declare it. The progress report can then show open provisional reads. Belongs in the contract suite (`contracts/`, next to the generated-client checks) as its own catalog row (suggested FIX-API-007), owner approval with the round; not on the exit path.
 
-## 3. Lane plan
+## 3. Lane plan (final, after founder round 20)
 
-Assumptions: four lanes at most; each requirement gets a Phase 1 plan, an independent review at its tier (half a day turnaround), the 50-minute battery and CI on the exact head; the Fulfillment rows share `contracts/api/openapi.yaml`, `apps/api/src/routes/fulfillment.ts` and the matrix, so their merges are serialized and the later ones resync (about an hour each).
+Assumptions: up to four lanes; each requirement gets a Phase 1 plan, an independent review at its tier (about half a day), the 50-minute battery and CI on the exact head. FIX-FUL-007, FIX-FUL-006, FIX-FUL-008 and FIX-FUL-009 share `contracts/api/openapi.yaml`, `apps/api/src/routes/fulfillment.ts` and the Fulfillment matrix: their merges are serialized and the later ones resync (about an hour each). **Migration numbers: builders never pick one. The lead allots each number when the plan says a migration is needed (lanes in flight already hold 0055 to 0058).**
 
-| Day | Lane A (Diagnosis infra) | Lane B (Supply, then Fulfillment rules) | Lane C (Diagnosis result, then booking) | Lane D (visit read model, then technician screens) |
+**Start today (no open dependency; every dependency is DONE on `main`):**
+
+| Seq | Row | Why it can start now |
+| ---: | --- | --- |
+| 14 | FIX-DIAG-009 | FIX-DIAG-006, 007, FIX-VS-002, FIX-EVT-003, FIX-DATA-004, FIX-DEP-007 all DONE; the owner's Staging cue is given (D-3) |
+| 15 | FIX-SUP-006 | FIX-SUP-002, 004, 005, FIX-ID-005, FIX-TECH-004 all DONE |
+| 16 | FIX-FUL-007 | FIX-FUL-002, 003, 005, FIX-HO-009, 010, FIX-TECH-004, 005 all DONE |
+
+**Then, in this order:**
+
+| Seq | Row | Starts when | Lane |
+| ---: | --- | --- | --- |
+| 17 | FIX-DIAG-010 | FIX-SUP-006 merged (its trade port validates against real trades; the plan is written on day 1) | C |
+| 19 | FIX-TECH-020 | FIX-FUL-007 merged | D, after 16 |
+| 18 | FIX-FUL-006 | FIX-DIAG-010 merged (and FIX-SUP-006); the plan is written once 15 merges | B, after 15 |
+| 20 | FIX-FUL-008 | FIX-FUL-007 merged | C, after 17 (beside 19) |
+| 21 | FIX-FUL-009 | FIX-SUP-006 merged; lane A frees once FIX-DIAG-009 is in review | A, after 14 |
+| 22 | FIX-VS-004 Part 2a | 15 to 19 merged (20 and 21 join it if merged by then) | whichever lane frees first |
+| 22 | FIX-VS-004 Part 2b | Part 2a green in CI; FIX-DIAG-009 active on Staging; the trades entered; the policy versions approved by Staff B | the joint session |
+
+| Day | Lane A | Lane B | Lane C | Lane D |
 | --- | --- | --- | --- | --- |
-| 1 | FIX-DIAG-009 plan, build | FIX-SUP-006 plan, build | FIX-DIAG-010 plan, build (trade port stubbed to Supply's `ListTrades`) | FIX-FUL-007 plan, build |
-| 2 | build | review, merge | review, merge; FIX-FUL-006 plan | build, review |
-| 3 | build, review | FIX-FUL-008 plan, build | FIX-FUL-006 build | merge; FIX-TECH-020 plan, build |
-| 4 | fix round, merge; owner cue: R2 seal and Staging switch | FIX-FUL-008 review | FIX-FUL-006 review, merge | FIX-TECH-020 build, review |
-| 5 | FIX-FUL-009 plan, build | FIX-FUL-008 merge | Part 2a spec build starts | FIX-TECH-020 merge |
-| 6 | FIX-FUL-009 review, merge | (free) | Part 2a review, green in CI | (free) |
-| 7 | Staging deploy and smoke; trades entered; policy versions authored and approved (Staff A and Staff B) | | | |
-| 8 | **The exit run** (half a day), record, reconciliation | | | |
+| 1 | FIX-DIAG-009 plan, build | FIX-SUP-006 plan, build | FIX-DIAG-010 plan (build waits for 15) | FIX-FUL-007 plan, build |
+| 2 | build | FIX-SUP-006 review, merge | FIX-DIAG-010 build | FIX-FUL-007 build, review |
+| 3 | build, review | FIX-FUL-006 plan | FIX-DIAG-010 review, merge | FIX-FUL-007 merge; FIX-TECH-020 plan, build |
+| 4 | fix round, merge; owner seals the R2 keys; Staging activation | FIX-FUL-006 build | FIX-FUL-008 plan, build | FIX-TECH-020 build, review |
+| 5 | FIX-FUL-009 plan, build | FIX-FUL-006 review, merge | FIX-FUL-008 review | FIX-TECH-020 merge |
+| 6 | FIX-FUL-009 review, merge | Part 2a build | FIX-FUL-008 merge | (free) |
+| 7 | Staging deploy and smoke; trades entered; policy versions authored (Staff A) and approved (Staff B) | Part 2a review, green in CI | | |
+| 8 | **The exit run** (Part 2b, half a day), record, reconciliation | | | |
 
-- **Critical path:** FIX-FUL-007 (2 days) -> FIX-TECH-020 (2 days) -> Part 2a (1.5 days) -> Staging preparation (1 day) -> run (0.5 day): about 7 days. FIX-DIAG-009 (4 days plus the owner's cue) and FIX-FUL-006 (behind FIX-DIAG-010) run within a day of it. If D-7 says matching must be automatic for the exit, FIX-FUL-009 joins the path at day 6.
-- **Honest estimate:** 8 working days with four lanes, 9 with three, 10 to 12 with two; add up to 2 days if a HIGH review returns a major or FFmpeg on Railway needs a second deploy.
-- **Owner-time needed:** the decision round (30 minutes), the R2 seal (10 minutes), the Staging switch yes, Staff B's approvals at day 7, the run.
+- **Critical path:** FIX-FUL-007 (2.5 days) -> FIX-TECH-020 (2 days) -> Part 2a (1.5 days) -> Staging preparation and run (1.5 days): about 8 days. Beside it within a day: FIX-SUP-006 -> FIX-DIAG-010 -> FIX-FUL-006 (5 days) and FIX-DIAG-009 to its Staging activation (4 days). FIX-FUL-009 is on the exit path (D-7) and lands on day 6.
+- **Estimate:** 8 working days with four lanes, 9 with three, 10 to 12 with two; up to 2 days more if a HIGH review returns a major or FFmpeg on Railway needs a second deploy.
+- **Owner time:** the R2 seal (about 10 minutes, at the lead's cue), Staff B's approvals on day 7, the run.
+
+### 3.1 Builder's brief: FIX-DIAG-009 (seq 14, lane A)
+
+**Read first:** `apps/ai-worker/src/bootstrap.ts` (`resolveAnalysis`, `startAiWorker`), `apps/ai-worker/src/main.ts`, `apps/ai-worker/src/media/ports.ts`, `media/pipeline.ts`, `media/worker.ts`, `analysis/orchestrator.ts` (the `SUBMITTED` and `MEDIA_PROCESSING` branches), `platform/queues/src/topology.ts`, `platform/storage/src/bytes.ts` and `r2.ts`; `docs/implementation/FIX-DIAG-006-plan.md` (D-9, D-14, review m3) and `FIX-DIAG-007-plan.md` (D-13, P2-1, P2-4); `docs/runbooks/diagnosis-slice.md`; this plan's gap G-1. **Hand-offs it closes:** FIX-DIAG-006 D-14 (queue activation) and m3 (a configuration refusal must not be terminal); FIX-DIAG-007 D-13 (switch-on, now without a provider); FIX-VS-002's recorded "the orchestrator is not consuming a queue"; the run sheet's R-1. **Migration and permission:** none expected (no table, no permission; the worker acts as the registered `diagnosis.ai-worker` actor); if the plan finds one, the lead allots the number. **Pinned lists it will touch:** `EVENT_QUEUE_ROUTES` (two entries) and its topology tests; `deploy/railway/development.json` and `staging.json` (storage, worker settings and the processing switch on `fixora-ai-worker`; the R2 credentials as sealed variables) with `scripts/railway/manifest.test.mjs`; `not-switched-on.test.ts` (must still pin `DIAGNOSIS_AI_PROVIDER=none`); the dependency audit if an FFmpeg package or binary is added; the two Diagnosis runbooks and `domains/diagnosis-ai/src/contracts/runbook.test.ts`. **Tests that must exist:** the real toolkit adapter (probe, frames, audio) against a real FFmpeg where CI has one, with the plan stating what CI runs; the derived-object writer is create-only and returns the stored size on a re-run; the route-only mode moves a held case `SUBMITTED -> MEDIA_PROCESSING -> REVIEW_REQUIRED` only after its media settles, a refused case at once, and a case whose check allows is never analysed and never stuck; start-up refuses analysis with a provider selected and no switch, and refuses an injected provider in production, as today; m3 (a limits-not-set refusal leaves the asset retryable); with the switch off the process is byte-for-byte today's placeholder; one break-by-hand per rule.
+
+### 3.2 Builder's brief: FIX-SUP-006 (seq 15, lane B)
+
+**Read first:** `docs/04-domains/04-marketplace-supply.md` (sections 6 to 8 and the amendments); `domains/marketplace-supply/src/application/commands/technician-commands.ts` (`assignTechnicianSkills`, `SKILLS_OPEN`, `setTechnicianAvailability`); `domains/marketplace-supply/src/infrastructure/repositories/` (the reference repository behind `ListTrades`); `apps/api/src/routes/supply.ts` (the availability and skills routes, lines 560 to 625); `platform/database/migrations/0029_supply-foundation.sql` and `0032_identity-supply-permissions.sql`; `apps/api/src/supply-matrix.integration.test.ts` (the technician's denial on availability); `apps/technician/src/lib/availability.ts`; `scripts/staff/staff-call.mjs`; `docs/implementation/FIX-SUP-002-plan.md` D14, `FIX-SUP-001-plan.md` D-12, `FIX-CON-007-plan.md`; this plan's gaps G-3 and G-5. **Hand-offs it closes:** OD-W4-11's unbuilt half (the technician sets their own availability); R-5's trade and skill rows (no SQL on Staging); "re-review does not exist yet" of FIX-SUP-002 D14 for staff only. **Migration and permission:** a permission seed migration (the reference-data and post-review skill permissions for platform staff; a technician-self availability permission for the `technician` role) — the number is the lead's to allot; no table change expected; no trade or skill is seeded (the codes `HVAC`, `PLUMBING`, `ELECTRICAL` and their first skills are entered by staff, see the requirement). **Pinned lists it will touch:** the Supply route count and its staff/public split in `supply-matrix.integration.test.ts` (today 41, 11 and 30), the staff route count in `apps/api/src/staff-routes.test.ts` (54) and the published operation count in `apps/api/src/api.contract.test.ts` (168); `contracts/api/openapi.yaml` and the generated `contracts/generated/api/openapi.json` and `operations.json`; `domains/marketplace-supply/manifest.yaml` and the Supply contract tests; the staff script's catalogue and `scripts/staff/staff-call.test.mjs`; the authorization matrix and `authorization-matrix.integration.test.ts`. **Tests that must exist:** staff create a trade and a skill (idempotent; a duplicate code is a conflict; a non-staff caller and a stale sign-in are refused); the post-review skill change succeeds only for an independent staff member with a reason and is audited, while a contractor administrator stays `SUPPLY_SKILLS_LOCKED`; a technician reads and replaces their own availability and is refused on another technician's record; the matrix rows that flip from deny to allow are exactly the technician's own; the technician app's availability page passes against the real E2E composition; one break-by-hand per rule.
+
+### 3.3 Builder's brief: FIX-FUL-007 (seq 16, lane D)
+
+**Read first:** `docs/04-domains/05-marketplace-fulfillment.md` (sections 5, 7, 8 and amendments); `domains/marketplace-fulfillment/src/domain/aggregates/dto.ts`; `domains/marketplace-fulfillment/src/application/queries/queries.ts` (`listMyJobOffers`, `getAssignment`, `getAppointment`, `listMyAppointments`); `domains/marketplace-fulfillment/src/domain/state-machines/` (the appointment and request machines); `application/commands/appointment-commands.ts` (what each command refuses, and the reschedule allowance read); `apps/api/src/routes/fulfillment.ts` (the homeowner `getAppointment` at the property, the technician routes); the clients' readers `apps/technician/src/lib/appointments.ts` (`allowedActionsOf`, a list of words) and `apps/homeowner/src/lib/tracking/appointment-view.ts` (`readAllowance`, an object), and the homeowner request page that takes `&appointment=`; `docs/implementation/FIX-TECH-004-plan.md` (D3, H2, H4), `FIX-TECH-005-plan.md` (D2, H2), `FIX-HO-009-plan.md` (H-1, H-3); this plan's gaps G-4, G-6, G-7. **Hand-offs it closes:** FIX-TECH-004 H2 (allowed actions only; the address half stays with OD-W4-09) and H4 (a technician single read); FIX-TECH-005 H2; FIX-HO-009 H-1 (the current appointment id on the request) and H-3 (the homeowner allowance); the technician's missing list of assigned jobs (G-6). **Migration and permission:** none expected (reads only; the technician list uses `technician.appointment.read`); if the plan needs one, the lead allots the number. **Pinned lists it will touch:** `contracts/api/openapi.yaml` (schemas named per audience: one field name with two shapes must not share a schema) and the generated files; the published operation count (168) in `api.contract.test.ts`; `apps/api/src/fulfillment-matrix.integration.test.ts` (`ROWS`, 27); `domains/marketplace-fulfillment/manifest.yaml` and `contracts/public.contract.test.ts`; the technician DTO allowlist guard (G-7 of FIX-FUL-002: adding a field fails it until the list is updated); the homeowner request-page tests that read the address parameter. **Tests that must exist:** for every appointment state and each side, the allowed actions equal what the commands would accept now (the list never offers a refused action), including the reschedule count; the technician sees words, the homeowner sees the object, never crossed; the homeowner's request carries its current appointment id and follows a replacement; `ListMyAssignments` returns offer-born and staff-assigned jobs for the assignee only, area level only; the homeowner appointment card renders from the request against the real E2E composition without an address parameter; one break-by-hand per rule.
 
 ## 4. Decisions needed
+
+**Answered in founder round 20 (2026-11-24), the recommended option throughout:** D-1, D-2a (HVAC, plumbing, electrical: the real pilot list), D-3, D-4 (OD-W4-17: morning and afternoon blocks; starting values 8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday, as policy values) and D-10 decided by the owner; D-2b, D-5, D-6, D-7, D-9 and D-12 recorded as lead-adopted under the standing delegation; D-8 needed no question; D-11 goes to counsel. The questions below are kept as asked.
 
 Each decision: the question in plain words, options, trade-offs, recommendation, what it blocks, and who decides. "Lead-adoptable" means the owner's standing rule of 2026-11-03 lets the lead adopt the recommended option and report it (sequencing, process, product mechanics); the owner is asked only where marked "owner" or "founder". Ordered by how much they unblock.
 
@@ -320,36 +354,43 @@ The technician currently sees no address, name or phone. Fine for synthetic test
 | D-11 | founder, counsel | nothing on this path |
 | D-12 | owner | Part 2a scope |
 
-## 5. What this changes in existing documents
+## 5. What this changed in existing documents (founder round 20)
 
-**Made in this branch (only these):**
-1. `docs/runbooks/dispatch-staging-run.md`: an "Owner decision 2026-11-24: Option A" note at the top of the Readiness appendix.
-2. `docs/implementation/FIX-VS-004-plan.md` section 8: the corresponding line.
-3. This plan and the draft requirement files under `docs/execution/wave-4/exit-readiness/`.
+- `docs/01-business/founder-decisions/founder-round-20.md`: the round record.
+- Catalog (`master-requirements-catalog.md` and `.yaml`): eight Wave 4 rows (233 to 241, Wave 4 from 14 to 22), FIX-VS-004's dependency column, the governance bullet.
+- `docs/requirements/wave-4/`: the eight files, READY, with real dependencies; FIX-VS-004's file gains Part 2a, the no-mocked-server rule, the D-10 known limit and its new sequence (22 of 22).
+- `docs/execution/wave-4/execution-sequence.md`: rows 14 to 21, FIX-VS-004 at 22, entry gate 5, the order notes.
+- `docs/execution/wave-4/founder-decisions-needed.md`: OD-W4-17 (new, decided), notes on OD-W4-09 and OD-W4-12, section 6 (round 20). `docs/execution/wave-2/founder-decisions-needed.md`: OD-W2-03's trade list decided.
+- `docs/implementation/FIX-VS-004-plan.md` section 8 and the run sheet's Readiness appendix point at the new rows.
+- `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`: the round, the counts and the claims (`scripts/reconcile.mjs`).
 
-**Why the drafts are not yet in `docs/requirements/wave-4/`:** `scripts/progress-metrics.mjs --check` reports `NOT_IN_CATALOG` for a requirement file with no catalog row (verified on this branch with a scratch file). Earlier packages added a new row's draft together with its catalog row, in the commit that records the founder's round (round 19, commit `899a2daa`: FIX-ENG-006, FIX-HOME-008, FIX-HOME-009, FIX-ID-008). The drafts move there in that commit.
+**Still to do, by the rows themselves:** the run sheet's phases 3 to 9 rewritten for the screens when the rows merge (the orchestrator routes the held case itself; the reviewer names the trade; booking, scheduling, en route and arrived on the screens; matching automatic; request F found in "My jobs"; B8 by the staff trade commands; R-14 corrected); `diagnosis-slice.md` and `diagnosis-review.md` by FIX-DIAG-009; FIX-VS-004's plan gains its Part 2 addendum before the Part 2a build; the specification amendments travel with their rows.
 
-**After the owner's answers (not made here):**
-- Catalog (`.md` and `.yaml`): eight new Wave 4 rows (FIX-DIAG-009, FIX-DIAG-010 unless D-2b is B, FIX-SUP-006, FIX-FUL-006 to 009, FIX-TECH-020); FIX-VS-004's dependencies gain them; totals 233 to 241 (Wave 4: 14 to 22).
-- `docs/execution/wave-4/execution-sequence.md`: rows 15 to 22 before FIX-VS-004's Part 2, the lanes of section 3, an entry note for Part 2a.
-- `docs/execution/wave-4/founder-decisions-needed.md`: D-2a (OD-W2-03 cross-reference), D-4 (a new OD-W4-17 offered-window shape), D-10 outcome, the lead-adopted D-2b, D-5, D-6, D-7, D-9.
-- `docs/implementation/FIX-VS-004-plan.md`: a section 9 "Part 2 addendum" with Part 2a (section 2.9 above) written before its build; section 8 items 4 and 5 updated to D-7 and D-10.
-- `docs/runbooks/dispatch-staging-run.md`: phases 3 to 9 rewritten for the screens (the orchestrator routes the held case itself: phase 3 step 3 goes; the reviewer names the trade; phase 4 is the screen only; phase 5 drops the staff matching calls if D-7 is A; phase 7 is the "Set the visit time" form; phase 8 the buttons; phase 9's F is found in "My jobs"); B8 uses the staff trade commands, not SQL; R-14's availability row corrected; the "option B" columns removed.
-- `docs/runbooks/diagnosis-slice.md` and `diagnosis-review.md`: by FIX-DIAG-009.
-- `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`: the new rows and the revised exit date, at the round.
-- Specification amendments (lead-delegated, each with its requirement): Diagnosis (route-only processing, the trade on a result), Supply (trade and skill commands, staff skill change after review, the technician's own availability), Fulfillment (booking offer, allowed actions, the request's appointment, the technician's assignments, GAP-1, GAP-2).
+## 6. Items found that the eight rows do not own
 
-## 6. Draft requirement files
-
-In `docs/execution/wave-4/exit-readiness/`, status DRAFT, in the format of the Wave 4 requirement files: `FIX-DIAG-009.md`, `FIX-DIAG-010.md`, `FIX-SUP-006.md`, `FIX-FUL-006.md`, `FIX-FUL-007.md`, `FIX-TECH-020.md`, `FIX-FUL-008.md`, `FIX-FUL-009.md`.
+| Item | What happens to it |
+| --- | --- |
+| The technician never sees the customer's address, name or phone (OD-W4-09 open; the server correctly sends no `customer_disclosure`) | Registered: goes to counsel with the next package (round 20, D-11). Not an exit blocker on synthetic data; a real visit needs it before invited users |
+| Technician times are shown in UTC only (FIX-TECH-004 H1) | Assigned to FIX-TECH-020 if small: it may show the request's local time beside UTC when the FIX-FUL-007 reads carry the zone; otherwise H1 stays registered (written into FIX-TECH-020's Open Decisions) |
+| The homeowner cannot get back to a request (no request list) | Owned by FIX-FUL-006: the booking offer lists the case's existing requests and the result page links them. No separate request list is built; a full "my requests" list is not in Wave 4 |
+| One result can be booked any number of times | Decided as D-9 (lead-adopted): no per-result limit; the homeowner sees the existing requests (FIX-FUL-006) |
+| No booking commitment wording (OD-W4-08) | Stays fail-closed (`notice` null); with counsel |
+| The Operations review queue is not usable by staff (its rule R-1) | Unchanged: the reviewer leg stays on the audited script (OD-W2-05, OD-W4-01) |
+| A contractor skill picker for onboarding new technicians | Not built: staff set skills through FIX-SUP-006's command; the Management screen is FIX-MGMT-003 (Wave 8) |
+| The provisional-read register in the contract suite | A proposal only (round 20, D-12); no row added |
+| The time zone of the booking blocks | The zone is on the market (`home.markets.time_zone`); FIX-FUL-006's plan settles how the offer reads it |
 
 ## 7. Checks run on this branch
+
+Round-20 commit: `pnpm install --frozen-lockfile --offline` (ok), `pnpm format:check` (ok), `check-planning-docs` (ok, 134 files), `pnpm run workspace:test` (1395 passed, 1 skipped, 0 failed), `node scripts/progress-metrics.mjs --check` (OK, 117 DONE of 241; the claims synchronised by `scripts/reconcile.mjs`, which now states FIX-SVC-003 IN PROGRESS).
+
+First commit (the proposal):
 
 `pnpm install --frozen-lockfile --offline` (ok), `pnpm format:check` (ok), `node scripts/engineering-control/check-planning-docs.mjs` (ok, 134 files), `pnpm run workspace:test` (1395 passed, 1 skipped, 0 failed), `node scripts/progress-metrics.mjs --check`: `PROGRESS_REPORT_STALE` (expected) and `PROGRESS_STATUS_MISMATCH` (FIX-SVC-003 in progress on `main` but not in the report). Both are identical on `main` at `ba444a0e` without this branch; `docs/progress/` follows the owner's answers and is not touched here.
 
 ## 8. What could not be verified
 
 - Anything live on Staging (no call was made): whether the pilot geography and the company's zones cover 77406 and 77407, the technician's availability, and the live variables.
-- Service Execution's cancellation rule N "decided 2026-11-24": `main` at `ba444a0e` still records OD-SVC-003-01 as open with N as the lead's recommendation (`docs/execution/wave-5/founder-decisions-needed.md:196-206`); the decision record was not found.
+- Service Execution's cancellation rule N: decided by the founder on 2026-11-24 (round 20 record, as the owner stated it) and being recorded by the FIX-SVC-002 change; `main` at `ba444a0e` still shows OD-SVC-003-01 open. FIX-FUL-008 depends on it through the assignment's end reason.
 - Whether FFmpeg is available on the CI runners and in Railway's builder image, and the memory a 60-second clip needs within 512 MB: FIX-DIAG-009's plan measures both.
 - Whether the round-16 interim safety policy was ever activated on Staging (the runbook says no policy is active; if one is, a case whose check allows meets the route-only mode's fail-safe path).
