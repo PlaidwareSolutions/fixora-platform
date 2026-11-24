@@ -1958,8 +1958,24 @@ export type WorkOrderCommandResponse = {
 export type CurrentScopeResponse = {
   readonly work_order_id: string;
   readonly work_order_state: string;
-  readonly current: ScopeVersionResponse | null;
-  readonly pending_change: ScopeChangeResponse | null;
+  readonly current: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly version_number: number;
+    readonly based_on_scope_version_id: string | null;
+    readonly work_description: string;
+    readonly created_at: string;
+  } | null;
+  readonly pending_change: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly base_scope_version_id: string;
+    readonly proposed_scope_version_id: string;
+    readonly status: string;
+    readonly requested_at: string;
+    readonly decided_at: string | null;
+    readonly version: number;
+  } | null;
 };
 
 /** Every scope version and change of a work order, oldest first, and which version is current. */
@@ -1985,7 +2001,14 @@ export type CompletionEvidenceListResponse = {
 /** The outcome nothing supersedes, or null while none is recorded. */
 export type ServiceOutcomeViewResponse = {
   readonly work_order_id: string;
-  readonly outcome: ServiceOutcomeResponse | null;
+  readonly outcome: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly outcome_code: string;
+    readonly summary: string | null;
+    readonly recorded_at: string;
+    readonly supersedes_outcome_id: string | null;
+  } | null;
 };
 
 /** What the homeowner is asked to decide, with the version to send back (invariant 4), or the latest decision. No amount (OD-W5-04). */

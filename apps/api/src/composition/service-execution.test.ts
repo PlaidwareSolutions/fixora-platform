@@ -1,0 +1,94 @@
+import { PENDING_TRANSITION_SINK } from '@fixora/domain-service-execution/application';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { describe, expect, test } from 'vitest';
+
+import {
+  composeServiceApplication,
+  createServiceFulfillmentAdapter,
+  createServiceTechnicianAdapter,
+} from './service-execution.js';
+
+/**
+ * The Service Execution composition of `fixora-api` (FIX-SVC-002 plan D-12, D-13, D-20): the ports
+ * are thin maps over the provider entries (ids, instants and states only), an unknown fact is `null`,
+ * a provider failure propagates (the command reads it as unavailable), and the events sink is the
+ * pending one until FIX-SVC-004 replaces it with the outbox writer.
+ */
+const ID = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+describe('the Service Execution composition', () => {
+  test('the Fulfillment adapter maps the assignment context and the request parties, null when unknown', async () => {
+    const endedAt = new Date('2026-11-24T10:00:00Z');
+    const port = createServiceFulfillmentAdapter({
+      assignmentContext: (id) =>
+        Promise.resolve(
+          id === ID(1)
+            ? {
+                assignmentId: ID(1),
+                serviceRequestId: ID(2),
+                technicianId: ID(3),
+                endedAt,
+                liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
+              }
+            : undefined,
+        ),
+      requestFacts: (id) =>
+        Promise.resolve(
+          id === ID(2)
+            ? {
+                id: ID(2),
+                propertyId: ID(5),
+                diagnosticCaseId: ID(6),
+                requesterUserId: ID(7),
+                serviceRegionId: null,
+                postalCode: '77406',
+              }
+            : undefined,
+        ),
+    });
+    expect(await port.assignment(ID(1))).toEqual({
+      assignmentId: ID(1),
+      serviceRequestId: ID(2),
+      technicianId: ID(3),
+      endedAt,
+      liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
+    });
+    expect(await port.assignment(ID(9))).toBeNull();
+    // only the three facts the domain needs: no case, area or postal code crosses
+    expect(await port.request(ID(2))).toEqual({
+      serviceRequestId: ID(2),
+      propertyId: ID(5),
+      requesterUserId: ID(7),
+    });
+    expect(await port.request(ID(9))).toBeNull();
+  });
+
+  test('the technician adapter keeps id and status only; a failure propagates', async () => {
+    const port = createServiceTechnicianAdapter({
+      techniciansOfUser: (userId) =>
+        userId === ID(1)
+          ? Promise.resolve([
+              { technicianId: ID(2), contractorId: ID(3), status: 'SUSPENDED' } as never,
+            ])
+          : Promise.reject(new Error('supply down')),
+    });
+    expect(await port.techniciansOfUser(ID(1))).toEqual([
+      { technicianId: ID(2), status: 'SUSPENDED' },
+    ]);
+    await expect(port.techniciansOfUser(ID(9))).rejects.toThrow('supply down');
+  });
+
+  test('the composed application hands its transitions to the pending sink until FIX-SVC-004 (D-20)', () => {
+    const app = composeServiceApplication({
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-api',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+    });
+    expect(app.transitionSink).toBe(PENDING_TRANSITION_SINK);
+  });
+});

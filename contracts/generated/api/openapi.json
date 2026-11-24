@@ -29493,24 +29493,100 @@
             "type": "string"
           },
           "current": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ScopeVersionResponse"
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "work_order_id",
+              "version_number",
+              "based_on_scope_version_id",
+              "work_description",
+              "created_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
               },
-              {
-                "type": "null"
+              "work_order_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "version_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "based_on_scope_version_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "work_description": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
               }
-            ]
+            }
           },
           "pending_change": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ScopeChangeResponse"
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "work_order_id",
+              "base_scope_version_id",
+              "proposed_scope_version_id",
+              "status",
+              "requested_at",
+              "decided_at",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
               },
-              {
-                "type": "null"
+              "work_order_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "base_scope_version_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "proposed_scope_version_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string"
+              },
+              "requested_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "decided_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
               }
-            ]
+            }
           }
         }
       },
@@ -29606,14 +29682,49 @@
             "format": "uuid"
           },
           "outcome": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ServiceOutcomeResponse"
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "work_order_id",
+              "outcome_code",
+              "summary",
+              "recorded_at",
+              "supersedes_outcome_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
               },
-              {
-                "type": "null"
+              "work_order_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "outcome_code": {
+                "type": "string"
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recorded_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "supersedes_outcome_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
               }
-            ]
+            }
           }
         }
       },
@@ -29636,81 +29747,73 @@
             "type": "string"
           },
           "pending": {
-            "oneOf": [
-              {
-                "type": "object",
-                "required": [
-                  "scope_change_id",
-                  "version",
-                  "requested_at",
-                  "base_scope_version_id",
-                  "base_work_description",
-                  "proposed_scope_version_id",
-                  "proposed_work_description"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "scope_change_id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "version": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "requested_at": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "base_scope_version_id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "base_work_description": {
-                    "type": "string"
-                  },
-                  "proposed_scope_version_id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "proposed_work_description": {
-                    "type": "string"
-                  }
-                }
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "scope_change_id",
+              "version",
+              "requested_at",
+              "base_scope_version_id",
+              "base_work_description",
+              "proposed_scope_version_id",
+              "proposed_work_description"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "scope_change_id": {
+                "type": "string",
+                "format": "uuid"
               },
-              {
-                "type": "null"
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "requested_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "base_scope_version_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "base_work_description": {
+                "type": "string"
+              },
+              "proposed_scope_version_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "proposed_work_description": {
+                "type": "string"
               }
-            ]
+            }
           },
           "last_decision": {
-            "oneOf": [
-              {
-                "type": "object",
-                "required": [
-                  "scope_change_id",
-                  "status",
-                  "decided_at"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "scope_change_id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "status": {
-                    "type": "string"
-                  },
-                  "decided_at": {
-                    "type": "string",
-                    "format": "date-time"
-                  }
-                }
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "scope_change_id",
+              "status",
+              "decided_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "scope_change_id": {
+                "type": "string",
+                "format": "uuid"
               },
-              {
-                "type": "null"
+              "status": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string",
+                "format": "date-time"
               }
-            ]
+            }
           }
         }
       }
