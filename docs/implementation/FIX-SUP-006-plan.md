@@ -73,7 +73,20 @@ None of D-1 to D-11 is a Constitution section 31 trigger. No ADR: the route patt
 
 ## 7. Break-by-hand table
 
-Filled at delivery (section 9).
+Each rule broken once in the source, the named test run, the change reverted (`git checkout`).
+
+| # | Rule | Broken by hand | Named test | Result |
+| --- | --- | --- | --- | --- |
+| B1 | A duplicate code is a conflict, never a second row | `createTrade` answered `unchanged` for an existing code | domain "a duplicate code is a conflict ..." and "the database constraint backs the read ..." | 2 failed; restored |
+| B2 | Invariant 4 on the skill revision | removed `requireIndependentCaller` from `reviseTechnicianSkills` | domain "invariant 4: a person of the company, a Supply technician of it ..." | 1 failed; restored |
+| B3 | A revision carries a reason | a missing `reason_code` defaulted to `NONE` | domain "a reason is required, skills must exist ..." | 1 failed; restored |
+| B4 | Only REVIEW to SUSPENDED are revisable | `PROFILE_STARTED` added to `SKILLS_REVISABLE` | the same test | 1 failed; restored |
+| B5 | The domain's own self guard behind the route | `setMyAvailability`'s owner check disabled | domain "the technician replaces and reads their own windows ..." | 1 failed; restored |
+| B6 | The audit row holds the set before the change | `before` removed from the revision audit | domain "independent staff replace the skills ... before and after" | 1 failed; restored |
+| B7 | The self routes resolve the organization only for the caller's own record | `ofOwnTechnician` used `contractorOfTechnician` | matrix rows `getMyAvailability`, `setMyAvailability`, the size pin; API "every record that is not the caller's own is refused with the same status, code and body" | 4 failed; restored |
+| B8 | The creates are power actions | `powerAction` removed from `createTrade` | `staff-routes.test.ts` "exactly the founder power actions ..."; matrix row `createTrade` and the size pin | 1 + 2 failed; restored |
+| B9 | The permission seed grants the self keys to `technician` | the `technician` link removed from the migration (local stand-in) | matrix rows `getMyAvailability`, `setMyAvailability` | 2 failed; restored |
+| B10 | The technician app uses the self routes | `lib/availability.ts` back on `getTechnicianAvailability`/`setTechnicianAvailability` | unit `availability.test.ts` (2 failed); rebuilt app, browser `tech-004-availability-live.spec.ts` (failed against the real server) | failed; restored and rebuilt |
 
 ## 8. Migration placeholder
 
@@ -81,4 +94,10 @@ The migration is committed as `platform/database/migrations/00XX_identity-supply
 
 ## 9. Completion record
 
-Filled at delivery.
+**Commits:** `953b2f98` (plan), `7c7b256e` (build), and the commit carrying this record. Requirement **IN PROGRESS** on this branch; DONE only by the reconciliation after merge. `docs/progress/` not touched.
+
+**Pins changed (read on this branch; the lead re-resolves after other lanes merge):** Supply matrix routes 41 to 47 (public 30 to 32, staff 11 to 15), executed allows 58 to 64 and denials 303 to 355; staff routes 54 to 58; power actions 11 to 14; technician-self routes 4 to 6; published operations 168 to 174; `SUPPLY_PERMISSIONS` 26 to 30; the role matrix gains two `technician` and two `platform_admin` keys.
+
+**Evidence (real output, with the uncommitted 0055 stand-in in place):** `pnpm install --frozen-lockfile --offline` and `pnpm build` ok; `pnpm lint` ok; `pnpm format:check` ok; `pnpm typecheck` ok; `pnpm test:architecture` 27 passed; `pnpm run db:validate` ok; `pnpm run contracts:validate` ok; `pnpm run test:contract` 42 tasks ok; `pnpm run events:validate` ok; `check-planning-docs` ok (135 files); `pnpm run workspace:test` 1397 passed. Unit: marketplace-supply 160, api 850, technician 394 (+1 todo), api-client 35, database 402. Integration: marketplace-supply all 15 files, 133 tests (new file 9); api `supply-matrix` 57 and `supply-reference-availability` 5, plus `authorization-matrix`, `staff-routes`, `supply-audit`, `supply-failures`, `supply-independence`, `supply-routes`, `identity-authorization` (7 files, 86 passed, 1 todo); platform/database integration 55. Browser (technician project, `--no-deps`, database `fixora_test_sup006_e2e`): `tech-004-availability-live` 2 and `tech-004-schedule` 22, all passed. Staff script tests 36 passed.
+
+**Not run:** the repository-wide `pnpm test:integration` and `pnpm test:e2e` (instructed); `vs-004-book-match-dispatch.integration.test.ts` and the other apps/api suites whose harness this change does not touch; the chromium project; nothing on any deployed environment.
