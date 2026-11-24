@@ -102,6 +102,7 @@ import {
   createDiagnosisBookingReader,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
+import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
 import {
   SERVICE_DECIDED_VALUE_POLICIES,
@@ -665,6 +666,15 @@ export async function startIdentityApi(
     waitlistConsent: consent,
     systemActors: TEST_HOME_SYSTEM_ACTORS,
   });
+  // FIX-FUL-006 (FIX-DIAG-010 H-5): the booking's property read on the decision pool, as the bootstrap
+  const homeOnDecisionPool = createHomeIntelligenceApplication({
+    database: decision,
+    outbox,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    waitlistConsent: consent,
+    systemActors: TEST_HOME_SYSTEM_ACTORS,
+  });
   // FIX-RISK-005 D1, D8: the Trust & Risk application over the same outbox and telemetry
   const declared = options.declared ?? createDeclaredPolicies([]);
   const riskTelemetry = createTelemetry({
@@ -958,21 +968,11 @@ export async function startIdentityApi(
           // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
           diagnosisCase: (caseId, propertyId) =>
             readBookingCase(diagnosisBooking, caseId, propertyId),
-          propertyArea: async (propertyId) => {
-            try {
-              const property = await home.queries.getProperty(propertyId);
-              return {
-                serviceRegionId: property.geography.service_region_id,
-                postalCode: property.address?.postal_code ?? null,
-                scope: { geography: {} },
-                archived: property.status === 'ARCHIVED',
-                // FIX-FUL-006 D-4: the market's IANA zone, the wall clock of the booking blocks
-                timeZone: property.geography.time_zone,
-              };
-            } catch {
-              return undefined;
-            }
-          },
+          // FIX-FUL-006 (D-4; FIX-DIAG-010 H-5): the production reader, on the decision pool
+          propertyArea: createBookingAreaReader({
+            getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+            getGeographyPath: (id) => homeFacade.getGeographyPath(id),
+          }),
         },
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,

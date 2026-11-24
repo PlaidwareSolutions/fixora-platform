@@ -73,6 +73,7 @@ import {
   createMediaConsentAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
+import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
@@ -405,6 +406,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     waitlistConsent: createWaitlistConsentAdapter(identityFacade),
   });
   const homeGeography = createHomeIntelligenceFacade({ database: decisionDatabase });
+  // FIX-FUL-006 (FIX-DIAG-010 H-5): the booking's property read on the decision pool, as the bootstrap
+  const homeOnDecisionPool = composeHomeIntelligence({
+    database: decisionDatabase,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    waitlistConsent: createWaitlistConsentAdapter(identityFacade),
+  });
 
   // FIX-HO-004: the Diagnosis routes over the property facts of Home Intelligence (the bootstrap's
   // `propertyContext`), and a scripted safety port. With no script the port answers "no active
@@ -793,26 +802,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
             diagnosisCase: (caseId, propertyId) =>
               readBookingCase(diagnosisBooking, caseId, propertyId),
-            propertyArea: async (propertyId) => {
-              let property;
-              try {
-                property = await home.queries.getProperty(propertyId);
-              } catch (error) {
-                if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
-                throw error;
-              }
-              const regionId = property.geography.service_region_id;
-              const node = regionId ?? property.geography.market_id;
-              const path = node === null ? undefined : await homeGeography.getGeographyPath(node);
-              return {
-                serviceRegionId: regionId,
-                postalCode: property.address?.postal_code ?? null,
-                scope: { geography: path?.found === true ? path.path : {} },
-                archived: property.status === 'ARCHIVED',
-                // FIX-FUL-006 D-4: the market's IANA zone, the wall clock of the booking blocks
-                timeZone: property.geography.time_zone,
-              };
-            },
+            // FIX-FUL-006 (D-4; FIX-DIAG-010 H-5): the production reader, on the decision pool
+            propertyArea: createBookingAreaReader({
+              getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+              getGeographyPath: (id) => homeGeography.getGeographyPath(id),
+            }),
           },
           customerIdentity: application,
           organization: {

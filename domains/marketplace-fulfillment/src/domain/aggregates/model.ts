@@ -84,6 +84,7 @@ export interface ServiceRequestRepository {
   listServiceRequestsForCase(
     tx: Transaction,
     diagnosticCaseId: string,
+    propertyId: string,
     requesterUserId: string,
     limit: number,
   ): Promise<readonly ServiceRequest[]>;

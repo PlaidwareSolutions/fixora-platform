@@ -459,29 +459,14 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
   }
 
   /**
-   * FIX-FUL-006 D-6, D-8: the case a booking read is about, read from Diagnosis once per HTTP request
-   * (the resource function and the handler share it). Read at decision time, never cached across
-   * requests (FIX-DIAG-010 H-1).
+   * FIX-FUL-006 D-6, D-8: the booking reads are property-typed: the property is the path's, and the
+   * case is read from Diagnosis only for that property (`readBookingCase`: an unknown case and a case
+   * of another property are one answer). An unknown property and another household's answer the same
+   * 403 (the authorizer's); an unknown case and another property's case under the caller's own
+   * property answer the same empty read (lesson 1).
    */
-  const casesRead = new WeakMap<ApiRequest, ReturnType<typeof diagnosisCase>>();
-  function caseOf(request: ApiRequest): ReturnType<typeof diagnosisCase> {
-    let found = casesRead.get(request);
-    if (found === undefined) {
-      found = diagnosisCase(pathId(request, 'diagnosticId', 'diagnostic_id'));
-      casesRead.set(request, found);
-    }
-    return found;
-  }
-
-  /**
-   * `property:<id>` of the case; an unknown case is a resource that exists for nobody, so an unknown
-   * case, another household's and a caller without the permission get the same 403 (lesson 1).
-   */
-  async function onCase(request: ApiRequest): Promise<{ type: string; id: string }> {
-    const id = pathId(request, 'diagnosticId', 'diagnostic_id');
-    const found = await caseOf(request);
-    return Object.freeze({ type: 'property', id: found?.propertyId ?? id });
-  }
+  const onPathProperty = (request: ApiRequest): { type: string; id: string } =>
+    Object.freeze({ type: 'property', id: pathId(request, 'propertyId', 'property_id') });
 
   const staffCommand = (request: ApiRequest) => {
     const requestId = pathId(request, 'requestId', 'request_id');
@@ -594,40 +579,42 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     }),
     route({
       method: 'GET',
-      path: '/diagnostics/:diagnosticId/booking-offer',
+      path: '/properties/:propertyId/diagnostics/:diagnosticId/booking-offer',
       operationId: 'getBookingOffer',
       permission: SERVICE_REQUEST_CREATE,
-      resource: onCase,
+      resource: onPathProperty,
       errors: [REQUEST_INVALID],
       handle: async (request) => {
-        // FIX-FUL-006 D-6: present only when everything the create command checks would pass now;
-        // otherwise `null`, whatever the reason (no reason is given)
-        const found = await caseOf(request);
+        // FIX-FUL-006 D-6: present only when the create command would accept a booking of any one
+        // offered block now; otherwise `null`, whatever the reason (no reason is given)
+        const propertyId = pathId(request, 'propertyId', 'property_id');
+        const caseId = pathId(request, 'diagnosticId', 'diagnostic_id');
+        const found = await diagnosisCase(caseId, propertyId);
         if (found === undefined) return ok({ booking_offer: null });
-        const area = await propertyArea(found.propertyId);
+        const area = await propertyArea(propertyId);
         if (area === undefined || area.archived) return ok({ booking_offer: null });
         const offer = await queries.getBookingOffer({
           tradeCode: found.tradeCode,
           scope: area.scope,
           timeZone: area.timeZone,
         });
-        return ok({
-          booking_offer: offer === null ? null : { property_id: found.propertyId, ...offer },
-        });
+        return ok({ booking_offer: offer === null ? null : { property_id: propertyId, ...offer } });
       },
     }),
     route({
       method: 'GET',
-      path: '/diagnostics/:diagnosticId/service-requests',
+      path: '/properties/:propertyId/diagnostics/:diagnosticId/service-requests',
       operationId: 'listCaseServiceRequests',
       permission: SERVICE_REQUEST_READ,
-      resource: onCase,
+      resource: onPathProperty,
       errors: [REQUEST_INVALID],
       handle: async (request) =>
         // FIX-FUL-006 D-8 (founder round 20, D-9): the caller's own requests booked from this case
+        // on this property
         ok({
           service_requests: await queries.listCaseServiceRequests(
             pathId(request, 'diagnosticId', 'diagnostic_id'),
+            pathId(request, 'propertyId', 'property_id'),
             actingUser(request).userId,
           ),
         }),

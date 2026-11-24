@@ -9665,17 +9665,27 @@
         ]
       }
     },
-    "/api/v1/diagnostics/{diagnosticId}/booking-offer": {
+    "/api/v1/properties/{propertyId}/diagnostics/{diagnosticId}/booking-offer": {
       "get": {
         "operationId": "getBookingOffer",
         "summary": "What may be booked from a result",
-        "description": "GetBookingOffer (FIX-FUL-006): what the household may book from the case's published result now, computed by Marketplace Fulfillment from the trade the reviewer named, the property's area and zone, and the active fulfillment.scheduling and fulfillment.booking-blocks versions (Trust & Risk previews: nothing is recorded). booking_offer is present only when createServiceRequest would accept a booking of any one offered block at this instant, and null otherwise, whatever the reason (no reason is given). No price, payment or commitment text (OD-W4-08: notice is always null). An unknown case, another household's and a caller without the permission answer the same 403. Permission service-request.create on the case's property.",
+        "description": "GetBookingOffer (FIX-FUL-006): what the household may book from the case's published result now, computed by Marketplace Fulfillment from the trade the reviewer named, the property's area and zone, and the active fulfillment.scheduling and fulfillment.booking-blocks versions (Trust & Risk previews: nothing is recorded). booking_offer is present only when createServiceRequest would accept a booking of any one offered block at this instant, and null otherwise, whatever the reason (no reason is given). No price, payment or commitment text (OD-W4-08: notice is always null). An unknown property, another household's and a caller without the permission answer the same 403; an unknown case and a case of another property answer booking_offer null, like any case with nothing to book. Permission service-request.create on the property.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "parameters": [
+          {
+            "name": "propertyId",
+            "in": "path",
+            "required": true,
+            "description": "The property the case belongs to: the resource the permission is checked on. An unknown property and another household's answer the same 403.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "diagnosticId",
             "in": "path",
@@ -9747,17 +9757,27 @@
         ]
       }
     },
-    "/api/v1/diagnostics/{diagnosticId}/service-requests": {
+    "/api/v1/properties/{propertyId}/diagnostics/{diagnosticId}/service-requests": {
       "get": {
         "operationId": "listCaseServiceRequests",
         "summary": "The caller's requests booked from a result",
-        "description": "ListCaseServiceRequests (FIX-FUL-006; founder round 20, D-9): the caller's own service requests booked from this case, newest first, at most 50, so the homeowner gets back to a request from the result. No per-result limit exists. An unknown case, another household's and a caller without the permission answer the same 403. Permission service-request.read on the case's property.",
+        "description": "ListCaseServiceRequests (FIX-FUL-006; founder round 20, D-9): the caller's own service requests booked from this case, newest first, at most 50, so the homeowner gets back to a request from the result. No per-result limit exists. An unknown property, another household's and a caller without the permission answer the same 403; an unknown case and a case of another property answer an empty list. Permission service-request.read on the property.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "parameters": [
+          {
+            "name": "propertyId",
+            "in": "path",
+            "required": true,
+            "description": "The property the case belongs to: the resource the permission is checked on. An unknown property and another household's answer the same 403.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "diagnosticId",
             "in": "path",

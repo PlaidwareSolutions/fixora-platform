@@ -46,13 +46,13 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
   const book = (
     app: ReturnType<typeof build>['app'],
     windows: readonly TimeWindow[],
-    options: { requester?: string; caseId?: string } = {},
+    options: { requester?: string; caseId?: string; propertyId?: string } = {},
   ) =>
     world.inTx((tx) =>
       app.commands.createServiceRequest(tx, {
         actor: world.user(options.requester ?? randomUUID()),
         operationId: randomUUID(),
-        propertyId: randomUUID(),
+        propertyId: options.propertyId ?? randomUUID(),
         diagnosis: {
           caseId: options.caseId ?? randomUUID(),
           status: 'CUSTOMER_DECISION',
@@ -280,21 +280,26 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
     expect(noBlocks.code).toBe('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE');
   });
 
-  test('D-8: the caller sees only their own requests of this case, newest first', async () => {
+  test('D-8: the caller sees only their own requests of this case on this property, newest first', async () => {
     const caseId = randomUUID();
+    const propertyId = randomUUID();
     const me = randomUUID();
     const later = at('2026-11-24T16:05:00Z');
     const block = { startsAt: at('2026-11-26T14:00:00Z'), endsAt: at('2026-11-26T18:00:00Z') };
-    const first = await book(build(TUESDAY).app, [block], { requester: me, caseId });
-    const second = await book(build(later).app, [block], { requester: me, caseId });
-    await book(build(TUESDAY).app, [block], { requester: randomUUID(), caseId });
-    await book(build(TUESDAY).app, [block], { requester: me });
-    const listed = await build(later).app.queries.listCaseServiceRequests(caseId, me);
+    const mine = { requester: me, caseId, propertyId };
+    const first = await book(build(TUESDAY).app, [block], mine);
+    const second = await book(build(later).app, [block], mine);
+    await book(build(TUESDAY).app, [block], { ...mine, requester: randomUUID() });
+    await book(build(TUESDAY).app, [block], { requester: me, propertyId });
+    const list = (c: string, p: string) =>
+      build(later).app.queries.listCaseServiceRequests(c, p, me);
+    const listed = await list(caseId, propertyId);
     expect(listed.map((r) => r.id)).toEqual([second.aggregateId, first.aggregateId]);
     expect(Object.keys(listed[0] ?? {}).sort()).toEqual(
       ['id', 'postal_code', 'state', 'state_changed_at', 'trade_code', 'version'].sort(),
     );
-    expect(await build(later).app.queries.listCaseServiceRequests(randomUUID(), me)).toEqual([]);
+    expect(await list(randomUUID(), propertyId)).toEqual([]);
+    expect(await list(caseId, randomUUID())).toEqual([]);
   });
 
   test('item 5: a request booked as blocks is scheduled by the technician inside one block', async () => {

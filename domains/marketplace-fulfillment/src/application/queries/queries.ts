@@ -124,11 +124,13 @@ export async function listCaseServiceRequests(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   diagnosticCaseId: string,
+  propertyId: string,
   requesterUserId: string,
 ): Promise<readonly ServiceRequestDto[]> {
   const rows = await runtime.requests.listServiceRequestsForCase(
     tx,
     readId(diagnosticCaseId, 'diagnosticCaseId'),
+    readId(propertyId, 'propertyId'),
     readId(requesterUserId, 'requesterUserId'),
     LIST_LIMIT,
   );

@@ -392,6 +392,7 @@ export interface FulfillmentApplication {
     /** FIX-FUL-006 D-8: the caller's own requests booked from one case (founder round 20, D-9). */
     readonly listCaseServiceRequests: (
       diagnosticCaseId: string,
+      propertyId: string,
       userId: string,
     ) => ReturnType<typeof listCaseServiceRequests>;
     /**
@@ -554,8 +555,8 @@ export function composeFulfillmentApplication(
     getServiceRequest: (id) => read((tx) => getServiceRequest(runtime, tx, id)),
     getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
     listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
-    listCaseServiceRequests: (diagnosticCaseId, userId) =>
-      read((tx) => listCaseServiceRequests(runtime, tx, diagnosticCaseId, userId)),
+    listCaseServiceRequests: (diagnosticCaseId, propertyId, userId) =>
+      read((tx) => listCaseServiceRequests(runtime, tx, diagnosticCaseId, propertyId, userId)),
     getBookingOffer: (input) => bookingOffer(runtime, input),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),

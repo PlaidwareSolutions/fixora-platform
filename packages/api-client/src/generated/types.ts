@@ -2364,12 +2364,6 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: AnalysisStatusResponse;
   };
-  readonly getBookingOffer: {
-    readonly params: { readonly diagnosticId: string; };
-    readonly query: undefined;
-    readonly body: undefined;
-    readonly data: BookingOfferResponse;
-  };
   readonly getCaptureRequirements: {
     readonly params: { readonly diagnosticId: string; };
     readonly query: undefined;
@@ -2417,12 +2411,6 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: CheckCaseSafetyRequest;
     readonly data: CheckedSafetyResponse;
-  };
-  readonly listCaseServiceRequests: {
-    readonly params: { readonly diagnosticId: string; };
-    readonly query: undefined;
-    readonly body: undefined;
-    readonly data: CaseServiceRequestListResponse;
   };
   readonly submitDiagnosticCase: {
     readonly params: { readonly diagnosticId: string; };
@@ -3035,6 +3023,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: PropertyVersionRequest;
     readonly data: PropertyResponse;
+  };
+  readonly getBookingOffer: {
+    readonly params: { readonly propertyId: string; readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: BookingOfferResponse;
+  };
+  readonly listCaseServiceRequests: {
+    readonly params: { readonly propertyId: string; readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CaseServiceRequestListResponse;
   };
   readonly listEquipment: {
     readonly params: { readonly propertyId: string; };
