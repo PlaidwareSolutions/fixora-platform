@@ -270,7 +270,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'supply-credential-expiration-scan',
           'supply-insurance-expiration-scan',
           'supply-eligibility-recalculation',
-          // FIX-FUL-004: the four Fulfillment jobs (two of them deferred until the ports are wired)
+          // FIX-FUL-004: the four Fulfillment jobs (FIX-FUL-009: the two matching jobs behind the switch)
           'fulfillment-expire-job-offers',
           'fulfillment-match-service-request',
           'fulfillment-dispatch-retry',
@@ -450,6 +450,61 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(storeCalls).toEqual([]);
     expect(JSON.stringify(memory.records)).not.toContain('fixture-secret-key-value');
   });
+
+  test.each([
+    ['unset', {}, false],
+    ['true', { FULFILLMENT_MATCHING_ENABLED: 'true' }, true],
+  ] as const)(
+    'FIX-FUL-009 D-2: with the switch %s the real bootstrap composes the matching jobs over the real ports and runs them (or defers them)',
+    async (_name, extra, wired) => {
+      if (admin === undefined) throw new Error('the suite did not start');
+      await admin.rows('DELETE FROM platform.scheduled_jobs');
+      const controller = new AbortController();
+      const memory = createMemorySink();
+      const finished = new Map<unknown, unknown>();
+      const matchingJobs = ['fulfillment-match-service-request', 'fulfillment-dispatch-retry'];
+      const observed: LogSink = {
+        write(record) {
+          memory.write(record);
+          if (record.message === 'scheduled job finished') {
+            finished.set(record.job, record.outcome);
+            if (matchingJobs.every((name) => finished.has(name))) controller.abort();
+          }
+        },
+      };
+      await startWorker({
+        source: { ...SOURCE(), ...extra },
+        signal: controller.signal,
+        sink: observed,
+      });
+      expect(
+        memory.records.find(
+          (r) => r.message === 'fixora-worker started: outbox dispatcher running',
+        ),
+      ).toMatchObject({ fulfillment_matching: wired });
+      expect(matchingJobs.map((name) => finished.get(name))).toEqual(['succeeded', 'succeeded']);
+      const deferred = memory.records.filter((r) => r.message === 'fulfillment job deferred');
+      const ran = memory.records.filter(
+        (r) => r.message === 'fulfillment job run' && matchingJobs.includes(r.job as string),
+      );
+      if (wired) {
+        // the empty store: both jobs ran for real over the composed ports, scanned nothing, failed nothing
+        expect(deferred.filter((r) => matchingJobs.includes(r.job as string))).toEqual([]);
+        expect(ran.map((r) => [r.job, r.scanned, r.failed]).sort()).toEqual(
+          matchingJobs.map((job) => [job, 0, 0]).sort(),
+        );
+      } else {
+        // off: both log deferred with the switch's reason and move nothing, as before the switch existed
+        expect(
+          deferred
+            .filter((r) => matchingJobs.includes(r.job as string))
+            .map((r) => [r.job, r.reason])
+            .sort(),
+        ).toEqual(matchingJobs.map((job) => [job, 'MATCHING_SWITCHED_OFF']).sort());
+        expect(ran).toEqual([]);
+      }
+    },
+  );
 
   test('AC-15: a stop during a gated retention batch lets the batch finish, records interrupted and clears the lease before the worker closes', async () => {
     if (admin === undefined) throw new Error('the suite did not start');

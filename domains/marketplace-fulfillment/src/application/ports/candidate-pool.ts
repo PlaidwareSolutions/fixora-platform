@@ -2,11 +2,13 @@ import type { EligibilityFinding } from '../../domain/state-machines/eligibility
 
 /**
  * The candidate-pool port (FIX-FUL-002 plan section 8; lead ruling 2026-11-10 on assumption 1).
- * Fulfillment declares what it needs in its own vocabulary; the `apps/api` composition root is the
- * ONLY place that assembles it, calling Supply's pure eligibility check and data read, Trust &
- * Risk's block state and Home Intelligence's coverage, each at depth 1 (ADR-0011 S2, S4, P2), and
- * stamping `evaluatedAt` itself at compute time. No domain facade composes another domain's answer
- * for Fulfillment (mechanical guard: `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`).
+ * Fulfillment declares what it needs in its own vocabulary. Since FIX-FUL-009 (decision D-1) the ONE
+ * assembly behind it is Fulfillment's own `createCandidatePool` (`application/commands/
+ * candidate-assembly.ts`), over the eligibility sources each deployable's composition forwards to
+ * Supply's pure eligibility check and data read, Trust & Risk's block state and requirement set and
+ * Home Intelligence's coverage, each at depth 1 (ADR-0011 S2, S4, P2); it stamps `evaluatedAt` itself
+ * at compute time. No domain facade composes another domain's answer for Fulfillment (mechanical
+ * guard: `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`).
  *
  * Every answer is "unknown" unless proven: a rejection, a timeout, a missing technician, a finding
  * for another request or an `UNDETERMINED` outcome is read as not eligible (ADR-0011 S6). The list

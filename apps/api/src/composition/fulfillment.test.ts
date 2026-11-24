@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'vitest';
 
-import { createCandidatePoolAdapter, createFulfillmentPolicyAdapter } from './fulfillment.js';
+import {
+  ELIGIBILITY_RULE_REASONS,
+  createCandidatePool,
+} from '@fixora/domain-marketplace-fulfillment/application';
+import { ELIGIBILITY_REASONS } from '@fixora/domain-marketplace-supply';
+
+import {
+  createCandidatePoolAdapter,
+  createEligibilitySources,
+  createFulfillmentPolicyAdapter,
+} from './fulfillment.js';
 
 const T = '00000000-0000-4000-8000-000000000001';
 const C = '00000000-0000-4000-8000-0000000000c1';
@@ -175,6 +185,82 @@ describe('the Fulfillment candidate-pool adapter (the single assembly point)', (
       listLimit: 10,
     });
     await expect(failing.assess(REQ)).rejects.toThrow('down');
+  });
+});
+
+describe('FIX-FUL-009 D-1: the one assembly, composed through the forwarding sources', () => {
+  test("the rule's reasons Fulfillment maps are exactly Supply's (no reason maps to nothing)", () => {
+    expect([...ELIGIBILITY_RULE_REASONS].sort()).toEqual([...ELIGIBILITY_REASONS].sort());
+  });
+
+  test('a rejecting requirement-set read is a refusal, never a pass', async () => {
+    const pool = createCandidatePoolAdapter({
+      supply: {
+        techniciansForTrade: () =>
+          Promise.resolve({ tradeId: TRADE_ID, skillIds: [SKILL], technicianIds: [T] }),
+        technicianEligibilityFacts: () => Promise.resolve(facts() as never),
+      },
+      requirements: { requirementsFor: () => Promise.reject(new Error('down')) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR' } as never) },
+      regionKnown: () => Promise.resolve(true),
+      clock: () => NOW,
+      listLimit: 10,
+    });
+    const [one] = await pool.assess(REQ);
+    expect(one?.finding).toMatchObject({ outcome: 'INELIGIBLE', blocks: ['POLICY'] });
+  });
+
+  test('a rule answering a reason outside the vocabulary is a POLICY refusal, never ignored', async () => {
+    const sources = createEligibilitySources({
+      supply: {
+        techniciansForTrade: () =>
+          Promise.resolve({ tradeId: TRADE_ID, skillIds: [SKILL], technicianIds: [T] }),
+        technicianEligibilityFacts: () => Promise.resolve(facts() as never),
+      },
+      requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR' } as never) },
+      regionKnown: () => Promise.resolve(true),
+    });
+    const pool = createCandidatePool(
+      { ...sources, evaluate: () => ({ reasons: ['A_NEW_REASON' as never] }) },
+      { clock: () => NOW, listLimit: 10 },
+    );
+    const [one] = await pool.assess(REQ);
+    expect(one?.finding).toMatchObject({ outcome: 'INELIGIBLE', blocks: ['POLICY'] });
+  });
+
+  test('assessOne reads the technician live at the decision: a skill removed since is a TRADE block', async () => {
+    let skillIds = [SKILL];
+    const pool = createCandidatePoolAdapter({
+      supply: {
+        techniciansForTrade: () =>
+          Promise.resolve({ tradeId: TRADE_ID, skillIds: [SKILL], technicianIds: [T] }),
+        technicianEligibilityFacts: () => Promise.resolve(facts({ skillIds }) as never),
+      },
+      requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR' } as never) },
+      regionKnown: () => Promise.resolve(true),
+      clock: () => NOW,
+      listLimit: 10,
+    });
+    expect((await pool.assessOne(REQ, T))?.finding.outcome).toBe('ELIGIBLE');
+    skillIds = [];
+    expect((await pool.assessOne(REQ, T))?.finding.blocks).toContain('TRADE');
+  });
+
+  test('a list limit that is not a positive integer is a programming error', () => {
+    expect(() =>
+      createCandidatePoolAdapter({
+        supply: {
+          techniciansForTrade: () => Promise.resolve(null),
+          technicianEligibilityFacts: () => Promise.resolve(null),
+        },
+        requirements: { requirementsFor: () => Promise.resolve(null as never) },
+        blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR' } as never) },
+        regionKnown: () => Promise.resolve(true),
+        listLimit: 0,
+      }),
+    ).toThrow(TypeError);
   });
 });
 

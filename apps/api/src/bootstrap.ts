@@ -48,10 +48,12 @@ import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import {
+  FULFILLMENT_CANDIDATE_LIST_LIMIT,
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   composeFulfillmentApplication,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  createServiceRegionCheck,
   createTechnicianIdentityAdapter,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
@@ -122,9 +124,6 @@ export interface ApiBootstrapOptions {
    */
   readonly repositoryRoot?: string;
 }
-
-/** Input hygiene for the candidate list of one trade (not a business value). */
-const FULFILLMENT_CANDIDATE_LIST_LIMIT = 200;
 
 /** The checkout this module runs from: Railway runs the API from the repository checkout. */
 function defaultRepositoryRoot(): string {
@@ -387,10 +386,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       evidenceLimits: settings.evidenceLimits,
     });
-    // FIX-FUL-002 Part A (ADR-0011 S2, S4, P1; lead ruling 2026-11-10): the one assembly point of the
-    // cross-domain eligibility Fulfillment needs. Supply's plain facts, Trust & Risk's requirement set
-    // and block state, and Home Intelligence's region check are each read at depth 1 on the decision
-    // pool; the policy port is Trust & Risk's own facade.
+    // FIX-FUL-002 Part A (ADR-0011 S2, S4, P1; lead ruling 2026-11-10); FIX-FUL-009 D-1: the cross-domain
+    // eligibility Fulfillment needs is assembled once, by Fulfillment's own `createCandidatePool`, over
+    // the sources the shared composition module forwards (the worker composes the identical module).
+    // Supply's plain facts, Trust & Risk's requirement set and block state, and Home Intelligence's
+    // region check are each read at depth 1 on the decision pool; the policy port is Trust & Risk's own
+    // facade.
     const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
     const fulfillment = composeFulfillmentApplication({
       database,
@@ -409,7 +410,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           serviceVersion: identity.service_version,
         }),
         blocks: createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
-        regionKnown: createRegionExists(homeGeography),
+        regionKnown: createServiceRegionCheck(homeGeography),
         listLimit: FULFILLMENT_CANDIDATE_LIST_LIMIT,
       }),
     });

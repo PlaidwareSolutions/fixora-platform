@@ -19,7 +19,7 @@ import {
   UNFULFILLED_REQUEST_ESCALATION_JOB_NAME,
 } from './jobs.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { HOMEOWNER_WINDOW, NOW, SCOPE } from './application.test-support.js';
+import { ALL, HOMEOWNER_WINDOW, NOW, SCOPE } from './application.test-support.js';
 import { SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -181,14 +181,11 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     ).toBe('OFFERED');
   });
 
-  test('MatchServiceRequest: a created request is started, given candidates, and offered, as the matching job', async () => {
-    const a = world.technician();
-    world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
+  const book = async (): Promise<string> => {
     const { app } = world.build();
-    const requester = randomUUID();
     const created = await inTx((tx) =>
       app.commands.createServiceRequest(tx, {
-        actor: user(requester),
+        actor: user(randomUUID()),
         operationId: randomUUID(),
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
@@ -198,11 +195,22 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
         scope: SCOPE,
       }),
     );
-    const id = created.aggregateId;
+    return created.aggregateId;
+  };
+
+  test('MatchServiceRequest: a created request is started, given candidates, and offered in ONE run, as the matching job (FIX-FUL-009 D-5)', async () => {
+    const a = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
+    const id = await book();
     const worker = world.buildWorker();
-    expect(summaryOf(await run(worker.matchServiceRequest)).failed).toBe(0);
+    const first = summaryOf(await run(worker.matchServiceRequest));
+    expect(first).toMatchObject({ scanned: 3, done: 3, failed: 0, superseded: 0 });
     expect(await stateOf(id)).toBe('OFFERING');
-    await run(worker.dispatchRetry);
+    expect((await world.offersOf(id)).map((o) => [o.technicianId, o.state])).toEqual([
+      [a.technicianId, 'OFFERED'],
+    ]);
+    // DispatchRetry finds a live offer and leaves the request alone
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ scanned: 0 });
     expect(await eventNames(id)).toEqual([
       'job_offered',
       'match_candidates_generated',
@@ -220,6 +228,164 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     // a repeat run starts nothing again
     expect(summaryOf(await run(worker.matchServiceRequest))).toMatchObject({ scanned: 0 });
     world.poolCandidates.length = 0;
+  });
+
+  test('FIX-FUL-009 D-5: a request routed to a person by candidate generation gets no offer step', async () => {
+    world.poolCandidates.length = 0; // nobody eligible
+    const id = await book();
+    const worker = world.buildWorker();
+    expect(summaryOf(await run(worker.matchServiceRequest))).toMatchObject({
+      scanned: 2,
+      done: 2,
+      failed: 0,
+    });
+    expect(await stateOf(id)).toBe('MANUAL_DISPATCH');
+    expect(await world.offersOf(id)).toEqual([]);
+    const { app } = world.build();
+    expect(
+      (await app.queries.listOpenDispatchExceptions()).find((e) => e.service_request_id === id),
+    ).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'NO_ELIGIBLE_CANDIDATE' });
+  });
+
+  test('FIX-FUL-009 D-4: with no active matching policy the jobs make no offer; the request reaches a person', async () => {
+    const a = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
+    const id = await book();
+    const { 'fulfillment.matching': _absent, ...withoutMatching } = ALL;
+    const worker = world.buildWorker({ active: withoutMatching });
+    expect(summaryOf(await run(worker.matchServiceRequest)).failed).toBe(0);
+    expect(await world.offersOf(id)).toEqual([]);
+    expect(await stateOf(id)).toBe('MANUAL_DISPATCH');
+    const { app } = world.build();
+    expect(
+      (await app.queries.listOpenDispatchExceptions()).find((e) => e.service_request_id === id),
+    ).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'NO_ACTIVE_POLICY' });
+    world.poolCandidates.length = 0;
+  });
+
+  test('FIX-FUL-009 D-4: with no active freshness policy no offer is made either', async () => {
+    const a = world.technician();
+    const seeded = await readyToOffer([a.technicianId]);
+    const { 'fulfillment.eligibility-freshness': _absent, ...withoutFreshness } = ALL;
+    const worker = world.buildWorker({ active: withoutFreshness });
+    await run(worker.dispatchRetry);
+    expect(await world.offersOf(seeded.requestId)).toEqual([]);
+    expect(await stateOf(seeded.requestId)).toBe('MANUAL_DISPATCH');
+  });
+
+  test('FIX-FUL-009 D-6: a step another actor overtook is superseded, not a failure: no JOB_ERROR, exactly one offer', async () => {
+    const a = world.technician();
+    const b = world.technician();
+    const seeded = await readyToOffer([a.technicianId, b.technicianId]);
+    const { app } = world.build();
+    // the job selects the request, then a staff member offers it before the job's own step runs
+    let calls = 0;
+    const racing = {
+      transaction: async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+        calls += 1;
+        if (calls === 3) {
+          await inTx((tx) =>
+            app.commands.offerJob(tx, {
+              actor: SYSTEM_MATCHING(),
+              operationId: randomUUID(),
+              requestId: seeded.requestId,
+            }),
+          );
+        }
+        return db().transaction(work);
+      },
+    };
+    const worker = world.buildWorker({ database: racing });
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({
+      scanned: 1,
+      done: 0,
+      failed: 0,
+      superseded: 1,
+    });
+    expect((await world.offersOf(seeded.requestId)).map((o) => o.state)).toEqual(['OFFERED']);
+    expect(await attemptsOf(seeded.requestId)).toEqual(['OFFERED']);
+  });
+
+  test('FIX-FUL-009: two workers and a staff member offer the same request at once (5 rounds): exactly one offer, no JOB_ERROR', async () => {
+    const { app } = world.build();
+    for (let round = 0; round < 5; round += 1) {
+      const a = world.technician();
+      const b = world.technician();
+      const seeded = await readyToOffer([a.technicianId, b.technicianId]);
+      const one = world.buildWorker();
+      const two = world.buildWorker();
+      const [first, second, staffCall] = await Promise.allSettled([
+        run(one.dispatchRetry),
+        run(two.dispatchRetry),
+        inTx((tx) =>
+          app.commands.offerJob(tx, {
+            actor: SYSTEM_MATCHING(),
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+          }),
+        ),
+      ]);
+      expect(['fulfilled', 'rejected']).toContain(staffCall.status);
+      const live = (await world.offersOf(seeded.requestId)).filter(
+        (o) => o.state === 'CREATED' || o.state === 'OFFERED',
+      );
+      expect(live, `round ${String(round)}`).toHaveLength(1);
+      for (const result of [first, second]) {
+        expect(result.status).toBe('fulfilled');
+        if (result.status === 'fulfilled') expect(summaryOf(result.value).failed).toBe(0);
+      }
+      expect((await attemptsOf(seeded.requestId)).filter((c) => c.startsWith('JOB_ERROR'))).toEqual(
+        [],
+      );
+      expect((await eventNames(seeded.requestId)).filter((e) => e === 'job_offered')).toHaveLength(
+        1,
+      );
+      // close the round so the next one's jobs see only their own request
+      await db().transaction((tx) =>
+        tx.query("UPDATE fulfillment.service_requests SET state = 'CANCELLED' WHERE id = $1", [
+          seeded.requestId,
+        ]),
+      );
+    }
+  });
+
+  test('FIX-FUL-009: a request in MANUAL_DISPATCH is left alone by every job', async () => {
+    const a = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
+    const seeded = await readyToOffer([a.technicianId]);
+    const { app } = world.build();
+    await inTx((tx) =>
+      app.commands.escalateManualDispatch(tx, {
+        actor: SYSTEM_MATCHING(),
+        operationId: randomUUID(),
+        requestId: seeded.requestId,
+        reasonCode: 'JOB_FAILED',
+      }),
+    );
+    const before = await eventNames(seeded.requestId);
+    const worker = world.buildWorker();
+    for (const job of [
+      worker.matchServiceRequest,
+      worker.dispatchRetry,
+      worker.expireJobOffers,
+      worker.matchServiceRequest,
+    ]) {
+      expect(summaryOf(await run(job))).toMatchObject({ scanned: 0 });
+    }
+    expect(await stateOf(seeded.requestId)).toBe('MANUAL_DISPATCH');
+    expect(await eventNames(seeded.requestId)).toEqual(before);
+    expect(await world.offersOf(seeded.requestId)).toEqual([]);
+    world.poolCandidates.length = 0;
+  });
+
+  test('FIX-FUL-009: a worker switched off logs the reason it is given and moves nothing', async () => {
+    const a = world.technician();
+    const seeded = await readyToOffer([a.technicianId]);
+    const worker = world.buildWorker({ wired: false, deferredReason: 'MATCHING_SWITCHED_OFF' });
+    for (const job of [worker.matchServiceRequest, worker.dispatchRetry]) {
+      expect((await run(job)).summary).toEqual({ deferred: 'MATCHING_SWITCHED_OFF' });
+    }
+    expect(await world.offersOf(seeded.requestId)).toEqual([]);
   });
 
   test('D-11: with the eligibility ports not wired the matching jobs are deferred and move nothing', async () => {

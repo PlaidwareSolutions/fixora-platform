@@ -12,8 +12,6 @@ import {
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
   FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
-  UNAVAILABLE_CANDIDATE_POOL,
-  UNAVAILABLE_TECHNICIAN_IDENTITY,
   createFulfillmentWorker,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -117,9 +115,11 @@ import {
 } from './supply-config.js';
 import {
   FULFILLMENT_JOB_SETTINGS,
-  FULFILLMENT_MATCHING_WIRED,
   FULFILLMENT_RETRY_SETTINGS,
+  fulfillmentMatchingModeFrom,
+  fulfillmentMatchingSection,
 } from './fulfillment-config.js';
+import { composeFulfillmentPorts } from './fulfillment-ports.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
@@ -272,6 +272,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       optionalStorageSection,
       privacyExportSection,
       privacyExportJobSection,
+      fulfillmentMatchingSection,
     ],
   });
   const settings = dispatchSettingsFrom(config.outbox);
@@ -304,6 +305,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   );
   // FIX-SUP-004 D-6: the warning window is OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code); unset marks nothing early
   const supplyWarningWindowMs = supplyWarningWindowMsFrom(config.supply_expiry);
+  // FIX-FUL-009 D-2: automatic matching is a per-environment switch, off unless set; production refuses it
+  const matchingMode = fulfillmentMatchingModeFrom(
+    config.fulfillment_matching,
+    config.runtime.APP_ENV,
+  );
   // FIX-ID-006 Part C activation: the privacy export runs only when its settings, its job cadence
   // and the storage keys are all set; any other combination is refused here, by key, before
   // anything opens. All absent keeps today's behaviour (no export consumer, job or cleanup).
@@ -471,18 +477,26 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           expiration: { ...SUPPLY_JOB_SETTINGS.expiration, warningWindowMs: supplyWarningWindowMs },
           recalculation: SUPPLY_JOB_SETTINGS.recalculation,
         });
-        // FIX-FUL-004 D-7, D-10 to D-12: the Fulfillment consumers and time-driven jobs. The eligibility
-        // ports are the fail-closed placeholders (D-11: the single-assembly guard keeps the real
-        // assembly in the API), so the two matching jobs are deferred; the consumers and the offer
-        // expiry need no outside port
+        // FIX-FUL-004 D-7, D-10 to D-12: the Fulfillment consumers and time-driven jobs. FIX-FUL-009 D-1:
+        // the matching jobs run over the SAME composition as the API (the identical module
+        // `fulfillment-composition.ts` forwarding to Fulfillment's one assembly), every read on the
+        // decision pool (ADR-0011 P1): Supply's facts, Trust & Risk's requirement set, block state and
+        // policy facade, Home Intelligence's region check. D-2: whether they run is the switch
+        // `FULFILLMENT_MATCHING_ENABLED` (off: both log `deferred`); the consumers and the offer expiry
+        // run either way
         const fulfillment = createFulfillmentWorker({
           database,
           logger,
           telemetry,
           outbox,
-          pool: UNAVAILABLE_CANDIDATE_POOL,
-          technicians: UNAVAILABLE_TECHNICIAN_IDENTITY,
-          matching: { wired: FULFILLMENT_MATCHING_WIRED },
+          ...composeFulfillmentPorts({
+            decisionDatabase,
+            declared: declaredPolicies,
+            logger,
+            telemetry,
+            serviceVersion: identity.service_version,
+          }),
+          matching: matchingMode,
           jobs: FULFILLMENT_JOB_SETTINGS,
           retry: FULFILLMENT_RETRY_SETTINGS,
         });
@@ -580,6 +594,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           backoff_max_ms: settings.backoffMaxMs,
           publish_timeout_ms: settings.publishTimeoutMs,
           declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
+          fulfillment_matching: matchingMode.wired, // FIX-FUL-009 D-2: the switch, at every start
         });
         logger.info('fixora-worker consumer runner running', {
           consumers: Object.values(router.routes).flat(),

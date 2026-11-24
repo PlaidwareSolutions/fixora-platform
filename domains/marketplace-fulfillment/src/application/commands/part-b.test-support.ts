@@ -62,6 +62,8 @@ export interface StoredEvent {
 
 export interface WorkerOptions extends WorldOptions {
   readonly wired?: boolean;
+  /** FIX-FUL-009: the reason a switched-off worker logs; the domain's default otherwise. */
+  readonly deferredReason?: string;
   /** A database wrapper (a test makes a unit of work fail late); the world's by default. */
   readonly database?: Pick<Database, 'transaction'>;
   readonly retry?: RetrySettings;
@@ -209,7 +211,10 @@ export function createWorld(env: {
         techniciansOfUser: (userId) => Promise.resolve(techOfUser.get(userId) ?? []),
         userOfTechnician: (technicianId) => Promise.resolve(userOfTech.get(technicianId) ?? null),
       },
-      matching: { wired: options.wired ?? true },
+      matching: {
+        wired: options.wired ?? true,
+        ...(options.deferredReason === undefined ? {} : { deferredReason: options.deferredReason }),
+      },
       jobs: { intervalMs: 60_000, runBoundMs: 30_000, pageSize: 50 },
       retry: options.retry ?? {
         maxConsecutiveFailures: 3,

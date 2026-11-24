@@ -301,6 +301,34 @@ describe('startWorker', () => {
     },
   );
 
+  test('FIX-FUL-009 D-2: automatic matching switched on in production is refused before anything opens', async () => {
+    const database = countingCreate();
+    const error = await startWorker({
+      source: { ...COMPLETE_SOURCE(), APP_ENV: 'production', FULFILLMENT_MATCHING_ENABLED: 'true' },
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([
+      'FULFILLMENT_MATCHING_ENABLED',
+    ]);
+    expect(database.created()).toBe(0);
+  });
+
+  test('FIX-FUL-009 D-2: a switch that is not true or false is refused before anything opens', async () => {
+    const database = countingCreate();
+    const error = await startWorker({
+      source: { ...COMPLETE_SOURCE(), FULFILLMENT_MATCHING_ENABLED: 'on' },
+      signal: new AbortController().signal,
+      createDatabase: database.create,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([
+      'FULFILLMENT_MATCHING_ENABLED',
+    ]);
+    expect(database.created()).toBe(0);
+  });
+
   test('FIX-RISK-004 D10: a repository root without event contracts is refused before anything opens', async () => {
     const database = countingCreate();
     const error = await startWorker({
