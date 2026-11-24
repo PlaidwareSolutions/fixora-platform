@@ -1,7 +1,7 @@
 # FIXORA
 # Wave 5 Execution Sequence
 
-> **APPROVED.** The founder approved this sequence, the outline, the lane split, the entry gates and the corrections W5-C1 to W5-C8 in founder round 17 on 2026-11-16 (`docs/01-business/founder-decisions/founder-round-17.md`), deciding OD-W5-01 to OD-W5-16 in the same round. The 23 drafts in `docs/requirements/wave-5/` are READY for planning. Approval does not approve any draft's body, and each still needs its plan. No early start of lane A is approved: FIX-SVC-001 starts after FIX-VS-004 is DONE (entry gate 1).
+> **APPROVED.** The founder approved this sequence, the outline, the lane split, the entry gates and the corrections W5-C1 to W5-C8 in founder round 17 on 2026-11-16 (`docs/01-business/founder-decisions/founder-round-17.md`), deciding OD-W5-01 to OD-W5-16 in the same round. The 23 drafts in `docs/requirements/wave-5/` are READY for planning. Approval does not approve any draft's body, and each still needs its plan. Round 17 approved no early start of lane A; the owner then approved one on 2026-11-23 (entry gate 1): FIX-SVC-001 onward may start before FIX-VS-004 Part 2, and FIX-VS-005 still waits for FIX-VS-004 to be DONE.
 
 **Status:** APPROVED (founder round 17, 2026-11-16). Drafted 2026-11-16.
 **Requirements:** the 23 catalog rows of Wave 5 (outline section 2): FIX-SVC-001 to 005, FIX-RISK-007, FIX-TECH-007 to 012, FIX-TECH-014 to 019, FIX-HO-011 and 012, FIX-CON-009, FIX-VS-005 and 006.
