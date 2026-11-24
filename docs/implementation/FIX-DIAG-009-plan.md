@@ -51,11 +51,11 @@
 
 | Threat | Control | Test |
 | --- | --- | --- |
-| A file lies about its type | Kind, demuxer and codec are read from the content; the demuxer whitelist is built from the allowed types; the pipeline compares the probed kind with the declared family | `probe-rules.test.ts` (declared video, content JPEG; MKV content; VP9 codec), toolkit integration |
+| A file lies about its type | Kind, demuxer and codec are read from the content; the demuxer whitelist is built from the allowed types; the pipeline compares the probed kind with the declared family | `media/toolkit/probe-rules.test.ts` (JPEG content, Matroska demuxer, VP9 and MPEG-4 codecs), toolkit integration |
 | A parser exploit in a demuxer we do not need | `-format_whitelist` limits FFmpeg to the demuxers of the allowed types; `-protocol_whitelist file` | toolkit integration (`a format outside the list is refused`) |
-| The tool reaches the network | Input is a local file the adapter downloaded; `-protocol_whitelist file`; `env: {}` (no proxy variable); outputs are local files | `run.test.ts` (no shell, empty environment), argument construction test |
-| Shell or argument injection | `shell: false`; arguments from constants, adapter temp paths and validated integers; no key, link or client value is ever an argument | `ffmpeg-args.test.ts` |
-| A decompression bomb or an endless decode | Size bounded while downloading (`DIAGNOSIS_MEDIA_MAX_SIZE_BYTES`); pixels and codec checked at probe before any decode; key frames only; `-t` stops decoding at the duration limit; `-threads 1`; every run bounded by the step timeout and killed with `SIGKILL` on abort; outputs and probe output capped | toolkit integration (`oversize`, `timeout kills`), `run.test.ts` (output cap) |
+| The tool reaches the network | Input is a local file the adapter downloaded; `-protocol_whitelist file`; `env: {}` (no proxy variable); outputs are local files | `media/toolkit/run.test.ts` (no shell, empty environment), `media/toolkit/ffmpeg-args.test.ts` |
+| Shell or argument injection | `shell: false`; arguments from constants, adapter temp paths and validated integers; no key, link or client value is ever an argument | `media/toolkit/ffmpeg-args.test.ts` |
+| A decompression bomb or an endless decode | Size bounded while downloading (`DIAGNOSIS_MEDIA_MAX_SIZE_BYTES`); pixels and codec checked at probe before any decode; key frames only; `-t` stops decoding at the duration limit; `-threads 1`; every run bounded by the step timeout and killed with `SIGKILL` on abort; outputs and probe output capped | toolkit integration (oversize announced and streamed, abort), `run.test.ts` (output cap, kill on abort) |
 | Temp files leak or collide | One `mkdtemp` directory per call (0700), removed in `finally` on success, failure and abort; stale `fixora-media-*` directories removed at start-up | toolkit integration (`no directory is left after success, failure and abort`) |
 | A key, link or frame in a log, event or error | Errors are fixed `AppError`s with no value; standard error of the tool is discarded; the pipeline and processor log closed values only (unchanged) | toolkit integration (the error and log text contain no key or link) |
 | Derived objects made public | Written through the private store's signed `PUT` under server-built keys (`mediaObjectKey`), create-only; nothing signs a public link | writer test |
@@ -92,7 +92,7 @@ Storage means the five `storage` keys (`R2_ACCOUNT_ID`, `R2_BUCKET`, `STORAGE_SI
 | AC-4 no provider composed; a provider selected with the switch refused | `processing-config.test.ts`, `bootstrap.test.ts` (route-only with `anthropic` refused; the existing `resolveAnalysis` refusals kept), `not-switched-on.test.ts` (still pins `none` in every manifest, the two routes exactly, no provider setting anywhere) |
 | AC-5 real adapters against a local object store and a real FFmpeg | `media/toolkit/toolkit.integration.test.ts`, `media/real-adapters.integration.test.ts`: run when `ffmpeg` and `ffprobe` are on `PATH`, skipped with a stated reason otherwise (section 9: what CI runs) |
 | Writer create-only, stored size on a re-run | `media/derived-writer.test.ts` |
-| Start-up refusals (partial storage, partial settings, binary absent) | `processing-config.test.ts`, `composition.test.ts` |
+| Start-up refusals (partial storage, partial settings, binary absent) | `media/processing-config.test.ts`, `processing.test.ts` |
 | Queue routes | `platform/queues/src/topology.test.ts` |
 | Manifests, sealed names, Railpack variable, seal-first apply guard | `scripts/railway/manifest.test.mjs` |
 | Runbooks | `domains/diagnosis-ai/src/contracts/runbook.test.ts` |
@@ -127,8 +127,18 @@ Development first, as the rehearsal, then Staging. Steps 1 and 6 are the owner's
 
 ## 9. What CI runs, and what is not verified here
 
-Filled in at completion (section 10).
+- **FFmpeg on this machine:** yes, `/usr/local/bin/ffmpeg` and `/usr/local/bin/ffprobe`, version 8.1.2. Every real-binary test below ran against it.
+- **What CI runs:** the unit suites everywhere (the runner tests use Node as the stand-in tool, so they need no FFmpeg). The real-binary suites (`media/toolkit/toolkit.integration.test.ts`, `media/real-adapters.integration.test.ts`, and the FFmpeg case of `processing.test.ts`) run only where `ffmpeg` and `ffprobe` are on `PATH`; elsewhere each is skipped and a stand-in test states the reason. Whether GitHub's `ubuntu-latest` image carries FFmpeg was **not verified** (no network was used); if it does not, CI proves the adapters on fakes and the binary-free rules only (H-1).
+- **Railway's builder:** not verified. `RAILPACK_DEPLOY_APT_PACKAGES=ffmpeg` is Railpack's documented way to install a deploy-image apt package, but it has not been seen to work on this project; Debian's package (FFmpeg 5.1 on bookworm) has not been run here. If FFmpeg is absent, or lacks the MOV demuxer, the H.264 or HEVC decoder or the MJPEG or PCM encoder, the worker refuses to start with the switch on and names what is missing; with the switch off nothing changes.
+- **Memory:** measured locally only (macOS, FFmpeg 8.1.2, `/usr/bin/time -l`). A 60-second 1080x1920 H.264 clip with a key frame every second (46 MB): eight frames in 0.94 s at 62 MB peak resident; a 60-second 1920x1080 clip with sparse key frames: 0.34 s at 61 MB; its audio track 0.18 s at 17 MB; the probe 0.16 s at 16 MB. The worker streams the download to disk and runs one tool at a time (concurrency 1). Not measured on Railway's 0.5 vCPU and 512 MiB, or with a real phone recording (H-4).
+- **Not run:** the repository-wide `pnpm test:integration` and `pnpm test:e2e` (lane rule), the platform/database integration suite (not touched), anything on Railway, Staging or a real bucket.
 
 ## 10. Completion record
 
-Filled in at completion.
+**Commits** (on `req/FIX-DIAG-009-case-processing`, not pushed): `7151b6e0` plan; `02a21337` implementation; `5838de89` tests; `c621b219` manifests, rules and seal-first guard; `1003c718` runbooks; `33049eaf` README; `6e521b6c` lint; `60cdb5da` streamed size bound test; and the commit carrying this record.
+
+**Checks, read from real output:** `pnpm install --frozen-lockfile --offline` (lockfile unchanged: no dependency added), `pnpm build` (53 of 53), `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `pnpm run contracts:validate`, `pnpm run events:validate`, `pnpm run bundles:check`, `check-planning-docs` (135 files), all exit 0; `pnpm run workspace:test` 1408 passed, 0 failed (`scripts/railway/manifest.test.mjs` 276 of 276 inside it). Unit: `@fixora/ai-worker` 161 passed (20 files), `@fixora/platform-queues` 41, `@fixora/platform-storage` 44, `@fixora/domain-diagnosis-ai` 390. Integration (PostgreSQL `fixora_test_diag009`, Redis db 3): `@fixora/ai-worker` 76 passed, 2 skipped (the two "FFmpeg absent" stand-ins, skipped because FFmpeg is present), 8 files, including the end-to-end chain; `@fixora/platform-queues` 11; `apps/api` `diagnosis-journey.integration.test.ts` 7 of 7 (the journey still passes with the two events routed to `ai-media`).
+
+**Broken by hand, each named test failed (18 of 18):** m3 exhaustion; m3 start-up limits; D-5 provider with the switch; D-4 composer with the switch off; D-2 routing before the media settles; D-3 the allowed case's fail-safe; D-8 file protocol only, empty environment, kill on abort; D-9 link origin, temp directory cleanup, the streamed size bound (the first attempt showed the announced-length check hid it, so a chunked-download test was added); D-10 the 1080p bound and the codec list; D-13 the stored size; D-6 a queue route; D-15 the seal-first guard; D-7 the FFmpeg image rule.
+
+**Status:** IN PROGRESS on this branch. DONE only by the reconciliation after merge to `main`; then the activation of section 7 at the owner's cue.
