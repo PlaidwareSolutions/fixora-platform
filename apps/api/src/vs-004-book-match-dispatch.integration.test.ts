@@ -342,7 +342,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     const answer = await a().call({
       operationId: 'getBookingOffer',
       method: 'GET',
-      path: `/api/v1/properties/${forProperty}/diagnostics/${forCase}/booking-offer`,
+      path: `/api/v1/booking/offer?property_id=${forProperty}&diagnostic_case_id=${forCase}`,
       principal: owner.principal,
     });
     const blocks =

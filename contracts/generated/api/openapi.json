@@ -9665,7 +9665,7 @@
         ]
       }
     },
-    "/api/v1/properties/{propertyId}/diagnostics/{diagnosticId}/booking-offer": {
+    "/api/v1/booking/offer": {
       "get": {
         "operationId": "getBookingOffer",
         "summary": "What may be booked from a result",
@@ -9677,8 +9677,8 @@
         ],
         "parameters": [
           {
-            "name": "propertyId",
-            "in": "path",
+            "name": "property_id",
+            "in": "query",
             "required": true,
             "description": "The property the case belongs to: the resource the permission is checked on. An unknown property and another household's answer the same 403.",
             "schema": {
@@ -9687,10 +9687,10 @@
             }
           },
           {
-            "name": "diagnosticId",
-            "in": "path",
+            "name": "diagnostic_case_id",
+            "in": "query",
             "required": true,
-            "description": "The diagnostic case id.",
+            "description": "The diagnostic case. An unknown case and a case of another property answer like a case with nothing to show.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -9757,7 +9757,7 @@
         ]
       }
     },
-    "/api/v1/properties/{propertyId}/diagnostics/{diagnosticId}/service-requests": {
+    "/api/v1/booking/service-requests": {
       "get": {
         "operationId": "listCaseServiceRequests",
         "summary": "The caller's requests booked from a result",
@@ -9769,8 +9769,8 @@
         ],
         "parameters": [
           {
-            "name": "propertyId",
-            "in": "path",
+            "name": "property_id",
+            "in": "query",
             "required": true,
             "description": "The property the case belongs to: the resource the permission is checked on. An unknown property and another household's answer the same 403.",
             "schema": {
@@ -9779,10 +9779,10 @@
             }
           },
           {
-            "name": "diagnosticId",
-            "in": "path",
+            "name": "diagnostic_case_id",
+            "in": "query",
             "required": true,
-            "description": "The diagnostic case id.",
+            "description": "The diagnostic case. An unknown case and a case of another property answer like a case with nothing to show.",
             "schema": {
               "type": "string",
               "format": "uuid"

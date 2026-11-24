@@ -155,7 +155,7 @@ The booking route accepts only a case of the property in `CUSTOMER_DECISION` who
 3. Tick one **morning** block, "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
 4. Go back to the result page: "Your requests for this result" lists the request; its link opens the tracking page (`/diagnose/request?request=<id>`).
 
-The script way (the Homeowner's own session) stays as a fallback: `getBookingOffer` (`propertyId`, `diagnosticId`), then `createServiceRequest` with one of its `allowed_windows` sent back unchanged as `{"starts_at", "ends_at"}`; any other window is refused `FULFILLMENT_WINDOWS_INVALID` (`WINDOW_NOT_OFFERED`).
+The script way (the Homeowner's own session) stays as a fallback: `getBookingOffer` (query `property_id`, `diagnostic_case_id`), then `createServiceRequest` with one of its `allowed_windows` sent back unchanged as `{"starts_at", "ends_at"}`; any other window is refused `FULFILLMENT_WINDOWS_INVALID` (`WINDOW_NOT_OFFERED`).
 
 This is request **M** (the main journey). Book request **F** (the forced-failure run) the same way at once, with a block on another day; it is used in phase 9. One result may be booked more than once (founder round 20, D-9).
 

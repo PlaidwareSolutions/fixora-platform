@@ -338,14 +338,15 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
       // authorised, then refused by the domain: the case is unknown to Diagnosis here and no scheduling policy is composed
       allow: { who: ['owner'], status: 404, code: 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND' },
     },
-    // FIX-FUL-006: the booking reads, on the property in the path (an unknown property: the same 403)
+    // FIX-FUL-006: the booking reads, on the property in the query (an unknown property: the same 403)
     {
       operationId: 'getBookingOffer',
       permission: 'service-request.create',
       staff: false,
       method: 'GET',
       seed: { state: 'CREATED' },
-      path: (s) => `/properties/${s.property ?? propertyId}/diagnostics/${s.caseId}/booking-offer`,
+      path: (s) =>
+        `/booking/offer?property_id=${s.property ?? propertyId}&diagnostic_case_id=${s.caseId}`,
       allow: { who: ['owner'], status: 200 },
     },
     {
@@ -355,7 +356,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor
       method: 'GET',
       seed: { state: 'CREATED' },
       path: (s) =>
-        `/properties/${s.property ?? propertyId}/diagnostics/${s.caseId}/service-requests`,
+        `/booking/service-requests?property_id=${s.property ?? propertyId}&diagnostic_case_id=${s.caseId}`,
       allow: { who: ['owner', 'member'], status: 200 },
     },
     {

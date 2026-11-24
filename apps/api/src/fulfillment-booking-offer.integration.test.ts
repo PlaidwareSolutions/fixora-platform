@@ -153,14 +153,14 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
     a().call({
       operationId: 'getBookingOffer',
       method: 'GET',
-      path: `/api/v1/properties/${onProperty}/diagnostics/${caseId}/booking-offer`,
+      path: `/api/v1/booking/offer?property_id=${onProperty}&diagnostic_case_id=${caseId}`,
       principal: who,
     });
   const requestsOf = (caseId: string, who: Principal, onProperty = propertyId) =>
     a().call({
       operationId: 'listCaseServiceRequests',
       method: 'GET',
-      path: `/api/v1/properties/${onProperty}/diagnostics/${caseId}/service-requests`,
+      path: `/api/v1/booking/service-requests?property_id=${onProperty}&diagnostic_case_id=${caseId}`,
       principal: who,
     });
   const book = (caseId: string, window: { starts_at: string; ends_at: string }) =>

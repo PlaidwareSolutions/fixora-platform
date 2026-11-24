@@ -55,7 +55,7 @@ function apiPaths(page: Page): string[] {
 const offerAnswered = (page: Page) =>
   page.waitForResponse(
     (response) =>
-      response.url().includes('/booking-offer') && response.request().method() === 'GET',
+      response.url().includes('/booking/offer') && response.request().method() === 'GET',
   );
 
 test.describe.serial('FIX-FUL-006 booking from a published result, on the real server', () => {
@@ -118,9 +118,7 @@ test.describe.serial('FIX-FUL-006 booking from a published result, on the real s
     await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${requestId}$`));
     await expect(page.getByTestId('request-outcome')).toBeVisible();
 
-    expect(
-      paths.some((p) => /^GET \/properties\/[^/]+\/diagnostics\/[^/]+\/booking-offer$/.test(p)),
-    ).toBe(true);
+    expect(paths.includes('GET /booking/offer')).toBe(true);
     expect(paths).toContain('POST /service-requests');
   });
 
@@ -155,12 +153,12 @@ test.describe.serial('FIX-FUL-006 booking from a published result, on the real s
     const foreign = await api(
       stranger,
       'GET',
-      `/properties/${propertyId}/diagnostics/${caseId}/booking-offer`,
+      `/booking/offer?property_id=${propertyId}&diagnostic_case_id=${caseId}`,
     );
     const unknown = await api(
       stranger,
       'GET',
-      `/properties/${crypto.randomUUID()}/diagnostics/${caseId}/booking-offer`,
+      `/booking/offer?property_id=${crypto.randomUUID()}&diagnostic_case_id=${caseId}`,
     );
     expect([foreign.status, unknown.status]).toEqual([403, 403]);
     const strip = (body: unknown) => JSON.stringify({ ...(body as object), meta: undefined });

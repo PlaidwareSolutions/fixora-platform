@@ -166,11 +166,11 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   );
   // FIX-FUL-006: the offer and the case's requests, Fulfillment's reads on the case's property
   await page.route(
-    `${API_ORIGIN}/api/v1/properties/${PROPERTY}/diagnostics/${CASE}/booking-offer`,
+    `${API_ORIGIN}/api/v1/booking/offer?property_id=${PROPERTY}&diagnostic_case_id=${CASE}`,
     (route) => answer(route, 200, { data: { booking_offer: stub.booking ?? null } }),
   );
   await page.route(
-    `${API_ORIGIN}/api/v1/properties/${PROPERTY}/diagnostics/${CASE}/service-requests`,
+    `${API_ORIGIN}/api/v1/booking/service-requests?property_id=${PROPERTY}&diagnostic_case_id=${CASE}`,
     (route) => answer(route, 200, { data: { service_requests: [] } }),
   );
   await page.route(`${API_ORIGIN}/api/v1/service-requests`, async (route) => {

@@ -48,10 +48,10 @@ export async function loadBooking(
     correlationId,
   });
   if (!found.ok) return found;
-  const params = { propertyId: found.data.property_id, diagnosticId: caseId };
-  const offer = await api.call('getBookingOffer', { params, correlationId });
+  const query = { property_id: found.data.property_id, diagnostic_case_id: caseId };
+  const offer = await api.call('getBookingOffer', { query, correlationId });
   if (!offer.ok) return offer;
-  const requests = await api.call('listCaseServiceRequests', { params, correlationId });
+  const requests = await api.call('listCaseServiceRequests', { query, correlationId });
   if (!requests.ok) return requests;
   return {
     ok: true,

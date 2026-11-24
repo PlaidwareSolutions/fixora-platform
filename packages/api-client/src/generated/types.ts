@@ -2239,6 +2239,18 @@ export interface OperationTypes {
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
   };
+  readonly getBookingOffer: {
+    readonly params: undefined;
+    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string; };
+    readonly body: undefined;
+    readonly data: BookingOfferResponse;
+  };
+  readonly listCaseServiceRequests: {
+    readonly params: undefined;
+    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string; };
+    readonly body: undefined;
+    readonly data: CaseServiceRequestListResponse;
+  };
   readonly getContractor: {
     readonly params: { readonly contractorId: string; };
     readonly query: undefined;
@@ -3024,18 +3036,6 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: PropertyVersionRequest;
     readonly data: PropertyResponse;
-  };
-  readonly getBookingOffer: {
-    readonly params: { readonly propertyId: string; readonly diagnosticId: string; };
-    readonly query: undefined;
-    readonly body: undefined;
-    readonly data: BookingOfferResponse;
-  };
-  readonly listCaseServiceRequests: {
-    readonly params: { readonly propertyId: string; readonly diagnosticId: string; };
-    readonly query: undefined;
-    readonly body: undefined;
-    readonly data: CaseServiceRequestListResponse;
   };
   readonly listEquipment: {
     readonly params: { readonly propertyId: string; };
