@@ -226,6 +226,23 @@ export interface WorkOrderRepository {
   createWorkOrder(tx: Transaction, input: NewWorkOrder): Promise<WorkOrder>;
   loadWorkOrder(tx: Transaction, id: string): Promise<WorkOrder | undefined>;
   loadWorkOrderByAssignment(tx: Transaction, assignmentId: string): Promise<WorkOrder | undefined>;
+  /**
+   * Every work order of a service request, terminal ones included, oldest first (FIX-SVC-002: the
+   * list `prepareWorkOrder` checks, FIX-SVC-003 hand-off).
+   */
+  listWorkOrdersForServiceRequest(
+    tx: Transaction,
+    serviceRequestId: string,
+  ): Promise<readonly WorkOrder[]>;
+  /**
+   * The work orders of any of the given technician rows, newest first, at most `limit` (FIX-SVC-002:
+   * the technician's own list, outline A-3). An empty list of technicians reads nothing.
+   */
+  listWorkOrdersForTechnicians(
+    tx: Transaction,
+    technicianIds: readonly string[],
+    limit: number,
+  ): Promise<readonly WorkOrder[]>;
   saveWorkOrder(tx: Transaction, next: WorkOrderChange): Promise<WorkOrder>;
 
   appendFinding(

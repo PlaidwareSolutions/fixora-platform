@@ -481,8 +481,8 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
         assignment: { assignmentId: ASSIGNMENT_ID, endedAt: new Date('x') },
       }),
     ).toThrow(TypeError);
-    expect(() =>
-      supersedeWorkOrder(workOrder('CREATED'), {} as unknown as typeof ended),
-    ).toThrow(TypeError);
+    expect(() => supersedeWorkOrder(workOrder('CREATED'), {} as unknown as typeof ended)).toThrow(
+      TypeError,
+    );
   });
 });

@@ -59,6 +59,10 @@ import {
 const SELECT_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders WHERE id = $1`;
 const SELECT_BY_ASSIGNMENT_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
   WHERE assignment_id = $1`;
+const SELECT_BY_REQUEST_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
+  WHERE service_request_id = $1 ORDER BY created_at, id`;
+const SELECT_BY_TECHNICIANS_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
+  WHERE technician_id = ANY($1::uuid[]) ORDER BY created_at DESC, id LIMIT $2`;
 // state_changed_at moves only when the state does
 const UPDATE_SQL = `UPDATE service.work_orders SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
@@ -105,6 +109,31 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       assertThat(isUuid(assignmentId), operation, 'assignmentId', 'a lowercase uuid');
       const row = (await tx.query<WorkOrderRow>(SELECT_BY_ASSIGNMENT_SQL, [assignmentId])).rows[0];
       return row === undefined ? undefined : toWorkOrder(row);
+    },
+
+    async listWorkOrdersForServiceRequest(tx: Transaction, serviceRequestId) {
+      const operation = 'listWorkOrdersForServiceRequest';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
+      const rows = (await tx.query<WorkOrderRow>(SELECT_BY_REQUEST_SQL, [serviceRequestId])).rows;
+      return Object.freeze(rows.map(toWorkOrder));
+    },
+
+    async listWorkOrdersForTechnicians(tx: Transaction, technicianIds, limit) {
+      const operation = 'listWorkOrdersForTechnicians';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(technicianIds) && Array.from(technicianIds as unknown[]).every(isUuid),
+        operation,
+        'technicianIds',
+        'a list of lowercase uuids',
+      );
+      assertThat(isPositiveInteger(limit), operation, 'limit', 'a positive integer');
+      if (technicianIds.length === 0) return Object.freeze([]);
+      const rows = (
+        await tx.query<WorkOrderRow>(SELECT_BY_TECHNICIANS_SQL, [[...technicianIds], limit])
+      ).rows;
+      return Object.freeze(rows.map(toWorkOrder));
     },
 
     async saveWorkOrder(tx: Transaction, next) {

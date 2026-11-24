@@ -1,0 +1,305 @@
+import type { AuditEventInput } from '@fixora/platform-audit';
+import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
+
+import type {
+  CompletionEvidenceRepository,
+  OperationRepository,
+  ScopeChangeRepository,
+  WorkOrder,
+  WorkOrderRepository,
+} from '../../domain/aggregates/model.js';
+import { toWorkOrderDto, type WorkOrderDto } from '../../domain/aggregates/dto.js';
+import {
+  SERVICE_IDEMPOTENCY_MISMATCH,
+  SERVICE_PORT_UNAVAILABLE,
+  SERVICE_REQUEST_INVALID,
+} from '../../domain/errors/service-application-errors.js';
+import { SERVICE_ACTOR_NOT_PERMITTED } from '../../domain/errors/service-rule-errors.js';
+import type { ServiceActor, TransitionRecord } from '../../domain/state-machines/common.js';
+import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
+import type { EvidenceLimits, EvidenceStore } from '../ports/evidence-store.js';
+import type {
+  AssignmentContext,
+  RequestParties,
+  ServiceFulfillmentPort,
+} from '../ports/fulfillment.js';
+import type {
+  CompletionConditionsPort,
+  ServiceOutcomeCodesPort,
+} from '../ports/governed-configuration.js';
+import type { ServiceTechnicianPort } from '../ports/technician-identity.js';
+import type { TransitionSink } from '../ports/transition-sink.js';
+
+/**
+ * What every Service Execution command shares (FIX-SVC-002 plan sections 3 and 7; the FIX-FUL-002
+ * and FIX-SUP-002 shape). A command never opens or commits a transaction and never authorises a
+ * permission (the route's `access` declaration did, ADR-0011 S5); it takes its actor from the
+ * authenticated context, never from a body, re-checks who the actor is against the work order,
+ * lets every refusal propagate so the caller's unit of work rolls back, hands its transition records
+ * to the sink and writes one audit row inside the same transaction.
+ */
+export const DOMAIN = 'service-execution';
+
+export const SERVICE_COMMANDS_COUNTER = defineCounter({
+  name: 'service.commands',
+  unit: '1',
+  description: 'Service Execution command outcomes by operation, result and error code.',
+  labels: ['operation', 'result', 'error_code'],
+});
+
+/** The authenticated user a route passes in; never a body field. */
+export interface UserActor {
+  readonly type: 'user';
+  readonly userId: string;
+}
+
+export interface ServiceRuntime {
+  readonly workOrders: WorkOrderRepository;
+  readonly scopeChanges: ScopeChangeRepository;
+  readonly evidence: CompletionEvidenceRepository;
+  readonly operations: OperationRepository;
+  readonly fulfillment: ServiceFulfillmentPort | undefined;
+  readonly technicians: ServiceTechnicianPort | undefined;
+  readonly completionConditions: CompletionConditionsPort;
+  readonly outcomeCodes: ServiceOutcomeCodesPort;
+  readonly store: EvidenceStore | undefined;
+  readonly evidenceLimits: EvidenceLimits | null;
+  readonly transitions: TransitionSink;
+  readonly logger: Logger;
+  readonly counter: Counter;
+  readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+  readonly clock: () => Date;
+  readonly newId: () => string;
+}
+
+export interface CommandResult<D> {
+  readonly outcome: 'created' | 'changed' | 'unchanged';
+  readonly aggregateId: string;
+  readonly data: D;
+}
+
+export function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(SERVICE_REQUEST_INVALID, {
+    details: { fields: [...new Set(fields)].sort() },
+  });
+}
+
+export function readId(value: unknown, field: string): string {
+  if (!isUuid(value)) throw requestInvalid([field]);
+  return value;
+}
+
+export function userActor(value: unknown, operation: string): UserActor {
+  if (isRecord(value) && value.type === 'user' && isUuid(value.userId)) {
+    return Object.freeze({ type: 'user', userId: value.userId });
+  }
+  throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
+}
+
+/**
+ * The one non-participant answer (FIX-SVC-002 D-18; OD-W5-05 placeholder): an unknown or foreign
+ * work order, a technician who is not the assignee or not ACTIVE, a homeowner who is not the
+ * request's creator, and a rule's actor refusal all answer this, byte for byte.
+ */
+export const notParticipant = (): AppError => new AppError(SERVICE_ACTOR_NOT_PERMITTED);
+
+export const portUnavailable = (): AppError => new AppError(SERVICE_PORT_UNAVAILABLE);
+
+/** A stale `expected_version` (FIX-API-004): `VERSION_CONFLICT` naming the current version. */
+export function requireExpectedVersion(current: number, expected: number | undefined): void {
+  if (expected === undefined) return;
+  if (!Number.isSafeInteger(expected) || expected < 1) throw requestInvalid(['expected_version']);
+  if (expected !== current) {
+    throw new AppError(VERSION_CONFLICT, { details: { current_version: current } });
+  }
+}
+
+// ports: every failure is unavailable, never a pass (ADR-0011 S6) -------------------------------
+
+export async function assignmentContext(
+  runtime: ServiceRuntime,
+  assignmentId: string,
+): Promise<AssignmentContext | null> {
+  if (runtime.fulfillment === undefined) throw portUnavailable();
+  try {
+    return await runtime.fulfillment.assignment(assignmentId);
+  } catch {
+    throw portUnavailable();
+  }
+}
+
+export async function requestParties(
+  runtime: ServiceRuntime,
+  serviceRequestId: string,
+): Promise<RequestParties | null> {
+  if (runtime.fulfillment === undefined) throw portUnavailable();
+  try {
+    return await runtime.fulfillment.request(serviceRequestId);
+  } catch {
+    throw portUnavailable();
+  }
+}
+
+/**
+ * The caller as the work order's technician (D-13): one of the user's Supply rows must be the work
+ * order's technician AND be `ACTIVE`. A suspended, blocked or removed assignee is refused with the
+ * non-participant answer until the founder's suspended-but-assigned rule says otherwise (OD-W4-10;
+ * GAP-1's rule for the visit). A failed read is the retryable port error, never "not a technician".
+ */
+export async function technicianActorFor(
+  runtime: ServiceRuntime,
+  userId: string,
+  workOrder: WorkOrder,
+): Promise<ServiceActor> {
+  if (runtime.technicians === undefined) throw portUnavailable();
+  let rows;
+  try {
+    rows = await runtime.technicians.techniciansOfUser(userId);
+  } catch {
+    throw portUnavailable();
+  }
+  const own = rows.find((row) => row.technicianId === workOrder.technicianId);
+  if (own?.status !== 'ACTIVE') throw notParticipant();
+  return Object.freeze({ kind: 'TECHNICIAN', technicianId: workOrder.technicianId });
+}
+
+/** The caller as the request's creator (OD-W5-05): anyone else answers as a non-participant. */
+export async function requireRequestCreator(
+  runtime: ServiceRuntime,
+  userId: string,
+  workOrder: WorkOrder,
+): Promise<RequestParties> {
+  const parties = await requestParties(runtime, workOrder.serviceRequestId);
+  if (parties?.requesterUserId !== userId) throw notParticipant();
+  return parties;
+}
+
+// idempotency, sink, audit, telemetry ------------------------------------------------------------
+
+/**
+ * Records `(aggregate, operationId)` once (FIX-SVC-002 D-6). `false` means this operation id already
+ * ran this command: the caller returns the aggregate as it now is and applies nothing. The same id
+ * for another command is `SERVICE_IDEMPOTENCY_MISMATCH`.
+ */
+export async function claimOperation(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  aggregate: { readonly type: OperationAggregate; readonly id: string },
+  operationId: unknown,
+  command: string,
+): Promise<boolean> {
+  const id = readId(operationId, 'operation_id');
+  const { recorded } = await runtime.operations.recordOperation(tx, aggregate, id, command);
+  if (recorded) return true;
+  const earlier = await runtime.operations.commandOf(tx, aggregate, id);
+  if (earlier !== command) throw new AppError(SERVICE_IDEMPOTENCY_MISMATCH);
+  return false;
+}
+
+export const auditActorOf = (actor: UserActor): { type: 'user'; id: string } => ({
+  type: 'user',
+  id: actor.userId,
+});
+
+/** Hands the records to the sink in the caller's transaction (guard G-1: every state change). */
+export async function handOver(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  operation: string,
+  records: readonly (TransitionRecord | undefined)[],
+  actor: UserActor,
+): Promise<void> {
+  const present = records.filter((r): r is TransitionRecord => r !== undefined);
+  if (present.length > 0) {
+    await runtime.transitions.record(tx, present, { operation, actor: auditActorOf(actor) });
+  }
+}
+
+/**
+ * The audit row of a state-changing command (D-19): actor, action, the work order, its state and
+ * version before and after, and closed codes. No text, no object key, no other party's id.
+ */
+export async function auditWorkOrder(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly action: string;
+    readonly before: Pick<WorkOrder, 'id' | 'state' | 'version'>;
+    readonly after: Pick<WorkOrder, 'state' | 'version'>;
+    readonly extra?: Readonly<Record<string, string | number | boolean | null>>;
+    readonly reason?: string;
+  },
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: auditActorOf(input.actor),
+    action: input.action,
+    resource: { type: 'work_order', id: input.before.id },
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+    before: { state: input.before.state, version: input.before.version },
+    after: { state: input.after.state, version: input.after.version, ...(input.extra ?? {}) },
+  });
+}
+
+/** Counts and logs the outcome of a command; telemetry never fails the work. */
+export async function observed<T>(
+  runtime: ServiceRuntime,
+  operation: string,
+  aggregateId: string | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    const result = await work();
+    try {
+      runtime.counter.add(1, { operation, result: 'ok' });
+      runtime.logger.info('service command', {
+        operation,
+        result: 'ok',
+        aggregate_type: 'WorkOrder',
+        ...(aggregateId === undefined || !isUuid(aggregateId) ? {} : { aggregate_id: aggregateId }),
+      });
+    } catch {
+      // never fails the work it observes
+    }
+    return result;
+  } catch (error) {
+    try {
+      runtime.counter.add(1, {
+        operation,
+        result: 'refused',
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    } catch {
+      // never fails the work it observes
+    }
+    throw error;
+  }
+}
+
+/**
+ * What every work-order command answers: the work order as it now is, and the record it wrote when
+ * it wrote one (one `WorkOrderCommandResponse` in the contract; a replay carries the work order only).
+ */
+export interface WorkOrderCommandData {
+  readonly work_order: WorkOrderDto;
+  readonly [record: string]: unknown;
+}
+
+export function result(
+  outcome: CommandResult<unknown>['outcome'],
+  workOrder: WorkOrder,
+  records: Readonly<Record<string, unknown>> = {},
+): CommandResult<WorkOrderCommandData> {
+  return Object.freeze({
+    outcome,
+    aggregateId: workOrder.id,
+    data: Object.freeze({ work_order: toWorkOrderDto(workOrder), ...records }),
+  });
+}
+
+/** A replayed operation id: the work order as it now is, nothing applied. */
+export const unchanged = (workOrder: WorkOrder): CommandResult<WorkOrderCommandData> =>
+  result('unchanged', workOrder);

@@ -21,7 +21,7 @@ describe('FIX-SVC-001: every repository method refuses a call outside a transact
       'scopeChangeRepository',
       'workOrderRepository',
     ]);
-    expect(entries).toHaveLength(31);
+    expect(entries).toHaveLength(33);
   });
 
   test.each(entries)('$name', async ({ call }) => {
