@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { AppContext, type AppServices } from './app-context';
 import { createNoticeStore } from './notices';
+import { createInstallController } from './pwa/install-controller';
+import { createUpdateController } from './pwa/update-controller';
 import { type ClientReport, createReporter } from './reporting';
 
 /**
@@ -34,6 +36,8 @@ export function testServices(provider: SignInProvider = scriptedProvider()) {
       apiBaseUrl: 'http://127.0.0.1:1',
       authProvider: 'none',
       client: { app: 'homeowner-web', version: 't', buildId: 't' },
+      release: { deployedAt: 'unknown', apiContractRange: '>=1.0.0 <2.0.0' },
+      serviceWorkerRuntime: false,
     },
     provider,
     session,
@@ -41,6 +45,10 @@ export function testServices(provider: SignInProvider = scriptedProvider()) {
     api: { call: () => Promise.reject(new Error('no network in a component test')) },
     reporter: createReporter((report) => reports.push(report)),
     notices: createNoticeStore(),
+    pwa: {
+      updates: createUpdateController({ report: () => undefined }),
+      install: createInstallController({ report: () => undefined }),
+    },
   } as unknown as AppServices;
   return { services, session, reports };
 }

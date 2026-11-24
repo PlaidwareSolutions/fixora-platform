@@ -1,3 +1,5 @@
+import { buildIdentityFrom } from './pwa/identity';
+
 /**
  * The settings the browser receives (FIX-HO-001 D7), derived from the public configuration and
  * validated against the composition rules: the fixture adapter only in development, the identity
@@ -15,6 +17,10 @@ export interface ClientSettings {
   /** The one origin media is uploaded to (FIX-HO-005); absent means the page allows none. */
   readonly storageOrigin?: string;
   readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
+  /** FIX-HO-018 D9: the rest of the build identity (section 11), shown on the support page. */
+  readonly release: { readonly deployedAt: string; readonly apiContractRange: string };
+  /** FIX-HO-018: true when the server runs a built app (`next start`); `next dev` registers no worker. */
+  readonly serviceWorkerRuntime: boolean;
 }
 
 export interface SettingsInput {
@@ -24,6 +30,12 @@ export interface SettingsInput {
   readonly PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN?: string | undefined;
   readonly PUBLIC_STORAGE_ORIGIN?: string | undefined;
   readonly SERVICE_VERSION: string;
+  /** FIX-HO-018: Next's build id (`.next/BUILD_ID`); absent in tests and before a build. */
+  readonly BUILD_ID?: string | undefined;
+  /** FIX-HO-018: when this build was made (ISO-8601, the `next build` output's time). */
+  readonly DEPLOYED_AT?: string | undefined;
+  /** FIX-HO-018: the server runs a production build. */
+  readonly BUILT_RUNTIME?: boolean | undefined;
 }
 
 const VERSION = /^[A-Za-z0-9._:+/-]{1,128}$/;
@@ -64,6 +76,11 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     storageOrigin = storage.origin;
   }
   const version = VERSION.test(input.SERVICE_VERSION) ? input.SERVICE_VERSION : 'unknown';
+  const identity = buildIdentityFrom({
+    version,
+    buildId: input.BUILD_ID,
+    deployedAt: input.DEPLOYED_AT,
+  });
   return Object.freeze({
     appEnv: input.PUBLIC_APP_ENV,
     apiBaseUrl: api.origin,
@@ -73,7 +90,16 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
       ? { providerPublicToken: input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN }
       : {}),
     ...(storageOrigin === undefined ? {} : { storageOrigin }),
-    // FIX-HO-018 may define a separate build id; until then the release identifier serves both
-    client: Object.freeze({ app: 'homeowner-web', version, buildId: version }),
+    // FIX-HO-018 D9: `b` + Next's build id when there is one; the release identifier otherwise
+    client: Object.freeze({
+      app: identity.appName,
+      version,
+      buildId: identity.buildId === 'unknown' ? version : identity.buildId,
+    }),
+    release: Object.freeze({
+      deployedAt: identity.deployedAt,
+      apiContractRange: identity.supportedApiContractRange,
+    }),
+    serviceWorkerRuntime: input.BUILT_RUNTIME === true,
   });
 }
