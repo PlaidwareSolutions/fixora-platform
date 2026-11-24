@@ -1432,7 +1432,6 @@ export type ClaimableTechniciansResponse = {
 export type ClaimableTechnicianResponse = {
   readonly id: string;
   readonly version: number;
-  readonly created_at: string;
 };
 
 /** One page of a contractor's technicians. */

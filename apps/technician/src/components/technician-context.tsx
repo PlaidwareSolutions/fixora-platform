@@ -67,13 +67,62 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
   );
 }
 
-/** Why the page was read again: the server refused a start or a submit as a conflict. */
-export const REFUSED_TEXT: Readonly<Record<ProfileAction, string>> = Object.freeze({
-  profile_start:
-    'Your profile could not be started because something changed in the meantime. This page now shows the latest state. Try again.',
-  profile_submit:
-    'Your profile could not be submitted because something changed in the meantime. This page now shows the latest state. Try again.',
-});
+/** A start or a submit the server refused as a conflict, and the company it was for. */
+export interface Refusal {
+  readonly action: ProfileAction;
+  readonly contractorId: string;
+}
+
+export interface RefusalNotice {
+  readonly kind: 'retry' | 'started' | 'moved_on' | 'none_open' | 'not_available';
+  readonly text: string;
+}
+
+/**
+ * What to say after a refused step, read from the state the page loaded AGAIN, never assumed: the
+ * step is offered again only when the server still offers it (FIX-VS-003 section 7.5).
+ */
+export function refusalNotice(refusal: Refusal, context: TechnicianContext): RefusalNotice {
+  const mine =
+    context.kind === 'profiles'
+      ? context.profiles.find((p) => p.technician.contractor_id === refusal.contractorId)
+      : undefined;
+  const open = (context.claimable ?? []).some((c) => c.contractorId === refusal.contractorId);
+  if (refusal.action === 'profile_start') {
+    if (mine !== undefined) {
+      return {
+        kind: 'started',
+        text: 'Your profile at this company is already started. Its current state is shown below.',
+      };
+    }
+    if (open) {
+      return {
+        kind: 'retry',
+        text: 'Your profile could not be started because something changed in the meantime. This page now shows the latest state. Try again.',
+      };
+    }
+    return {
+      kind: 'none_open',
+      text: "There is no open technician profile to start at this company right now. Ask your company's administrator.",
+    };
+  }
+  if (mine !== undefined && awaitsSubmit(mine.technician)) {
+    return {
+      kind: 'retry',
+      text: 'Your profile could not be submitted because something changed in the meantime. This page now shows the latest state. Try again.',
+    };
+  }
+  if (mine !== undefined) {
+    return {
+      kind: 'moved_on',
+      text: 'Your profile is no longer waiting to be submitted. Its current state is shown below.',
+    };
+  }
+  return {
+    kind: 'not_available',
+    text: "Your profile is not available to submit right now. Ask your company's administrator.",
+  };
+}
 
 const NO_PROFILE = (
   <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
@@ -97,16 +146,21 @@ export function ContextView({
 }: {
   readonly context: TechnicianContext;
   /** A start or submit the server refused as a conflict: the screen reads the state again once. */
-  readonly onRefused?: (action: ProfileAction) => void;
+  readonly onRefused?: (refusal: Refusal) => void;
   readonly onSend?: () => void;
 }) {
-  const flowProps = { onRefused, ...(onSend === undefined ? {} : { onSend }) };
+  const flowProps = (contractorId: string) => ({
+    onRefused: (action: ProfileAction) => {
+      onRefused({ action, contractorId });
+    },
+    ...(onSend === undefined ? {} : { onSend }),
+  });
   const claimable = (context.claimable ?? []).map((entry) => (
     <ProfileOnboarding
       key={entry.slot.id}
       initial={{ kind: 'start', slot: entry.slot }}
       contractorName={entry.contractorName}
-      {...flowProps}
+      {...flowProps(entry.contractorId)}
       cardFor={cardOf(entry.contractorName)}
     />
   ));
@@ -119,7 +173,7 @@ export function ContextView({
             key={profile.technician.id}
             initial={{ kind: 'started', technician: profile.technician }}
             contractorName={profile.contractorName}
-            {...flowProps}
+            {...flowProps(profile.technician.contractor_id)}
             cardFor={cardOf(profile.contractorName)}
           />
         ) : (
@@ -141,11 +195,11 @@ export function TechnicianContextScreen() {
     (correlationId) => loadTechnicianContext(api, correlationId, { claimable: true }),
     'technician-context',
   );
-  const [refused, setRefused] = useState<ProfileAction | undefined>(undefined);
+  const [refused, setRefused] = useState<Refusal | undefined>(undefined);
   const noticeRef = useRef<HTMLElement>(null);
   const onRefused = useCallback(
-    (action: ProfileAction) => {
-      setRefused(action);
+    (refusal: Refusal) => {
+      setRefused(refusal);
       retry(); // read the state again, once
     },
     [retry],
@@ -167,18 +221,20 @@ export function TechnicianContextScreen() {
       <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
     );
   }
+  const notice = refused === undefined ? undefined : refusalNotice(refused, result.data);
   return (
     <>
-      {refused === undefined ? null : (
+      {notice === undefined ? null : (
         <section
           className="notice"
           data-state="profile_refused"
+          data-notice={notice.kind}
           data-testid="profile-refused"
           role="alert"
           tabIndex={-1}
           ref={noticeRef}
         >
-          <p>{REFUSED_TEXT[refused]}</p>
+          <p>{notice.text}</p>
         </section>
       )}
       <ContextView context={result.data} onRefused={onRefused} onSend={onSend} />

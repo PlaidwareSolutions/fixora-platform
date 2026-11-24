@@ -27,7 +27,7 @@ import { StateView } from './state-view';
 export type Base =
   | { readonly kind: 'start'; readonly slot: { readonly id: string; readonly version: number } }
   | { readonly kind: 'started'; readonly technician: TechnicianResponse }
-  | { readonly kind: 'submitted' };
+  | { readonly kind: 'submitted'; readonly technician: TechnicianResponse };
 
 /** What the last attempt came to; nothing beyond what the state or code proves. */
 export type Notice =
@@ -49,8 +49,8 @@ export interface FlowHandlers {
   readonly again: () => void;
 }
 
-export const SUBMITTED_TEXT =
-  'Your profile is submitted. Fixora staff review it; nothing more is needed from you right now.';
+/** Only what the server's answer proves; the card below it carries the status copy. */
+export const SUBMITTED_TEXT = 'Your profile is submitted. Fixora staff review it.';
 
 const actionOf = (base: Base): ProfileAction | undefined =>
   base.kind === 'start' ? 'profile_start' : base.kind === 'started' ? 'profile_submit' : undefined;
@@ -165,6 +165,7 @@ export function FlowBody({
           <h2 id="profile-submitted-heading">{company}</h2>
           <p data-testid="profile-submitted">{SUBMITTED_TEXT}</p>
         </section>
+        {cardFor(base.technician)}
       </>
     );
   }
@@ -180,8 +181,8 @@ export function FlowBody({
           <h2 id={`profile-start-${base.slot.id}`}>Start your technician profile</h2>
           <p>
             {contractorName === undefined
-              ? 'Your company has a technician profile ready for you to start.'
-              : `${contractorName} has a technician profile ready for you to start.`}{' '}
+              ? 'Your company has an open technician profile you can start.'
+              : `${contractorName} has an open technician profile you can start.`}{' '}
             Starting it links it to the account you are signed in with.
           </p>
           {contractorName === undefined ? (
@@ -292,12 +293,20 @@ export function ProfileOnboarding({
               show({ base: { kind: 'started', technician: settled.technician }, sending: false });
             } else {
               reporter.report({ kind: 'funnel', name: 'technician_profile_submitted', route });
-              show({ base: { kind: 'submitted' }, sending: false });
+              show({
+                base: { kind: 'submitted', technician: settled.technician },
+                sending: false,
+              });
             }
             return;
           case 'refused':
             show({ base, sending: false });
             onRefused(action);
+            return;
+          case 'expired':
+            // nothing was done: the app's in-place sign-in is shown above, and the next press
+            // after signing in again sends the same stored key
+            show({ base, sending: false });
             return;
           case 'unconfirmed':
           case 'forbidden':

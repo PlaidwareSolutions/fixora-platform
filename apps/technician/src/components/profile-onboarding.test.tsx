@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { AppContext } from '../lib/app-context';
 import type { TechnicianContext } from '../lib/context';
 import { type Flow, FlowBody, SUBMITTED_TEXT, announcementOf } from './profile-onboarding';
-import { ContextView, REFUSED_TEXT } from './technician-context';
+import { ContextView, refusalNotice } from './technician-context';
 
 const technician = (status: TechnicianResponse['status'], version = 2): TechnicianResponse => ({
   id: 'tech-0001-aaaa',
@@ -34,7 +34,8 @@ describe('the start and submit states (FIX-VS-003 section 7.5)', () => {
   it('an open slot offers one button to start, with the company name', () => {
     const out = body({ base: { kind: 'start', slot }, sending: false });
     expect(out).toContain('Start your technician profile');
-    expect(out).toContain('Acme Heating LLC has a technician profile ready for you to start.');
+    expect(out).toContain('Acme Heating LLC has an open technician profile you can start.');
+    expect(out).not.toMatch(/ready for you|your invitation/i);
     expect(out.match(/<button/g)).toHaveLength(1);
     expect(out).toContain('data-testid="profile-start"');
     expect(out).not.toContain('Submit profile for review');
@@ -64,13 +65,15 @@ describe('the start and submit states (FIX-VS-003 section 7.5)', () => {
     expect(out.match(/<button/g)).toHaveLength(1);
   });
 
-  it('after the submit only the plain statement is shown: no timing, no outcome, no button', () => {
-    const out = body({ base: { kind: 'submitted' }, sending: false });
+  it('after the submit: the plain statement and the existing card of the returned status; no timing, no outcome, no button', () => {
+    const out = body({
+      base: { kind: 'submitted', technician: technician('IDENTITY_PENDING', 3) },
+      sending: false,
+    });
     expect(out).toContain(SUBMITTED_TEXT);
-    expect(SUBMITTED_TEXT).toBe(
-      'Your profile is submitted. Fixora staff review it; nothing more is needed from you right now.',
-    );
-    expect(out).not.toMatch(/<button|days|hours|approved|within/i);
+    expect(SUBMITTED_TEXT).toBe('Your profile is submitted. Fixora staff review it.');
+    expect(out).toContain('data-testid="card">IDENTITY_PENDING');
+    expect(out).not.toMatch(/<button|days|hours|approved|within|nothing more/i);
   });
 
   it('no answer is "not final" with a retry of the same intent; offline names offline', () => {
@@ -144,12 +147,65 @@ describe('where the home screen shows it', () => {
     }
   });
 
-  it('the refusal notice says plainly that the step could not be done and to try again', () => {
-    expect(REFUSED_TEXT.profile_start).toMatch(
-      /^Your profile could not be started\b.*Try again\.$/,
+  const A = 'c1';
+  const startedHere = (status: TechnicianResponse['status']): TechnicianContext => ({
+    kind: 'profiles',
+    profiles: [{ technician: technician(status), contractorName: 'Acme Heating LLC' }],
+    claimable: [],
+  });
+
+  it('a refused start says what the reloaded state shows: still open is "try again"', () => {
+    const notice = refusalNotice(
+      { action: 'profile_start', contractorId: A },
+      { kind: 'none', claimable: [{ contractorId: A, contractorName: undefined, slot }] },
     );
-    expect(REFUSED_TEXT.profile_submit).toMatch(
-      /^Your profile could not be submitted\b.*Try again\.$/,
+    expect(notice.kind).toBe('retry');
+    expect(notice.text).toMatch(/^Your profile could not be started\b.*Try again\.$/);
+  });
+
+  it('a refused start with nothing open any more names no retry and points to the administrator', () => {
+    const notice = refusalNotice(
+      { action: 'profile_start', contractorId: A },
+      { kind: 'none', claimable: [] },
     );
+    expect(notice.kind).toBe('none_open');
+    expect(notice.text).toContain("Ask your company's administrator");
+    expect(notice.text).not.toMatch(/try again|could not be started/i);
+  });
+
+  it('two tabs: a start refused because this person already holds a record says it is started, not "could not be started"', () => {
+    const reloaded = startedHere('PROFILE_STARTED');
+    const notice = refusalNotice({ action: 'profile_start', contractorId: A }, reloaded);
+    expect(notice.kind).toBe('started');
+    expect(notice.text).not.toMatch(/could not|try again/i);
+    // and the page offers the submit of that record, the existing card above it
+    const out = view(reloaded);
+    expect(out).toContain('Submit profile for review');
+    expect(out).not.toContain('Start your technician profile');
+  });
+
+  it('a refused submit: still started is "try again"; moved on or gone names no retry', () => {
+    expect(
+      refusalNotice({ action: 'profile_submit', contractorId: A }, startedHere('PROFILE_STARTED'))
+        .kind,
+    ).toBe('retry');
+    const moved = refusalNotice(
+      { action: 'profile_submit', contractorId: A },
+      startedHere('IDENTITY_PENDING'),
+    );
+    expect(moved.kind).toBe('moved_on');
+    expect(moved.text).not.toMatch(/try again/i);
+    const gone = refusalNotice({ action: 'profile_submit', contractorId: A }, { kind: 'none' });
+    expect(gone.kind).toBe('not_available');
+    expect(gone.text).not.toMatch(/try again/i);
+  });
+
+  it("a record in another company does not count as this company's", () => {
+    expect(
+      refusalNotice(
+        { action: 'profile_start', contractorId: 'other' },
+        startedHere('PROFILE_STARTED'),
+      ).kind,
+    ).toBe('none_open');
   });
 });

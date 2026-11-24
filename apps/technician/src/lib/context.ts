@@ -29,7 +29,7 @@ export interface TechnicianProfile {
 
 /**
  * A company where the person has no technician record but the server lists an open slot they could
- * claim (FIX-SUP-002 D8). Only the oldest slot is kept: it is the one the screen claims.
+ * claim (FIX-SUP-002 D8). The server answers only the oldest slot: it is the one the screen claims.
  */
 export interface ClaimableProfile {
   readonly contractorId: string;

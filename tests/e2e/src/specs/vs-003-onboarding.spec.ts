@@ -282,8 +282,9 @@ test.describe
     await expect(page.getByTestId('technician-status-code')).toHaveText('PROFILE_STARTED');
     await started.getByRole('button', { name: 'Submit profile for review' }).click();
     await expect(page.getByTestId('profile-submitted')).toHaveText(
-      'Your profile is submitted. Fixora staff review it; nothing more is needed from you right now.',
+      'Your profile is submitted. Fixora staff review it.',
     );
+    await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
 
     const posts = seen.filter((s) => s.method === 'POST');
     expect(posts.map((s) => [s.path.replace('/api/v1', ''), s.status])).toEqual([

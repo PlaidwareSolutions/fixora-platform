@@ -168,7 +168,7 @@ describe('the profile steps (FIX-VS-003 section 7.5)', () => {
     expect(await settle(failure(403, 'SUPPLY_ACTOR_NOT_PERMITTED'))).toEqual({ kind: 'forbidden' });
     expect(await settle(down('network'))).toEqual({ kind: 'unconfirmed' });
     expect(await settle(down('timeout'))).toEqual({ kind: 'unconfirmed' });
-    expect(await settle(failure(401, 'AUTH_CREDENTIAL_EXPIRED'))).toEqual({ kind: 'unconfirmed' });
+    expect(await settle(failure(401, 'AUTH_CREDENTIAL_EXPIRED'))).toEqual({ kind: 'expired' });
     expect(await settle(failure(404, 'SUPPLY_TECHNICIAN_NOT_FOUND'))).toEqual({
       kind: 'failed',
       state: 'not_found',
@@ -178,6 +178,8 @@ describe('the profile steps (FIX-VS-003 section 7.5)', () => {
 
   it('only a definitive answer resolves the stored intent', () => {
     expect(resolvesStep({ kind: 'unconfirmed' })).toBe(false);
+    // a refused session keeps the key: the press after signing in again reuses it
+    expect(resolvesStep({ kind: 'expired' })).toBe(false);
     expect(resolvesStep({ kind: 'refused' })).toBe(true);
     expect(resolvesStep({ kind: 'forbidden' })).toBe(true);
   });

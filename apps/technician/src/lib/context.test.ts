@@ -177,7 +177,7 @@ describe('only self-scoped operations (AC-5)', () => {
 const slots = (contractorId: string, ...items: { id: string; version: number }[]) =>
   ok({
     contractor_id: contractorId,
-    technicians: items.map((item) => ({ ...item, created_at: '2026-11-01T00:00:00Z' })),
+    technicians: items,
   });
 
 describe('the claimable slots (FIX-VS-003 section 7.5)', () => {
@@ -191,12 +191,12 @@ describe('the claimable slots (FIX-VS-003 section 7.5)', () => {
     expect(s.calls).toEqual(['getOrganizationMemberships', 'getMyTechnician']);
   });
 
-  it('a 404 lists the open slots; the oldest (first) is kept with the company name', async () => {
+  it('a 404 asks for the open slot; the one listed (the oldest) is kept with the company name', async () => {
     const s = scripted({
       memberships: memberships(ORG_A),
       self: { [ORG_A]: api(404, 'SUPPLY_TECHNICIAN_NOT_FOUND') },
       claimable: {
-        [ORG_A]: slots(ORG_A, { id: 's-old', version: 3 }, { id: 's-new', version: 1 }),
+        [ORG_A]: slots(ORG_A, { id: 's-old', version: 3 }),
       },
       company: { [ORG_A]: ok({ id: ORG_A, legal_name: 'Acme Heating LLC', version: 1 }) },
     });

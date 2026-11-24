@@ -1,7 +1,7 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import { assertThat, isCode, isDate, isUuid } from '../../domain/value-objects/checks.js';
-import { assertLimit, assertTransaction, write } from './sql.js';
+import { assertTransaction, write } from './sql.js';
 
 /**
  * The reads and the two small writes the command layer needs beside the aggregates' repositories
@@ -28,14 +28,13 @@ export interface ApplicationRepository {
     userId: string,
   ): Promise<string | undefined>;
   /**
-   * The open slots of a contractor a technician-role member could claim (decision D8): `INVITED`
-   * with no person, oldest first, at most `limit`. Only the id, version and creation time.
+   * The oldest open slot of a contractor a technician-role member could claim (decision D8):
+   * `INVITED` with no person. Only its id and version; how many others are open is not read.
    */
-  listClaimableTechnicians(
+  oldestClaimableTechnician(
     tx: Transaction,
     contractorId: string,
-    limit: number,
-  ): Promise<readonly ClaimableTechnician[]>;
+  ): Promise<ClaimableTechnician | undefined>;
   /** The subset of the ids that exist. */
   existingSkillIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
   existingTradeIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
@@ -55,13 +54,11 @@ export interface ApplicationRepository {
 export interface ClaimableTechnician {
   readonly id: string;
   readonly version: number;
-  readonly createdAt: Date;
 }
 
 interface ClaimableRow extends QueryRow {
   readonly id: string;
   readonly version: number;
-  readonly created_at: Date;
 }
 
 interface IdRow extends QueryRow {
@@ -113,21 +110,17 @@ export function createApplicationRepository(): ApplicationRepository {
       return rows[0]?.id;
     },
 
-    async listClaimableTechnicians(tx, contractorId, limit) {
-      const operation = 'listClaimableTechnicians';
-      assertTransaction(tx, operation);
-      if (!isUuid(contractorId)) return Object.freeze([]);
+    async oldestClaimableTechnician(tx, contractorId) {
+      assertTransaction(tx, 'oldestClaimableTechnician');
+      if (!isUuid(contractorId)) return undefined;
       const { rows } = await tx.query<ClaimableRow>(
-        `SELECT id, version, created_at FROM supply.technicians
+        `SELECT id, version FROM supply.technicians
          WHERE contractor_id = $1 AND status = 'INVITED' AND user_id IS NULL
-         ORDER BY created_at, id LIMIT $2`,
-        [contractorId, assertLimit(limit, operation)],
+         ORDER BY created_at, id LIMIT 1`,
+        [contractorId],
       );
-      return Object.freeze(
-        rows.map((row) =>
-          Object.freeze({ id: row.id, version: row.version, createdAt: row.created_at }),
-        ),
-      );
+      const row = rows[0];
+      return row === undefined ? undefined : Object.freeze({ id: row.id, version: row.version });
     },
 
     async existingSkillIds(tx, ids) {

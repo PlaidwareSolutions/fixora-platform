@@ -251,11 +251,9 @@ test('sign-in through the screen lands on the profile, and sign-out returns to t
  * origin (the real-data journey is vs-003 step 3). The slot is learned from the claimable read.
  */
 const SLOT = 'abcdef12-6666-4666-8666-666666666666';
+/** The server answers at most the oldest open slot, with its id and version only. */
 const claimable = (...ids: string[]) => ({
-  data: {
-    contractor_id: CONTRACTOR,
-    technicians: ids.map((id) => ({ id, version: 1, created_at: '2026-11-02T00:00:00Z' })),
-  },
+  data: { contractor_id: CONTRACTOR, technicians: ids.map((id) => ({ id, version: 1 })) },
 });
 const slotRecord = (status: string, version: number) => ({
   data: { ...technician(status).data, id: SLOT, version },
@@ -303,9 +301,7 @@ test('profile start: an invited technician starts the profile on the oldest open
     self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
   });
   await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
-    route.request().method() === 'GET'
-      ? answer(route, 200, claimable(SLOT, '99999999-6666-4666-8666-666666666666'))
-      : route.continue(),
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
   );
   const sent = await mockSteps(page, {
     start: (route) => answer(route, 200, slotRecord('PROFILE_STARTED', 2)),
@@ -328,8 +324,10 @@ test('profile start: an invited technician starts the profile on the oldest open
   await checkAccessibility();
   await submit.click();
   await expect(page.getByTestId('profile-submitted')).toHaveText(
-    'Your profile is submitted. Fixora staff review it; nothing more is needed from you right now.',
+    'Your profile is submitted. Fixora staff review it.',
   );
+  // the existing card of the status the server returned, with its own copy
+  await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
   await expect(page.getByTestId('profile-start')).toHaveCount(0);
   await expect(page.getByTestId('profile-submit')).toHaveCount(0);
   await checkAccessibility();
@@ -344,7 +342,7 @@ test('profile start: an invited technician starts the profile on the oldest open
   expect(sent[0]?.key).not.toBe(sent[1]?.key);
 });
 
-test('profile start: a claim lost to someone else reloads the state once and says it could not be started', async ({
+test('profile start: a claim lost to someone else reloads the state once and, with nothing open any more, says so without a retry', async ({
   page,
   signInAs,
   checkAccessibility,
@@ -366,8 +364,9 @@ test('profile start: a claim lost to someone else reloads the state once and say
   await page.goto('/home');
   await page.getByRole('button', { name: 'Start your technician profile' }).click();
   const notice = page.getByTestId('profile-refused');
-  await expect(notice).toContainText('Your profile could not be started');
-  await expect(notice).toContainText('Try again.');
+  await expect(notice).toContainText('There is no open technician profile to start');
+  await expect(notice).toContainText("Ask your company's administrator");
+  await expect(notice).not.toContainText('Try again');
   await expect(notice).toBeFocused();
   await expect(page.locator('[data-state="no_technician_profile"]')).toBeVisible();
   expect(lists).toBe(2);

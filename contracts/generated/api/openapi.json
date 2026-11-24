@@ -12000,8 +12000,8 @@
     "/api/v1/contractors/{contractorId}/technicians/claimable": {
       "get": {
         "operationId": "listClaimableTechnicians",
-        "summary": "List the open technician slots the caller could claim",
-        "description": "ListClaimableTechnicians for the signed-in technician: the slots of this contractor with status INVITED and no person, oldest first, at most 20, each only its id, version and creation time, so the technician can claim one with createTechnicianProfile (FIX-SUP-002 D8: any technician-role member may claim any open slot; a slot holds no data). Empty when the caller already has a technician record in this contractor. Permission technician.self.read.",
+        "summary": "Read the open technician slot the caller could claim",
+        "description": "ListClaimableTechnicians for the signed-in technician: the oldest slot of this contractor with status INVITED and no person, as a list of at most one, with only its id and version, so the technician can claim it with createTechnicianProfile (FIX-SUP-002 D8: any technician-role member may claim any open slot; a slot holds no data). How many slots are open is not answered. Empty when the caller already has a technician record in this contractor, in any status. Permission technician.self.read.",
         "security": [
           {
             "bearerAuth": []
@@ -24050,7 +24050,7 @@
           },
           "technicians": {
             "type": "array",
-            "maxItems": 20,
+            "maxItems": 1,
             "items": {
               "$ref": "#/components/schemas/ClaimableTechnicianResponse"
             }
@@ -24062,8 +24062,7 @@
         "type": "object",
         "required": [
           "id",
-          "version",
-          "created_at"
+          "version"
         ],
         "additionalProperties": false,
         "properties": {
@@ -24073,10 +24072,6 @@
           },
           "version": {
             "type": "integer"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },

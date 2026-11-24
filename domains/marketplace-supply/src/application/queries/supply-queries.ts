@@ -42,9 +42,6 @@ import {
   toTradesResponse,
 } from './dto.js';
 
-/** The most open slots `listClaimableTechnicians` answers: the client claims the oldest. */
-export const CLAIMABLE_TECHNICIANS_LIMIT = 20;
-
 /**
  * The queries of specification section 8 (FIX-SUP-002 decisions D1, D3). Each reads on a
  * transaction of its own and returns a purpose-built DTO. Authorisation happened at the route
@@ -66,9 +63,9 @@ export interface SupplyQueries {
   /** The technician of a contractor who is this user (`GET .../technicians/me`). */
   getMyTechnician(contractorId: string, userId: string): Promise<TechnicianView>;
   /**
-   * The open slots of a contractor this user could claim with `createTechnicianProfile` (decision
-   * D8): `INVITED` with no person, oldest first, at most `CLAIMABLE_TECHNICIANS_LIMIT`. Empty when
-   * the user already holds a technician record of the contractor (the unique key allows one).
+   * The slot of a contractor this user could claim with `createTechnicianProfile` (decision D8):
+   * the oldest `INVITED` slot with no person, as a list of at most one. Empty when the user already
+   * holds a technician record of the contractor in any status (the unique key allows one).
    */
   listClaimableTechnicians(
     contractorId: string,
@@ -158,11 +155,11 @@ export function createSupplyQueries(
     listClaimableTechnicians: (contractorId, userId) =>
       read(async (tx) => {
         if ((await runtime.app.findTechnicianIdByUser(tx, contractorId, userId)) !== undefined) {
-          return toClaimableTechniciansResponse(contractorId, []);
+          return toClaimableTechniciansResponse(contractorId, undefined);
         }
         return toClaimableTechniciansResponse(
           contractorId,
-          await runtime.app.listClaimableTechnicians(tx, contractorId, CLAIMABLE_TECHNICIANS_LIMIT),
+          await runtime.app.oldestClaimableTechnician(tx, contractorId),
         );
       }),
 

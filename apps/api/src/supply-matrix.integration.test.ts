@@ -483,11 +483,15 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           method: 'GET',
           path: `/contractors/${c.a.id}/technicians/claimable`,
           ids: { technicians: [slot.id, claimed.id], contractors: [c.a.id] },
+          // authorisation only: both are allowed to read; what each is answered (the oldest open
+          // slot, or nothing for a record holder) is asserted in supply-routes.integration.test.ts
           allow: [
-            // a technician-role member with no record of their own sees the open slot (D8)
-            { label: 'a technician of A with no record yet', who: c.colleague, status: 200 },
-            // one who already holds a record is allowed and answered an empty list
-            { label: 'the technician of A who has a record', who: person, status: 200 },
+            {
+              label: 'a technician-role member of A with no record',
+              who: c.colleague,
+              status: 200,
+            },
+            { label: 'a technician-role member of A holding a record', who: person, status: 200 },
           ],
           deny: selfDeny(c),
           writes: false,

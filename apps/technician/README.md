@@ -24,9 +24,9 @@ with the same patterns as `apps/homeowner` (FIX-HO-001). Record: `docs/implement
 
 The context is read from the server and nothing else: `getOrganizationMemberships`, then
 `getMyTechnician` and `getContractor` per organization (`src/lib/context.ts`). On `/home` only, an
-organization that answers "no record" (404) is also asked `listClaimableTechnicians`; when it lists
-an open slot the screen offers "Start your technician profile" (`createTechnicianProfile` on the
-oldest slot), and a record in `PROFILE_STARTED` offers "Submit profile for review"
+organization that answers "no record" (404) is also asked `listClaimableTechnicians`; when it answers
+the company's oldest open slot the screen offers "Start your technician profile" (`createTechnicianProfile`
+on that slot), and a record in `PROFILE_STARTED` offers "Submit profile for review"
 (`submitTechnicianProfile`), each with one stored idempotency key per intent
 (`src/lib/profile-onboarding.ts`, `src/components/profile-onboarding.tsx`; FIX-VS-003 plan section 7.5). The client never
 compares a role key and never calls an administrator route; a refused or missing self read means

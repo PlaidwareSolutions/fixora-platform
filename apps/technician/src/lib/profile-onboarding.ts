@@ -112,7 +112,12 @@ export type StepSettled =
    */
   | { readonly kind: 'refused' }
   | { readonly kind: 'forbidden' }
-  /** No answer could be had (outage, timeout, offline, expired session): NOT final, the key is kept. */
+  /**
+   * The session was refused (401) after the one renewal: nothing was done. The app's in-place
+   * sign-in takes over; the key is kept, so the press after signing in again reuses it.
+   */
+  | { readonly kind: 'expired' }
+  /** No answer could be had (outage, timeout, offline): NOT final, the key is kept. */
   | { readonly kind: 'unconfirmed' }
   | { readonly kind: 'failed'; readonly state: ClientState; readonly reference: string };
 
@@ -122,7 +127,6 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'unavailable',
   'in_progress',
   'rate_limited',
-  'session_expired',
   // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
   'unexpected',
   'aborted',
@@ -135,9 +139,14 @@ export function settleStep(outcome: CommandOutcome<TechnicianResponse>): StepSet
     return { kind: 'refused' };
   }
   if (state === 'forbidden') return { kind: 'forbidden' };
+  if (state === 'session_expired') return { kind: 'expired' };
   if (NO_ANSWER.has(state)) return { kind: 'unconfirmed' };
   return { kind: 'failed', state, reference: failure.correlationId };
 }
 
-/** Only a definitive answer resolves the stored intent; "no answer" keeps the key for another try. */
-export const resolvesStep = (settled: StepSettled): boolean => settled.kind !== 'unconfirmed';
+/**
+ * Only a definitive answer of the step resolves the stored intent; "no answer" and a refused
+ * session keep the key for another try.
+ */
+export const resolvesStep = (settled: StepSettled): boolean =>
+  settled.kind !== 'unconfirmed' && settled.kind !== 'expired';
