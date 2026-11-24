@@ -477,7 +477,7 @@ All figures are reproduced by `node scripts/progress-metrics.mjs` against `main`
 
 | Metric | Value | Source |
 |---|---|---|
-| Catalog requirements, total | 227 | Master Requirements Catalog; it grew from 219 on 2026-11-04 (six new rows, pull request #195) and to 227 on 2026-11-07 (FIX-SEC-004 and FIX-ID-007), so the overall percentage dips with no work lost |
+| Catalog requirements, total | 229 | Master Requirements Catalog; it grew from 219 on 2026-11-04 (six new rows, pull request #195), to 227 on 2026-11-07 (FIX-SEC-004 and FIX-ID-007) and to 229 on 2026-11-23 (two Wave 6 rows, founder round 18), so the overall percentage dips with no work lost |
 | Requirements DONE (merged) | 104 | requirement status on `main` plus reachable implementation commit |
 | Requirements IN PROGRESS | 1 | FIX-VS-003: Part 1 merged, Part 2 (browser and Staging) remaining |
 | Requirements NOT STARTED | 122 | remainder |

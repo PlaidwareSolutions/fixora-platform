@@ -270,6 +270,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - Completed requirements remain in the catalog.
 - 2026-11-04 (owner-approved, Wave 2 plan): 6 rows added (FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B, FIX-HO-021; 219 to 225); FIX-OPSW-001 and FIX-OPSW-005 moved from Wave 8 to Wave 2; the Wave 2 dependency columns now carry the specification-derived dependencies (FIX identifiers). No ID was reused or renumbered.
 - 2026-11-07 (owner-approved, founder decision round 7, item 1): 2 rows added (FIX-SEC-004, Wave 2, staff sign-in hardening; FIX-ID-007, Wave 3, the Identity organization row W3-C1; 225 to 227). Wave totals are now `0=41,1=21,2=21,3=26,4=11,5=22,6=11,7=14,8=30,9=15,10=6,11=9`. No other row changed; W3-C2 to W3-C5 remain proposals. No ID was reused or renumbered.
+- 2026-11-23 (owner-approved, founder round 18, OD-W6-01): 2 Wave 6 rows added (FIX-COM-006, the payments provider port, W6-C3; FIX-SVC-006, the price on the technician-confirmed scope version, W6-C4; 227 to 229, Wave 6 from 12 to 14); the Wave 6 dependency columns now carry the real dependencies (W6-C1) and the claims cycle is reversed (W6-C2).
 
 # 5. Implementation Order
 
