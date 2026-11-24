@@ -8,6 +8,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
+import { EVERY_ROW, householdViewer } from './application.test-support.js';
 import { createFixtures, proofWorld } from './proving.test-support.js';
 
 /**
@@ -30,7 +31,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   });
   const fx = createFixtures(world, () => app);
 
-  test('the query inventory: six take a user or a viewer; four take none and are authorised at the route', () => {
+  test('the query inventory: nine take a user or a viewer; four take none and are authorised at the route', () => {
     const takesNoActor = [
       'getServiceRequest',
       'getMatchCandidates',
@@ -44,6 +45,10 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
       'getAppointment',
       'listMyAppointments',
       'listMyServiceRequests',
+      // FIX-FUL-007
+      'appointmentAssignee',
+      'getTechnicianAppointment',
+      'listMyAssignments',
     ];
     expect(Object.keys(app.queries).sort()).toEqual([...takesNoActor, ...takesActor].sort());
   });
@@ -85,18 +90,17 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   test('getAppointment: the homeowner viewer (the route checked the property) or the assigned technician; no other technician, no user without a row', async () => {
     const ctx = await fx.scheduled();
     const id = ctx.appointmentId ?? '';
-    expect((await app.queries.getAppointment(id, { kind: 'HOMEOWNER' })).id).toBe(id);
+    expect((await app.queries.getAppointment(id, householdViewer(randomUUID()))).id).toBe(id);
     expect(
-      (await app.queries.getAppointment(id, { kind: 'TECHNICIAN', userId: ctx.offeredTech.userId }))
-        .id,
+      (await app.queries.getTechnicianAppointment(ctx.offeredTech.userId, id, new Set())).id,
     ).toBe(id);
     for (const who of [ctx.otherTech.userId, ctx.requester, randomUUID()]) {
-      expect(
-        await refusedAlike(app.queries.getAppointment(id, { kind: 'TECHNICIAN', userId: who })),
-      ).toBe(NOT_PERMITTED);
+      expect(await refusedAlike(app.queries.getTechnicianAppointment(who, id, new Set()))).toBe(
+        NOT_PERMITTED,
+      );
     }
     expect(
-      await refusedAlike(app.queries.getAppointment(randomUUID(), { kind: 'HOMEOWNER' })),
+      await refusedAlike(app.queries.getAppointment(randomUUID(), householdViewer(randomUUID()))),
     ).toBe(NOT_PERMITTED);
   });
 
@@ -108,10 +112,13 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
     expect(await app.queries.listMyJobOffers(offerCtx.otherTech.userId)).toEqual([]);
     expect(await app.queries.listMyJobOffers(randomUUID())).toEqual([]);
 
-    const appointments = await app.queries.listMyAppointments(apptCtx.offeredTech.userId);
+    const appointments = await app.queries.listMyAppointments(
+      apptCtx.offeredTech.userId,
+      EVERY_ROW,
+    );
     expect(appointments.map((a) => a.id)).toContain(apptCtx.appointmentId);
-    expect(await app.queries.listMyAppointments(apptCtx.otherTech.userId)).toEqual([]);
-    expect(await app.queries.listMyAppointments(randomUUID())).toEqual([]);
+    expect(await app.queries.listMyAppointments(apptCtx.otherTech.userId, EVERY_ROW)).toEqual([]);
+    expect(await app.queries.listMyAppointments(randomUUID(), EVERY_ROW)).toEqual([]);
 
     const requests = await app.queries.listMyServiceRequests(offerCtx.requester);
     expect(requests.map((r) => r.id)).toEqual([offerCtx.requestId]);
@@ -139,12 +146,13 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
     const scheduled = await fx.scheduled();
     const sRequest = await world.loadRequest(scheduled.requestId);
     forbidden.push(sRequest.requesterUserId, sRequest.propertyId, sRequest.diagnosticCaseId);
-    answers.push(await app.queries.listMyAppointments(scheduled.offeredTech.userId));
+    answers.push(await app.queries.listMyAppointments(scheduled.offeredTech.userId, EVERY_ROW));
     answers.push(
-      await app.queries.getAppointment(scheduled.appointmentId ?? '', {
-        kind: 'TECHNICIAN',
-        userId: scheduled.offeredTech.userId,
-      }),
+      await app.queries.getTechnicianAppointment(
+        scheduled.offeredTech.userId,
+        scheduled.appointmentId ?? '',
+        new Set(),
+      ),
     );
     answers.push(
       await app.queries.getAssignment(scheduled.offeredTech.userId, scheduled.requestId),

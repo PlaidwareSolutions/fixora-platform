@@ -54,9 +54,34 @@ describe('the state table (FIX-HO-008 D7)', () => {
       version: 1,
       price: '$1',
     });
-    expect(view).toEqual({ id: ID, state: 'MATCHING', outcome: 'matching' });
+    expect(view).toEqual({
+      id: ID,
+      state: 'MATCHING',
+      outcome: 'matching',
+      currentAppointmentId: undefined,
+    });
     expect(readRequest({ id: 'x', state: 'MATCHING' })).toBeUndefined();
     expect(readRequest(null)).toBeUndefined();
+  });
+
+  it('FIX-FUL-007 D-6: reads the current appointment id the server names, only as a well-formed id', () => {
+    const APPT = '44444444-4444-4444-8444-444444444444';
+    expect(
+      readRequest({ id: ID, state: 'SCHEDULED', current_appointment_id: APPT })
+        ?.currentAppointmentId,
+    ).toBe(APPT);
+    for (const bad of [null, '', 'nonsense', 42, { id: APPT }, `${APPT} `]) {
+      expect(
+        readRequest({ id: ID, state: 'SCHEDULED', current_appointment_id: bad })
+          ?.currentAppointmentId,
+        JSON.stringify(bad),
+      ).toBeUndefined();
+    }
+    // an inherited key is not the server's answer
+    const inherited = Object.create({ current_appointment_id: APPT }) as Record<string, unknown>;
+    inherited.id = ID;
+    inherited.state = 'SCHEDULED';
+    expect(readRequest(inherited)?.currentAppointmentId).toBeUndefined();
   });
 });
 

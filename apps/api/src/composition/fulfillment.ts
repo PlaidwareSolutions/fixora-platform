@@ -178,12 +178,21 @@ export function createCandidatePoolAdapter(deps: CandidatePoolDeps): CandidatePo
 
 /**
  * Over Trust & Risk's facade (ADR-0011 S2, S3): `evaluatePolicy` is the one synchronous command,
- * and `readDecidedPolicyValues` reads the values of the version a decision named.
+ * `readDecidedPolicyValues` reads the values of the version a decision named, and `previewPolicy` is
+ * the non-persisting evaluation a read uses (FIX-FUL-007 D-2; ADR-0010 PE-22).
  */
 export function createFulfillmentPolicyAdapter(
-  facade: Pick<TrustRiskFacade, 'evaluatePolicy' | 'readDecidedPolicyValues'>,
+  facade: Pick<TrustRiskFacade, 'evaluatePolicy' | 'readDecidedPolicyValues' | 'previewPolicy'>,
 ): FulfillmentPolicyPort {
   return Object.freeze({
+    // FIX-FUL-007 D-2: the visit allowance previews the scheduling policy; nothing is recorded
+    preview: (request: Parameters<NonNullable<FulfillmentPolicyPort['preview']>>[0]) =>
+      facade.previewPolicy({
+        policyName: request.policyName,
+        subject: request.subject,
+        scope: request.scope,
+        context: request.context,
+      }),
     evaluate: (request: Parameters<FulfillmentPolicyPort['evaluate']>[0]) =>
       facade.evaluatePolicy({
         policyName: request.policyName,

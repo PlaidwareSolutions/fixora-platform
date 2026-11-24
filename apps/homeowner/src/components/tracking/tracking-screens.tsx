@@ -1,7 +1,7 @@
 'use client';
 
 import { isUuid } from '@fixora/api-client';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -42,7 +42,6 @@ function AppointmentPanel({
   readonly onChanged: () => void;
 }) {
   const { api } = useServices();
-  const router = useRouter();
   const { state, retry } = useRevalidatingLoad<{
     readonly model: AppointmentView | undefined;
     readonly technician: ReturnType<typeof readTechnician>;
@@ -137,19 +136,12 @@ function AppointmentPanel({
         focusOnMount={refocus}
         onReschedule={(w) => {
           void reschedule(w).then((replacement) => {
-            afterReschedule(
-              replacement,
-              { requestId, appointmentId },
-              {
-                setMode,
-                setConfirmed,
-                retryAppointment: retry,
-                retryRequest: onChanged,
-                replaceTo: (href) => {
-                  router.replace(href);
-                },
-              },
-            );
+            afterReschedule(replacement, {
+              setMode,
+              setConfirmed,
+              retryAppointment: retry,
+              retryRequest: onChanged,
+            });
           });
         }}
         onCancel={(code) => {
@@ -159,9 +151,6 @@ function AppointmentPanel({
               setConfirmed,
               retryAppointment: retry,
               retryRequest: onChanged,
-              replaceTo: (href) => {
-                router.replace(href);
-              },
             });
           });
         }}
@@ -171,14 +160,12 @@ function AppointmentPanel({
   );
 }
 
-/** `/diagnose/request?request=<uuid>[&appointment=<uuid>]`: the server's state of one request, polled only while it can change. */
-function RequestScreen({
-  requestId,
-  appointmentId,
-}: {
-  readonly requestId: string;
-  readonly appointmentId: string | undefined;
-}) {
+/**
+ * `/diagnose/request?request=<uuid>`: the server's state of one request, polled only while it can
+ * change. The appointment card is the one the request names as current (FIX-FUL-007 D-6, D-9), never
+ * one taken from the address.
+ */
+function RequestScreen({ requestId }: { readonly requestId: string }) {
   const { api, reporter } = useServices();
   const { state, retry } = useRevalidatingLoad(async (correlationId) => {
     const answer = await api.call('getServiceRequest', {
@@ -186,11 +173,16 @@ function RequestScreen({
       correlationId,
     });
     if (!answer.ok) return answer;
-    // the allowlist: only the id and the state's outcome leave this function
+    // the allowlist: only the id, the state's outcome and the current appointment id leave this function
     const view = readRequest(answer.data);
     return {
       ok: true,
-      data: view ?? { id: requestId, state: '', outcome: 'neutral' as const },
+      data: view ?? {
+        id: requestId,
+        state: '',
+        outcome: 'neutral' as const,
+        currentAppointmentId: undefined,
+      },
     } as const;
   }, `request:${requestId}`);
   const [tick, setTick] = useState(0);
@@ -238,6 +230,7 @@ function RequestScreen({
       <StateView state={state.state} reference={state.failure.correlationId} onRetry={retry} />
     );
   }
+  const appointmentId = state.data.currentAppointmentId;
   const showAppointment =
     appointmentId !== undefined &&
     (state.data.outcome === 'assigned' || state.data.outcome === 'scheduled');
@@ -259,11 +252,8 @@ function RequestScreen({
 function RequestEntry() {
   const params = useSearchParams();
   const requestId = params.get('request');
-  const appointment = params.get('appointment');
   if (requestId === null || !isUuid(requestId)) return <StateView state="not_found" />;
-  // a malformed appointment id is no appointment: the request still shows
-  const appointmentId = appointment !== null && isUuid(appointment) ? appointment : undefined;
-  return <RequestScreen requestId={requestId} appointmentId={appointmentId} />;
+  return <RequestScreen requestId={requestId} />;
 }
 
 export function RequestPage() {

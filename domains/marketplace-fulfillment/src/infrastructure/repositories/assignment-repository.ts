@@ -20,7 +20,7 @@ import {
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
 import { FULFILLMENT_ADMISSION_WITHDRAWN } from '../../domain/errors/fulfillment-rule-errors.js';
-import { assertTransaction, saveVersioned, write } from './sql.js';
+import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
  * The Assignment repository (FIX-FUL-001 decisions D-1, D-3, D-10). Exactly one active assignment
@@ -131,6 +131,40 @@ export function createAssignmentRepository(): AssignmentRepository {
         )
       ).rows[0];
       return row === undefined ? undefined : toAssignment(row);
+    },
+
+    async listLiveAssignmentsForTechnicians(tx: Transaction, technicianIds, limit, afterId) {
+      const operation = 'listLiveAssignmentsForTechnicians';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(technicianIds) && technicianIds.length > 0 && technicianIds.every(isUuid),
+        operation,
+        'technicianIds',
+        'a non-empty array of lowercase uuids',
+      );
+      assertThat(
+        afterId === undefined || isUuid(afterId),
+        operation,
+        'afterId',
+        'a lowercase uuid',
+      );
+      const ids = [...technicianIds];
+      const page = assertLimit(limit, operation);
+      // keyset page (FIX-FUL-007 D-7): the cursor row is looked up among the same technician rows, so
+      // another technician's assignment id as a cursor matches nothing and yields an empty page
+      const { rows } = await tx.query<AssignmentRow>(
+        afterId === undefined
+          ? `SELECT ${COLUMNS} FROM fulfillment.assignments
+             WHERE technician_id = ANY($1::uuid[]) AND ended_at IS NULL
+             ORDER BY assigned_at, id LIMIT $2`
+          : `SELECT ${COLUMNS} FROM fulfillment.assignments a
+             WHERE a.technician_id = ANY($1::uuid[]) AND a.ended_at IS NULL
+               AND (a.assigned_at, a.id) > (SELECT c.assigned_at, c.id FROM fulfillment.assignments c
+                                            WHERE c.id = $3 AND c.technician_id = ANY($1::uuid[]))
+             ORDER BY a.assigned_at, a.id LIMIT $2`,
+        afterId === undefined ? [ids, page] : [ids, page, afterId],
+      );
+      return Object.freeze(rows.map(toAssignment));
     },
 
     async endAssignment(tx: Transaction, next) {

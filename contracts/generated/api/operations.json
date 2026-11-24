@@ -5467,6 +5467,37 @@
       ]
     },
     {
+      "operationId": "getTechnicianAppointment",
+      "method": "GET",
+      "path": "/api/v1/technician/appointments/{appointmentId}",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "FULFILLMENT_ACTOR_NOT_PERMITTED",
+        "FULFILLMENT_PORT_UNAVAILABLE",
+        "FULFILLMENT_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "markTechnicianArrived",
       "method": "POST",
       "path": "/api/v1/technician/appointments/{appointmentId}/arrived",
@@ -5688,6 +5719,37 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "VERSION_CONFLICT"
+      ]
+    },
+    {
+      "operationId": "listMyAssignments",
+      "method": "GET",
+      "path": "/api/v1/technician/assignments",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "FULFILLMENT_ACTOR_NOT_PERMITTED",
+        "FULFILLMENT_PORT_UNAVAILABLE",
+        "FULFILLMENT_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
       ]
     },
     {

@@ -1,5 +1,6 @@
 import { type PermissionDefinition, definePermission } from '@fixora/platform-auth';
 
+import type { VisitAction, VisitSide } from '../../domain/state-machines/visit-allowance.js';
 import { DOMAIN } from './runtime.js';
 
 /**
@@ -134,3 +135,21 @@ export const FULFILLMENT_PERMISSIONS: readonly FulfillmentPermission[] = Object.
   TECHNICIAN_APPOINTMENT_PROGRESS,
   TECHNICIAN_LOCATION_UPDATE,
 ]);
+
+/**
+ * FIX-FUL-007 (plan section 2): the permission of the route that serves each visit action, per side.
+ * The visit allowance lists an action only when the viewer holds this permission on the resource
+ * (the route asks the authorizer), so a word is never offered that the route would refuse. The
+ * route table is held to this map by `routes/fulfillment.test.ts`.
+ */
+export const VISIT_ACTION_PERMISSIONS: Readonly<
+  Record<VisitSide, Readonly<Partial<Record<VisitAction, FulfillmentPermission>>>>
+> = Object.freeze({
+  HOMEOWNER: Object.freeze({ RESCHEDULE: APPOINTMENT_RESCHEDULE, CANCEL: APPOINTMENT_CANCEL }),
+  TECHNICIAN: Object.freeze({
+    RESCHEDULE: TECHNICIAN_APPOINTMENT_RESCHEDULE,
+    CANCEL: TECHNICIAN_APPOINTMENT_CANCEL,
+    MARK_EN_ROUTE: TECHNICIAN_APPOINTMENT_PROGRESS,
+    MARK_ARRIVED: TECHNICIAN_APPOINTMENT_PROGRESS,
+  }),
+});

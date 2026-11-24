@@ -10,7 +10,7 @@ import { appointmentRepository } from '../../infrastructure/repositories/appoint
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
-import { at } from './application.test-support.js';
+import { EVERY_ROW, at } from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -774,9 +774,9 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
         }),
       );
     }
-    expect(await app.queries.listMyAppointments(t.userId)).toHaveLength(2);
+    expect(await app.queries.listMyAppointments(t.userId, EVERY_ROW)).toHaveLength(2);
     // the other user is neither row
     const stranger = world.technician();
-    expect(await app.queries.listMyAppointments(stranger.userId)).toEqual([]);
+    expect(await app.queries.listMyAppointments(stranger.userId, EVERY_ROW)).toEqual([]);
   });
 });

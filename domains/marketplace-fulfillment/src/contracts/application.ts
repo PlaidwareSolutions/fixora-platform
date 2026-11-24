@@ -86,18 +86,25 @@ import {
   type FulfillmentRuntime,
 } from '../application/commands/runtime.js';
 import {
-  type AppointmentViewer,
+  type AssignmentPage,
+  type HomeownerAppointmentViewer,
+  type TechnicianRowScope,
+  appointmentAssignee,
+  authorisedTechnicianRows,
   getAppointment,
   getAssignment,
   getJobOffer,
   getMatchCandidates,
   getServiceRequest,
+  getTechnicianAppointment,
   getTechnicianEta,
   listMyAppointments,
+  listMyAssignments,
   listMyJobOffers,
   listMyServiceRequests,
   listOpenDispatchExceptions,
 } from '../application/queries/queries.js';
+import type { VisitAction } from '../domain/state-machines/visit-allowance.js';
 import { isUuid } from '../domain/value-objects/checks.js';
 import { appointmentRepository } from '../infrastructure/repositories/appointment-repository.js';
 import { assignmentRepository } from '../infrastructure/repositories/assignment-repository.js';
@@ -180,19 +187,34 @@ export type {
 } from '../application/commands/jobs.js';
 export { MATCHING_JOB_KEY, OFFER_EXPIRY_JOB_KEY } from '../application/commands/runtime.js';
 export type {
-  AppointmentViewer,
+  AssignmentPage,
   DispatchExceptionDto,
+  HomeownerAppointmentViewer,
   MatchCandidateDto,
+  TechnicianAssignmentListDto,
   TechnicianEtaDto,
+  TechnicianRowScope,
 } from '../application/queries/queries.js';
+export {
+  SIDE_ACTIONS,
+  VISIT_ACTIONS,
+  type VisitAction,
+  type VisitSide,
+} from '../domain/state-machines/visit-allowance.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
 export type {
   AppointmentDto,
   AssignmentDto,
+  HomeownerAppointmentAllowanceDto,
+  HomeownerAppointmentDto,
+  HomeownerServiceRequestDto,
+  TechnicianAppointmentDto,
   TechnicianAssignmentDto,
+  TechnicianAssignmentListItemDto,
   TechnicianOfferDto,
 } from '../domain/aggregates/dto.js';
+export type { PolicyPreview, PolicyPreviewRequest } from '../application/ports/policy.js';
 export type { AppointmentSide } from '../application/commands/appointment-commands.js';
 
 /**
@@ -329,11 +351,36 @@ export interface FulfillmentApplication {
     readonly getJobOffer: (userId: string, offerId: string) => ReturnType<typeof getJobOffer>;
     readonly listMyJobOffers: (userId: string) => ReturnType<typeof listMyJobOffers>;
     readonly getAssignment: (userId: string, requestId: string) => ReturnType<typeof getAssignment>;
+    /** FIX-FUL-007: the household's read, with what this viewer may do now (the homeowner shape). */
     readonly getAppointment: (
       appointmentId: string,
-      viewer: AppointmentViewer,
+      viewer: HomeownerAppointmentViewer,
     ) => ReturnType<typeof getAppointment>;
-    readonly listMyAppointments: (userId: string) => ReturnType<typeof listMyAppointments>;
+    /**
+     * FIX-FUL-007 D-5: proves the caller owns the technician row of the appointment's LIVE assignment
+     * and returns it (the route's organization); every other case is the one refusal.
+     */
+    readonly appointmentAssignee: (
+      userId: string,
+      appointmentId: string,
+    ) => ReturnType<typeof appointmentAssignee>;
+    /** FIX-FUL-007 D-5: the assignee's read, with the server's words (`permitted`: asked by the route). */
+    readonly getTechnicianAppointment: (
+      userId: string,
+      appointmentId: string,
+      permitted: ReadonlySet<VisitAction>,
+    ) => ReturnType<typeof getTechnicianAppointment>;
+    /** FIX-FUL-007 D-8: `scope` names the organizations the caller is authorised in, per technician row. */
+    readonly listMyAppointments: (
+      userId: string,
+      scope: TechnicianRowScope,
+    ) => ReturnType<typeof listMyAppointments>;
+    /** FIX-FUL-007 D-7: every live job of the caller, offer-born and staff-assigned, one keyset page. */
+    readonly listMyAssignments: (
+      userId: string,
+      scope: TechnicianRowScope,
+      page: AssignmentPage,
+    ) => ReturnType<typeof listMyAssignments>;
     readonly getTechnicianEta: (requestId: string) => ReturnType<typeof getTechnicianEta>;
   };
   readonly lookups: {
@@ -451,7 +498,19 @@ export function composeFulfillmentApplication(
       read((tx) => getAssignment(runtime, tx, userId, requestId)),
     getAppointment: (appointmentId, viewer) =>
       read((tx) => getAppointment(runtime, tx, appointmentId, viewer)),
-    listMyAppointments: (userId) => read((tx) => listMyAppointments(runtime, tx, userId)),
+    appointmentAssignee: (userId, appointmentId) =>
+      read((tx) => appointmentAssignee(runtime, tx, userId, appointmentId)),
+    getTechnicianAppointment: (userId, appointmentId, permitted) =>
+      read((tx) => getTechnicianAppointment(runtime, tx, userId, appointmentId, permitted)),
+    // the organizations are resolved BEFORE the read transaction opens (no authorizer call inside it)
+    listMyAppointments: async (userId, scope) => {
+      const rows = await authorisedTechnicianRows(runtime, userId, scope);
+      return read((tx) => listMyAppointments(runtime, tx, rows));
+    },
+    listMyAssignments: async (userId, scope, page) => {
+      const rows = await authorisedTechnicianRows(runtime, userId, scope);
+      return read((tx) => listMyAssignments(runtime, tx, rows, page));
+    },
     getTechnicianEta: (requestId) => read((tx) => getTechnicianEta(runtime, tx, requestId)),
   });
   const lookups: FulfillmentApplication['lookups'] = Object.freeze({

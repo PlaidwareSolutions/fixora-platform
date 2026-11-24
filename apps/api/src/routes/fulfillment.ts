@@ -25,9 +25,14 @@ import {
   TECHNICIAN_APPOINTMENT_SCHEDULE,
   TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
   TECHNICIAN_LOCATION_UPDATE,
+  type TechnicianRowScope,
+  VISIT_ACTION_PERMISSIONS,
+  type VisitAction,
+  type VisitSide,
 } from '@fixora/domain-marketplace-fulfillment/application';
+import { AUTH_FORBIDDEN, type AuthorizationResource, authorize } from '@fixora/platform-auth';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
-import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 import type { JsonValue } from '@fixora/shared-types';
 
 import {
@@ -102,6 +107,16 @@ function error(code: string): ErrorDefinition {
 }
 const REQUEST_INVALID = error('FULFILLMENT_REQUEST_INVALID');
 const NOT_FOUND = error('FULFILLMENT_SERVICE_REQUEST_NOT_FOUND');
+/** The page bound of the technician's job list (input hygiene, the domain's `LIST_LIMIT`). */
+const MAX_PAGE = 50;
+
+function pageLimit(value: string | null): number {
+  if (value === null) return MAX_PAGE;
+  if (!/^[0-9]{1,3}$/.test(value)) throw requestInvalid(['limit']);
+  const limit = Number(value);
+  if (limit < 1 || limit > MAX_PAGE) throw requestInvalid(['limit']);
+  return limit;
+}
 
 const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   REQUEST_INVALID,
@@ -193,7 +208,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
      * age: ADR-0014's technician rule (12 hours) is declared by the `technician.self.*` surface only, and
      * extending it to these routes is the lead's call (recorded in plan Appendix F).
      */
-    readonly technician?: 'offer' | 'appointment' | 'request' | 'assigned' | 'self';
+    readonly technician?:
+      'offer' | 'appointment' | 'request' | 'assigned' | 'own-appointment' | 'self';
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse> | ApiResponse;
   }): RouteDefinition {
@@ -239,10 +255,85 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
    * shape of the property-typed routes). An unknown resource resolves to nothing, so it is denied like
    * another company's.
    */
+  /**
+   * FIX-FUL-007 (plan section 2): the visit actions whose route permission the caller holds on the
+   * resource, asked of the authorizer now, so the allowance never lists a word the action's route
+   * would refuse. A deny is "not held"; an outage propagates (the read fails rather than guessing).
+   */
+  async function heldActions(
+    request: ApiRequest,
+    side: VisitSide,
+    target: { readonly resource: AuthorizationResource } | { readonly organizationId: string },
+  ): Promise<ReadonlySet<VisitAction>> {
+    const held = new Set<VisitAction>();
+    for (const [action, holder] of Object.entries(VISIT_ACTION_PERMISSIONS[side])) {
+      try {
+        await authorize(
+          { principal: request.principal, permission: holder.permission, ...target },
+          { authorizer: request.authorizer },
+        );
+        held.add(action as VisitAction);
+      } catch (failure) {
+        if (isAppError(failure) && failure.code === AUTH_FORBIDDEN.code) continue;
+        throw failure;
+      }
+    }
+    return held;
+  }
+
+  /**
+   * FIX-FUL-007 D-8: the organizations of a technician list. For each of the caller's technician rows,
+   * the row's contractor (Supply confirms it) must authorise `technician.appointment.read` for the
+   * caller, else the row is left out; the action permissions held there come with it. One authorizer
+   * round per contractor, all before the read transaction opens.
+   */
+  function technicianRowScope(request: ApiRequest): TechnicianRowScope {
+    const byContractor = new Map<string, Promise<ReadonlySet<VisitAction> | undefined>>();
+    const decide = async (organizationId: string) => {
+      try {
+        await authorize(
+          {
+            principal: request.principal,
+            permission: TECHNICIAN_APPOINTMENT_READ.permission,
+            organizationId,
+          },
+          { authorizer: request.authorizer },
+        );
+      } catch (failure) {
+        if (isAppError(failure) && failure.code === AUTH_FORBIDDEN.code) return undefined;
+        throw failure;
+      }
+      return heldActions(request, 'TECHNICIAN', { organizationId });
+    };
+    return async (technicianId) => {
+      const contractorId = await contractorOfTechnician(technicianId);
+      if (contractorId === undefined) return undefined;
+      let answer = byContractor.get(contractorId);
+      if (answer === undefined) {
+        answer = decide(contractorId);
+        byContractor.set(contractorId, answer);
+      }
+      return answer;
+    };
+  }
+
   function organizationOf(
-    kind: 'offer' | 'appointment' | 'request' | 'assigned' | 'self',
+    kind: 'offer' | 'appointment' | 'request' | 'assigned' | 'own-appointment' | 'self',
   ): (request: ApiRequest) => Promise<string | undefined> {
     return async (request) => {
+      if (kind === 'own-appointment') {
+        // FIX-FUL-007 D-5: the caller's own appointment of a LIVE assignment is proved BEFORE the
+        // organization is named, with the one `FULFILLMENT_ACTOR_NOT_PERMITTED` for an unknown
+        // appointment, a colleague's, another company's, a user who is no technician and the
+        // displaced technician of an ended assignment: byte-identical bodies, no existence oracle
+        const actor = request.actor;
+        if (actor?.kind !== 'user') return undefined;
+        const technicianId = await queries.appointmentAssignee(
+          actor.id,
+          pathId(request, 'appointmentId', 'appointment_id'),
+        );
+        return contractorOfTechnician(technicianId);
+      }
       if (kind === 'assigned') {
         // FIX-TECH-006: the live assignment is proved BEFORE the organization is named, with the one
         // `FULFILLMENT_ACTOR_NOT_PERMITTED` for every case that is not the caller's own live
@@ -549,12 +640,17 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       permission: SERVICE_REQUEST_READ,
       resource: onAppointment,
       errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
-      handle: async (request) =>
-        ok(
+      handle: async (request) => {
+        // FIX-FUL-007: what THIS viewer may do now, in the homeowner's shape; the permissions are
+        // asked on the same property resource the action routes authorise on
+        const resource = await onAppointment(request);
+        return ok(
           await queries.getAppointment(pathId(request, 'appointmentId', 'appointment_id'), {
-            kind: 'HOMEOWNER',
+            userId: actingUser(request).userId,
+            permitted: await heldActions(request, 'HOMEOWNER', { resource }),
           }),
-        ),
+        );
+      },
     }),
     route({
       method: 'GET',
@@ -666,8 +762,65 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       permission: TECHNICIAN_APPOINTMENT_READ,
       technician: 'self',
       errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
+      // FIX-FUL-007 D-8: only the rows of organizations the caller is authorised in, each with the
+      // server's words for what the caller may do now
       handle: async (request) =>
-        ok({ appointments: await queries.listMyAppointments(actingUser(request).userId) }),
+        ok({
+          appointments: await queries.listMyAppointments(
+            actingUser(request).userId,
+            technicianRowScope(request),
+          ),
+        }),
+    }),
+    route({
+      method: 'GET',
+      path: '/technician/appointments/:appointmentId',
+      operationId: 'getTechnicianAppointment',
+      permission: TECHNICIAN_APPOINTMENT_READ,
+      technician: 'own-appointment',
+      errors: [
+        REQUEST_INVALID,
+        error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const userId = actingUser(request).userId;
+        const appointmentId = pathId(request, 'appointmentId', 'appointment_id');
+        // proved again at read time (the organization resolver proved it before authorising), and the
+        // read itself proves it once more inside its transaction
+        const technicianId = await queries.appointmentAssignee(userId, appointmentId);
+        const organizationId = await contractorOfTechnician(technicianId);
+        const permitted =
+          organizationId === undefined
+            ? new Set<VisitAction>()
+            : await heldActions(request, 'TECHNICIAN', { organizationId });
+        return ok(await queries.getTechnicianAppointment(userId, appointmentId, permitted));
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/technician/assignments',
+      operationId: 'listMyAssignments',
+      permission: TECHNICIAN_APPOINTMENT_READ,
+      technician: 'self',
+      errors: [
+        REQUEST_INVALID,
+        error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+      ],
+      // FIX-FUL-007 D-7: every live job of the caller, offer-born and staff-assigned, in the
+      // organizations the caller is authorised in; one keyset page bounded in SQL
+      handle: async (request) => {
+        const limit = pageLimit(request.query.get('limit'));
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(
+          await queries.listMyAssignments(actingUser(request).userId, technicianRowScope(request), {
+            limit,
+            ...(after === undefined ? {} : { after }),
+          }),
+        );
+      },
     }),
     route({
       method: 'GET',

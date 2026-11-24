@@ -1,4 +1,4 @@
-import type { ApiFailure, ApiResult, AppointmentResponse } from '@fixora/api-client';
+import type { ApiFailure, ApiResult, TechnicianAppointmentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -13,13 +13,15 @@ import {
   toView,
 } from './appointments';
 
-const row = (over: Record<string, unknown> = {}): AppointmentResponse => ({
+// FIX-FUL-007: the contract now carries the server's words; a row states none unless a test says so
+const row = (over: Record<string, unknown> = {}): TechnicianAppointmentResponse => ({
   id: 'a1',
   service_request_id: 'r1',
   state: 'SCHEDULED',
   window_starts_at: '2030-01-05T15:00:00Z',
   window_ends_at: '2030-01-05T17:00:00Z',
   version: 3,
+  allowed_actions: [],
   ...over,
 });
 
@@ -81,7 +83,10 @@ describe('the appointment view model is a strict allowlist (FIX-TECH-004 D2)', (
   });
 
   it('names exactly the two reads', () => {
-    expect([...APPOINTMENT_OPERATIONS].sort()).toEqual(['getAppointment', 'listMyAppointments']);
+    expect([...APPOINTMENT_OPERATIONS].sort()).toEqual([
+      'getTechnicianAppointment',
+      'listMyAppointments',
+    ]);
   });
 });
 
@@ -188,26 +193,18 @@ describe('the reads', () => {
     const down = await loadAppointments(scripted(refusal(503, 'DATABASE_UNAVAILABLE')).api, 'c');
     expect(down.ok).toBe(false);
   });
-  it('the detail reads getAppointment; a refusal falls back to the technician list by id', async () => {
-    const direct = scripted(ok(row()));
+  it('the detail reads the technician own read (FIX-FUL-007 D-5) and nothing else', async () => {
+    const direct = scripted(ok(row({ allowed_actions: ['CANCEL', 'RESCHEDULE'] })));
     const one = await loadAppointment(direct.api, 'a1', 'c');
     expect(one.ok && one.data.id).toBe('a1');
-    expect(direct.seen).toEqual(['getAppointment']);
-    const fallback = scripted(
-      refusal(403, 'AUTH_FORBIDDEN'),
-      ok({ appointments: [row({ id: 'z' }), row()] }),
-    );
-    const found = await loadAppointment(fallback.api, 'a1', 'c');
-    expect(found.ok && found.data.id).toBe('a1');
-    expect(fallback.seen).toEqual(['getAppointment', 'listMyAppointments']);
+    expect(one.ok && one.data.allowed).toEqual(['CANCEL', 'RESCHEDULE']);
+    expect(direct.seen).toEqual(['getTechnicianAppointment']);
   });
-  it('a row missing from the list is the same refusal; an outage is not turned into one', async () => {
-    const missing = await loadAppointment(
-      scripted(refusal(403, 'AUTH_FORBIDDEN'), ok({ appointments: [row({ id: 'z' })] })).api,
-      'a1',
-      'c',
-    );
+  it('a refusal is the answer: no list is read in its place; an outage stays an outage', async () => {
+    const refused = scripted(refusal(403, 'FULFILLMENT_ACTOR_NOT_PERMITTED'));
+    const missing = await loadAppointment(refused.api, 'a1', 'c');
     expect(!missing.ok && missing.failure.kind === 'api' && missing.failure.status).toBe(403);
+    expect(refused.seen).toEqual(['getTechnicianAppointment']);
     const outage = await loadAppointment(
       scripted(refusal(503, 'DATABASE_UNAVAILABLE')).api,
       'a1',

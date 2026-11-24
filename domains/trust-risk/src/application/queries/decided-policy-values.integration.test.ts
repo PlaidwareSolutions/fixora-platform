@@ -128,4 +128,46 @@ describe('readDecidedPolicyValues', () => {
     });
     expect(answer.values.requiredCredentialCodes).toEqual(['FIXTURE_CODE']);
   });
+
+  test('FIX-FUL-007 D-2: the facade preview answers the active version and records nothing; with no active version it is refused like an evaluation', async () => {
+    const counts = async () =>
+      db().transaction(async (tx) => ({
+        decisions: (
+          await tx.query<{ n: string }>('SELECT count(*)::text AS n FROM risk.policy_decisions')
+        ).rows[0]?.n,
+        audit: (
+          await tx.query<{ n: string }>('SELECT count(*)::text AS n FROM platform.audit_events')
+        ).rows[0]?.n,
+      }));
+    const request = {
+      policyName: POLICY,
+      subject: { type: 'technician', id: randomUUID() },
+      scope: { geography: {} },
+      context: { subjectKind: 'technician' },
+    };
+    // the ACTIVE version of the previous test is the one resolved
+    const before = await counts();
+    const answer = await facade([]).previewPolicy(request);
+    expect(answer.policyName).toBe(POLICY);
+    expect(answer.policyVersion).toMatch(/^v[1-9][0-9]*$/);
+    expect(['allow', 'deny', 'review']).toContain(answer.outcome);
+    expect(Object.keys(answer).sort()).toEqual(
+      ['outcome', 'policyName', 'policyVersion', 'reasonCodes'].sort(),
+    );
+    expect(await counts()).toEqual(before);
+    // a context outside the schema is refused before any read, exactly as EvaluatePolicy refuses it
+    await expect(facade([]).previewPolicy({ ...request, context: {} })).rejects.toMatchObject({
+      code: 'POLICY_CONTEXT_INVALID',
+    });
+    // retire every version: the preview then fails closed with the no-active-version refusal
+    await db().transaction((tx) =>
+      tx.query(
+        "UPDATE risk.policy_versions SET state = 'RETIRED', effective_to = now() WHERE state = 'ACTIVE'",
+      ),
+    );
+    await expect(facade([]).previewPolicy(request)).rejects.toMatchObject({
+      code: 'POLICY_UNRESOLVED',
+    });
+    expect(await counts()).toEqual(before);
+  });
 });
