@@ -127,12 +127,79 @@ Nothing is invented.
 
 ## 8. Break-by-hand record
 
-Filled in at completion.
+Each rule was broken once by hand (a scripted one-edit mutation of the named file), the named suite was run on local PostgreSQL 16 against `fixora_test_svc001`, it failed, and the file was restored (the tree matched the committed content afterwards). **41 of 41 caught.** Two rows needed a note: row 31 is refused one gate earlier, by `db:validate` (`MIGRATION_FOREIGN_SCHEMA_REFERENCE`); the suite's `beforeAll` also fails, so the schema test's cross-schema check stays a second line behind the validator. Row 40 was first run as a rename of the class id, which the domain test does not see (that rename is caught by `platform/retention` `registry.contract.test.ts`, which pins the ids); it was rerun as a change of the class's table and caught.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | One work order per assignment key removed | `work-order-repository.integration` |
+| 2 | Work-order identity guard removed (assignment) | `work-order-repository.integration` |
+| 3 | Work-order DELETE guard removed | `work-order-repository.integration` |
+| 4 | `AI_INFERRED` allowed as a finding source (invariant 1) | `work-order-repository.integration` |
+| 5 | Finding author no longer held to the work-order technician | `work-order-repository.integration` |
+| 6 | Finding superseded twice (supersedes key removed) | `work-order-repository.integration` |
+| 7 | Finding text bound widened to 5000 | `work-order-repository.integration` |
+| 8 | Scope-version append-only trigger removed (invariant 2) | `work-order-repository.integration` |
+| 9 | Scope-version lineage CHECK removed | `work-order-repository.integration` |
+| 10 | Scope-version number key removed | `work-order-repository.integration` |
+| 11 | Scope version appended without the work-order compare-and-set | `work-order-repository.integration` |
+| 12 | Scope version confirmed twice | `work-order-repository.integration` |
+| 13 | Work task under another order's scope version | `work-order-repository.integration` |
+| 14 | Part superseded twice | `work-order-repository.integration` |
+| 15 | Zero quantity allowed | `work-order-repository.integration` |
+| 16 | Second technician completion allowed | `work-order-repository.integration` |
+| 17 | Sign-off of another order's completion | `work-order-repository.integration` |
+| 18 | Outcome TRUNCATE guard removed | `schema.integration` |
+| 19 | Work-order save ignores the version | `work-order-repository.integration` |
+| 20 | A decided scope change may be decided again (invariant 4) | `scope-change-repository.integration` |
+| 21 | A proposed version in two changes | `scope-change-repository.integration` |
+| 22 | Base equal to proposed allowed | `scope-change-repository.integration` |
+| 23 | A decision before the request allowed | `scope-change-repository.integration` |
+| 24 | Scope-change decision ignores the version (stale approval, invariant 4) | `scope-change-repository.integration` |
+| 25 | `WITHDRAWN` added to the scope-change statuses (OD-W5-06) | `schema.integration` |
+| 26 | Evidence object key no longer held to its work order and kind | `completion-evidence-repository.integration` |
+| 27 | Evidence upload facts rewritable | `completion-evidence-repository.integration` |
+| 28 | Evidence processing may go back | `completion-evidence-repository.integration` |
+| 29 | A deleted object may come back | `completion-evidence-repository.integration` |
+| 30 | Evidence classification may be lowered at insert | `completion-evidence-repository.integration` |
+| 31 | A foreign key into `fulfillment` | `db:validate` and the suite set-up (see above) |
+| 32 | A `price_amount` column on scope versions (OD-W5-04) | `schema.integration` |
+| 33 | Serial-number classification comment removed | `schema.integration` |
+| 34 | A version column on a history table | `schema.integration` |
+| 35 | A state added to `WORK_ORDER_STATES` | `vocabulary.test` |
+| 36 | A repository exported from `public.ts` | `public.contract` |
+| 37 | Transaction check dropped from `listFindings` | `transaction-required.test` |
+| 38 | A repository statement reads another schema | `boundary.test` |
+| 39 | Work-order DTO leaks the technician id | `dto.test` |
+| 40 | Retention class of `service.service_outcomes` pointed elsewhere | `retention.test` |
+| 41 | Evidence retention class lowered to CONFIDENTIAL | `retention.test` |
+
+Not broken by hand: the log-needle test (it passes only while no repository logs row content, which it asserts); the D-26 upgrade case (it is an end-to-end proof, not a single rule).
 
 ## 9. Validation (real numbers)
 
-Filled in at completion.
+Run on the branch head with local PostgreSQL 16 (`fixora_test_svc001`) and Redis database 11:
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | up to date (the lockfile importer for the domain was edited by hand: offline resolution cannot run `pnpm install` without the network) |
+| `pnpm build` | 53 of 53 tasks successful |
+| `pnpm lint` (workspace validator, secrets scan, root lint, every package) | 86 of 86 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
+| `pnpm format:check` | all files pass |
+| `pnpm typecheck` | 84 of 84 tasks successful |
+| `pnpm test:architecture` | 27 tests passed |
+| `pnpm run db:validate` | OK, 53 migrations (0001..0053) |
+| `pnpm run contracts:validate` | OK, 170 operations, unchanged |
+| `pnpm run events:validate` | OK, 180 catalogued event types, 88 registered contracts, unchanged |
+| `check-planning-docs.mjs` | OK (132 files) |
+| Domain unit / contract | 10 files, 60 tests / 1 file, 4 tests passed |
+| Domain integration (real PostgreSQL) | 4 files, 44 tests passed |
+| `platform/database` unit / integration | 24 files, 402 tests / 6 files, 55 tests passed (the D-26 case included; run alone) |
+| `platform/retention` unit / contract | 7 files, 61 tests / 1 file, 4 tests passed |
+| `apps/worker` unit / `bootstrap.integration` | 12 files, 85 tests / 1 file, 4 tests passed |
+| Workspace validator tests (`scripts/validate-workspace.domains` and `.packages`) | 42 passed |
+| Other registry readers (`fulfillment` boundary, `idempotency` retention, `retention` event registry) | 8, 11 and 3 tests passed |
+| Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (another battery shares the machine; CI runs them); the rest of `apps/worker` integration; PostgreSQL 18 (CI runs it) |
 
 ## 10. Completion
 
-Filled in at completion.
+Built under the owner's early start of lane A (2026-11-23). Review tier HIGH and a security review are next; the reviewer reads section 4 (D-2, D-8, D-13 and D-14 are the judgment calls) and section 7. DONE only by the reconciliation after merge to `main`. After merge: migration `0053` applies on Development and Staging before the workers start, so the smoke ledger moves to 0053; the worker logs twelve more deferred classes at start-up. No route, no Railway variable, no permission, no event.

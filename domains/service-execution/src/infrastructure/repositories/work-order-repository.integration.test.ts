@@ -345,6 +345,15 @@ describe('FIX-SVC-001: the WorkOrder aggregate', () => {
           ),
         ),
       ).toMatchObject({ code: 'SERVICE_WRITE_REJECTED' });
+      // a number is taken once per work order, even by a writer that skips the version check
+      expect(
+        await direct(
+          `INSERT INTO service.scope_versions
+             (work_order_id, version_number, work_description, authored_by_technician_id)
+           VALUES ($1, 1, 'A second version 1.', $2)`,
+          [workOrder.id, workOrder.technicianId],
+        ),
+      ).toMatchObject({ constraint: 'scope_versions_number_key' });
     });
 
     test("a version is confirmed once, by the technician, under the work-order version; another order's version is refused", async () => {
