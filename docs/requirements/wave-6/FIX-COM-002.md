@@ -1,16 +1,16 @@
 # FIX-COM-002 - Commerce: command/query application layer
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 03 of 12 (PROPOSED; see `docs/execution/wave-6/execution-sequence.md`). Likely two parts (payment side; payout and reconciliation side); the plan decides.
+**Sequence:** 05 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Likely two parts (payment side; payout and reconciliation side); the plan decides.
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce, Service Execution (approved scope, read), Trust & Risk (policy and holds), Customer & Identity (payer and payee context)
 **Client applications:** - (routes for Homeowner, Technician, Contractor and the interim fallback)
-**Dependencies:** FIX-COM-001, FIX-COM-003, FIX-SVC-002 (Wave 5), FIX-RISK-002, FIX-ID-005, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014; the payments port row (W6-C3 Part 1) and, if approved, the price-of-record row (W6-C4); OD-W6-04, OD-W6-05, OD-W6-24 (the provider-call ADR, accepted first)
+**Dependencies:** FIX-COM-001, FIX-COM-003, FIX-SVC-002 (Wave 5), FIX-RISK-002, FIX-ID-005, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014; FIX-COM-006 (Part 1), FIX-SVC-006; OD-W6-04, OD-W6-05, OD-W6-24 (the provider-call ADR, accepted first)
 **Required reading:** Commerce Domain Specification sections 7, 8, 11, 13, 14, 15, 17 and 18; API and Contract Specification sections 8, 13, 14, 16 and 17; Initial Deployment Specification sections 7 and 41; `platform/adapters/README.md`; `platform/idempotency/README.md`; ADR-0010, ADR-0011, ADR-0012, ADR-0014; FIX-FUL-002 and FIX-SVC-002 records (the pattern); `docs/execution/wave-6/outline.md`; `docs/execution/wave-6/founder-decisions-needed.md`
 
-> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **DRAFT: the Wave 6 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W6-C1 and W6-C2, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -53,7 +53,7 @@ Server-side, under the role vocabulary of ADR-0012. The payer is the request's c
 
 ## API Contracts
 
-The routes above; request and response DTOs carry amounts in the ADR's representation; card entry is the provider's (W6-C3), so no route accepts card data.
+The routes above; request and response DTOs carry amounts in the ADR's representation; card entry is the provider's (FIX-COM-006), so no route accepts card data.
 
 ## Events Published
 
@@ -91,7 +91,7 @@ Set by the plan, against the scripted fake of the payments port. Each key rule i
 ## Out of Scope
 
 - Events, webhooks and jobs (FIX-COM-004).
-- The concrete provider adapter (W6-C3 Part 2).
+- The concrete provider adapter (FIX-COM-006 Part 2).
 - Memberships (W6-C7); tax (OD-W6-10).
 - The Operations workbench (FIX-OPSW-008, Wave 8).
 

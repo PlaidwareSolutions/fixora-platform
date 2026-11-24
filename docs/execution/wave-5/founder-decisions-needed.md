@@ -56,6 +56,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 **Decided 2026-11-16 (founder, round 17): option A. No amount, price or payment field exists in Wave 5; a scope version records the work authorized and the approval event is the fact Commerce consumes in Wave 6. Release to real homeowners stays gated on counsel-approved wording.**
 
+**Amended in part 2026-11-23 (founder, round 18, OD-W6-04 option A).** The no-figures rule is lifted only for technician-confirmed prices: the technician enters the price in the confirmed job scope and the homeowner approves that exact price, built in Wave 6 by FIX-SVC-006 (`docs/01-business/founder-decisions/founder-round-18.md`). It is never lifted for the AI estimate (OD-W2-06 stands). Wave 5's own rows still carry no amount.
+
 - **Question.** The Phase G exit gate says scope changes are "tied to payment adjustments", but Commerce is Wave 6, Wave 2 decided the homeowner sees no estimate figures (OD-W2-06), and booking commits the homeowner to nothing (OD-W4-08). Does a scope version or scope change carry any amount in Wave 5, and what does the homeowner agree to when approving?
 - **Blocks.** FIX-SVC-001 (columns), FIX-SVC-002, FIX-HO-011, FIX-HO-012, FIX-VS-006's exit evidence.
 - **Options.** (A) No amount, price or payment field: a scope version records the work authorized; the approval event is the fact Commerce consumes in Wave 6, and the payment-adjustment half is evidenced by FIX-VS-007. (B) A founder-entered amount on a scope change, shown to the homeowner: needs Commerce rules, terms and counsel wording, so it cannot be offered in Wave 5. (C) Do not release scope-change approval to real homeowners until Wave 6.

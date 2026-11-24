@@ -5,6 +5,7 @@ This folder records the founder decisions of the Founder Decision Register (`doc
 | ID | Decision | Decided | Record | Counsel review |
 |---|---|---|---|---|
 | FD-01 | Launch corridor and initial communities | 2026-11-01 | [FD-01-launch-corridor.md](FD-01-launch-corridor.md) | Not required; sales tax obligations to an advisor |
+| FD-11 | Merchant of record and payment flow, at option level (the contractor sells, Fixora takes a platform fee; the payee is the contractor company) | 2026-11-23 (round 18) | [FD-11-merchant-of-record.md](FD-11-merchant-of-record.md) | Required before real money; questions in `counsel-cpa-package-2026-11-wave6.md` |
 | FD-14 | Data retention, deletion and media consent | 2026-11-01; amended 2026-11-02 (a fifth consent, for the waitlist) | [FD-14-retention-consent.md](FD-14-retention-consent.md) | Recommended before beta; checklist in the record |
 | OD-HO-001-04 | Identity provider (Stytch), sign-in methods, MFA, recent sign-in and session rules (with Z-7, OD-ID-002-02/-03/-04) | 2026-11-02/03 | [OD-HO-001-04-identity-provider.md](OD-HO-001-04-identity-provider.md) | Counsel brief question 1.4 applies (deletion at the provider) |
 

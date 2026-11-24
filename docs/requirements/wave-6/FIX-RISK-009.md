@@ -1,8 +1,8 @@
 # FIX-RISK-009 - Trust & Risk: claims
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 05 of 12 (PROPOSED; see `docs/execution/wave-6/execution-sequence.md`). Before FIX-COM-004, which consumes its events (W6-C2 reverses the catalog's FIX-COM-004 dependency).
+**Sequence:** 07 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before FIX-COM-004, which consumes its events (W6-C2 reverses the catalog's FIX-COM-004 dependency).
 **Priority:** P0
 **Owner:** trust-risk
 **Participating domains:** Trust & Risk, Marketplace Supply (the `CLAIM_OPENED` consumer named by W6-C6)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-RISK-002, FIX-RISK-004, FIX-RISK-007 (Wave 5), FIX-SVC-004 (Wave 5); OD-W6-16
 **Required reading:** Trust & Risk Domain Specification sections 3, 5 to 10, 15, 16 and 18 and the `RetentionHold` amendment; Marketplace Supply Domain Specification section 10; Operations App Specification journey 5; business plan section 8.13; ADR-0010, ADR-0011, ADR-0012, ADR-0017; FIX-RISK-010 record, the FIX-RISK-007 draft and the FIX-SUP-004 record (G-8); `docs/execution/wave-6/outline.md`; `docs/execution/wave-6/founder-decisions-needed.md`
 
-> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **DRAFT: the Wave 6 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W6-C1 and W6-C2, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 6
 
-**Status:** Drafted 2026-11-23. NOT approved; the wave opens with its founder round. No decision here is made. Every `OD-W6-nn` is open, each with its fail-closed placeholder.
+**Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. Still open: OD-W6-06, 07, 15, 16, 23 and 24, the provider pick, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number, rule value, wording and vendor is the founder's (with counsel, a CPA or the broker where named); each decision has options, a recommendation where engineering can responsibly give one, and a fail-closed placeholder. Where engineering gives no recommendation it says so and why. Statements about how payment providers behave are questions to confirm in writing with the provider chosen, not facts asserted here.
 
 ## 1. What the founder must decide (needs-owner summary)
@@ -34,6 +34,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-01 Catalog corrections W6-C1 to W6-C8 and the specification amendments (owner (catalog change; precedent OD-W5-01, OD-W4-13))
 
+**Decided 2026-11-23 (founder, round 18): option A, approved in full.** The order, the lanes, the entry gates and corrections W6-C1 to W6-C8, including both new rows: the payments provider port row is FIX-COM-006 (W6-C3) and the price-on-confirmed-scope row is FIX-SVC-006 (W6-C4). W6-C1 to W6-C4 applied to the catalog the same day (229 rows, 14 in Wave 6); W6-C5 and W6-C7 recorded; the specification amendments (W6-C8) land as dated notes with wording closed at planning. Early start approved for FIX-COM-001 and FIX-COM-003 only, alongside Wave 5, after the money-representation ADR (OD-W6-23) is accepted; Wave 5 keeps priority.
+
 - **Question.** May the 12 Wave 6 catalog rows carry the real dependencies of outline section 2, may the catalog gain the payments port row (W6-C3) and, if OD-W6-04 chooses it, the price-of-record row (W6-C4), may the claims cycle be reversed (W6-C2), may the paid-pilot half of the exit gate be Wave 11 evidence (W6-C5), may memberships be recorded as out of the wave (W6-C7), and may the Commerce, Trust & Risk, Supply, Service Execution and Data Architecture specifications be amended at planning (outline section 9)?
 - **Why.** Ten of twelve rows have missing or wrong dependencies; no row carries the provider boundary; one pair is circular.
 - **Blocks.** Opening the wave; FIX-COM-001.
@@ -42,6 +44,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 - **Placeholder until decided (fails closed).** The catalog column is not edited; the sequence's real dependencies govern; no specification is amended; no new row exists.
 
 ### OD-W6-02 Merchant of record, money flow and the payee (FD-11; founder with counsel and a CPA)
+
+**Decided at option level 2026-11-23 (founder, round 18): option B, payee the contractor company.** The contractor is the seller; the payment provider splits the payment and Fixora takes a platform fee. The payee is the contractor company, not the individual technician. Record: `docs/01-business/founder-decisions/FD-11-merchant-of-record.md`. The tax, terms and merchant-of-record legal consequences go to counsel and a CPA (OD-W6-10 to 14 stay open); who carries chargeback and refund losses and recovery after payout are not decided.
 
 - **Question.** Who sells the repair to the homeowner and appears on the homeowner's card statement: Fixora, or the contractor with Fixora as a platform? Through whose provider account does the money pass, and who is paid out: the contractor organization (which then pays its technicians) or the individual technician? Sub-questions: who carries chargeback and refund losses; whether a refund after a payout is recovered from the payee.
 - **Why.** Business plan section 6.4: this "affects accounting, terms, refunds, tax, chargebacks and payout design". It decides what `PlatformFee`, `TechnicianAmount` and `Payout` mean, which provider products qualify (OD-W6-17), what the technician may see (OD-W6-20) and which tax questions arise (OD-W6-10, 11). Supply's organization model (a sole proprietor is a one-person organization, OD-W3-07) and FD-05 (contractor classification) bear on the payee.
@@ -60,6 +64,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-03 When payment is authorized, adjusted and captured (founder; FD-10 in part; carried from OD-W4-08 and OD-W5-09)
 
+**Decided 2026-11-23 (founder, round 18): authorization at on-site scope confirmation, adjustment on approved extra work, option D for capture in the alpha.** The card is held when the technician confirms the job on site; the hold rises when extra work is approved; for the alpha a named staff member presses charge. Later the charge moves to after homeowner sign-off or a review period the founder names; the period is not decided (FD-10, OD-W6-07). 
+
 - **Question.** At what moment is the homeowner's card authorized: at booking, when the technician confirms the scope on site, or at completion? How is an approved scope change applied (a larger authorization, a second authorization, or capture-and-charge the difference)? What triggers capture: technician completion, the homeowner's sign-off (the sign-off screen is Wave 7), the end of a review window (FD-10), or a person? Is a payment authorization a prerequisite to starting work?
 - **Why.** Booking today commits the homeowner to nothing and shows no price (OD-W4-08, OD-W2-06); the first technician-confirmed scope is the first moment a price can exist (OD-W6-04). Phase H puts sign-off before capture (outline G-7). An authorization is valid only for a period set by the provider and card networks, which must be confirmed with the provider chosen; the gap between authorization and capture must fit inside it.
 - **Blocks.** FIX-COM-003 (transitions), FIX-COM-002, FIX-COM-004 (which consumed event does what), the Service Execution `PAYMENT_AUTHORIZED` consumer (W6-C6), FIX-HO-013.
@@ -69,6 +75,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-04 Where the price comes from and where the approved price lives (founder; links FD-12 minimum ticket and OD-W2-06)
 
+**Decided 2026-11-23 (founder, round 18): option A.** The technician enters the price in the confirmed job scope and the homeowner approves that exact price. This lifts the Wave 5 no-figures rule (OD-W5-04) only for technician-confirmed prices, never for the AI estimate (OD-W2-06 stands for the estimate). W6-C4 approved: FIX-SVC-006. Any minimum ticket or bound stays the founder's (FD-12); counsel confirms the approval wording.
+
 - **Question.** Who sets the price the homeowner is charged: the technician on site (labour, parts, fees as line items), a founder-approved rate table, or the technician within founder-approved bounds? Does the homeowner see the price before approving the scope or a scope change? Where is the approved price stored so the approval covers exactly that amount?
 - **Why.** No domain holds a price today (outline G-1). Business plan section 8.10 has the technician confirm "price"; Day-4 journey 4 has "Revised Price" inside the scope change and "Customer approval tied to exact scope/version"; the deployment specification lets Commerce read `ServiceExecution.getApprovedScopeVersion()`. Wave 5 deliberately has no amount (OD-W5-04).
 - **Blocks.** FIX-COM-002, the proposed row W6-C4, FIX-HO-011 and FIX-HO-012 changes (showing a price), FIX-HO-013, the counsel wording of an approval.
@@ -77,6 +85,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 - **Placeholder until decided (fails closed).** No amount exists; there is nothing to authorize; Commerce is exercised with test amounts in tests only.
 
 ### OD-W6-05 Platform fee shape, minimum ticket and processor fees (FD-12; founder)
+
+**Decided in part 2026-11-23 (founder, round 18): the shape.** Fixora's fee is a percentage of the job, deducted from what the contractor receives; the contractor absorbs the card processing fee out of their share. The percentage is not decided (FD-12): it is a policy value set later, and with no active version the fee fails closed. Minimum ticket and any trade or market variation are not decided.
 
 - **Question.** Is Fixora's fee a percentage of the job amount, a flat amount per job, or both? Is there a minimum ticket or service fee? Who bears the processor's fee? Are fees different by trade or market?
 - **Why.** `PlatformFee` and `TechnicianAmount` are computed from a policy (Commerce section 14; no ungoverned constant). The shape decides the policy's parameters; the values decide real money.
@@ -104,6 +114,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-08 Interim fallback for payment and payout exceptions, and who may move money (founder (sequence; money); precedent OD-W5-02)
 
+**Decided 2026-11-23 (founder, round 18): option A now, option B before real money.** A named engineer uses the audited staff script, test money only, with a two-factor sign-in within 15 minutes, a reason and an audit record for every money action; a small Operations payment screen is built before any real money moves. Whether a second person confirms a money action is not decided.
+
 - **Question.** Before the Operations workbenches (FIX-OPSW-008, 009; Wave 8), what does a person use to resolve a failed or unknown payment, a reconciliation mismatch, a refund, a dispute, a held or failed payout, a complaint or a claim, and who may do it?
 - **Blocks.** FIX-COM-005 (the fallback test), FIX-RISK-008 and 009 (staff routes), FIX-VS-007's failure runs.
 - **Options.** (A) The audited staff script or API client of OD-W5-02, run by a named engineer, calling only Commerce and Trust & Risk commands, in test mode. (B) Pull a minimal Operations payment-exception surface forward (catalog and sequence change; staff MFA and the Operations shell exist since Wave 2). (C) No exception handling until Wave 8; Wave 6 proves only the happy paths (does not meet the exit gate).
@@ -111,6 +123,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 - **Placeholder until decided (fails closed).** An exception waits in its state with a recorded reason and a reconciliation item; nobody force-sets a state.
 
 ### OD-W6-09 No real money in Wave 6 (founder; sequence and exit evidence; links W6-C5)
+
+**Decided 2026-11-23 (founder, round 18): option A.** Wave 6 is test money only in Development and Staging; real money waits for Production in Wave 11. W6-C5 follows.
 
 - **Question.** May Wave 6 run entirely in the chosen provider's test mode in Development and Staging, with no live keys, real cards or real payouts, and the "controlled paid pilot" half of the Phase H exit gate carried to Wave 11 (Production, FIX-PROD-004, FIX-PROD-007)?
 - **Why.** Production is Wave 11; the deployment specification reserves real provider accounts for Production; every money value is open.
@@ -125,6 +139,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-10 Sales tax on services and parts (counsel with a CPA; depends on OD-W6-02)
 
+**2026-11-23 (founder, round 18): sent for answer.** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
+
 - **Question.** In the pilot's Texas market, is sales tax due on any home-repair service, on parts, or on Fixora's fee; who calculates, collects and remits it under the chosen money flow; does the provider calculate it?
 - **Blocks.** Any tax line; real charges.
 - **Options.** As counsel and the CPA advise. Engineering asks only whether a tax amount must be a separate line on the charge.
@@ -133,12 +149,16 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-11 Payee identity checks and payout tax reporting (counsel with a CPA; depends on OD-W6-02, FD-05)
 
+**2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
+
 - **Question.** What identity and tax information must be collected from a payee before payout, who collects it (Fixora or the provider), and what information returns follow from payouts?
 - **Blocks.** Payee onboarding (OD-W6-21); real payouts.
 - **Recommendation.** None (legal and tax). Engineering's preference is that the provider holds payee identity and tax documents so Fixora stores references only, which is a selection criterion (OD-W6-17).
 - **Placeholder until decided (fails closed).** No real payee; no real payout; Fixora stores no tax identifier.
 
 ### OD-W6-12 Customer payment terms, authorization consent, refund and cancellation wording, receipt content (counsel)
+
+**2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
 
 - **Question.** What must the homeowner agree to before an authorization, on a scope change that changes the amount, and at capture; what must a receipt contain and when must it be sent; what do the interim contractor agreement's money terms need to say?
 - **Blocks.** Release of FIX-HO-013 to real people.
@@ -147,12 +167,16 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-13 Disputes, chargebacks and the evidence Fixora may send (counsel; privacy)
 
+**2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
+
 - **Question.** When a homeowner disputes a charge with their bank, who responds, and may Fixora send the provider service evidence (photos, scope approval, sign-in records) to contest it, given the media consents of FD-14 and OD-W4-15?
 - **Blocks.** `OpenDispute` and `ResolveDispute` evidence; real disputes.
 - **Recommendation.** None on the legal question. Engineering builds disputes as provider-driven records surfaced to a person, with no automatic evidence submission.
 - **Placeholder until decided (fails closed).** No evidence leaves Fixora automatically; every dispute reaches a person.
 
 ### OD-W6-14 Retention of payment, tax and claims records, and account erasure (FD-14 F-3; counsel with a CPA)
+
+**2026-11-23 (founder, round 18): sent for answer (with OD-W6-10).** One package of tax, terms, dispute and record-keeping questions (OD-W6-10 to 14) is drafted by engineering (`docs/01-business/founder-decisions/counsel-cpa-package-2026-11-wave6.md`) and sent by the founder to counsel and a CPA now. The answer is open; the placeholder stands.
 
 - **Question.** How long are payment, refund, payout, dispute, reconciliation and claims records kept, and what happens to them when a homeowner or technician erases their account (FD-14 statement 2 keeps records "the law or finance requires" with personal data removed)?
 - **Blocks.** The retention classes of the `commerce` tables and the claims tables; Commerce's part in account erasure (W6-C6).
@@ -180,6 +204,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-17 Payment and payout provider: criteria and process (founder; new data processor and possible spend; precedent OD-W2-01 and ADR-0016)
 
+**Process decided 2026-11-23 (founder, round 18).** The provider is chosen from an evidence table against the criteria above; no provider is chosen. The placeholder stands until the founder picks and the ADR is accepted.
+
 - **Question.** Which provider does Fixora use for payments and payouts? This round asks only to adopt the criteria and the process; the pick follows from an evidence table.
 - **Why.** The adapter, the webhook scheme, the redelivery horizon (the `webhook-receipt-marker` retention class), the PCI scope and several design answers (outline section 11) depend on it.
 - **Blocks.** W6-C3 Part 2, FIX-VS-007 Part 2, the webhook marker retention class. Not lane A, the clients or FIX-VS-007 Part 1, which use the scripted fake.
@@ -203,12 +229,16 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-18 Who pays, with what sign-in strength, and whether a payment method is kept (product mechanic; links OD-W5-05)
 
+**Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
+
 - **Question.** Who may give the payment authorization for a work order, and must the payment method be stored at the provider for reuse?
 - **Options.** (A) Only the homeowner who created the service request (as OD-W5-05), with a recent sign-in under ADR-0014; the method is used for this job only. (B) Any household owner. (C) Store the method at the provider for future jobs (needs counsel wording).
 - **Recommendation.** A. C later with counsel.
 - **Placeholder until decided (fails closed).** A.
 
 ### OD-W6-19 What the homeowner sees about payment, and how they learn before Engagement (product mechanic; precedent OD-W5-07)
+
+**Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 
 - **Question.** What does `/service/:id/payment` show (authorized amount, status, refunds), and how does the homeowner learn a payment needs them or a refund was made before Wave 7?
 - **Options.** (A) Server-confirmed status in plain words, amounts only once OD-W6-04 shows prices, in-app only with a person as the backstop; no email receipt. (B) Pull a minimal receipt email forward (provider, spend, consent; Wave 7 row). (C) Status only, no amounts.
@@ -217,12 +247,16 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-20 Technician earnings and contractor payout report content (product mechanic; privacy; depends on OD-W6-02)
 
+**Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).** With the payee the contractor company (OD-W6-02), technicians see their own jobs' payout status only, not amounts.
+
 - **Question.** What does a technician see on `/earnings` and a contractor administrator on `/contractor/payouts`; may a technician employed by a contractor see amounts; is the report exportable and in what format?
 - **Options.** (A) Contractor administrators see own-organization payout amounts and statuses, exportable as CSV; technicians see their own jobs' payout status, and amounts only when the technician is the payee. (B) Technicians always see amounts. (C) Status only for both.
 - **Recommendation.** A. It never shows another organization's data (as OD-W5-15).
 - **Placeholder until decided (fails closed).** Status only for both; export off.
 
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
+
+**Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 
 - **Question.** How does a payee get a provider account in Wave 6, and does the provider's onboarding status replace Supply's manual `PAYMENT_PENDING` confirmation?
 - **Options.** (A) In test mode a person starts the provider's hosted onboarding for each test payee; the manual `PAYMENT_PENDING` confirmation stays; no client screen. (B) A contractor onboarding screen with the provider's hosted onboarding (a new client row). (C) Supply reads the provider's payee status through Commerce and the manual confirmation retires (Supply amendment, new work).
@@ -231,12 +265,16 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-22 Fraud signals (product mechanic; invariant 6; founder for any consequence)
 
+**Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
+
 - **Question.** Which signals are recorded (for example repeated authorization failures or a refund after payout), by whom, and may any signal cause an action?
 - **Options.** (A) Record only, from a closed list of signal kinds named in the plan from Commerce events; no consequence, hold or block. (B) A founder-approved policy that places a payout hold on named signals. (C) Defer the row.
 - **Recommendation.** A. Any consequence is B and the founder's.
 - **Placeholder until decided (fails closed).** Signals recorded, never acted on.
 
 ### OD-W6-25 Reconciliation cadence and mismatch handling (product mechanic)
+
+**Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
 
 - **Question.** How often does `ReconcilePayments` compare Fixora's records with the provider's, and what happens on a mismatch?
 - **Options.** (A) A scheduled run (interval set as configuration in the plan) plus a run on any unknown outcome; every mismatch creates a `ReconciliationItem` and reaches a person; nothing is corrected automatically. (B) Manual reconciliation only.

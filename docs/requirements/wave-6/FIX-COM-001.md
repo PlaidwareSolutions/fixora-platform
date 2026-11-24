@@ -1,8 +1,8 @@
 # FIX-COM-001 - Commerce: schema, aggregate and repository foundation
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 01 of 12 (PROPOSED; see `docs/execution/wave-6/execution-sequence.md`). Goes first and alone: it sets the `commerce` layout and the money representation.
+**Sequence:** 01 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Goes first and alone: it sets the `commerce` layout and the money representation. Early start approved (round 18) alongside Wave 5 once the money-representation ADR (OD-W6-23) is accepted; Wave 5 keeps priority.
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012; OD-W6-02, OD-W6-23 (the money-representation ADR, accepted first)
 **Required reading:** Commerce Domain Specification (`docs/04-domains/07-commerce.md`); Architecture Constitution sections 14, 15 and 33; Day-4 Target Architecture section 24; Initial Deployment Specification sections 10 and 41; Data Architecture Specification; ADR-0010, ADR-0011, ADR-0012; FIX-FUL-001 and FIX-SVC-001 records (the pattern); `docs/execution/wave-6/outline.md`; `docs/execution/wave-6/founder-decisions-needed.md`
 
-> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **DRAFT: the Wave 6 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W6-C1 and W6-C2, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

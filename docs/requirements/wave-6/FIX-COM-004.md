@@ -1,8 +1,8 @@
 # FIX-COM-004 - Commerce: canonical events and consumers
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 06 of 12 (PROPOSED; see `docs/execution/wave-6/execution-sequence.md`). After FIX-RISK-009, whose claim events it consumes (W6-C2).
+**Sequence:** 08 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-RISK-009, whose claim events it consumes (W6-C2).
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce, Service Execution, Trust & Risk, Marketplace Supply (consumer named by W6-C6), Customer & Identity (account erasure)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-COM-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-API-005, FIX-SVC-004 (Wave 5), FIX-RISK-009, FIX-RISK-010
 **Required reading:** Commerce Domain Specification sections 9, 10, 16 and 17; Canonical Event Catalog; API and Contract Specification section 22; `platform/webhooks/README.md`; `platform/idempotency/README.md` ("Webhook receipts"); `platform/retention/src/registry.ts` (`webhook-receipt-marker`); ADR-0011, ADR-0017; FIX-FUL-004 and FIX-SVC-004 records (the pattern); `docs/execution/wave-6/outline.md`; `docs/execution/wave-6/founder-decisions-needed.md`
 
-> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **DRAFT: the Wave 6 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W6-C1 and W6-C2, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -52,7 +52,7 @@ The webhook route is authenticated by its verifier only. Consumers and jobs act 
 
 ## API Contracts
 
-The webhook route `/webhooks/payments/<provider>` (W6-C3 composes the verifier). No client route.
+The webhook route `/webhooks/payments/<provider>` (FIX-COM-006 composes the verifier). No client route.
 
 ## Events Published
 
@@ -68,7 +68,7 @@ The fifteen listed above (v1).
 
 ## Data Changes
 
-Outbox and dedupe rows; event contracts under `contracts/events/commerce/`; the registry entries move from `pending` to `registered`. The `webhook-receipt-marker` retention class stays deferred until W6-C3 Part 2 binds a provider's redelivery horizon.
+Outbox and dedupe rows; event contracts under `contracts/events/commerce/`; the registry entries move from `pending` to `registered`. The `webhook-receipt-marker` retention class stays deferred until FIX-COM-006 Part 2 binds a provider's redelivery horizon.
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 

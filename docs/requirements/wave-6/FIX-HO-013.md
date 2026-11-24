@@ -1,16 +1,16 @@
 # FIX-HO-013 - Payment authorization/status
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 09 of 12 (PROPOSED; see `docs/execution/wave-6/execution-sequence.md`).
+**Sequence:** 11 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Commerce, Service Execution and Customer & Identity through the API
 **Client applications:** Homeowner
-**Dependencies:** FIX-HO-001, FIX-HO-011 (Wave 5), FIX-HO-012 (Wave 5), FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-SEC-002, ADR-0013, ADR-0014; the payments port row (W6-C3, the provider's payment entry); OD-W6-18, OD-W6-19
+**Dependencies:** FIX-HO-001, FIX-HO-011 (Wave 5), FIX-HO-012 (Wave 5), FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-SEC-002, ADR-0013, ADR-0014; FIX-COM-006 (the provider's payment entry); OD-W6-18, OD-W6-19
 **Required reading:** Homeowner App Specification (sections 3, 5 to 9, 11, 12, 14 to 17 and journey 6); API and Contract Specification section 13; Client Experience Standard; Architecture Constitution section 15; FIX-HO-001, FIX-HO-011 and FIX-HO-012 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-6/outline.md`; `docs/execution/wave-6/founder-decisions-needed.md`
 
-> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **DRAFT: the Wave 6 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W6-C1 and W6-C2, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -22,7 +22,7 @@ The homeowner entitled to pay (OD-W6-18).
 
 ## Preconditions
 
-- Every dependency is DONE; the provider's payment entry is available through the port row (W6-C3), in test mode.
+- Every dependency is DONE; the provider's payment entry is available through FIX-COM-006, in test mode.
 
 ## Primary Flow
 
@@ -49,7 +49,7 @@ Server-side. The client hides what the server refuses; it never grants.
 
 ## API Contracts
 
-`GET /api/v1/payments/{id}`, `POST /api/v1/payments/{id}/authorize` and the status reads of FIX-COM-002; the provider entry from W6-C3.
+`GET /api/v1/payments/{id}`, `POST /api/v1/payments/{id}/authorize` and the status reads of FIX-COM-002; the provider entry from FIX-COM-006.
 
 ## Events Published
 

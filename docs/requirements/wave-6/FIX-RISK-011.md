@@ -1,8 +1,8 @@
 # FIX-RISK-011 - Trust & Risk: fraud signals
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 08 of 12 (PROPOSED; see `docs/execution/wave-6/execution-sequence.md`). After FIX-COM-004, whose `PAYMENT_CAPTURED` it consumes; may run beside the client lanes.
+**Sequence:** 10 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-COM-004, whose `PAYMENT_CAPTURED` it consumes; may run beside the client lanes.
 **Priority:** P1
 **Owner:** trust-risk
 **Participating domains:** Trust & Risk
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-RISK-002, FIX-RISK-004, FIX-COM-004; OD-W6-22
 **Required reading:** Trust & Risk Domain Specification sections 3, 6 (invariant 6), 10, 14, 16 and 18; Commerce Domain Specification section 9; ADR-0010, ADR-0011, ADR-0012; FIX-RISK-006 and FIX-RISK-010 records; `docs/execution/wave-6/outline.md`; `docs/execution/wave-6/founder-decisions-needed.md`
 
-> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **DRAFT: the Wave 6 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W6-C1 and W6-C2, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
