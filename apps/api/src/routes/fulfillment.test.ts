@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
+import { VISIT_ACTION_PERMISSIONS } from '@fixora/domain-marketplace-fulfillment/application';
+
 import { stubFulfillmentRoutes } from '../test-support/domains.js';
 import { fulfillmentRoutes } from './fulfillment.js';
 
@@ -16,7 +18,7 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations and the seventeen of Part B', () => {
+  test('the nine Part A operations, the seventeen of Part B and the two technician reads of FIX-FUL-007', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
       'assignTechnician',
@@ -32,9 +34,11 @@ describe('fulfillmentRoutes', () => {
       'getJobOffer',
       'getMatchCandidates',
       'getServiceRequest',
+      'getTechnicianAppointment',
       'getTechnicianDiagnosticBrief',
       'getTechnicianEta',
       'listMyAppointments',
+      'listMyAssignments',
       'listMyJobOffers',
       'listOpenDispatchExceptions',
       'markTechnicianArrived',
@@ -78,6 +82,9 @@ describe('fulfillmentRoutes', () => {
       markTechnicianEnRoute: 'technician.appointment.progress',
       markTechnicianArrived: 'technician.appointment.progress',
       updateOperationalLocation: 'technician.location.update',
+      // FIX-FUL-007
+      getTechnicianAppointment: 'technician.appointment.read',
+      listMyAssignments: 'technician.appointment.read',
     };
     for (const route of ROUTES) {
       expect(route.auth, route.operationId).toBe('authenticated');
@@ -108,7 +115,7 @@ describe('fulfillmentRoutes', () => {
 
   test("every technician route is authorised in the actor's own technician's contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)", () => {
     const technician = ROUTES.filter((route) => route.path.startsWith('/api/v1/technician/'));
-    expect(technician).toHaveLength(13);
+    expect(technician).toHaveLength(15);
     for (const route of technician) {
       expect(route.access?.organization, route.operationId).toBeDefined();
       expect(route.access?.resource, route.operationId).toBeUndefined();
@@ -127,6 +134,30 @@ describe('fulfillmentRoutes', () => {
       const route = byId.get(id);
       expect(route?.access?.resource, id).toBeDefined();
       expect(route?.access?.organization, id).toBeUndefined();
+    }
+  });
+
+  test('FIX-FUL-007: the visit allowance asks exactly the permission of the route that serves each action, per side', () => {
+    const served: Record<string, Record<string, string>> = {
+      HOMEOWNER: {
+        RESCHEDULE: 'rescheduleAppointmentAsHomeowner',
+        CANCEL: 'cancelAppointmentAsHomeowner',
+      },
+      TECHNICIAN: {
+        RESCHEDULE: 'rescheduleAppointmentAsTechnician',
+        CANCEL: 'cancelAppointmentAsTechnician',
+        MARK_EN_ROUTE: 'markTechnicianEnRoute',
+        MARK_ARRIVED: 'markTechnicianArrived',
+      },
+    };
+    for (const [side, actions] of Object.entries(served)) {
+      const declared = VISIT_ACTION_PERMISSIONS[side as 'HOMEOWNER' | 'TECHNICIAN'];
+      expect(Object.keys(declared).sort(), side).toEqual(Object.keys(actions).sort());
+      for (const [action, operationId] of Object.entries(actions)) {
+        expect(declared[action as keyof typeof declared]?.permission.key, `${side} ${action}`).toBe(
+          byId.get(operationId)?.access?.permission.key,
+        );
+      }
     }
   });
 

@@ -102,6 +102,7 @@ describe('createTrustRiskFacade (D12)', () => {
     expect(Object.keys(facade).sort()).toEqual([
       'evaluatePolicy',
       'getRetentionHolds',
+      'previewPolicy',
       'readDecidedPolicyValues',
     ]);
     expect(Object.isFrozen(facade)).toBe(true);
@@ -139,6 +140,31 @@ describe('createTrustRiskFacade (D12)', () => {
       }),
     ).rejects.toMatchObject({ code: 'POLICY_NOT_DECLARED' });
     expect(calls).toEqual([]);
+  });
+
+  test('the preview refuses an undeclared policy too, inside its own transaction and before any statement (FIX-FUL-007 D-2)', async () => {
+    const statements: string[] = [];
+    const facade = createTrustRiskFacade({
+      ...deps,
+      database: {
+        transaction: (fn: (tx: unknown) => Promise<unknown>) =>
+          fn({
+            query: (text: string) => {
+              statements.push(text);
+              return Promise.reject(new Error('unreachable'));
+            },
+          }),
+      } as never,
+    });
+    await expect(
+      facade.previewPolicy({
+        policyName: 'fixture.undeclared',
+        subject: { type: 'property', id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' },
+        scope: { geography: {} },
+        context: {},
+      }),
+    ).rejects.toMatchObject({ code: 'POLICY_NOT_DECLARED' });
+    expect(statements).toEqual([]);
   });
 
   test('the hold query throws when its transaction fails, never answering "not held"', async () => {

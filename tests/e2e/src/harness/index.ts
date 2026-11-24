@@ -68,7 +68,20 @@ export type { Company } from './supply-fixtures.js';
 export {
   FULFILLMENT_CREDENTIAL,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
+  retireSchedulingFixture,
   fulfillmentRows,
   seedOffers,
+  seedVisit,
 } from './fulfillment-fixtures.js';
-export type { FulfillmentRows, SeededOffer, SeededRequest } from './fulfillment-fixtures.js';
+export type {
+  FulfillmentRows,
+  SeededOffer,
+  SeededRequest,
+  SeededVisit,
+} from './fulfillment-fixtures.js';
+export {
+  checkMockedAnswer,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+} from './contract-mocks.js';

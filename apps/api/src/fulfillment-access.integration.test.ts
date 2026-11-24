@@ -116,8 +116,11 @@ describe('FIX-FUL-002: Fulfillment homeowner routes with the real Authorizer', (
     const mine = await read(requestId, owner.principal);
     expect(mine.status).toBe(200);
     expect(mine.data).toMatchObject({ id: requestId, state: 'CREATED', trade_code: 'PLUMBING' });
-    // area level only: no requester, property, case or address in the body
+    // area level only: no requester, property, case or address in the body; FIX-FUL-007 adds the
+    // request's current appointment id (none yet)
+    expect(mine.data.current_appointment_id).toBeNull();
     expect(Object.keys(mine.data).sort()).toEqual([
+      'current_appointment_id',
       'id',
       'postal_code',
       'state',

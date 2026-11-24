@@ -194,6 +194,15 @@ describe('the Fulfillment policy adapter', () => {
       },
       readDecidedPolicyValues: (request) =>
         Promise.resolve({ ...request, values: { offerExpiryMinutes: 5 } }),
+      previewPolicy: (request) => {
+        seen.push({ preview: request });
+        return Promise.resolve({
+          policyName: request.policyName,
+          policyVersion: 'v2',
+          outcome: 'deny',
+          reasonCodes: ['RESCHEDULE_LIMIT_REACHED'],
+        });
+      },
     });
     const decision = await port.evaluate({
       policyName: 'fulfillment.matching',
@@ -205,5 +214,26 @@ describe('the Fulfillment policy adapter', () => {
     });
     expect(await port.valuesOf(decision)).toEqual({ offerExpiryMinutes: 5 });
     expect(seen).toHaveLength(1);
+    // FIX-FUL-007 D-2: the preview passes no operation id and no actor (nothing is recorded)
+    const preview = await port.preview?.({
+      policyName: 'fulfillment.scheduling',
+      subject: { type: 'service_request', id: REQUEST },
+      scope: {},
+      context: {},
+    });
+    expect(preview).toEqual({
+      policyName: 'fulfillment.scheduling',
+      policyVersion: 'v2',
+      outcome: 'deny',
+      reasonCodes: ['RESCHEDULE_LIMIT_REACHED'],
+    });
+    expect(seen[1]).toEqual({
+      preview: {
+        policyName: 'fulfillment.scheduling',
+        subject: { type: 'service_request', id: REQUEST },
+        scope: {},
+        context: {},
+      },
+    });
   });
 });

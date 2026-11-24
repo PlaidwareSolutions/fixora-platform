@@ -18,6 +18,9 @@ describe('securityHeaders (AC-14)', () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("frame-src 'none'");
     expect(csp).toContain("object-src 'none'");
+    // FIX-HO-018: the service worker is same-origin only; no other worker or manifest source
+    expect(csp).toContain("worker-src 'self';");
+    expect(csp).toContain("manifest-src 'self';");
     expect(csp).toContain('upgrade-insecure-requests');
     expect(csp).not.toContain('unsafe-eval');
     expect(headers).toMatchObject({

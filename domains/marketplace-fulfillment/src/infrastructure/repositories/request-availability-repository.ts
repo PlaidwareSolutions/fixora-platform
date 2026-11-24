@@ -59,6 +59,31 @@ export function createRequestAvailabilityRepository(): RequestAvailabilityReposi
       return Object.freeze(saved);
     },
 
+    async listWindowsForRequests(tx: Transaction, serviceRequestIds) {
+      const operation = 'listWindowsForRequests';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(serviceRequestIds) && serviceRequestIds.every(isUuid),
+        operation,
+        'serviceRequestIds',
+        'an array of uuids',
+      );
+      const byRequest = new Map<string, AvailabilityWindowRecord[]>();
+      if (serviceRequestIds.length === 0) return byRequest;
+      const { rows } = await tx.query<WindowRow>(
+        `SELECT id, service_request_id, starts_at, ends_at
+         FROM fulfillment.request_availability_windows
+         WHERE service_request_id = ANY($1::uuid[]) ORDER BY service_request_id, starts_at, id`,
+        [[...serviceRequestIds]],
+      );
+      for (const row of rows) {
+        const list = byRequest.get(row.service_request_id) ?? [];
+        list.push(toWindow(row));
+        byRequest.set(row.service_request_id, list);
+      }
+      return byRequest;
+    },
+
     async listWindows(tx: Transaction, serviceRequestId) {
       const operation = 'listWindows';
       assertTransaction(tx, operation);

@@ -8,7 +8,7 @@ import { providerOrigins } from './lib/sign-in-provider';
  * The request hook of the homeowner app (FIX-HO-001 D10; Next 16's `proxy`): a fresh nonce per
  * request, the CSP set on the forwarded request (so the renderer applies the nonce to its inline
  * scripts) and on the response, with the other security headers and `Cache-Control: no-store` on
- * every page. `/health` and the static assets are excluded by the matcher.
+ * every page. `/health`, `/sw.js` and the static assets are excluded by the matcher.
  */
 /** The one path that may use the camera and microphone. */
 const ROUTES_CAPTURE = '/diagnose/capture';
@@ -35,5 +35,6 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: [{ source: '/((?!health$|_next/static|_next/image|favicon\\.ico).*)' }],
+  // FIX-HO-018: `/sw.js` sets its own headers (a worker CSP, `no-store`) in its route handler
+  matcher: [{ source: '/((?!health$|sw\\.js$|_next/static|_next/image|favicon\\.ico).*)' }],
 };

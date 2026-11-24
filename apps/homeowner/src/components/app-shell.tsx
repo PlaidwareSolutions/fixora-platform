@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
+import { PwaNotices } from './pwa/pwa-notices';
 
 /**
  * The app frame: a skip link, the header with the navigation and the sign-out action, and the main
@@ -67,7 +68,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           </ul>
         </nav>
       </header>
-      <main id="main">{children}</main>
+      <main id="main">
+        <PwaNotices />
+        {children}
+      </main>
     </>
   );
 }

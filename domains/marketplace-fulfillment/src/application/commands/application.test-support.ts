@@ -11,7 +11,12 @@ import {
 import { eligibilityFreshnessPolicy } from '../../policies/eligibility-freshness.js';
 import { matchingPolicy } from '../../policies/matching.js';
 import { schedulingPolicy } from '../../policies/scheduling.js';
-import type { FulfillmentPolicyPort, PolicyRequest, PolicyValues } from '../ports/policy.js';
+import type {
+  FulfillmentPolicyPort,
+  PolicyPreviewRequest,
+  PolicyRequest,
+  PolicyValues,
+} from '../ports/policy.js';
 
 /**
  * Test-only fixtures shared by the Fulfillment application suites (Parts A and B): the policy port
@@ -99,43 +104,58 @@ export interface PolicyPortOptions {
   readonly version?: () => string;
   /** Called on every evaluation, before it answers. */
   readonly onEvaluate?: (request: PolicyRequest) => Promise<void> | void;
+  /** FIX-FUL-007: compose a port without `preview` (an older adapter): the allowance must fail closed. */
+  readonly noPreview?: boolean;
 }
 
 export function policyPort(
   active: Active,
   options: PolicyPortOptions = {},
-): FulfillmentPolicyPort & { readonly requests: PolicyRequest[] } {
+): FulfillmentPolicyPort & {
+  readonly requests: PolicyRequest[];
+  readonly previews: PolicyPreviewRequest[];
+} {
   const requests: PolicyRequest[] = [];
+  const previews: PolicyPreviewRequest[] = [];
+  /** The fixture source's resolution and evaluation, shared by `evaluate` and `preview` (as in Trust & Risk). */
+  const decide = (request: PolicyPreviewRequest) => {
+    const name = request.policyName as keyof typeof FIXTURE;
+    // the real source validates the context against the committed schema BEFORE anything else
+    if (violatesSchema(CONTEXT_SCHEMAS[name], request.context)) {
+      throw new AppError(CONTEXT_INVALID);
+    }
+    const values = active[name];
+    if (
+      values === undefined ||
+      (options.matchScope !== undefined &&
+        canonical(request.scope) !== canonical(options.matchScope))
+    ) {
+      throw noActiveVersionError();
+    }
+    const definition = DEFINITIONS[name];
+    const result = (
+      definition.evaluate as (c: unknown, v: unknown) => { outcome: string; reasons: string[] }
+    )(request.context, values);
+    return {
+      policyName: request.policyName,
+      policyVersion: options.version?.() ?? 'v1',
+      outcome: result.outcome as 'allow' | 'deny' | 'review',
+      reasonCodes: result.reasons,
+    };
+  };
+  const preview = (request: PolicyPreviewRequest) => {
+    previews.push(request);
+    return Promise.resolve().then(() => decide(request));
+  };
   return {
     requests,
+    previews,
     evaluate: async (request) => {
       requests.push(request);
       await options.onEvaluate?.(request);
-      const name = request.policyName as keyof typeof FIXTURE;
-      // the real source validates the context against the committed schema BEFORE anything else
-      if (violatesSchema(CONTEXT_SCHEMAS[name], request.context)) {
-        throw new AppError(CONTEXT_INVALID);
-      }
-      const values = active[name];
-      if (
-        values === undefined ||
-        (options.matchScope !== undefined &&
-          canonical(request.scope) !== canonical(options.matchScope))
-      ) {
-        throw noActiveVersionError();
-      }
-      const definition = DEFINITIONS[name];
-      const result = (
-        definition.evaluate as (c: unknown, v: unknown) => { outcome: string; reasons: string[] }
-      )(request.context, values);
-      return {
-        decisionId: randomUUID(),
-        policyName: request.policyName,
-        policyVersion: options.version?.() ?? 'v1',
-        outcome: result.outcome as 'allow' | 'deny' | 'review',
-        reasonCodes: result.reasons,
-      };
+      return { decisionId: randomUUID(), ...decide(request) };
     },
+    ...(options.noPreview === true ? {} : { preview }),
     valuesOf: (decision) =>
       options.valuesFail === true
         ? Promise.reject(new Error('values unreadable'))
@@ -150,3 +170,15 @@ export const HOMEOWNER_WINDOW = {
   endsAt: at('2026-11-12T17:00:00Z'),
 };
 export const SCOPE = { geography: {} };
+
+/**
+ * FIX-FUL-007: the route's per-row scope in the domain suites (every row authorised, every action
+ * permission held) and the household viewer with both homeowner action permissions.
+ */
+export const EVERY_ROW = (): Promise<
+  ReadonlySet<'RESCHEDULE' | 'CANCEL' | 'MARK_EN_ROUTE' | 'MARK_ARRIVED'>
+> => Promise.resolve(new Set(['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE', 'MARK_ARRIVED'] as const));
+export const householdViewer = (userId: string) => ({
+  userId,
+  permitted: new Set(['RESCHEDULE', 'CANCEL'] as const),
+});

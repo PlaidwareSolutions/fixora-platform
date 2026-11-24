@@ -1,6 +1,6 @@
 # FIX-FUL-007 - Marketplace Fulfillment: the visit read model (allowed actions, the request's appointment, the technician's jobs)
 
-**Status:** READY  
+**Status:** IN PROGRESS (built on `req/FIX-FUL-007-visit-read-model`; plan `docs/implementation/FIX-FUL-007-plan.md`)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 16 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
@@ -89,7 +89,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-None blocking (OD-W4-09, OD-W4-10 stay fail-closed).
+None blocking (OD-W4-09, OD-W4-10 stay fail-closed). Raised by the plan: OD-FUL-007-01 (how a homeowner is offered a replacement time; fails closed: no replacement window is offered).
 
 ## Definition of Done
 

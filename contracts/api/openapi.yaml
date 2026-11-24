@@ -12100,7 +12100,7 @@ paths:
     get:
       operationId: getServiceRequest
       summary: 'A service request'
-      description: 'GetServiceRequest. A request on a property the caller may not see answers 403, the same as an unknown id. Permission service-request.read.'
+      description: "GetServiceRequest for the household, with the request's current appointment id (FIX-FUL-007 D-6), so the homeowner's appointment is found from the request and follows a replacement. A request on a property the caller may not see answers 403, the same as an unknown id. Permission service-request.read."
       security:
         - bearerAuth: []
       parameters:
@@ -12124,7 +12124,7 @@ paths:
                 additionalProperties: false
                 properties:
                   data:
-                    $ref: '#/components/schemas/ServiceRequestResponse'
+                    $ref: '#/components/schemas/HomeownerServiceRequestResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -12251,7 +12251,7 @@ paths:
     get:
       operationId: getAppointment
       summary: 'An appointment'
-      description: 'GetAppointment: the window and state of an appointment of a request on a property the caller may see. An unknown appointment answers 403 like one the caller may not see. Permission service-request.read.'
+      description: 'GetAppointment: the window and state of an appointment of a request on a property the caller may see, and what THIS caller may do with it now in the homeowner shape (FIX-FUL-007): the replacement windows offered (none while OD-FUL-007-01 is open) and the cancellation reasons accepted, each listed only when the cancel or reschedule command would accept the caller now (the requester holding the action permission). An unknown appointment answers 403 like one the caller may not see. Permission service-request.read.'
       security:
         - bearerAuth: []
       parameters:
@@ -12275,7 +12275,7 @@ paths:
                 additionalProperties: false
                 properties:
                   data:
-                    $ref: '#/components/schemas/AppointmentResponse'
+                    $ref: '#/components/schemas/HomeownerAppointmentResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -12577,7 +12577,7 @@ paths:
     get:
       operationId: listMyJobOffers
       summary: 'My job offers'
-      description: "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only. Permission job-offer.read."
+      description: "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only, only of the organizations that authorise the caller to read offers (FIX-FUL-007 review M1). Permission job-offer.read."
       security:
         - bearerAuth: []
       responses:
@@ -12893,7 +12893,7 @@ paths:
     get:
       operationId: listMyAppointments
       summary: 'My appointments'
-      description: "ListMyAppointments: the signed-in technician's own appointments, soonest first. Permission technician.appointment.read."
+      description: "ListMyAppointments: the signed-in technician's own appointments of live assignments, soonest first, in the organizations the caller is authorised in (FIX-FUL-007 D-8), each with the server's cheap words (CANCEL and the progress marks; RESCHEDULE only on getTechnicianAppointment). Permission technician.appointment.read."
       security:
         - bearerAuth: []
       responses:
@@ -12938,6 +12938,134 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/technician/appointments/{appointmentId}:
+    get:
+      operationId: getTechnicianAppointment
+      summary: 'My appointment'
+      description: "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. No address, name, contact or position. Permission technician.appointment.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: appointmentId
+          in: path
+          required: true
+          description: The appointment id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The appointment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianAppointmentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_PORT_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/technician/assignments:
+    get:
+      operationId: listMyAssignments
+      summary: 'My jobs'
+      description: "ListMyAssignments (FIX-FUL-007 D-7): every live assignment of the signed-in technician, offer-born and staff-assigned alike, in the organizations the caller is authorised in, oldest first, one keyset page. Area level only: trade, ZIP, service region and the homeowner's windows, with the request's current appointment id (null while no visit time is set). No address, name, contact, requester, property or case. Permission technician.appointment.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 'The page size, 1 to 50; 50 when absent. Another value is refused 400.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: after
+          in: query
+          required: false
+          description: "The `next_after` of the previous page. An id that is not one of the caller's assignments yields an empty page."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianAssignmentListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
   /api/v1/technician/service-requests/{requestId}/assignment:
@@ -20866,6 +20994,20 @@ components:
         trade_code: { type: string }
         postal_code: { type: [string, 'null'] }
         version: { type: integer }
+    HomeownerServiceRequestResponse:
+      description: "A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester."
+      type: object
+      required:
+        [id, state, state_changed_at, trade_code, postal_code, version, current_appointment_id]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string }
+        state_changed_at: { type: string, format: date-time }
+        trade_code: { type: string }
+        postal_code: { type: [string, 'null'] }
+        version: { type: integer }
+        current_appointment_id: { type: [string, 'null'], format: uuid }
     ServiceRequestCommandResponse:
       description: 'The request a command returned.'
       type: object
@@ -21001,15 +21143,79 @@ components:
       additionalProperties: false
       properties:
         appointment: { $ref: '#/components/schemas/AppointmentResponse' }
+    HomeownerAppointmentResponse:
+      description: "An appointment as the household sees it (FIX-FUL-007): its window, state and version, and what THIS caller may do with it now in the homeowner's shape. Never the technician's words."
+      type: object
+      required:
+        [id, service_request_id, state, window_starts_at, window_ends_at, version, allowed_actions]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        service_request_id: { type: string, format: uuid }
+        state: { type: string }
+        window_starts_at: { type: [string, 'null'], format: date-time }
+        window_ends_at: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+        allowed_actions: { $ref: '#/components/schemas/HomeownerAppointmentAllowance' }
+    HomeownerAppointmentAllowance:
+      description: "What the homeowner may do now (FIX-HO-009 H-3). An empty list means that action is not offered. The replacement windows are empty while OD-FUL-007-01 is open; the reasons are the server's provisional closed list (OD-W4-10)."
+      type: object
+      required: [reschedule, cancel]
+      additionalProperties: false
+      properties:
+        reschedule:
+          type: object
+          required: [windows]
+          additionalProperties: false
+          properties:
+            windows:
+              type: array
+              maxItems: 50
+              items:
+                type: object
+                required: [starts_at, ends_at]
+                additionalProperties: false
+                properties:
+                  starts_at: { type: string, format: date-time }
+                  ends_at: { type: string, format: date-time }
+        cancel:
+          type: object
+          required: [reason_codes]
+          additionalProperties: false
+          properties:
+            reason_codes:
+              type: array
+              maxItems: 50
+              items: { type: string, pattern: '^[A-Z0-9_]{1,64}$' }
+    TechnicianAppointmentResponse:
+      description: "An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. No address, name, contact or position."
+      type: object
+      required:
+        [id, service_request_id, state, window_starts_at, window_ends_at, version, allowed_actions]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        service_request_id: { type: string, format: uuid }
+        state: { type: string }
+        window_starts_at: { type: [string, 'null'], format: date-time }
+        window_ends_at: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+        allowed_actions: { $ref: '#/components/schemas/TechnicianAppointmentActions' }
+    TechnicianAppointmentActions:
+      description: 'The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered.'
+      type: array
+      maxItems: 4
+      uniqueItems: true
+      items: { type: string, enum: [RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED] }
     AppointmentListResponse:
-      description: "The technician's own appointments, soonest first."
+      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority."
       type: object
       required: [appointments]
       additionalProperties: false
       properties:
         appointments:
           type: array
-          items: { $ref: '#/components/schemas/AppointmentResponse' }
+          items: { $ref: '#/components/schemas/TechnicianAppointmentResponse' }
     AppointmentWindowRequest:
       description: 'A proposed arrival window; its length must equal the decided arrival window length.'
       type: object
@@ -21233,6 +21439,62 @@ components:
               starts_at: { type: string, format: date-time }
               ends_at: { type: string, format: date-time }
         version: { type: integer }
+    TechnicianAssignmentListResponse:
+      description: "One page of the technician's live jobs, oldest first (FIX-FUL-007 D-7)."
+      type: object
+      required: [assignments, next_after]
+      additionalProperties: false
+      properties:
+        assignments:
+          type: array
+          items: { $ref: '#/components/schemas/TechnicianAssignmentListItem' }
+        next_after:
+          description: "The last item's id when the page is full (pass it as `after`), else null."
+          type: [string, 'null']
+          format: uuid
+    TechnicianAssignmentListItem:
+      description: 'A job as its technician sees it: the assignment as getAssignment answers it, its current appointment and whether a visit time may be set. Area level only.'
+      type: object
+      required:
+        [
+          id,
+          service_request_id,
+          assigned_at,
+          ended_at,
+          trade_code,
+          postal_code,
+          service_region_id,
+          availability_windows,
+          version,
+          current_appointment_id,
+          can_schedule,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        service_request_id: { type: string, format: uuid }
+        assigned_at: { type: string, format: date-time }
+        ended_at: { type: [string, 'null'], format: date-time }
+        trade_code: { type: string }
+        postal_code: { type: [string, 'null'] }
+        service_region_id: { type: [string, 'null'], format: uuid }
+        availability_windows:
+          type: array
+          items:
+            type: object
+            required: [starts_at, ends_at]
+            additionalProperties: false
+            properties:
+              starts_at: { type: string, format: date-time }
+              ends_at: { type: string, format: date-time }
+        version: { type: integer }
+        current_appointment_id:
+          description: 'The latest appointment of THIS assignment that is not in a terminal state; null when none.'
+          type: [string, 'null']
+          format: uuid
+        can_schedule:
+          description: "True exactly when the scheduling command's state rule accepts (request ASSIGNED or SCHEDULED, assignment live, no live appointment of it). Eligibility, freshness, policy and the window stay the command's to judge: a true value is not a promise that a time will be accepted."
+          type: boolean
     AcceptJobOfferResponse:
       description: 'The accepted offer and the assignment it created.'
       type: object

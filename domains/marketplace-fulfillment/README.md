@@ -16,6 +16,15 @@ stable errors and the type-only public contract. FIX-FUL-003
 rules as pure functions in `src/domain/state-machines`. It holds no command or query (FIX-FUL-002),
 no HTTP route and no policy: those arrive with their own requirements. Since FIX-FUL-004 the domain publishes its fourteen canonical events through the outbox, consumes four events and runs four time-driven jobs.
 
+FIX-FUL-007 ([plan](../../docs/implementation/FIX-FUL-007-plan.md)) adds the visit read model: the
+allowed actions of an appointment per viewer (`src/domain/state-machines/visit-allowance.ts`, the
+pure function over the commands' own rules, and `src/application/queries/visit-allowance.ts`, the
+one place that gathers the facts and previews the scheduling policy without recording a decision),
+the homeowner's and the technician's appointment shapes, the request's current appointment id, the
+technician's own appointment read and `ListMyAssignments`. Technician lists keep only the rows of
+organizations the caller is authorised in and only appointments of live assignments. The homeowner's
+replacement windows fail closed (OD-FUL-007-01).
+
 ## Layout
 
 | Path                              | Holds                                                                                                                                        |
@@ -58,6 +67,7 @@ position, a postal code and an id are never logged; the repositories log nothing
 | OD-W4-08 price             | no fee, price, payment or estimate column                                                           |
 | OD-W4-09 address           | area-level fields only (ZIP, service region); the address stays in Home Intelligence                |
 | OD-W4-10 cancellation      | no reason or consequence column                                                                     |
+| OD-FUL-007-01 replacement  | the homeowner's `reschedule.windows` is always empty: no replacement time is offered                |
 | OD-W4-12 trades, urgency   | opaque `trade_code`; no urgency column                                                              |
 
 ## Tests

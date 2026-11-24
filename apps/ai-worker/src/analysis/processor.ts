@@ -9,6 +9,7 @@ import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
 import { isRecord } from '@fixora/shared-types';
 
 import { createEventJobReader } from '../event-job.js';
+import { AI_ORCHESTRATOR_NO_PROVIDER } from './errors.js';
 import {
   type Orchestrator,
   ORCHESTRATOR_EXHAUSTED_COUNTER,
@@ -117,6 +118,32 @@ export function createCaseJobProcessor(options: CaseJobProcessorOptions): CaseJo
         );
       } catch (error) {
         attempt.code = codeOf(error);
+        // FIX-DIAG-009 m9: a case a route-only worker cannot move without a provider is recorded at
+        // once for an engineer; no attempt can change it, so it is not retried
+        if (attempt.code === AI_ORCHESTRATOR_NO_PROVIDER.code) {
+          if (inflight.get(job.id) === attempt) inflight.delete(job.id);
+          await within(event, () =>
+            database.transaction((tx) =>
+              recordJobFailure(tx, {
+                jobType: ORCHESTRATOR_JOB_TYPE,
+                jobId: eventId,
+                entityType: 'DiagnosticCase',
+                entityId: caseId,
+                code: attempt.code ?? AI_ORCHESTRATOR_NO_PROVIDER.code,
+                attemptCount: job.attempt,
+                failedAt: clock(),
+                correlationId: event.correlation_id,
+              }),
+            ),
+          );
+          logger.warn('orchestrator job recorded: no provider for a case that may be analysed', {
+            event_id: event.event_id,
+            step: attempt.step ?? 'StartAnalysis',
+            outcome: 'failed',
+            error_code: attempt.code,
+          });
+          return;
+        }
         logger.warn('orchestrator job failed', {
           event_id: event.event_id,
           step: attempt.step ?? 'StartMediaProcessing',
