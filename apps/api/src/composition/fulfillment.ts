@@ -1,4 +1,5 @@
 import {
+  BOOKING_BLOCKS_POLICY_NAME,
   ELIGIBILITY_FRESHNESS_POLICY_NAME,
   MATCHING_POLICY_NAME,
   SCHEDULING_POLICY_NAME,
@@ -234,6 +235,8 @@ export const FULFILLMENT_DECIDED_VALUE_POLICIES: readonly string[] = Object.free
   MATCHING_POLICY_NAME,
   SCHEDULING_POLICY_NAME,
   ELIGIBILITY_FRESHNESS_POLICY_NAME,
+  // FIX-FUL-006: the booking offer reads the blocks of the version its preview named
+  BOOKING_BLOCKS_POLICY_NAME,
 ]);
 
 export { composeFulfillmentApplication };

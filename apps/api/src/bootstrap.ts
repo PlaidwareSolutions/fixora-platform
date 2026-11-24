@@ -528,6 +528,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 postalCode: property.address?.postal_code ?? null,
                 scope: { geography: path?.found === true ? path.path : {} },
                 archived: property.status === 'ARCHIVED',
+                // FIX-FUL-006 D-4: the market's IANA zone, the wall clock of the booking blocks
+                timeZone: property.geography.time_zone,
               };
             },
           },

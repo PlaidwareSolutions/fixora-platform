@@ -6,7 +6,13 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
 
-import { HOMEOWNER_WINDOW, SCOPE, at } from './application.test-support.js';
+import {
+  HOMEOWNER_WINDOW,
+  SCOPE,
+  at,
+  BOOKED_BLOCKS,
+  FIXTURE_ZONE,
+} from './application.test-support.js';
 import { SYSTEM_MATCHING, type World, createWorld } from './part-b.test-support.js';
 
 /**
@@ -181,9 +187,10 @@ export function createFixtures(world: World, app: () => ReturnType<World['build'
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
+        windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: { geography: {} },
+        timeZone: FIXTURE_ZONE,
       }),
     );
     return { ...t, requestId: made.aggregateId, requester };

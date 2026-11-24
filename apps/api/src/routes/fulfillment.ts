@@ -80,6 +80,8 @@ export interface FulfillmentRoutesOptions {
         readonly postalCode: string | null;
         readonly scope: unknown;
         readonly archived: boolean;
+        /** FIX-FUL-006 D-4: the IANA zone of the property's market (`geography.time_zone`), or `null`. */
+        readonly timeZone: string | null;
       }
     | undefined
   >;
@@ -452,6 +454,31 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     return Object.freeze({ type: 'property', id: facts?.propertyId ?? id });
   }
 
+  /**
+   * FIX-FUL-006 D-6, D-8: the case a booking read is about, read from Diagnosis once per HTTP request
+   * (the resource function and the handler share it). Read at decision time, never cached across
+   * requests (FIX-DIAG-010 H-1).
+   */
+  const casesRead = new WeakMap<ApiRequest, ReturnType<typeof diagnosisCase>>();
+  function caseOf(request: ApiRequest): ReturnType<typeof diagnosisCase> {
+    let found = casesRead.get(request);
+    if (found === undefined) {
+      found = diagnosisCase(pathId(request, 'diagnosticId', 'diagnostic_id'));
+      casesRead.set(request, found);
+    }
+    return found;
+  }
+
+  /**
+   * `property:<id>` of the case; an unknown case is a resource that exists for nobody, so an unknown
+   * case, another household's and a caller without the permission get the same 403 (lesson 1).
+   */
+  async function onCase(request: ApiRequest): Promise<{ type: string; id: string }> {
+    const id = pathId(request, 'diagnosticId', 'diagnostic_id');
+    const found = await caseOf(request);
+    return Object.freeze({ type: 'property', id: found?.propertyId ?? id });
+  }
+
   const staffCommand = (request: ApiRequest) => {
     const requestId = pathId(request, 'requestId', 'request_id');
     readBody(request.body, []);
@@ -556,9 +583,50 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           serviceRegionId: area.serviceRegionId,
           postalCode: area.postalCode,
           scope: area.scope,
+          timeZone: area.timeZone,
         });
         return { status: 201, data: created.data as unknown as JsonValue };
       },
+    }),
+    route({
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId/booking-offer',
+      operationId: 'getBookingOffer',
+      permission: SERVICE_REQUEST_CREATE,
+      resource: onCase,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        // FIX-FUL-006 D-6: present only when everything the create command checks would pass now;
+        // otherwise `null`, whatever the reason (no reason is given)
+        const found = await caseOf(request);
+        if (found === undefined) return ok({ booking_offer: null });
+        const area = await propertyArea(found.propertyId);
+        if (area === undefined || area.archived) return ok({ booking_offer: null });
+        const offer = await queries.getBookingOffer({
+          tradeCode: found.tradeCode,
+          scope: area.scope,
+          timeZone: area.timeZone,
+        });
+        return ok({
+          booking_offer: offer === null ? null : { property_id: found.propertyId, ...offer },
+        });
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/diagnostics/:diagnosticId/service-requests',
+      operationId: 'listCaseServiceRequests',
+      permission: SERVICE_REQUEST_READ,
+      resource: onCase,
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        // FIX-FUL-006 D-8 (founder round 20, D-9): the caller's own requests booked from this case
+        ok({
+          service_requests: await queries.listCaseServiceRequests(
+            pathId(request, 'diagnosticId', 'diagnostic_id'),
+            actingUser(request).userId,
+          ),
+        }),
     }),
     route({
       method: 'GET',

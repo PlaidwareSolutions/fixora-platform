@@ -7,7 +7,6 @@ import {
   MAX_WINDOWS_PER_REQUEST,
   type TimeWindow,
   isOrdered,
-  windowStats,
 } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
@@ -27,6 +26,9 @@ import {
   FULFILLMENT_WINDOWS_INVALID,
 } from '../../domain/errors/fulfillment-application-errors.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
+import { BOOKING_BLOCKS_POLICY_NAME } from '../../policies/booking-blocks.js';
+import { blockContextOf, isTimeZone } from '../../domain/state-machines/booking-blocks.js';
+import { schedulingContextOf } from './scheduling-context.js';
 import { escalateRequest } from './escalation.js';
 import {
   type CommandResult,
@@ -83,6 +85,12 @@ export interface CreateServiceRequestInput {
   readonly postalCode?: string | null;
   /** The PE-3 geography path the route read from Home Intelligence (S4). */
   readonly scope: unknown;
+  /**
+   * FIX-FUL-006 plan D-4, D-7: the IANA zone of the property's market, read by the route with the
+   * property (S4). The windows must be blocks of the active `fulfillment.booking-blocks` version in
+   * this zone's wall clock; `null` (or a zone `Intl` does not know) refuses the booking.
+   */
+  readonly timeZone: string | null;
 }
 
 export interface ServiceRequestResult {
@@ -176,14 +184,17 @@ export async function createServiceRequest(
     if (!BOOKABLE_CASE_STATUSES.includes(input.diagnosis.status)) {
       throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
     }
+    // FIX-FUL-006 D-4: without a zone no window can be judged a block: booking is not available here
+    const zone = input.timeZone;
+    if (!isTimeZone(zone)) throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
     const now = runtime.clock();
-    const stats = windowStats(now, input.windows);
     // a stand-in subject: the request does not exist yet, so the decision names its future id
     const answer = await evaluatePolicy(runtime, {
       policyName: SCHEDULING_POLICY_NAME,
       request: { id },
       scope: input.scope,
-      context: { urgency: input.urgency, ...stats },
+      // the ONE context builder the booking offer judges each block with (plan D-5)
+      context: schedulingContextOf(input.urgency, now, input.windows),
       actor,
     });
     if (answer.kind === 'NO_ACTIVE_POLICY') {
@@ -207,6 +218,25 @@ export async function createServiceRequest(
     if (!Array.isArray(bookable) || !bookable.includes(input.diagnosis.tradeCode)) {
       throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
     }
+    // FIX-FUL-006 D-2, D-7: every window must be exactly one offered block (OD-W4-17), judged by the
+    // booking-blocks version over the windows' wall clock in the property's zone; recorded
+    const blocks = await evaluatePolicy(runtime, {
+      policyName: BOOKING_BLOCKS_POLICY_NAME,
+      request: { id },
+      scope: input.scope,
+      context: blockContextOf(input.windows, zone),
+      actor,
+    });
+    if (blocks.kind === 'NO_ACTIVE_POLICY') {
+      throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
+    }
+    if (blocks.kind === 'CONTEXT_INVALID') throw requestInvalid(['availability_windows']);
+    if (blocks.kind === 'UNAVAILABLE') throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
+    if (blocks.decision.outcome !== 'allow') {
+      throw new AppError(FULFILLMENT_WINDOWS_INVALID, {
+        details: { reason: blocks.decision.reasonCodes[0] ?? 'VALUES_INVALID' },
+      });
+    }
 
     const created = await runtime.requests.createServiceRequest(tx, {
       id,
@@ -221,6 +251,7 @@ export async function createServiceRequest(
     });
     await runtime.availability.addWindows(tx, id, input.windows);
     await recordPolicyDecision(runtime, tx, id, decision, now);
+    await recordPolicyDecision(runtime, tx, id, blocks.decision, now);
     await handOver(
       runtime,
       tx,

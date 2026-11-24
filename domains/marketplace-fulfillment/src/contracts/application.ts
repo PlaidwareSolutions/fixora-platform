@@ -103,9 +103,15 @@ import {
   listMyAppointments,
   listMyAssignments,
   listMyJobOffers,
+  listCaseServiceRequests,
   listMyServiceRequests,
   listOpenDispatchExceptions,
 } from '../application/queries/queries.js';
+import {
+  type BookingOfferDto,
+  type BookingOfferInput,
+  bookingOffer,
+} from '../application/queries/booking-offer.js';
 import type { VisitAction } from '../domain/state-machines/visit-allowance.js';
 import { isUuid } from '../domain/value-objects/checks.js';
 import { appointmentRepository } from '../infrastructure/repositories/appointment-repository.js';
@@ -124,6 +130,11 @@ export {
   eligibilityFreshnessPolicy,
 } from '../policies/eligibility-freshness.js';
 export { contextSchema as matchingContextSchema, matchingPolicy } from '../policies/matching.js';
+export {
+  BOOKING_BLOCKS_POLICY_NAME,
+  bookingBlocksPolicy,
+  contextSchema as bookingBlocksContextSchema,
+} from '../policies/booking-blocks.js';
 export {
   contextSchema as schedulingContextSchema,
   schedulingPolicy,
@@ -217,6 +228,11 @@ export type {
   TechnicianOfferDto,
 } from '../domain/aggregates/dto.js';
 export type { PolicyPreview, PolicyPreviewRequest } from '../application/ports/policy.js';
+export type {
+  BookingOfferDto,
+  BookingOfferInput,
+  OfferedWindowDto,
+} from '../application/queries/booking-offer.js';
 export type { AppointmentSide } from '../application/commands/appointment-commands.js';
 
 /**
@@ -373,6 +389,16 @@ export interface FulfillmentApplication {
     readonly getServiceRequest: (id: string) => ReturnType<typeof getServiceRequest>;
     readonly getMatchCandidates: (requestId: string) => ReturnType<typeof getMatchCandidates>;
     readonly listMyServiceRequests: (userId: string) => ReturnType<typeof listMyServiceRequests>;
+    /** FIX-FUL-006 D-8: the caller's own requests booked from one case (founder round 20, D-9). */
+    readonly listCaseServiceRequests: (
+      diagnosticCaseId: string,
+      userId: string,
+    ) => ReturnType<typeof listCaseServiceRequests>;
+    /**
+     * FIX-FUL-006 D-5, D-6: what may be booked from a published result now, or `null`. Previews only
+     * (nothing recorded) and no Fulfillment row is read: no transaction is opened.
+     */
+    readonly getBookingOffer: (input: BookingOfferInput) => Promise<BookingOfferDto | null>;
     readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
     // Part B: each takes the signed-in user, never a technician id from a body (guard G-10)
     readonly getJobOffer: (userId: string, offerId: string) => ReturnType<typeof getJobOffer>;
@@ -528,6 +554,9 @@ export function composeFulfillmentApplication(
     getServiceRequest: (id) => read((tx) => getServiceRequest(runtime, tx, id)),
     getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
     listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
+    listCaseServiceRequests: (diagnosticCaseId, userId) =>
+      read((tx) => listCaseServiceRequests(runtime, tx, diagnosticCaseId, userId)),
+    getBookingOffer: (input) => bookingOffer(runtime, input),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
     listMyJobOffers: async (userId, scope) => {

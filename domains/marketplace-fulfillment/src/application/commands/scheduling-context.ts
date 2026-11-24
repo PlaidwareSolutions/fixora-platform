@@ -42,6 +42,30 @@ export function schedulingAsk(
   });
 }
 
+/**
+ * FIX-FUL-006 plan D-5: the `fulfillment.scheduling` context of a booking, the urgency asked and the
+ * statistics of `windows` measured from `at`. The ONE builder of the create command's evaluation and
+ * of the booking offer's local judgement of each block. An empty set is the offer's question "is a
+ * usable version active?" (the policy answers `NO_WINDOWS` when every window-independent check
+ * passes); otherwise `windowStats` applies (a disordered or oversized set is a `TypeError`).
+ */
+export function schedulingContextOf(
+  urgency: string,
+  at: Date,
+  windows: readonly TimeWindow[],
+): Readonly<Record<string, unknown>> {
+  if (windows.length === 0) {
+    return Object.freeze({
+      urgency,
+      windowCount: 0,
+      earliestStartMinutesAhead: 0,
+      latestStartMinutesAhead: 0,
+      shortestWindowMinutes: 0,
+    });
+  }
+  return Object.freeze({ urgency, ...windowStats(at, windows) });
+}
+
 /** The decided arrival-window length, or `undefined` when the version does not hold a number. */
 export function arrivalMinutesOf(values: PolicyValues): number | undefined {
   const arrival: unknown = values.arrivalWindowMinutes;

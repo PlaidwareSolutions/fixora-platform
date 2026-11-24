@@ -18,7 +18,7 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations, the seventeen of Part B and the two technician reads of FIX-FUL-007', () => {
+  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007 and the two booking reads of FIX-FUL-006', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
       'assignTechnician',
@@ -31,12 +31,14 @@ describe('fulfillmentRoutes', () => {
       'generateMatchCandidates',
       'getAppointment',
       'getAssignment',
+      'getBookingOffer',
       'getJobOffer',
       'getMatchCandidates',
       'getServiceRequest',
       'getTechnicianAppointment',
       'getTechnicianDiagnosticBrief',
       'getTechnicianEta',
+      'listCaseServiceRequests',
       'listMyAppointments',
       'listMyAssignments',
       'listMyJobOffers',
@@ -85,6 +87,9 @@ describe('fulfillmentRoutes', () => {
       // FIX-FUL-007
       getTechnicianAppointment: 'technician.appointment.read',
       listMyAssignments: 'technician.appointment.read',
+      // FIX-FUL-006
+      getBookingOffer: 'service-request.create',
+      listCaseServiceRequests: 'service-request.read',
     };
     for (const route of ROUTES) {
       expect(route.auth, route.operationId).toBe('authenticated');

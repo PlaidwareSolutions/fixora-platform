@@ -78,6 +78,16 @@ export interface ServiceRequestRepository {
     limit: number,
   ): Promise<readonly ServiceRequest[]>;
   /**
+   * FIX-FUL-006 plan D-8: the requester's own requests booked from one diagnostic case, newest first
+   * (D-9 of founder round 20: the homeowner sees the requests a result already has).
+   */
+  listServiceRequestsForCase(
+    tx: Transaction,
+    diagnosticCaseId: string,
+    requesterUserId: string,
+    limit: number,
+  ): Promise<readonly ServiceRequest[]>;
+  /**
    * Requests that need a person, oldest state change first: every `MANUAL_DISPATCH` request, and every
    * `OFFERING` request with no live offer. A live offer is a `CREATED` one, or an `OFFERED` one whose
    * expiry is after `now` (an expired offer no longer blocks: the request needs attention). The filter

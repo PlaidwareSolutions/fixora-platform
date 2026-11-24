@@ -1579,6 +1579,34 @@ export type BackgroundCheckResponse = {
   readonly occurred_at: string;
 };
 
+/** FIX-FUL-006: the booking offer of a published result, or null when nothing can be booked now (no reason is given). */
+export type BookingOfferResponse = {
+  readonly booking_offer: BookingOffer | null;
+};
+
+/** What the household may book: the property, the trade the reviewer named, the urgency (STANDARD, OD-W4-12), how many blocks may be chosen at most, the IANA zone of the property's market and the offered blocks (each the morning or the afternoon block of a date, as instants: OD-W4-17). Every listed block is one createServiceRequest accepts now. notice is the booking wording (OD-W4-08, open): always null. No price, payment or commitment text. */
+export type BookingOffer = {
+  readonly property_id: string;
+  readonly trade_code: string;
+  readonly urgency: "STANDARD";
+  readonly max_windows: number;
+  readonly time_zone: string;
+  readonly allowed_windows: readonly OfferedBookingWindow[];
+  readonly notice: null;
+};
+
+/** One offered block: its start and end instants and which part of the day it is in the zone of the offer. */
+export type OfferedBookingWindow = {
+  readonly starts_at: string;
+  readonly ends_at: string;
+  readonly part_of_day: "MORNING" | "AFTERNOON";
+};
+
+/** FIX-FUL-006: the caller's own requests booked from one case, newest first (at most 50). The request shape every command returns; nothing more. */
+export type CaseServiceRequestListResponse = {
+  readonly service_requests: readonly ServiceRequestResponse[];
+};
+
 /** A service request: state, trade, area (ZIP) and version. No address, name or requester. */
 export type ServiceRequestResponse = {
   readonly id: string;
@@ -2336,6 +2364,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: AnalysisStatusResponse;
   };
+  readonly getBookingOffer: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: BookingOfferResponse;
+  };
   readonly getCaptureRequirements: {
     readonly params: { readonly diagnosticId: string; };
     readonly query: undefined;
@@ -2383,6 +2417,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: CheckCaseSafetyRequest;
     readonly data: CheckedSafetyResponse;
+  };
+  readonly listCaseServiceRequests: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CaseServiceRequestListResponse;
   };
   readonly submitDiagnosticCase: {
     readonly params: { readonly diagnosticId: string; };

@@ -960,6 +960,8 @@ export async function startIdentityApi(
                 postalCode: property.address?.postal_code ?? null,
                 scope: { geography: {} },
                 archived: property.status === 'ARCHIVED',
+                // FIX-FUL-006 D-4: the market's IANA zone, the wall clock of the booking blocks
+                timeZone: property.geography.time_zone,
               };
             } catch {
               return undefined;

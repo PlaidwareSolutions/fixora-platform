@@ -25,7 +25,8 @@ export const FULFILLMENT_BOOKING_POLICY_UNAVAILABLE = defineError({
   retryable: false,
   message: 'Booking is not available right now.',
   owner: OWNER,
-  description: 'No active scheduling policy applies; nothing is written (fail closed).',
+  description:
+    'No active scheduling or booking-blocks policy applies, or the property has no time zone; nothing is written (fail closed).',
 });
 
 export const FULFILLMENT_TRADE_NOT_BOOKABLE = defineError({
@@ -54,7 +55,7 @@ export const FULFILLMENT_WINDOWS_INVALID = defineError({
   message: 'The availability windows cannot be booked.',
   owner: OWNER,
   description:
-    'details.reason is one of NO_WINDOWS, TOO_SOON, TOO_FAR, WINDOW_TOO_SHORT, VALUES_INVALID.',
+    'details.reason is one of NO_WINDOWS, TOO_SOON, TOO_FAR, WINDOW_TOO_SHORT, VALUES_INVALID, WINDOW_NOT_OFFERED (FIX-FUL-006: a window that is not exactly one offered block).',
 });
 
 export const FULFILLMENT_POLICY_UNAVAILABLE = defineError({

@@ -1,4 +1,6 @@
 import {
+  bookingBlocksContextSchema,
+  bookingBlocksPolicy,
   eligibilityFreshnessContextSchema,
   eligibilityFreshnessPolicy,
   matchingContextSchema,
@@ -17,4 +19,6 @@ export const FULFILLMENT_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Ob
   { definition: matchingPolicy, contextSchema: matchingContextSchema },
   { definition: schedulingPolicy, contextSchema: schedulingContextSchema },
   { definition: eligibilityFreshnessPolicy, contextSchema: eligibilityFreshnessContextSchema },
+  // FIX-FUL-006: the homeowner's booking blocks (OD-W4-17), a policy of its own (plan D-1)
+  { definition: bookingBlocksPolicy, contextSchema: bookingBlocksContextSchema },
 ]);

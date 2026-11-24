@@ -115,6 +115,26 @@ export async function listMyServiceRequests(
   return Object.freeze(rows.map(toServiceRequestDto));
 }
 
+/**
+ * FIX-FUL-006 plan D-8 (founder round 20, D-9): the caller's OWN requests booked from one diagnostic
+ * case, newest first, one page; the existing request DTO, nothing more. The route has already
+ * authorised `service-request.read` on the case's property.
+ */
+export async function listCaseServiceRequests(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  diagnosticCaseId: string,
+  requesterUserId: string,
+): Promise<readonly ServiceRequestDto[]> {
+  const rows = await runtime.requests.listServiceRequestsForCase(
+    tx,
+    readId(diagnosticCaseId, 'diagnosticCaseId'),
+    readId(requesterUserId, 'requesterUserId'),
+    LIST_LIMIT,
+  );
+  return Object.freeze(rows.map(toServiceRequestDto));
+}
+
 export interface DispatchExceptionDto {
   readonly service_request_id: string;
   readonly state: ServiceRequestState;

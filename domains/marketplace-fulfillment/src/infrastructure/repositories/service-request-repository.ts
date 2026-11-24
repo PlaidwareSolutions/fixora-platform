@@ -199,6 +199,21 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
       return Object.freeze(rows.map(toServiceRequest));
     },
 
+    async listServiceRequestsForCase(tx: Transaction, diagnosticCaseId, requesterUserId, limit) {
+      const operation = 'listServiceRequestsForCase';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(diagnosticCaseId), operation, 'diagnosticCaseId', 'a lowercase uuid');
+      assertThat(isUuid(requesterUserId), operation, 'requesterUserId', 'a lowercase uuid');
+      const bounded = assertLimit(limit, operation);
+      const { rows } = await tx.query<ServiceRequestRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.service_requests
+         WHERE diagnostic_case_id = $1 AND requester_user_id = $2
+         ORDER BY requested_at DESC, id LIMIT $3`,
+        [diagnosticCaseId, requesterUserId, bounded],
+      );
+      return Object.freeze(rows.map(toServiceRequest));
+    },
+
     async listServiceRequestsNeedingDispatch(tx: Transaction, now, limit) {
       const operation = 'listServiceRequestsNeedingDispatch';
       assertTransaction(tx, operation);

@@ -12,7 +12,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { composeFulfillmentApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
-import { HOMEOWNER_WINDOW, NOW, SCOPE, at } from './application.test-support.js';
+import {
+  HOMEOWNER_WINDOW,
+  NOW,
+  SCOPE,
+  at,
+  BOOKED_BLOCKS,
+  FIXTURE_ZONE,
+} from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -69,9 +76,10 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
+        windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: SCOPE,
+        timeZone: FIXTURE_ZONE,
       }),
     );
     return { id: result.aggregateId, requester };

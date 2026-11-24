@@ -53,6 +53,8 @@ describe('G-6: no number of a founder decision is written in the application or 
     '60000',
     '1000',
     '1440',
+    // FIX-FUL-006: the last wall-clock minute of a day (the booking-blocks context bound)
+    '1439',
     '50',
     '64',
     '100',
