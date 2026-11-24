@@ -71,4 +71,45 @@ Break by hand: each rule once (section 7).
 
 ## 6. Completion record
 
-(Filled at delivery.)
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`. No migration, no permission, no event. Merges taken in: `req/FIX-DIAG-010-reviewer-trade` at `0c5a7493` (its review round: `readBookingCase(reader, caseId, propertyId)` on the decision pool, `BOOKABLE_CASE_STATUSES = ['CUSTOMER_DECISION']`, hand-off H-5) and `origin/req/FIX-TECH-020-my-jobs-visit-time` at `71bd5fa6` (its `RegionTimeZonePort`, the one zone source). One conflict, in the Fulfillment specification's amendments (both kept).
+
+**What changed.** Fulfillment: the policy `fulfillment.booking-blocks` (`policies/booking-blocks.ts`, context schema, snapshot entry, declared in `apps/api` and `apps/worker`, on the decided-values allowlist); the pure wall-clock module `domain/state-machines/booking-blocks.ts` (`instantAt`, `blockFactsOf`, `blockContextOf`, `blockWindows`); `schedulingContextOf` (`scheduling-context.ts`, the one scheduling context builder of the create and the offer); `regionZoneOf` (`application/commands/region-zone.ts`, over the port); `bookingOffer` (`application/queries/booking-offer.ts`); `listCaseServiceRequests` (query and repository statement); `CreateServiceRequest` evaluates and records the booking-blocks decision; the runtime carries `regionTimeZones`; manifest queries `GetBookingOffer`, `ListCaseServiceRequests`; error descriptions. API: the two routes; `createBookingAreaReader` (`composition/booking-area.ts`) replacing three hand copies, over Home Intelligence composed on the decision pool (`homeOnDecisionPool`) in the bootstrap, the integration harness and the E2E server, which also feeds the zone port. Contract: the two operations, `BookingOfferResponse`, `OfferedBookingWindow`, `CaseServiceRequestListResponse`, the create's descriptions; regenerated artefacts and client. Homeowner: `lib/booking/load.ts`, the offer parser reads `time_zone` and `part_of_day`, `BookingEntry` reads the routes and lists the case's requests, `blockLabel`, the result view's booking slot, the book page's source. E2E: control endpoints (blocks fixture with the scheduling fixture, its retirement, `/diagnosis/processed-media`), harness `concludedCase` and `ensureTrade`, `ful-006-booking-offer.spec.ts` (technician project), `ho-008` mocks moved and held to the contract guard. Documents: Fulfillment amendment, run sheet phases 1, 2 and 4, register OD-FUL-006-01 and notes under OD-W4-17 and OD-FUL-007-01, requirement status.
+
+**Pins (measured on this branch; the lead re-resolves at merge).** Published operations (`api.contract.test.ts`) 208 -> 210; API routes (`bootstrap.integration.test.ts`) 211 -> 213; `contracts:validate` 213 operations; declared policies (API and worker bootstrap tests) 12 -> 13; policy-definition snapshot entries 12 -> 13; decided-value allowlist 3 -> 4; Fulfillment HTTP matrix rows 29 -> 31; Fulfillment route list (`routes/fulfillment.test.ts`) 29 -> 31; Fulfillment query inventory (`queries-matrix`) 13 -> 15; manifest queries +2; the G-6 structural literal list +1 (`1439`, the last minute of a day).
+
+### 6.1 Test evidence
+
+| Suite | Result |
+| --- | --- |
+| Fulfillment unit (incl. `booking-blocks.test.ts`: Chicago in March 2027 and November 2026, skipped and repeated hours; `booking-blocks-policy.test.ts`) | 322 passed |
+| Fulfillment integration, whole package (incl. `booking-offer.integration.test.ts`: the comparison of the offer with the real create at the same instant, alone and together; refusals with reasons; DST weeks; a new version without a deploy; eleven fail-closed absences; D-8; item 5) | 22 files, 381 passed |
+| API unit | 979 passed |
+| API integration, targeted (`fulfillment-booking-offer` incl. the decision-pool saturation proof, identical refusals; matrix 31 rows; VS-004 Part 1 booking from the offer; access, Part B access, visit read, diagnosis-trade, TECH-006, bootstrap) | 9 files, 106 passed, 2 expected fail (the GAP-1/GAP-2 pins) |
+| Homeowner unit / technician unit / worker unit | 644 / 494 (+1 todo) / 86 passed |
+| Browser, **unmocked** (`ful-006-booking-offer.spec.ts`, real E2E composition, no `page.route`) | 3 passed: offer, a morning block booked, the request listed and its tracking page opened; no trade, no action; another household refused alike |
+| Browser, chromium project (whole) | 251 passed: 224 on ports of this lane, and the 27 tests of the four specs that hard-code port 3101 (`ho-003-dashboard`, `ho-003-mocked`, `ho-009`, `ho-010`) passed on the default ports (36 passed); `ho-008` 10 passed after its last change |
+| Browser, technician project (whole, `--no-deps`) | 134 passed |
+| Battery: install, build, lint, format:check, typecheck, test:architecture, contracts:validate, test:contract, events:validate, bundles:check, planning docs, workspace:test (1400) | all exit 0 |
+
+### 6.2 Break-by-hand (14 of 14 caught; each reverted, tree clean)
+
+| # | Rule broken | Test that failed |
+| --- | --- | --- |
+| B1 | The policy ignores the weekday | `booking-blocks-policy.test.ts` "anything else is not offered" |
+| B2 | The offer skips the scheduling judgement | integration AC-3 count, AC-1 comparison |
+| B3 | The create ignores the blocks verdict | integration "a block the offer does not list is refused" |
+| B4 | `instantAt` uses one offset (no DST) | unit: standard/daylight, March |
+| B5 | Every window is wall-clock exact | unit: inexact and repeated instants |
+| B6 | The offer ignores the bookable trade list | integration "no offer, and no reason" |
+| B7 | A missing zone defaults to UTC | integration "no offer, and no reason" |
+| B8 | The case list ignores the requester | integration D-8 |
+| B9 | The case list ignores the property | integration D-8 |
+| B10 | The entry is shown without an offer | homeowner view test |
+| B11 | The client accepts an unknown zone | homeowner offer test |
+| B12 | An offer without a blocks version | integration "no offer, and no reason" |
+| B13 | The property read back on the request pool (H-5) | HTTP saturation test |
+| B14 | An unknown case answers 404 instead of the null offer | HTTP lesson-1 test |
+
+### 6.3 Not run or not verified
+
+The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction; the whole chromium and technician projects were run directly). Nothing deployed. The DIAG-010 migration placeholder was renamed locally to `0059` only for the database runs and restored; no migration is added here.
