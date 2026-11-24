@@ -1,0 +1,131 @@
+import type { InstallOffer } from '../../lib/pwa/install-controller';
+import type { UpdateNotice } from '../../lib/pwa/update-controller';
+
+/**
+ * The FIX-HO-018 notices, as pure views (no DOM library in the component tests, plan D15 of
+ * FIX-HO-001). Plain chrome wording, not for release copy review: no promise about what an update
+ * contains, and no install pressure (one offer, a "Not now" that is honoured).
+ */
+
+export function UpdateNoticeView({
+  notice,
+  onUpdate,
+  onDismiss,
+}: {
+  readonly notice: UpdateNotice;
+  readonly onUpdate: () => void;
+  readonly onDismiss: () => void;
+}) {
+  if (notice === 'none') return null;
+  const required = notice === 'required';
+  const title =
+    notice === 'applying'
+      ? 'Updating Fixora'
+      : required
+        ? 'Update Fixora to continue'
+        : notice === 'updated_elsewhere'
+          ? 'Fixora was updated'
+          : 'A new version of Fixora is ready';
+  const text =
+    notice === 'applying'
+      ? 'The page will reload in a moment.'
+      : required
+        ? 'This version of the app is no longer supported, so your changes cannot be saved until you update. Anything on this screen that you have not sent yet will need to be entered again.'
+        : notice === 'updated_elsewhere'
+          ? 'Fixora was updated in another tab or window. Reload this page when you are ready.'
+          : 'Update when you are ready. What you have already sent is kept.';
+  return (
+    <section
+      className="state pwa-notice"
+      aria-labelledby="pwa-update-title"
+      data-pwa="update"
+      data-state={notice}
+    >
+      <div role="status">
+        <h2 id="pwa-update-title">{title}</h2>
+        <p>{text}</p>
+      </div>
+      {notice === 'applying' ? null : (
+        <p className="pwa-actions">
+          <button type="button" onClick={onUpdate}>
+            {notice === 'updated_elsewhere' ? 'Reload now' : 'Update now'}
+          </button>
+          {required ? null : (
+            <button type="button" className="secondary" onClick={onDismiss}>
+              Not now
+            </button>
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function InstallOfferView({
+  offer,
+  onInstall,
+  onDismiss,
+}: {
+  readonly offer: InstallOffer;
+  readonly onInstall: () => void;
+  readonly onDismiss: () => void;
+}) {
+  if (offer === 'none') return null;
+  return (
+    <section
+      className="state pwa-notice"
+      aria-labelledby="pwa-install-title"
+      data-pwa="install"
+      data-state={offer}
+    >
+      <h2 id="pwa-install-title">Add Fixora to your home screen</h2>
+      {offer === 'prompt' ? (
+        <p>Open Fixora like an app, straight from your home screen.</p>
+      ) : (
+        <p>
+          To add Fixora to your home screen, tap the Share button in your browser, then choose{' '}
+          <strong>Add to Home Screen</strong>.
+        </p>
+      )}
+      <p className="pwa-actions">
+        {offer === 'prompt' ? (
+          <button type="button" onClick={onInstall}>
+            Install
+          </button>
+        ) : null}
+        <button type="button" className="secondary" onClick={onDismiss}>
+          {offer === 'prompt' ? 'Not now' : 'Got it'}
+        </button>
+      </p>
+    </section>
+  );
+}
+
+/** The build identity on the support page (section 11): what support asks for. */
+export function AppInfoView({
+  version,
+  buildId,
+  deployedAt,
+  apiContractRange,
+}: {
+  readonly version: string;
+  readonly buildId: string;
+  readonly deployedAt: string;
+  readonly apiContractRange: string;
+}) {
+  return (
+    <section aria-labelledby="app-info-title" data-pwa="app-info">
+      <h2 id="app-info-title">About this app</h2>
+      <dl>
+        <dt>Version</dt>
+        <dd>{version}</dd>
+        <dt>Build</dt>
+        <dd>{buildId}</dd>
+        <dt>Running since</dt>
+        <dd>{deployedAt}</dd>
+        <dt>Service connection</dt>
+        <dd>{apiContractRange}</dd>
+      </dl>
+    </section>
+  );
+}

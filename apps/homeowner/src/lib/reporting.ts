@@ -56,6 +56,15 @@ export const FUNNEL_EVENTS = Object.freeze([
   'booking_offer_viewed',
   'booking_request_sent',
   'booking_outcome_viewed',
+  // FIX-HO-018 (install and update): names and a closed code only (`offer`, `browser_prompt`, `prompt`,
+  // `ios_instructions`, `offered`, `required`); never a version, build id or person. Failures are
+  // `error` reports: `pwa_registration_failed`, `pwa_update_failed`, `client_version_unsupported`,
+  // `local_state_rejected`.
+  'pwa_install_prompt_shown',
+  'pwa_install_prompt_accepted',
+  'pwa_install_prompt_dismissed',
+  'pwa_update_available',
+  'pwa_update_applied',
 ] as const);
 
 export interface ClientReport {

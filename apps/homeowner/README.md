@@ -332,3 +332,26 @@ Reached from the `READY` step of the progress screen. The case id is the only th
 - **Funnel events:** `sign_up_started`, `verification_sent`, `email_verification_completed` (fired when the server says the account is active), `reset_requested`, `reset_completed`, `passkey_registered`, `passkey_removed`. No address, code, token or credential id.
 - **Test seam:** with `PUBLIC_APP_ENV=development` and the identity provider adapter, `globalThis.__FIXORA_TEST_SDK__` (if present) replaces the vendor SDK. The browser suites use it; staging and production never read it. A deployed Development environment sets `development` too, so the seam is not a deployment barrier; it does nothing unless script already running on the page's origin defines the global.
 - **Live proof not done** (AC-11): see `docs/implementation/FIX-HO-021-plan.md`.
+
+## Install and update (FIX-HO-018)
+
+Record: `docs/implementation/FIX-HO-018-plan.md`.
+
+| Path                    | What it is                                                                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/manifest.webmanifest` | the web app manifest (`src/lib/pwa/manifest.ts`); icons in `public/icons/` are placeholders (OD-HO-018-02) |
+| `/sw.js`                | the service worker, generated per build (`src/lib/pwa/sw-script.ts`); `no-store`, its own CSP, not proxied |
+| `/version`              | the build identity: `app_name`, `app_version`, `build_id`, `deployed_at`, `supported_api_contract_range`   |
+
+The worker caches only same-origin `/_next/static/` build files (cache-first, one cache per build),
+serves pages network-first and never stores one (an inline offline page when the network fails), and
+does not intercept any other request: not the API, not uploads to storage, not the identity provider,
+not any non-GET. It never activates by itself: a new build is offered ("Update now" / "Not now") and
+applied only on the person's tap, never on a critical page (`src/lib/pwa/critical.ts`: capture and
+upload, the intake, booking, onboarding and account forms). `CLIENT_VERSION_UNSUPPORTED` from the
+API makes the update required. The install offer (OD-W7-20 A) appears after a server-confirmed first
+task, never at first launch, never again once dismissed (OD-HO-018-01). No push and no notification
+permission. Ops fallback: `SERVICE_WORKER_ENABLED = false` in `src/lib/pwa/identity.ts` and a deploy
+removes the worker and its caches from every browser that loads a page. Browser specs:
+`tests/e2e/src/specs/ho-018-pwa.spec.ts` in the `pwa` Playwright project (the other homeowner
+projects block service workers).

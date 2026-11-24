@@ -141,3 +141,19 @@ input[type='checkbox'] {
   border-width: 1px;
   color: var(--muted);
 }
+
+/* FIX-HO-018: the update and install notices; the secondary action is outlined, not a second accent */
+.pwa-notice h2 {
+  margin-top: 0;
+  font-size: 1.125rem;
+}
+.pwa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0;
+}
+button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
