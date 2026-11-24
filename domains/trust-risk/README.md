@@ -249,8 +249,8 @@ Part B, the commands, the queries and the facade:
   registered policies by name in byte order, with their `ACTIVE` labels), `ListPolicyVersions`
   (every state, by number, no values), `GetRetentionHolds` (`held` and the `ACTIVE` holds without
   reasons or actors; any failure throws; the answer is a snapshot with no check-then-act guarantee
-  against a hold placed after it returns, OD-RISK-002-04 and H-15) and `previewPolicy` (the evaluation without persistence,
-  no caller in Wave 1, H-12). `policy-health.ts`: `countPoliciesWithActivePlaceholder` and the
+  against a hold placed after it returns, OD-RISK-002-04 and H-15) and `previewPolicy` (the evaluation without persistence;
+  on the facade since FIX-FUL-007, which closes H-12: its first caller is Fulfillment's visit allowance). `policy-health.ts`: `countPoliciesWithActivePlaceholder` and the
   sampler of the gauge `trust_risk.policy.placeholder_active` (D19).
 - `contracts/public.ts` (D7, D12, D19): `createTrustRiskFacade({ database, declared, logger,
 telemetry, serviceVersion, clock?, systemActors? })` returning `{ evaluatePolicy,

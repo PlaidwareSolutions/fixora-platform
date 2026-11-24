@@ -9356,6 +9356,395 @@ paths:
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/manage/trades:
+    get:
+      operationId: listTradesWithSkills
+      summary: 'List the trades with their skills (staff)'
+      description: 'ListTradesWithSkills (FIX-SUP-006): every trade in code order, each with its skills in code order; ids and opaque codes only. Empty until staff create the trades: nothing is seeded. Permission trade.manage, a staff route.'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TradesWithSkillsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+    post:
+      operationId: createTrade
+      summary: 'Create a trade (staff)'
+      description: 'CreateTrade (FIX-SUP-006): one opaque trade code as data. A code that already exists is SUPPLY_WRITE_CONFLICT, never a second row; there is no rename and no delete. Audited. Permission trade.manage, a staff power action (a sign-in within 15 minutes).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTradeRequest'
+      responses:
+        '201':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TradeResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_WRITE_CONFLICT
+        - SUPPLY_WRITE_REJECTED
+  /api/v1/manage/trades/{tradeId}/skills:
+    post:
+      operationId: createSkill
+      summary: 'Create a skill of a trade (staff)'
+      description: 'CreateSkill (FIX-SUP-006): one opaque skill code under an existing trade. An unknown trade is SUPPLY_REFERENCE_UNKNOWN; a code that already exists in the trade is SUPPLY_WRITE_CONFLICT. Audited. Permission trade.manage, a staff power action (a sign-in within 15 minutes).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tradeId
+          in: path
+          required: true
+          description: 'The trade id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSkillRequest'
+      responses:
+        '201':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SkillResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REFERENCE_UNKNOWN
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_WRITE_CONFLICT
+        - SUPPLY_WRITE_REJECTED
+  /api/v1/manage/technicians/{technicianId}/availability:
+    post:
+      operationId: overrideTechnicianAvailability
+      summary: 'Set the availability of a technician'
+      description: 'SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Permission technician.availability.override, a staff route.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          description: 'The technician id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetAvailabilityRequest'
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_TECHNICIAN_NOT_FOUND
+        - SUPPLY_WRITE_CONFLICT
+        - SUPPLY_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/technicians/{technicianId}/skills:
+    post:
+      operationId: reviseTechnicianSkills
+      summary: 'Revise the skills of a technician in review or later (staff)'
+      description: "ReviseTechnicianSkills (FIX-SUP-006): replaces the skill set of a technician in REVIEW, APPROVED, ACTIVE or SUSPENDED, with a reason code. Invariant 4: the caller is independent of the technician's company and is not the technician (an unknown scope refuses). The company's own assignTechnicianSkills stays locked from review on. Audited with the set before and after. Permission technician.skills.revise, a staff power action (a sign-in within 15 minutes)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          description: 'The technician id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviseSkillsRequest'
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_DECIDER_SCOPE_UNKNOWN
+        - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_INVALID_STATE_TRANSITION
+        - SUPPLY_REFERENCE_UNKNOWN
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_SELF_APPROVAL_REFUSED
+        - SUPPLY_TECHNICIAN_NOT_FOUND
+        - SUPPLY_WRITE_CONFLICT
+        - SUPPLY_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/manage/technicians/{technicianId}/activate:
     post:
       operationId: activateTechnician
@@ -10130,7 +10519,7 @@ paths:
     post:
       operationId: setTechnicianAvailability
       summary: 'Set the availability of a technician'
-      description: 'SetAvailability: replaces the windows (supply intent, invariant 5). Permission technician.availability.set.'
+      description: 'Retired by FIX-SUP-006 review m2 (OD-W4-11 A: the technician sets their own availability through setMyAvailability; the company administrator only reads it): every caller is refused AUTH_FORBIDDEN and nothing is written. Kept so the published contract does not break; staff use overrideTechnicianAvailability. Permission technician.availability.set.'
       security:
         - bearerAuth: []
       parameters:
@@ -10208,6 +10597,155 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+        - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_TECHNICIAN_NOT_FOUND
+        - SUPPLY_WRITE_CONFLICT
+        - SUPPLY_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/technicians/{technicianId}/my-availability:
+    get:
+      operationId: getMyAvailability
+      summary: 'Read my own availability (the technician)'
+      description: "GetAvailability for the technician themself (FIX-SUP-006, OD-W4-11 A): answered only when the technician record in the path is the caller's own; any other record (a colleague's, another company's, an unknown id) is refused AUTH_FORBIDDEN alike. Supply intent only. Permission technician.self.availability.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          description: 'The technician id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianAvailabilityResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_TECHNICIAN_NOT_FOUND
+    post:
+      operationId: setMyAvailability
+      summary: 'Replace my own availability (the technician)'
+      description: "SetAvailability for the technician themself (FIX-SUP-006, OD-W4-11 A): replaces the windows of the caller's own technician record (supply intent, invariant 5: it assigns nothing); any other record is refused AUTH_FORBIDDEN alike. Permission technician.self.availability.set."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          description: 'The technician id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetAvailabilityRequest'
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_ACTOR_NOT_PERMITTED
         - SUPPLY_IDEMPOTENCY_MISMATCH
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_TECHNICIAN_NOT_FOUND
@@ -11562,7 +12100,7 @@ paths:
     get:
       operationId: getServiceRequest
       summary: 'A service request'
-      description: 'GetServiceRequest. A request on a property the caller may not see answers 403, the same as an unknown id. Permission service-request.read.'
+      description: "GetServiceRequest for the household, with the request's current appointment id (FIX-FUL-007 D-6), so the homeowner's appointment is found from the request and follows a replacement. A request on a property the caller may not see answers 403, the same as an unknown id. Permission service-request.read."
       security:
         - bearerAuth: []
       parameters:
@@ -11586,7 +12124,7 @@ paths:
                 additionalProperties: false
                 properties:
                   data:
-                    $ref: '#/components/schemas/ServiceRequestResponse'
+                    $ref: '#/components/schemas/HomeownerServiceRequestResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -11713,7 +12251,7 @@ paths:
     get:
       operationId: getAppointment
       summary: 'An appointment'
-      description: 'GetAppointment: the window and state of an appointment of a request on a property the caller may see. An unknown appointment answers 403 like one the caller may not see. Permission service-request.read.'
+      description: 'GetAppointment: the window and state of an appointment of a request on a property the caller may see, and what THIS caller may do with it now in the homeowner shape (FIX-FUL-007): the replacement windows offered (none while OD-FUL-007-01 is open) and the cancellation reasons accepted, each listed only when the cancel or reschedule command would accept the caller now (the requester holding the action permission). An unknown appointment answers 403 like one the caller may not see. Permission service-request.read.'
       security:
         - bearerAuth: []
       parameters:
@@ -11737,7 +12275,7 @@ paths:
                 additionalProperties: false
                 properties:
                   data:
-                    $ref: '#/components/schemas/AppointmentResponse'
+                    $ref: '#/components/schemas/HomeownerAppointmentResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -12039,7 +12577,7 @@ paths:
     get:
       operationId: listMyJobOffers
       summary: 'My job offers'
-      description: "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only. Permission job-offer.read."
+      description: "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only, only of the organizations that authorise the caller to read offers (FIX-FUL-007 review M1). Permission job-offer.read."
       security:
         - bearerAuth: []
       responses:
@@ -12355,7 +12893,7 @@ paths:
     get:
       operationId: listMyAppointments
       summary: 'My appointments'
-      description: "ListMyAppointments: the signed-in technician's own appointments, soonest first. Permission technician.appointment.read."
+      description: "ListMyAppointments: the signed-in technician's own appointments of live assignments, soonest first, in the organizations the caller is authorised in (FIX-FUL-007 D-8), each with the server's cheap words (CANCEL and the progress marks; RESCHEDULE only on getTechnicianAppointment). Permission technician.appointment.read."
       security:
         - bearerAuth: []
       responses:
@@ -12400,6 +12938,134 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/technician/appointments/{appointmentId}:
+    get:
+      operationId: getTechnicianAppointment
+      summary: 'My appointment'
+      description: "GetAppointment for the assigned technician (FIX-FUL-007 D-5): the caller's own appointment of a LIVE assignment, its window, state and version, and the server's words for what the caller may do now (RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED), each listed exactly when its command would accept the caller now. The caller's live assignment is proved before the organization is authorised: an unknown appointment, a colleague's, another company's, a user who is no technician and a technician whose assignment has ended all answer the same 403 FULFILLMENT_ACTOR_NOT_PERMITTED. No address, name, contact or position. Permission technician.appointment.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: appointmentId
+          in: path
+          required: true
+          description: The appointment id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The appointment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianAppointmentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_PORT_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/technician/assignments:
+    get:
+      operationId: listMyAssignments
+      summary: 'My jobs'
+      description: "ListMyAssignments (FIX-FUL-007 D-7): every live assignment of the signed-in technician, offer-born and staff-assigned alike, in the organizations the caller is authorised in, oldest first, one keyset page. Area level only: trade, ZIP, service region and the homeowner's windows, with the request's current appointment id (null while no visit time is set). No address, name, contact, requester, property or case. Permission technician.appointment.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 'The page size, 1 to 50; 50 when absent. Another value is refused 400.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: after
+          in: query
+          required: false
+          description: "The `next_after` of the previous page. An id that is not one of the caller's assignments yields an empty page."
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianAssignmentListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
   /api/v1/technician/service-requests/{requestId}/assignment:
@@ -19661,6 +20327,47 @@ components:
           items:
             type: string
             format: uuid
+    CreateTradeRequest:
+      description: One trade code (FIX-SUP-006). Opaque, upper case, never renamed.
+      type: object
+      required:
+        - trade_code
+      additionalProperties: false
+      properties:
+        trade_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+    CreateSkillRequest:
+      description: One skill code of the trade in the path (FIX-SUP-006). Opaque, upper case, never renamed.
+      type: object
+      required:
+        - skill_code
+      additionalProperties: false
+      properties:
+        skill_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+    ReviseSkillsRequest:
+      description: The complete skill set of a technician in review or later, at the version the caller read, with a reason code (FIX-SUP-006).
+      type: object
+      required:
+        - expected_version
+        - skill_ids
+        - reason_code
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        skill_ids:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            format: uuid
+        reason_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
     SetAvailabilityRequest:
       description: The complete list of availability windows of a technician, at the version the caller read.
       type: object
@@ -19877,6 +20584,65 @@ components:
           type: integer
         service_profile_approved:
           type: boolean
+    TradeResponse:
+      description: A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only.
+      type: object
+      required:
+        - id
+        - trade_code
+        - skills
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        trade_code:
+          type: string
+        skills:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - skill_code
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              skill_code:
+                type: string
+    SkillResponse:
+      description: A skill with the trade it belongs to (FIX-SUP-006).
+      type: object
+      required:
+        - id
+        - trade_id
+        - trade_code
+        - skill_code
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        trade_id:
+          type: string
+          format: uuid
+        trade_code:
+          type: string
+        skill_code:
+          type: string
+    TradesWithSkillsResponse:
+      description: Every trade in code order with its skills (FIX-SUP-006); empty until staff create them.
+      type: object
+      required:
+        - trades
+      additionalProperties: false
+      properties:
+        trades:
+          type: array
+          items:
+            $ref: '#/components/schemas/TradeResponse'
     ServiceZoneOptionsResponse:
       description: 'What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list).'
       type: object
@@ -20228,6 +20994,20 @@ components:
         trade_code: { type: string }
         postal_code: { type: [string, 'null'] }
         version: { type: integer }
+    HomeownerServiceRequestResponse:
+      description: "A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester."
+      type: object
+      required:
+        [id, state, state_changed_at, trade_code, postal_code, version, current_appointment_id]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string }
+        state_changed_at: { type: string, format: date-time }
+        trade_code: { type: string }
+        postal_code: { type: [string, 'null'] }
+        version: { type: integer }
+        current_appointment_id: { type: [string, 'null'], format: uuid }
     ServiceRequestCommandResponse:
       description: 'The request a command returned.'
       type: object
@@ -20363,15 +21143,79 @@ components:
       additionalProperties: false
       properties:
         appointment: { $ref: '#/components/schemas/AppointmentResponse' }
+    HomeownerAppointmentResponse:
+      description: "An appointment as the household sees it (FIX-FUL-007): its window, state and version, and what THIS caller may do with it now in the homeowner's shape. Never the technician's words."
+      type: object
+      required:
+        [id, service_request_id, state, window_starts_at, window_ends_at, version, allowed_actions]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        service_request_id: { type: string, format: uuid }
+        state: { type: string }
+        window_starts_at: { type: [string, 'null'], format: date-time }
+        window_ends_at: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+        allowed_actions: { $ref: '#/components/schemas/HomeownerAppointmentAllowance' }
+    HomeownerAppointmentAllowance:
+      description: "What the homeowner may do now (FIX-HO-009 H-3). An empty list means that action is not offered. The replacement windows are empty while OD-FUL-007-01 is open; the reasons are the server's provisional closed list (OD-W4-10)."
+      type: object
+      required: [reschedule, cancel]
+      additionalProperties: false
+      properties:
+        reschedule:
+          type: object
+          required: [windows]
+          additionalProperties: false
+          properties:
+            windows:
+              type: array
+              maxItems: 50
+              items:
+                type: object
+                required: [starts_at, ends_at]
+                additionalProperties: false
+                properties:
+                  starts_at: { type: string, format: date-time }
+                  ends_at: { type: string, format: date-time }
+        cancel:
+          type: object
+          required: [reason_codes]
+          additionalProperties: false
+          properties:
+            reason_codes:
+              type: array
+              maxItems: 50
+              items: { type: string, pattern: '^[A-Z0-9_]{1,64}$' }
+    TechnicianAppointmentResponse:
+      description: "An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. No address, name, contact or position."
+      type: object
+      required:
+        [id, service_request_id, state, window_starts_at, window_ends_at, version, allowed_actions]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        service_request_id: { type: string, format: uuid }
+        state: { type: string }
+        window_starts_at: { type: [string, 'null'], format: date-time }
+        window_ends_at: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+        allowed_actions: { $ref: '#/components/schemas/TechnicianAppointmentActions' }
+    TechnicianAppointmentActions:
+      description: 'The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered.'
+      type: array
+      maxItems: 4
+      uniqueItems: true
+      items: { type: string, enum: [RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED] }
     AppointmentListResponse:
-      description: "The technician's own appointments, soonest first."
+      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority."
       type: object
       required: [appointments]
       additionalProperties: false
       properties:
         appointments:
           type: array
-          items: { $ref: '#/components/schemas/AppointmentResponse' }
+          items: { $ref: '#/components/schemas/TechnicianAppointmentResponse' }
     AppointmentWindowRequest:
       description: 'A proposed arrival window; its length must equal the decided arrival window length.'
       type: object
@@ -20595,6 +21439,62 @@ components:
               starts_at: { type: string, format: date-time }
               ends_at: { type: string, format: date-time }
         version: { type: integer }
+    TechnicianAssignmentListResponse:
+      description: "One page of the technician's live jobs, oldest first (FIX-FUL-007 D-7)."
+      type: object
+      required: [assignments, next_after]
+      additionalProperties: false
+      properties:
+        assignments:
+          type: array
+          items: { $ref: '#/components/schemas/TechnicianAssignmentListItem' }
+        next_after:
+          description: "The last item's id when the page is full (pass it as `after`), else null."
+          type: [string, 'null']
+          format: uuid
+    TechnicianAssignmentListItem:
+      description: 'A job as its technician sees it: the assignment as getAssignment answers it, its current appointment and whether a visit time may be set. Area level only.'
+      type: object
+      required:
+        [
+          id,
+          service_request_id,
+          assigned_at,
+          ended_at,
+          trade_code,
+          postal_code,
+          service_region_id,
+          availability_windows,
+          version,
+          current_appointment_id,
+          can_schedule,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        service_request_id: { type: string, format: uuid }
+        assigned_at: { type: string, format: date-time }
+        ended_at: { type: [string, 'null'], format: date-time }
+        trade_code: { type: string }
+        postal_code: { type: [string, 'null'] }
+        service_region_id: { type: [string, 'null'], format: uuid }
+        availability_windows:
+          type: array
+          items:
+            type: object
+            required: [starts_at, ends_at]
+            additionalProperties: false
+            properties:
+              starts_at: { type: string, format: date-time }
+              ends_at: { type: string, format: date-time }
+        version: { type: integer }
+        current_appointment_id:
+          description: 'The latest appointment of THIS assignment that is not in a terminal state; null when none.'
+          type: [string, 'null']
+          format: uuid
+        can_schedule:
+          description: "True exactly when the scheduling command's state rule accepts (request ASSIGNED or SCHEDULED, assignment live, no live appointment of it). Eligibility, freshness, policy and the window stay the command's to judge: a true value is not a promise that a time will be accepted."
+          type: boolean
     AcceptJobOfferResponse:
       description: 'The accepted offer and the assignment it created.'
       type: object

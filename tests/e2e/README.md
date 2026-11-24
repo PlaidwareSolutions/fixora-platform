@@ -79,3 +79,10 @@ its own specs.
   hand-off H-D), `confirmServiceZone`, `activateFixturePolicy`, `setStepGateFixture`, `placeBlock`,
   `tokenOf`, `data`.
 - `specs/vs-003-onboarding.spec.ts`: the ten-step journey, nothing mocked (plan section 7).
+
+## Service workers (FIX-HO-018)
+
+The homeowner app registers a service worker. The `chromium` project blocks service workers
+(`serviceWorkers: 'block'`) because its specs mock API answers with `page.route`; the `pwa` project
+runs `specs/ho-018-*.spec.ts` with service workers allowed and depends on no other project:
+`pnpm --filter @fixora/e2e-tests exec playwright test --config src/playwright.config.ts --project pwa`.

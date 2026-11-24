@@ -158,6 +158,49 @@ export const toTradesResponse = (
     ),
   });
 
+/** A skill as staff read it (FIX-SUP-006): its id, its code and the trade it belongs to. */
+export interface SkillView {
+  readonly id: string;
+  readonly trade_id: string;
+  readonly trade_code: string;
+  readonly skill_code: string;
+}
+
+export const toSkillView = (
+  skill: { readonly id: string; readonly skillCode: string },
+  trade: { readonly id: string; readonly tradeCode: string },
+): SkillView =>
+  Object.freeze({
+    id: skill.id,
+    trade_id: trade.id,
+    trade_code: trade.tradeCode,
+    skill_code: skill.skillCode,
+  });
+
+/** A trade with its skills in code order (FIX-SUP-006): ids and opaque codes only. */
+export interface TradeView {
+  readonly id: string;
+  readonly trade_code: string;
+  readonly skills: readonly { readonly id: string; readonly skill_code: string }[];
+}
+
+export const toTradeView = (
+  trade: { readonly id: string; readonly tradeCode: string },
+  skills: readonly { readonly id: string; readonly skillCode: string }[],
+): TradeView =>
+  Object.freeze({
+    id: trade.id,
+    trade_code: trade.tradeCode,
+    skills: Object.freeze(
+      skills.map((skill) => Object.freeze({ id: skill.id, skill_code: skill.skillCode })),
+    ),
+  });
+
+/** `ListTradesWithSkills`: every trade in code order, each with its skills; empty until staff create them. */
+export interface TradesWithSkillsResponse {
+  readonly trades: readonly TradeView[];
+}
+
 export interface CredentialsResponse {
   readonly technician_id: string;
   readonly credentials: readonly CredentialDto[];

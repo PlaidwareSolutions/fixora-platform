@@ -1,6 +1,12 @@
 import type { Page, Route } from '@playwright/test';
 
-import { API_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  expect,
+  test,
+  checkMockedAnswer,
+  takeContractViolations,
+} from '../harness/index.js';
 
 /**
  * FIX-HO-010 against a STUBBED API origin (the real server sends no appointment id on a request,
@@ -29,7 +35,27 @@ interface Stub {
   reads: number;
 }
 
+/**
+ * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
+ * the client's allowlist); everything else a mock serves is held to the contract.
+ */
+const DELIBERATE: readonly string[] = [
+  'technician_name',
+  'technician',
+  'eta',
+  'eta_minutes',
+  'position',
+  'price',
+  'en_route',
+  'enroute_at',
+];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -53,6 +79,7 @@ async function install(
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        current_appointment_id: APPT,
         eta: 'HOSTILE ETA',
       },
     }),
@@ -93,7 +120,8 @@ async function install(
   return stub;
 }
 
-const open = (page: Page) => page.goto(`/diagnose/request?request=${REQUEST}&appointment=${APPT}`);
+// FIX-FUL-007 D-9: the card is the request's current appointment; the address names only the request
+const open = (page: Page) => page.goto(`/diagnose/request?request=${REQUEST}`);
 const text = (page: Page) => page.locator('main, body').first().innerText();
 const outcome = (page: Page) => page.getByTestId('appointment');
 
@@ -150,7 +178,8 @@ test('dark by default: states that prove no progress show no on-the-way or arriv
   stub.extra = {
     en_route: true,
     enroute_at: '2030-01-01T00:00:00.000Z',
-    allowed_actions: { MARK_EN_ROUTE: true },
+    // the allowance stays in the contract's shape (review m4); a technician word in it is not read
+    allowed_actions: { reschedule: { windows: [] }, cancel: { reason_codes: [] } },
   };
   await open(page);
   await expect(outcome(page)).toHaveAttribute('data-outcome', 'scheduled');
@@ -196,6 +225,7 @@ test('an en-route appointment beside a cancelled request shows no appointment at
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        current_appointment_id: null,
       },
     }),
   );

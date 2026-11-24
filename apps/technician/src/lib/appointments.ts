@@ -2,6 +2,7 @@ import {
   type ApiClient,
   type ApiResult,
   type AppointmentResponse,
+  type TechnicianAppointmentResponse,
   classifyFailure,
 } from '@fixora/api-client';
 
@@ -12,7 +13,8 @@ import {
  */
 export const APPOINTMENT_OPERATIONS = Object.freeze([
   'listMyAppointments',
-  'getAppointment',
+  // FIX-FUL-007 D-5 (closes FIX-TECH-004 H4): the technician's own single read
+  'getTechnicianAppointment',
 ] as const);
 
 type Reader = Pick<ApiClient, 'call'>;
@@ -82,8 +84,15 @@ export function disclosureOf(raw: Record<string, unknown>): Disclosure | null {
   return Object.freeze({ address, contactName, contactPhone });
 }
 
-export function toView(appointment: AppointmentResponse): AppointmentView {
-  // the typed response has six fields; the two optional server sections are read from the raw body
+/**
+ * A technician read (`TechnicianAppointmentResponse`, with the server's words) or a command's answer
+ * (`AppointmentResponse`, which states none: no word is then offered until the next read).
+ */
+export function toView(
+  appointment: TechnicianAppointmentResponse | AppointmentResponse,
+): AppointmentView {
+  // `allowed_actions` is in the contract since FIX-FUL-007; it is still read through the allowlist (an
+  // unknown word is dropped), and the optional disclosure section is read from the raw body (OD-W4-09)
   const raw = appointment as unknown as Record<string, unknown>;
   return Object.freeze({
     id: appointment.id,
@@ -138,20 +147,18 @@ export async function loadAppointments(
 }
 
 /**
- * One appointment. `getAppointment` is a request-side read that a technician may not hold, so a
- * refusal falls back to the technician's own list (the authorized read) and picks the row by id; a
- * row that is not there is the same refusal.
+ * One appointment, through the technician's own read (FIX-FUL-007 D-5): the server proves the caller is
+ * the technician of the appointment's live assignment, so a refusal is the answer and nothing is
+ * looked up in a list instead.
  */
 export async function loadAppointment(
   api: Reader,
   appointmentId: string,
   correlationId: string,
 ): Promise<ApiResult<AppointmentView>> {
-  const one = await api.call('getAppointment', { params: { appointmentId }, correlationId });
-  if (one.ok) return { ...one, data: toView(one.data) };
-  if (classifyFailure(one.failure) !== 'forbidden') return one;
-  const list = await api.call('listMyAppointments', { correlationId });
-  if (!list.ok) return list;
-  const row = list.data.appointments.find((a) => a.id === appointmentId);
-  return row === undefined ? one : { ...list, data: toView(row) };
+  const one = await api.call('getTechnicianAppointment', {
+    params: { appointmentId },
+    correlationId,
+  });
+  return one.ok ? { ...one, data: toView(one.data) } : one;
 }

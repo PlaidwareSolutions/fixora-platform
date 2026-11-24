@@ -12,7 +12,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-FUL-005 (plan D-1 to D-4, D-6, D-9, D-10; section 3.1): every Marketplace Fulfillment route
  * against every actor kind, over the real HTTP pipeline, the real PostgreSQL and the real Customer &
- * Identity `Authorizer` with the migrated seeds. One row per route (27). Every actor of the cast meets
+ * Identity `Authorizer` with the migrated seeds. One row per route (29; FIX-FUL-007 added two). Every actor of the cast meets
  * every route: the row names who is ALLOWED and what an allowed call answers; everyone else is DENIED
  * (401 anonymous, 403 otherwise, the staff session rules on the staff routes) and every deny must leave
  * the fixture's fingerprint unchanged (nothing written). An allowed call is a success where the domain
@@ -117,12 +117,16 @@ const TECHNICIAN_RESOURCE = new Set([
 ]);
 // FIX-TECH-006: the brief proves the live assignment BEFORE the pipeline authorizes, so every
 // authenticated non-assigned actor of every kind meets the one domain refusal, never AUTH_FORBIDDEN
-const ASSIGNMENT_PROVEN_FIRST = new Set(['getTechnicianDiagnosticBrief']);
+// FIX-FUL-007 D-5: the technician's own appointment read proves the live assignment first, the same way
+const ASSIGNMENT_PROVEN_FIRST = new Set([
+  'getTechnicianDiagnosticBrief',
+  'getTechnicianAppointment',
+]);
 const WINDOW = { starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:00Z' };
 const SELF: readonly Kind[] = ['tech', 'colleague', 'otherTech'];
 
 // the grid has had 13 actor kinds since FIX-FUL-005 (the old title said 12); FIX-TECH-006 added a row, not a kind
-describe('FIX-FUL-005 the Fulfillment authorization matrix (27 routes x 13 actor kinds)', () => {
+describe('FIX-FUL-005 the Fulfillment authorization matrix (29 routes x 13 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -504,6 +508,24 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (27 routes x 13 actor
       allow: { who: SELF, status: 200 },
     },
     {
+      operationId: 'getTechnicianAppointment',
+      permission: 'technician.appointment.read',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'SCHEDULED', assignment: true, appointment: 'CONFIRMED' },
+      path: (s) => `/technician/appointments/${s.appointmentId}`,
+      allow: { who: ['tech'], status: 200 },
+    },
+    {
+      operationId: 'listMyAssignments',
+      permission: 'technician.appointment.read',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'ASSIGNED', assignment: true },
+      path: () => '/technician/assignments',
+      allow: { who: SELF, status: 200 },
+    },
+    {
       operationId: 'getAssignment',
       permission: 'technician.appointment.read',
       staff: false,
@@ -608,7 +630,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (27 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 27 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 29 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -616,7 +638,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (27 routes x 13 actor
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    expect(ROWS).toHaveLength(27);
+    expect(ROWS).toHaveLength(29);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {

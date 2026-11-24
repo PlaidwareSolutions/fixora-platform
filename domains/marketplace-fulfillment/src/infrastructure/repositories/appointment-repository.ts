@@ -200,13 +200,50 @@ export function createAppointmentRepository(): AppointmentRepository {
         'technicianIds',
         'a non-empty array of lowercase uuids',
       );
+      // FIX-FUL-007 D-8: an appointment of an ENDED assignment is not the technician's to read any
+      // more (the displaced technician reads nothing; the access-after period is undecided)
       const { rows } = await tx.query<AppointmentRow>(
-        `SELECT ${COLUMNS} FROM fulfillment.appointments
-         WHERE technician_id = ANY($1::uuid[]) AND state NOT IN ('RESCHEDULED', 'CANCELLED')
-         ORDER BY window_starts_at NULLS LAST, id LIMIT $2`,
+        `SELECT ${COLUMNS} FROM fulfillment.appointments ap
+         WHERE ap.technician_id = ANY($1::uuid[]) AND ap.state NOT IN ('RESCHEDULED', 'CANCELLED')
+           AND EXISTS (SELECT 1 FROM fulfillment.assignments s
+                        WHERE s.id = ap.assignment_id AND s.ended_at IS NULL)
+         ORDER BY ap.window_starts_at NULLS LAST, ap.id LIMIT $2`,
         [[...technicianIds], assertLimit(limit, 'listAppointmentsForTechnician')],
       );
       return Object.freeze(rows.map(toAppointment));
+    },
+
+    async listAppointmentsForAssignments(tx: Transaction, assignmentIds) {
+      const operation = 'listAppointmentsForAssignments';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(assignmentIds) && assignmentIds.every(isUuid),
+        operation,
+        'assignmentIds',
+        'an array of uuids',
+      );
+      if (assignmentIds.length === 0) return Object.freeze([]);
+      const { rows } = await tx.query<AppointmentRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.appointments WHERE assignment_id = ANY($1::uuid[])
+         ORDER BY assignment_id, created_at, id`,
+        [[...assignmentIds]],
+      );
+      return Object.freeze(rows.map(toAppointment));
+    },
+
+    async currentAppointmentIdOfRequest(tx: Transaction, serviceRequestId) {
+      const operation = 'currentAppointmentIdOfRequest';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
+      // FIX-FUL-007 D-6: the latest row that was not replaced; a reschedule creates its replacement
+      // in the same transaction, so the answer follows it; a cancelled visit stays current
+      const { rows } = await tx.query<{ readonly id: string }>(
+        `SELECT id FROM fulfillment.appointments
+         WHERE service_request_id = $1 AND state NOT IN ('RESCHEDULED')
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [serviceRequestId],
+      );
+      return rows[0]?.id ?? null;
     },
 
     async lockTechnicianCalendar(tx: Transaction, technicianId) {

@@ -182,6 +182,28 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A.
 - **Placeholder until decided (fails closed).** With no block values in the active scheduling version, no booking offer is made.
 
+### OD-FUL-007-01 How a homeowner is offered a replacement time (lead item, product mechanic; founder only if option B; raised by the FIX-FUL-007 plan)
+
+**Open (fails closed).**
+
+- **Question.** The homeowner's reschedule command takes an exact arrival window the homeowner proposes (FIX-FUL-002), and the homeowner's screen offers only the windows the server lists (FIX-HO-009 H-3). Round 20 (OD-W4-17) decided that a homeowner picks morning or afternoon blocks and the technician places the 120-minute arrival window. Which times may the server offer a homeowner who wants to move a visit?
+- **Blocks.** The homeowner's reschedule on the tracking screen (it is never offered); not the exit journey (book, match, schedule, en route, arrived), and not cancelling.
+- **Options.** (A) The homeowner's reschedule becomes a request for new blocks (the OD-W4-17 shape, offered from the active scheduling version), and the technician places the new arrival window: a command change, owned by FIX-FUL-006 or FIX-FUL-008. (B) The server offers exact arrival windows derived from the technician's declared availability on a grain the founder names (a value). (C) No homeowner reschedule: the homeowner cancels and books again.
+- **Recommendation.** A (one model for booking and rebooking, no new value). Round 20's blocks decision covers booking only; option A needs a command change, owned by FIX-FUL-006 or a later row.
+- **Placeholder until decided (fails closed).** `allowed_actions.reschedule.windows` on the homeowner's appointment is always empty, so the screen shows no reschedule; the command is unchanged and the technician's reschedule is offered as the server allows.
+### OD-SUP-006-01 Three Supply staff mutations join the 15-minute recent sign-in list (founder ratification; raised by the FIX-SUP-006 plan, D-4)
+
+**Not blocking. The stricter rule applies until the founder says otherwise.** ADR-0014 decision 2 says the routes that need a sign-in within 15 minutes are "the founder's list" (OD-HO-001-04 item 6: assigning roles, reinstating users, approving or activating policies, legal holds; round 8 added three; FIX-RISK-012 added the eligibility-block override). The exit-readiness plan approved in round 20 asks of FIX-SUP-006's staff commands a "recent second factor", and the lead asked that the post-review skill change be a power action. FIX-SUP-006 therefore declares `createTrade`, `createSkill` and `reviseTechnicianSkills` as power actions (the FIX-RISK-012 precedent: the requirement declares, the founder sees the list grown).
+
+- **Question.** Keep these three on the 15-minute list?
+- **Options.** (A) Keep all three (a skill revision changes who can be matched to a home; reference data is rare and shapes matching). (B) Keep only `reviseTechnicianSkills`; the two creates need the staff rules only (two factors, an 8-hour session), like `createContractor`. (C) Remove all three.
+- **Recommendation.** A.
+- **Placeholder until decided (fails closed).** All three refuse a sign-in older than 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`); the staff member signs in again.
+
+### G-SUP-006-1 A mistyped trade or skill code cannot be corrected (lead item; raised by the FIX-SUP-006 review, m5)
+
+**Not a founder decision; recorded so it is not forgotten.** Trades and skills have no update and no delete by design (a renamed trade is a new code, and matching, zones and skills point at the rows). A code typed wrong on Staging or Production therefore stays and is shown in the contractor's trade options. **Now:** the staff-script and run-sheet runbooks say to read `listTradesWithSkills` first, use `--dry-run`, and type `HVAC`, `PLUMBING`, `ELECTRICAL` (and the `_SERVICE` skills) exactly. **Remedy:** a retire flag (hidden from new choices, kept for history) with the Wave 8 trade screen, FIX-MGMT-003.
+
 ## 3. Ambiguities in the sources the founder may wish to clarify
 
 - A-1: who cancels a service request and who publishes `SERVICE_REQUEST_CANCELLED` (consumed by Fulfillment, produced by no specification).

@@ -10,6 +10,8 @@
  * - `evaluatePolicy` (manifest operation `EvaluatePolicy`): the one persisted path for a gating
  *   policy decision (ADR-0010 PE-22, ADR-0011 S3). It commits the decision before returning; a
  *   failure of any kind throws and no outcome is returned.
+ * - `previewPolicy` (FIX-RISK-002 D10, H-12; first caller FIX-FUL-007): the same evaluation WITHOUT
+ *   persistence, for a read that gates nothing (ADR-0010 PE-22). A later mutation evaluates again.
  * - `getRetentionHolds` (`GetRetentionHolds`): is a subject held. A failure throws, and the caller
  *   treats it as "held" (ADR-0011 S6). The answer is a snapshot read in Trust & Risk's own
  *   transaction, which commits before the call returns and holds no lock after it, so it gives no
@@ -63,6 +65,7 @@ import {
   isRequirementSet,
 } from '../application/queries/compliance-requirements.js';
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
+import { createPreviewPolicy } from '../application/queries/preview-policy.js';
 import { readDecidedPolicyValues } from '../application/queries/decided-policy-values.js';
 import { createPolicyHealthSampler } from '../application/queries/policy-health.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
@@ -165,6 +168,15 @@ export interface PolicyDecisionFacadeResult {
   readonly reasonCodes: readonly string[];
 }
 
+/**
+ * A `previewPolicy` request (ADR-0010 PE-22; FIX-FUL-007 D-2): an evaluation request with no
+ * operation id and no actor, because nothing is recorded.
+ */
+export type PreviewPolicyFacadeRequest = Omit<EvaluatePolicyFacadeRequest, 'operationId' | 'actor'>;
+
+/** A preview's answer: the outcome of the active version. No decision exists, so no id is returned. */
+export type PolicyPreviewFacadeResult = Omit<PolicyDecisionFacadeResult, 'decisionId'>;
+
 export interface RetentionHoldsFacadeRequest {
   readonly subject: TrustRiskSubject;
 }
@@ -205,6 +217,14 @@ export interface TrustRiskFacade {
     request: DecidedPolicyValuesFacadeRequest,
   ): Promise<DecidedPolicyValuesFacadeResult>;
   evaluatePolicy(request: EvaluatePolicyFacadeRequest): Promise<PolicyDecisionFacadeResult>;
+  /**
+   * `previewPolicy` (FIX-RISK-002 D10, hand-off H-12, first exposed by FIX-FUL-007): the evaluation of
+   * `evaluatePolicy` with the same checks, resolution and refusals, WITHOUT persistence (no decision
+   * row, no audit row), for a caller that gates nothing with the answer (ADR-0010 PE-22: "a preview
+   * that gates nothing may skip persistence; a later mutation evaluates again"). Read only, in a
+   * transaction of its own.
+   */
+  previewPolicy(request: PreviewPolicyFacadeRequest): Promise<PolicyPreviewFacadeResult>;
   /**
    * Is the subject held, as a snapshot at the read: no check-then-act guarantee against a hold
    * placed after it returns (OD-RISK-002-04). A throw means "held" to the caller (ADR-0011 S6).
@@ -256,12 +276,15 @@ export function createTrustRiskFacade(deps: TrustRiskFacadeDeps): TrustRiskFacad
     serviceVersion: deps.serviceVersion,
   });
   const holds = createGetRetentionHolds(shared);
+  const preview = createPreviewPolicy({ ...shared, declared: deps.declared });
 
   const decidedValuesPolicies = Object.freeze([...(deps.decidedValuesPolicies ?? [])]);
   return Object.freeze({
     readDecidedPolicyValues: (request: DecidedPolicyValuesFacadeRequest) =>
       database.transaction((tx) => readDecidedPolicyValues(tx, request, decidedValuesPolicies)),
     evaluatePolicy: (request: EvaluatePolicyFacadeRequest) => evaluate.evaluate(database, request),
+    previewPolicy: (request: PreviewPolicyFacadeRequest) =>
+      database.transaction((tx) => preview.handle(tx, request)),
     getRetentionHolds: (request: RetentionHoldsFacadeRequest) =>
       database.transaction((tx) => holds.handle(tx, request)),
   });

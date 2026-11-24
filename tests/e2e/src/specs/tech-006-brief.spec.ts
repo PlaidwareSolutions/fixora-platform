@@ -1,6 +1,14 @@
 import type { Page, Route } from '@playwright/test';
 
-import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
 import { registerFor } from '../harness/home-fixtures.js';
 
 /**
@@ -23,7 +31,18 @@ const CORS = {
   'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
 };
 
+/**
+ * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
+ * the client's allowlist); everything else a mock serves is held to the contract.
+ */
+const DELIBERATE: readonly string[] = [];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -99,7 +118,7 @@ async function mock(page: Page, brief: Handler): Promise<string[]> {
       });
     }
     if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) return brief(route);
-    if (path === `/appointments/${APPT}`) {
+    if (path === `/technician/appointments/${APPT}`) {
       return answer(route, 200, {
         data: {
           id: APPT,
@@ -108,6 +127,7 @@ async function mock(page: Page, brief: Handler): Promise<string[]> {
           window_starts_at: '2030-01-05T15:00:00Z',
           window_ends_at: '2030-01-05T17:00:00Z',
           version: 2,
+          allowed_actions: [],
         },
       });
     }
@@ -248,6 +268,8 @@ test.describe('the brief screen (mocked server answers)', () => {
     page,
     signInAs,
   }) => {
+    // a hostile body is served on purpose: the client must show it as plain text or nothing
+    servesMalformedOnPurpose();
     await signInAs('homeowner');
     const hostile = '<img src=x onerror=alert(1)> javascript:alert(1)';
     await mock(page, (route) =>

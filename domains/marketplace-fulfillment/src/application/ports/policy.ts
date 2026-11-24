@@ -28,8 +28,21 @@ export interface PolicyDecision {
 
 export type PolicyValues = Readonly<Record<string, number | boolean | string | readonly string[]>>;
 
+/** A preview's answer (ADR-0010 PE-22): the outcome of the active version, with nothing recorded. */
+export type PolicyPreview = Omit<PolicyDecision, 'decisionId'>;
+
+/** What a preview is asked: an evaluation request with no operation id and no actor (nothing is recorded). */
+export type PolicyPreviewRequest = Omit<PolicyRequest, 'operationId' | 'actor'>;
+
 export interface FulfillmentPolicyPort {
   evaluate(request: PolicyRequest): Promise<PolicyDecision>;
+  /**
+   * Trust & Risk `previewPolicy` (FIX-FUL-007 D-2; FIX-RISK-002 hand-off H-12): the same resolution
+   * and evaluation as `evaluate`, WITHOUT persistence, for a read that gates nothing (the visit
+   * allowance). The same rejections as `evaluate`. Absent: every preview is "unavailable" and the
+   * allowance it would feed is not offered (fail closed). A later mutation evaluates again.
+   */
+  preview?(request: PolicyPreviewRequest): Promise<PolicyPreview>;
   /** The values of the exact version a decision named; rejects for a placeholder or unknown version. */
   valuesOf(decision: Pick<PolicyDecision, 'policyName' | 'policyVersion'>): Promise<PolicyValues>;
 }

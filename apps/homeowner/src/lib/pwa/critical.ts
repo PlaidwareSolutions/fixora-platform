@@ -1,0 +1,105 @@
+import { type ClientReporter, FIRST_TASK_EVENTS } from '../reporting';
+import { ROUTES } from '../routes';
+
+/**
+ * The critical workflows (FIX-HO-018 D6): the pages where a reload would lose work the person has
+ * not sent, or interrupt a ceremony. On these pages no update or install offer is shown, an update
+ * is never applied, and a reload the person already asked for waits until they leave.
+ *
+ * Built from the route table (review m7), so a renamed route cannot silently drop out. Every page
+ * under `src/app` must be classified either here or in `NON_CRITICAL_PAGES` with a reason;
+ * `critical.test.ts` walks `src/app` and fails on a page in neither list, so a new page forces a
+ * decision. Scope approval (FIX-HO-012), sign-off (FIX-HO-014) and payment add their routes here
+ * with their screens (plan hand-off H-2).
+ */
+
+/** A placeholder for a dynamic segment (`/households/[householdId]`). */
+const SEGMENT = '__segment__';
+
+/** The path of a route (the route functions may add a query; only the path is matched). */
+function pathOf(route: string): string {
+  return route.split('?')[0] ?? route;
+}
+
+export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
+  // FIX-HO-005: capture and upload (media is in memory until uploaded)
+  [pathOf(ROUTES.diagnoseCapture(SEGMENT))]: 'capture and upload',
+  // FIX-HO-004: the guided questions (unsaved answers are in memory)
+  [ROUTES.diagnoseIntake]: 'unsaved answers',
+  // FIX-HO-008: availability windows being chosen
+  [pathOf(ROUTES.diagnoseBook(SEGMENT))]: 'availability being chosen',
+  // FIX-HO-002: the address and the equipment step
+  [ROUTES.propertyOnboarding]: 'typed address',
+  [pathOf(ROUTES.propertyOnboardEquipment(SEGMENT))]: 'typed equipment',
+  // FIX-HO-001 and FIX-HO-021: sign-in (code and passkey ceremonies), the sign-in return, account forms
+  [ROUTES.signIn]: 'code entry and passkey ceremony',
+  [ROUTES.authCallback]: 'sign-in return',
+  [ROUTES.signUp]: 'typed account details',
+  [ROUTES.forgotPassword]: 'typed address',
+  [ROUTES.resetPassword]: 'one-time token and new password',
+  [ROUTES.accountPending]: 'verification code entry',
+  [ROUTES.accountPasskeys]: 'passkey ceremony',
+  [ROUTES.onboardingTerms]: 'terms step in progress',
+  [ROUTES.onboardingHousehold]: 'typed household name',
+  [ROUTES.household(SEGMENT)]: 'household forms',
+  // FIX-ID-006: consents and the deletion request
+  [ROUTES.accountPrivacy]: 'consents and deletion request',
+});
+
+/** Every other page, each with the reason it may show an offer (nothing typed is held in memory). */
+export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
+  [ROUTES.entry]: 'entry screen, no form',
+  [ROUTES.home]: 'read only',
+  [ROUTES.support]: 'read only',
+  [ROUTES.accountRestricted]: 'read only',
+  [ROUTES.waitlist]: 'single-tap actions, nothing typed',
+  [ROUTES.property]: 'read only',
+  [pathOf(ROUTES.propertyEquipmentList(SEGMENT))]: 'read only',
+  [pathOf(ROUTES.propertyEquipmentItem(SEGMENT, SEGMENT))]: 'read only',
+  [pathOf(ROUTES.propertyOnboardDone(SEGMENT))]: 'confirmation, the task is done',
+  [ROUTES.diagnose]: 'chooser, nothing typed',
+  [pathOf(ROUTES.diagnoseStatus(SEGMENT))]: 'read only',
+  [pathOf(ROUTES.diagnoseResult(SEGMENT))]: 'read only',
+  [pathOf(ROUTES.diagnoseRequest(SEGMENT))]: 'read only, single-tap actions',
+});
+
+function matcher(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll(SEGMENT, '[^/]+');
+  return new RegExp(`^${escaped}/?$`);
+}
+
+const CRITICAL_MATCHERS = Object.keys(CRITICAL_PAGES).map(matcher);
+
+export function isCriticalPath(pathname: string): boolean {
+  return CRITICAL_MATCHERS.some((pattern) => pattern.test(pathname));
+}
+
+/** A route pattern in the form the test compares with `src/app` (`[name]` and the placeholder become `*`). */
+export function normalisePattern(pattern: string): string {
+  return pattern.replaceAll(SEGMENT, '*').replace(/\[[^\]]+\]/g, '*');
+}
+
+const FIRST_TASKS: ReadonlySet<string> = new Set(Object.values(FIRST_TASK_EVENTS));
+
+/** The reporter, with the three server-confirmed first tasks also telling the install offer (D8). */
+export function observeFirstTask(
+  reporter: ClientReporter,
+  onFirstTask: () => void,
+): ClientReporter {
+  return Object.freeze({
+    report(fields: Readonly<Record<string, unknown>>) {
+      reporter.report(fields);
+      if (
+        fields.kind === 'funnel' &&
+        typeof fields.name === 'string' &&
+        FIRST_TASKS.has(fields.name)
+      ) {
+        try {
+          onFirstTask();
+        } catch {
+          // the offer is a convenience; the report already went out
+        }
+      }
+    },
+  });
+}

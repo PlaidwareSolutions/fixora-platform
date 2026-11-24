@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { afterCancel, afterReschedule } from './after-action';
 
-const REQ = '33333333-3333-4333-8333-333333333333';
 const APPT = '44444444-4444-4444-8444-444444444444';
 const NEXT = '55555555-5555-4555-8555-555555555555';
 const deps = () => ({
@@ -10,32 +9,22 @@ const deps = () => ({
   setConfirmed: vi.fn(),
   retryAppointment: vi.fn(),
   retryRequest: vi.fn(),
-  replaceTo: vi.fn(),
 });
 
-describe('after a reschedule the server answered (m3, m6)', () => {
-  it('follows a well-formed replacement and re-reads the request', () => {
-    const d = deps();
-    afterReschedule(NEXT, { requestId: REQ, appointmentId: APPT }, d);
-    expect(d.replaceTo).toHaveBeenCalledWith(
-      `/diagnose/request?request=${REQ}&appointment=${NEXT}`,
-    );
-    expect(d.retryRequest).toHaveBeenCalledTimes(1);
-    expect(d.setConfirmed).toHaveBeenCalledWith('rescheduled');
-    expect(d.retryAppointment).not.toHaveBeenCalled();
-  });
-  it('a malformed or unchanged id retries the current appointment in place', () => {
-    for (const id of ['nonsense', '', APPT]) {
+describe('after a reschedule the server answered (m3, m6; FIX-FUL-007 D-9)', () => {
+  it('re-reads the request (it names the replacement) and the appointment; nothing moves the address', () => {
+    for (const id of [NEXT, APPT, 'nonsense']) {
       const d = deps();
-      afterReschedule(id, { requestId: REQ, appointmentId: APPT }, d);
-      expect(d.replaceTo).not.toHaveBeenCalled();
-      expect(d.retryAppointment).toHaveBeenCalledTimes(1);
+      afterReschedule(id, d);
       expect(d.retryRequest).toHaveBeenCalledTimes(1);
+      expect(d.retryAppointment).toHaveBeenCalledTimes(1);
+      expect(d.setConfirmed).toHaveBeenCalledWith('rescheduled');
+      expect(d.setMode).toHaveBeenCalledWith('view');
     }
   });
   it('does nothing without an answer', () => {
     const d = deps();
-    afterReschedule(undefined, { requestId: REQ, appointmentId: APPT }, d);
+    afterReschedule(undefined, d);
     for (const f of Object.values(d)) expect(f).not.toHaveBeenCalled();
   });
 });

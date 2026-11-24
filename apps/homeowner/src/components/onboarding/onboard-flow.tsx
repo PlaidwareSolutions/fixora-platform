@@ -35,6 +35,7 @@ import {
 import { joinRecovery, nextJoinStep } from '../../lib/onboarding-property/waitlist-flow';
 import { zoneOutcome, zoneReportState } from '../../lib/onboarding-property/zone';
 import { propertyStores } from '../../lib/property/stores';
+import { FIRST_TASK_EVENTS } from '../../lib/reporting';
 import { ROUTES } from '../../lib/routes';
 import { useLoad } from '../../lib/use-server';
 import { StateView } from '../state-view';
@@ -138,7 +139,7 @@ export function OnboardFlow() {
     setCreated(outcome.data);
     setPhase('created');
     const marketId = outcome.data.geography.market_id;
-    report('property_created_viewed', marketId === null ? {} : { marketId });
+    report(FIRST_TASK_EVENTS.propertyCreated, marketId === null ? {} : { marketId });
   };
 
   const submit = async (): Promise<void> => {

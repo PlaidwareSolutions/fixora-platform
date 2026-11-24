@@ -69,6 +69,8 @@ operations:
     - GetComplianceRequirements
     # Amendment 2026-11-09 (FIX-RISK-012)
     - GetEligibilityBlockSubject
+    # Amendment 2026-11-24 (FIX-FUL-007)
+    - PreviewPolicy
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation

@@ -128,4 +128,55 @@ describe('readDecidedPolicyValues', () => {
     });
     expect(answer.values.requiredCredentialCodes).toEqual(['FIXTURE_CODE']);
   });
+
+  test('FIX-FUL-007 D-2: the facade preview answers the active version and records nothing; with no active version it is refused like an evaluation', async () => {
+    // the decision table only (a domain reads platform tables through the platform packages)
+    const counts = async () =>
+      (
+        await db().transaction((tx) =>
+          tx.query<{ n: string }>('SELECT count(*)::text AS n FROM risk.policy_decisions'),
+        )
+      ).rows[0]?.n;
+    const request = {
+      policyName: POLICY,
+      subject: { type: 'technician', id: randomUUID() },
+      scope: { geography: {} },
+      context: { subjectKind: 'technician' },
+    };
+    // the ACTIVE version of the previous test is the one resolved
+    const before = await counts();
+    const answer = await facade([]).previewPolicy(request);
+    expect(answer.policyName).toBe(POLICY);
+    expect(answer.policyVersion).toMatch(/^v[1-9][0-9]*$/);
+    expect(['allow', 'deny', 'review']).toContain(answer.outcome);
+    expect(Object.keys(answer).sort()).toEqual(
+      ['outcome', 'policyName', 'policyVersion', 'reasonCodes'].sort(),
+    );
+    expect(await counts()).toEqual(before);
+    // a context outside the schema is refused before any read, exactly as EvaluatePolicy refuses it
+    await expect(facade([]).previewPolicy({ ...request, context: {} })).rejects.toMatchObject({
+      code: 'POLICY_CONTEXT_INVALID',
+    });
+    // retire the active version through the lifecycle command: the preview then fails closed
+    const active = (
+      await db().transaction((tx) =>
+        tx.query<{ id: string; version: number }>(
+          "SELECT id, version FROM risk.policy_versions WHERE state = 'ACTIVE' LIMIT 1",
+        ),
+      )
+    ).rows[0];
+    if (active === undefined) throw new Error('no active version');
+    await inRequest(db(), (tx) =>
+      operations(view, { declared }).retire.handle(tx, {
+        versionId: active.id,
+        expectedVersion: active.version,
+        reason: REASON,
+        actor: newUser(),
+      }),
+    );
+    await expect(facade([]).previewPolicy(request)).rejects.toMatchObject({
+      code: 'POLICY_UNRESOLVED',
+    });
+    expect(await counts()).toEqual(before);
+  });
 });

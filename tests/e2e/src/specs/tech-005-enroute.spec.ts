@@ -1,6 +1,14 @@
 import type { Page, Request, Route } from '@playwright/test';
 
-import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
 
 /**
  * FIX-TECH-005 in the browser: en route, arrival and the offline queue on the appointment detail.
@@ -22,7 +30,29 @@ const CORS = {
 };
 const INTENTS_KEY = 'fixora.technician.action-intents.v1';
 
+/**
+ * FIX-FUL-007: a command's answer carries no allowance on the real server, so after a confirmed
+ * command the page reads the appointment again. This mocked origin answers that read with the
+ * appointment its last confirmed command returned (reset by every `mock`), as a real server would.
+ */
+let afterCommand: unknown;
+
+/**
+ * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
+ * the client's allowlist); everything else a mock serves is held to the contract.
+ */
+const DELIBERATE: readonly string[] = ['customer_disclosure'];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
+  const data = (body as { data?: { appointment?: unknown } } | null)?.data;
+  if (route.request().method() === 'POST' && status === 200 && data?.appointment !== undefined) {
+    afterCommand = data.appointment;
+  }
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -46,6 +76,25 @@ const appointment = (
   version: 2,
   ...extra,
 });
+
+/**
+ * FIX-FUL-007 review m4: a technician READ always carries the server's words (`allowed_actions`, empty
+ * when none); a command's answer (`appointment(...)`) never does.
+ */
+const read = (...args: Parameters<typeof appointment>) => ({
+  allowed_actions: [] as string[],
+  ...appointment(...args),
+});
+
+/**
+ * The words this mocked server states on the read after a confirmed command, by the state the command
+ * produced (the mock plays the server's allowance for a technician holding every permission).
+ */
+const WORDS_AFTER: Readonly<Record<string, readonly string[]>> = {
+  SCHEDULED: ['RESCHEDULE', 'CANCEL'],
+  CONFIRMED: ['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE'],
+  EN_ROUTE: ['MARK_ARRIVED'],
+};
 const assignment = (extra: Record<string, unknown> = {}) => ({
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   service_request_id: REQUEST,
@@ -91,6 +140,7 @@ function recordPosts(page: Page): Posted[] {
 /** One dispatcher over the API origin: the self reads, the schedule, the detail, the writes, availability. */
 async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
   const seen: string[] = [];
+  afterCommand = undefined;
   await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
     const request = route.request();
     const method = request.method();
@@ -133,8 +183,14 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
     if (path === '/technician/appointments' && method === 'GET') {
       return (mocks.list ?? ((r) => answer(r, 200, { data: { appointments: [] } })))(route);
     }
-    if (path === `/appointments/${APPT}` && method === 'GET') {
-      return (mocks.one ?? ((r) => answer(r, 200, { data: appointment() })))(route);
+    if (path === `/technician/appointments/${APPT}` && method === 'GET') {
+      if (afterCommand !== undefined) {
+        const after = afterCommand as { state: string };
+        return answer(route, 200, {
+          data: { ...after, allowed_actions: WORDS_AFTER[after.state] ?? [] },
+        });
+      }
+      return (mocks.one ?? ((r) => answer(r, 200, { data: read() })))(route);
     }
     if (/^\/technician\/service-requests\/[^/]+\/assignment$/.test(path)) {
       return (mocks.assignment ?? ((r) => answer(r, 200, { data: assignment() })))(route);
@@ -182,6 +238,8 @@ test.describe('the offer: only when the server says the step is offered', () => 
     page,
     signInAs,
   }) => {
+    // hostile words and shapes are served on purpose: the client drops them
+    servesMalformedOnPurpose();
     await signInAs('homeowner');
     const posts = recordPosts(page);
     const cases: [string, Record<string, unknown>][] = [
@@ -193,7 +251,7 @@ test.describe('the offer: only when the server says the step is offered', () => 
     ];
     for (const [state, extra] of cases) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
-      await mock(page, { one: (route) => answer(route, 200, { data: appointment(state, extra) }) });
+      await mock(page, { one: (route) => answer(route, 200, { data: read(state, extra) }) });
       await page.goto(`/schedule/${APPT}`);
       await expect(page.getByTestId('no-actions')).toBeVisible();
       await expect(page.getByTestId('en-route')).toHaveCount(0);
@@ -209,7 +267,7 @@ test.describe('the offer: only when the server says the step is offered', () => 
   }) => {
     await signInAs('homeowner');
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
     });
     await page.goto(`/schedule/${APPT}`);
     await expect(page.getByTestId('en-route')).toHaveText("I'm on my way");
@@ -232,11 +290,11 @@ test.describe('en route and arrival round-trip, pending until the server confirm
       release = resolve;
     });
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
       enRoute: async (route) => {
         await gate;
         await answer(route, 200, {
-          data: { appointment: appointment('EN_ROUTE', ALLOW_ARRIVED) },
+          data: { appointment: appointment('EN_ROUTE') },
         });
       },
       arrived: (route) => answer(route, 200, { data: { appointment: appointment('ARRIVED') } }),
@@ -286,7 +344,7 @@ test.describe('en route and arrival round-trip, pending until the server confirm
     const posts = recordPosts(page);
     let calls = 0;
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
       enRoute: async (route) => {
         calls += 1;
         if (calls <= 3) return route.abort('failed');
@@ -317,7 +375,7 @@ test.describe('a refused transition shows the honest copy of its code', () => {
       one: (route) => {
         reads += 1;
         return answer(route, 200, {
-          data: reads === 1 ? appointment('CONFIRMED', ALLOW_EN_ROUTE) : appointment('CANCELLED'),
+          data: reads === 1 ? read('CONFIRMED', ALLOW_EN_ROUTE) : read('CANCELLED'),
         });
       },
       enRoute: (route) => answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION')),
@@ -340,7 +398,7 @@ test.describe('a refused transition shows the honest copy of its code', () => {
   }) => {
     await signInAs('homeowner');
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('EN_ROUTE', ALLOW_ARRIVED) }),
+      one: (route) => answer(route, 200, { data: read('EN_ROUTE', ALLOW_ARRIVED) }),
       arrived: (route) =>
         answer(route, 409, {
           error: {
@@ -359,7 +417,7 @@ test.describe('a refused transition shows the honest copy of its code', () => {
     await expect(page.locator('main')).not.toContainText('ASSIGNMENT_ENDED');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('EN_ROUTE', ALLOW_ARRIVED) }),
+      one: (route) => answer(route, 200, { data: read('EN_ROUTE', ALLOW_ARRIVED) }),
       arrived: (route) => answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED')),
     });
     await page.goto(`/schedule/${APPT}`);
@@ -382,7 +440,7 @@ test.describe('the offline queue (journey 7)', () => {
       one: (route) => {
         reads += 1;
         return answer(route, 200, {
-          data: reads === 1 ? appointment('CONFIRMED', ALLOW_EN_ROUTE) : appointment('CANCELLED'),
+          data: reads === 1 ? read('CONFIRMED', ALLOW_EN_ROUTE) : read('CANCELLED'),
         });
       },
       enRoute: (route) => answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION')),
@@ -423,7 +481,7 @@ test.describe('the offline queue (journey 7)', () => {
     await signInAs('homeowner');
     const posts = recordPosts(page);
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
       enRoute: (route) => answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } }),
     });
     await page.goto(`/schedule/${APPT}`);
@@ -445,7 +503,7 @@ test.describe('the offline queue (journey 7)', () => {
     await signInAs('homeowner');
     const posts = recordPosts(page);
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', ALLOW_EN_ROUTE) }),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
       enRoute: (route) => route.abort('failed'),
     });
     await page.goto(`/schedule/${APPT}`);
@@ -482,7 +540,7 @@ test.describe('the navigation hand-off is a plain maps link, only when an addres
     await mock(page, {
       one: (route) =>
         answer(route, 200, {
-          data: appointment('CONFIRMED', {
+          data: read('CONFIRMED', {
             ...ALLOW_EN_ROUTE,
             customer_disclosure: { contact_name: 'Pat' },
           }),
@@ -495,7 +553,7 @@ test.describe('the navigation hand-off is a plain maps link, only when an addres
     await mock(page, {
       one: (route) =>
         answer(route, 200, {
-          data: appointment('CONFIRMED', {
+          data: read('CONFIRMED', {
             ...ALLOW_EN_ROUTE,
             customer_disclosure: { address: hostile },
           }),
@@ -530,7 +588,7 @@ test.describe('the navigation hand-off is a plain maps link, only when an addres
     await mock(page, {
       one: (route) =>
         answer(route, 200, {
-          data: appointment('CONFIRMED', {
+          data: read('CONFIRMED', {
             ...ALLOW_EN_ROUTE,
             customer_disclosure: { address: '1 Elm St \uD800' },
           }),

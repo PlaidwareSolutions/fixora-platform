@@ -155,6 +155,18 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
       return row === undefined ? undefined : toServiceRequest(row);
     },
 
+    async loadServiceRequests(tx: Transaction, ids) {
+      const operation = 'loadServiceRequests';
+      assertTransaction(tx, operation);
+      assertThat(Array.isArray(ids) && ids.every(isUuid), operation, 'ids', 'an array of uuids');
+      if (ids.length === 0) return new Map();
+      const { rows } = await tx.query<ServiceRequestRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.service_requests WHERE id = ANY($1::uuid[])`,
+        [[...ids]],
+      );
+      return new Map(rows.map((row) => [row.id, toServiceRequest(row)]));
+    },
+
     async saveServiceRequest(tx: Transaction, next: ServiceRequestChange) {
       const operation = 'saveServiceRequest';
       assertTransaction(tx, operation);

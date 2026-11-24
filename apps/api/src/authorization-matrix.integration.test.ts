@@ -101,6 +101,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.self.profile.create',
     'technician.self.profile.submit',
     'technician.self.read',
+    // FIX-SUP-006 (the identity-supply-reference-permissions migration): the technician's own availability
+    'technician.self.availability.read',
+    'technician.self.availability.set',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -196,6 +199,12 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-CON-002 (0039): the profile edit only; an acceptance is the company's own act, so staff
     // do not hold contractor.agreement.accept
     'contractor.update',
+    // FIX-SUP-006 (the identity-supply-reference-permissions migration): reference data and the
+    // post-review skill change, platform_admin only
+    'trade.manage',
+    'technician.skills.revise',
+    // review m2: the staff fallback write of a technician's availability (OD-W4-11 A)
+    'technician.availability.override',
   ],
 });
 

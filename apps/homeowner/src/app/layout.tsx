@@ -1,15 +1,26 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
 
 import { AppShell } from '../components/app-shell';
 import { AppProviders } from '../lib/app-context';
+import { THEME_COLOR } from '../lib/pwa/manifest';
 import { loadClientSettings } from '../lib/server-settings';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Fixora',
   description: 'Fixora for homeowners.',
+  // FIX-HO-018: the manifest is linked by `app/manifest.ts`; iOS reads its own tags and icon
+  icons: {
+    icon: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
+  appleWebApp: { capable: true, title: 'Fixora', statusBarStyle: 'default' },
+};
+
+export const viewport: Viewport = {
+  themeColor: THEME_COLOR,
 };
 
 /**

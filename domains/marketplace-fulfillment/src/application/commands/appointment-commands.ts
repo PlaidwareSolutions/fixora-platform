@@ -31,15 +31,11 @@ import {
   scheduleAppointment as scheduleRule,
 } from '../../domain/state-machines/appointment-operations.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
-import {
-  type TimeWindow,
-  overlaps,
-  refuseAppointmentWindow,
-  windowStats,
-} from '../../domain/state-machines/windows.js';
+import { type TimeWindow, refuseAppointmentWindow } from '../../domain/state-machines/windows.js';
 import { LOCATION_CAPTURE_DECIDED } from '../../domain/value-objects/decisions.js';
 import { isDate } from '../../domain/value-objects/checks.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
+import { arrivalMinutesOf, calendarClash, schedulingAsk } from './scheduling-context.js';
 import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
 import { requireEligible } from '../../domain/state-machines/eligibility.js';
 import { assessNow } from './offer-commands.js';
@@ -126,8 +122,11 @@ const sideOf = (value: unknown): AppointmentSide => {
   throw requestInvalid(['side']);
 };
 
-/** The declared availability of the assigned technician (OD-W4-11 A), read through the pool. */
-async function availabilityOf(
+/**
+ * The declared availability of the assigned technician (OD-W4-11 A), read through the pool. Exported
+ * for the visit allowance (FIX-FUL-007 M2), which reads it exactly as the reschedule does.
+ */
+export async function availabilityOf(
   runtime: FulfillmentRuntime,
   request: ServiceRequest,
   technicianId: string,
@@ -164,16 +163,13 @@ async function schedulingValues(
   stats: Readonly<{ at: Date }>,
   rescheduleCount?: number,
 ): Promise<number> {
-  if (request.geographyScope === null) throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
+  const ask = schedulingAsk(request, windows, stats.at, rescheduleCount);
+  if (ask === null) throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
   const answer = await evaluatePolicy(runtime, {
     policyName: SCHEDULING_POLICY_NAME,
     request,
-    scope: request.geographyScope,
-    context: {
-      urgency: 'STANDARD',
-      ...windowStats(stats.at, windows),
-      ...(rescheduleCount === undefined ? {} : { rescheduleCountBySide: rescheduleCount }),
-    },
+    scope: ask.scope,
+    context: ask.context,
     actor,
   });
   if (answer.kind === 'NO_ACTIVE_POLICY')
@@ -189,8 +185,8 @@ async function schedulingValues(
     throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
   }
   const values = await valuesOfDecision(runtime, decision);
-  const arrival: unknown = values.arrivalWindowMinutes;
-  if (typeof arrival !== 'number') throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
+  const arrival = arrivalMinutesOf(values);
+  if (arrival === undefined) throw new AppError(FULFILLMENT_POLICY_UNAVAILABLE);
   ledger.policy(decision, runtime.clock());
   return arrival;
 }
@@ -213,14 +209,7 @@ async function requireFreeCalendar(
   except: readonly string[],
 ): Promise<void> {
   const live = await runtime.appointments.listLiveAppointmentsForTechnician(tx, technicianId);
-  const clash = live.some(
-    (a) =>
-      !except.includes(a.id) &&
-      a.windowStartsAt !== null &&
-      a.windowEndsAt !== null &&
-      overlaps(window, { startsAt: a.windowStartsAt, endsAt: a.windowEndsAt }),
-  );
-  if (clash) throw new AppError(FULFILLMENT_APPOINTMENT_OVERLAP);
+  if (calendarClash(window, live, except)) throw new AppError(FULFILLMENT_APPOINTMENT_OVERLAP);
 }
 
 /** SCHEDULED -> CONFIRMED in the same transaction: the technician's declared availability is their consent (F.2 item 3). */
