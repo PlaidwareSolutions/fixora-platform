@@ -78,7 +78,8 @@ Nothing for Wave 4 is prepared yet, so Staging must refuse. Record each answer w
 
 | Who | Check | Expected |
 | --- | --- | --- |
-| Staff A | `listPolicies` | no active version of `fulfillment.scheduling`, `fulfillment.matching` or `fulfillment.eligibility-freshness` |
+| Staff A | `listPolicies` | no active version of `fulfillment.scheduling`, `fulfillment.booking-blocks`, `fulfillment.matching` or `fulfillment.eligibility-freshness` |
+| Homeowner | the result page of phase 3 | no "Request a technician" (the booking offer is null while no scheduling or booking-blocks version is active: FIX-FUL-006) |
 | Staff A | `listOpenDispatchExceptions` | no entry for this run's homeowner (earlier synthetic entries, if any, are noted, not touched) |
 | Homeowner | book from the published result of phase 3 (the screen of phase 4, or the call of phase 4 when R-2 is closed by the script route) | refused 422 `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`; nothing is created. **This refusal needs the published result first, with its trade**: a case that is not ready, or whose result names no trade, is refused earlier with `FULFILLMENT_TRADE_NOT_BOOKABLE` (the booking route, `apps/api/src/routes/fulfillment.ts`), so this row runs after phase 3 |
 | Technician | Job offers page | "No offers right now" |
@@ -102,6 +103,15 @@ Every number below is the founder's decided value (round 12). The versions are s
 | Source of the values | OD-W4-04 A (2-hour arrival window, 1 to 14 days ahead, two reschedules per side); the trade list a fixture |
 | Author / approver | Staff A / Staff B |
 
+**`fulfillment.booking-blocks`** (FIX-FUL-006; owner `marketplace-fulfillment`; with no active version no booking offer is shown and every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`)
+
+| Field | Value |
+| --- | --- |
+| Scope | `{}` (global; a region-scoped version may later carry other hours) |
+| Body | `{"scope": {}, "values": {"morningStartMinute": 480, "morningEndMinute": 720, "afternoonStartMinute": 720, "afternoonEndMinute": 1020, "offeredWeekdays": ["MON", "TUE", "WED", "THU", "FRI", "SAT"]}}` |
+| Source of the values | OD-W4-17 (founder round 20, D-4): the two-block shape is decided; these are the owner-accepted **starting values** (8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday), in minutes after local midnight in the zone of the property's market. **Starting values, not confirmed hours:** the lead confirms the exact hours and days with the owner before real homeowners book |
+| Author / approver | Staff A / Staff B |
+
 **`fulfillment.matching`** (with no active version no offer is made: candidate generation and `offerJob` route the request to manual dispatch, reason `NO_ACTIVE_POLICY`)
 
 | Field | Value |
@@ -122,7 +132,7 @@ Every number below is the founder's decided value (round 12). The versions are s
 
 **`trust-risk.technician-compliance`** stays as the Wave 3 run left it (B4); nothing is authored.
 
-Then Staff A: `listPolicies` shows the three versions ACTIVE.
+Then Staff A: `listPolicies` shows the four versions ACTIVE.
 
 ### 3. A published result for the Homeowner (BLOCKED: R-1)
 
@@ -138,14 +148,16 @@ The booking route accepts only a case of the property in `CUSTOMER_DECISION` who
 
 **Order:** run phase 3 before phase 2. The booking refusal of phase 1 needs this published result and no scheduling version, so record it now, then author the versions. If the versions already exist, the refusal is proved in CI only (Part 1 test 0); say so in the record.
 
-### 4. The Homeowner books (BLOCKED: R-2)
+### 4. The Homeowner books (FIX-FUL-006: on the screen)
 
-| Way | Steps |
-| --- | --- |
-| Screen (R-2 option A) | On the result page, under "Booking", follow "Request a technician". On the request page ("When are you available?") tick one window that starts at least 24 hours and at most 14 days from now, then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address |
-| Script (R-2 option B, the Homeowner's own session) | `createServiceRequest`, body from a file (`--body-file`): `{"property_id": "<propertyId>", "diagnostic_case_id": "<caseId>", "urgency": "STANDARD", "availability_windows": [{"starts_at": "<T+30h>", "ends_at": "<T+34h>"}]}` (the trade is the one the reviewer named in phase 3; a `trade_code` that differs from it is refused, FIX-DIAG-010). Check the actor line is the Homeowner before typing `yes`. Then the Homeowner opens `/diagnose/request?request=<id>` |
+1. On the result page (`/diagnose/result?case=<caseId>`), under "Booking", "Request a technician" is shown (the server's booking offer for this case). If it is not shown, check phase 2 (both `fulfillment.scheduling` and `fulfillment.booking-blocks` ACTIVE), phase 3 (the reviewer named `<TRADE>`, and `<TRADE>` is on `bookableTradeCodes`) and that the property's ZIP is in a service region of the market (the zone comes from the market): the screen gives no reason by design.
+2. Follow it. "When are you available?" lists the offered blocks, each as date, part of the day, hours and zone, for example "Thursday, November 26, morning, 8 AM to 12 PM, Central Time". Only blocks from one day ahead to fourteen days ahead are listed.
+3. Tick one **morning** block, "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
+4. Go back to the result page: "Your requests for this result" lists the request; its link opens the tracking page (`/diagnose/request?request=<id>`).
 
-This is request **M** (the main journey). Book request **F** (the forced-failure run) the same way at once, with a window on another day; it is used in phase 9.
+The script way (the Homeowner's own session) stays as a fallback: `getBookingOffer` (`propertyId`, `diagnosticId`), then `createServiceRequest` with one of its `allowed_windows` sent back unchanged as `{"starts_at", "ends_at"}`; any other window is refused `FULFILLMENT_WINDOWS_INVALID` (`WINDOW_NOT_OFFERED`).
+
+This is request **M** (the main journey). Book request **F** (the forced-failure run) the same way at once, with a block on another day; it is used in phase 9. One result may be booked more than once (founder round 20, D-9).
 
 ### 5. Matching and the offer (Staff A; BLOCKED: R-5)
 

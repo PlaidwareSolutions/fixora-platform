@@ -53,6 +53,9 @@ operations:
     - ListOpenDispatchExceptions
     # Amendment 2026-11-24 (FIX-FUL-007)
     - ListMyAssignments
+    # Amendment 2026-11-24 (FIX-FUL-006)
+    - GetBookingOffer
+    - ListCaseServiceRequests
   # Section 16
   jobs:
     - MatchServiceRequest
