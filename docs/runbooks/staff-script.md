@@ -76,6 +76,6 @@ On Staging as shipped the fail-closed answers are the expected ones: `SUPPLY_STE
 
 **Open for the Staging run, not solved by this script:** no API operation places a staff block (the local journey uses its test control server), so the manual fallback leg needs either a block the system creates itself or a decision on how a fixture block is placed; and the fixture policy bodies for the step gates and the compliance version are written with the run sheet, from the policies' own schemas.
 
-**Dispatch (FIX-VS-004 Part 2, plan section 8; OD-W4-01 option A).** `startMatching`, `generateMatchCandidates`, `getMatchCandidates`, `offerJob`, `listOpenDispatchExceptions`, `escalateManualDispatch` and `assignTechnician` (body `{"assignee_technician_id": "..."}`), each with `requestId`.
+**Dispatch (FIX-VS-004 Part 2, plan section 8; OD-W4-01 option A).** `startMatching`, `generateMatchCandidates`, `getMatchCandidates`, `offerJob`, `listOpenDispatchExceptions`, `escalateManualDispatch` and `assignTechnician` (body `{"assignee_technician_id": "..."}`), each with `requestId`. The session's order, bodies and the steps this script cannot send (booking, scheduling, en route and arrived) are in [Dispatch run on Staging](dispatch-staging-run.md).
 
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.
