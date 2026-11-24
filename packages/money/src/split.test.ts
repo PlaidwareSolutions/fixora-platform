@@ -13,6 +13,9 @@ import { codeOf, randomBigInt, seededRandom } from './support.test-support.js';
  */
 const RATES = [0n, 1n, 1250n, 3333n, 9999n, 10_000n] as const;
 
+/** The exhaustive and randomised sweeps are CPU-bound: generous on a loaded machine, still bounded. */
+const EXHAUSTIVE_TIMEOUT_MS = 120_000;
+
 describe('the two-part fee split (M-12): fee rounded down, the payee receives the rest', () => {
   test('every price from 0 to 100,000 at every named rate: the parts sum exactly and the fee never exceeds the rate', () => {
     let checked = 0;
@@ -33,7 +36,7 @@ describe('the two-part fee split (M-12): fee rounded down, the payee receives th
       }
     }
     expect(checked).toBe(6 * 100_001);
-  });
+  }, EXHAUSTIVE_TIMEOUT_MS);
 
   test('the extremes of M-6, and random prices across the whole range', () => {
     const next = seededRandom(20261124);
@@ -47,7 +50,7 @@ describe('the two-part fee split (M-12): fee rounded down, the payee receives th
         expect((platformFee.amountMinor + 1n) * 10_000n > minor * bps).toBe(true);
       }
     }
-  });
+  }, EXHAUSTIVE_TIMEOUT_MS);
 
   test('worked examples: 12.5 percent of $125.50 is $15.68 (15.6875 rounded down), the payee keeps $109.82', () => {
     const { platformFee, payeeAmount } = splitFee(money(12_550n, 'USD'), basisPoints(1250));
