@@ -91,4 +91,39 @@ None blocking. Two gaps registered in `docs/execution/wave-4/founder-decisions-n
 
 ## 7. Completion record
 
-Filled in at the end of the build.
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`. No server, contract, migration, permission, event or pinned count changed (published operations, API routes, staff routes, matrices: untouched). The technician app's source-scan operation list gains `listMyAssignments` and `scheduleAppointment` (client calls of existing operations).
+
+**Files.** New: `apps/technician/src/lib/jobs.ts`, `lib/visit-time.ts`, `components/my-jobs.tsx`, `components/visit-time.tsx`, `app/jobs/page.tsx`, `app/jobs/[requestId]/visit-time/page.tsx`, their unit tests; `tests/e2e/src/specs/tech-020-my-jobs.spec.ts` (unmocked), `tech-020-visit-time-states.spec.ts` (mocked, contract-guarded). Changed: `lib/routes.ts` (`jobs`, `visitTimePath`), `lib/action-intents.ts` (action `schedule`), `components/app-shell.tsx` (header link), `components/job-offer-detail.tsx` (link to My jobs), `lib/source-scan.test.ts`, `lib/routes.test.ts`; `tests/e2e/src/harness/fulfillment-fixtures.ts` (`staffAssign` through the real `/manage` escalate and assign routes); the technician app specification (amendment of 2026-11-24); `founder-decisions-needed.md` (G-TECH-020-1, G-TECH-020-2); the requirement status.
+
+### 7.1 Test evidence
+
+| Suite | Result |
+| --- | --- |
+| Technician app unit (whole package) | 32 files, 488 passed, 1 todo; of them new or extended: `jobs.test.ts` 8, `visit-time.test.ts` 48, `my-jobs.test.tsx` 9, `visit-time.test.tsx` 23, `routes.test.ts` 14, `source-scan.test.ts` 15 |
+| Browser, **unmocked** `tech-020-my-jobs.spec.ts` (real E2E composition, no `page.route`) | 3 passed: accept on the offer page -> My jobs -> the form's range from the real window and availability -> a double tap sends ONE request -> one appointment -> the appointment page shows exactly the server's words -> My jobs links it -> the homeowner's request page shows it scheduled; a staff-assigned job (escalate + assign, no offer) appears and is scheduled; a stranger sees no job, the form page says "not in your jobs", the server answers 403 |
+| Browser, mocked `tech-020-visit-time-states.spec.ts` (every 2xx checked against the contract) | 14 passed: signed-out redirect, list order and links, empty/refused/outage and a failed poll, lost response then the check with the SAME key and body, reload sends nothing, seven refusals, a state conflict re-read, no range / not schedulable / a structural problem |
+| Browser, whole technician project (`--no-deps`, database `fixora_test_tech020_e2e`, offset ports 5420 to 5425) | 126 passed |
+| Battery: `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture` (30), `contracts:validate`, `test:contract`, `events:validate`, `bundles:check`, `check-planning-docs` (139 files), `workspace:test` (1399 passed) | all exit 0 |
+
+### 7.2 Break-by-hand (12 of 12 failed as they must; each reverted, tree clean)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | The form opens whatever `can_schedule` says | browser "no range, a job that may not be scheduled ..." |
+| B2 | The list offers the form without `can_schedule` | unit "a job with neither says so plainly ..." |
+| B3 | A truthy non-boolean `can_schedule` opens the form | unit "can_schedule is true only when the server says exactly true" |
+| B4 | Paging unbounded on a polled screen | unit "review lesson 8: a polled load makes at most MAX_JOB_PAGES calls ..." |
+| B5 | Ranges not cut by the technician's availability | unit candidate ranges (3 tests) |
+| B6 | A retry gets a new key | unit "calls scheduleAppointment with the stored body and key ..." |
+| B7 | The window reason read without `Object.hasOwn` | unit "the window refusal with reason __proto__ ..." |
+| B8 | A stored intent resent by itself on load | browser "a reload with an unresolved intent ... sends nothing by itself" |
+| B9 | "No answer" resolves the key | unit settle table (6 tests) |
+| B10 | No in-flight guard on a tap | browser, unmocked: the double tap sent 2 requests (same key) |
+| B11 | The availability read through the administrator route | unit "reads the self route of every record ..." and the source scan's operation list |
+| B12 | Times in a guessed zone | source scan "times are never rendered in a guessed zone" |
+
+B1, B8 and B10 were broken in one build of the app (three different code paths) and each named browser test failed on its own assertion.
+
+### 7.3 Not run or not verified
+
+The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the chromium browser project (no homeowner file changed; the homeowner page is asserted from the technician project); `platform/database` integration (no migration or database code touched); any apps/api integration suite (no server or shared harness changed); anything deployed. `apps/api/dist/e2e` had to be rebuilt by hand (`tsc -p tsconfig.e2e.json`): `pnpm build` does not build it and the copy in the worktree predated FIX-SUP-006.
