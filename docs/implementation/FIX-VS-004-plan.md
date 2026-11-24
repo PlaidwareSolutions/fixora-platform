@@ -104,6 +104,8 @@ The fail-closed claim of step 0 has an in-suite control rather than a hand-break
 
 ## 8. Part 2 checklist (not built here)
 
+**Owner decision 2026-11-24: Option A.** Part 2 runs through the real homeowner and technician screens, not through script stand-ins for their steps; the staff side stays on the audited script (item 2). The pieces that are missing first, and a local browser journey (Part 2a) placed before the Staging run, are planned in `docs/execution/wave-4/exit-readiness-plan.md`; this checklist is updated after the owner answers that plan.
+
 1. Staging identities and a Staging active technician from FIX-VS-003 Part 2b; a published result from FIX-VS-002; the matching, scheduling and freshness versions entered by the owner's decided values (OD-W4-02/03/04/12/14) through the approval flow, labelled as fixtures if used before real values.
 2. The same journey in the homeowner and technician browsers on Staging with real Stytch sessions; the staff side through the audited script of OD-W4-01 (a named staff actor, second factor, a sign-in within 15 minutes), not the browser.
 3. The forced-failure run: no eligible technician (or an unanswered offer to the end of the candidates), then a person resolves it through `listOpenDispatchExceptions` and `assignTechnician`, recorded with actor, time and outcome.

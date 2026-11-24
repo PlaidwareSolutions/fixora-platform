@@ -216,6 +216,8 @@ The record goes into plan section 8 and the reconciliation that marks FIX-VS-004
 
 ## Readiness
 
+> **Owner decision 2026-11-24: Option A, build the missing pieces properly.** The journey must work through the real homeowner and technician screens, because the cofounder will test the product in the browser. The "option B" (script) routes in R-2 to R-4 below are withdrawn; the staff side stays on the audited script (OD-W4-01). The items were re-verified and the work is planned in `docs/execution/wave-4/exit-readiness-plan.md`, which also corrects this appendix: R-1 is a large build, not a switch; R-14 is wrong about `setTechnicianAvailability` (the real server refuses the technician, plan gap G-3); and the plan adds gaps this appendix missed (a technician has no list of assigned jobs; the two apps read `allowed_actions` in incompatible shapes; no screen or command creates trades or skills; the homeowner's selectable windows need a founder value). This sheet is rewritten for the screens after the owner's answers to that plan.
+
 State of `main` at `04f36b36` (2026-11-24), read from the repository only; Staging facts are the lead's read-only checks of 2026-11-24 11:18 UTC. Kinds: BUILD (code missing), CONFIG (a variable or deployment change), DECISION (the owner decides), DATA (set up on Staging in the session), NONE NEEDED.
 
 | # | Item | Kind | Evidence | What closes it |
