@@ -112,6 +112,8 @@ describe('the PE-25 policy-context schema contract', () => {
     expect(readdirSync(join(repoRoot, CONTEXT_DIRECTORY)).sort()).toEqual([
       'README.md',
       'diagnosis.safety-check.schema.json',
+      // FIX-FUL-006: the homeowner's booking blocks (OD-W4-17)
+      'fulfillment.booking-blocks.schema.json',
       'fulfillment.eligibility-freshness.schema.json',
       'fulfillment.matching.schema.json',
       'fulfillment.scheduling.schema.json',
