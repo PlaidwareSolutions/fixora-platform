@@ -16,7 +16,7 @@
 3. **OD-W5-03**, what needs technician confirmation and customer approval, and **OD-W5-08**, the completion evidence conditions: needed before FIX-SVC-002 is planned for build, because the commands validate against them.
 4. **OD-W5-02**, the interim fallback for service exceptions: needed before FIX-SVC-005 (sequence 05) and for FIX-VS-005 and FIX-VS-006's forced-failure evidence.
 5. **OD-SVC-003-01**, cancelling a work order outside the rejected-scope path: **decided 2026-11-24, option N** (no general cancel; a superseded work order is closed only after Fulfillment has ended its assignment through the GAP-2 takeover, and only before `IN_PROGRESS`). Built by FIX-SVC-002.
-6. **OD-SVC-002-01** (how many evidence files a work order may hold) and **OD-SVC-002-02** (the closed list of service outcome codes), raised by the FIX-SVC-002 plan: block no build; each fails closed (section 2).
+6. **OD-SVC-002-01** (how many evidence files a work order may hold), **OD-SVC-002-02** (the closed list of service outcome codes) and **OD-SVC-002-03** (whether staff may record the outcome and close a work order on the homeowner's behalf), raised by the FIX-SVC-002 plan: block no build; each fails closed (section 2).
 
 **Everything else (OD-W5-04 to 07 and 09 to 16) blocks no build.** Each has a fail-closed placeholder; the value is needed before the behaviour is switched on for real people, and nothing is switched on until the founder answers. Suggested rounds: (i) OD-W5-01 and the sequence; (ii) OD-W5-02, 03, 05, 06, 08 before FIX-SVC-002 is planned (product mechanics, auto-adoptable under the owner's standing rule where the recommendation is clear); (iii) OD-W5-04, 07, 09 to 11, 14 before the invited beta, with counsel for 04, 09, 11 and 14.
 
@@ -225,6 +225,15 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Options.** (A) A short founder-approved list held as governed configuration. (B) Defer outcomes to Wave 7 with the homeowner completion screen.
 - **Recommendation (lead).** A when the first real job closes; until then nothing is lost because closure does not need it. No list is proposed.
 - **Placeholder until decided (fails closed).** `RecordServiceOutcome` refuses with `SERVICE_OUTCOME_CODES_UNCONFIGURED` (`details.ops_review` true) and writes nothing.
+
+### OD-SVC-002-03 May staff record the outcome and close a work order on the homeowner's behalf (founder; raised by the FIX-SVC-002 review)
+
+- **Question.** OD-W5-09 lets a person record the homeowner's **sign-off** solely at the homeowner's explicit instruction, through an audited path, and keeps the work order `COMPLETED` as the alpha's end state; sign-off, outcome and closure are "built and tested server-side only". May a person at Fixora also record the **service outcome** and **close** the work order on the homeowner's behalf, and what must such a record cite (the homeowner's instruction, who gave it, how and when; anything else)?
+- **Why.** An outcome feeds the home record (invariant 6) and closure ends the work record; doing either for the homeowner goes beyond the words of OD-W5-09.
+- **Blocks.** A staff route for `RecordServiceOutcome` and `CloseWorkOrder`. Nothing else: both commands exist server-side; the sign-off path is built.
+- **Options.** (A) Yes, at the homeowner's explicit instruction only, each record citing the instruction (who, how, when) as the sign-off does, a staff power action. (B) Sign-off only; outcome and closure wait for the homeowner's own screen (Wave 7). (C) Outcome yes, closure no.
+- **Recommendation (lead).** B for the alpha: the decided end state is `COMPLETED`, and a sign-off already records the homeowner's acceptance; revisit with FIX-HO-014. A if the pilot needs closed records before Wave 7.
+- **Placeholder until decided (fails closed).** No staff route records an outcome or closes a work order; the commands are reachable from no route.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

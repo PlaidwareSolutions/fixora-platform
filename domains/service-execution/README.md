@@ -30,7 +30,12 @@ permissions; `src/contracts/application.ts` is the composition-root entry
 (`@fixora/domain-service-execution/application`, importable from `apps/` only). `CANCELLED` is
 entered after a rejected scope change or, by OD-SVC-003-01 option N (decided 2026-11-24), by
 `supersedeWorkOrder` before `IN_PROGRESS` once Fulfillment has ended the assignment and reassigned
-the request. Events are FIX-SVC-004's: the commands hand their transition records to the pending
+the request (the interim predicate of the review round: the old assignment ended and the request's
+live assignment was made after that end). The review round added the path after a rejected scope
+change (migration 0058; `RecordRejectionPathChoice`, `ConfirmRejectionPath`), the live-assignment
+check on every technician and homeowner action, and the declared policy
+`service.completion-evidence` (`src/policies/`) that `CompleteWork` evaluates through Trust & Risk.
+Events are FIX-SVC-004's: the commands hand their transition records to the pending
 sink until then. `manifest.yaml` is unchanged.
 
 ## The schema
@@ -89,5 +94,6 @@ holds an amount, a price or a payment (OD-W5-04), an address, a role, a window o
   with in-memory ports and real repositories and audit; `concurrency.integration.test.ts`: two
   approvals, approve racing reject, two creations, five rounds each). Fails closed without the
   variable.
-- `pnpm test:contract`: the public and application entries (commands equal to section 7, queries to
-  section 8 plus A-3, unique error codes, the nine permissions, the pending sink).
+- `pnpm test:contract`: the public and application entries (commands equal to section 7 as amended,
+  queries to section 8 plus A-3, unique error codes, the ten permissions, the pending sink, the
+  completion evidence policy).
