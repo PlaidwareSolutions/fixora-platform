@@ -377,8 +377,18 @@ with no contract change.
 
 ## Marketplace Supply routes (FIX-SUP-002)
 
-`src/routes/supply.ts` mounts 41 routes of Marketplace Supply in total: 30 public-side routes under
-`/api/v1` and 11 staff routes under `/api/v1/manage`. The public side holds the contractor, technician
+`src/routes/supply.ts` mounts 48 routes of Marketplace Supply in total: 32 public-side routes under
+`/api/v1` and 16 staff routes under `/api/v1/manage`. FIX-SUP-006 added the technician's own
+availability (`GET` and `POST /technicians/{technicianId}/my-availability`, `technician.self.availability.*`,
+whose organization is resolved only when the record named is the caller's own, so every other record
+answers the same 403) and four staff routes: `GET` and `POST /manage/trades`,
+`POST /manage/trades/{tradeId}/skills` (`trade.manage`) and `POST /manage/technicians/{technicianId}/skills`
+(`technician.skills.revise`, invariant 4 independence and a reason); the three mutations are staff power
+actions (a sign-in within 15 minutes, OD-SUP-006-01). The FIX-SUP-006 review added the staff fallback write
+`overrideTechnicianAvailability` under `/manage` (`technician.availability.override`) and retired the
+administrator write `setTechnicianAvailability` (published still, it refuses every caller): the
+company's administrator reads a technician's availability and no longer writes it (OD-W4-11 A); a
+`REJECTED` or `INACTIVE` record is closed to its own technician's self routes. The public side holds the contractor, technician
 and credential commands and queries (`/contractors/{contractorId}/...`, `/technicians/{technicianId}/...`,
 `/credentials/{credentialId}/...`, `GET /contractors/{contractorId}/technicians/me`, and the
 technician's oldest open slot `GET /contractors/{contractorId}/technicians/claimable`, FIX-VS-003
@@ -396,6 +406,30 @@ credential document limits are the two `SUPPLY_EVIDENCE_*` keys (OD-SUP-002-01: 
 HEIC, at most 20 MB; both or neither, and with neither an upload request fails closed with
 `SUPPLY_EVIDENCE_LIMITS_NOT_SET`). No block feed or background-check provider is composed yet
 (OD-W3-02, FIX-RISK-010, OD-W3-04), so those paths fail closed.
+
+## Service Execution routes (FIX-SVC-002)
+
+Thirty-one routes (`src/routes/service-execution.ts`; `docs/implementation/FIX-SVC-002-plan.md`
+sections 3, 4, 6 and the review record): seventeen technician routes under
+`/api/v1/technician`, authorised in the contractor of the work order's technician
+(resolve-then-authorize; the list names its contractor in the path) and re-checked against the
+caller's ACTIVE Supply row and the LIVE Fulfillment assignment; eight homeowner routes,
+property-typed on the work order's request, the scope-change approve and reject routes declaring a
+recent sign-in (ADR-0014 decision 2) and narrowed to the request's creator (OD-W5-05); six staff
+routes under `/api/v1/manage` (creation for a live assignment, the staff reads, the path recorded
+after a rejection and its confirmation, and the sign-off a person records at the homeowner's
+explicit instruction, a power action citing that instruction, OD-W5-09). A command's
+non-participant refusal answers exactly as the Authorizer's `AUTH_FORBIDDEN`. Every POST is
+idempotent with the bounded serialization retry; every work-order mutation but creation and the
+two upload steps carries `expected_version`. The composition (`src/composition/service-execution.ts`)
+builds the Fulfillment port over a Fulfillment instance on the decision pool, the technician port
+over the Supply facade and the policy port over the Trust & Risk facade (`CompleteWork` evaluates
+the declared `service.completion-evidence`; with no active version completion is refused); the
+object store is the Diagnosis one (composed when the five storage keys are set) and the work-order
+evidence limits are the two `SERVICE_EVIDENCE_*` keys (OD-SVC-001-01: JPEG, PNG and HEIC, at most
+20 MB; both or neither, and with neither an upload request fails closed with
+`SERVICE_EVIDENCE_LIMITS_NOT_SET`). No outcome list (OD-SVC-002-02) is composed and no staff route
+records an outcome or closes (OD-SVC-002-03). Events wait for FIX-SVC-004 (pending sink).
 
 ## Errors this deployable owns
 

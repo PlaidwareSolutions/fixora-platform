@@ -1,0 +1,17 @@
+/**
+ * Who a signed-in user is as a technician (FIX-SVC-002 plan D-13; the FIX-FUL-002 Part B port, in
+ * this domain's vocabulary): every Supply technician row of the user with its status. Implemented by
+ * the composition root over the Marketplace Supply facade on the decision pool. A rejection is read
+ * as unavailable, never as "no technician" (ADR-0011 S6).
+ */
+export interface TechnicianRow {
+  readonly technicianId: string;
+  /** The contractor the row belongs to (review m2: a list is authorised per organization). */
+  readonly contractorId: string;
+  /** Supply's technician status; only `ACTIVE` may act on a work order (OD-W4-10, fail closed). */
+  readonly status: string;
+}
+
+export interface ServiceTechnicianPort {
+  techniciansOfUser(userId: string): Promise<readonly TechnicianRow[]>;
+}

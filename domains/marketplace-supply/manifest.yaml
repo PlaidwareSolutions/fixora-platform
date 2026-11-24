@@ -57,6 +57,9 @@ operations:
     - ConfirmCredentialEvidenceUpload
     - UpdateContractorProfile
     - AcceptContractorAgreement
+    - CreateTrade
+    - CreateSkill
+    - ReviseTechnicianSkills
   # Section 8
   queries:
     - GetTechnician
@@ -73,6 +76,7 @@ operations:
     - ListTrades
     - ListContractorCredentials
     - ListClaimableTechnicians
+    - ListTradesWithSkills
   # Section 16
   jobs:
     - CredentialExpirationScan

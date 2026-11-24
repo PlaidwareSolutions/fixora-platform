@@ -8,6 +8,7 @@ import type {
   FindingSourceType,
   OperationAggregate,
   ScopeChangeDecision,
+  RejectionPath,
   ScopeChangeStatus,
   WorkOrderState,
 } from '../value-objects/vocabulary.js';
@@ -162,6 +163,8 @@ export interface TechnicianCompletion {
   readonly workOrderId: string;
   readonly completedByTechnicianId: string;
   readonly completedAt: Date;
+  /** The Trust & Risk decision of the completion evidence policy (FIX-SVC-002 review M4). */
+  readonly policyDecisionId: string | null;
   readonly createdAt: Date;
 }
 
@@ -169,6 +172,38 @@ export interface TechnicianCompletion {
 export interface NewTechnicianCompletion {
   readonly completedByTechnicianId: string;
   readonly completedAt: Date;
+  /** The policy decision that allowed it (migration `_service-rejection-path-and-completion-decision.sql`); the command always writes it. */
+  readonly policyDecisionId?: string | null;
+}
+
+/**
+ * The technician's recorded path after a rejected scope change and its confirmation by a person
+ * (OD-W5-06 option A; FIX-SVC-002 review M3; migration `_service-rejection-path-and-completion-decision.sql`): one per rejected change.
+ */
+export interface RejectionPathChoice {
+  readonly id: string;
+  readonly workOrderId: string;
+  readonly scopeChangeId: string;
+  readonly choice: RejectionPath;
+  readonly chosenByTechnicianId: string;
+  readonly chosenAt: Date;
+  readonly confirmedByUserId: string | null;
+  readonly confirmedAt: Date | null;
+  readonly createdAt: Date;
+}
+
+export interface NewRejectionPathChoice {
+  readonly scopeChangeId: string;
+  readonly choice: RejectionPath;
+  /** Must be the work order's technician (the database holds it equal). */
+  readonly chosenByTechnicianId: string;
+  readonly chosenAt: Date;
+}
+
+export interface RejectionPathConfirmation {
+  readonly id: string;
+  readonly confirmedByUserId: string;
+  readonly confirmedAt: Date;
 }
 
 export interface CustomerSignoff {
@@ -226,6 +261,25 @@ export interface WorkOrderRepository {
   createWorkOrder(tx: Transaction, input: NewWorkOrder): Promise<WorkOrder>;
   loadWorkOrder(tx: Transaction, id: string): Promise<WorkOrder | undefined>;
   loadWorkOrderByAssignment(tx: Transaction, assignmentId: string): Promise<WorkOrder | undefined>;
+  /**
+   * Every work order of a service request, terminal ones included, oldest first (FIX-SVC-002: the
+   * list `prepareWorkOrder` checks, FIX-SVC-003 hand-off).
+   */
+  listWorkOrdersForServiceRequest(
+    tx: Transaction,
+    serviceRequestId: string,
+    /** A page bound in SQL (review m5); all of them when absent (the creation check needs all). */
+    limit?: number,
+  ): Promise<readonly WorkOrder[]>;
+  /**
+   * The work orders of any of the given technician rows, newest first, at most `limit` (FIX-SVC-002:
+   * the technician's own list, outline A-3). An empty list of technicians reads nothing.
+   */
+  listWorkOrdersForTechnicians(
+    tx: Transaction,
+    technicianIds: readonly string[],
+    limit: number,
+  ): Promise<readonly WorkOrder[]>;
   saveWorkOrder(tx: Transaction, next: WorkOrderChange): Promise<WorkOrder>;
 
   appendFinding(
@@ -296,6 +350,26 @@ export interface WorkOrderRepository {
     input: NewCustomerSignoff,
   ): Promise<UnderVersion<'signoff', CustomerSignoff>>;
   loadCustomerSignoff(tx: Transaction, workOrderId: string): Promise<CustomerSignoff | undefined>;
+
+  /** Records the path after a rejected change; a second for the same change is `SERVICE_WRITE_CONFLICT`. */
+  recordRejectionPathChoice(
+    tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
+    input: NewRejectionPathChoice,
+  ): Promise<UnderVersion<'choice', RejectionPathChoice>>;
+  /** The choice recorded for a scope change, if any. */
+  loadRejectionPathChoice(
+    tx: Transaction,
+    scopeChangeId: string,
+  ): Promise<RejectionPathChoice | undefined>;
+  /** Writes the confirmation once, under the work-order version the caller read. */
+  confirmRejectionPathChoice(
+    tx: Transaction,
+    workOrderId: string,
+    expectedVersion: number,
+    input: RejectionPathConfirmation,
+  ): Promise<UnderVersion<'choice', RejectionPathChoice>>;
 
   appendServiceOutcome(
     tx: Transaction,

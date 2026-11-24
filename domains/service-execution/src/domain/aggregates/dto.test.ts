@@ -2,10 +2,13 @@ import { describe, expect, test } from 'vitest';
 
 import {
   toCompletionEvidenceDto,
+  toInstalledPartDto,
   toScopeChangeDto,
   toScopeVersionDto,
+  toServiceOutcomeDto,
   toTechnicianFindingDto,
   toWorkOrderDto,
+  toWorkTaskDto,
 } from './dto.js';
 import type {
   CompletionEvidence,
@@ -121,5 +124,82 @@ describe('the DTOs (FIX-SVC-001; specification section 8)', () => {
       for (const value of forbidden) expect(text).not.toContain(value);
       expect(Object.keys(dto).some((key) => /price|amount|payment|cost|fee/.test(key))).toBe(false);
     }
+  });
+});
+
+describe('FIX-SVC-002: the DTOs of the remaining child records name no actor and no price', () => {
+  const task = {
+    id: id(20),
+    workOrderId: id(1),
+    scopeVersionId: id(6),
+    description: 'Flushed the line.',
+    performedByTechnicianId: id(4),
+    completedAt: at,
+    createdAt: at,
+  };
+  const part = {
+    id: id(21),
+    workOrderId: id(1),
+    workTaskId: null,
+    description: 'P-trap',
+    manufacturer: null,
+    modelNumber: null,
+    serialNumber: 'SN-1',
+    quantity: 1,
+    installedByTechnicianId: id(4),
+    installedAt: at,
+    supersedesInstalledPartId: null,
+    createdAt: at,
+  };
+  const outcome = {
+    id: id(22),
+    workOrderId: id(1),
+    outcomeCode: 'TEST_RESOLVED',
+    summary: null,
+    recordedByActorId: id(30),
+    recordedAt: at,
+    supersedesOutcomeId: null,
+    createdAt: at,
+  };
+
+  test('each holds exactly its allowlisted keys', () => {
+    expect(Object.keys(toWorkTaskDto(task)).sort()).toEqual([
+      'completed_at',
+      'description',
+      'id',
+      'scope_version_id',
+      'work_order_id',
+    ]);
+    expect(Object.keys(toInstalledPartDto(part)).sort()).toEqual([
+      'description',
+      'id',
+      'installed_at',
+      'manufacturer',
+      'model_number',
+      'quantity',
+      'serial_number',
+      'supersedes_installed_part_id',
+      'work_order_id',
+      'work_task_id',
+    ]);
+    expect(Object.keys(toServiceOutcomeDto(outcome)).sort()).toEqual([
+      'id',
+      'outcome_code',
+      'recorded_at',
+      'summary',
+      'supersedes_outcome_id',
+      'work_order_id',
+    ]);
+  });
+
+  test('no technician, user or actor id, and no price word, reaches any of them', () => {
+    const text = JSON.stringify([
+      toWorkTaskDto(task),
+      toInstalledPartDto(part),
+      toServiceOutcomeDto(outcome),
+    ]);
+    expect(text).not.toContain(id(4));
+    expect(text).not.toContain(id(30));
+    expect(text).not.toMatch(/price|amount|cost|fee|payment/i);
   });
 });

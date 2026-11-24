@@ -14,7 +14,9 @@ import {
  * pair. A pair the tables do not list is refused.
  *
  * Gaps the specification leaves open are NOT filled with a guess (plan section 4): `CANCELLED` is
- * entered only after a rejected scope change (OD-SVC-003-01), a pending scope change is never
+ * entered after a rejected scope change or, since OD-SVC-003-01 option N (FIX-SVC-002 D-3, the
+ * specification amendment of 2026-11-24), by supersession before `IN_PROGRESS` once Fulfillment has
+ * ended the work order's assignment; there is no general cancel. A pending scope change is never
  * withdrawn or expired (OD-W5-06 option A), and an evidence object is never deleted (OD-W5-11).
  */
 
@@ -41,6 +43,7 @@ export const WORK_ORDER_OPERATIONS = Object.freeze([
   'resumeApprovedWork',
   'resumeAfterRejection',
   'cancelAfterRejection',
+  'supersedeWorkOrder',
 ] as const);
 export type WorkOrderOperation = (typeof WORK_ORDER_OPERATIONS)[number];
 
@@ -55,6 +58,20 @@ export const EVIDENCE_OPERATIONS = Object.freeze([
   'rejectEvidenceUpload',
 ] as const);
 export type EvidenceOperation = (typeof EVIDENCE_OPERATIONS)[number];
+
+/**
+ * OD-SVC-003-01 option N (decided 2026-11-24): the states a work order may be superseded from, all
+ * before `IN_PROGRESS`. A work order in `IN_PROGRESS` or later is never superseded.
+ */
+export const SUPERSEDABLE_STATES = Object.freeze([
+  'CREATED',
+  'ACCEPTED',
+  'TECH_REVIEW',
+  'SCOPE_CONFIRMED',
+  'SCHEDULED',
+  'EN_ROUTE',
+  'ARRIVED',
+] as const satisfies readonly WorkOrderState[]);
 
 const row = <State extends string, Operation extends string>(
   from: State,
@@ -82,6 +99,9 @@ export const WORK_ORDER_TRANSITIONS: readonly Transition<WorkOrderState, WorkOrd
     row('CUSTOMER_APPROVED', 'resumeApprovedWork', 'IN_PROGRESS'),
     row('CUSTOMER_REJECTED', 'resumeAfterRejection', 'IN_PROGRESS'),
     row('CUSTOMER_REJECTED', 'cancelAfterRejection', 'CANCELLED'),
+    // supersession on reassignment (OD-SVC-003-01 option N; amendment of 2026-11-24): only before
+    // IN_PROGRESS, only once Fulfillment has ended the assignment
+    ...SUPERSEDABLE_STATES.map((from) => row(from, 'supersedeWorkOrder', 'CANCELLED')),
   ]);
 
 export const SCOPE_CHANGE_TRANSITIONS: readonly Transition<
@@ -178,6 +198,8 @@ export const CHILD_WRITE_STATES = Object.freeze({
   installedPart: Object.freeze(['IN_PROGRESS'] as const),
   serviceOutcome: Object.freeze(['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'] as const),
   customerSignoff: Object.freeze(['CUSTOMER_REVIEW'] as const),
+  // OD-W5-06 option A (FIX-SVC-002 review M3): the path is recorded only while the rejection waits
+  rejectionPathChoice: Object.freeze(['CUSTOMER_REJECTED'] as const),
   evidence: Object.freeze([
     'ARRIVED',
     'IN_PROGRESS',

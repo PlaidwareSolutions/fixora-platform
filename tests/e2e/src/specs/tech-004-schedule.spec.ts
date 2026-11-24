@@ -16,6 +16,10 @@ import {
  * API origin (the TECH-002 and TECH-003 precedent): the E2E composition mounts stub Fulfillment
  * routes and cannot seed a Supply technician with appointments. Server authorization is
  * FIX-FUL-005's matrix, not this suite. The signed-out redirect runs against the real app.
+ * FIX-SUP-006: the availability page now reads and saves through the technician's own routes
+ * (`/technicians/{id}/my-availability`); its round trip against the REAL server of the E2E composition
+ * is `tech-004-availability-live.spec.ts`. The mocked availability states below (a lost response, a
+ * conflict, an outage) are the ones a real server cannot be driven to.
  *
  * The contract carries no address, contact or allowed-action field on an appointment today
  * (OD-W4-09 and OD-W4-10 are open), so those tests mock the PROVISIONAL optional sections
@@ -228,7 +232,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
       return (mocks.reschedule ?? fallback)(route);
     if (path === `/technician/appointments/${APPT}/cancel`)
       return (mocks.cancel ?? fallback)(route);
-    if (path === `/technicians/${TECHNICIAN}/availability`) {
+    if (path === `/technicians/${TECHNICIAN}/my-availability`) {
       return method === 'GET'
         ? (mocks.availabilityGet ?? ((r) => answer(r, 200, heldAvailability())))(route)
         : (mocks.availabilitySet ?? fallback)(route);
@@ -776,7 +780,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByTestId('save')).toBeDisabled();
     expect(await storedIntents(page)).toEqual([]);
     expect(posts).toHaveLength(1);
-    expect(posts[0]?.path).toBe(`/technicians/${TECHNICIAN}/availability`);
+    expect(posts[0]?.path).toBe(`/technicians/${TECHNICIAN}/my-availability`);
     expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
       expected_version: 4,
       windows: [

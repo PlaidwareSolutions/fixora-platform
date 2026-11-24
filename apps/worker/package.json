@@ -29,6 +29,7 @@
     "@fixora/domain-home-intelligence": "workspace:*",
     "@fixora/domain-marketplace-fulfillment": "workspace:*",
     "@fixora/domain-marketplace-supply": "workspace:*",
+    "@fixora/domain-service-execution": "workspace:*",
     "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/event-types": "workspace:*",
     "@fixora/platform-config": "workspace:*",

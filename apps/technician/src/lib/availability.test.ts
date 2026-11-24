@@ -71,10 +71,7 @@ const stored = (payload: Record<string, unknown>): ActionIntent => ({
 
 describe('reading and drafting', () => {
   it('names exactly the read and the write', () => {
-    expect([...AVAILABILITY_OPERATIONS].sort()).toEqual([
-      'getTechnicianAvailability',
-      'setTechnicianAvailability',
-    ]);
+    expect([...AVAILABILITY_OPERATIONS].sort()).toEqual(['getMyAvailability', 'setMyAvailability']);
   });
   it('reads the server windows and version through an allowlist', async () => {
     const { api } = scripted(
@@ -178,10 +175,7 @@ describe('the write: stored key and stored body, pending until the server answer
     const { api, seen } = scripted(down('timeout'), ok({ id: 't1', version: 5 }, true));
     const outcome = await sendAvailability(api, session, 't1', stored(payload), instant);
     expect(settleSave(outcome)).toEqual({ kind: 'saved' });
-    expect(seen.map((s) => s.operation)).toEqual([
-      'setTechnicianAvailability',
-      'setTechnicianAvailability',
-    ]);
+    expect(seen.map((s) => s.operation)).toEqual(['setMyAvailability', 'setMyAvailability']);
     expect(new Set(seen.map((s) => s.input.idempotencyKey))).toEqual(
       new Set(['11111111-1111-4111-8111-111111111111']),
     );

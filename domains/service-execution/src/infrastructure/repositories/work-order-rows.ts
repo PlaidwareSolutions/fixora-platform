@@ -3,6 +3,7 @@ import type { QueryRow } from '@fixora/platform-database';
 import type {
   CustomerSignoff,
   InstalledPart,
+  RejectionPathChoice,
   ScopeConfirmation,
   ScopeVersion,
   ServiceOutcome,
@@ -11,7 +12,11 @@ import type {
   WorkOrder,
   WorkTask,
 } from '../../domain/aggregates/model.js';
-import type { FindingSourceType, WorkOrderState } from '../../domain/value-objects/vocabulary.js';
+import type {
+  FindingSourceType,
+  RejectionPath,
+  WorkOrderState,
+} from '../../domain/value-objects/vocabulary.js';
 
 /**
  * The rows of the work-order aggregate and their mapping to the domain model (FIX-SVC-001 D-1).
@@ -178,13 +183,14 @@ export const toInstalledPart = (row: InstalledPartRow): InstalledPart =>
   });
 
 export const COMPLETION_COLUMNS = `id, work_order_id, completed_by_technician_id, completed_at,
-  created_at`;
+  policy_decision_id, created_at`;
 
 export interface CompletionRow extends QueryRow {
   readonly id: string;
   readonly work_order_id: string;
   readonly completed_by_technician_id: string;
   readonly completed_at: Date;
+  readonly policy_decision_id: string | null;
   readonly created_at: Date;
 }
 
@@ -194,6 +200,35 @@ export const toCompletion = (row: CompletionRow): TechnicianCompletion =>
     workOrderId: row.work_order_id,
     completedByTechnicianId: row.completed_by_technician_id,
     completedAt: row.completed_at,
+    policyDecisionId: row.policy_decision_id,
+    createdAt: row.created_at,
+  });
+
+export const REJECTION_PATH_COLUMNS = `id, work_order_id, scope_change_id, choice,
+  chosen_by_technician_id, chosen_at, confirmed_by_user_id, confirmed_at, created_at`;
+
+export interface RejectionPathRow extends QueryRow {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly scope_change_id: string;
+  readonly choice: string;
+  readonly chosen_by_technician_id: string;
+  readonly chosen_at: Date;
+  readonly confirmed_by_user_id: string | null;
+  readonly confirmed_at: Date | null;
+  readonly created_at: Date;
+}
+
+export const toRejectionPathChoice = (row: RejectionPathRow): RejectionPathChoice =>
+  Object.freeze({
+    id: row.id,
+    workOrderId: row.work_order_id,
+    scopeChangeId: row.scope_change_id,
+    choice: row.choice as RejectionPath,
+    chosenByTechnicianId: row.chosen_by_technician_id,
+    chosenAt: row.chosen_at,
+    confirmedByUserId: row.confirmed_by_user_id,
+    confirmedAt: row.confirmed_at,
     createdAt: row.created_at,
   });
 

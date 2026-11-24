@@ -1,9 +1,13 @@
 import type {
   CompletionEvidence,
+  InstalledPart,
+  RejectionPathChoice,
   ScopeChange,
   ScopeVersion,
+  ServiceOutcome,
   TechnicianFinding,
   WorkOrder,
+  WorkTask,
 } from './model.js';
 import type {
   EvidenceKind,
@@ -124,3 +128,156 @@ export const toCompletionEvidenceDto = (value: CompletionEvidence): CompletionEv
     uploaded_at: iso(value.uploadedAt),
     version: value.version,
   });
+
+// FIX-SVC-002: the DTOs of the remaining child records and of the queries ---------------------------
+
+export interface WorkTaskDto {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly scope_version_id: string;
+  readonly description: string;
+  readonly completed_at: string;
+}
+
+export interface InstalledPartDto {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly work_task_id: string | null;
+  readonly description: string;
+  readonly manufacturer: string | null;
+  readonly model_number: string | null;
+  readonly serial_number: string | null;
+  readonly quantity: number;
+  readonly installed_at: string;
+  readonly supersedes_installed_part_id: string | null;
+}
+
+export interface ServiceOutcomeDto {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly outcome_code: string;
+  readonly summary: string | null;
+  readonly recorded_at: string;
+  readonly supersedes_outcome_id: string | null;
+}
+
+export const toWorkTaskDto = (value: WorkTask): WorkTaskDto =>
+  Object.freeze({
+    id: value.id,
+    work_order_id: value.workOrderId,
+    scope_version_id: value.scopeVersionId,
+    description: value.description,
+    completed_at: value.completedAt.toISOString(),
+  });
+
+export const toInstalledPartDto = (value: InstalledPart): InstalledPartDto =>
+  Object.freeze({
+    id: value.id,
+    work_order_id: value.workOrderId,
+    work_task_id: value.workTaskId,
+    description: value.description,
+    manufacturer: value.manufacturer,
+    model_number: value.modelNumber,
+    serial_number: value.serialNumber,
+    quantity: value.quantity,
+    installed_at: value.installedAt.toISOString(),
+    supersedes_installed_part_id: value.supersedesInstalledPartId,
+  });
+
+export const toServiceOutcomeDto = (value: ServiceOutcome): ServiceOutcomeDto =>
+  Object.freeze({
+    id: value.id,
+    work_order_id: value.workOrderId,
+    outcome_code: value.outcomeCode,
+    summary: value.summary,
+    recorded_at: value.recordedAt.toISOString(),
+    supersedes_outcome_id: value.supersedesOutcomeId,
+  });
+
+/** `GetCurrentScope`: the current authorised version, and the pending proposal if one waits. */
+export interface CurrentScopeDto {
+  readonly work_order_id: string;
+  readonly work_order_state: WorkOrderState;
+  readonly current: ScopeVersionDto | null;
+  readonly pending_change: ScopeChangeDto | null;
+}
+
+/** `GetScopeHistory`: every version and change, oldest first, and which version is current. */
+export interface ScopeHistoryDto {
+  readonly work_order_id: string;
+  readonly current_scope_version_id: string | null;
+  readonly versions: readonly ScopeVersionDto[];
+  readonly changes: readonly ScopeChangeDto[];
+}
+
+export interface TechnicianFindingsDto {
+  readonly work_order_id: string;
+  readonly findings: readonly TechnicianFindingDto[];
+}
+
+export interface CompletionEvidenceListDto {
+  readonly work_order_id: string;
+  readonly evidence: readonly CompletionEvidenceDto[];
+}
+
+/** `GetServiceOutcome`: the outcome nothing supersedes, or null while none is recorded. */
+export interface ServiceOutcomeViewDto {
+  readonly work_order_id: string;
+  readonly outcome: ServiceOutcomeDto | null;
+}
+
+/**
+ * `GetCustomerApprovalStatus`: what the homeowner is asked to decide (OD-W5-05): the pending
+ * change with the base and proposed work descriptions and the version to send back (invariant 4),
+ * or the latest decision. No amount (OD-W5-04).
+ */
+export interface CustomerApprovalStatusDto {
+  readonly work_order_id: string;
+  readonly work_order_state: WorkOrderState;
+  readonly pending: {
+    readonly scope_change_id: string;
+    readonly version: number;
+    readonly requested_at: string;
+    readonly base_scope_version_id: string;
+    readonly base_work_description: string;
+    readonly proposed_scope_version_id: string;
+    readonly proposed_work_description: string;
+  } | null;
+  readonly last_decision: {
+    readonly scope_change_id: string;
+    readonly status: ScopeChangeStatus;
+    readonly decided_at: string;
+  } | null;
+}
+
+/** The A-3 list queries: summaries, newest first (technician) or oldest first (request). */
+export interface WorkOrderListDto {
+  readonly work_orders: readonly WorkOrderDto[];
+}
+
+/** The technician's recorded path after a rejected change and whether a person confirmed it. */
+export interface RejectionPathChoiceDto {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly scope_change_id: string;
+  readonly choice: string;
+  readonly chosen_at: string;
+  readonly confirmed_at: string | null;
+}
+
+export const toRejectionPathChoiceDto = (value: RejectionPathChoice): RejectionPathChoiceDto =>
+  Object.freeze({
+    id: value.id,
+    work_order_id: value.workOrderId,
+    scope_change_id: value.scopeChangeId,
+    choice: value.choice,
+    chosen_at: value.chosenAt.toISOString(),
+    confirmed_at: iso(value.confirmedAt),
+  });
+
+/** `GetRejectionPath` (staff): the work order, and the recorded path of its latest rejection if any. */
+export interface RejectionPathViewDto {
+  readonly work_order_id: string;
+  readonly work_order_state: WorkOrderState;
+  readonly rejection_path: RejectionPathChoiceDto | null;
+}

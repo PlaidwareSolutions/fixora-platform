@@ -248,6 +248,23 @@ export const BACKGROUND_CHECK_RECORD = declare(
   'Record the outcome of a background check of a technician.',
   null,
 );
+// FIX-SUP-006: the reference data and the post-review skill change, platform_admin only (D-5 of the
+// exit-readiness plan); the seed rows are in the identity-supply-reference-permissions migration
+export const TRADE_MANAGE = declare(
+  'trade.manage',
+  'Create a trade or a skill of a trade, and read the trades with their skills.',
+  null,
+);
+export const TECHNICIAN_AVAILABILITY_OVERRIDE = declare(
+  'technician.availability.override',
+  "Replace a technician's availability as the audited staff fallback (OD-W4-11 A).",
+  null,
+);
+export const TECHNICIAN_SKILLS_REVISE = declare(
+  'technician.skills.revise',
+  'Replace the skills of a technician in review or later, independently of its company, with a reason.',
+  null,
+);
 
 // contractor administrators (and staff): organization-typed
 export const CONTRACTOR_READ = declare(
@@ -285,9 +302,15 @@ export const TECHNICIAN_SKILLS_SET = declare(
   'Set the skills of a technician of a contractor.',
   'organization',
 );
+/**
+ * Retired by FIX-SUP-006 review m2 (OD-W4-11 A: the technician sets their own; option C "both" was
+ * rejected). The one route that names it (`setTechnicianAvailability`, kept so the published contract
+ * does not break) resolves no organization, so these 0032 grants, which a migration cannot delete
+ * (DATA-002 M7), decide nothing.
+ */
 export const TECHNICIAN_AVAILABILITY_SET = declare(
   'technician.availability.set',
-  'Set the availability of a technician of a contractor.',
+  'Retired: no route authorises it since FIX-SUP-006 (the technician sets their own availability).',
   'organization',
 );
 export const SERVICE_ZONE_SET = declare(
@@ -332,6 +355,18 @@ export const TECHNICIAN_SELF_READ = declare(
   'Read my own technician record.',
   'organization',
 );
+// FIX-SUP-006 (OD-W4-11 A): the technician's own availability; the route resolves the organization
+// only when the technician record in the path is the caller's own
+export const TECHNICIAN_SELF_AVAILABILITY_READ = declare(
+  'technician.self.availability.read',
+  'Read my own availability.',
+  'organization',
+);
+export const TECHNICIAN_SELF_AVAILABILITY_SET = declare(
+  'technician.self.availability.set',
+  'Replace my own availability.',
+  'organization',
+);
 
 export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
   CONTRACTOR_CREATE,
@@ -360,6 +395,11 @@ export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
   TECHNICIAN_SELF_PROFILE_CREATE,
   TECHNICIAN_SELF_PROFILE_SUBMIT,
   TECHNICIAN_SELF_READ,
+  TRADE_MANAGE,
+  TECHNICIAN_SKILLS_REVISE,
+  TECHNICIAN_AVAILABILITY_OVERRIDE,
+  TECHNICIAN_SELF_AVAILABILITY_READ,
+  TECHNICIAN_SELF_AVAILABILITY_SET,
 ]);
 
 // ports as the commands use them ------------------------------------------------------------------

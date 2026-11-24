@@ -20,10 +20,14 @@ import { parseUtcInput, toUtcInput } from './time';
  * module reads it, builds the complete replacement list the contract asks for, and maps the answer.
  * No lead time, minimum length or overlap rule lives here: only "is this a real minute" and "does
  * the end come after the start".
+ *
+ * FIX-SUP-006: the two operations are the technician-self routes (`technician.self.availability.*`),
+ * which the server answers only for the caller's own technician record; the administrator routes
+ * (`getTechnicianAvailability`, `setTechnicianAvailability`) refuse a technician.
  */
 export const AVAILABILITY_OPERATIONS = Object.freeze([
-  'getTechnicianAvailability',
-  'setTechnicianAvailability',
+  'getMyAvailability',
+  'setMyAvailability',
 ] as const);
 
 /** The contract's own bound on the list (`SetAvailabilityRequest.windows.maxItems`). */
@@ -49,7 +53,7 @@ export async function loadAvailability(
   technicianId: string,
   correlationId: string,
 ): Promise<ApiResult<AvailabilityView>> {
-  const answer = await api.call('getTechnicianAvailability', {
+  const answer = await api.call('getMyAvailability', {
     params: { technicianId },
     correlationId,
   });
@@ -149,7 +153,7 @@ export function sendAvailability(
           })
         : session.withRenewal(
             () =>
-              api.call('setTechnicianAvailability', {
+              api.call('setMyAvailability', {
                 params: { technicianId },
                 body,
                 idempotencyKey: next.idempotencyKey,

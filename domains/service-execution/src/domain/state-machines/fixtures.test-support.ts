@@ -182,6 +182,7 @@ export const completion = (overrides: Partial<TechnicianCompletion> = {}): Techn
     workOrderId: WORK_ORDER_ID,
     completedByTechnicianId: TECH_ID,
     completedAt: T1,
+    policyDecisionId: null,
     createdAt: T1,
     ...overrides,
   });

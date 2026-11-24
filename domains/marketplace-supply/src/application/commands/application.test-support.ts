@@ -50,6 +50,8 @@ export interface CommittedAudit {
   readonly actorId: string;
   readonly resourceId: string | undefined;
   readonly reason: string | undefined;
+  /** FIX-SUP-006: the summary before the change, where a command records one. */
+  readonly before?: unknown;
   readonly after: unknown;
 }
 
@@ -98,6 +100,7 @@ export function buildRig(
         actorId: input.actor.id,
         resourceId: input.resource?.id,
         reason: input.reason,
+        ...(input.before === undefined ? {} : { before: input.before }),
         after: input.after,
       });
       return recordAuditEvent(tx, input);

@@ -1,0 +1,281 @@
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import {
+  type CompletionEvidenceListDto,
+  type CurrentScopeDto,
+  type CustomerApprovalStatusDto,
+  type ScopeHistoryDto,
+  type ServiceOutcomeViewDto,
+  type TechnicianFindingsDto,
+  type WorkOrderDto,
+  type RejectionPathViewDto,
+  type WorkOrderListDto,
+  toRejectionPathChoiceDto,
+  toCompletionEvidenceDto,
+  toScopeChangeDto,
+  toScopeVersionDto,
+  toServiceOutcomeDto,
+  toTechnicianFindingDto,
+  toWorkOrderDto,
+} from '../../domain/aggregates/dto.js';
+import type { WorkOrder } from '../../domain/aggregates/model.js';
+import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
+import { rejectedChange } from '../../domain/state-machines/child-writes.js';
+import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
+import { isUuid } from '../../domain/value-objects/checks.js';
+import { scopeHistoryOf } from '../commands/context.js';
+import {
+  type ServiceRuntime,
+  notParticipant,
+  portUnavailable,
+  requestInvalid,
+  requireLiveAssignment,
+  technicianActorFor,
+} from '../commands/runtime.js';
+
+/**
+ * The queries of specification section 8 and the A-3 list queries (FIX-SVC-002 plan section 4).
+ * Each returns a purpose-built DTO, never a row: no assignment, technician, user or actor id, no
+ * bucket or object key, no price (OD-W5-04). Authorization is the route's (property grant for the
+ * homeowner, the assignee's contractor for the technician, a staff key for staff); the query
+ * re-checks the technician's relation (an ACTIVE row that is the work order's technician, D-13).
+ * The homeowner reads no technician finding and no evidence (OD-W5-10: a separate privacy decision).
+ */
+
+/** The page bound of a list (input hygiene, not a business value; the FIX-FUL-002 `LIST_LIMIT`). */
+export const LIST_LIMIT = 50;
+
+export type WorkOrderViewer =
+  | { readonly kind: 'TECHNICIAN'; readonly userId: string }
+  | { readonly kind: 'HOMEOWNER'; readonly userId: string }
+  | { readonly kind: 'STAFF'; readonly userId: string };
+
+async function visibleWorkOrder(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<WorkOrder> {
+  if (!isUuid(workOrderId)) throw requestInvalid(['work_order_id']);
+  const workOrder = await runtime.workOrders.loadWorkOrder(tx, workOrderId);
+  if (viewer.kind === 'STAFF') {
+    if (workOrder === undefined) throw new AppError(SERVICE_WORK_ORDER_NOT_FOUND);
+    return workOrder;
+  }
+  // an unknown work order answers like a foreign one (no existence oracle, D-18)
+  if (workOrder === undefined) throw notParticipant();
+  if (viewer.kind === 'TECHNICIAN') {
+    await technicianActorFor(runtime, viewer.userId, workOrder);
+    // review M1: a displaced technician reads nothing once the assignment ended (the access-after
+    // period of OD-W4-09 is open: refuse); the homeowner's own reads are not tied to the assignment
+    await requireLiveAssignment(runtime, workOrder);
+  }
+  return workOrder;
+}
+
+/** `GetWorkOrder`. */
+export async function getWorkOrder(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<WorkOrderDto> {
+  return toWorkOrderDto(await visibleWorkOrder(runtime, tx, viewer, workOrderId));
+}
+
+/** `GetCurrentScope`: the authorised version, and the proposal waiting for the homeowner. */
+export async function getCurrentScope(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<CurrentScopeDto> {
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
+  const current = authorisedScopeVersion(scope);
+  const pending = pendingScopeChange(scope);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    work_order_state: workOrder.state,
+    current: current === undefined ? null : toScopeVersionDto(current),
+    pending_change: pending === undefined ? null : toScopeChangeDto(pending),
+  });
+}
+
+/** `GetScopeHistory`: every version and change, oldest first. */
+export async function getScopeHistory(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<ScopeHistoryDto> {
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    current_scope_version_id: authorisedScopeVersion(scope)?.id ?? null,
+    versions: Object.freeze(scope.versions.map(toScopeVersionDto)),
+    changes: Object.freeze(scope.changes.map(toScopeChangeDto)),
+  });
+}
+
+/** `GetTechnicianFindings`: the technician's own record (invariant 1); superseded rows included. */
+export async function getTechnicianFindings(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<TechnicianFindingsDto> {
+  if (viewer.kind === 'HOMEOWNER') throw notParticipant();
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const findings = await runtime.workOrders.listFindings(tx, workOrder.id);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    findings: Object.freeze(findings.map(toTechnicianFindingDto)),
+  });
+}
+
+/** `GetCompletionEvidence`: metadata only, never the key or the bucket (RESTRICTED objects). */
+export async function getCompletionEvidence(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<CompletionEvidenceListDto> {
+  if (viewer.kind === 'HOMEOWNER') throw notParticipant();
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const evidence = await runtime.evidence.listEvidence(tx, workOrder.id);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    evidence: Object.freeze(evidence.map(toCompletionEvidenceDto)),
+  });
+}
+
+/** `GetServiceOutcome`: the outcome nothing supersedes (invariant 6), or null. */
+export async function getServiceOutcome(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<ServiceOutcomeViewDto> {
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const outcomes = await runtime.workOrders.listServiceOutcomes(tx, workOrder.id);
+  const superseded = new Set(outcomes.map((o) => o.supersedesOutcomeId));
+  const current = outcomes.filter((o) => !superseded.has(o.id)).at(-1);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    outcome: current === undefined ? null : toServiceOutcomeDto(current),
+  });
+}
+
+/**
+ * `GetCustomerApprovalStatus`: what the homeowner is asked to decide, with the version to send back
+ * (invariant 4), or the latest decision. No amount (OD-W5-04).
+ */
+export async function getCustomerApprovalStatus(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<CustomerApprovalStatusDto> {
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
+  const pending = pendingScopeChange(scope);
+  const describe = (id: string): string => {
+    const found = scope.versions.find((v) => v.id === id);
+    if (found === undefined) throw new Error('a scope change names a version that is not loaded');
+    return found.workDescription;
+  };
+  const decided = scope.changes.filter((c) => c.decidedAt !== null).at(-1);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    work_order_state: workOrder.state,
+    pending:
+      pending === undefined
+        ? null
+        : Object.freeze({
+            scope_change_id: pending.id,
+            version: pending.version,
+            requested_at: pending.requestedAt.toISOString(),
+            base_scope_version_id: pending.baseScopeVersionId,
+            base_work_description: describe(pending.baseScopeVersionId),
+            proposed_scope_version_id: pending.proposedScopeVersionId,
+            proposed_work_description: describe(pending.proposedScopeVersionId),
+          }),
+    last_decision:
+      decided?.decidedAt === undefined || decided.decidedAt === null
+        ? null
+        : Object.freeze({
+            scope_change_id: decided.id,
+            status: decided.status,
+            decided_at: decided.decidedAt.toISOString(),
+          }),
+  });
+}
+
+/**
+ * A-3: the technician's own work orders in ONE contractor (review m2: the route is authorised in
+ * that contractor, so it returns only work orders of the caller's ACTIVE rows there), newest first,
+ * at most `LIST_LIMIT` and no cursor: the FIX-FUL-002 technician lists (`listMyJobOffers`,
+ * `listMyAppointments`) have the same newest-50 shape, and a technician holds a handful of open
+ * work orders in the alpha; paging is FIX-TECH-007's to ask for if a screen needs older ones.
+ * A displaced technician's work order stays listed by id and state only; every read of it refuses
+ * (review M1).
+ */
+export async function listMyWorkOrders(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  userId: string,
+  contractorId: string,
+): Promise<WorkOrderListDto> {
+  if (!isUuid(contractorId)) throw requestInvalid(['contractor_id']);
+  if (runtime.technicians === undefined) throw portUnavailable();
+  let rows;
+  try {
+    rows = await runtime.technicians.techniciansOfUser(userId);
+  } catch {
+    throw portUnavailable();
+  }
+  const active = rows
+    .filter((r) => r.status === 'ACTIVE' && r.contractorId === contractorId)
+    .map((r) => r.technicianId);
+  const workOrders = await runtime.workOrders.listWorkOrdersForTechnicians(tx, active, LIST_LIMIT);
+  return Object.freeze({ work_orders: Object.freeze(workOrders.map(toWorkOrderDto)) });
+}
+
+/**
+ * Review M3 (staff, OD-W5-02): the work order and the path its technician recorded after the latest
+ * rejection, if any, so the person confirms what they read.
+ */
+export async function getRejectionPath(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<RejectionPathViewDto> {
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const rejected = rejectedChange(await scopeHistoryOf(runtime, tx, workOrder.id));
+  const choice =
+    rejected === undefined
+      ? undefined
+      : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id);
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    work_order_state: workOrder.state,
+    rejection_path: choice === undefined ? null : toRejectionPathChoiceDto(choice),
+  });
+}
+
+/** A-3: the work orders of a service request, oldest first (homeowner by property grant, staff). */
+export async function listWorkOrdersForServiceRequest(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  serviceRequestId: string,
+): Promise<WorkOrderListDto> {
+  if (!isUuid(serviceRequestId)) throw requestInvalid(['request_id']);
+  const workOrders = await runtime.workOrders.listWorkOrdersForServiceRequest(tx, serviceRequestId);
+  return Object.freeze({
+    work_orders: Object.freeze(workOrders.slice(0, LIST_LIMIT).map(toWorkOrderDto)),
+  });
+}
