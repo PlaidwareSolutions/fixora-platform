@@ -299,14 +299,15 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Recommendation.** A.
 - **Placeholder until decided (fails closed).** No Commerce command calls a provider, fake or real.
 
-### OD-COM-001-01 The platform fee's basis when a capture differs from the approved price (founder; raised by the FIX-COM-001 plan; links OD-W6-05, FD-12)
+### OD-COM-001-01 May a capture differ from the approved price, and what then happens to the fee and the payee's share (founder; raised by the FIX-COM-001 plan, reframed in its review; links OD-W6-03, OD-W6-05, OD-W6-17)
 
-- **Question.** When a capture differs from the approved price of the payment's latest approved scope version (a capture of less than that price, or a price that changed after the card was held), is Fixora's platform fee a percentage of the amount actually captured, or of the price the homeowner approved?
-- **Why.** The founder decided the fee is "a percentage of the job" (OD-W6-05, round 18) and ADR-0018 M-12 computes it from "the exact amount the homeowner approved"; the two readings agree only while every capture equals the approved price. Whether a provider can capture less than it holds is a selection criterion still to confirm (OD-W6-17 criterion 2), and OD-W6-03 lets the hold rise after the first authorization. FIX-COM-001 records one fee per capture, computed on the captured amount (plan D-9).
+- **What is already answered.** The fee's basis is the exact price the homeowner approved for a named scope version: ADR-0018 M-12, accepted by the owner on 2026-11-24. FIX-COM-001 records each fee with that scope version and the approved price, and the database holds both.
+- **Question.** May a capture ever be for a different amount than the approved price it was held for (a partial capture, or a capture after a price change the homeowner has not approved), and if so: is the fee still the stated percentage of the approved price, or does the capture change it, and who carries a shortfall (Fixora's fee or the contractor's share)?
+- **Why.** OD-W6-03 lets the hold rise after the first authorization, and whether a provider can capture less than it holds is a selection criterion still to confirm (OD-W6-17 criterion 2). The schema takes a fee only on a capture equal to the approved price.
 - **Blocks.** Any capture of an amount other than the approved price (FIX-COM-002 `CapturePayment`); live money. Not FIX-COM-001.
-- **Options.** (A) The fee is a percentage of the amount captured. (B) The fee is a percentage of the approved price, whatever is captured; a short capture leaves the contractor's share reduced by the whole shortfall. (C) A capture must always equal the approved price; any difference is a refund or a new scope version.
-- **Recommendation (engineering, labelled).** C for the alpha, because it keeps one figure the homeowner approved, charged and split, with nothing to choose; A or B only if a real case needs a partial capture. The choice between A and B is commercial (who bears a shortfall) and is the founder's.
-- **Placeholder until decided (fails closed).** FIX-COM-002 captures only exactly the approved price of the latest approved scope version and refuses any other amount with a stable code, so the captured amount and the approved price are always equal and the fee basis is the same under every option.
+- **Options.** (A) A capture always equals the approved price; any difference is a refund or a new scope version the homeowner approves. (B) Partial captures are allowed; the fee stays the percentage of the approved price and the contractor's share carries the shortfall. (C) Partial captures are allowed; the fee and the share are reduced in proportion (an ADR-0018 amendment, since M-12 computes from the approved price).
+- **Recommendation (engineering, labelled).** A for the alpha: one figure the homeowner approved, charged and split. B or C only if a real case needs a partial capture; the choice is commercial and the founder's.
+- **Placeholder until decided (fails closed).** FIX-COM-002 captures only exactly the approved price of the latest approved scope version and refuses any other amount with a stable code; the database refuses a fee on a capture of another amount (`platform_fees_capture_fkey`).
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
