@@ -13,7 +13,9 @@ purpose: Own transactional communications, templates, conversations, delivery at
 owns:
   # Section 1
   schema: engagement
-  # Section 3
+  # Section 3. FIX-ENG-001 (founder round 19, 2026-11-23) builds seven of these; Conversation and
+  # Message are not built while OD-W7-11 is open, and Referral moves to Wave 9 (OD-W7-06). They stay
+  # listed because the specification owns them; see the README and the FIX-ENG-001 plan, D-2.
   entities:
     - Notification
     - MessageTemplate
