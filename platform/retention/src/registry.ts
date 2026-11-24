@@ -68,6 +68,29 @@ const FD14_STATEMENT_8 = 'FD-14 statement 8';
 /** `docs/01-business/founder-decisions/founder-round-15.md`, the export file retention decision. */
 const FOUNDER_ROUND_15_OD_ID_006_02 = 'Founder round 15, OD-ID-006-02';
 
+const SERVICE_OWNER = '@fixora/domain-service-execution';
+const SERVICE_RECORD_REASON =
+  'Founder round 17 (OD-W5-11 option A) keeps work-order records under a deferred retention class until the founder and counsel name a period (FD-14 follow-up F-4); nothing is purged by a job and the schema refuses DELETE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+const SERVICE_RECORD_BLOCKER = 'OD-W5-11 period (founder with counsel; FD-14 follow-up F-4)';
+
+/** One Service Execution work-order table under the OD-W5-11 deferral (FIX-SVC-001 decision D-14). */
+const serviceRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: SERVICE_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: SERVICE_RECORD_REASON,
+    blockedBy: SERVICE_RECORD_BLOCKER,
+  });
+
 /**
  * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
  * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
@@ -190,6 +213,86 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'FD-14 statement 5 (raw diagnosis video and audio deleted one year after the job closes, unless held) is decided, but nothing may be deleted in a real environment before OD-0011-2 (deletion timing and erasure semantics, founder with counsel) is answered. The class is activated, with the window { years: 1 } cited to FD-14 statement 5 and its operation bound, by one reviewed registry change together with the first activation of the trust-risk.deletion-veto-window policy version, an owner action (FIX-DIAG-008 Q-8).',
     blockedBy:
       'OD-0011-2 (founder with counsel) and the owner activating a veto-window policy version',
+  }),
+  // FIX-SVC-001 (D-14): every table of the service schema, deferred
+  serviceRecord(
+    'service-work-order',
+    'service.work_orders',
+    'CONFIDENTIAL',
+    'Work orders: the professional work record of one Fulfillment assignment (references and state only).',
+  ),
+  serviceRecord(
+    'service-technician-finding',
+    'service.technician_findings',
+    'CONFIDENTIAL',
+    "Technician-confirmed findings at a home, with the technician's own text (append only).",
+  ),
+  serviceRecord(
+    'service-scope-version',
+    'service.scope_versions',
+    'CONFIDENTIAL',
+    'Immutable, numbered versions of the work authorised on a work order (no amount, OD-W5-04).',
+  ),
+  serviceRecord(
+    'service-scope-confirmation',
+    'service.scope_confirmations',
+    'INTERNAL',
+    "The technician's confirmation of one scope version (ids and instants only).",
+  ),
+  serviceRecord(
+    'service-scope-change',
+    'service.scope_changes',
+    'CONFIDENTIAL',
+    "Proposed changes between scope versions and the homeowner's decision on each.",
+  ),
+  serviceRecord(
+    'service-work-task',
+    'service.work_tasks',
+    'CONFIDENTIAL',
+    'Tasks performed at a home under a scope version (append only).',
+  ),
+  serviceRecord(
+    'service-installed-part',
+    'service.installed_parts',
+    'CONFIDENTIAL',
+    'Parts installed at a home, with make, model and serial number where recorded (append only).',
+  ),
+  serviceRecord(
+    'service-completion-evidence',
+    'service.completion_evidence',
+    'RESTRICTED',
+    'Metadata of private work-order evidence objects (before, after, scope-change, completion); the objects themselves follow the same deferral.',
+  ),
+  serviceRecord(
+    'service-technician-completion',
+    'service.technician_completions',
+    'INTERNAL',
+    "The technician's completion of a work order (ids and instants only).",
+  ),
+  serviceRecord(
+    'service-customer-signoff',
+    'service.customer_signoffs',
+    'CONFIDENTIAL',
+    "The homeowner's sign-off of a technician completion.",
+  ),
+  serviceRecord(
+    'service-outcome',
+    'service.service_outcomes',
+    'CONFIDENTIAL',
+    'The final outcome of a work order, with an optional summary (append only).',
+  ),
+  Object.freeze({
+    id: 'service-aggregate-operation',
+    owner: SERVICE_OWNER,
+    table: 'service.aggregate_operations',
+    classification: 'INTERNAL',
+    description:
+      'Stored idempotency keys of the Service Execution commands (service.aggregate_operations: aggregate, operation id, command name).',
+    status: 'deferred',
+    reason:
+      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
+    blockedBy:
+      'FIX-SVC-004 (the expiry operation and its worker binding; FIX-SVC-001 plan section 7)',
   }),
 ] satisfies readonly RetentionClass[]);
 

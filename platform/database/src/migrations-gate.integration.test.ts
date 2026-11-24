@@ -39,7 +39,10 @@ import {
  * `home-fact-lifecycle` file (found by its slug, so a renumbering at merge does not break the case)
  * is applied, a FIX-HOME-001 aggregate is written by raw SQL with (source, status) pairs legal on
  * both schemas, the rest is applied, and the plan finds nothing pending and no drift while every
- * row reads back unchanged. Fails closed without the variable; nothing is skipped.
+ * row reads back unchanged. Since FIX-SVC-001 (D-26) it proves the same for the service foundation:
+ * a Wave 4 Fulfillment aggregate written below the `service-foundation` file reads back unchanged
+ * after it, and the `service` schema is created empty. Fails closed without the variable; nothing is
+ * skipped.
  */
 const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
@@ -369,6 +372,116 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         { status: 'INFERRED' },
         { status: 'TECHNICIAN_CONFIRMED' },
       ]);
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('FIX-SVC-001 D-26: a Wave 4 Fulfillment aggregate stored before the service foundation survives it, with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const foundation = bundled.files.findIndex((file) =>
+      file.fileName.endsWith('_service-foundation.sql'),
+    );
+    expect(foundation).toBeGreaterThan(0);
+    const before = bundled.files.slice(0, foundation);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-before-service-'));
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of before) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(before.map((file) => file.version));
+      expect(
+        await ta().rows("SELECT to_regclass('service.work_orders') IS NULL AS absent"),
+      ).toEqual([{ absent: true }]);
+
+      // a booked, offered, assigned and scheduled Wave 4 request, written by raw SQL
+      const ids = {
+        request: randomUUID(),
+        candidate: randomUUID(),
+        offer: randomUUID(),
+        assignment: randomUUID(),
+        appointment: randomUUID(),
+        technician: randomUUID(),
+      };
+      const statements: readonly (readonly [string, readonly (string | null)[]])[] = [
+        [
+          `INSERT INTO fulfillment.service_requests (id, state, requested_at, requester_user_id,
+             property_id, diagnostic_case_id, trade_code, postal_code)
+           VALUES ($1, 'SCHEDULED', now(), $2, $3, $4, 'HVAC', '77406')`,
+          [ids.request, randomUUID(), randomUUID(), randomUUID()],
+        ],
+        [
+          `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id,
+             eligibility_result, eligibility_evaluated_at) VALUES ($1, $2, $3, 'ELIGIBLE', now())`,
+          [ids.candidate, ids.request, ids.technician],
+        ],
+        [
+          `INSERT INTO fulfillment.job_offers (id, match_candidate_id, service_request_id,
+             technician_id, state, offered_at, expires_at, responded_at)
+           VALUES ($1, $2, $3, $4, 'ACCEPTED', now(), now() + interval '1 hour', now())`,
+          [ids.offer, ids.candidate, ids.request, ids.technician],
+        ],
+        [
+          `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id,
+             technician_id, job_offer_id, assigned_at) VALUES ($1, $2, $3, $4, $5, now())`,
+          [ids.assignment, ids.candidate, ids.request, ids.technician, ids.offer],
+        ],
+        [
+          `INSERT INTO fulfillment.appointments (id, service_request_id, assignment_id,
+             technician_id, state, window_starts_at, window_ends_at)
+           VALUES ($1, $2, $3, $4, 'SCHEDULED', now() + interval '1 day',
+             now() + interval '1 day 2 hours')`,
+          [ids.appointment, ids.request, ids.assignment, ids.technician],
+        ],
+      ];
+      for (const [sql, params] of statements) await ta().rows(sql, params);
+      const snapshot = async () => {
+        const result: Record<string, unknown> = {};
+        for (const table of [
+          'service_requests',
+          'match_candidates',
+          'job_offers',
+          'assignments',
+          'appointments',
+        ]) {
+          const key = table === 'service_requests' ? 'id' : 'service_request_id';
+          result[table] = await ta().rows(
+            `SELECT to_jsonb(t) AS row FROM fulfillment.${table} t WHERE ${key} = $1`,
+            [ids.request],
+          );
+        }
+        return result;
+      };
+      const stored = await snapshot();
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(foundation).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+      expect(await snapshot()).toEqual(stored);
+      // the service schema is created empty: nothing is backfilled from Fulfillment
+      expect(
+        await ta().rows<{ tables: string; rows: string }>(
+          `SELECT count(*)::text AS tables,
+                  ((SELECT count(*) FROM service.work_orders)
+                   + (SELECT count(*) FROM service.scope_versions))::text AS rows
+           FROM information_schema.tables WHERE table_schema = 'service'`,
+        ),
+      ).toEqual([{ tables: '12', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

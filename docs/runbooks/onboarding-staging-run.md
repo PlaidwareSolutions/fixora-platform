@@ -120,4 +120,4 @@ The audit-file lines of every call; for each hop one correlation id through the 
 
 - The technician's profile steps and every staff decision have no screen; they go through the script.
 - No route places or lists a block; the fallback uses a block the system creates and an id read from the database.
-- The fixture policy values are not founder values. Whether a staff confirmation may satisfy identity, documents and approval for real technicians is the open item OD-W3-15.
+- The fixture policy values are not founder values. For real technicians in the pilot a staff confirmation may satisfy identity, documents and approval (OD-W3-15, decided 2026-11-23); each environment still needs its own approved policy versions.

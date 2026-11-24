@@ -149,7 +149,7 @@ The command and query layer was built (`docs/implementation/FIX-SUP-002-plan.md`
 | OD-W3-04 | No background-check provider: the production port refuses | `SUPPLY_BACKGROUND_CHECK_UNAVAILABLE` |
 | OD-W3-05 | The real payment rule (Commerce): the recorded manual confirmation stands in (round 8) | The step is satisfied only by a staff record |
 | OD-W3-10 | Training and sandbox content: both steps take a policy gate; the gate is declared (FIX-VS-003 section 7.3) and no version is active | Refused and routed to a person |
-| OD-W3-15 | Whether a named staff member's attestation may satisfy the identity, documents and approval steps (open; raised 2026-11-22) | No version of those three policies is active outside the synthetic Staging run: refused and routed to a person |
+| OD-W3-15 | Whether a named staff member's attestation may satisfy the identity, documents and approval steps (**decided 2026-11-23: yes for the pilot**) | Each environment still needs its own approved and activated policy version; none is active in Production |
 | OD-W3-11 | The interim credential review path: evidence is not readable by a reviewer (no read link is issued) | Deferred; the "Operations fallback" evidence waits on it |
 | OD-SUP-002-01 | Credential document limits (above) | `SUPPLY_EVIDENCE_LIMITS_NOT_SET` |
 | FIX-RISK-010 | Block duration and auto-expiry (OD-RISK-010-01): the feed and enforcement are implemented (DONE at the FIX-RISK-010 merge), and a block lasts until a person clears it | `EXPIRED` has no writer; no job, no value |
@@ -244,10 +244,11 @@ Asked by the lead in two batches; the founder took the recommended option in eac
 
 **Auto-adopted the same evening under the standing rule (product mechanics, recommended option, reported): OD-CON-004-01** — removing an organization member does **not** deactivate the Supply technician record. Removal ends access; deactivation is terminal and stays a deliberate, staff-governed act through the existing route. OD-CON-004-02 (how an administrator maps a member to a technician) stays open.
 
-### New: OD-W3-15 May a staff attestation satisfy the identity, documents and approval steps? (founder; raised by FIX-VS-003 Part 2b, 2026-11-22)
+### OD-W3-15 May a staff attestation satisfy the identity, documents and approval steps? (founder; raised by FIX-VS-003 Part 2b, 2026-11-22; DECIDED 2026-11-23)
 
 - **Question.** OD-W3-10 decided that a named staff member's audited attestation satisfies training and the sandbox test for the pilot. The other three gated onboarding steps (identity confirmed, documents looked at, final approval) have no decided rule. May the same attestation satisfy them for real technicians in the pilot, or does any of them need something more (for example an identity check by the background-check vendor) before a real technician passes it?
 - **Why it matters.** These steps stand between a person and work inside customers' homes. Licences, insurance and skills are not affected: they are the compliance requirement set (OD-W3-02, OD-W3-03), checked at activation.
 - **Blocks.** Nothing in the build. The gates are declared as structure (`supply.onboarding.<step>.staff-attestation`) and nothing opens without an approved, activated policy version. Interim: versions for these three steps are activated only for the synthetic Staging proof and retired after it; none is activated for a real technician until the founder answers.
 - **Recommendation.** Yes for the pilot: these are already staff-only confirmations by an independent staff member with two factors, each audited, and activation stays closed until the compliance values exist. Revisit identity when the background-check integration lands (FD-08).
+- **Decided 2026-11-23 (founder): yes for the pilot.** A named, independent staff member's audited attestation satisfies the identity, documents and approval steps for real technicians in the pilot, as it does for training and the sandbox test (OD-W3-10). Nothing changes in the build: each step opens in an environment only through a policy version that one staff member authors and another approves and activates, and activation still needs the compliance values (OD-W3-02, OD-W3-03). Identity is revisited when the background-check integration lands (FD-08).
 
