@@ -1,4 +1,4 @@
--- 00XX_diagnosis-result-trade.sql (FIX-DIAG-010; number allotted by the lead at merge)
+-- 0060_diagnosis-result-trade.sql (FIX-DIAG-010; number allotted by the lead at merge)
 -- owner: diagnosis-ai
 --
 -- The bookable trade a named reviewer gives a published result (FIX-DIAG-010 plan decisions D-1,
