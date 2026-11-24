@@ -20,8 +20,12 @@ import {
 } from 'react';
 
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
+import { observeFirstTask } from './pwa/critical';
+import { type InstallController, createInstallController } from './pwa/install-controller';
+import { type UpdateController, createUpdateController } from './pwa/update-controller';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
+import { startPwa } from './pwa/start';
 import { createSignInProvider } from './sign-in-provider';
 
 /**
@@ -38,6 +42,8 @@ export interface AppServices {
   readonly api: ApiClient;
   readonly reporter: ClientReporter;
   readonly notices: NoticeStore;
+  /** FIX-HO-018: the service worker's update flow and the install offer (started in an effect). */
+  readonly pwa: { readonly updates: UpdateController; readonly install: InstallController };
 }
 
 export const AppContext = createContext<AppServices | null>(null);
@@ -60,13 +66,37 @@ function build(settings: ClientSettings): AppServices {
   });
   const destinations = createDestinationStore(storage);
   const session = createSessionController({ provider, destinations });
+  const base = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
+  const route = (): string => (typeof window === 'undefined' ? '' : window.location.pathname);
+  const updates = createUpdateController({
+    report: (kind, name, code) => {
+      base.report({ kind, name, route: route(), ...(code === undefined ? {} : { code }) });
+    },
+  });
+  const install = createInstallController({
+    report: (kind, name, code) => {
+      base.report({ kind, name, route: route(), ...(code === undefined ? {} : { code }) });
+    },
+  });
   const api = createApiClient({
     baseUrl: settings.apiBaseUrl,
     client: settings.client,
     credential: () => session.credential(),
   });
-  const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
-  return { settings, provider, session, destinations, api, reporter, notices };
+  // FIX-HO-018: a server-confirmed first task allows the install offer
+  const reporter = observeFirstTask(base, () => {
+    install.firstTaskCompleted();
+  });
+  return {
+    settings,
+    provider,
+    session,
+    destinations,
+    api,
+    reporter,
+    notices,
+    pwa: { updates, install },
+  };
 }
 
 export function AppProviders({
@@ -80,6 +110,10 @@ export function AppProviders({
   useEffect(() => {
     void services.session.restore();
   }, [services]);
+  useEffect(
+    () => startPwa(services.pwa, services.session, services.settings.serviceWorkerRuntime),
+    [services],
+  );
   return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
 }
 

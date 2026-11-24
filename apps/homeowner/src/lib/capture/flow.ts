@@ -10,7 +10,7 @@ import type { SessionController } from '@fixora/auth-client';
 
 import { isExpiredAnswer, submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
-import type { ClientReporter } from '../reporting';
+import { type ClientReporter, FIRST_TASK_EVENTS } from '../reporting';
 import { purposeOf } from './limits';
 import { type MediaEvent, type MediaState, nextState } from './media-state';
 import { type PutOutcome, type Transport, type UploadLink, putObject } from './uploader';
@@ -251,7 +251,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             correlationId: intent.correlationId,
           }),
       );
-      if (outcome.ok) funnel('capture_submitted');
+      if (outcome.ok) funnel(FIRST_TASK_EVENTS.diagnosisSent);
       return outcome;
     },
 
