@@ -2,10 +2,11 @@ import type { Page, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
-  expect,
-  test,
   checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
   takeContractViolations,
+  test,
 } from '../harness/index.js';
 
 /**
@@ -253,6 +254,8 @@ test('an appointment of another request, a malformed id and an unknown one never
   page,
   signInAs,
 }) => {
+  // a malformed current appointment id is served on purpose: the page must ignore it
+  servesMalformedOnPurpose();
   await signInAs('homeowner');
   const stub = await install(page, {
     appointments: { [APPT]: appointment({ service_request_id: OTHER_REQUEST }) },
@@ -281,6 +284,8 @@ test('reschedule and cancel are hidden unless the server lists them and the appo
   signInAs,
   checkAccessibility,
 }) => {
+  // a malformed allowance is served on purpose below: the page must list nothing from it
+  servesMalformedOnPurpose();
   await signInAs('homeowner');
   const stub = await install(page, {
     appointments: { [APPT]: appointment() },

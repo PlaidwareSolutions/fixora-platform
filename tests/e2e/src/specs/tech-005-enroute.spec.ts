@@ -3,10 +3,11 @@ import type { Page, Request, Route } from '@playwright/test';
 import {
   API_ORIGIN,
   TECHNICIAN_WEB_ORIGIN,
-  expect,
-  test,
   checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
   takeContractViolations,
+  test,
 } from '../harness/index.js';
 
 /**
@@ -237,6 +238,8 @@ test.describe('the offer: only when the server says the step is offered', () => 
     page,
     signInAs,
   }) => {
+    // hostile words and shapes are served on purpose: the client drops them
+    servesMalformedOnPurpose();
     await signInAs('homeowner');
     const posts = recordPosts(page);
     const cases: [string, Record<string, unknown>][] = [

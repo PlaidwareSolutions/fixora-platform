@@ -3,10 +3,11 @@ import type { Page, Route } from '@playwright/test';
 import {
   API_ORIGIN,
   TECHNICIAN_WEB_ORIGIN,
-  expect,
-  test,
   checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
   takeContractViolations,
+  test,
 } from '../harness/index.js';
 import { registerFor } from '../harness/home-fixtures.js';
 
@@ -126,6 +127,7 @@ async function mock(page: Page, brief: Handler): Promise<string[]> {
           window_starts_at: '2030-01-05T15:00:00Z',
           window_ends_at: '2030-01-05T17:00:00Z',
           version: 2,
+          allowed_actions: [],
         },
       });
     }
@@ -266,6 +268,8 @@ test.describe('the brief screen (mocked server answers)', () => {
     page,
     signInAs,
   }) => {
+    // a hostile body is served on purpose: the client must show it as plain text or nothing
+    servesMalformedOnPurpose();
     await signInAs('homeowner');
     const hostile = '<img src=x onerror=alert(1)> javascript:alert(1)';
     await mock(page, (route) =>

@@ -159,4 +159,65 @@ OD-W4-09 (address), OD-W4-10 (cancellation reasons and consequences) and OD-W4-0
 
 ### 8.3 Not run or not verified
 
-The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the other apps/api integration suites not touching these routes; the worker and ai-worker suites (not touched); anything deployed. The browser runs used `--no-deps`. A technician whose FIRST working row (by id) is in an organization that no longer authorises them is refused the whole list by the existing `self` gate even if another organization would allow it (recorded with H-6).
+The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the other apps/api integration suites not touching these routes; the worker and ai-worker suites (not touched); anything deployed. The browser runs used `--no-deps`. (The first-row gate limit recorded here in the first round is fixed by review M1, section 9.)
+
+## 9. Review record (tier HIGH with security review, one independent reviewer, 2026-11-24)
+
+Verdict of the round: no Blocker, three Majors, eight minors; "do not merge as is". Confirmed sound by the reviewer: `previewPolicy` (the shared-file edit to Trust & Risk's public contract **confirmed by the lead, 2026-11-24**, FIX-FUL-002 waiver precedent), identical single-read refusals, no new DTO exposure. Fixed on the branch after merging `origin/main` (founder round 20 as a merge commit, FIX-COM-001); every cited fact was verified before the fix, and all were accurate except the one under m5 noted below.
+
+| Item | Outcome |
+| --- | --- |
+| M1 offers and the `self` gate | Fixed. `listMyJobOffers` keeps only the rows of organizations that authorise `job-offer.read`; every `self` route (offers, appointments, jobs, location) is gated in the first organization that authorises its own permission and refused only when none does (D-8). The resource-bound routes (offer, assignment, brief, single appointment, the commands) were checked: they already authorise in the resource's own organization. Tests: both, first withdrawn, second withdrawn, both withdrawn (the same bytes as a user with no row), across jobs, appointments and offers |
+| M2 RESCHEDULE with no possible window | Fixed. The single read also needs the pool's answer for the assignee (`availabilityOf`, the command's own) and `technicianWindowExists`, which finds a candidate with `earliestArrival` and judges it with the command's `refuseAppointmentWindow` and `calendarClash`, at `runtime.clock()`, the clock the command reads. Boundary: a window that exists only for the next minute is offered at instant T and the command at instant T takes it; a minute later neither (test). Between a read and a later command the window can pass: the read states what is true at its instant, as for any state |
+| M3 load | Fixed. Facts in ONE read transaction of set-based statements, closed before Trust & Risk and Supply are asked; lists carry only the cheap words (D-13; the contract says so); authorizer answers memoised per (permission, target) per request (the duplicate progress ask is gone); the assignee is proved once by the gate and held against the live assignment inside the read. Counts below, pinned by tests |
+| m2 shared context | Fixed: `scheduling-context.ts` (`schedulingAsk`, `arrivalMinutesOf`, `calendarClash`, `technicianWindowExists`) is used by the reschedule and schedule commands and by the allowance |
+| m3 current appointment per audience | Fixed: homeowner as before (the request's latest non-rescheduled appointment, stated in the specification amendment); technician list item: the latest NON-TERMINAL appointment of THIS assignment, and `can_schedule` = the scheduling state rule (`openAppointment`). H-1 states FIX-TECH-020's rule |
+| m4 mock shapes | Fixed for the specs touched (tech-004, tech-005, tech-006, ho-009, ho-010): reads carry `allowed_actions`, command answers do not, the reschedule answer is the replacement, the homeowner replacement allowance has both keys. Guard: every 2xx a mocked spec serves is checked by the E2E control server against the published contract (`POST /contract/response`, `assertResponseMatchesSchema`), the spec fails on any violation; fields served on purpose to test the client's allowlist are named (`DELIBERATE`), and a test that serves a malformed body on purpose says so (`servesMalformedOnPurpose`). The checker gained the `uri` format for the brief's links. Kept on purpose: ho-009's default allowance lists replacement windows the contract permits and the server does not send today (it covers the client's form for the day OD-FUL-007-01 lists windows; the unmocked tech-007 proves the server sends none). Other mocked specs: hand-off H-8 |
+| m5 `uniqueItems` | Done, with one citation correction: the generator REFUSED the keyword in the first round (the reason it was dropped). `platform/api-contract` now accepts it in the generator (no effect on the type) and asserts it in the response checker (with a test) |
+| m6 tests | Done: the ended-assignment branch compares with the commands (every move refused except CANCEL in a cancellable state: H-7), UNFULFILLED added (48 configurations x 2 sides), the M2 cases added. **Limit of the property test:** the 65,536-check oracle shares the fact model of `allowedVisitActions`, so a fact missing from both (as the pool and window facts were, M2) cannot be detected by it; the command-comparison integration test is the guard for that class |
+| m7 fixture version | Done: activation is idempotent within a server run and `tech-007` retires the version in `afterAll` through the lifecycle command. CI order: `pnpm test:e2e` runs the chromium project first and the technician project after it (`dependencies: ['chromium']`), tech-007 is the last technician spec, so no later spec inherits the version |
+| m8 AC "homeowner sees reschedule exactly when allowed" | **Partly met**: cancel is shown exactly when allowed; reschedule is never shown because no replacement window is offered (OD-FUL-007-01, failing closed was confirmed correct). OD-FUL-007-01 is a lead item, option A recommended (needs a command change owned by FIX-FUL-006 or a later row) |
+| m9 FIX-FUL-008 hand-offs | H-7 |
+| m10 this record | This section |
+
+### 9.1 Calls before and after (review M3)
+
+| Read | Before | After |
+| --- | --- | --- |
+| `getTechnicianAppointment` | 3 Fulfillment transactions, 9 statements; Supply 5 (identity x3, contractor x2); authorizer 5 (gate + 4 action asks); Trust & Risk 2 transactions (preview, values) **inside the open read transaction** | 2 transactions (the gate's proof, the read), 8 statements; Supply 3 (identity once, contractor once, pool once); authorizer 4 (gate + 3 distinct action permissions); Trust & Risk 2, **after the read transaction closed** |
+| `listMyAppointments`, 50 rows | 1 transaction, up to 201 statements (list, then assignment and request per row, windows and count per SCHEDULED/CONFIRMED row); up to 100 Trust & Risk transactions while it is open | 1 transaction, **3 statements**; no Trust & Risk or pool call; authorizer: gate 1 + per organization 1 read + 3 action permissions (memoised) |
+| `listMyAssignments`, 50 rows | 1 transaction, 151 statements (request, windows, current per row) | 1 transaction, **4 statements** |
+| `listMyJobOffers`, 50 rows | 1 transaction, 101 statements | 1 transaction, **3 statements** |
+
+Pinned by `visit-allowance.integration.test.ts` ("review M3": 3 statements and no preview or pool call for a page; at most 7 statements, one preview, one pool read and none while the transaction is open for the single read; 4 statements for a page of jobs).
+
+### 9.2 Evidence of the review round (on the branch merged with `origin/main`)
+
+| Suite | Result |
+| --- | --- |
+| `visit-allowance.integration.test.ts` | 112 passed |
+| Fulfillment domain unit / integration (whole package) | 301 passed / 20 files, 365 passed |
+| `fulfillment-visit-read.integration.test.ts` | 11 passed |
+| API: matrix (29 rows), access, Part B access, VS-004 Part 1, TECH-006, bootstrap | 6 files, 81 passed, 2 expected fail |
+| API unit (contract, routes, composition, staff routes) | 495 passed |
+| `platform/api-contract` unit | 75 passed |
+| Browser, technician project (tech-003 to tech-007; tech-007 unmocked) | 66 passed |
+| Browser, chromium (ho-009, ho-010, guarded) | 22 passed |
+| Battery (install, lint, format, typecheck, architecture, contracts validate, contract tests, events, bundles, planning docs, workspace tests) | all exit 0 |
+
+**Pins on the merged branch** (unchanged by the review round): published operations 170 (main 168, +2), API routes 173 (main 171, +2), Fulfillment matrix 29 (27, +2), technician routes 15 (13, +2). FIX-SVC-002 had not landed when measured.
+
+### 9.3 Break-by-hand of the review round (22 of 22 failed as they must, each reverted, tree clean)
+
+Rows B1 to B15 of section 8.2 were re-run on the new code (targets moved where the code moved) and all failed as they must. New rows:
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B16 | The `self` gate is the first working row again (M1) | HTTP "the FIRST company withdrew ..." |
+| B17 | The offers list ignores the organization filter (M1) | HTTP "the SECOND company withdrew ..." |
+| B18 | Any window counts as acceptable (M2) | integration "the homeowner windows are all in the past ..." |
+| B19 | An unreadable pool is read as allow (M2) | integration "the pool cannot be read ..." |
+| B20 | The appointment list loads each request row by row (M3 bound) | integration "a 50-row page of appointments: three statements ..." |
+| B21 | The job item names a terminal appointment as current (m3) | integration "review m3: the item names the appointment OF THIS ASSIGNMENT ..." |
+| B22 | A mocked technician read without `allowed_actions` (m4 guard) | browser tech-004: 6 tests failed on the contract guard |
+

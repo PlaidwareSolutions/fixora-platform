@@ -225,6 +225,7 @@ test('an en-route appointment beside a cancelled request shows no appointment at
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        current_appointment_id: null,
       },
     }),
   );

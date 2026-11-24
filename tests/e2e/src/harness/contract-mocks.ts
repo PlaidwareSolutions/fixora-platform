@@ -11,6 +11,15 @@ import { CONTROL_ORIGIN } from './ports.js';
  */
 export const contractViolations: string[] = [];
 
+/**
+ * A test that serves a body malformed ON PURPOSE (to prove the client drops it) says so; its answers
+ * are then not held to the contract. Reset by `takeContractViolations` after every test.
+ */
+let malformedOnPurpose = false;
+export function servesMalformedOnPurpose(): void {
+  malformedOnPurpose = true;
+}
+
 const META = Object.freeze({
   request_id: '00000000-0000-4000-8000-000000000001',
   correlation_id: '00000000-0000-4000-8000-000000000002',
@@ -36,7 +45,7 @@ export async function checkMockedAnswer(
   body: unknown,
   deliberate: readonly string[] = [],
 ): Promise<void> {
-  if (status < 200 || status >= 300) return;
+  if (status < 200 || status >= 300 || malformedOnPurpose) return;
   const path = new URL(request.url()).pathname;
   const data = (body as { data?: unknown } | null)?.data;
   const answer = await fetch(`${CONTROL_ORIGIN}/contract/response`, {
@@ -57,5 +66,6 @@ export async function checkMockedAnswer(
 
 /** Takes the violations collected so far (and clears them). */
 export function takeContractViolations(): string[] {
+  malformedOnPurpose = false;
   return contractViolations.splice(0, contractViolations.length);
 }

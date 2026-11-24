@@ -3,10 +3,11 @@ import type { Page, Request, Route } from '@playwright/test';
 import {
   API_ORIGIN,
   TECHNICIAN_WEB_ORIGIN,
-  expect,
-  test,
   checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
   takeContractViolations,
+  test,
 } from '../harness/index.js';
 
 /**
@@ -43,7 +44,16 @@ let afterCommand: unknown;
  * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
  * the client's allowlist); everything else a mock serves is held to the contract.
  */
-const DELIBERATE: readonly string[] = ['street_address', 'phone', 'price', 'customer_disclosure'];
+const DELIBERATE: readonly string[] = [
+  'street_address',
+  'phone',
+  'price',
+  'customer_disclosure',
+  'address',
+  'contact_phone',
+  'customer_name',
+  'customer',
+];
 
 test.afterEach(() => {
   expect(takeContractViolations()).toEqual([]);
@@ -484,6 +494,8 @@ test.describe('reschedule and cancel: only when the response allows, with the in
   });
 
   test('a one-sided allowance offers exactly that action', async ({ page, signInAs }) => {
+    // the unknown word DELETE is served on purpose: the client drops it
+    servesMalformedOnPurpose();
     await signInAs('homeowner');
     await mock(page, {
       one: (route) =>

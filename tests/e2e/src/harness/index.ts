@@ -80,4 +80,8 @@ export type {
   SeededRequest,
   SeededVisit,
 } from './fulfillment-fixtures.js';
-export { checkMockedAnswer, takeContractViolations } from './contract-mocks.js';
+export {
+  checkMockedAnswer,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+} from './contract-mocks.js';

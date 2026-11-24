@@ -42,6 +42,7 @@ const OBJECT = {
     id: { type: 'string', format: 'uuid' },
     count: { type: 'integer', minimum: 0, maximum: 9 },
     at: { type: 'string', format: 'date-time' },
+    link: { type: 'string', format: 'uri' },
     state: { type: 'string', enum: ['a', 'b'] },
     kind: { type: 'string', const: 'k' },
     code: { type: 'string', pattern: '^[A-Z]+$', minLength: 2, maxLength: 4 },
@@ -53,6 +54,7 @@ const VALID = {
   id: '2c5f39cb-3fb2-42e3-994f-0127e4ddb538',
   count: 3,
   at: '2026-11-02T10:00:00.000Z',
+  link: 'https://storage.example/object?signature=x',
   state: 'a',
   kind: 'k',
   code: 'AB',
@@ -87,6 +89,7 @@ describe('assertResponseMatchesSchema', () => {
     ['minItems', { ...VALID, tags: [] }, '/data/tags'],
     ['maxItems', { ...VALID, tags: ['a', 'b', 'c'] }, '/data/tags'],
     ['uniqueItems', { ...VALID, tags: ['a', 'a'] }, '/data/tags'],
+    ['format uri', { ...VALID, link: 'not a uri' }, '/data/link'],
     ['required', { id: VALID.id }, '/data/count'],
     ['additionalProperties', { ...VALID, extra: true }, '/data/extra'],
   ])('fails %s with the pointer at fault', (_keyword, data, at) => {

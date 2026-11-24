@@ -13,7 +13,7 @@ import { parseRef } from './rules.js';
  *
  * Implemented assertions: `type` (a name or a list of names; `integer` is a whole number), `enum`,
  * `const`, `required`, `properties`, `additionalProperties` (`false`, `true` or a schema), `items`,
- * `$ref` (local `#/components/schemas/...`), `format` (`uuid`, `date-time`), `pattern`,
+ * `$ref` (local `#/components/schemas/...`), `format` (`uuid`, `date-time`, `uri`), `pattern`,
  * `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `uniqueItems`. Annotations that assert
  * nothing are accepted: `description`, `title`, `examples`, `deprecated`.
  */
@@ -49,6 +49,8 @@ const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:
 const FORMATS: Readonly<Record<string, (value: string) => boolean>> = Object.freeze({
   uuid: (value) => UUID.test(value),
   'date-time': (value) => DATE_TIME.test(value) && !Number.isNaN(Date.parse(value)),
+  // FIX-FUL-007 review m4: an absolute URI (the brief's signed read links), parsed as the URL standard does
+  uri: (value) => URL.canParse(value),
 });
 
 /** A mismatch between a body and its declared schema, naming the JSON pointer at fault. */
