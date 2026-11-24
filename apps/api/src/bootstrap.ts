@@ -56,6 +56,11 @@ import {
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import {
+  composeServiceApplication,
+  createServiceFulfillmentAdapter,
+  createServiceTechnicianAdapter,
+} from './composition/service-execution.js';
+import {
   composeDiagnosis,
   createMediaConsentAdapter,
   createRetentionHoldAdapter,
@@ -399,6 +404,28 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         listLimit: FULFILLMENT_CANDIDATE_LIST_LIMIT,
       }),
     });
+    // FIX-SVC-002 (ADR-0011 S2, P1; plan D-12, D-13): the Service Execution application. Its
+    // Fulfillment port reads a Fulfillment instance composed on the DECISION pool (a command reads it
+    // while its request transaction is open); its technician port reads the Supply facade on the
+    // decision pool. The object store and the work-order evidence limits (OD-SVC-001-01) are composed
+    // when the environment sets them; the completion conditions (OD-W5-08) and the outcome codes
+    // (OD-SVC-002-02) are not supplied, so completion and outcomes refuse. Events: the pending sink
+    // until FIX-SVC-004 (D-20).
+    const fulfillmentForService = composeFulfillmentApplication({
+      database: decisionDatabase,
+      logger,
+      telemetry,
+      outbox, // never used: only the lookups of this instance are read
+    });
+    const serviceExecution = composeServiceApplication({
+      database,
+      logger,
+      telemetry,
+      fulfillment: createServiceFulfillmentAdapter(fulfillmentForService.lookups),
+      technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+      ...(objectStore === undefined ? {} : { objectStore }),
+      evidenceLimits: settings.workOrderEvidenceLimits,
+    });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -437,6 +464,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             overrideScope,
             environment: config.runtime.APP_ENV,
             telemetry,
+          },
+          serviceExecution: {
+            application: serviceExecution,
+            // S4: the property of a request, for the homeowner routes' resource (resolve-then-authorize)
+            requestProperty: async (serviceRequestId) =>
+              (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
+            contractorOfTechnician: async (technicianId) =>
+              (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+            contractorsOfUser: async (userId) =>
+              (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
           },
           fulfillment: {
             application: fulfillment,

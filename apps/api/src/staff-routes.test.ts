@@ -70,8 +70,10 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 54 routes under /manage, every one authenticated', () => {
-    expect(staff).toHaveLength(54);
+  test('the staff routes are the 60 routes under /manage, every one authenticated', () => {
+    // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
+    // recordCustomerSignoff, recordServiceOutcome, closeWorkOrder
+    expect(staff).toHaveLength(60);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 
@@ -170,6 +172,9 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   // FIX-ID-006 Part C: the data export request and its download link
   'requestDataExport',
   'issueExportDownloadLink',
+  // FIX-SVC-002 (OD-W5-05, ADR-0014 decision 2): the creator's scope-change decision
+  'approveScopeChange',
+  'rejectScopeChange',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

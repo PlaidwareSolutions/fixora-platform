@@ -29,6 +29,7 @@ import {
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import { composeServiceApplication } from '@fixora/domain-service-execution/application';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
@@ -86,6 +87,10 @@ import {
   interimAgreementVersion,
   supplyApplicationOptions,
 } from '../composition/supply.js';
+import {
+  createServiceFulfillmentAdapter,
+  createServiceTechnicianAdapter,
+} from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -704,6 +709,25 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: supplyApplication,
             regionExists: createRegionExists(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
+          },
+          // FIX-SVC-002: the Service Execution routes over the real application; nothing configured
+          serviceExecution: {
+            application: composeServiceApplication({
+              database,
+              logger,
+              // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
+              fulfillment: createServiceFulfillmentAdapter(
+                composeFulfillmentApplication({ database: decisionDatabase, logger, outbox })
+                  .lookups,
+              ),
+              technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+            }),
+            requestProperty: async (serviceRequestId) =>
+              (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
+            contractorOfTechnician: async (technicianId) =>
+              (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+            contractorsOfUser: async (userId) =>
+              (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
           },
           fulfillment: {
             application: fulfillment,

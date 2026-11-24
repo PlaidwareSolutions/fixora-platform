@@ -13,6 +13,7 @@ import {
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
 import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
+import { composeServiceApplication } from '@fixora/domain-service-execution/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -91,6 +92,22 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
   });
 }
 
+/** The Service Execution routes over a refusing database and refusing facts (FIX-SVC-002). */
+export function stubServiceExecutionRoutes(): ApiDomains['serviceExecution'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  const refuse = (what: string) => () =>
+    Promise.reject(new Error(`the route-table stub reads no ${what}`));
+  return Object.freeze({
+    application: composeServiceApplication({ logger, database: NO_DATABASE }),
+    requestProperty: refuse('request'),
+    contractorOfTechnician: refuse('technician'),
+    contractorsOfUser: refuse('technician'),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -109,6 +126,7 @@ export function stubApiDomains(): ApiDomains {
   return Object.freeze({
     supply: stubSupplyRoutes(),
     fulfillment: stubFulfillmentRoutes(),
+    serviceExecution: stubServiceExecutionRoutes(),
     customerIdentity,
     // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
     organization: Object.freeze({

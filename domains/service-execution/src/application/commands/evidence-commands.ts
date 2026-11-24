@@ -115,7 +115,7 @@ const signed = (
   );
   return Object.freeze({
     method: link.method,
-    url: link.url.reveal(),
+    upload_url: link.url.reveal(),
     expires_at: link.expiresAt.toISOString(),
     required_headers: { ...link.headers },
   });
