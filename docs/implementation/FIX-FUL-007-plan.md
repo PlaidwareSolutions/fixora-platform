@@ -108,4 +108,48 @@ OD-W4-09 (address), OD-W4-10 (cancellation reasons and consequences) and OD-W4-0
 
 ## 8. Completion record
 
-(Filled at the end of the build, section 9.)
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`. Commits `c879fd83` (implementation), `f86db362` (tests, browser proofs, documents), `212280c5` (battery fixes), and this record. No migration, no permission, no event.
+
+**Pins changed (read on this branch; the lead re-resolves them at merge):** published operations in `apps/api/src/api.contract.test.ts` 168 -> 170; API routes in `apps/api/src/bootstrap.integration.test.ts` 171 -> 173; Fulfillment HTTP matrix rows 27 -> 29; technician routes in `routes/fulfillment.test.ts` 13 -> 15; Fulfillment query inventory in `queries-matrix.integration.test.ts` 10 -> 13; Trust & Risk facade keys 3 -> 4; contract validate now reports 173 operations.
+
+**Shared-file waiver used (lead to confirm, FIX-FUL-002 precedent):** `domains/trust-risk/src/contracts/public.ts` gains `previewPolicy` (an existing, tested query; no new rule), with its facade test, an integration test, a Trust & Risk specification amendment and the manifest name `PreviewPolicy`.
+
+### 8.1 Test evidence
+
+| Suite | Result |
+| --- | --- |
+| `visit-allowance.test.ts` (pure, every generated state: 8 x 8 x 2 x 2 x 2 x 2 x 2 x 16 cases x 4 actions = 65,536 checks against the oracle written from the transition table) | 4 passed |
+| `visit-allowance.integration.test.ts` (real PostgreSQL: 32 configurations x 2 sides comparing the words with the real commands on fresh fixtures, count, no version, unreadable values, no preview, preview-not-evaluate, permissions, shapes, current appointment, ListMyAssignments) | 72 passed |
+| Fulfillment domain: unit / integration (whole package) | 23 files, 297 passed / 20 files, 325 passed |
+| `fulfillment-visit-read.integration.test.ts` (HTTP) | 7 passed |
+| API integration: Fulfillment matrix (29 rows), access, Part B access, VS-004 Part 1, TECH-006, bootstrap | 6 files, 81 passed, 2 expected fail (the GAP-1/GAP-2 pins, unchanged) |
+| API unit: contract, routes, composition, staff routes | 4 files, 495 passed |
+| Trust & Risk: facade unit 11 passed; decided-values/preview integration 3 passed; contract 65 passed | |
+| Technician app unit / homeowner app unit | 28 files, 394 passed / 67 files, 570 passed |
+| Browser, **unmocked** (`tech-007-visit-read-model.spec.ts`, real E2E composition, no `page.route`): technician buttons through confirmed, en route, arrived; a stranger technician refused; homeowner card from the request with cancel exactly when listed, then cancelled through the card; on-the-way card with no change offered | 4 passed |
+| Browser, mocked specs adjusted to the new reads: tech-003 to tech-006 (technician project) / ho-009, ho-010 (chromium) | 62 passed / 22 passed |
+| Battery: install, lint, format:check, typecheck, test:architecture (27), contracts:validate, test:contract, events:validate, bundles:check, check-planning-docs, workspace:test | all exit 0 (typecheck, architecture and the two contract steps after the fixes of `212280c5`) |
+
+### 8.2 Break-by-hand (15 of 15 failed as they must; each edit reverted, tree clean)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | MARK_EN_ROUTE offered without asking the rule | `visit-allowance.test.ts` (generated states; table rows) |
+| B2 | The allowance ignores the route permission | `visit-allowance.test.ts` (generated states) |
+| B3 | RESCHEDULE skips the policy preview | integration: side count; no version / unreadable / no preview |
+| B4 | The read evaluates (records) instead of previewing | integration: "a read records no policy decision" |
+| B5 | The displaced technician still reads the appointment | integration: "technician: CONFIRMED, assignment ended, request open" |
+| B6 | The technician list keeps appointments of ended assignments | integration: "technician: EN_ROUTE, assignment ended, request cancelled" |
+| B7 | The current appointment may be a replaced one | integration: "the current appointment of a request ..." |
+| B8 | The job list keeps ended assignments | integration: "offer-born and staff-assigned jobs ..." |
+| B9 | Any household viewer is a party | integration: "the words need the permission ..." |
+| B10 | The job list ignores the route scope | integration: "keyset pages ... not authorised in is left out" |
+| B11 | The own-appointment route resolves the organization from the appointment | HTTP: "no oracle ..." |
+| B12 | The technician lists skip the per-organization read authorization | HTTP: "a technician of two companies ..." |
+| B13 | A denied action permission is treated as held | HTTP: "the words follow the permission ..." |
+| B14 | The homeowner page ignores the request's current appointment id | homeowner `request-view.test.ts` |
+| B15 | The technician detail falls back to the list on a refusal | technician `appointments.test.ts` |
+
+### 8.3 Not run or not verified
+
+The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the other apps/api integration suites not touching these routes; the worker and ai-worker suites (not touched); anything deployed. The browser runs used `--no-deps`. A technician whose FIRST working row (by id) is in an organization that no longer authorises them is refused the whole list by the existing `self` gate even if another organization would allow it (recorded with H-6).
