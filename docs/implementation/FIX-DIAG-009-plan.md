@@ -151,10 +151,39 @@ Development first, as the rehearsal, then Staging. The owner's steps need no dep
 
 ## 10. Completion record
 
-**Commits** (on `req/FIX-DIAG-009-case-processing`, not pushed): `7151b6e0` plan; `02a21337` implementation; `5838de89` tests; `c621b219` manifests, rules and seal-first guard; `1003c718` runbooks; `33049eaf` README; `6e521b6c` lint; `60cdb5da` streamed size bound test; and the commit carrying this record.
+### First build (before the review)
 
-**Checks, read from real output:** `pnpm install --frozen-lockfile --offline` (lockfile unchanged: no dependency added), `pnpm build` (53 of 53), `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `pnpm run contracts:validate`, `pnpm run events:validate`, `pnpm run bundles:check`, `check-planning-docs` (135 files), all exit 0; `pnpm run workspace:test` 1408 passed, 0 failed (`scripts/railway/manifest.test.mjs` 276 of 276 inside it). Unit: `@fixora/ai-worker` 161 passed (20 files), `@fixora/platform-queues` 41, `@fixora/platform-storage` 44, `@fixora/domain-diagnosis-ai` 390. Integration (PostgreSQL `fixora_test_diag009`, Redis db 3): `@fixora/ai-worker` 76 passed, 2 skipped (the two "FFmpeg absent" stand-ins, skipped because FFmpeg is present), 8 files, including the end-to-end chain; `@fixora/platform-queues` 11; `apps/api` `diagnosis-journey.integration.test.ts` 7 of 7 (the journey still passes with the two events routed to `ai-media`).
+Commits `7151b6e0` to `c2086a3c`; battery all 0; `workspace:test` 1408; ai-worker 161 unit and 76 integration; 18 of 18 breaks failed as required. Superseded by the review round below.
 
-**Broken by hand, each named test failed (18 of 18):** m3 exhaustion; m3 start-up limits; D-5 provider with the switch; D-4 composer with the switch off; D-2 routing before the media settles; D-3 the allowed case's fail-safe; D-8 file protocol only, empty environment, kill on abort; D-9 link origin, temp directory cleanup, the streamed size bound (the first attempt showed the announced-length check hid it, so a chunked-download test was added); D-10 the 1080p bound and the codec list; D-13 the stored size; D-6 a queue route; D-15 the seal-first guard; D-7 the FFmpeg image rule.
+### After the security review (exact head of this round)
 
-**Status:** IN PROGRESS on this branch. DONE only by the reconciliation after merge to `main`; then the activation of section 7 at the owner's cue.
+**Commits:** `046510e5` (merge of `origin/main`: founder round 20 and FIX-COM-001; no conflict), `4975834f` (the review fixes), and the commit carrying this record.
+
+**Checks, read from real output:** `pnpm install --frozen-lockfile --offline` 0 (lockfile unchanged); `pnpm build` 54 of 54; `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `pnpm run contracts:validate`, `pnpm run events:validate`, `pnpm run bundles:check` all 0; `check-planning-docs` 136 files; `check-ci-workflow` OK; `pnpm run workspace:test` 1417 passed, 0 failed (Railway manifest tests 280 of 280, CI script tests included). Unit: `@fixora/ai-worker` 181 (22 files, the stand-in binary suite among them), `@fixora/platform-queues` 41, `@fixora/platform-storage` 44, `@fixora/domain-diagnosis-ai` 390. Integration (PostgreSQL `fixora_test_diag009`, Redis db 3): `@fixora/ai-worker` 77 passed, 2 skipped (the "FFmpeg absent" stand-ins), 8 files; `@fixora/platform-queues` 11; `apps/api` `diagnosis-journey` 7 of 7.
+
+**Real binary on the exact head:** FFmpeg 8.1.2 (`/usr/local/bin/ffmpeg`, `/usr/local/bin/ffprobe`): `toolkit.integration.test.ts` 12 of 12, `real-adapters.integration.test.ts` 1 of 1, the FFmpeg case of `processing.test.ts`.
+
+**Broken by hand, each named test failed: 36 of 36.** m3 fail-safe; m3 start-up limits; D-5; M5 (a) off reads keys; M5 (b) environment-wide apply guard; M5 (b) drift while off; the switch-on seal guard; the FFmpeg image rule; the media wait; m9 no analysis started; file protocol; **M1** decoder whitelist, decode-time pixel cap (the first attempt passed: FFmpeg keeps the first frame's output size, so the test now counts frames), `0:V:0`, external references, packet length, codec allowlist in the judge, photo bomb; m12 edges; **M4** HEIC kept; m1 input `-t`; m2 metadata; m3 PATH; m5 path-free errors; m6 self-test; m7 production; m14 concurrency; empty environment; kill on abort; link origin; temp cleanup; streamed size bound; stored size; queue route; the CI media scope.
+
+**Status:** IN PROGRESS on this branch. DONE only by the reconciliation after merge to `main`.
+
+## 11. Review record (tier HIGH with security review, one independent reviewer, 2026-11-24)
+
+Verdict: no Blocker, five Majors, fifteen minors (m1 to m15); do not merge until the security gaps are closed. Confirmed sound by the reviewer: process execution, the download path, derived objects, the placeholder claim. Citations checked: FIX-DEP-005 D10 (the AI worker's own token) and the homeowner capture screen offering photos with the server's types (`capture-views.tsx` 401 to 407, `capture-screens.tsx` 738) are correct. m11's premise is partly wrong: a case held for a person **is** in the held listing while in `MEDIA_PROCESSING` (the listing filters on hold reasons, not on media); what the listing does not show is a case whose case job was lost (`SUBMITTED`) and an allowed case (not held).
+
+| Item | Outcome |
+| --- | --- |
+| M1 | Fixed: the input bounds on every run including ffprobe (`-threads 1`, file protocol, MOV/MP4 demuxer, `-codec_whitelist h264,hevc,aac,opus`, `-max_pixels`, `-enable_drefs 0`); `0:V:0`; `-sn -dn`, no attachments; photos by header and never decoded; packet-level length. Eight crafted inputs tested (attached picture, zero streams, external reference with a FIFO and a positive control, mid-stream resolution change, PNG and JPEG bombs, understated duration, MPEG-4 in MP4, a non-video file sent as video) |
+| M2 | Conformed to FIX-DEP-005 D10: a separate token per environment for the AI worker; residual risk recorded (section 3a and the Activation record in `diagnosis-slice.md`); lead item L-1 and beta checklist item 19. Privilege drop investigated and not added (section 3a) |
+| M3 | (a) `toolkit-stub.test.ts`, every run; (b) one conditional CI step `pnpm ci:media-tools` after `pnpm ci:prepare`, only on a media change (section 9); local real-binary run on the exact head (section 10) |
+| M4 | Fixed: HEIC verified by its `ftyp` brand, kept as uploaded, processed, usable evidence, `kept_as_uploaded` outcome; JPEG and PNG dimension caps from the header; H-3 withdrawn |
+| M5 | Fixed: off ignores every storage and processing key; the apply guard narrowed to switching on; drift only while on; matrix rows added |
+| m1, m2, m3, m4, m5, m6, m7 | Fixed as D-8, D-7, D-9, section 4 (minimum FFmpeg 5.1; production refused) |
+| m8 | Covered by M5 (matrix row; a staged sealed variable needs no deploy) |
+| m9 | Fixed by not starting an analysis (D-3); the vocabulary is a closed enum of a registered event, a new value would be a contract change |
+| m10 | Documented honestly (D-1): the per-asset path is unreachable in a deployment and not self-retrying |
+| m11 | Registered with the runbook step (H-2, `diagnosis-review.md` step 2); an age condition would need a new hold reason and a routable state |
+| m12 | Fixed: edges 1920 and 1080 in either orientation; decided and engineering values separated (D-14, L-3) |
+| m13 | Recorded (D-17) |
+| m14 | Fixed: concurrency 1 in the section and the rules |
+| m15 | This section |

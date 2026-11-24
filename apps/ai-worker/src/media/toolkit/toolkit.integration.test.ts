@@ -175,15 +175,13 @@ describe.skipIf(!REAL_FFMPEG)('the FFmpeg media toolkit (real binary, loopback b
     const frames = await kit
       .extractFrames(source('resolutionChange'), call())
       .catch((e: unknown) => e);
+    // the file has two key frames, at 0 s (320x240) and 2 s (2560x1440). FFmpeg keeps the output
+    // size of the first frame, so the evidence is the count: with the cap the second key frame is
+    // never decoded and only the first is kept (or the run fails); without it both would be
     if (Array.isArray(frames)) {
-      expect(frames.length).toBeGreaterThanOrEqual(1);
-      for (const frame of frames as { bytes: Uint8Array }[]) {
-        const header = sniffImage(frame.bytes);
-        expect(header).toMatchObject({ format: 'jpeg' });
-        if (header !== undefined && 'width' in header) {
-          expect(header.width * header.height).toBeLessThanOrEqual(320 * 240);
-        }
-      }
+      expect(frames).toHaveLength(1);
+      const header = sniffImage((frames as { bytes: Uint8Array }[])[0]?.bytes ?? new Uint8Array(0));
+      expect(header).toMatchObject({ format: 'jpeg', width: 320, height: 240 });
     } else {
       expect(codeOf(frames)).toBe('AI_MEDIA_TOOL_FAILED');
     }
