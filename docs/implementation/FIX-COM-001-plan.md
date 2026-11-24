@@ -150,7 +150,7 @@ Nothing is invented.
 
 ## 8. Break-by-hand record
 
-Each rule was broken once by a scripted one-edit mutation of the named file (the migration, a repository, a vocabulary, the registry, `@fixora/money` or the architecture rule), the named suite was run on local PostgreSQL 16 against `fixora_test_com001`, it failed, and the file was restored with `git checkout` (the tree matched the committed head afterwards). **51 of 51 caught.** Row 27 is refused one gate earlier, by `db:validate`; row 30 shows the new architecture rule catching a float amount anywhere in the migrations directory.
+Each rule was broken once by a scripted one-edit mutation of the named file, the named suite was run on local PostgreSQL 16 against `fixora_test_com001`, it failed, and the file was restored with `git checkout` (the tree matched the committed head afterwards). Rerun in full after the review round: **71 of 71 caught** (rows 1 to 51 are the first round's rules, re-anchored where the review changed their text: row 5 is now the interim capture rule, row 15 the per-provider dispute key; rows 52 to 71 are the review's new rules). Row 27 is refused one gate earlier, by `db:validate`; rows 30, 58, 65 and 66 show the three architecture rules catching a violation anywhere in the repository.
 
 | # | Rule broken | Suite that failed |
 | ---: | --- | --- |
@@ -158,7 +158,7 @@ Each rule was broken once by a scripted one-edit mutation of the named file (the
 | 2 | Capture amount bound admits zero (M-6) | `payment-repository.integration` |
 | 3 | Fee rounded half-up instead of down (M-12) | `payment-repository.integration` |
 | 4 | Payee share no longer held to the rest (M-12) | `payment-repository.integration` |
-| 5 | Fee basis no longer held to the captured amount | `payment-repository.integration` |
+| 5 | Capture no longer held to the approved price (interim rule, OD-COM-001-01) | `payment-repository.integration` |
 | 6 | Capture references the payment without its currency (M-5) | `payment-repository.integration` |
 | 7 | Payee share no longer held to the payment payee (FD-11) | `payment-repository.integration` |
 | 8 | Two payouts of one share allowed | `payout-repository.integration` |
@@ -203,40 +203,81 @@ Each rule was broken once by a scripted one-edit mutation of the named file (the
 | 47 | Allocation leaves the remainder undistributed | `packages/money` `split.test` |
 | 48 | half-even rounds ties up | `packages/money` `rate.test` |
 | 49 | fromWire accepts an extra key (M-7) | `packages/money` `wire.test` |
-| 50 | Arch rule no longer refuses numeric | `tests/architecture` `money-column-type.test` |
-| 51 | Arch rule no longer requires the supported check | `tests/architecture` `money-column-type.test` |
+| 50 | Column rule no longer refuses numeric | `tests/architecture` `money-column-type.test` |
+| 51 | Column rule no longer requires the supported check | `tests/architecture` `money-column-type.test` |
+| 52 | Fee basis no longer held to the approved price of the scope version (M-12, review M1) | `payment-repository.integration` |
+| 53 | Second processing fee per capture allowed (D-29) | `payment-repository.integration` |
+| 54 | Processing fee append-only trigger removed (D-29) | `payment-repository.integration` |
+| 55 | Payout no longer share less processing fee (D-29) | `payout-repository.integration` |
+| 56 | Payout processing fee no longer held to the recorded fee (D-29) | `payout-repository.integration` |
+| 57 | Dispute provider no longer held to the payment provider (m5) | `payment-repository.integration` |
+| 58 | Processing fee amount bound removed (ARCH_MONEY_COLUMN_TYPE, repository-wide) | `pnpm test:architecture` (`ARCH_MONEY_COLUMN_TYPE`: no bound CHECK) |
+| 59 | money() accepts a number again (m2) | `packages/money` `money.test` |
+| 60 | Money brand back to a module-local symbol (m3) | `packages/money` `money.test` |
+| 61 | Money toJSON removed (m9) | `packages/money` `money.test` |
+| 62 | Zero divisor reported as not-integer (m4) | `packages/money` `rate.test` |
+| 63 | NUMBER_FIELD ignores unions | `tests/architecture` `money-typescript.test` |
+| 64 | FLOAT_ARITHMETIC ignores division | `tests/architecture` `money-typescript.test` |
+| 65 | An amount field typed number in domain code (NUMBER_FIELD, repository-wide) | `pnpm test:architecture` (`ARCH_MONEY_NUMBER_FIELD`) |
+| 66 | Float rounding of a minor value in domain code (FLOAT_ARITHMETIC, repository-wide) | `pnpm test:architecture` (`ARCH_MONEY_FLOAT_ARITHMETIC`) |
+| 67 | A non-AI entry on the M-18 allowlist | `tests/architecture` `money-typescript.test` |
+| 68 | Column rule ignores ALTER COLUMN TYPE (m1) | `tests/architecture` `money-column-type.test` |
+| 69 | Column rule no longer requires the bound CHECK (m1) | `tests/architecture` `money-column-type.test` |
+| 70 | Column rule no longer requires *_minor naming (m1) | `tests/architecture` `money-column-type.test` |
+| 71 | Column rule no longer resolves domains (m1) | `tests/architecture` `money-column-type.test` |
 
 Not broken by hand: the log-needle test (it passes only while no repository logs a provider reference, which it asserts); the D-26 upgrade case (an end-to-end proof, not a single rule).
 
 ## 9. Validation (real numbers)
 
-On the branch head, with local PostgreSQL 16 (`fixora_test_com001`) and Redis database 14. **Migration numbering:** `db:validate` requires contiguous versions, so `0056` alone fails it with exactly one finding, `MIGRATION_VERSION_GAP` (expected `0055`). For every local run below an **uncommitted** placeholder `0055_local-placeholder.sql` (owner `platform`, re-setting the existing `platform.audit_events` comment to its identical text) filled the gap; it was deleted afterwards and is in no commit. The real `0055` of the parallel lane must land on `main` first, or this migration is renumbered (D-24).
+Rerun after the review round on the branch head, with local PostgreSQL 16 (`fixora_test_com001`) and Redis database 14. **Migration numbering:** `db:validate` requires contiguous versions, so `0056` alone fails it with exactly one finding, `MIGRATION_VERSION_GAP` (expected `0055`). For the local runs an **uncommitted** placeholder `0055_local-placeholder.sql` (owner `platform`, re-setting the existing `platform.audit_events` comment to its identical text) filled the gap; it is in no commit and was deleted afterwards. The lead resolves the numbering when the `0055` lane merges.
 
 | Check | Result |
 | --- | --- |
 | `pnpm install --frozen-lockfile --offline` | up to date. `pnpm install --offline` refused ("Offline Node.js resolution is not supported"), so the two importers were edited by hand: `packages/money` mirrors `packages/shared-types`, `domains/commerce` mirrors `domains/service-execution` plus `@fixora/money` |
 | `pnpm build` | 54 of 54 tasks successful |
-| `pnpm lint` (workspace validator, secrets scan, root lint, every package) | 88 of 88 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
+| `pnpm lint` | 88 of 88 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
 | `pnpm format:check` | all files pass |
 | `pnpm typecheck` | 86 of 86 tasks successful |
-| `pnpm test:architecture` | 28 tests passed (one more: `ARCH_MONEY_COLUMN_TYPE`) |
+| `pnpm test:architecture` | 30 tests passed (three ADR-0018 rules: `ARCH_MONEY_COLUMN_TYPE`, `ARCH_MONEY_NUMBER_FIELD`, `ARCH_MONEY_FLOAT_ARITHMETIC`) |
 | `pnpm run db:validate` | OK, 56 migrations (0001..0056) with the placeholder; without it, the one gap finding above |
 | `pnpm run contracts:validate` | OK, 171 operations, unchanged from `main` |
 | `pnpm run events:validate` | OK, 180 catalogued event types, 88 registered contracts, unchanged |
-| `pnpm run bundles:check` | OK, 5 web clients, 118 files; geography check 180 files, 0 findings (no client imports `@fixora/money` yet) |
+| `pnpm run bundles:check` | OK, 5 web clients, 118 files; geography check 180 files, 0 findings |
 | `check-planning-docs.mjs` | OK (135 files) |
-| `pnpm run workspace:test` | 1396 of 1396 passed (the package pin gains `packages/money`) |
-| `packages/money` unit | 5 files, 48 tests passed (the fee split over every price 0 to 100,000 at six rates: 600,006 cases; 2,000 random prices at the M-6 range; 3,000 random allocations) |
-| `domains/commerce` unit / contract | 9 files, 60 tests / 1 file, 4 tests passed |
-| `domains/commerce` integration (real PostgreSQL) | 4 files, 54 tests passed |
+| `pnpm run workspace:test` | 1396 of 1396 passed |
+| `packages/money` unit | 5 files, 50 tests passed (the fee split over every price 0 to 100,000 at six rates: 600,006 cases; random property checks) |
+| `domains/commerce` unit / contract | 9 files, 62 tests / 1 file, 4 tests passed |
+| `domains/commerce` integration (real PostgreSQL) | 4 files, 58 tests passed |
 | `platform/database` unit | 24 files, 402 tests passed |
-| `platform/database` integration (run once, as instructed) | 5 of 6 files passed, including `migrations-gate.integration` with the D-26 upgrade case; **`migrations.integration.test.ts` (FIX-DATA-002's scratch-directory suite) failed 13 of 15**: its first assertion, `holders()` = 0, read 1, and that helper counts advisory locks of the migration key across the whole cluster (`pg_locks` is not filtered by database), so another lane's runner holding the lock at that moment fails it; the later failures follow from it (leftover probe files: `MIGRATION_VERSION_DUPLICATE` of `0004_probe-broken.sql`). That suite reads only its own scratch directory, never the repository migrations. Not rerun, per the one-run instruction: **to be confirmed on CI** |
+| `platform/database` integration (once, at the end of the review round) | 6 files, 56 tests passed, including the D-26 upgrade case. In the first round `migrations.integration.test.ts` failed 13 of 15 on its cluster-wide advisory-lock count while another lane held the lock; it passed here with no advisory lock held in the cluster at the start, which confirms that failure was environmental |
 | `platform/retention` unit / contract | 7 files, 61 tests / 1 file, 4 tests passed |
 | `apps/worker` unit / `bootstrap.integration` | 12 files, 86 tests / 1 file, 4 tests passed |
-| `tests/architecture` lib | 32 files, 201 tests passed |
-| Other registry and money readers | `platform/idempotency` 58, `domains/marketplace-fulfillment` 290, `domains/service-execution` 191 tests passed |
-| Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (other lanes share the cluster; CI runs them); the rest of `apps/worker` integration; PostgreSQL 18 (CI runs it); a rerun of `migrations.integration.test.ts` |
+| `tests/architecture` lib | 33 files, 213 tests passed |
+| Other readers | `platform/idempotency` 58, `domains/marketplace-fulfillment` 290, `domains/service-execution` 191, `apps/ai-worker` 118 tests passed |
+| Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (other lanes share the cluster; CI runs them); the rest of `apps/worker` integration; PostgreSQL 18 (CI runs it) |
 
 ## 10. Completion
 
-Built under the early start of founder round 18, after the owner accepted ADR-0018 (merge of pull request #396). Review tier HIGH and a security review are next; the reviewer reads section 4 (D-5, D-7, D-9, D-10, D-11 and D-13 are the judgment calls), section 6 (OD-COM-001-01) and section 7 (the two M-15 rules handed off). DONE only by the reconciliation after merge to `main`. Before merge: the parallel lane's `0055` lands first (section 9). After merge: migration `0056` applies on Development and Staging before the workers start, so the smoke ledger moves to 0056; the worker logs thirteen more deferred classes at start-up. No route, no Railway variable, no permission, no event, no provider, no money moves.
+Built under the early start of founder round 18, after the owner accepted ADR-0018 (merge of pull request #396). Reviewed at tier HIGH (record below); a security review is next. The judgment calls are D-5, D-7, D-9, D-10, D-11, D-13, D-29 and D-30, OD-COM-001-01 and the hand-offs of section 7. DONE only by the reconciliation after merge to `main`. Before merge: the parallel lane's `0055` lands first (section 9). After merge: migration `0056` applies on Development and Staging before the workers start, so the smoke ledger moves to 0056; the worker logs fourteen more deferred classes at start-up. No route, no Railway variable, no permission, no event, no provider, no money moves.
+
+## Review record (tier HIGH, one independent reviewer, 2026-11-24)
+
+No Blocker; four Majors and ten minors. The reviewer confirmed the arithmetic and the database checks. Each citation was checked against its source before any change; all were accurate. One related finding: ADR-0018 M-12 still says who bears the processor's fee "stays open under OD-W6-05", while founder round 18 (the day before) decided it; D-29 applies the founder decision and the ADR is not edited (section 7).
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| M1 | The fee basis departed from ADR-0018 M-12 (the approved price of an approved scope version), being forced to the capture | Fixed in `0056` (D-9): `platform_fees` carries `payment_authorization_id` and `scope_version_id` (classified, by reference), and `platform_fees_approved_price_fkey` holds the basis to the approved price the authorization of that scope version holds; the capture is still held to that price (interim rule). OD-COM-001-01 reframed: the basis is answered by the ADR; open is only whether a capture may differ. Tests: approved-price key (another price, another scope version), the interim rule, the schema definitions; break-by-hand rows 5 and 52 |
+| M2 | The Commerce amendment wrote open judgment calls as rules | Reworded: decisions (FD-11 payee, ADR-0018 fee basis) are stated as decisions; the per-capture split, one payout per share and the processing-fee record are stated as "built by FIX-COM-001 as the foundation's current shape, not a rule of this specification", pending OD-W6-07 and OD-COM-001-01 |
+| M3 | The founder's rule that the contractor absorbs the card processing fee had no home | D-29: `commerce.processing_fees`, one per capture, the provider's amount, append only; a payout names it and `payouts_net_check` holds payout = share − fee, so every payout reconciles to recorded rows by construction (a reserved adjustment reason was rejected: a correction on every payout by design). Fourteenth retention class; tests in both repository suites; break-by-hand rows 53 to 56 and 58 |
+| M4 | The two TypeScript rules could not wait for FIX-COM-002 | Built (D-30): `ARCH_MONEY_NUMBER_FIELD` and `ARCH_MONEY_FLOAT_ARITHMETIC`, the M-18 allowlist only (each entry checked to exist), positive and negative fixtures, README and codes list; `packages/money` passes both (`bigint` construction, `WireInteger`). The rules found two `number`-typed SQL probe parameters in this requirement's own tests, retyped `bigint`. Break-by-hand rows 63 to 67 |
+| m1 | Column-rule gaps | `ALTER COLUMN ... TYPE`, the M-6 bound CHECK in every schema, unqualified tables, money names outside `*_minor` (with `*_id` references passing), domains resolved and a `money` domain refused (D-27); rows 68 to 71 |
+| m2 | `money()` took a `number` | `bigint` only; `fromWire` and `moneyFromMinorText` convert; row 59 |
+| m3 | Module-local brand | `Symbol.for('fixora.money')`, tested with a value from "another copy"; row 60 |
+| m4 | Divisor error code | `MONEY_INVALID_DIVISOR`; row 62 |
+| m5 | Provider references not unique | Safe now: disputes unique per `(provider, provider_reference)` with the provider held to the payment's (row 57); captures, refunds, authorizations and processing fees handed to FIX-COM-006 with the replay invariant (section 7 item 5a) |
+| m6 | Privacy export owner | No Wave 6 row names Commerce's export section; proposed owner FIX-COM-004, for the lead to assign; erasure confirmed as FIX-COM-004's by W6-C6 (section 7) |
+| m7 | ADR status rides with this branch | Recorded in section 7; the PR description will say the acceptance is the owner's merge of #396 |
+| m8 | D-28 pattern differed from the code | Aligned with the migration and `checks.ts` |
+| m9 | `JSON.stringify(Money)` threw | A non-enumerable `toJSON` writes the wire shape; README states how log context carries amounts; row 61 |
+| m10 | This record | Added |
