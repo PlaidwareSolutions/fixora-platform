@@ -199,6 +199,21 @@ export const SCOPE = { geography: {} };
  * rows the suites seed directly.
  */
 export const FIXTURE_ZONE = 'UTC';
+/** The fixture property's service region (its zone is `FIXTURE_ZONE`) and a region in Chicago. */
+export const FIXTURE_REGION = '00000000-0000-4000-8000-0000000000f6';
+export const CHICAGO_REGION = '00000000-0000-4000-8000-0000000000c6';
+/** The fixture zone port (FIX-TECH-020's `RegionTimeZonePort`): only the two fixture regions are known. */
+export const FIXTURE_REGION_ZONES = Object.freeze({
+  timeZonesOf: (ids: readonly string[]): Promise<ReadonlyMap<string, string>> => {
+    const known = new Map([
+      [FIXTURE_REGION, FIXTURE_ZONE],
+      [CHICAGO_REGION, 'America/Chicago'],
+    ]);
+    return Promise.resolve(
+      new Map(ids.flatMap((id) => (known.has(id) ? [[id, known.get(id) ?? '']] : []))),
+    );
+  },
+});
 export const MORNING_BLOCK = {
   startsAt: at('2026-11-12T08:00:00Z'),
   endsAt: at('2026-11-12T12:00:00Z'),

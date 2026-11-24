@@ -655,7 +655,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     policy: createFulfillmentPolicyAdapter(trustRiskFacade),
     technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
     // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
-    regionTimeZones: createRegionTimeZoneAdapter(home.queries),
+    regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
     pool: createCandidatePoolAdapter({
       supply: fulfillmentSupply,
       requirements: createComplianceRequirementsReader({

@@ -127,6 +127,7 @@ import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
@@ -943,6 +944,8 @@ export async function startIdentityApi(
             logger,
             telemetry: riskTelemetry,
             outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
+            // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
+            regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
             ...(fulfillmentPorts ?? {}),
 
             // FIX-FUL-002 Part B: the signed-in user's own technician, through the real Supply facade

@@ -37,7 +37,8 @@ import {
   type Active,
   type PolicyPortOptions,
   BOOKED_BLOCKS,
-  FIXTURE_ZONE,
+  FIXTURE_REGION,
+  FIXTURE_REGION_ZONES,
 } from './application.test-support.js';
 
 describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
@@ -82,6 +83,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       policy,
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool(() => []) }),
       transitions: sink,
+      regionTimeZones: FIXTURE_REGION_ZONES,
       clock: options.clock ?? (() => NOW),
     });
     return { app, records, policy };
@@ -147,7 +149,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope,
-        timeZone: FIXTURE_ZONE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     return { id: result.aggregateId, requester };
@@ -192,7 +194,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           windows: BOOKED_BLOCKS,
           postalCode: '77406',
           scope: SCOPE,
-          timeZone: FIXTURE_ZONE,
+          serviceRegionId: FIXTURE_REGION,
         }),
       ),
     );
@@ -260,7 +262,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           windows: BOOKED_BLOCKS,
           postalCode: '77406',
           scope: SCOPE,
-          timeZone: FIXTURE_ZONE,
+          serviceRegionId: FIXTURE_REGION,
         }),
       ),
     );
@@ -284,7 +286,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
             operationId: randomUUID(),
             urgency,
             windows: [window],
-            timeZone: FIXTURE_ZONE,
+            serviceRegionId: FIXTURE_REGION,
           }),
         ),
       );
@@ -320,7 +322,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       windows: BOOKED_BLOCKS,
       postalCode: '77406',
       scope: SCOPE,
-      timeZone: FIXTURE_ZONE,
+      serviceRegionId: FIXTURE_REGION,
     };
     const first = await inTx((tx) => h.app.commands.createServiceRequest(tx, input));
     const second = await inTx((tx) => h.app.commands.createServiceRequest(tx, input));
@@ -731,7 +733,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
             postalCode: '77406',
             scope: SCOPE,
             ...over,
-            timeZone: FIXTURE_ZONE,
+            serviceRegionId: FIXTURE_REGION,
           }),
         ),
       );

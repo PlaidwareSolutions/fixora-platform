@@ -24,7 +24,7 @@ import {
   NOW,
   SCOPE,
   BOOKED_BLOCKS,
-  FIXTURE_ZONE,
+  FIXTURE_REGION,
 } from './application.test-support.js';
 import { SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
@@ -202,7 +202,7 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
         windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: SCOPE,
-        timeZone: FIXTURE_ZONE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     const id = created.aggregateId;
@@ -317,7 +317,7 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
         windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: SCOPE,
-        timeZone: FIXTURE_ZONE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     const id = created.aggregateId;

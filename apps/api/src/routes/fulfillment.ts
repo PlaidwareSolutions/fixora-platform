@@ -84,8 +84,6 @@ export interface FulfillmentRoutesOptions {
         readonly postalCode: string | null;
         readonly scope: unknown;
         readonly archived: boolean;
-        /** FIX-FUL-006 D-4: the IANA zone of the property's market (`geography.time_zone`), or `null`. */
-        readonly timeZone: string | null;
       }
     | undefined
   >;
@@ -572,7 +570,6 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           serviceRegionId: area.serviceRegionId,
           postalCode: area.postalCode,
           scope: area.scope,
-          timeZone: area.timeZone,
         });
         return { status: 201, data: created.data as unknown as JsonValue };
       },
@@ -596,7 +593,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         const offer = await queries.getBookingOffer({
           tradeCode: found.tradeCode,
           scope: area.scope,
-          timeZone: area.timeZone,
+          // the zone comes through Fulfillment's declared RegionTimeZonePort (FIX-TECH-020)
+          serviceRegionId: area.serviceRegionId,
         });
         return ok({ booking_offer: offer === null ? null : { property_id: propertyId, ...offer } });
       },

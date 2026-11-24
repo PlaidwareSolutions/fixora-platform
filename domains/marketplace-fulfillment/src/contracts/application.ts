@@ -478,7 +478,15 @@ function failMissingOutbox(): never {
 
 type RuntimeDeps = Pick<
   FulfillmentApplicationDeps,
-  'logger' | 'telemetry' | 'technicians' | 'policy' | 'pool' | 'clock' | 'newId' | 'systemActors'
+  | 'logger'
+  | 'telemetry'
+  | 'technicians'
+  | 'policy'
+  | 'pool'
+  | 'clock'
+  | 'newId'
+  | 'systemActors'
+  | 'regionTimeZones'
 >;
 
 /** The command runtime over the domain's own repositories and the ports the composition supplies. */
@@ -499,6 +507,8 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     technicians: deps.technicians,
     policy: deps.policy,
     pool: deps.pool,
+    // FIX-FUL-006: the booking offer and the create command read the region's zone through it
+    regionTimeZones: deps.regionTimeZones,
     transitions: sink,
     systemActors: deps.systemActors,
     logger: deps.logger.child({ domain: 'marketplace-fulfillment' }),

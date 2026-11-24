@@ -31,6 +31,7 @@ import {
   type PolicyPortOptions,
   at,
   policyPort,
+  FIXTURE_REGION_ZONES,
 } from './application.test-support.js';
 
 /**
@@ -193,9 +194,8 @@ export function createWorld(env: {
         },
       },
       ...(env.outbox === undefined ? { transitions: sink } : { outbox: env.outbox }),
-      ...(options.regionTimeZones === undefined
-        ? {}
-        : { regionTimeZones: options.regionTimeZones }),
+      // FIX-FUL-006: the fixture zone port by default (only the two fixture regions are known)
+      regionTimeZones: options.regionTimeZones ?? FIXTURE_REGION_ZONES,
       clock: options.clock ?? (() => clockNow),
     });
     return { app, policy: port };

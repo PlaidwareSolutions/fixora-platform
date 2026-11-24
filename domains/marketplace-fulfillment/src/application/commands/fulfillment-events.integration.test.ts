@@ -18,7 +18,8 @@ import {
   SCOPE,
   at,
   BOOKED_BLOCKS,
-  FIXTURE_ZONE,
+  FIXTURE_REGION,
+  FIXTURE_REGION_ZONES,
 } from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
@@ -79,7 +80,7 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
         windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: SCOPE,
-        timeZone: FIXTURE_ZONE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     return { id: result.aggregateId, requester };
@@ -340,6 +341,7 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
       database: db(),
       outbox: { append: () => Promise.reject(new Error('the outbox is down')) },
       policy: world.build().policy,
+      regionTimeZones: FIXTURE_REGION_ZONES,
       clock: () => NOW,
     });
     const { id } = await create();

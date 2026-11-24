@@ -11,7 +11,7 @@ import {
   SCOPE,
   at,
   BOOKED_BLOCKS,
-  FIXTURE_ZONE,
+  FIXTURE_REGION,
 } from './application.test-support.js';
 import { SYSTEM_MATCHING, type World, createWorld } from './part-b.test-support.js';
 
@@ -190,7 +190,7 @@ export function createFixtures(world: World, app: () => ReturnType<World['build'
         windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: { geography: {} },
-        timeZone: FIXTURE_ZONE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     return { ...t, requestId: made.aggregateId, requester };

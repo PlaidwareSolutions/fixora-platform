@@ -12,7 +12,7 @@ import {
   NOW,
   at,
   BOOKED_BLOCKS,
-  FIXTURE_ZONE,
+  FIXTURE_REGION,
 } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
 import {
@@ -150,7 +150,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
             windows: BOOKED_BLOCKS,
             postalCode: '77406',
             scope: { geography: {} },
-            timeZone: FIXTURE_ZONE,
+            serviceRegionId: FIXTURE_REGION,
           }),
         ),
       expect: ALL_USERS,

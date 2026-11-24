@@ -6,12 +6,12 @@ import {
   type DayPart,
   blockContextOf,
   blockWindows,
-  isTimeZone,
 } from '../../domain/state-machines/booking-blocks.js';
 import { MAX_WINDOWS_PER_REQUEST, type TimeWindow } from '../../domain/state-machines/windows.js';
 import { BOOKING_BLOCKS_POLICY_NAME, bookingBlocksPolicy } from '../../policies/booking-blocks.js';
 import { SCHEDULING_POLICY_NAME, schedulingPolicy } from '../../policies/scheduling.js';
 import { schedulingContextOf } from '../commands/scheduling-context.js';
+import { regionZoneOf } from '../commands/region-zone.js';
 import { type FulfillmentRuntime, previewPolicy } from '../commands/runtime.js';
 import type { PolicyValues } from '../ports/policy.js';
 
@@ -37,8 +37,11 @@ export interface BookingOfferInput {
   readonly tradeCode: string | null;
   /** The PE-3 geography path the route read from Home Intelligence (S4). */
   readonly scope: unknown;
-  /** The IANA zone of the property's market (the route's property read), or `null`: no offer. */
-  readonly timeZone: string | null;
+  /**
+   * The property's service region (the route's property read): its zone comes through the declared
+   * `RegionTimeZonePort`, the source the create command reads too; no region or no zone: no offer.
+   */
+  readonly serviceRegionId: string | null;
 }
 
 export interface OfferedWindowDto {
@@ -148,8 +151,11 @@ export async function bookingOffer(
   runtime: FulfillmentRuntime,
   input: BookingOfferInput,
 ): Promise<BookingOfferDto | null> {
-  const { tradeCode, timeZone } = input;
-  if (tradeCode === null || !isTimeZone(timeZone)) return null;
+  const { tradeCode } = input;
+  if (tradeCode === null) return null;
+  const regionZone = await regionZoneOf(runtime, input.serviceRegionId);
+  if (regionZone.kind !== 'ZONE') return null;
+  const timeZone = regionZone.zone;
   const now = runtime.clock();
   const empty = schedulingContextOf(OFFERED_URGENCY, now, []);
   const schedulingVersion = await usableVersion(

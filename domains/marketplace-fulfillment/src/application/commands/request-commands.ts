@@ -21,13 +21,15 @@ import { isCode, isDate, isRecord, isZip } from '../../domain/value-objects/chec
 import {
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
   FULFILLMENT_POLICY_UNAVAILABLE,
+  FULFILLMENT_PORT_UNAVAILABLE,
   FULFILLMENT_TRADE_NOT_BOOKABLE,
   FULFILLMENT_URGENCY_NOT_SUPPORTED,
   FULFILLMENT_WINDOWS_INVALID,
 } from '../../domain/errors/fulfillment-application-errors.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import { BOOKING_BLOCKS_POLICY_NAME } from '../../policies/booking-blocks.js';
-import { blockContextOf, isTimeZone } from '../../domain/state-machines/booking-blocks.js';
+import { blockContextOf } from '../../domain/state-machines/booking-blocks.js';
+import { regionZoneOf } from './region-zone.js';
 import { schedulingContextOf } from './scheduling-context.js';
 import { escalateRequest } from './escalation.js';
 import {
@@ -86,12 +88,6 @@ export interface CreateServiceRequestInput {
   readonly postalCode?: string | null;
   /** The PE-3 geography path the route read from Home Intelligence (S4). */
   readonly scope: unknown;
-  /**
-   * FIX-FUL-006 plan D-4, D-7: the IANA zone of the property's market, read by the route with the
-   * property (S4). The windows must be blocks of the active `fulfillment.booking-blocks` version in
-   * this zone's wall clock; `null` (or a zone `Intl` does not know) refuses the booking.
-   */
-  readonly timeZone: string | null;
 }
 
 export interface ServiceRequestResult {
@@ -186,8 +182,11 @@ export async function createServiceRequest(
       throw new AppError(FULFILLMENT_TRADE_NOT_BOOKABLE);
     }
     // FIX-FUL-006 D-4: without a zone no window can be judged a block: booking is not available here
-    const zone = input.timeZone;
-    if (!isTimeZone(zone)) throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
+    // (the region's zone through the declared port; a failing source is the retryable port error)
+    const regionZone = await regionZoneOf(runtime, regionId);
+    if (regionZone.kind === 'UNAVAILABLE') throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+    if (regionZone.kind === 'NONE') throw new AppError(FULFILLMENT_BOOKING_POLICY_UNAVAILABLE);
+    const zone = regionZone.zone;
     const now = runtime.clock();
     // a stand-in subject: the request does not exist yet, so the decision names its future id
     const answer = await evaluatePolicy(runtime, {

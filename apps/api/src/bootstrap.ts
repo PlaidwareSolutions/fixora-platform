@@ -421,7 +421,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       policy: createFulfillmentPolicyAdapter(trustRiskFacade),
       technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
       // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
-      regionTimeZones: createRegionTimeZoneAdapter(homeIntelligence.queries),
+      regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
       pool: createCandidatePoolAdapter({
         supply: fulfillmentSupply,
         requirements: createComplianceRequirementsReader({

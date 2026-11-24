@@ -9,7 +9,14 @@ import {
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import type { TimeWindow } from '../../domain/state-machines/windows.js';
 import type { BookingOfferDto } from '../queries/booking-offer.js';
-import { ALL, FIXTURE, SCOPE, type Active, at } from './application.test-support.js';
+import {
+  ALL,
+  CHICAGO_REGION,
+  FIXTURE,
+  SCOPE,
+  type Active,
+  at,
+} from './application.test-support.js';
 import { createWorld } from './part-b.test-support.js';
 
 /**
@@ -34,12 +41,12 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
 
   const offerOf = (
     app: ReturnType<typeof build>['app'],
-    over: Partial<{ tradeCode: string | null; timeZone: string | null }> = {},
+    over: Partial<{ tradeCode: string | null; serviceRegionId: string | null }> = {},
   ): Promise<BookingOfferDto | null> =>
     app.queries.getBookingOffer({
       tradeCode: 'PLUMBING',
       scope: SCOPE,
-      timeZone: CHICAGO,
+      serviceRegionId: CHICAGO_REGION,
       ...over,
     });
 
@@ -62,7 +69,7 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
         windows,
         postalCode: '77406',
         scope: SCOPE,
-        timeZone: CHICAGO,
+        serviceRegionId: CHICAGO_REGION,
       }),
     );
   const asWindow = (w: { starts_at: string; ends_at: string }): TimeWindow => ({
@@ -247,15 +254,27 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
       ],
       ['trade not on the list', offerOf(build(TUESDAY).app, { tradeCode: 'HVAC' })],
       ['the result names no trade', offerOf(build(TUESDAY).app, { tradeCode: null })],
-      ['no zone', offerOf(build(TUESDAY).app, { timeZone: null })],
-      ['an unknown zone', offerOf(build(TUESDAY).app, { timeZone: 'Mars/Olympus' })],
+      ['no region', offerOf(build(TUESDAY).app, { serviceRegionId: null })],
+      [
+        'a region the zone port does not know',
+        offerOf(build(TUESDAY).app, { serviceRegionId: randomUUID() }),
+      ],
+      [
+        'the zone port fails',
+        offerOf(
+          world.build({
+            clock: () => TUESDAY,
+            regionTimeZones: { timeZonesOf: () => Promise.reject(new Error('home down')) },
+          }).app,
+        ),
+      ],
       ['no preview on the port', offerOf(build(TUESDAY, ALL, { noPreview: true }).app)],
       ['values unreadable', offerOf(build(TUESDAY, ALL, { valuesFail: true }).app)],
     ];
     for (const [name, answer] of cases) expect([name, await answer]).toEqual([name, null]);
   });
 
-  test('the create command refuses what the offer withholds: no zone, no blocks version', async () => {
+  test('the create command refuses what the offer withholds: no zone, a failing zone source, no blocks version', async () => {
     const { app } = build(TUESDAY);
     const block = { startsAt: at('2026-11-26T14:00:00Z'), endsAt: at('2026-11-26T18:00:00Z') };
     const noZone = await appRejection(
@@ -269,11 +288,16 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
           windows: [block],
           postalCode: '77406',
           scope: SCOPE,
-          timeZone: null,
+          serviceRegionId: randomUUID(),
         }),
       ),
     );
     expect(noZone.code).toBe('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE');
+    const failing = world.build({
+      clock: () => TUESDAY,
+      regionTimeZones: { timeZonesOf: () => Promise.reject(new Error('home down')) },
+    }).app;
+    expect((await appRejection(book(failing, [block]))).code).toBe('FULFILLMENT_PORT_UNAVAILABLE');
     const active: Active = { ...ALL };
     delete active['fulfillment.booking-blocks'];
     const noBlocks = await appRejection(book(build(TUESDAY, active).app, [block]));

@@ -2,9 +2,9 @@ import { isAppError } from '@fixora/platform-errors';
 
 /**
  * The property facts a booking reads from Home Intelligence (FIX-FUL-006 plan D-4; FIX-DIAG-010
- * hand-off H-5; ADR-0011 S4, P1): the area, the geography scope of the policy subject, whether the
- * property is archived and the IANA zone of its market (`geography.time_zone`, the wall clock of the
- * booking blocks). ONE reader for every composition (the bootstrap, the integration harness, the E2E
+ * hand-off H-5; ADR-0011 S4, P1): the area, the geography scope of the policy subject and whether
+ * the property is archived. The blocks' zone is not read here: it comes through Fulfillment's
+ * declared `RegionTimeZonePort` (FIX-TECH-020), the one zone source. ONE reader for every composition (the bootstrap, the integration harness, the E2E
  * server), so the rule cannot drift between them (lesson 7). The compositions build it over Home
  * Intelligence's `getProperty` composed on the **decision pool**: the booking handler holds its
  * request connection, and this read never waits on that pool. Taken by shape: no domain is imported.
@@ -16,7 +16,6 @@ export interface BookingAreaSources {
     readonly geography: {
       readonly service_region_id: string | null;
       readonly market_id: string | null;
-      readonly time_zone: string | null;
     };
   }>;
   getGeographyPath(
@@ -29,8 +28,6 @@ export interface BookingArea {
   readonly postalCode: string | null;
   readonly scope: unknown;
   readonly archived: boolean;
-  /** The market's IANA zone, or `null` (no market): no booking offer, and the create refuses. */
-  readonly timeZone: string | null;
 }
 
 /** `undefined` for an unknown property; every other failure propagates (S6: fails closed). */
@@ -53,7 +50,6 @@ export function createBookingAreaReader(
       postalCode: property.address?.postal_code ?? null,
       scope: { geography: path?.found === true ? path.path : {} },
       archived: property.status === 'ARCHIVED',
-      timeZone: property.geography.time_zone,
     });
   };
 }
