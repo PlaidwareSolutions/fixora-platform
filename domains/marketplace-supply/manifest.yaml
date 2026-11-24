@@ -72,6 +72,7 @@ operations:
     - GetContractorAgreement
     - ListTrades
     - ListContractorCredentials
+    - ListClaimableTechnicians
   # Section 16
   jobs:
     - CredentialExpirationScan

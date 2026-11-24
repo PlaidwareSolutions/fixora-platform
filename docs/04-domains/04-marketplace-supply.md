@@ -420,3 +420,7 @@ Proposed by the FIX-SUP-004 build; the lead accepts or drops it at merge. It add
 # Amendment 2026-11-11: FIX-CON-005
 
 - **Section 8, Queries.** `ListContractorCredentials` is added for the contractor administrator's credential screen: the credentials the company itself holds (no technician-held row), oldest first, each as `GetCredentialStatus` answers it (status, dates and a rejection reason code; no licence or policy number, decider or document key), read under the existing `credential.read` permission with the organization taken from the path; a technician's own keys do not grant it. An unknown company is `SUPPLY_CONTRACTOR_NOT_FOUND`.
+
+# Amendment 2026-11-23: FIX-VS-003 section 7.5
+
+- **Section 8, Queries.** `ListClaimableTechnicians` is added for the technician's own start of a profile: the technicians of one contractor with status `INVITED` and no person, oldest first, at most 20, each only its id, version and creation time, read under the existing `technician.self.read` permission with the organization taken from the path. It answers an empty list when the caller already has a technician record in that contractor. It ties no slot to an invitation (decision D8 of FIX-SUP-002 stands: any technician-role member of the contractor may claim any open slot).

@@ -428,6 +428,23 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         ),
     }),
     route({
+      // the open slots the caller could claim (D8), so a technician learns the id to claim; the
+      // slot holds no data, and the answer is empty once the caller has a record in this company
+      method: 'GET',
+      path: '/contractors/:contractorId/technicians/claimable',
+      operationId: 'listClaimableTechnicians',
+      permission: TECHNICIAN_SELF_READ,
+      organization: ofContractor,
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(
+          await queries.listClaimableTechnicians(
+            pathId(request, 'contractorId', 'contractor_id'),
+            actingUser(request).userId,
+          ),
+        ),
+    }),
+    route({
       method: 'GET',
       path: '/contractors/:contractorId/service-zones',
       operationId: 'getContractorServiceZones',

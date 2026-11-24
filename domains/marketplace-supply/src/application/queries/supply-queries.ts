@@ -19,6 +19,7 @@ import { readOutsideInputs } from '../commands/eligibility-inputs.js';
 import type { SupplyRuntime } from '../commands/runtime.js';
 import {
   type AvailabilityResponse,
+  type ClaimableTechniciansResponse,
   type ContractorAgreementResponse,
   type ContractorCredentialsResponse,
   type CredentialsResponse,
@@ -30,6 +31,7 @@ import {
   type TechnicianView,
   toAgreementResponse,
   toAvailabilityResponse,
+  toClaimableTechniciansResponse,
   toContractorCredentialsResponse,
   toCredentialsResponse,
   toEligibilityResponse,
@@ -39,6 +41,9 @@ import {
   toTechniciansResponse,
   toTradesResponse,
 } from './dto.js';
+
+/** The most open slots `listClaimableTechnicians` answers: the client claims the oldest. */
+export const CLAIMABLE_TECHNICIANS_LIMIT = 20;
 
 /**
  * The queries of specification section 8 (FIX-SUP-002 decisions D1, D3). Each reads on a
@@ -60,6 +65,15 @@ export interface SupplyQueries {
   ): Promise<TechniciansResponse>;
   /** The technician of a contractor who is this user (`GET .../technicians/me`). */
   getMyTechnician(contractorId: string, userId: string): Promise<TechnicianView>;
+  /**
+   * The open slots of a contractor this user could claim with `createTechnicianProfile` (decision
+   * D8): `INVITED` with no person, oldest first, at most `CLAIMABLE_TECHNICIANS_LIMIT`. Empty when
+   * the user already holds a technician record of the contractor (the unique key allows one).
+   */
+  listClaimableTechnicians(
+    contractorId: string,
+    userId: string,
+  ): Promise<ClaimableTechniciansResponse>;
   getTechnicianSkills(technicianId: string): Promise<SkillsResponse>;
   getAvailability(technicianId: string): Promise<AvailabilityResponse>;
   getServiceZones(scope: {
@@ -139,6 +153,17 @@ export function createSupplyQueries(
         const id = await runtime.app.findTechnicianIdByUser(tx, contractorId, userId);
         if (id === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
         return toTechnicianViewOf(await technicianOrThrow(tx, id));
+      }),
+
+    listClaimableTechnicians: (contractorId, userId) =>
+      read(async (tx) => {
+        if ((await runtime.app.findTechnicianIdByUser(tx, contractorId, userId)) !== undefined) {
+          return toClaimableTechniciansResponse(contractorId, []);
+        }
+        return toClaimableTechniciansResponse(
+          contractorId,
+          await runtime.app.listClaimableTechnicians(tx, contractorId, CLAIMABLE_TECHNICIANS_LIMIT),
+        );
       }),
 
     getTechnicianSkills: (technicianId) =>

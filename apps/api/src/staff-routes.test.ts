@@ -58,10 +58,12 @@ const POWER_ACTIONS = [
 /**
  * The technician self surface (technician.self.* permissions, FIX-SUP-002): the routes that declare
  * the 12-hour technician session age (ADR-0014 note of 2026-11-09, founder round 10 decision 3).
+ * `listClaimableTechnicians` (FIX-VS-003 section 7.5) took the rule from its key, as the ADR says.
  */
 const TECHNICIAN_SELF_ROUTES = [
   'createTechnicianProfile',
   'getMyTechnician',
+  'listClaimableTechnicians',
   'submitTechnicianProfile',
 ];
 

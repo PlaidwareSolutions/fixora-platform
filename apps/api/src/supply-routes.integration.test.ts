@@ -378,11 +378,12 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
           expected_version: slot.version,
         }),
         await get(tech, 'getMyTechnician', mePath),
+        await get(tech, 'listClaimableTechnicians', `/contractors/${c.id}/technicians/claimable`),
       ];
       expect(
         refused.map((r) => [r.status, r.code]),
         name,
-      ).toEqual(Array(3).fill([401, 'AUTH_SESSION_TOO_OLD']));
+      ).toEqual(Array(4).fill([401, 'AUTH_SESSION_TOO_OLD']));
     }
     // nothing was written by the refused claim: the slot is still INVITED at its version
     expect(
@@ -404,6 +405,79 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       (await get(as(c.admin, 'homeowner-29-days'), 'getTechnician', `/technicians/${slot.id}`))
         .status,
     ).toBe(200);
+  });
+
+  test('the claimable slots (FIX-VS-003 7.5): only INVITED slots with no person of that company, oldest first, at most 20, three fields; empty once the caller holds a record', async () => {
+    const c = await company();
+    const other = await company();
+    const claimablePath = `/contractors/${c.id}/technicians/claimable`;
+    const ids = (r: CallResult): string[] =>
+      (r.data.technicians as { id: string }[]).map((item) => item.id);
+
+    const first = await invitedSlot(c);
+    const taken = await invitedSlot(c);
+    const closed = await invitedSlot(c);
+    const second = await invitedSlot(c);
+    await invitedSlot(other);
+    // a slot another technician claimed, and a slot the administrator closed, are not open
+    const colleague = await member(c.id, 'technician');
+    const claimedByColleague = await post(
+      colleague,
+      'createTechnicianProfile',
+      `/technicians/${taken.id}/profile`,
+      { expected_version: taken.version },
+    );
+    expect(claimedByColleague.status).toBe(200);
+    const deactivated = await post(
+      c.admin,
+      'deactivateTechnician',
+      `/technicians/${closed.id}/deactivate`,
+      {
+        expected_version: closed.version,
+        reason_code: 'FIXTURE',
+      },
+    );
+    expect([deactivated.status, deactivated.data.status]).toEqual([200, 'INACTIVE']);
+
+    const listed = await get(c.tech, 'listClaimableTechnicians', claimablePath);
+    expect(listed.status).toBe(200);
+    expect(listed.data.contractor_id).toBe(c.id);
+    expect(ids(listed)).toEqual([first.id, second.id]);
+    for (const item of listed.data.technicians as Record<string, unknown>[]) {
+      expect(Object.keys(item).sort()).toEqual(['created_at', 'id', 'version']);
+    }
+    expect((listed.data.technicians as { version: number }[])[0]?.version).toBe(first.version);
+
+    // the colleague holds a record in this company: nothing to claim
+    const colleagueList = await get(colleague, 'listClaimableTechnicians', claimablePath);
+    expect([colleagueList.status, ids(colleagueList)]).toEqual([200, []]);
+
+    // the caller claims the oldest; their list empties, another member still sees the rest
+    const claim = await post(
+      c.tech,
+      'createTechnicianProfile',
+      `/technicians/${first.id}/profile`,
+      {
+        expected_version: first.version,
+      },
+    );
+    expect(claim.status).toBe(200);
+    expect(ids(await get(c.tech, 'listClaimableTechnicians', claimablePath))).toEqual([]);
+    const newcomer = await member(c.id, 'technician');
+    expect(ids(await get(newcomer, 'listClaimableTechnicians', claimablePath))).toEqual([
+      second.id,
+    ]);
+
+    // the bound: 22 open slots answer the oldest 20, in creation order
+    const many = await company();
+    const made: string[] = [];
+    for (let index = 0; index < 22; index += 1) made.push((await invitedSlot(many)).id);
+    const bounded = await get(
+      many.tech,
+      'listClaimableTechnicians',
+      `/contractors/${many.id}/technicians/claimable`,
+    );
+    expect(ids(bounded)).toEqual(made.slice(0, 20));
   });
 
   test('onboarding to ACTIVE over HTTP: the claim, the gates, the manual payment record and invariant 4 from real memberships', async () => {
