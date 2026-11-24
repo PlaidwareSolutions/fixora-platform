@@ -56,7 +56,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
     technicianId: w.technicianId,
   });
   const fact = (w: WorkOrder) => ({
-    visit: { assignmentId: w.assignmentId, appointmentState: 'ARRIVED' },
+    visit: { assignmentId: w.assignmentId, appointmentId: newId(), appointmentState: 'ARRIVED' },
   });
   const kindPath: Record<EvidenceKind, string> = {
     BEFORE: 'before',
@@ -159,7 +159,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
         objectKey: `work-orders/${w.id}/${kindPath[kind]}/${newId()}.jpg`,
         contentType: 'image/jpeg',
         sizeBytes: 2_048,
-        uploadedBy: newId(),
+        actor: techOf(w),
       }),
     );
     const confirmed = confirmEvidenceUpload(created, { verifiedAt: new Date(Date.now() + 60_000) });
@@ -204,6 +204,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
         installedAt: later(12),
         parts: [],
         tasks: await repo.listWorkTasks(tx, w.id),
+        scope: await scopeOf(tx, w.id),
       });
       await repo.appendInstalledPart(tx, w.id, partWrite.expectedVersion, partWrite.input);
       w = await load(tx, w.id);
@@ -411,6 +412,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
       installedAt: later(12),
       parts: [],
       tasks: [],
+      scope: await inTx((tx) => scopeOf(tx, w.id)),
     });
     // meanwhile the technician requests a change: the work order is no longer IN_PROGRESS
     await inTx((tx) => pending(tx, w));

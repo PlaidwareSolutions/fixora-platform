@@ -221,6 +221,7 @@ describe('invariant 3: no extra work needing approval proceeds without a current
       description: 'Valve',
       quantity: 1,
       installedAt: T1,
+      scope: confirmedScope(),
       parts: [],
       tasks: [],
     };
@@ -350,6 +351,7 @@ describe('invariant 6: installed parts and the final outcome are append and hist
     quantity: 1,
     installedAt: T1,
     supersedesInstalledPartId: supersedes,
+    scope: confirmedScope(),
     parts: [p1, p2],
     tasks: [],
   });

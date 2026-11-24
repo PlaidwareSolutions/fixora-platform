@@ -118,9 +118,9 @@ export function acceptWorkOrder(
   workOrder: WorkOrder,
   input: { readonly actor: ServiceActor },
 ): WorkOrderResult {
-  const result = move(workOrder, 'acceptWorkOrder');
+  assertWorkOrder(workOrder, 'acceptWorkOrder');
   requireOwnTechnician(workOrder, inputField(input, 'actor'), 'acceptWorkOrder');
-  return result;
+  return move(workOrder, 'acceptWorkOrder');
 }
 
 /** No command (A-2): the technician begins reviewing the brief. Trigger: FIX-SVC-002. */
@@ -146,9 +146,10 @@ export interface ConfirmScopeResult extends WorkOrderResult {
  */
 export function confirmScope(workOrder: WorkOrder, input: ConfirmScopeInput): ConfirmScopeResult {
   const operation = 'confirmScope';
-  const result = move(workOrder, operation);
+  assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  const result = move(workOrder, operation);
   assertScopeHistory(input.scope, workOrder.id, operation);
   assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
   assertInstant(input.confirmedAt, operation, 'confirmedAt');
@@ -171,6 +172,8 @@ export function confirmScope(workOrder: WorkOrder, input: ConfirmScopeInput): Co
  */
 export interface VisitFact {
   readonly assignmentId: string;
+  /** The live appointment of the assignment (a reschedule retires one and opens another). */
+  readonly appointmentId: string;
   /** The Fulfillment appointment state, as read. Anything not listed in `VISIT_REACHED` refuses. */
   readonly appointmentState: string;
 }
@@ -181,16 +184,99 @@ function visitMove(
   visit: unknown,
 ): WorkOrderResult {
   const result = move(workOrder, operation);
+  const appointmentId = assertVisitFact(workOrder, visit, operation);
+  const fact = visit as Record<string, unknown>;
+  const reached: readonly string[] = VISIT_REACHED[operation];
+  if (!reached.includes(fact.appointmentState as string)) throw precondition('VISIT_NOT_REACHED');
+  return Object.freeze({
+    change: result.change,
+    transition: Object.freeze({ ...result.transition, appointmentId }),
+  });
+}
+
+function assertVisitFact(workOrder: WorkOrder, visit: unknown, operation: string): string {
   assertThat(isRecord(visit), operation, 'visit', 'a visit fact');
   const fact = visit as Record<string, unknown>;
   if (fact.assignmentId !== workOrder.assignmentId) {
     throw new TypeError(`${operation}: visit must be the work order's own assignment`);
   }
-  const reached: readonly string[] = VISIT_REACHED[operation];
-  if (typeof fact.appointmentState !== 'string' || !reached.includes(fact.appointmentState)) {
-    throw precondition('VISIT_NOT_REACHED');
-  }
-  return result;
+  assertThat(isUuid(fact.appointmentId), operation, 'visit.appointmentId', 'a lowercase uuid');
+  assertThat(
+    typeof fact.appointmentState === 'string',
+    operation,
+    'visit.appointmentState',
+    'a string',
+  );
+  return fact.appointmentId as string;
+}
+
+/** The visit moves in chain order; each starts from the state the previous one enters. */
+export const VISIT_MOVES: readonly VisitOperation[] = Object.freeze([
+  'recordVisitScheduled',
+  'recordTechnicianEnRoute',
+  'recordTechnicianArrived',
+]);
+
+/**
+ * How far along the visit chain a work order is: 0 at `SCOPE_CONFIRMED`, 3 at `ARRIVED` and every
+ * state reachable only through it, -1 before `SCOPE_CONFIRMED`. A test derives the same levels from
+ * the transition table.
+ */
+const VISIT_LEVEL: Readonly<Record<WorkOrderState, number>> = Object.freeze({
+  CREATED: -1,
+  ACCEPTED: -1,
+  TECH_REVIEW: -1,
+  SCOPE_CONFIRMED: 0,
+  SCHEDULED: 1,
+  EN_ROUTE: 2,
+  ARRIVED: 3,
+  IN_PROGRESS: 3,
+  COMPLETED: 3,
+  CUSTOMER_REVIEW: 3,
+  CLOSED: 3,
+  SCOPE_CHANGE_PENDING: 3,
+  CUSTOMER_APPROVED: 3,
+  CUSTOMER_REJECTED: 3,
+  CANCELLED: 3,
+});
+
+export type VisitCatchUpReason =
+  /** `moves` is not empty: run them in order, each under the version the previous save returned. */
+  | 'DUE'
+  /** The work order is already at or past every move the visit has reached: nothing to do. */
+  | 'ALREADY_DONE'
+  /**
+   * The work order has not reached `SCOPE_CONFIRMED`: nothing can move now. Not done and not lost:
+   * the `ConfirmScope` command (FIX-SVC-002) runs this helper again after it confirms the scope.
+   */
+  | 'WORK_ORDER_BEHIND'
+  /** The appointment has not reached a visit state (or is retired, cancelled, a no-show, unknown). */
+  | 'VISIT_NOT_REACHED';
+
+export interface VisitCatchUp {
+  readonly moves: readonly VisitOperation[];
+  readonly reason: VisitCatchUpReason;
+}
+
+/**
+ * Review M1: the visit moves now due for a work order, given the Fulfillment fact of its live
+ * appointment. Lets a caller tell "already at or past this move" from "not yet at the state the move
+ * starts from", which the operations' single refusal code cannot.
+ */
+export function dueVisitMoves(workOrder: WorkOrder, visit: VisitFact): VisitCatchUp {
+  const operation = 'dueVisitMoves';
+  assertWorkOrder(workOrder, operation);
+  assertVisitFact(workOrder, visit, operation);
+  const visitLevel = VISIT_MOVES.filter((m) =>
+    (VISIT_REACHED[m] as readonly string[]).includes(visit.appointmentState),
+  ).length;
+  const level = VISIT_LEVEL[workOrder.state];
+  const result = (moves: readonly VisitOperation[], reason: VisitCatchUpReason): VisitCatchUp =>
+    Object.freeze({ moves: Object.freeze([...moves]), reason });
+  if (visitLevel === 0) return result([], 'VISIT_NOT_REACHED');
+  if (level < 0) return result([], 'WORK_ORDER_BEHIND');
+  if (level >= visitLevel) return result([], 'ALREADY_DONE');
+  return result(VISIT_MOVES.slice(level, visitLevel), 'DUE');
 }
 
 /** No command: the appointment is scheduled (or further). Trigger: FIX-SVC-002 after `confirmScope`. */
@@ -214,9 +300,9 @@ export function startWork(
   workOrder: WorkOrder,
   input: { readonly actor: ServiceActor },
 ): WorkOrderResult {
-  const result = move(workOrder, 'startWork');
+  assertWorkOrder(workOrder, 'startWork');
   requireOwnTechnician(workOrder, inputField(input, 'actor'), 'startWork');
-  return result;
+  return move(workOrder, 'startWork');
 }
 
 export interface CompleteWorkInput {
@@ -238,9 +324,10 @@ export interface CompleteWorkResult extends WorkOrderResult {
 /** `CompleteWork` (invariant 5): the configured evidence conditions must hold (decision D-7). */
 export function completeWork(workOrder: WorkOrder, input: CompleteWorkInput): CompleteWorkResult {
   const operation = 'completeWork';
-  const result = move(workOrder, operation);
+  assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  const result = move(workOrder, operation);
   assertInstant(input.completedAt, operation, 'completedAt');
   const conditionsApplied = requireCompletionConditions(
     input.conditions,
@@ -322,9 +409,10 @@ export function requestScopeChange(
   input: RequestScopeChangeInput,
 ): RequestScopeChangeResult {
   const operation = 'requestScopeChange';
-  const result = move(workOrder, operation);
+  assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  const result = move(workOrder, operation);
   assertScopeHistory(input.scope, workOrder.id, operation);
   assertThat(isUuid(input.proposedScopeVersionId), operation, 'proposedScopeVersionId', 'a uuid');
   assertThat(input.id === undefined || isUuid(input.id), operation, 'id', 'a lowercase uuid');
@@ -382,14 +470,15 @@ function decide(
   operation: 'approveScopeChange' | 'rejectScopeChange',
   status: ScopeChangeDecision,
 ): DecideScopeChangeResult {
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const userId = requirePerson(input.actor, operation);
   const woResult = move(workOrder, operation);
   assertAggregate(scopeChange, operation, 'scopeChange');
   if (scopeChange.workOrderId !== workOrder.id) {
     throw new TypeError(`${operation}: scopeChange must be the work order's own`);
   }
   const changeTo = moveTarget(SCOPE_CHANGE_MACHINE, scopeChange.status, operation);
-  assertThat(isRecord(input), operation, 'input', 'an object');
-  const userId = requirePerson(input.actor, operation);
   assertScopeHistory(input.scope, workOrder.id, operation);
   assertThat(
     Number.isSafeInteger(input.expectedChangeVersion),
@@ -475,10 +564,11 @@ function afterRejection(
   input: AfterRejectionInput,
   operation: 'resumeAfterRejection' | 'cancelAfterRejection',
 ): AfterRejectionResult {
-  const result = move(workOrder, operation);
+  assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   const chosenByTechnicianId = requireOwnTechnician(workOrder, input.chosenBy, operation);
   const confirmedByUserId = requirePerson(input.confirmedBy, operation, 'confirmedBy');
+  const result = move(workOrder, operation);
   assertScopeHistory(input.scope, workOrder.id, operation);
   if (pendingScopeChange(input.scope) !== undefined)
     throw precondition('SCOPE_CHANGE_STILL_PENDING');

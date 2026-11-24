@@ -12,6 +12,7 @@ import {
 } from '../value-objects/vocabulary.js';
 import { confirmEvidenceUpload, rejectEvidenceUpload } from './evidence-operations.js';
 import {
+  APPOINTMENT_ID,
   ASSIGNMENT_ID,
   HOMEOWNER,
   STAFF,
@@ -180,7 +181,13 @@ describe('every machine is well formed', () => {
 // Drivers: every operation with context that satisfies every other rule. A Record keyed by the
 // operation union fails to compile when an operation is added without a driver.
 
-const arrived = { visit: { assignmentId: ASSIGNMENT_ID, appointmentState: 'ARRIVED' } };
+const arrived = {
+  visit: {
+    assignmentId: ASSIGNMENT_ID,
+    appointmentId: APPOINTMENT_ID,
+    appointmentState: 'ARRIVED',
+  },
+};
 const decision = {
   actor: HOMEOWNER,
   expectedChangeVersion: 3,
@@ -311,20 +318,32 @@ describe('every (state, operation) pair is driven through the real operation', (
     });
   });
 
-  test('every state pair of every machine is asserted legal or refused', () => {
+  test('every state pair of every machine is legal exactly where an independent source says (review m7)', () => {
+    // WorkOrder: the arrows of specification section 5, parsed from the specification itself;
+    // ScopeChange and CompletionEvidence: the pairs written out here from plan section 3
+    const expected: Record<string, ReadonlySet<string>> = {
+      WorkOrder: new Set(SPEC_EDGES),
+      ScopeChange: new Set(['PENDING>APPROVED', 'PENDING>REJECTED']),
+      CompletionEvidence: new Set(['PENDING_UPLOAD>UPLOADED', 'PENDING_UPLOAD>REJECTED']),
+    };
     let seen = 0;
+    let legal = 0;
     for (const machine of MACHINES as readonly MachineDefinition<string, string>[]) {
-      const legalPairs = new Set(machine.transitions.map((t) => `${t.from}>${t.to}`));
+      const pairs = expected[machine.aggregate];
+      if (pairs === undefined) throw new Error(`no source for ${machine.aggregate}`);
       for (const from of machine.states) {
         for (const to of machine.states) {
+          const isExpected = pairs.has(`${from}>${to}`);
           expect(isLegalMove(machine, from, to), `${machine.aggregate} ${from}>${to}`).toBe(
-            legalPairs.has(`${from}>${to}`),
+            isExpected,
           );
           seen += 1;
+          if (isExpected) legal += 1;
         }
       }
     }
     expect(seen).toBe(15 ** 2 + 3 ** 2 + 3 ** 2);
+    expect(legal).toBe(16 + 2 + 2);
   });
 
   test('a refusal names the machine, the state and the operation, and nothing else', () => {

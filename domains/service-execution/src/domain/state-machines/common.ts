@@ -28,6 +28,8 @@ export interface TransitionRecord {
   readonly versionRead: number;
   readonly from: string;
   readonly to: string;
+  /** Set by the visit moves only: the live appointment whose fact the move followed (review m6). */
+  readonly appointmentId?: string;
 }
 
 /**

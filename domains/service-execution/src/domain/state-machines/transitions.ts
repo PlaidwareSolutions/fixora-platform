@@ -172,7 +172,7 @@ export function isLegalMove<State extends string, Operation extends string>(
  * before the person confirms the path.
  */
 export const CHILD_WRITE_STATES = Object.freeze({
-  finding: Object.freeze(['TECH_REVIEW', 'IN_PROGRESS'] as const),
+  finding: Object.freeze(['TECH_REVIEW', 'ARRIVED', 'IN_PROGRESS'] as const),
   scopeVersion: Object.freeze(['TECH_REVIEW', 'IN_PROGRESS'] as const),
   workTask: Object.freeze(['IN_PROGRESS'] as const),
   installedPart: Object.freeze(['IN_PROGRESS'] as const),

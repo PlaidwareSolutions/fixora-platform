@@ -84,11 +84,34 @@ describe('FIX-SVC-001: the WorkOrder aggregate', () => {
 
     test('a save moves the state under the version; a stale save is VERSION_CONFLICT; state_changed_at moves only with the state', async () => {
       const created = await inTx((tx) => createWorkOrder(tx));
+      // state_changed_at compared in SQL at full (microsecond) precision: a JavaScript Date keeps
+      // milliseconds only, so two transactions in the same millisecond would compare equal there
+      const instant = (id: string) =>
+        inTx(
+          async (tx) =>
+            (
+              await tx.query<{ at: string }>(
+                'SELECT state_changed_at::text AS at FROM service.work_orders WHERE id = $1',
+                [id],
+              )
+            ).rows[0]?.at,
+        );
+      const createdAt = await instant(created.id);
       const accepted = await inTx((tx) =>
         repo.saveWorkOrder(tx, { id: created.id, state: 'ACCEPTED', version: 1 }),
       );
       expect(accepted).toMatchObject({ state: 'ACCEPTED', version: 2 });
-      expect(accepted.stateChangedAt.getTime()).toBeGreaterThan(created.stateChangedAt.getTime());
+      const moved = await inTx(
+        async (tx) =>
+          (
+            await tx.query<{ moved: boolean }>(
+              'SELECT state_changed_at > $2::timestamptz AS moved FROM service.work_orders WHERE id = $1',
+              [created.id, createdAt ?? null],
+            )
+          ).rows[0]?.moved,
+      );
+      expect(createdAt).toBeDefined();
+      expect(moved).toBe(true);
       const same = await inTx((tx) =>
         repo.saveWorkOrder(tx, { id: created.id, state: 'ACCEPTED', version: 2 }),
       );

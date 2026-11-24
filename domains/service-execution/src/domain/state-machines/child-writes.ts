@@ -93,8 +93,8 @@ export function prepareFinding(
   const operation = 'prepareFinding';
   assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  requireChildWriteState(workOrder, 'finding');
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  requireChildWriteState(workOrder, 'finding');
   assertOwnRows(input.findings, workOrder.id, operation, 'findings');
   const supersedes = supersedesOf(input.supersedesFindingId, operation, 'supersedesFindingId');
   requireSupersedable(input.findings, supersedes, (f) => f.supersedesFindingId);
@@ -123,8 +123,8 @@ export function prepareScopeVersion(
   const operation = 'prepareScopeVersion';
   assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  requireChildWriteState(workOrder, 'scopeVersion');
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  requireChildWriteState(workOrder, 'scopeVersion');
   assertScopeHistory(input.scope, workOrder.id, operation);
   const basedOn = supersedesOf(input.basedOnScopeVersionId, operation, 'basedOnScopeVersionId');
   const required =
@@ -158,8 +158,8 @@ export function prepareWorkTask(
   const operation = 'prepareWorkTask';
   assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  requireChildWriteState(workOrder, 'workTask');
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  requireChildWriteState(workOrder, 'workTask');
   assertScopeHistory(input.scope, workOrder.id, operation);
   assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
   const authorised = authorisedScopeVersion(input.scope);
@@ -174,7 +174,10 @@ export function prepareWorkTask(
 
 /**
  * Invariants 3 and 6: a part is installed only while work is in progress; a task it names is a task
- * of this work order; a correction supersedes an existing, not yet superseded part.
+ * of this work order performed under the current authorised scope version; a correction supersedes
+ * an existing, not yet superseded part. A part with no task names no scope version: it is recorded
+ * while the work order is `IN_PROGRESS`, which is reachable only with a confirmed or approved scope;
+ * whether a part must name a task is FIX-SVC-002's (plan section 8).
  */
 export function prepareInstalledPart(
   workOrder: WorkOrder,
@@ -182,18 +185,28 @@ export function prepareInstalledPart(
     readonly actor: ServiceActor;
     readonly parts: readonly InstalledPart[];
     readonly tasks: readonly WorkTask[];
+    readonly scope: ScopeHistory;
   },
 ): ChildWrite<NewInstalledPart> {
   const operation = 'prepareInstalledPart';
   assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  requireChildWriteState(workOrder, 'installedPart');
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  requireChildWriteState(workOrder, 'installedPart');
   assertOwnRows(input.parts, workOrder.id, operation, 'parts');
   assertOwnRows(input.tasks, workOrder.id, operation, 'tasks');
   const workTaskId = supersedesOf(input.workTaskId, operation, 'workTaskId');
-  if (workTaskId !== null && !input.tasks.some((t) => t.id === workTaskId)) {
-    throw new TypeError(`${operation}: workTaskId must name a task of this work order`);
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  if (workTaskId !== null) {
+    const named = input.tasks.find((t) => t.id === workTaskId);
+    if (named === undefined) {
+      throw new TypeError(`${operation}: workTaskId must name a task of this work order`);
+    }
+    // invariant 3 (review m3): a part fitted under a task is fitted under the task's scope version,
+    // which must still be the current authorised one
+    if (authorisedScopeVersion(input.scope)?.id !== named.scopeVersionId) {
+      throw new AppError(SERVICE_SCOPE_APPROVAL_REQUIRED);
+    }
   }
   const supersedes = supersedesOf(
     input.supersedesInstalledPartId,
@@ -276,15 +289,29 @@ export function prepareCustomerSignoff(
 
 /**
  * The metadata row of a work-order evidence object (decision D-10): only while the technician is on
- * site and the work is not complete. Size and type limits are OD-SVC-001-01's and FIX-SVC-002's.
+ * site and the work is not complete, attached by the work order's own technician (`uploadedBy`). Size and type limits are OD-SVC-001-01's and FIX-SVC-002's.
  */
 export function prepareEvidence(
   workOrder: WorkOrder,
-  input: Omit<NewCompletionEvidence, 'workOrderId'>,
+  input: Omit<NewCompletionEvidence, 'workOrderId' | 'uploadedBy'> & {
+    readonly actor: ServiceActor;
+  },
 ): NewCompletionEvidence {
   const operation = 'prepareEvidence';
   assertWorkOrder(workOrder, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
+  // decision D-9 (review m2): evidence counts toward completion, so only the work order's own
+  // technician attaches it; no decided source lets a person attach work-order evidence
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
   requireChildWriteState(workOrder, 'evidence');
-  return Object.freeze({ ...input, workOrderId: workOrder.id });
+  return Object.freeze({
+    evidenceKind: input.evidenceKind,
+    bucket: input.bucket,
+    objectKey: input.objectKey,
+    contentType: input.contentType,
+    sizeBytes: input.sizeBytes,
+    ...(input.id === undefined ? {} : { id: input.id }),
+    workOrderId: workOrder.id,
+    uploadedBy: technicianId,
+  });
 }

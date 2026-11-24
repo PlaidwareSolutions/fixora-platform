@@ -349,3 +349,11 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-24: FIX-SVC-003 (correction W5-C7)
+
+Recorded under founder round 17, OD-W5-01 option A (correction W5-C7: the specification amendments land as dated notes with wording closed at planning; `docs/01-business/founder-decisions/founder-round-17.md`). The text above is unchanged and reads together with this note. The note adds no state and no command; it records what the FIX-SVC-003 plan decided for sections 5, 7 and 10 (`docs/implementation/FIX-SVC-003-plan.md`, decisions D-3 and D-4; outline A-1, A-2 and G-8).
+
+- **Section 5, the visit states and Marketplace Fulfillment.** Fulfillment's `Appointment` stays the authority for the visit. The work order's `SCOPE_CONFIRMED -> SCHEDULED`, `SCHEDULED -> EN_ROUTE` and `EN_ROUTE -> ARRIVED` follow the state of the assignment's live appointment, read through the Fulfillment port: each is taken only once the appointment has reached it (`SCHEDULED` at `SCHEDULED`, `CONFIRMED`, `EN_ROUTE` or `ARRIVED`; `EN_ROUTE` at `EN_ROUTE` or `ARRIVED`; `ARRIVED` at `ARRIVED`), one move at a time. A work order whose appointment ran ahead (the appointment is scheduled at assignment, before the technician's review) catches up after `SCOPE_CONFIRMED`; no state of the chain is skipped.
+- **Section 10, consumed events.** `TECHNICIAN_EN_ROUTE` is not consumed. The `TECHNICIAN_ARRIVED` consumer applies, in order, the visit moves still due for the work order; `ConfirmScope` applies the ones already due when it confirms the scope.
+- **Moves with no command of their own (section 7; this bullet adds no command to the section 7 table).** `ACCEPTED -> TECH_REVIEW`, the three visit moves, `COMPLETED -> CUSTOMER_REVIEW` and `CUSTOMER_APPROVED -> IN_PROGRESS` are explicit domain operations without a command of their own; the commands and consumers that run them are named by the FIX-SVC-002 and FIX-SVC-004 plans. `CUSTOMER_REJECTED -> IN_PROGRESS` and `CUSTOMER_REJECTED -> CANCELLED` are taken on the technician's recorded choice, confirmed by a person (OD-W5-06 option A).

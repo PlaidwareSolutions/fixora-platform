@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { WORK_ORDER_STATES } from '../value-objects/vocabulary.js';
 import {
+  APPOINTMENT_ID,
   ASSIGNMENT_ID,
   CHANGE_ID,
   HOMEOWNER,
@@ -91,6 +92,25 @@ describe('technician operations need the work order own technician (D-9)', () =>
     expect(codeOf(work).code).toBe('SERVICE_ACTOR_NOT_PERMITTED');
   });
 
+  test('the actor is checked before the state, so a wrong actor learns nothing about it (review m5b)', () => {
+    for (const state of WORK_ORDER_STATES) {
+      expect(codeOf(() => startWork(workOrder(state), { actor: OTHER_TECH })).code).toBe(
+        'SERVICE_ACTOR_NOT_PERMITTED',
+      );
+      expect(
+        codeOf(() =>
+          approveScopeChange(workOrder(state), change('PENDING', V1, V2), {
+            actor: TECH,
+            expectedChangeVersion: 3,
+            proposedScopeVersionId: V2,
+            scope: withChange('PENDING'),
+            decidedAt: T1,
+          }),
+        ).code,
+      ).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    }
+  });
+
   test('a malformed actor is the caller fault (TypeError)', () => {
     expect(() => acceptWorkOrder(workOrder('CREATED'), { actor: { kind: 'AI' } as never })).toThrow(
       TypeError,
@@ -112,7 +132,7 @@ describe('the visit moves follow the Fulfillment appointment (D-3, outline G-8)'
     'UNKNOWN',
   ];
   const fact = (appointmentState: string) => ({
-    visit: { assignmentId: ASSIGNMENT_ID, appointmentState },
+    visit: { assignmentId: ASSIGNMENT_ID, appointmentId: APPOINTMENT_ID, appointmentState },
   });
 
   test.each([
@@ -154,7 +174,11 @@ describe('the visit moves follow the Fulfillment appointment (D-3, outline G-8)'
   test("a fact of another assignment is the caller's error", () => {
     expect(() =>
       recordVisitScheduled(workOrder('SCOPE_CONFIRMED'), {
-        visit: { assignmentId: REQUEST_ID, appointmentState: 'SCHEDULED' },
+        visit: {
+          assignmentId: REQUEST_ID,
+          appointmentId: APPOINTMENT_ID,
+          appointmentState: 'SCHEDULED',
+        },
       }),
     ).toThrow(TypeError);
   });

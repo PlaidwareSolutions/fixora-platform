@@ -12,13 +12,16 @@ import {
 } from './child-writes.js';
 import {
   HOMEOWNER_ID,
+  OTHER_TECH,
   OTHER_WORK_ORDER_ID,
+  STAFF,
   STAFF_ID,
   T1,
   T2,
   TECH,
   TECH_ID,
   V1,
+  V2,
   WORK_ORDER_ID,
   codeOf,
   completion,
@@ -26,6 +29,7 @@ import {
   draftScope,
   signoff,
   task,
+  withChange,
   workOrder,
 } from './fixtures.test-support.js';
 import { CHILD_WRITE_STATES, type ChildRecord } from './transitions.js';
@@ -62,6 +66,7 @@ const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
       description: 'x',
       quantity: 1,
       installedAt: T1,
+      scope: confirmedScope(),
       parts: [],
       tasks: [],
     }),
@@ -86,7 +91,7 @@ const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
       objectKey: `work-orders/${WORK_ORDER_ID}/before/a.jpg`,
       contentType: 'image/jpeg',
       sizeBytes: 10,
-      uploadedBy: TECH_ID,
+      actor: TECH,
     }),
 };
 
@@ -113,7 +118,7 @@ describe('each child record is written only in its listed states', () => {
 
   test('the table is as planned (D-12)', () => {
     expect(CHILD_WRITE_STATES).toEqual({
-      finding: ['TECH_REVIEW', 'IN_PROGRESS'],
+      finding: ['TECH_REVIEW', 'ARRIVED', 'IN_PROGRESS'],
       scopeVersion: ['TECH_REVIEW', 'IN_PROGRESS'],
       workTask: ['IN_PROGRESS'],
       installedPart: ['IN_PROGRESS'],
@@ -185,6 +190,7 @@ describe('parts name a task of the same work order', () => {
       description: 'x',
       quantity: 1,
       installedAt: T1,
+      scope: confirmedScope(),
       parts: [],
       tasks: [t],
     };
@@ -201,5 +207,88 @@ describe('parts name a task of the same work order', () => {
         tasks: [{ ...t, workOrderId: OTHER_WORK_ORDER_ID }],
       }),
     ).toThrow(TypeError);
+  });
+});
+
+describe('evidence is attached by the work order own technician (D-9, review m2)', () => {
+  const input = {
+    evidenceKind: 'BEFORE' as const,
+    bucket: 'fixora-test',
+    objectKey: `work-orders/${WORK_ORDER_ID}/before/a.jpg`,
+    contentType: 'image/jpeg',
+    sizeBytes: 10,
+  };
+
+  test('the uploader is the technician; any other actor is refused', () => {
+    expect(prepareEvidence(workOrder('IN_PROGRESS'), { ...input, actor: TECH }).uploadedBy).toBe(
+      TECH_ID,
+    );
+    for (const actor of [OTHER_TECH, STAFF]) {
+      expect(
+        codeOf(() => prepareEvidence(workOrder('IN_PROGRESS'), { ...input, actor })).code,
+      ).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    }
+  });
+
+  test('a caller-supplied uploadedBy is not carried through', () => {
+    const prepared = prepareEvidence(workOrder('IN_PROGRESS'), {
+      ...input,
+      actor: TECH,
+      ...({ uploadedBy: STAFF_ID } as object),
+    });
+    expect(prepared.uploadedBy).toBe(TECH_ID);
+  });
+});
+
+describe('a wrong actor learns nothing about the state (review m5b)', () => {
+  test('the actor is checked before the state gate', () => {
+    expect(
+      codeOf(() =>
+        prepareFinding(workOrder('CLOSED'), {
+          actor: OTHER_TECH,
+          description: 'x',
+          observedAt: T1,
+          findings: [],
+        }),
+      ).code,
+    ).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+  });
+});
+
+describe('a part under a task is under the current authorised scope (invariant 3, review m3)', () => {
+  const base = {
+    actor: TECH,
+    description: 'x',
+    quantity: 1,
+    installedAt: T1,
+    parts: [],
+    scope: withChange('APPROVED'),
+  };
+
+  test('a task under the approved version is accepted; one under the superseded version is refused', () => {
+    const current = task(1, V2);
+    const older = task(2, V1);
+    expect(
+      prepareInstalledPart(workOrder('IN_PROGRESS'), {
+        ...base,
+        tasks: [current, older],
+        workTaskId: current.id,
+      }).input.workTaskId,
+    ).toBe(current.id);
+    expect(
+      codeOf(() =>
+        prepareInstalledPart(workOrder('IN_PROGRESS'), {
+          ...base,
+          tasks: [current, older],
+          workTaskId: older.id,
+        }),
+      ).code,
+    ).toBe('SERVICE_SCOPE_APPROVAL_REQUIRED');
+  });
+
+  test('a part with no task is accepted while work is in progress', () => {
+    expect(
+      prepareInstalledPart(workOrder('IN_PROGRESS'), { ...base, tasks: [] }).input.workTaskId,
+    ).toBe(null);
   });
 });
