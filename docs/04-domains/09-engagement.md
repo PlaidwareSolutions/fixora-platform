@@ -344,3 +344,11 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-24: FIX-ENG-001 (founder round 19)
+
+Recorded under founder round 19, OD-W7-01 option A (correction W7-C11: the specification amendments land as dated notes with wording closed at planning; `docs/01-business/founder-decisions/founder-round-19.md`). The text above is unchanged and reads together with this note. The note adds no entity, state, command or event; it records what round 19 decided and what the FIX-ENG-001 plan (`docs/implementation/FIX-ENG-001-plan.md`, decisions D-2, D-4, D-9, D-11) therefore did not build.
+
+- **Entities of section 3 not built in Wave 7.** `Conversation` and `Message` are not built while OD-W7-11 (conversations) is open; its placeholder is "no conversation table, command or route". `Referral` is not built: round 19 moved referrals to Wave 9 with Growth (OD-W7-06). The section 3 table still lists them; each arrives with its decision.
+- **Channels.** Round 19 (OD-W7-03) chose in-app plus email. The `engagement` schema holds only `IN_APP` and `EMAIL`; nothing exists for text messages or phone push. Email stays switched off until counsel answers (OD-W7-12) and a provider is chosen (OD-W7-15).
+- **Section 5, the Review machine.** Round 19 (OD-W7-06 option A) decided private feedback to Fixora only: no star score, nothing published, nothing shown to the contractor as a rating. "Nothing published" rules out `PUBLISHED`. It does not by itself rule out moderation: section 11 names Trust & Risk moderation for complaints and abuse, and private feedback could need it. `MODERATED` is not built because no moderation flow for private feedback is decided; FIX-ENG-003 carries the question. The stored states are `REQUESTED` and `SUBMITTED`, and no review can be `SUBMITTED` until the founder names the feedback questions (OD-ENG-001-01).

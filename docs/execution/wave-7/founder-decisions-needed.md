@@ -300,6 +300,21 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Recording any feedback content: `SubmitReview` in FIX-ENG-002 and the feedback part of FIX-HO-014. Not FIX-ENG-001.
 - **Placeholder until decided (fails closed).** `engagement.reviews` has no answer column, so no feedback content can be stored; `SubmitReview` refuses with a stable code until an expand migration adds the founder's questions. A request may be recorded; nothing is shown to anyone.
 
+### OD-ENG-001-02 Who builds the Engagement section of the privacy export (lead; raised by the FIX-ENG-001 review)
+
+- **Question.** FIX-ID-006 Part C builds the privacy export from one section per domain: each domain consumes `PRIVACY_EXPORT_REQUESTED` and writes its own section, and Identity's preparation job marks an export `FAILED` if an expected section is missing (FIX-ID-006 plan C2 to C4). From FIX-ENG-001 on, Engagement holds personal records by user id (notifications, delivery attempts, preference projections, suppressions, review requests). No Wave 7 row names the Engagement section: FIX-ENG-004 consumes `PRIVACY_EXPORT_READY` and `USER_DELETION_DUE` but not `PRIVACY_EXPORT_REQUESTED`.
+- **Blocks.** A complete privacy export once Engagement holds real users' rows. Not FIX-ENG-001 (no real user's row exists).
+- **Options.** (A) FIX-ENG-004 Part A adds the `PRIVACY_EXPORT_REQUESTED` consumer and the Engagement section, and Identity's expected-section list gains `engagement` in the same change. (B) A new row in Wave 7. (C) Defer to Wave 8.
+- **Engineering recommendation.** A: FIX-ENG-004 already builds Engagement's consumers and its erasure participant; export and erasure belong together (ADR-0017, FD-14 statement 3). The expected-section list must change in the same release as the consumer, or every export fails.
+- **Placeholder until decided (fails closed).** The export carries no Engagement section; no real user's data may be held in `engagement` in an environment where export is live for real users. (Today every account is a test account.)
+
+### OD-ENG-001-03 Lifting a suppression, and what it attaches to (founder with counsel; raised by the FIX-ENG-001 review)
+
+- **Question.** Who may lift a suppression and how (the person, Fixora staff through an audited path, or nobody)? Does a suppression attach to the person or to a specific contact address, so that a hard bounce on an old address does not shut out a newly verified one once FIX-ID-008 exists? Must a person be able to opt back in after a stop or a complaint?
+- **Why.** The specification names only `CreateSuppression`. FIX-ENG-001 builds no lift and keys a suppression by user and channel (Engagement holds no address). "Never broaden contact eligibility" (specification section 17) makes no-lift the fail-closed interim, not a decided rule.
+- **Blocks.** Any lift or opt-back-in path (FIX-ENG-003 transition, FIX-ENG-002 command); an address-scoped suppression (FIX-ENG-006 with FIX-ID-008).
+- **Placeholder until decided (fails closed).** No lift operation exists: a suppression stays in force. Added to the counsel annex (`counsel-annex-messaging-2026-11.md`, M-5 item 4).
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.
