@@ -61,7 +61,9 @@
  * the D13 rules (`rules.mjs`) to the live state, each domain by hostname and kind. A service's
  * `sealedVariables` (FIX-HO-001 D8) are the owner's: never written, read live by presence only (never
  * reported as "not in the manifest"), and each one absent while the service's provider selector holds
- * its sealing value (`SEALED_SELECTORS`: `stytch`, and `anthropic` on the AI worker) is `RAILWAY_DRIFT`.
+ * its sealing value (`SEALED_SELECTORS`: `stytch`, `anthropic` on the AI worker, and any `R2_BUCKET` for
+ * the two R2 credentials) is `RAILWAY_DRIFT`; `apply` refuses to write `R2_BUCKET` to a configured
+ * service before those two are sealed (FIX-DIAG-009 D-15, seal then apply).
  *
  * Every CLI call goes through an injectable runner, so the tests never call Railway; each call is
  * given its stdin explicitly (an edit its patch, every other call empty input), so none reads the
@@ -79,6 +81,8 @@ import {
   LIMIT_SETTINGS,
   RAILWAY_ENVIRONMENTS,
   SEALED_SELECTORS,
+  STORAGE_SEALED_NAMES,
+  selectorHolds,
   customDomainsOf,
   isPort,
   SETTING_PATHS,
@@ -721,17 +725,24 @@ function drift(live, desired) {
   for (const key of Object.keys(live.variables)) {
     if (!Object.hasOwn(desired.variables, key)) fail(`variable ${key} is not in the manifest`);
   }
-  // FIX-HO-001 D8: with the provider selected, an absent sealed variable would stop the service
-  const selected = SEALED_SELECTORS.find(
-    ({ key, value }) => desired.variables[key] === value || live.variables[key] === value,
-  );
-  if (selected !== undefined) {
-    for (const name of sealedNamesOf(desired)) {
-      if (!(live.sealedPresent ?? []).includes(name)) {
-        fail(
-          `sealed variable ${name} is not set while ${selected.key} is ${selected.value}; the owner sets it (FIX-HO-001 D8)`,
-        );
-      }
+  // FIX-HO-001 D8: with the provider selected, an absent sealed variable would stop the service.
+  // A selector names the sealed variables it needs (FIX-DIAG-009 D-15: R2_BUCKET, the two R2
+  // credentials) or, without a list, every sealed variable of the service; each name is reported once.
+  const reported = new Set();
+  for (const selected of SEALED_SELECTORS) {
+    if (!selectorHolds(selected, desired.variables) && !selectorHolds(selected, live.variables)) {
+      continue;
+    }
+    const names = (selected.names ?? sealedNamesOf(desired)).filter((name) =>
+      sealedNamesOf(desired).includes(name),
+    );
+    for (const name of names) {
+      if (reported.has(name) || (live.sealedPresent ?? []).includes(name)) continue;
+      reported.add(name);
+      const value = selected.value === '*' ? 'set' : selected.value;
+      fail(
+        `sealed variable ${name} is not set while ${selected.key} is ${value}; the owner sets it (FIX-HO-001 D8)`,
+      );
     }
   }
   // A missing or unresolved target port is already a RAILWAY_PORT finding of checkService.
@@ -744,6 +755,27 @@ function drift(live, desired) {
     }
   }
   return findings;
+}
+
+/**
+ * FIX-DIAG-009 D-15: the services whose `R2_BUCKET` this apply would write while either sealed R2
+ * credential is absent live, with the absent names (never a value). A service whose live bucket
+ * already equals the manifest's is not refused: nothing about its storage changes.
+ */
+export function sealFirstRefusals(live, manifest) {
+  const refusals = [];
+  for (const desired of manifest.services) {
+    if (desired.template !== undefined || desired.variables?.R2_BUCKET === undefined) continue;
+    const sealed = sealedNamesOf(desired);
+    if (!STORAGE_SEALED_NAMES.every((name) => sealed.includes(name))) continue;
+    const stored = live.services.get(desired.name)?.settings?.variables ?? {};
+    // a service this apply creates, or one no apply has configured yet, runs nothing to stop
+    if (Object.keys(stored).length === 0) continue;
+    if (variableValue(stored.R2_BUCKET) === desired.variables.R2_BUCKET) continue;
+    const absent = STORAGE_SEALED_NAMES.filter((name) => !Object.hasOwn(stored, name));
+    if (absent.length > 0) refusals.push({ service: desired.name, names: absent });
+  }
+  return refusals;
 }
 
 /** D13 against the live project. */
@@ -1138,6 +1170,17 @@ function applyMode(runner, ids, manifest, context, out) {
   // Domains and TCP proxies are read once, before the sources: no other step depends on them.
   const reread = () => readLive(runner, ids, { ingress: false });
   let live = reread();
+
+  // FIX-DIAG-009 D-15: seal, then apply. A storage set written to a running service before the
+  // owner's sealed R2 credentials exist would stop it (a partial storage set refuses to start). Read
+  // before any creation: a service this run creates has nothing running to stop
+  const unsealed = sealFirstRefusals(live, manifest);
+  if (unsealed.length > 0) {
+    throw new Refusal(
+      `seal first: ${unsealed.map(({ service, names }) => `${service} (${names.join(', ')})`).join('; ')} not set live; the owner seals them before apply writes R2_BUCKET`,
+      1,
+    );
+  }
 
   // Creation: after each one only the service list is read again, never the whole project.
   let entries = [...live.services].map(([name, { id }]) => ({ id, name }));

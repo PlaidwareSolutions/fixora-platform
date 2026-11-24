@@ -643,12 +643,16 @@ describe('deploy/railway/development.json', () => {
     }
     assert.ok(context.keys.get('fixora-ai-worker').required.has('REDIS_URL'));
     // FIX-VS-002 Part 2: the API composes the optional storage section; FIX-ID-006 Part C
-    // activation: so does the worker (the privacy export); the AI worker does not
+    // activation: so does the worker (the privacy export)
     assert.equal(context.keys.get('fixora-api').allowed.has('R2_SECRET_KEY'), true);
     assert.equal(context.keys.get('fixora-api').required.has('R2_SECRET_KEY'), false);
     assert.equal(context.keys.get('fixora-worker').allowed.has('R2_SECRET_KEY'), true);
     assert.equal(context.keys.get('fixora-worker').required.has('R2_SECRET_KEY'), false);
-    assert.equal(context.keys.get('fixora-ai-worker').allowed.has('R2_SECRET_KEY'), false);
+    // FIX-DIAG-009 D-4: the AI worker composes it too, optional, for the media jobs
+    assert.equal(context.keys.get('fixora-ai-worker').allowed.has('R2_SECRET_KEY'), true);
+    assert.equal(context.keys.get('fixora-ai-worker').required.has('R2_SECRET_KEY'), false);
+    assert.equal(context.keys.get('fixora-ai-worker').allowed.has('DIAGNOSIS_PROCESSING'), true);
+    assert.equal(context.keys.get('fixora-ai-worker').required.has('DIAGNOSIS_PROCESSING'), false);
     // the export values are optional keys of both, and the job cadence of the worker alone
     for (const service of ['fixora-api', 'fixora-worker']) {
       assert.equal(context.keys.get(service).allowed.has('PRIVACY_EXPORT_FAIL_AFTER_MS'), true);
@@ -844,9 +848,69 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_VARIABLE_MISSING management-web',
     ],
     [
-      'an R2 key on the AI worker (the API and, for the privacy export, the worker compose storage)',
-      (m) => (byName(m, 'fixora-ai-worker').variables.R2_BUCKET = 'media'),
-      'RAILWAY_VARIABLE_UNKNOWN fixora-ai-worker',
+      'the AI worker image without FFmpeg (FIX-DIAG-009 D-7)',
+      (m) => delete byName(m, 'fixora-ai-worker').variables.RAILPACK_DEPLOY_APT_PACKAGES,
+      'RAILWAY_BUILD fixora-ai-worker',
+    ],
+    [
+      'another apt package on the AI worker image',
+      (m) => (byName(m, 'fixora-ai-worker').variables.RAILPACK_DEPLOY_APT_PACKAGES = 'ffmpeg curl'),
+      'RAILWAY_BUILD fixora-ai-worker',
+    ],
+    [
+      'a Railpack apt list on any other service',
+      (m) => (byName(m, 'fixora-worker').variables.RAILPACK_DEPLOY_APT_PACKAGES = 'ffmpeg'),
+      'RAILWAY_VARIABLE_UNKNOWN fixora-worker',
+    ],
+    [
+      'an R2 bucket on the AI worker without its two sealed credentials named (seal, then apply)',
+      (m) => (byName(m, 'fixora-ai-worker').sealedVariables = ['DIAGNOSIS_ANTHROPIC_API_KEY']),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a partial storage set on the AI worker',
+      (m) => delete byName(m, 'fixora-ai-worker').variables.STORAGE_SIGNED_URL_TTL_SECONDS,
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a partial processing set on the AI worker',
+      (m) => delete byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING_FRAME_COUNT,
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a processing job bound shorter than five steps',
+      (m) =>
+        (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS = '899999'),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a read link longer than the store link lifetime',
+      (m) =>
+        (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING_READ_LINK_SECONDS = '901'),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'processing switched on with an AI provider selected (FIX-DIAG-009 D-5)',
+      (m) => {
+        const v = byName(m, 'fixora-ai-worker').variables;
+        v.DIAGNOSIS_PROCESSING = 'on';
+        v.DIAGNOSIS_AI_PROVIDER = 'anthropic';
+      },
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'processing switched on without the media limits',
+      (m) => {
+        const v = byName(m, 'fixora-ai-worker').variables;
+        v.DIAGNOSIS_PROCESSING = 'on';
+        for (const key of Object.keys(v)) if (key.startsWith('DIAGNOSIS_MEDIA_')) delete v[key];
+      },
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a switch value the process refuses',
+      (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'yes'),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
     ],
     [
       'an R2 credential set as a manifest variable on the API (FIX-VS-002 Part 2)',
@@ -2541,7 +2605,8 @@ describe('verify', () => {
         );
         const worker = byName(manifest, 'fixora-ai-worker');
         assert.equal(worker.variables.DIAGNOSIS_AI_PROVIDER, 'none', file);
-        assert.deepEqual(worker.sealedVariables, [AI_KEY], file);
+        // FIX-DIAG-009 D-15: and the two R2 credentials the owner seals before the storage apply
+        assert.deepEqual(worker.sealedVariables, [AI_KEY, 'R2_ACCESS_KEY', 'R2_SECRET_KEY'], file);
         assert.equal(Object.hasOwn(worker.variables, AI_KEY), false, file);
         // the registered version ids are set at activation, not now
         for (const key of [
@@ -2579,6 +2644,55 @@ describe('verify', () => {
       seal(state, 'fixora-ai-worker', [AI_KEY]);
       const sealed = run('verify', manifest, fakeRailway(state));
       assert.equal(sealed.code, 0, sealed.output);
+    });
+
+    const R2_KEYS = ['R2_ACCESS_KEY', 'R2_SECRET_KEY'];
+
+    test('FIX-DIAG-009 D-15: the AI worker storage keys absent live: drift on the two R2 names only, never the AI key', () => {
+      const manifest = copy(IDS);
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-ai-worker', [...R2_KEYS, AI_KEY]);
+      const result = run('verify', manifest, fakeRailway(state));
+      assert.equal(result.code, 1);
+      for (const key of R2_KEYS) {
+        assert.ok(
+          result.output.includes(
+            `RAILWAY_DRIFT fixora-ai-worker: sealed variable ${key} is not set while R2_BUCKET is set`,
+          ),
+          result.output,
+        );
+      }
+      assert.equal(result.output.includes(`sealed variable ${AI_KEY}`), false, result.output);
+      seal(state, 'fixora-ai-worker', R2_KEYS);
+      assert.equal(run('verify', manifest, fakeRailway(state)).code, 0);
+    });
+
+    test('FIX-DIAG-009 D-15: seal, then apply. apply refuses to write R2_BUCKET to a running AI worker before the seal, and writes it after', () => {
+      const manifest = copy(IDS);
+      const state = appliedState(manifest);
+      // the AI worker as it runs today: configured, without storage, the R2 credentials not sealed
+      const id = state.services.find((service) => service.name === 'fixora-ai-worker').id;
+      for (const key of ['R2_ACCOUNT_ID', 'R2_BUCKET', 'STORAGE_SIGNED_URL_TTL_SECONDS']) {
+        Reflect.deleteProperty(state.config.services[id].variables, key);
+      }
+      unseal(state, 'fixora-ai-worker', R2_KEYS);
+      const before = fakeRailway(state);
+      const refused = run('apply', manifest, before);
+      assert.equal(refused.code, 1, refused.output);
+      assert.match(
+        refused.output,
+        /seal first: fixora-ai-worker \(R2_ACCESS_KEY, R2_SECRET_KEY\) not set live/,
+      );
+      assert.equal(
+        before.calls.some((args) => args[0] === 'environment' && args[1] === 'edit'),
+        false,
+        'nothing was edited',
+      );
+      assert.equal(refused.output.includes(SEALED_VALUE), false);
+      seal(state, 'fixora-ai-worker', R2_KEYS);
+      const after = run('apply', manifest, fakeRailway(state));
+      assert.equal(after.code, 0, after.output);
+      assert.equal(run('verify', manifest, fakeRailway(state)).code, 0);
     });
 
     test('the AI key as a manifest variable is refused (a sealed value never sits in a manifest)', () => {
@@ -2781,6 +2895,10 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       }
       // FIX-ID-006 Part C activation: the worker writes the export sections to the same private bucket
       if (service.name === 'fixora-worker') {
+        service.variables.R2_BUCKET = 'fixora-staging-private';
+      }
+      // FIX-DIAG-009: the AI worker's derived media go to the same private bucket
+      if (service.name === 'fixora-ai-worker') {
         service.variables.R2_BUCKET = 'fixora-staging-private';
       }
       // FIX-HO-001 D8, FIX-TECH-001, FIX-CON-001: a client that calls the API uses its own environment's API domain
