@@ -501,7 +501,7 @@ describe('FIX-COM-001: the Payment repository', () => {
         createCapturedPayment(tx, usd(12_550n)),
       );
       const feeId = newId();
-      const fee = (amount: number) =>
+      const fee = (amount: bigint) =>
         raw(
           `INSERT INTO commerce.platform_fees (id, payment_id, currency, payment_capture_id,
              payment_authorization_id, scope_version_id, basis_minor, rate_bps, amount_minor,
@@ -518,21 +518,21 @@ describe('FIX-COM-001: the Payment repository', () => {
           ],
         );
       // 12.5 percent of 12550 is 1568.75: 1569 is a rounded-up fee
-      expect(await refusal(fee(1569))).toMatchObject({
+      expect(await refusal(fee(1569n))).toMatchObject({
         constraint: 'platform_fees_round_down_check',
       });
-      await fee(1568);
-      const payee = (feeMinor: number, share: number) =>
+      await fee(1568n);
+      const payee = (feeMinor: bigint, share: bigint) =>
         raw(
           `INSERT INTO commerce.payee_amounts (payment_id, currency, payee_organization_id,
              payment_capture_id, platform_fee_id, basis_minor, platform_fee_minor, amount_minor)
            VALUES ($1, 'USD', $2, $3, $4, 12550, $5, $6)`,
           [payment.id, payment.payeeOrganizationId, capture.id, feeId, feeMinor, share],
         );
-      expect(await refusal(payee(1568, 10_983))).toMatchObject({
+      expect(await refusal(payee(1568n, 10_983n))).toMatchObject({
         constraint: 'payee_amounts_rest_check',
       });
-      expect(await refusal(payee(1567, 10_983))).toMatchObject({
+      expect(await refusal(payee(1567n, 10_983n))).toMatchObject({
         constraint: 'payee_amounts_fee_fkey',
       });
       // the payee is the payment's contractor company (FD-11)
@@ -546,7 +546,7 @@ describe('FIX-COM-001: the Payment repository', () => {
           ),
         ),
       ).toMatchObject({ constraint: 'payee_amounts_payment_fkey' });
-      await payee(1568, 10_982);
+      await payee(1568n, 10_982n);
       for (const table of ['platform_fees', 'payee_amounts']) {
         expect(
           constraintOf(

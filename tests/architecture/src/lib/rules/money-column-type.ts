@@ -7,17 +7,22 @@ import { type Violation, violation } from '../violation.js';
 
 /**
  * Money columns follow ADR-0018 (rule M-15, third bullet; M-4 and M-5; FIX-COM-001 decision D-27).
- * A lexical guard over every migration of `platform/database/migrations`: in each `CREATE TABLE`
- * and each `ALTER TABLE ... ADD COLUMN`,
+ * A lexical guard over every migration of `platform/database/migrations`, every schema, in each
+ * `CREATE TABLE` (schema-qualified or not), `ALTER TABLE ... ADD COLUMN` and
+ * `ALTER TABLE ... ALTER COLUMN ... [SET DATA] TYPE` (review m1). M-4 names an amount
+ * `<meaning>_minor`, and that is what the rule enforces:
  *
- * - a column named `*_minor` is `bigint NOT NULL`, and its table has a `currency` column carrying
- *   both M-5 checks: the format `currency ~ '^[A-Z]{3}$'` and the separately named
- *   `CONSTRAINT <table>_currency_supported`;
- * - no column whose name has `amount`, `price` or `fee` as a word segment, or ends in `_minor`, is
- *   `numeric`, `decimal`, `real`, `double precision`, `float`, `integer`, `int`, `smallint` or
- *   `money`;
- * - no column of any name is of the PostgreSQL `money` type (no currency, a locale-dependent text
- *   form: rejected by the ADR's options table).
+ * - a column named `*_minor` is `bigint NOT NULL` with a CHECK naming it and the M-6 bound
+ *   (9007199254740991), and its table has a `currency` column carrying both M-5 checks: the format
+ *   `currency ~ '^[A-Z]{3}$'` and the separately named `CONSTRAINT <table>_currency_supported`;
+ * - a column named like money (`amount`, `price`, `fee` or `cost`, singular or plural, as a word
+ *   segment) that is not `*_minor` is a finding: either it is an amount and takes the M-4 name, or it
+ *   is a reference and ends in `_id`;
+ * - no money-named column is `numeric`, `decimal`, `real`, `double precision`, `float`,
+ *   `integer`, `int`, `smallint` or `money`, and no column of any name is of the PostgreSQL `money`
+ *   type (no currency, a locale-dependent text form: rejected by the ADR's options table);
+ * - a `CREATE DOMAIN` is resolved to its base type, so a domain over `numeric` used for an amount
+ *   is caught, and a domain over `money` is itself a finding.
  *
  * A table that gains a `*_minor` column by `ALTER TABLE` is judged against its `CREATE TABLE` and
  * every later change in the directory. The M-15 allowlist names TypeScript fields (the AI cost of
@@ -27,13 +32,23 @@ import { type Violation, violation } from '../violation.js';
  */
 export const MIGRATIONS_DIRECTORY = 'platform/database/migrations';
 
-const MONEY_NAME = /(^|_)(amount|price|fee)(_|$)|_minor$/;
+const MONEY_WORD = /(^|_)(amounts?|prices?|fees?|costs?)(_|$)/;
+const MONEY_NAME = new RegExp(`${MONEY_WORD.source}|_minor$`);
+const BOUND = '9007199254740991';
 const FORBIDDEN_TYPES =
   /^(numeric|decimal|real|double\s+precision|float[0-9]*|integer|int[248]?|smallint|money)\b/i;
 const MONEY_TYPE = /^money\b/i;
 const CURRENCY_FORMAT = /currency\s*~\s*'\^\[A-Z\]\{3\}\$'/;
 
-const QNAME = String.raw`(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)`;
+const IDENT = String.raw`(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)`;
+/** A table name, schema-qualified or not (review m1). */
+const QNAME = String.raw`(?:${IDENT}\s*\.\s*)?${IDENT}`;
+const CREATE_DOMAIN = new RegExp(
+  String.raw`\bCREATE\s+DOMAIN\s+(${QNAME})\s+(?:AS\s+)?([^;]*);`,
+  'gi',
+);
+const ALTER_TYPE =
+  /\bALTER\s+(?:COLUMN\s+)?("?[a-z_][a-z0-9_]*"?)\s+(?:SET\s+DATA\s+)?TYPE\s+([^,]*)/gi;
 const CREATE_TABLE = new RegExp(
   String.raw`\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(${QNAME})\s*\(`,
   'gi',
@@ -104,19 +119,30 @@ interface Column {
   readonly name: string;
   readonly definition: string;
   readonly line: number;
+  /** A type change of an existing column: only the type is judged. */
+  readonly altered: boolean;
 }
 
 /** Every column declared, and the constraint text of every table, in one migration's text. */
 function declarations(sql: string): {
   readonly columns: Column[];
-  readonly constraints: Map<string, string>;
+  readonly constraints: Map<string, string[]>;
+  readonly domains: Map<string, { readonly base: string; readonly line: number }>;
 } {
   const text = stripSqlComments(sql);
   const lineAt = (index: number): number => text.slice(0, index).split('\n').length;
   const columns: Column[] = [];
-  const constraints = new Map<string, string>();
+  const constraints = new Map<string, string[]>();
+  const domains = new Map<string, { readonly base: string; readonly line: number }>();
   const addConstraint = (table: string, more: string) =>
-    constraints.set(table, `${constraints.get(table) ?? ''}\n${more}`);
+    constraints.set(table, [...(constraints.get(table) ?? []), more]);
+
+  for (const match of text.matchAll(CREATE_DOMAIN)) {
+    domains.set(unquote(match[1] ?? ''), {
+      base: (match[2] ?? '').trim(),
+      line: lineAt(match.index),
+    });
+  }
 
   for (const match of text.matchAll(CREATE_TABLE)) {
     const table = unquote(match[1] ?? '');
@@ -137,6 +163,7 @@ function declarations(sql: string): {
         name: unquote(name),
         definition: definition.trim(),
         line: lineAt(open + 1 + item.offset + leading),
+        altered: false,
       });
       addConstraint(table, trimmed);
     }
@@ -155,11 +182,21 @@ function declarations(sql: string): {
         name,
         definition: (add[2] ?? '').trim(),
         line: lineAt(actionsAt + add.index),
+        altered: false,
       });
       addConstraint(table, add[0]);
     }
+    for (const change of actions.matchAll(ALTER_TYPE)) {
+      columns.push({
+        table,
+        name: unquote(change[1] ?? ''),
+        definition: (change[2] ?? '').trim(),
+        line: lineAt(actionsAt + change.index),
+        altered: true,
+      });
+    }
   }
-  return { columns, constraints };
+  return { columns, constraints, domains };
 }
 
 /**
@@ -170,17 +207,38 @@ export function moneyColumnFindings(
   migrations: readonly (readonly [string, string])[],
 ): (MoneyColumnFinding & { readonly file: string })[] {
   const parsed = migrations.map(([file, sql]) => ({ file, ...declarations(sql) }));
-  const tableText = new Map<string, string>();
-  for (const { constraints } of parsed) {
-    for (const [table, text] of constraints) {
-      tableText.set(table, `${tableText.get(table) ?? ''}\n${text}`);
+  const tableItems = new Map<string, string[]>();
+  const domains = new Map<string, string>();
+  for (const parse of parsed) {
+    for (const [table, items] of parse.constraints) {
+      tableItems.set(table, [...(tableItems.get(table) ?? []), ...items]);
+    }
+    for (const [name, { base }] of parse.domains) domains.set(name, base);
+  }
+  /** The type text with a domain replaced by its base type (one level is all a domain allows). */
+  const resolved = (type: string): string => {
+    const first = /^("?[A-Za-z_][A-Za-z0-9_.]*"?)/.exec(type)?.[1];
+    const base = first === undefined ? undefined : domains.get(unquote(first));
+    return base === undefined ? type : `${base} ${type.slice(first?.length ?? 0)}`;
+  };
+  const findings: (MoneyColumnFinding & { readonly file: string })[] = [];
+  for (const parse of parsed) {
+    for (const [name, { base, line }] of parse.domains) {
+      if (MONEY_TYPE.test(base)) {
+        findings.push({
+          file: parse.file,
+          table: '(domain)',
+          column: name,
+          line,
+          problem: 'is a domain over the PostgreSQL money type',
+        });
+      }
     }
   }
-  const findings: (MoneyColumnFinding & { readonly file: string })[] = [];
   for (const { file, columns } of parsed) {
     for (const column of columns) {
       const at = { file, table: column.table, column: column.name, line: column.line };
-      const type = column.definition;
+      const type = resolved(column.definition);
       if (MONEY_TYPE.test(type)) {
         findings.push({ ...at, problem: 'is of the PostgreSQL money type' });
         continue;
@@ -192,15 +250,31 @@ export function moneyColumnFindings(
         });
         continue;
       }
-      if (!column.name.endsWith('_minor')) continue;
+      const isMinor = column.name.endsWith('_minor');
+      if (!isMinor && !column.name.endsWith('_id') && MONEY_WORD.test(column.name)) {
+        findings.push({
+          ...at,
+          problem: 'is named like money but not *_minor (M-4): an amount is <meaning>_minor',
+        });
+        continue;
+      }
+      if (!isMinor) continue;
       if (!/^bigint\b/i.test(type)) {
         findings.push({ ...at, problem: 'is a *_minor column that is not bigint' });
         continue;
       }
+      if (column.altered) continue;
       if (!/\bNOT\s+NULL\b/i.test(type)) {
         findings.push({ ...at, problem: 'is a *_minor column that is not NOT NULL' });
       }
-      const table = tableText.get(column.table) ?? '';
+      const items = tableItems.get(column.table) ?? [];
+      const table = items.join('\n');
+      const named = new RegExp(String.raw`\b${column.name}\b`);
+      if (
+        !items.some((item) => /\bCHECK\b/i.test(item) && named.test(item) && item.includes(BOUND))
+      ) {
+        findings.push({ ...at, problem: `has no CHECK bounding it to ±${BOUND} (M-6)` });
+      }
       const short = column.table.split('.').at(-1) ?? column.table;
       if (!/(^|\n)\s*currency\s+text\b/i.test(table) || !CURRENCY_FORMAT.test(table)) {
         findings.push({

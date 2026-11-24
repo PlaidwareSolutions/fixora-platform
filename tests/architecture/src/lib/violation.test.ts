@@ -30,6 +30,8 @@ describe('violations', () => {
       'ARCH_BULLMQ_IMPORT',
       'ARCH_ROLE_LITERAL_COMPARISON',
       'ARCH_MONEY_COLUMN_TYPE',
+      'ARCH_MONEY_NUMBER_FIELD',
+      'ARCH_MONEY_FLOAT_ARITHMETIC',
       'ARCH_WORKSPACE_INVALID',
       'ARCH_SCAN_FAILED',
     ]);

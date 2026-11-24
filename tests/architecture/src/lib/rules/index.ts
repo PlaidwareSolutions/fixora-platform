@@ -17,6 +17,7 @@ import { domainInternalImportRule } from './domain-internal-import.js';
 import { facadeRoleKeyRule, facadeTransactionRule } from './facade.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
 import { moneyColumnTypeRule } from './money-column-type.js';
+import { moneyFloatArithmeticRule, moneyNumberFieldRule } from './money-typescript.js';
 import { deployableTestingImportRule } from './deployable-testing-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
 import { vendorSdkSingleModuleRule } from './vendor-sdk.js';
@@ -158,6 +159,18 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     title:
       'every *_minor column is bigint NOT NULL in a table with both currency checks, and no money column is a float, numeric, integer or money type (ADR-0018 M-15)',
     run: moneyColumnTypeRule,
+  },
+  {
+    code: 'ARCH_MONEY_NUMBER_FIELD',
+    title:
+      'no property, parameter or variable named for money (amount, price, fee, *Minor, *_minor) is annotated number (ADR-0018 M-15)',
+    run: (scan) => moneyNumberFieldRule(scan),
+  },
+  {
+    code: 'ARCH_MONEY_FLOAT_ARITHMETIC',
+    title:
+      'outside packages/money no parseFloat, toFixed, Math.round/floor/ceil or division is applied to a *_minor value (ADR-0018 M-15)',
+    run: (scan) => moneyFloatArithmeticRule(scan),
   },
   {
     code: 'ARCH_ROLE_LITERAL_COMPARISON',
