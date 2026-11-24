@@ -150,11 +150,81 @@ Nothing is invented.
 
 ## 8. Hand-offs
 
-- **FIX-SVC-002 (commands):** load the work order first, then its children, and call one operation per command; save the scope-change decision and the work-order change in **one** transaction (approve, reject); append the proposal version, then call `requestScopeChange` with the work order at its bumped version, in one transaction; pass every `prepare*` result's `expectedVersion` to the child write; call `recordVisitScheduled` after `confirmScope` when the Fulfillment port says the appointment is scheduled; decide the triggers of the internal moves (`beginTechnicianReview` inside `AcceptWorkOrder` or on opening the brief; `resumeApprovedWork` after approval); hold the technician's after-rejection choice (audit row or an expand migration) until the person confirms, then call `resumeAfterRejection` or `cancelAfterRejection` with both actors; read the OD-W5-08 configuration and pass it to `completeWork` (null until supplied); build the waiver as a person's recorded manual action if OD-W5-08's waiver is wired (not modelled here); authorize who the deciding `PERSON` may be (OD-W5-05) and who records outcomes (A-9); map `VERSION_CONFLICT` from a racing decision to the same answer as `SERVICE_SCOPE_VERSION_STALE` for the homeowner.
+- **FIX-SVC-002 (commands):** add the repository read of every work order of a service request (no such method exists in FIX-SVC-001) and pass it to `prepareWorkOrder`; load the work order first, then its children, and call one operation per command; save the scope-change decision and the work-order change in **one** transaction (approve, reject); append the proposal version, then call `requestScopeChange` with the work order at its bumped version, in one transaction; pass every `prepare*` result's `expectedVersion` to the child write; call `recordVisitScheduled` after `confirmScope` when the Fulfillment port says the appointment is scheduled; decide the triggers of the internal moves (`beginTechnicianReview` inside `AcceptWorkOrder` or on opening the brief; `resumeApprovedWork` after approval); hold the technician's after-rejection choice (audit row or an expand migration) until the person confirms, then call `resumeAfterRejection` or `cancelAfterRejection` with both actors; read the OD-W5-08 configuration and pass it to `completeWork` (null until supplied); build the waiver as a person's recorded manual action if OD-W5-08's waiver is wired (not modelled here); authorize who the deciding `PERSON` may be (OD-W5-05) and who records outcomes (A-9); map `VERSION_CONFLICT` from a racing decision to the same answer as `SERVICE_SCOPE_VERSION_STALE` for the homeowner.
 - **FIX-SVC-004 (events and consumers):** publish from the `TransitionRecord`s; the `TECHNICIAN_ARRIVED` consumer runs `recordVisitScheduled`, `recordTechnicianEnRoute` and `recordTechnicianArrived` in order with the fact it carries, skipping the ones already done (each refuses with `SERVICE_INVALID_STATE_TRANSITION` once passed); `CompletionEvidenceValidation` needs a new evidence row with a source if it must reject a verified object (D-10).
 - **FIX-SVC-005 (authorization and failure battery):** the actor checks here are identity equality only; the authorization matrix (who may approve, confirm after rejection, record a sign-off at the homeowner's instruction) is its own.
 - **The requirement that decides OD-SVC-003-01:** adds the cancel rows and the reassignment closure; the index of D-6 needs no change.
 
-## 9. Completion record
+## 9. Validation (real numbers)
 
-(Filled after implementation: files, validation with real numbers, break-by-hand record.)
+Run on the branch head with local PostgreSQL 16 (`fixora_test_svc003`, created fresh) and Redis database 12:
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | lockfile up to date (no dependency change) |
+| `pnpm build` | 53 of 53 tasks successful |
+| `pnpm lint` | 86 of 86 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
+| `pnpm format:check` | all files pass |
+| `pnpm typecheck` | 84 of 84 tasks successful |
+| `pnpm test:architecture` | 27 tests passed |
+| `pnpm run db:validate` | OK, 54 migrations (0001..0054) |
+| `pnpm run contracts:validate` | OK, 171 operations, unchanged by this branch |
+| `pnpm run events:validate` | OK, 180 catalogued event types, 88 registered contracts, unchanged |
+| `check-planning-docs.mjs` | OK (133 files) |
+| `pnpm run workspace:test` | 1396 tests passed |
+| Domain unit / contract | 19 files, 180 tests (was 10 files, 62) / 1 file, 5 tests passed |
+| Domain integration (real PostgreSQL) | 5 files, 57 tests passed (the new `state-machine-rules.integration.test.ts`: 7 tests, races run 5 rounds each) |
+| `platform/database` unit / integration | 24 files, 402 tests / 6 files, 55 tests passed (integration run once, alone, at the end) |
+| Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (another lane shares the cluster; CI runs them); PostgreSQL 18 (CI runs it) |
+
+**Pre-existing flake found, not changed (FIX-SVC-001's test):** `work-order-repository.integration.test.ts` "a save moves the state under the version ..." failed 2 times in 5 local runs with `expected 1795510487442 to be greater than 1795510487442`: it creates and saves a work order in two transactions and asserts `state_changed_at` strictly increased, but `now()` is the transaction start and the JavaScript `Date` keeps milliseconds only, so two transactions in the same millisecond compare equal. Nothing in this branch touches that path (migration `0054` adds only an index). The fix (assert the save's instant is not earlier, or compare the raw `timestamptz` text) belongs to the FIX-SVC-001 owner; reported to the lead.
+
+## 10. Break-by-hand record
+
+Each rule was broken once by a scripted one-edit mutation of the named file, the named suite was run (integration on local PostgreSQL 16 against `fixora_test_svc003`), and the file was restored; the tree matched its pre-round content afterwards. **37 of 37 caught.** The first round caught 34: two mutations did not apply because Prettier had reflowed their target lines (re-pointed at the formatted text, both caught), and one was missed: "any evidence that is not rejected counts" survived because the pending-upload fixture had no verification instant, so the verified check masked the status check. Two cases were added to `completion.test.ts` (a pending and a rejected object with both instants written, which the schema allows) and the mutation is now caught.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | Row `CUSTOMER_REJECTED -> CANCELLED` removed | `machines`, `plan-table` |
+| 2 | Invented row `IN_PROGRESS -> CANCELLED` (OD-SVC-003-01) | `machines` (no longer equal to the specification arrows) |
+| 3 | `CANCELLED` no longer terminal | `machines` |
+| 4 | Arrival accepted on an `EN_ROUTE` appointment (D-3) | `machines`, `work-order-operations` |
+| 5 | Tasks allowed while a change is pending (invariant 3) | `invariants`, `child-writes` |
+| 6 | Finding author not checked (invariant 1) | `invariants` |
+| 7 | Confirmation of an older version (invariant 2) | `invariants` |
+| 8 | Scope-version basis not checked (D-8) | `invariants` |
+| 9 | Task scope version not checked (invariant 3) | `invariants` |
+| 10 | A pending proposal counts as authorised (invariant 3) | `invariants` |
+| 11 | Decision ignores the change version seen (invariant 4) | `invariants` |
+| 12 | Decision ignores the proposed version seen (invariant 4) | `invariants` |
+| 13 | Decision ignores a moved base scope (invariant 4) | `invariants` |
+| 14 | Unverified or pending evidence counts (invariant 5) | `completion` (after the test fix) |
+| 15 | An empty configuration passes (OD-W5-08) | `completion` |
+| 16 | Minimums ignored (invariant 5) | `invariants`, `completion` |
+| 17 | No configuration passes (OD-W5-08) | `invariants`, `completion` |
+| 18 | A row superseded twice (invariant 6) | `invariants` |
+| 19 | Superseding an unknown row (invariant 6) | `invariants` |
+| 20 | Second pending change allowed by the rule (OD-W5-06) | `invariants` |
+| 21 | Open-work-order rule removed (D-6) | `invariants` |
+| 22 | Open-work-order index made non-unique (migration `0054`) | `state-machine-rules.integration` |
+| 23 | Index treats `COMPLETED` as closed | `machines` (index list held to the terminal set) |
+| 24 | Typed mapping of the index removed | `sql` |
+| 25 | Confirmation after rejection by anyone (OD-W5-06) | `work-order-operations` |
+| 26 | A technician may decide a scope change | `invariants` |
+| 27 | Closure without a sign-off (OD-W5-09) | `work-order-operations` |
+| 28 | A visit fact of another assignment accepted | `work-order-operations` |
+| 29 | A verified evidence object may be rejected (D-10) | `machines`, `evidence-operations` |
+| 30 | The recorder may be the signer (OD-W5-09) | `child-writes` |
+| 31 | A child write's expected version is not the version read | `invariants`, `child-writes` |
+| 32 | A state literal in a repository | `sources` |
+| 33 | A price field in a rule (OD-W5-04) | `sources` |
+| 34 | A plan row changed | `plan-table` |
+| 35 | An arrow removed from specification section 5 | `machines` |
+| 36 | `requestScopeChange` actor not checked | `work-order-operations` |
+| 37 | A refused pair turned into a silent move (`moveTarget`) | `machines` |
+
+Not broken by hand: the decision carrying the loaded change version instead of the one the person saw (an equivalent mutant: the rule refuses unless the two are equal, so the values cannot differ after it); the race tests' loser codes (they accept any of the named refusals by design).
+
+## 11. Completion
+
+Built in the Wave 5 lane A sequence-02 slot under the owner's early start (2026-11-23). Review tier HIGH is next; the reviewer reads section 4 (D-3, D-5, D-6, D-7, D-8 and D-12 are the judgment calls), section 7 (OD-SVC-003-01) and section 8. DONE only by the reconciliation after merge to `main`. After merge: migration `0054` applies on Development and Staging before the workers start (an index on an empty table), so the smoke ledger moves to 0054. No route, no Railway variable, no permission, no event, no contract change.

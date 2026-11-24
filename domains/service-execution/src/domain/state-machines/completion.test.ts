@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { requireCompletionConditions, usableConditions } from './completion.js';
 import {
   OTHER_WORK_ORDER_ID,
+  T1,
   WORK_ORDER_ID,
   conditions,
   evidence,
@@ -65,7 +66,15 @@ describe('only uploaded, verified, active evidence counts', () => {
 
   test.each([
     ['pending upload', evidence('AFTER', {}, 'PENDING_UPLOAD')],
+    [
+      'pending upload with its instants written',
+      evidence('AFTER', { uploadedAt: T1, verifiedAt: T1 }, 'PENDING_UPLOAD'),
+    ],
     ['rejected', evidence('AFTER', {}, 'REJECTED')],
+    [
+      'rejected with its instants written',
+      evidence('AFTER', { uploadedAt: T1, verifiedAt: T1 }, 'REJECTED'),
+    ],
     ['not verified', evidence('AFTER', { verifiedAt: null })],
     ['deletion pending', evidence('AFTER', { deletionStatus: 'DELETION_PENDING' })],
     ['another kind', evidence('BEFORE')],
