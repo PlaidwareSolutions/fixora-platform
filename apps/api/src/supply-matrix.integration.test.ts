@@ -15,7 +15,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-SUP-005 acceptance criterion 1: every Marketplace Supply route has allow and deny cases, over
  * the real pipeline, the real PostgreSQL and the real Customer & Identity `Authorizer` with the
  * migrated seeds (ADR-0012 R9 as amended: the organization is `supply.contractors.id`, resolved from
- * the resource by the route). One row per route (39: 28 public-side, 11 staff). An **allow** is a
+ * the resource by the route). One row per route (41: 30 public-side, 11 staff). An **allow** is a
  * success that writes (a read answers 200 with data), never merely "authorised". Every **deny** is
  * run first, and the fingerprint of everything the request could have written (state, versions,
  * operation records, audit rows, outbox rows, confirmations, evidence) must be identical afterwards.
@@ -471,6 +471,33 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         };
       },
     },
+    {
+      operationId: 'listClaimableTechnicians',
+      permission: 'technician.self.read',
+      kind: 'public',
+      make: async (c, w) => {
+        const slot = await w.invite(c.a);
+        const person = await w.member(c.a.id, 'technician');
+        const claimed = await w.technicianAt(c.a, 'PROFILE_STARTED', { person });
+        return {
+          method: 'GET',
+          path: `/contractors/${c.a.id}/technicians/claimable`,
+          ids: { technicians: [slot.id, claimed.id], contractors: [c.a.id] },
+          // authorisation only: both are allowed to read; what each is answered (the oldest open
+          // slot, or nothing for a record holder) is asserted in supply-routes.integration.test.ts
+          allow: [
+            {
+              label: 'a technician-role member of A with no record',
+              who: c.colleague,
+              status: 200,
+            },
+            { label: 'a technician-role member of A holding a record', who: person, status: 200 },
+          ],
+          deny: selfDeny(c),
+          writes: false,
+        };
+      },
+    },
     // ---- public side: technician reads and replaces ------------------------------------------
     ...(
       [
@@ -903,7 +930,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (40: 29 public-side, 11 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (41: 30 public-side, 11 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
@@ -914,7 +941,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    expect(supply).toHaveLength(40);
+    expect(supply).toHaveLength(41);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -929,7 +956,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
     expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
-    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(29);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(30);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
       expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
@@ -1006,8 +1033,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   );
 
   test('the size of the matrix is pinned', () => {
-    // 40 routes; the counts change only with a row, a person or a case added or removed on purpose
-    expect(executed).toEqual({ allow: 56, deny: 297 });
+    // 41 routes; the counts change only with a row, a person or a case added or removed on purpose
+    expect(executed).toEqual({ allow: 58, deny: 303 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {

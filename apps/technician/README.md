@@ -15,15 +15,20 @@ with the same patterns as `apps/homeowner` (FIX-HO-001). Record: `docs/implement
 
 ## Routes (FIX-TECH-001 D3)
 
-| Route      | What it shows                                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------------------------------ |
-| `/`        | the public entry screen; a signed-in person goes to `/home`                                                        |
-| `/sign-in` | the email-code sign-in (and the fixture token in development); the deep link asked for before sign-in is kept      |
-| `/home`    | the technician context: company, onboarding status by its closed code, service profile; or "No technician profile" |
-| `/health`  | the process serves requests                                                                                        |
+| Route      | What it shows                                                                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`        | the public entry screen; a signed-in person goes to `/home`                                                                                                                          |
+| `/sign-in` | the email-code sign-in (and the fixture token in development); the deep link asked for before sign-in is kept                                                                        |
+| `/home`    | the technician context: company, onboarding status by its closed code, service profile; the start and submit of the profile where the server offers them; or "No technician profile" |
+| `/health`  | the process serves requests                                                                                                                                                          |
 
 The context is read from the server and nothing else: `getOrganizationMemberships`, then
-`getMyTechnician` and `getContractor` per organization (`src/lib/context.ts`). The client never
+`getMyTechnician` and `getContractor` per organization (`src/lib/context.ts`). On `/home` only, an
+organization that answers "no record" (404) is also asked `listClaimableTechnicians`; when it answers
+the company's oldest open slot the screen offers "Start your technician profile" (`createTechnicianProfile`
+on that slot), and a record in `PROFILE_STARTED` offers "Submit profile for review"
+(`submitTechnicianProfile`), each with one stored idempotency key per intent
+(`src/lib/profile-onboarding.ts`, `src/components/profile-onboarding.tsx`; FIX-VS-003 plan section 7.5). The client never
 compares a role key and never calls an administrator route; a refused or missing self read means
 "no profile in that organization", any other failure is an error state. The session is 12 hours
 (OD-HO-001-04). Not built, by design: credential alerts and eligibility reason codes (the technician
@@ -40,7 +45,7 @@ time and passed to the browser as props. Only the public token reaches the brows
 Everything below is owned by later requirements and must not be added ahead of them:
 
 - Offers, schedule, job detail, credential and eligibility screens (FIX-TECH-002 to 004 and later).
-- Password, passkey and OAuth sign-in, and the claim-your-profile action.
+- Password, passkey and OAuth sign-in. (The claim-your-profile action exists since FIX-VS-003 section 7.5.)
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`).
 - Web App Manifest, service worker, installability, offline behaviour and push readiness (Client &
   Experience Architecture Standard sections 9 to 14).

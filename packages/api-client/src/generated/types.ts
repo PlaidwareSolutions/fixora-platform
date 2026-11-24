@@ -1422,6 +1422,18 @@ export type ServiceZoneOptionsResponse = {
   }>;
 };
 
+/** The open technician slots of a contractor the caller could claim, oldest first: no status, no person, nothing else. */
+export type ClaimableTechniciansResponse = {
+  readonly contractor_id: string;
+  readonly technicians: readonly ClaimableTechnicianResponse[];
+};
+
+/** One open technician slot: its id and the version to pass to createTechnicianProfile. */
+export type ClaimableTechnicianResponse = {
+  readonly id: string;
+  readonly version: number;
+};
+
 /** One page of a contractor's technicians. */
 export type TechniciansResponse = {
   readonly contractor_id: string;
@@ -1857,6 +1869,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianResponse;
+  };
+  readonly listClaimableTechnicians: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ClaimableTechniciansResponse;
   };
   readonly getMyTechnician: {
     readonly params: { readonly contractorId: string; };

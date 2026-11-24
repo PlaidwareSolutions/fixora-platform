@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import {
@@ -8,8 +8,10 @@ import {
   type TechnicianProfile,
   loadTechnicianContext,
 } from '../lib/context';
+import { type ProfileAction, awaitsSubmit } from '../lib/profile-onboarding';
 import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
 import { useLoad } from '../lib/use-load';
+import { ProfileOnboarding } from './profile-onboarding';
 import { StateView } from './state-view';
 
 /** The reference shown for support: the first eight characters of the server's technician id. */
@@ -65,44 +67,177 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
   );
 }
 
-export function ContextView({ context }: { readonly context: TechnicianContext }) {
-  if (context.kind === 'none') {
-    return (
-      <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
-        <h2 id="no-profile">No technician profile</h2>
-        <p>
-          You are signed in, but there is no technician profile for your account. If your company
-          invited you, ask them to check the invitation. Nothing is wrong with your sign-in.
-        </p>
-      </section>
-    );
+/** A start or a submit the server refused as a conflict, and the company it was for. */
+export interface Refusal {
+  readonly action: ProfileAction;
+  readonly contractorId: string;
+}
+
+export interface RefusalNotice {
+  readonly kind: 'retry' | 'started' | 'moved_on' | 'none_open' | 'not_available';
+  readonly text: string;
+}
+
+/**
+ * What to say after a refused step, read from the state the page loaded AGAIN, never assumed: the
+ * step is offered again only when the server still offers it (FIX-VS-003 section 7.5).
+ */
+export function refusalNotice(refusal: Refusal, context: TechnicianContext): RefusalNotice {
+  const mine =
+    context.kind === 'profiles'
+      ? context.profiles.find((p) => p.technician.contractor_id === refusal.contractorId)
+      : undefined;
+  const open = (context.claimable ?? []).some((c) => c.contractorId === refusal.contractorId);
+  if (refusal.action === 'profile_start') {
+    if (mine !== undefined) {
+      return {
+        kind: 'started',
+        text: 'Your profile at this company is already started. Its current state is shown below.',
+      };
+    }
+    if (open) {
+      return {
+        kind: 'retry',
+        text: 'Your profile could not be started because something changed in the meantime. This page now shows the latest state. Try again.',
+      };
+    }
+    return {
+      kind: 'none_open',
+      text: "There is no open technician profile to start at this company right now. Ask your company's administrator.",
+    };
   }
+  if (mine !== undefined && awaitsSubmit(mine.technician)) {
+    return {
+      kind: 'retry',
+      text: 'Your profile could not be submitted because something changed in the meantime. This page now shows the latest state. Try again.',
+    };
+  }
+  if (mine !== undefined) {
+    return {
+      kind: 'moved_on',
+      text: 'Your profile is no longer waiting to be submitted. Its current state is shown below.',
+    };
+  }
+  return {
+    kind: 'not_available',
+    text: "Your profile is not available to submit right now. Ask your company's administrator.",
+  };
+}
+
+const NO_PROFILE = (
+  <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
+    <h2 id="no-profile">No technician profile</h2>
+    <p>
+      You are signed in, but there is no technician profile for your account. If your company
+      invited you, ask them to check the invitation. Nothing is wrong with your sign-in.
+    </p>
+  </section>
+);
+
+const cardOf =
+  (contractorName: string | undefined) => (technician: TechnicianProfile['technician']) => (
+    <ProfileCard profile={{ technician, contractorName }} />
+  );
+
+export function ContextView({
+  context,
+  onRefused = () => undefined,
+  onSend,
+}: {
+  readonly context: TechnicianContext;
+  /** A start or submit the server refused as a conflict: the screen reads the state again once. */
+  readonly onRefused?: (refusal: Refusal) => void;
+  readonly onSend?: () => void;
+}) {
+  const flowProps = (contractorId: string) => ({
+    onRefused: (action: ProfileAction) => {
+      onRefused({ action, contractorId });
+    },
+    ...(onSend === undefined ? {} : { onSend }),
+  });
+  const claimable = (context.claimable ?? []).map((entry) => (
+    <ProfileOnboarding
+      key={entry.slot.id}
+      initial={{ kind: 'start', slot: entry.slot }}
+      contractorName={entry.contractorName}
+      {...flowProps(entry.contractorId)}
+      cardFor={cardOf(entry.contractorName)}
+    />
+  ));
+  if (context.kind === 'none') return claimable.length === 0 ? NO_PROFILE : <>{claimable}</>;
   return (
     <>
-      {context.profiles.map((profile) => (
-        <ProfileCard key={profile.technician.id} profile={profile} />
-      ))}
+      {context.profiles.map((profile) =>
+        awaitsSubmit(profile.technician) ? (
+          <ProfileOnboarding
+            key={profile.technician.id}
+            initial={{ kind: 'started', technician: profile.technician }}
+            contractorName={profile.contractorName}
+            {...flowProps(profile.technician.contractor_id)}
+            cardFor={cardOf(profile.contractorName)}
+          />
+        ) : (
+          <ProfileCard key={profile.technician.id} profile={profile} />
+        ),
+      )}
+      {claimable}
     </>
   );
 }
 
-/** The technician's own context, read from the server through the three self-scoped operations. */
+/**
+ * The technician's own context, read from the server through the self-scoped operations, with the
+ * start and submit of the profile where the server offers them (FIX-VS-003 section 7.5).
+ */
 export function TechnicianContextScreen() {
   const { api, reporter } = useServices();
   const { result, retry } = useLoad(
-    (correlationId) => loadTechnicianContext(api, correlationId),
+    (correlationId) => loadTechnicianContext(api, correlationId, { claimable: true }),
     'technician-context',
   );
+  const [refused, setRefused] = useState<Refusal | undefined>(undefined);
+  const noticeRef = useRef<HTMLElement>(null);
+  const onRefused = useCallback(
+    (refusal: Refusal) => {
+      setRefused(refusal);
+      retry(); // read the state again, once
+    },
+    [retry],
+  );
+  const onSend = useCallback(() => {
+    setRefused(undefined);
+  }, []);
   const viewed = result.phase === 'success';
   useEffect(() => {
     if (viewed)
       reporter.report({ kind: 'funnel', name: 'technician_context_viewed', route: '/home' });
   }, [viewed, reporter]);
+  useEffect(() => {
+    if (viewed && refused !== undefined) noticeRef.current?.focus();
+  }, [viewed, refused]);
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
       <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
     );
   }
-  return <ContextView context={result.data} />;
+  const notice = refused === undefined ? undefined : refusalNotice(refused, result.data);
+  return (
+    <>
+      {notice === undefined ? null : (
+        <section
+          className="notice"
+          data-state="profile_refused"
+          data-notice={notice.kind}
+          data-testid="profile-refused"
+          role="alert"
+          tabIndex={-1}
+          ref={noticeRef}
+        >
+          <p>{notice.text}</p>
+        </section>
+      )}
+      <ContextView context={result.data} onRefused={onRefused} onSend={onSend} />
+    </>
+  );
 }

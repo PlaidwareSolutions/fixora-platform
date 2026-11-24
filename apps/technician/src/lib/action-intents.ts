@@ -2,14 +2,23 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
 
 /**
  * The in-flight intent of a technician write (FIX-TECH-004 D6; Client Experience Standard sections 14
- * and 20): the one `Idempotency-Key` of a reschedule, a cancel or an availability save, written
+ * and 20): the one `Idempotency-Key` of a reschedule, a cancel, an availability save or the start
+ * or submit of the technician's own profile (FIX-VS-003 section 7.5), written
  * BEFORE the request is sent and reused on every retry, including after a reload, together with the
  * EXACT payload it was made for (the server replays a key only for the same body). Local and
  * non-authoritative. It holds ids, the action, window instants or a reason code: no name, address,
- * token or answer. Entries are keyed by subject (an appointment id or a technician id). Storage may
+ * token or answer. Entries are keyed by subject (an appointment id, a technician id, or a profile
+ * step and a technician id). Storage may
  * be unavailable; every access is guarded and the screen works from memory then.
  */
-export type ActionKind = 'reschedule' | 'cancel' | 'availability' | 'en_route' | 'arrived';
+export type ActionKind =
+  | 'reschedule'
+  | 'cancel'
+  | 'availability'
+  | 'en_route'
+  | 'arrived'
+  | 'profile_start'
+  | 'profile_submit';
 export type Payload = Readonly<Record<string, unknown>>;
 
 export interface ActionIntent {
@@ -34,7 +43,15 @@ export const ACTION_INTENTS_STORAGE_KEY = 'fixora.technician.action-intents.v1';
 /** FD-14 statement 8: after 30 days the server forgets an idempotency key, so a stored one is useless. */
 export const ACTION_INTENT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-const ACTIONS: readonly string[] = ['reschedule', 'cancel', 'availability', 'en_route', 'arrived'];
+const ACTIONS: readonly string[] = [
+  'reschedule',
+  'cancel',
+  'availability',
+  'en_route',
+  'arrived',
+  'profile_start',
+  'profile_submit',
+];
 
 interface StorageLike {
   getItem(key: string): string | null;

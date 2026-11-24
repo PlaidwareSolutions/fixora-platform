@@ -11997,6 +11997,88 @@
         ]
       }
     },
+    "/api/v1/contractors/{contractorId}/technicians/claimable": {
+      "get": {
+        "operationId": "listClaimableTechnicians",
+        "summary": "Read the open technician slot the caller could claim",
+        "description": "ListClaimableTechnicians for the signed-in technician: the oldest slot of this contractor with status INVITED and no person, as a list of at most one, with only its id and version, so the technician can claim it with createTechnicianProfile (FIX-SUP-002 D8: any technician-role member may claim any open slot; a slot holds no data). How many slots are open is not answered. Empty when the caller already has a technician record in this contractor, in any status. Permission technician.self.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ClaimableTechniciansResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SUPPLY_REQUEST_INVALID"
+        ]
+      }
+    },
     "/api/v1/credentials/{credentialId}": {
       "get": {
         "operationId": "getCredential",
@@ -23950,6 +24032,46 @@
                 }
               }
             }
+          }
+        }
+      },
+      "ClaimableTechniciansResponse": {
+        "description": "The open technician slots of a contractor the caller could claim, oldest first: no status, no person, nothing else.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "technicians"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "technicians": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ClaimableTechnicianResponse"
+            }
+          }
+        }
+      },
+      "ClaimableTechnicianResponse": {
+        "description": "One open technician slot: its id and the version to pass to createTechnicianProfile.",
+        "type": "object",
+        "required": [
+          "id",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer"
           }
         }
       },

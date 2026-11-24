@@ -56,6 +56,29 @@ export const toTechniciansResponse = (
     next_after: nextAfter,
   });
 
+/** The open slot a technician-role member could claim: its id and version, nothing else. */
+export interface ClaimableTechnicianView {
+  readonly id: string;
+  readonly version: number;
+}
+
+/** At most one slot, the oldest: the one the screen claims; how many are open is not answered. */
+export interface ClaimableTechniciansResponse {
+  readonly contractor_id: string;
+  readonly technicians: readonly ClaimableTechnicianView[];
+}
+
+export const toClaimableTechniciansResponse = (
+  contractorId: string,
+  slot: { readonly id: string; readonly version: number } | undefined,
+): ClaimableTechniciansResponse =>
+  Object.freeze({
+    contractor_id: contractorId,
+    technicians: Object.freeze(
+      slot === undefined ? [] : [Object.freeze({ id: slot.id, version: slot.version })],
+    ),
+  });
+
 export interface SkillsResponse {
   readonly technician_id: string;
   readonly version: number;

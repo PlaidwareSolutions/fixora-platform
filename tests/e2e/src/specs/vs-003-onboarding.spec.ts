@@ -32,9 +32,10 @@ import {
  * technician app. Platform staff decide through the real routes (there is no Operations screen
  * before Wave 8; the same decision routes Part 1 drove), as a signed-in staff principal.
  *
- * What stays outside the browser, stated once: the technician's own profile steps and the staff
- * decisions have no screen (technician onboarding screens and the Operations queue are later work),
- * so they are real API calls from the spec. The email-code sign-in is the fixture provider's token
+ * What stays outside the browser, stated once: the staff decisions have no screen (the Operations
+ * queue is later work), so they are real API calls from the spec. The technician's own two steps
+ * (start and submit the profile) run on the technician app's home screen since FIX-VS-003 section
+ * 7.5. The email-code sign-in is the fixture provider's token
  * here (the Stytch email-code path is part 2b, on Staging). No founder value exists: OD-W3-02
  * (credential list), OD-W3-03 (insurance minimums) and OD-W3-09 (retention) are unset, so the
  * journey first proves the fail-closed state (no policy: not eligible, activation refused), then
@@ -132,6 +133,8 @@ test.describe
   let adminContext: BrowserContext;
   let invitee: TestPrincipal;
   let technicianContext: BrowserContext;
+  /** The invitee's tab: its sign-in lives in this tab's session storage. */
+  let technicianPage: Page;
   let adminPage: Page;
   let adminApi: Seen[];
   let link = '';
@@ -155,8 +158,6 @@ test.describe
 
   const staffPost = async (path: string, body: unknown, what: string) =>
     data<{ version: number }>(await api(company.staff, 'POST', path, body), 200, what);
-  const technicianPost = async (path: string, body: unknown, what: string) =>
-    data<{ version: number }>(await api(invitee, 'POST', path, body), 200, what);
   const eligibility = async () =>
     data<{ eligible: boolean; reason_codes: string[] }>(
       await api(company.admin, 'GET', `/technicians/${technicianId}/eligibility`),
@@ -198,6 +199,7 @@ test.describe
 
   test('2. the unregistered invitee opens the link, signs in, registers and accepts on one click (real API)', async () => {
     const page = await technicianContext.newPage();
+    technicianPage = page;
     const seen = recordApi(page);
     await page.goto(link);
     await page.getByLabel('Test sign-in token (development only)').fill(invitee.token);
@@ -261,27 +263,54 @@ test.describe
     await again.context().close();
   });
 
-  test('3. the technician starts a profile and submits it (real API; no screen exists yet)', async () => {
-    const slot = data<{ version: number }>(
-      await api(company.admin, 'GET', `/technicians/${technicianId}`),
-      200,
-      'getTechnician',
+  test('3. the technician starts the profile and submits it on the home screen (real API)', async () => {
+    const page = technicianPage;
+    const seen = recordApi(page);
+    await page.goto(`${TECHNICIAN_WEB_ORIGIN}/home`);
+    const start = page.locator('[data-state="profile_claimable"]');
+    await expect(
+      start.getByRole('heading', { name: 'Start your technician profile' }),
+    ).toBeVisible();
+    await expect(start).toContainText('Fixture Heating LLC');
+    // the screen learned the slot from the claimable read; nothing is sent before the click
+    found(seen, 'GET', /\/contractors\/[^/]+\/technicians\/claimable$/, 200);
+    expect(seen.filter((s) => s.method === 'POST')).toEqual([]);
+    await start.getByRole('button', { name: 'Start your technician profile' }).click();
+
+    const started = page.locator('[data-state="profile_started"]');
+    await expect(started.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
+    await expect(page.getByTestId('technician-status-code')).toHaveText('PROFILE_STARTED');
+    await started.getByRole('button', { name: 'Submit profile for review' }).click();
+    await expect(page.getByTestId('profile-submitted')).toHaveText(
+      'Your profile is submitted. Fixora staff review it.',
     );
-    version = slot.version;
-    version = (
-      await technicianPost(
-        `/technicians/${technicianId}/profile`,
-        { expected_version: version },
-        'createTechnicianProfile',
-      )
-    ).version;
-    version = (
-      await technicianPost(
-        `/technicians/${technicianId}/profile/submit`,
-        { expected_version: version },
-        'submitTechnicianProfile',
-      )
-    ).version;
+    await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+
+    const posts = seen.filter((s) => s.method === 'POST');
+    expect(posts.map((s) => [s.path.replace('/api/v1', ''), s.status])).toEqual([
+      [`/technicians/${technicianId}/profile`, 200],
+      [`/technicians/${technicianId}/profile/submit`, 200],
+    ]);
+    // one intent per button: each POST carries its own idempotency key
+    expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(posts[1]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(posts[0]?.key).not.toBe(posts[1]?.key);
+    expect((await hop(posts[0]?.correlation)).audit).toContain('technician.profile-start');
+    expect((await hop(posts[1]?.correlation)).audit).toContain('technician.profile-submit');
+
+    // the server holds what the screen said; the version the staff steps continue from
+    const record = data<{ status: string; version: number }>(
+      await api(invitee, 'GET', `/contractors/${company.organizationId}/technicians/me`),
+      200,
+      'getMyTechnician',
+    );
+    expect(record.status).toBe('IDENTITY_PENDING');
+    version = record.version;
+    // on a later visit the submitted record shows the existing card, with no start or submit
+    await page.reload();
+    await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+    await expect(page.locator('[data-state="profile_claimable"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Submit profile for review' })).toHaveCount(0);
   });
 
   test('4. the administrator accepts the interim agreement INTERIM-2026-11 in the contractor app (real route)', async () => {

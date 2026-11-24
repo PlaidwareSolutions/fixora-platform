@@ -218,8 +218,15 @@ test('a technician not found (unclaimed slot) in an organization is the "no prof
   await mockContext(page, {
     self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
   });
+  // nothing open to claim (FIX-VS-003 section 7.5): the state stays "no technician profile"
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET'
+      ? answer(route, 200, { data: { contractor_id: CONTRACTOR, technicians: [] } })
+      : route.continue(),
+  );
   await page.goto('/home');
   await expect(page.locator('[data-state="no_technician_profile"]')).toBeVisible();
+  await expect(page.locator('[data-state="profile_claimable"]')).toHaveCount(0);
 });
 
 test('sign-in through the screen lands on the profile, and sign-out returns to the entry', async ({
@@ -237,4 +244,178 @@ test('sign-in through the screen lands on the profile, and sign-out returns to t
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
   await page.goto('/home');
   await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+/**
+ * FIX-VS-003 section 7.5: the start and submit of the technician's own profile, against a MOCKED API
+ * origin (the real-data journey is vs-003 step 3). The slot is learned from the claimable read.
+ */
+const SLOT = 'abcdef12-6666-4666-8666-666666666666';
+/** The server answers at most the oldest open slot, with its id and version only. */
+const claimable = (...ids: string[]) => ({
+  data: { contractor_id: CONTRACTOR, technicians: ids.map((id) => ({ id, version: 1 })) },
+});
+const slotRecord = (status: string, version: number) => ({
+  data: { ...technician(status).data, id: SLOT, version },
+});
+
+interface Sent {
+  readonly path: string;
+  readonly key: string | undefined;
+  readonly body: unknown;
+}
+
+/** The mocked writes; every POST is recorded with its key and body, a preflight reaches the real API. */
+async function mockSteps(
+  page: Page,
+  steps: {
+    readonly start?: (route: Route) => Promise<void>;
+    readonly submit?: (route: Route) => Promise<void>;
+  },
+): Promise<Sent[]> {
+  const sent: Sent[] = [];
+  const post = (handler?: (route: Route) => Promise<void>) => async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    sent.push({
+      path: new URL(request.url()).pathname,
+      key: request.headers()['idempotency-key'],
+      body: request.postDataJSON() as unknown,
+    });
+    return handler === undefined
+      ? answer(route, 500, error('INTERNAL_UNEXPECTED'))
+      : handler(route);
+  };
+  await page.route(`${API_ORIGIN}/api/v1/technicians/*/profile`, post(steps.start));
+  await page.route(`${API_ORIGIN}/api/v1/technicians/*/profile/submit`, post(steps.submit));
+  return sent;
+}
+
+test('profile start: an invited technician starts the profile on the oldest open slot and submits it', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const seen = await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  const sent = await mockSteps(page, {
+    start: (route) => answer(route, 200, slotRecord('PROFILE_STARTED', 2)),
+    submit: (route) => answer(route, 200, slotRecord('IDENTITY_PENDING', 3)),
+  });
+  await page.goto('/home');
+  const start = page.locator('[data-state="profile_claimable"]');
+  await expect(start.getByRole('heading', { name: 'Start your technician profile' })).toBeVisible();
+  await expect(start).toContainText('Acme Heating LLC');
+  await expect(page.locator('[data-state="no_technician_profile"]')).toHaveCount(0);
+  await checkAccessibility();
+  expect(sent).toEqual([]);
+  expect(seen).toContain(`/api/v1/contractors/${CONTRACTOR}/technicians/me`);
+
+  await start.getByRole('button', { name: 'Start your technician profile' }).click();
+  const submit = page.getByRole('button', { name: 'Submit profile for review' });
+  await expect(submit).toBeVisible();
+  await expect(page.getByTestId('technician-status-code')).toHaveText('PROFILE_STARTED');
+  await expect(page.locator('[data-state="profile_started"]')).toBeFocused();
+  await checkAccessibility();
+  await submit.click();
+  await expect(page.getByTestId('profile-submitted')).toHaveText(
+    'Your profile is submitted. Fixora staff review it.',
+  );
+  // the existing card of the status the server returned, with its own copy
+  await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+  await expect(page.getByTestId('profile-start')).toHaveCount(0);
+  await expect(page.getByTestId('profile-submit')).toHaveCount(0);
+  await checkAccessibility();
+
+  // the oldest slot (the first listed) at its version, then the version the start returned
+  expect(sent.map((s) => [s.path, s.body])).toEqual([
+    [`/api/v1/technicians/${SLOT}/profile`, { expected_version: 1 }],
+    [`/api/v1/technicians/${SLOT}/profile/submit`, { expected_version: 2 }],
+  ]);
+  expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent[1]?.key).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent[0]?.key).not.toBe(sent[1]?.key);
+});
+
+test('profile start: a claim lost to someone else reloads the state once and, with nothing open any more, says so without a retry', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  let lists = 0;
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    lists += 1;
+    // the slot went to someone else: the second read lists nothing
+    return answer(route, 200, lists === 1 ? claimable(SLOT) : claimable());
+  });
+  const sent = await mockSteps(page, {
+    start: (route) => answer(route, 409, error('SUPPLY_PROFILE_NOT_CLAIMABLE')),
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'Start your technician profile' }).click();
+  const notice = page.getByTestId('profile-refused');
+  await expect(notice).toContainText('There is no open technician profile to start');
+  await expect(notice).toContainText("Ask your company's administrator");
+  await expect(notice).not.toContainText('Try again');
+  await expect(notice).toBeFocused();
+  await expect(page.locator('[data-state="no_technician_profile"]')).toBeVisible();
+  expect(lists).toBe(2);
+  expect(sent).toHaveLength(1);
+  await checkAccessibility();
+});
+
+test('profile start: no answer is not final, and "Try again" sends the same key', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  let attempts = 0;
+  const sent = await mockSteps(page, {
+    start: (route) => {
+      attempts += 1;
+      // the runner retries an outage itself; the first tap gets no answer at all
+      return attempts <= 3
+        ? route.abort('failed')
+        : answer(route, 200, slotRecord('PROFILE_STARTED', 2));
+    },
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'Start your technician profile' }).click();
+  await expect(page.locator('[data-state="profile_unconfirmed"]')).toBeVisible();
+  await expect(page.getByText('It is not final')).toBeVisible();
+  await page.getByTestId('profile-again').click();
+  await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
+  expect(new Set(sent.map((s) => s.key)).size).toBe(1);
+});
+
+test('profile start: a started record on a later visit offers the submit; a later status does not', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let status = 'PROFILE_STARTED';
+  await mockContext(page, { self: (route) => answer(route, 200, technician(status)) });
+  await page.goto('/home');
+  await expect(page.getByTestId('technician-status-code')).toHaveText('PROFILE_STARTED');
+  await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
+  status = 'IDENTITY_PENDING';
+  await page.reload();
+  await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+  await expect(page.getByRole('button', { name: 'Submit profile for review' })).toHaveCount(0);
 });
