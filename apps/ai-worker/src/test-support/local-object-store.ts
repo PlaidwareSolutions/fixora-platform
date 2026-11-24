@@ -18,6 +18,8 @@ export interface LocalObjectStore {
   requests(method: string): number;
   /** The next `count` GET requests answer 503. */
   failReads(count: number): void;
+  /** From now on GET answers without a length (chunked), as a stream that does not announce its size. */
+  omitLength(omit: boolean): void;
   close(): Promise<void>;
 }
 
@@ -31,6 +33,7 @@ export async function startLocalObjectStore(bucket: string): Promise<LocalObject
   const objects = new Map<string, { bytes: Uint8Array; contentType: string }>();
   const counts = new Map<string, number>();
   let failingReads = 0;
+  let chunked = false;
   const keyOf = (url: string | undefined): string | undefined => {
     const path = decodeURIComponent(new URL(url ?? '/', 'http://local').pathname);
     const prefix = `/${bucket}/`;
@@ -72,6 +75,15 @@ export async function startLocalObjectStore(bucket: string): Promise<LocalObject
       response.writeHead(404).end();
       return;
     }
+    if (method === 'GET' && chunked) {
+      response.writeHead(200, { 'content-type': stored.contentType });
+      const all = Buffer.from(stored.bytes);
+      for (let at = 0; at < all.byteLength; at += 16_384) {
+        response.write(all.subarray(at, at + 16_384));
+      }
+      response.end();
+      return;
+    }
     response.writeHead(200, {
       'content-type': stored.contentType,
       'content-length': String(stored.bytes.byteLength),
@@ -100,6 +112,9 @@ export async function startLocalObjectStore(bucket: string): Promise<LocalObject
     requests: (method) => counts.get(method) ?? 0,
     failReads: (count) => {
       failingReads = count;
+    },
+    omitLength: (omit) => {
+      chunked = omit;
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

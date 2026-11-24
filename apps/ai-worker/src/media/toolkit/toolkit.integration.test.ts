@@ -222,6 +222,25 @@ describe.skipIf(!REAL_FFMPEG)('the FFmpeg media toolkit (real binary, loopback b
     });
   });
 
+  test('an object that does not announce its length is cut off at the size limit while it streams', async () => {
+    const kit = toolkit({
+      limits: {
+        allowedContentTypes: ['video/mp4'],
+        maxSizeBytes: 20_000,
+        maxDurationSeconds: 60,
+      },
+    });
+    local().omitLength(true);
+    try {
+      expect(await kit.probe(source('video'), call())).toEqual({
+        ok: false,
+        reason: 'MEDIA_UNSUPPORTED',
+      });
+    } finally {
+      local().omitLength(false);
+    }
+  });
+
   test('a derived object over its bound fails the step with a stable code', async () => {
     const kit = toolkit({
       settings: {
