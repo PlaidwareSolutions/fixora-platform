@@ -93,6 +93,7 @@ import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
+import { createBookingAreaReader } from './composition/booking-area.js';
 import { readBookingCase } from './composition/diagnosis-booking.js';
 import { apiRoutes } from './routes/index.js';
 
@@ -292,6 +293,15 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       waitlistConsent,
       outbox,
     });
+    // FIX-FUL-006 (FIX-DIAG-010 H-5; ADR-0011 P1): the same application over the decision pool, for
+    // the booking's property read only (its queries; no command is called through it)
+    const homeOnDecisionPool = composeHomeIntelligence({
+      database: decisionDatabase,
+      logger,
+      telemetry,
+      waitlistConsent,
+      outbox,
+    });
     // FIX-RISK-005 D1, D8: the Trust & Risk application over the request transaction, with the
     // declared policies and the process outbox (FIX-RISK-004 H-2); D3: its create route reads the
     // scope's geography path from Home Intelligence's facade on the decision pool (ADR-0011 P1,
@@ -406,9 +416,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
-      // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only;
-      // API-only wiring, not a port of the shared spread)
-      regionTimeZones: createRegionTimeZoneAdapter(homeIntelligence.queries),
+      // FIX-TECH-020, FIX-FUL-006: the zone of a service region, from Home Intelligence's own query on
+      // the decision pool; displayed to technicians and read by the booking rule (the blocks' wall
+      // clock). API-only wiring, not a port of the shared spread
+      regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
       // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
       // composition module's, the same call the worker makes
       ...composeFulfillmentPorts({
@@ -509,24 +520,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             diagnosisCase: (caseId, propertyId) =>
               readBookingCase(diagnosisBooking, caseId, propertyId),
             // S4: the property's area and the geography scope of its policy subject
-            propertyArea: async (propertyId) => {
-              let property;
-              try {
-                property = await homeIntelligence.queries.getProperty(propertyId);
-              } catch (error) {
-                if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
-                throw error;
-              }
-              const regionId = property.geography.service_region_id;
-              const node = regionId ?? property.geography.market_id;
-              const path = node === null ? undefined : await homeGeography.getGeographyPath(node);
-              return {
-                serviceRegionId: regionId,
-                postalCode: property.address?.postal_code ?? null,
-                scope: { geography: path?.found === true ? path.path : {} },
-                archived: property.status === 'ARCHIVED',
-              };
-            },
+            // FIX-FUL-006 (D-4; FIX-DIAG-010 H-5): the property's area, scope and zone, on the
+            // decision pool (ADR-0011 P1)
+            propertyArea: createBookingAreaReader({
+              getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+              getGeographyPath: (id) => homeGeography.getGeographyPath(id),
+            }),
           },
           // D-3 (ADR-0011 S4): the property facts a case route passes in, read from Home
           // Intelligence and its geography facade; an unknown property is `undefined`

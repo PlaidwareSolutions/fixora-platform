@@ -10,8 +10,9 @@ import {
   type Active,
   CONTEXT_INVALID,
   FIXTURE,
-  HOMEOWNER_WINDOW,
   NOW,
+  BOOKED_BLOCKS,
+  FIXTURE_REGION,
 } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
 import { proofWorld } from './proving.test-support.js';
@@ -58,23 +59,36 @@ describe('FIX-FUL-005: policy versions, decisions and reason codes', () => {
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
+        windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: { geography: {} },
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
 
   test('a booking keeps the policy name, the version number, the outcome and the reason codes', async () => {
     const { app } = world.build({ policyOptions: { version: () => 'v7' } });
     const created = await create(app);
-    expect(await decisionsOf(created.aggregateId)).toEqual([
-      {
-        policy_name: 'fulfillment.scheduling',
-        policy_version: 7,
-        decision_code: 'ALLOW',
-        reason_codes: ['BOOKING_ALLOWED'],
-      },
-    ]);
+    // FIX-FUL-006: two decisions of one transaction share their times; compared by policy name
+    const byName = <T extends { policy_name: unknown }>(rows: readonly T[]) =>
+      [...rows].sort((x, y) => String(x.policy_name).localeCompare(String(y.policy_name)));
+    expect(byName(await decisionsOf(created.aggregateId))).toEqual(
+      byName([
+        {
+          policy_name: 'fulfillment.scheduling',
+          policy_version: 7,
+          decision_code: 'ALLOW',
+          reason_codes: ['BOOKING_ALLOWED'],
+        },
+        // FIX-FUL-006: the booking-blocks version the same booking was judged by
+        {
+          policy_name: 'fulfillment.booking-blocks',
+          policy_version: 7,
+          decision_code: 'ALLOW',
+          reason_codes: ['BLOCKS_MATCH'],
+        },
+      ]),
+    );
   });
 
   test('a new version is the one used from then on; the older rows keep the older number and the older values', async () => {

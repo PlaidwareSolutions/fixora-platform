@@ -31,12 +31,14 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   });
   const fx = createFixtures(world, () => app);
 
-  test('the query inventory: nine take a user or a viewer; four take none and are authorised at the route', () => {
+  test('the query inventory: ten take a user or a viewer; five take none and are authorised at the route', () => {
     const takesNoActor = [
       'getServiceRequest',
       'getMatchCandidates',
       'listOpenDispatchExceptions',
       'getTechnicianEta',
+      // FIX-FUL-006: computed from the policies and the case the route read; no Fulfillment row
+      'getBookingOffer',
     ];
     const takesActor = [
       'getJobOffer',
@@ -49,6 +51,8 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
       'appointmentAssignee',
       'getTechnicianAppointment',
       'listMyAssignments',
+      // FIX-FUL-006: the caller's own requests of one case
+      'listCaseServiceRequests',
     ];
     expect(Object.keys(app.queries).sort()).toEqual([...takesNoActor, ...takesActor].sort());
   });

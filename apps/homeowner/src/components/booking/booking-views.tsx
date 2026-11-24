@@ -27,8 +27,41 @@ const clock = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 });
 
-export function windowLabel(w: AllowedWindow): string {
-  return `${day.format(new Date(w.startsAt))} to ${clock.format(new Date(w.endsAt))}`;
+/**
+ * A window with its zone named. With `zone` (the server's zone of the request's region, FIX-FUL-006
+ * review m7) the times are in that zone; without it, in the device's zone, still named, so a time is
+ * never shown without its zone.
+ */
+export function windowLabel(w: AllowedWindow, zone?: string): string {
+  if (zone === undefined) {
+    return `${day.format(new Date(w.startsAt))} to ${clock.format(new Date(w.endsAt))}`;
+  }
+  const inZone = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-US', { ...options, timeZone: zone });
+  return `${inZone({ weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(w.startsAt))} to ${inZone({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(w.endsAt))}`;
+}
+
+/**
+ * FIX-FUL-006 D-9: a block in the region's local time with the zone named, for example "Thursday,
+ * November 26, morning, 8 AM to 12 PM, Central Time". Every part comes from the server's offer (the
+ * instants, the zone, the part of the day); nothing is computed here but the formatting.
+ */
+export function blockLabel(w: AllowedWindow, zone: string): string {
+  const date = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date(w.startsAt));
+  const time = (iso: string) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' })
+      .format(new Date(iso))
+      .replace(':00', '');
+  const named = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' })
+    .formatToParts(new Date(w.startsAt))
+    .find((part) => part.type === 'timeZoneName')?.value;
+  const part = w.part === undefined ? '' : `${w.part === 'MORNING' ? 'morning' : 'afternoon'}, `;
+  return `${date}, ${part}${time(w.startsAt)} to ${time(w.endsAt)}, ${named ?? zone}`;
 }
 
 /** The first run takes focus only when asked to (`onMount`); every later run (a step change) always does. */
@@ -79,7 +112,7 @@ export function BookingForm({
         <h2>Times you are available</h2>
         <ul data-testid="booking-review-windows">
           {picked.map((w) => (
-            <li key={windowId(w)}>{windowLabel(w)}</li>
+            <li key={windowId(w)}>{blockLabel(w, offer.timeZone)}</li>
           ))}
         </ul>
         <p data-testid="booking-honest">
@@ -140,7 +173,7 @@ export function BookingForm({
                     }}
                     data-testid="booking-window"
                   />{' '}
-                  {windowLabel(w)}
+                  {blockLabel(w, offer.timeZone)}
                 </label>
               </p>
             );

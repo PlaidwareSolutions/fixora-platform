@@ -97,13 +97,13 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
     // the list rows of the schedule never carry them (the single read is their place)
     const rows = await app.queries.listMyAppointments(t.userId, EVERY_ROW);
     expect(rows.every((r) => !('arrival_window_minutes' in r) && !('time_zone' in r))).toBe(true);
-    // nothing new for the household's shape
+    // the household's shape: no arrival length; the region's zone since FIX-FUL-006 review m7
     const homeowner = await app.queries.getAppointment(
       done.data.appointment.id,
       householdViewer(job.requester),
     );
     expect(Object.keys(homeowner)).not.toContain('arrival_window_minutes');
-    expect(Object.keys(homeowner)).not.toContain('time_zone');
+    expect(homeowner.time_zone).toBe('America/Chicago');
   });
 
   test("the value is the active version's, never a constant: a 90-minute version states 90 and the command takes 90", async () => {

@@ -1,4 +1,5 @@
 import { advanceCase, scriptSafety } from './control.js';
+import { CONTROL_ORIGIN } from './ports.js';
 import type { TestPrincipal } from './control.js';
 import { api, createHouseholdFor, createPropertyFor } from './home-fixtures.js';
 
@@ -91,5 +92,54 @@ export async function readyCase(
   const { caseId, review } = await allowedInReview(principal, reviewer);
   await finishReview(reviewer, review, { outcome: 'RESULT_READY' });
   await advanceCase(caseId, 'publish');
+  return caseId;
+}
+
+/**
+ * FIX-FUL-006: a case a reviewer concluded with a result through the REAL staff routes (route to
+ * review, start, conclude with result), naming `tradeCode` when given (FIX-DIAG-010). The one named
+ * stand-in is the control server's processed upload row (the media pipeline is not on the local
+ * stack: FIX-VS-002 Part 1 precedent). The case is held for a person (no safety policy).
+ */
+export async function concludedCase(
+  principal: TestPrincipal,
+  reviewer: TestPrincipal,
+  tradeCode?: string,
+): Promise<string> {
+  const caseId = await sentCase(principal, 'unresolved');
+  await advanceCase(caseId, 'processing');
+  const media = await fetch(`${CONTROL_ORIGIN}/diagnosis/processed-media`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ case_id: caseId }),
+  });
+  if (media.status !== 201) throw new Error(`processed media answered ${String(media.status)}`);
+  const read = await api<CaseData>(principal, 'GET', `/diagnostics/${caseId}`);
+  const routed = await api<{ review_id: string; version: number }>(
+    reviewer,
+    'POST',
+    `/manage/diagnostics/${caseId}/route-to-review`,
+    { expected_version: read.body.data?.version },
+  );
+  if (routed.status !== 200) throw new Error(`route to review answered ${String(routed.status)}`);
+  const reviewId = routed.body.data?.review_id ?? '';
+  const started = await api<{ case_version: number }>(
+    reviewer,
+    'POST',
+    `/manage/diagnostic-reviews/${reviewId}/start`,
+    { expected_version: routed.body.data?.version },
+  );
+  if (started.status !== 200) throw new Error(`start review answered ${String(started.status)}`);
+  const done = await api(
+    reviewer,
+    'POST',
+    `/manage/diagnostic-reviews/${reviewId}/conclude-with-result`,
+    {
+      expected_version: started.body.data?.case_version,
+      recommendation_code: 'TEST_RECOMMENDATION',
+      ...(tradeCode === undefined ? {} : { trade_code: tradeCode }),
+    },
+  );
+  if (done.status !== 200) throw new Error(`conclude answered ${String(done.status)}`);
   return caseId;
 }

@@ -375,7 +375,8 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       'window_ends_at',
       'window_starts_at',
     ];
-    expect(Object.keys(homeowner).sort()).toEqual([...shared].sort());
+    // FIX-FUL-006 review m7: the household's read carries the region's zone (its times' zone), no length
+    expect(Object.keys(homeowner).sort()).toEqual([...shared, 'time_zone'].sort());
     // FIX-TECH-020: the technician's single read alone carries the zone (review m1: no arrival length here)
     expect(Object.keys(technician).sort()).toEqual([...shared, 'time_zone'].sort());
   });

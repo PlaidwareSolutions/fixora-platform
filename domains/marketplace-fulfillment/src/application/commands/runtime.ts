@@ -47,6 +47,7 @@ import type {
   PolicyPreview,
   PolicyValues,
 } from '../ports/policy.js';
+import type { RegionTimeZonePort } from '../ports/region-time-zone.js';
 import type { TechnicianIdentityPort } from '../ports/technician-identity.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
@@ -98,6 +99,8 @@ export interface FulfillmentRuntime {
   readonly technicians: TechnicianIdentityPort | undefined;
   readonly policy: FulfillmentPolicyPort | undefined;
   readonly pool: CandidatePoolPort | undefined;
+  /** FIX-FUL-006: the zone of a service region (the booking blocks' wall clock); absent: no zone, no booking. */
+  readonly regionTimeZones?: RegionTimeZonePort | undefined;
   readonly transitions: TransitionSink;
   readonly systemActors: SystemActorRegistry | undefined;
   readonly logger: Logger;

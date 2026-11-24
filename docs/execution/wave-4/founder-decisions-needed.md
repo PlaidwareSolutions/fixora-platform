@@ -180,7 +180,12 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Blocks.** FIX-FUL-006 (the booking offer's windows) on Staging; not its build.
 - **Options.** (A) A morning and an afternoon block per day, hours named by the founder (for example 8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday). (B) Whole days. (C) 2-hour slots.
 - **Recommendation.** A.
-- **Placeholder until decided (fails closed).** With no block values in the active scheduling version, no booking offer is made.
+- **Placeholder until decided (fails closed).** With no active `fulfillment.booking-blocks` version (FIX-FUL-006: a policy of its own, as round 20 allows, "policy or configuration values ... so they can differ per region"), no booking offer is made and every booking is refused.
+- **Where the values live (FIX-FUL-006, 2026-11-24).** `fulfillment.scheduling` is frozen from its first merge (ADR-0010 PE-17), so the blocks are a policy of their own, `fulfillment.booking-blocks` (the two blocks' hours in minutes after local midnight and the weekdays offered), versioned and scoped by geography like every policy. With no active version no offer is made and every booking is refused. The zone is the property's region's market zone, read through Fulfillment's `RegionTimeZonePort`. The starting values are entered as a labelled fixture version on Staging (`docs/runbooks/dispatch-staging-run.md` phase 2).
+
+### OD-FUL-006-01 A booking block whose boundary falls in a daylight-saving hour (lead item; raised by the FIX-FUL-006 plan)
+
+**Not blocking; fails closed.** A block boundary in a wall-clock hour that is skipped (spring forward) or repeated (fall back) on a date names no single instant. Such a block is neither offered nor accepted on that date. The starting values (8 am, 12 pm, 5 pm) never meet it; only a version with boundaries between 1 am and 3 am could. No decision is needed unless such hours are ever proposed.
 
 ### OD-FUL-007-01 How a homeowner is offered a replacement time (lead item, product mechanic; founder only if option B; raised by the FIX-FUL-007 plan)
 
@@ -190,6 +195,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Blocks.** The homeowner's reschedule on the tracking screen (it is never offered); not the exit journey (book, match, schedule, en route, arrived), and not cancelling.
 - **Options.** (A) The homeowner's reschedule becomes a request for new blocks (the OD-W4-17 shape, offered from the active scheduling version), and the technician places the new arrival window: a command change, owned by FIX-FUL-006 or FIX-FUL-008. (B) The server offers exact arrival windows derived from the technician's declared availability on a grain the founder names (a value). (C) No homeowner reschedule: the homeowner cancels and books again.
 - **Recommendation.** A (one model for booking and rebooking, no new value). Round 20's blocks decision covers booking only; option A needs a command change, owned by FIX-FUL-006 or a later row.
+- **FIX-FUL-006 (2026-11-24):** not built there. Option A needs a homeowner command that replaces the request's windows with blocks the booking offer lists and returns the visit to the technician for placement (an appointment transition, a count, an event), on the appointment state machine FIX-FUL-008 is changing; handed off (FIX-FUL-006 plan H-2). The booking offer's computation is reusable for the replacement blocks.
 - **Placeholder until decided (fails closed).** `allowed_actions.reschedule.windows` on the homeowner's appointment is always empty, so the screen shows no reschedule; the command is unchanged and the technician's reschedule is offered as the server allows.
 ### OD-FUL-008-01 A staff takeover while the technician is on the way or has arrived (founder, with OD-W4-10; raised by the FIX-FUL-008 plan, D-5; restated by its review, M2)
 

@@ -4,10 +4,12 @@ import { AppError, defineError } from '@fixora/platform-errors';
 import { noActiveVersionError } from '@fixora/platform-policy';
 
 import {
+  bookingBlocksContextSchema,
   eligibilityFreshnessContextSchema,
   matchingContextSchema,
   schedulingContextSchema,
 } from '../../contracts/application.js';
+import { bookingBlocksPolicy } from '../../policies/booking-blocks.js';
 import { eligibilityFreshnessPolicy } from '../../policies/eligibility-freshness.js';
 import { matchingPolicy } from '../../policies/matching.js';
 import { schedulingPolicy } from '../../policies/scheduling.js';
@@ -42,6 +44,15 @@ export const FIXTURE = {
     maxReschedulesPerSide: 2,
   },
   'fulfillment.eligibility-freshness': { eligibilityFindingMaxAgeSeconds: 300 },
+  // FIX-FUL-006: TEST DATA in the shape OD-W4-17 decided (a morning and an afternoon block); the
+  // numbers are the owner-accepted starting values, used here only as fixture data
+  'fulfillment.booking-blocks': {
+    morningStartMinute: 480,
+    morningEndMinute: 720,
+    afternoonStartMinute: 720,
+    afternoonEndMinute: 1020,
+    offeredWeekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+  },
 } as const;
 
 export type Active = Partial<Record<keyof typeof FIXTURE, Record<string, unknown>>>;
@@ -50,12 +61,14 @@ export const DEFINITIONS = {
   'fulfillment.matching': matchingPolicy,
   'fulfillment.scheduling': schedulingPolicy,
   'fulfillment.eligibility-freshness': eligibilityFreshnessPolicy,
+  'fulfillment.booking-blocks': bookingBlocksPolicy,
 } as const;
 
 export const CONTEXT_SCHEMAS = {
   'fulfillment.matching': matchingContextSchema,
   'fulfillment.scheduling': schedulingContextSchema,
   'fulfillment.eligibility-freshness': eligibilityFreshnessContextSchema,
+  'fulfillment.booking-blocks': bookingBlocksContextSchema,
 } as const;
 
 /** The closed JSON Schema subset of the committed context schemas: the real source refuses a context outside it. */
@@ -72,6 +85,9 @@ export function violatesSchema(schema: Record<string, unknown>, value: unknown):
       if (typeof rule.minimum === 'number' && v < rule.minimum) return true;
       if (typeof rule.maximum === 'number' && v > rule.maximum) return true;
       return false;
+    }
+    if (rule.type === 'array') {
+      return !Array.isArray(v) || (typeof rule.maxItems === 'number' && v.length > rule.maxItems);
     }
     if (rule.type === 'string') {
       return typeof v !== 'string' || (Array.isArray(rule.enum) && !rule.enum.includes(v));
@@ -174,6 +190,39 @@ export const HOMEOWNER_WINDOW = {
   endsAt: at('2026-11-12T17:00:00Z'),
 };
 export const SCOPE = { geography: {} };
+
+/**
+ * FIX-FUL-006: the zone of the fixture property and the two blocks of Thursday 2026-11-12 under the
+ * fixture booking-blocks version (8 am to 12 pm and 12 pm to 5 pm in UTC, test data). A request made
+ * through `createServiceRequest` must carry blocks; together they span the old fixture day, so the
+ * existing timelines (technician availability, arrival order) hold. `HOMEOWNER_WINDOW` stays for
+ * rows the suites seed directly.
+ */
+export const FIXTURE_ZONE = 'UTC';
+/** The fixture property's service region (its zone is `FIXTURE_ZONE`) and a region in Chicago. */
+export const FIXTURE_REGION = '00000000-0000-4000-8000-0000000000f6';
+export const CHICAGO_REGION = '00000000-0000-4000-8000-0000000000c6';
+/** The fixture zone port (FIX-TECH-020's `RegionTimeZonePort`): only the two fixture regions are known. */
+export const FIXTURE_REGION_ZONES = Object.freeze({
+  timeZonesOf: (ids: readonly string[]): Promise<ReadonlyMap<string, string>> => {
+    const known = new Map([
+      [FIXTURE_REGION, FIXTURE_ZONE],
+      [CHICAGO_REGION, 'America/Chicago'],
+    ]);
+    return Promise.resolve(
+      new Map(ids.flatMap((id) => (known.has(id) ? [[id, known.get(id) ?? '']] : []))),
+    );
+  },
+});
+export const MORNING_BLOCK = {
+  startsAt: at('2026-11-12T08:00:00Z'),
+  endsAt: at('2026-11-12T12:00:00Z'),
+};
+export const AFTERNOON_BLOCK = {
+  startsAt: at('2026-11-12T12:00:00Z'),
+  endsAt: at('2026-11-12T17:00:00Z'),
+};
+export const BOOKED_BLOCKS = [MORNING_BLOCK, AFTERNOON_BLOCK];
 
 /**
  * FIX-FUL-007: the route's per-row scope in the domain suites (every row authorised, every action

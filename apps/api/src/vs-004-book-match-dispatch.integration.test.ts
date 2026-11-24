@@ -303,6 +303,60 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     return id;
   }
 
+  /** FIX-FUL-006: the fixture ZIPs in the seeded home region, through the geography staff routes. */
+  async function coverHomeRegion(zips: readonly string[]): Promise<void> {
+    const listed = await a().call({
+      operationId: 'listMarkets',
+      method: 'GET',
+      path: '/api/v1/manage/markets',
+      principal: staff.principal,
+    });
+    const region = (
+      listed.data.markets as {
+        service_regions: { service_region_id: string; version: number; postal_codes: string[] }[];
+      }[]
+    )[0]?.service_regions[0];
+    if (region === undefined) throw new Error('no seeded home region');
+    const covered = await a().call({
+      operationId: 'updateServiceRegionCoverage',
+      method: 'POST',
+      path: `/api/v1/manage/service-regions/${region.service_region_id}/coverage`,
+      principal: staff.principal,
+      body: {
+        expected_version: region.version,
+        postal_codes: [...new Set([...region.postal_codes, ...zips])],
+      },
+    });
+    if (covered.status !== 200) throw new Error(`coverage answered ${String(covered.status)}`);
+  }
+
+  /**
+   * FIX-FUL-006: a block the server offers for this case, the first starting at least `days - 1`
+   * days from the server's clock (the offer is the only source of bookable windows).
+   */
+  async function offeredBlock(
+    forProperty: string,
+    forCase: string,
+    days: number,
+  ): Promise<{ starts_at: string; ends_at: string }> {
+    const answer = await a().call({
+      operationId: 'getBookingOffer',
+      method: 'GET',
+      path: `/api/v1/booking/offer?property_id=${forProperty}&diagnostic_case_id=${forCase}`,
+      principal: owner.principal,
+    });
+    const blocks =
+      (
+        answer.data.booking_offer as {
+          allowed_windows: { starts_at: string; ends_at: string }[];
+        } | null
+      )?.allowed_windows ?? [];
+    const from = now().getTime() + (days - 1) * DAY;
+    const found = blocks.find((b) => Date.parse(b.starts_at) >= from) ?? blocks.at(-1);
+    if (found === undefined) throw new Error('no booking offer for the case');
+    return { starts_at: found.starts_at, ends_at: found.ends_at };
+  }
+
   const windowOf = (days: number) => ({
     starts_at: iso(days * DAY),
     ends_at: iso(days * DAY + 4 * HOUR),
@@ -315,7 +369,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     forCase = caseId,
     days = 3,
   ): Promise<{ id: string; window: { starts_at: string; ends_at: string } }> {
-    const window = windowOf(days);
+    const window = await offeredBlock(forProperty, forCase, days);
     const created = await act(
       step,
       homeowner1(),
@@ -497,6 +551,9 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     control.requirements = 'real';
     control.block = 'real';
     control.gate = 'allow';
+    // FIX-FUL-006: both fixture ZIPs in the seeded home region, BEFORE the properties exist, so each
+    // property resolves to the market and its zone (the booking blocks are judged in that zone)
+    await coverHomeRegion([ZIP_COVERED, ZIP_UNCOVERED]);
     diagnosis = await setUpDiagnosisActors(a());
     const person = (actor: DiagnosisActors['actors']['owner'], householdId: string) => {
       if (actor.principal === undefined || actor.userId === undefined) throw new Error('no actor');
@@ -686,6 +743,14 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       leadDays: 1,
       horizonDays: 14,
       maxReschedulesPerSide: 2,
+    });
+    // FIX-FUL-006: the booking blocks (OD-W4-17 starting values, fixture data)
+    await activatePolicy('fulfillment.booking-blocks', {
+      morningStartMinute: 480,
+      morningEndMinute: 720,
+      afternoonStartMinute: 720,
+      afternoonEndMinute: 1020,
+      offeredWeekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
     });
     await activatePolicy('fulfillment.eligibility-freshness', {
       eligibilityFindingMaxAgeSeconds: 300,
@@ -1430,7 +1495,12 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
   // =================================================================================================
   test('5. no eligible technician: the request goes to manual dispatch, eligibility is never relaxed, a person resolves it', async () => {
     scenario = '5 no eligible';
-    const booked = await book('homeowner books outside every coverage', property2Id, case2Id, 9);
+    const booked = await book(
+      'homeowner books inside a service region, outside every contractor coverage',
+      property2Id,
+      case2Id,
+      9,
+    );
     const id = booked.id;
     const { generated } = await matchingSteps(id, 'ops');
     expect(generated.data).toMatchObject({

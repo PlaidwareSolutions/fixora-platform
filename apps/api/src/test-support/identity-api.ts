@@ -101,6 +101,7 @@ import {
   createDiagnosisBookingReader,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
+import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
 import {
   SERVICE_DECIDED_VALUE_POLICIES,
@@ -124,6 +125,7 @@ import {
 import {
   activeTechnicianIdsOf,
   composeFulfillmentPorts,
+  createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
@@ -364,6 +366,8 @@ export interface IdentityApi {
   readonly diagnosis: ReturnType<typeof diagnosisRoutesForTests>;
   /** FIX-SUP-002: the Marketplace Supply routes' application, port controls and object store. */
   readonly supply: ReturnType<typeof supplyRoutesForTests>;
+  /** FIX-FUL-006 review M1: the zone source of the booking fails while set (`undefined`: the real one). */
+  readonly zones: { fail(error: Error | undefined): void };
   /** FIX-VS-004: the real Fulfillment ports (policy, candidate pool) when `fulfillmentReal` was set. */
   readonly fulfillmentPorts:
     | {
@@ -663,6 +667,15 @@ export async function startIdentityApi(
     waitlistConsent: consent,
     systemActors: TEST_HOME_SYSTEM_ACTORS,
   });
+  // FIX-FUL-006 (FIX-DIAG-010 H-5): the booking's property read on the decision pool, as the bootstrap
+  const homeOnDecisionPool = createHomeIntelligenceApplication({
+    database: decision,
+    outbox,
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    waitlistConsent: consent,
+    systemActors: TEST_HOME_SYSTEM_ACTORS,
+  });
   // FIX-RISK-005 D1, D8: the Trust & Risk application over the same outbox and telemetry
   const declared = options.declared ?? createDeclaredPolicies([]);
   const riskTelemetry = createTelemetry({
@@ -830,6 +843,14 @@ export async function startIdentityApi(
     identity: identityFacade,
     outbox,
   });
+  // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap; a test
+  // can make the source fail (review M1)
+  const realZones = createRegionTimeZoneAdapter(homeOnDecisionPool.queries);
+  let zoneFailure: Error | undefined;
+  const zonePort = {
+    timeZonesOf: (ids: readonly string[]) =>
+      zoneFailure === undefined ? realZones.timeZonesOf(ids) : Promise.reject(zoneFailure),
+  };
   // FIX-VS-004 part 1: the real Fulfillment ports, as the bootstrap composes them, when asked for
   const fulfillmentPorts =
     options.fulfillmentReal === undefined
@@ -916,6 +937,8 @@ export async function startIdentityApi(
             logger,
             telemetry: riskTelemetry,
             outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
+            // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
+            regionTimeZones: zonePort,
             // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
             // (no port replaced after it); without them, the signed-in user's own technician through the
             // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
@@ -942,19 +965,11 @@ export async function startIdentityApi(
           // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
           diagnosisCase: (caseId, propertyId) =>
             readBookingCase(diagnosisBooking, caseId, propertyId),
-          propertyArea: async (propertyId) => {
-            try {
-              const property = await home.queries.getProperty(propertyId);
-              return {
-                serviceRegionId: property.geography.service_region_id,
-                postalCode: property.address?.postal_code ?? null,
-                scope: { geography: {} },
-                archived: property.status === 'ARCHIVED',
-              };
-            } catch {
-              return undefined;
-            }
-          },
+          // FIX-FUL-006 (D-4; FIX-DIAG-010 H-5): the production reader, on the decision pool
+          propertyArea: createBookingAreaReader({
+            getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+            getGeographyPath: (id) => homeFacade.getGeographyPath(id),
+          }),
         },
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
@@ -1035,6 +1050,11 @@ export async function startIdentityApi(
     diagnosis,
     declared,
     supply,
+    zones: {
+      fail(error: Error | undefined) {
+        zoneFailure = error;
+      },
+    },
     fulfillmentPorts,
     geography,
     soleHolder,

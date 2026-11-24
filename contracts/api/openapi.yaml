@@ -7008,6 +7008,136 @@ paths:
         - DIAGNOSIS_REQUEST_INVALID
         - DIAGNOSIS_RESULT_NOT_READY
         - INTERNAL_UNEXPECTED
+  /api/v1/booking/offer:
+    get:
+      operationId: getBookingOffer
+      summary: 'What may be booked from a result'
+      description: "GetBookingOffer (FIX-FUL-006): what the household may book from the case's published result now, computed by Marketplace Fulfillment from the trade the reviewer named, the property's area and zone, and the active fulfillment.scheduling and fulfillment.booking-blocks versions (Trust & Risk previews: nothing is recorded). booking_offer is present only when createServiceRequest would accept a booking of any one offered block at this instant, and null otherwise, whatever the reason (no reason is given). No price, payment or commitment text (OD-W4-08: notice is always null). An unknown property, another household's and a caller without the permission answer the same 403; an unknown case and a case of another property answer booking_offer null, like any case with nothing to book. Permission service-request.create on the property."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: property_id
+          in: query
+          required: true
+          description: "The property the case belongs to: the resource the permission is checked on. An unknown property and another household's answer the same 403."
+          schema:
+            type: string
+            format: uuid
+        - name: diagnostic_case_id
+          in: query
+          required: true
+          description: 'The diagnostic case. An unknown case and a case of another property answer like a case with nothing to show.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The offer, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BookingOfferResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/booking/service-requests:
+    get:
+      operationId: listCaseServiceRequests
+      summary: "The caller's requests booked from a result"
+      description: "ListCaseServiceRequests (FIX-FUL-006; founder round 20, D-9): the caller's own service requests booked from this case, newest first, at most 50, so the homeowner gets back to a request from the result. No per-result limit exists. An unknown property, another household's and a caller without the permission answer the same 403; an unknown case and a case of another property answer an empty list. Permission service-request.read on the property."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: property_id
+          in: query
+          required: true
+          description: "The property the case belongs to: the resource the permission is checked on. An unknown property and another household's answer the same 403."
+          schema:
+            type: string
+            format: uuid
+        - name: diagnostic_case_id
+          in: query
+          required: true
+          description: 'The diagnostic case. An unknown case and a case of another property answer like a case with nothing to show.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The requests, possibly none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CaseServiceRequestListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/diagnostic-reviews:
     get:
       operationId: listHumanReviewQueue
@@ -12012,7 +12142,7 @@ paths:
     post:
       operationId: createServiceRequest
       summary: 'Create a service request'
-      description: 'CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner states when they are available; booking is refused unless the scheduling policy allows it (fail closed). Permission service-request.create.'
+      description: 'CreateServiceRequest on a property the caller may edit, from a diagnostic case awaiting their decision, for the trade the reviewer gave its published result (a result with no trade is not bookable, FIX-DIAG-010). The homeowner sends blocks the booking offer lists (FIX-FUL-006): booking is refused unless the scheduling and booking-blocks policies allow it and the property has a time zone (fail closed). Permission service-request.create.'
       security:
         - bearerAuth: []
       parameters:
@@ -12084,6 +12214,7 @@ paths:
         - FULFILLMENT_INVALID_STATE_TRANSITION
         - FULFILLMENT_OPEN_OFFER_EXISTS
         - FULFILLMENT_POLICY_UNAVAILABLE
+        - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_PRECONDITION_NOT_MET
         - FULFILLMENT_REQUEST_INVALID
         - FULFILLMENT_SERVICE_REQUEST_NOT_FOUND
@@ -21123,6 +21254,47 @@ components:
         occurred_at:
           type: string
           format: date-time
+    BookingOfferResponse:
+      description: 'FIX-FUL-006: the booking offer of a published result, or null when nothing can be booked now (no reason is given).'
+      type: object
+      required: [booking_offer]
+      additionalProperties: false
+      properties:
+        booking_offer:
+          description: "What the household may book, or null: the property, the trade the reviewer named, the urgency (STANDARD, OD-W4-12), how many blocks may be chosen at most, the IANA zone of the property's service region (its market's zone, through Fulfillment's RegionTimeZonePort, the source the technician reads use) and the offered blocks (each the morning or the afternoon block of a date, as instants: OD-W4-17). Every listed block is one createServiceRequest accepts now. notice is the booking wording (OD-W4-08, open): always null. No price, payment or commitment text."
+          type: [object, 'null']
+          required:
+            [property_id, trade_code, urgency, max_windows, time_zone, allowed_windows, notice]
+          additionalProperties: false
+          properties:
+            property_id: { type: string, format: uuid }
+            trade_code: { type: string }
+            urgency: { type: string, enum: [STANDARD] }
+            max_windows: { type: integer, minimum: 1, maximum: 20 }
+            time_zone: { type: string }
+            allowed_windows:
+              type: array
+              minItems: 1
+              items: { $ref: '#/components/schemas/OfferedBookingWindow' }
+            notice: { type: 'null' }
+    OfferedBookingWindow:
+      description: 'One offered block: its start and end instants and which part of the day it is in the zone of the offer.'
+      type: object
+      required: [starts_at, ends_at, part_of_day]
+      additionalProperties: false
+      properties:
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        part_of_day: { type: string, enum: [MORNING, AFTERNOON] }
+    CaseServiceRequestListResponse:
+      description: "FIX-FUL-006: the caller's own requests booked from one case, newest first (at most 50). The request shape every command returns; nothing more."
+      type: object
+      required: [service_requests]
+      additionalProperties: false
+      properties:
+        service_requests:
+          type: array
+          items: { $ref: '#/components/schemas/ServiceRequestResponse' }
     ServiceRequestResponse:
       description: 'A service request: state, trade, area (ZIP) and version. No address, name or requester.'
       type: object
@@ -21240,6 +21412,7 @@ components:
           type: string
         urgency: { type: string }
         availability_windows:
+          description: "FIX-FUL-006: blocks from the case's booking offer (getBookingOffer), sent back as instants. Each window must be exactly one block of the active fulfillment.booking-blocks version in the property's zone, else FULFILLMENT_WINDOWS_INVALID with details.reason WINDOW_NOT_OFFERED; the scheduling version's lead time and horizon apply as before."
           type: array
           items:
             type: object
@@ -21300,6 +21473,9 @@ components:
         window_ends_at: { type: [string, 'null'], format: date-time }
         version: { type: integer }
         allowed_actions: { $ref: '#/components/schemas/HomeownerAppointmentAllowance' }
+        time_zone:
+          description: "FIX-FUL-006 review m7: the IANA zone of the request's service region (its market's zone, through Fulfillment's RegionTimeZonePort, the source of the booking blocks and of the technician's reads), so the household sees the visit in the zone it booked in; null when unknown. Always sent by the server; optional in the schema (additive)."
+          type: [string, 'null']
     HomeownerAppointmentAllowance:
       description: "What the homeowner may do now (FIX-HO-009 H-3). An empty list means that action is not offered. The replacement windows are empty while OD-FUL-007-01 is open; the reasons are the server's provisional closed list (OD-W4-10)."
       type: object

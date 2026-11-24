@@ -249,3 +249,14 @@ describe("the allowance is the server's, fail closed (D5)", () => {
     expect(readAllowance({ cancel: { reason_codes: ['OTHER'] } }).reschedule).toEqual([]);
   });
 });
+
+describe("the visit's zone (FIX-FUL-006 review m7)", () => {
+  it("keeps the server's zone of the request's region and drops one the browser does not know", () => {
+    expect(readAppointment(raw({ time_zone: 'America/New_York' }), REQ)?.timeZone).toBe(
+      'America/New_York',
+    );
+    for (const zone of [null, undefined, '', 'Mars/Olympus', 4]) {
+      expect(readAppointment(raw({ time_zone: zone }), REQ)?.timeZone).toBeUndefined();
+    }
+  });
+});

@@ -128,13 +128,23 @@ export interface HomeownerAppointmentAllowanceDto {
 
 export interface HomeownerAppointmentDto extends AppointmentDto {
   readonly allowed_actions: HomeownerAppointmentAllowanceDto;
+  /**
+   * FIX-FUL-006 review m7: the IANA zone of the request's service region (the zone its blocks were
+   * booked in), through the same `RegionTimeZonePort`; `null` when unknown. Display only here.
+   */
+  readonly time_zone?: string | null;
 }
 
 export const toHomeownerAppointmentDto = (
   value: Appointment,
   allowance: HomeownerAppointmentAllowanceDto,
+  timeZone?: string | null,
 ): HomeownerAppointmentDto =>
-  Object.freeze({ ...toAppointmentDto(value), allowed_actions: allowance });
+  Object.freeze({
+    ...toAppointmentDto(value),
+    allowed_actions: allowance,
+    ...(timeZone === undefined ? {} : { time_zone: timeZone }),
+  });
 
 /** What the assigned technician may do now (FIX-TECH-004 D3, FIX-TECH-005 D2): the server's words. */
 export interface TechnicianAppointmentDto extends AppointmentDto {

@@ -13,6 +13,7 @@
  * Home Intelligence's geography).
  */
 import {
+  BOOKING_BLOCKS_POLICY_NAME,
   ELIGIBILITY_FRESHNESS_POLICY_NAME,
   MATCHING_POLICY_NAME,
   SCHEDULING_POLICY_NAME,
@@ -264,9 +265,11 @@ export function createTechnicianIdentityAdapter(
  * FIX-TECH-020 (lead ruling; gap G-TECH-020-1; ADR-0011 S4): the zone of a service region, read from
  * Home Intelligence's own query (`ListMarkets`: each market's IANA `time_zone` and its regions), ONE
  * read per call whatever the number of regions asked. Fulfillment never reads Home Intelligence's
- * tables. A region the answer does not list is absent; a failure propagates and the query reads it
- * as "unknown" (UTC is shown), never a default zone. Wired by `fixora-api` only (a display read of the
- * technician's screens; no job reads it), kept here so the composition stays one module.
+ * tables. A region the answer does not list is absent; a failure propagates: the technician's query
+ * reads it as "unknown" (UTC is shown), and the booking rule (FIX-FUL-006) offers nothing and refuses a
+ * booking `FULFILLMENT_PORT_UNAVAILABLE`; never a default zone. Wired by `fixora-api` only (no job reads
+ * it), over Home Intelligence composed on the decision pool, because the create command reads it inside
+ * its request transaction (ADR-0011 P1); kept here so the composition stays one module.
  */
 export function createRegionTimeZoneAdapter(home: {
   readonly listMarkets: () => Promise<{
@@ -297,6 +300,8 @@ export const FULFILLMENT_DECIDED_VALUE_POLICIES: readonly string[] = Object.free
   MATCHING_POLICY_NAME,
   SCHEDULING_POLICY_NAME,
   ELIGIBILITY_FRESHNESS_POLICY_NAME,
+  // FIX-FUL-006: the booking offer reads the blocks of the version its preview named
+  BOOKING_BLOCKS_POLICY_NAME,
 ]);
 
 export { composeFulfillmentApplication };

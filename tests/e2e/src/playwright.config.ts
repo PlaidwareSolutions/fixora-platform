@@ -50,6 +50,8 @@ export default defineConfig({
     },
     {
       name: 'technician',
+      // FIX-FUL-006: ful-006 activates the fixture scheduling and booking-blocks versions, which the
+      // chromium project's fail-closed specs need ABSENT, so it runs here, after chromium
       testMatch: /(tech|ful)-\d+-.*\.spec\.ts$/,
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first

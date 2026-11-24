@@ -32,8 +32,13 @@ import {
  */
 
 /** A tab signed in through the fixture adapter's session key on `origin` (as `signInAs` does). */
-async function signedIn(browser: Browser, origin: string, token: string): Promise<Page> {
-  const context = await browser.newContext();
+async function signedIn(
+  browser: Browser,
+  origin: string,
+  token: string,
+  timezoneId?: string,
+): Promise<Page> {
+  const context = await browser.newContext(timezoneId === undefined ? {} : { timezoneId });
   const page = await context.newPage();
   await page.goto(`${origin}/health`);
   await page.evaluate(
@@ -143,13 +148,23 @@ test.describe
     const owner = await mintPrincipal('homeowner');
     const householdId = await createHouseholdFor(owner);
     const propertyId = await createPropertyFor(owner, householdId);
-    const visit = await seedVisit({ requester: owner, propertyId });
-    const page = await signedIn(browser, WEB_ORIGIN, owner.token);
+    const visit = await seedVisit({ requester: owner, propertyId, withRegion: true });
+    // a browser in another zone (review m7): the card must still show the region's time
+    const page = await signedIn(browser, WEB_ORIGIN, owner.token, 'Asia/Tokyo');
     const paths = apiPaths(page);
     await page.goto(`${WEB_ORIGIN}/diagnose/request?request=${visit.requestId}`);
     expect(page.url()).not.toContain('appointment=');
     const card = page.getByTestId('appointment');
     await expect(card).toHaveAttribute('data-outcome', 'scheduled');
+    // FIX-FUL-006 review m7: the household's read names the region's zone, and the card shows the
+    // visit in it (Central time on the fixture region), not in the browser's zone
+    const zoned = data<{ time_zone: string | null }>(
+      await api(owner, 'GET', `/appointments/${visit.appointmentId}`),
+      200,
+      'getAppointment',
+    );
+    expect(zoned.time_zone).not.toBeNull();
+    await expect(page.getByTestId('appointment-window')).toHaveText(/ C[SD]T$/);
     // the server lists the cancel reasons and no replacement window (OD-FUL-007-01)
     const allowance = data<{
       allowed_actions: { reschedule: { windows: unknown[] }; cancel: { reason_codes: string[] } };

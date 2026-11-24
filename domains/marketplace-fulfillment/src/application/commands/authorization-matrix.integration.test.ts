@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
-import { HOMEOWNER_WINDOW, NOW, at } from './application.test-support.js';
+import { NOW, at, BOOKED_BLOCKS, FIXTURE_REGION } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
 import {
   A_END,
@@ -141,9 +141,10 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
             propertyId: randomUUID(),
             diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
             urgency: 'STANDARD',
-            windows: [HOMEOWNER_WINDOW],
+            windows: BOOKED_BLOCKS,
             postalCode: '77406',
             scope: { geography: {} },
+            serviceRegionId: FIXTURE_REGION,
           }),
         ),
       expect: ALL_USERS,

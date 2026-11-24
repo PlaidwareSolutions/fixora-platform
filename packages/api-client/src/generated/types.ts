@@ -1579,6 +1579,31 @@ export type BackgroundCheckResponse = {
   readonly occurred_at: string;
 };
 
+/** FIX-FUL-006: the booking offer of a published result, or null when nothing can be booked now (no reason is given). */
+export type BookingOfferResponse = {
+  readonly booking_offer: {
+    readonly property_id: string;
+    readonly trade_code: string;
+    readonly urgency: "STANDARD";
+    readonly max_windows: number;
+    readonly time_zone: string;
+    readonly allowed_windows: readonly OfferedBookingWindow[];
+    readonly notice: null;
+  } | null;
+};
+
+/** One offered block: its start and end instants and which part of the day it is in the zone of the offer. */
+export type OfferedBookingWindow = {
+  readonly starts_at: string;
+  readonly ends_at: string;
+  readonly part_of_day: "MORNING" | "AFTERNOON";
+};
+
+/** FIX-FUL-006: the caller's own requests booked from one case, newest first (at most 50). The request shape every command returns; nothing more. */
+export type CaseServiceRequestListResponse = {
+  readonly service_requests: readonly ServiceRequestResponse[];
+};
+
 /** A service request: state, trade, area (ZIP) and version. No address, name or requester. */
 export type ServiceRequestResponse = {
   readonly id: string;
@@ -1698,6 +1723,7 @@ export type HomeownerAppointmentResponse = {
   readonly window_ends_at: string | null;
   readonly version: number;
   readonly allowed_actions: HomeownerAppointmentAllowance;
+  readonly time_zone?: string | null;
 };
 
 /** What the homeowner may do now (FIX-HO-009 H-3). An empty list means that action is not offered. The replacement windows are empty while OD-FUL-007-01 is open; the reasons are the server's provisional closed list (OD-W4-10). */
@@ -2229,6 +2255,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
+  };
+  readonly getBookingOffer: {
+    readonly params: undefined;
+    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string; };
+    readonly body: undefined;
+    readonly data: BookingOfferResponse;
+  };
+  readonly listCaseServiceRequests: {
+    readonly params: undefined;
+    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string; };
+    readonly body: undefined;
+    readonly data: CaseServiceRequestListResponse;
   };
   readonly getContractor: {
     readonly params: { readonly contractorId: string; };

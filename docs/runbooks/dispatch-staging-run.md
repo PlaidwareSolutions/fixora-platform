@@ -79,7 +79,8 @@ Nothing for Wave 4 is prepared yet, so Staging must refuse. Record each answer w
 
 | Who | Check | Expected |
 | --- | --- | --- |
-| Staff A | `listPolicies` | no active version of `fulfillment.scheduling`, `fulfillment.matching` or `fulfillment.eligibility-freshness` |
+| Staff A | `listPolicies` | no active version of `fulfillment.scheduling`, `fulfillment.booking-blocks`, `fulfillment.matching` or `fulfillment.eligibility-freshness` |
+| Homeowner | the result page of phase 3 | no "Request a technician" (the booking offer is null while no scheduling or booking-blocks version is active: FIX-FUL-006) |
 | Staff A | `listOpenDispatchExceptions` | no entry for this run's homeowner (earlier synthetic entries, if any, are noted, not touched) |
 | Homeowner | book from the published result of phase 3 (the screen of phase 4, or the call of phase 4 when R-2 is closed by the script route) | refused 422 `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`; nothing is created. **This refusal needs the published result first, with its trade**: a case that is not ready, or whose result names no trade, is refused earlier with `FULFILLMENT_TRADE_NOT_BOOKABLE` (the booking route, `apps/api/src/routes/fulfillment.ts`), so this row runs after phase 3 |
 | Technician | Job offers page | "No offers right now" |
@@ -92,7 +93,7 @@ Run after phase 3 and the booking refusal (see the order note at the end of phas
 
 For each table: Staff A `createPolicyVersion` (`policyName`, the body shown), keep `data` id and version; Staff A `validatePolicyVersion` (`versionId`, body `{"expected_version": n}`); Staff B `approvePolicyVersion` (`versionId`, body `{"expected_version": n, "reason": "Fixture for the FIX-VS-004 Staging run"}`); Staff B `activatePolicyVersion` (`versionId`, same body shape). The author cannot approve on Staging.
 
-Every number below is the founder's decided value (round 12). The versions are still labelled fixtures, because no production version exists and these are retired at phase 11 (plan sections 5 and 8 item 1). The only value that is not decided is the trade list (OD-W2-03 and OD-W4-12): it holds the opaque fixture code `<TRADE>` of R-5, and nothing else.
+Every number in the `fulfillment.scheduling`, `fulfillment.matching` and `fulfillment.eligibility-freshness` tables is the founder's decided value (round 12). The `fulfillment.booking-blocks` table is not: it holds the owner-accepted starting values (see its heading). The versions are still labelled fixtures, because no production version exists and these are retired at phase 11 (plan sections 5 and 8 item 1). The only value that is not decided is the trade list (OD-W2-03 and OD-W4-12): it holds the opaque fixture code `<TRADE>` of R-5, and nothing else.
 
 **`fulfillment.scheduling`** (owner `marketplace-fulfillment`; with no active version every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`)
 
@@ -101,6 +102,15 @@ Every number below is the founder's decided value (round 12). The versions are s
 | Scope | `{}` (global; the request's own geography resolves to it, as in Part 1) |
 | Body | `{"scope": {}, "values": {"bookableTradeCodes": ["<TRADE>"], "arrivalWindowMinutes": 120, "leadDays": 1, "horizonDays": 14, "maxReschedulesPerSide": 2}}` |
 | Source of the values | OD-W4-04 A (2-hour arrival window, 1 to 14 days ahead, two reschedules per side); the trade list a fixture |
+| Author / approver | Staff A / Staff B |
+
+**`fulfillment.booking-blocks`: starting values (OD-W4-17), not decided; the owner confirms them before activation** (FIX-FUL-006; owner `marketplace-fulfillment`; with no active version no booking offer is shown and every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`). Staff B activates this version only after the owner has confirmed the hours and days.
+
+| Field | Value |
+| --- | --- |
+| Scope | `{}` (global; a region-scoped version may later carry other hours) |
+| Body | `{"scope": {}, "values": {"morningStartMinute": 480, "morningEndMinute": 720, "afternoonStartMinute": 720, "afternoonEndMinute": 1020, "offeredWeekdays": ["MON", "TUE", "WED", "THU", "FRI", "SAT"]}}` |
+| Source of the values | OD-W4-17 (founder round 20, D-4): the two-block shape is decided; these are the owner-accepted **starting values** (8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday), in minutes after local midnight in the zone of the property's market. **Starting values, not confirmed hours:** the lead confirms the exact hours and days with the owner before real homeowners book |
 | Author / approver | Staff A / Staff B |
 
 **`fulfillment.matching`** (with no active version no offer is made: candidate generation and `offerJob` route the request to manual dispatch, reason `NO_ACTIVE_POLICY`)
@@ -123,7 +133,7 @@ Every number below is the founder's decided value (round 12). The versions are s
 
 **`trust-risk.technician-compliance`** stays as the Wave 3 run left it (B4); nothing is authored.
 
-Then Staff A: `listPolicies` shows the three versions ACTIVE.
+Then Staff A: `listPolicies` shows the four versions ACTIVE.
 
 **Then the lead turns automatic matching on (FIX-FUL-009; founder round 20 D-7, lead-adopted; the owner's yes is the run's start).** Only now, with `fulfillment.matching` and `fulfillment.eligibility-freshness` both ACTIVE: set `FULFILLMENT_MATCHING_ENABLED` to `true` on Staging's `fixora-worker` for this session (the manifest `deploy/railway/staging.json` keeps `false`; the variable is restored at phase 11, as B3 does for the allowed origin), and let the worker redeploy. Check its start line `fixora-worker started: outbox dispatcher running` now carries `fulfillment_matching: true` and its next `fulfillment-match-service-request` line is `fulfillment job run` (no `deferred`). The worker refuses the switch in production by design; this is Staging only. If the switch cannot be set or the worker does not come back, the run continues with matching staff-driven (phase 5, "Fallback").
 
@@ -141,16 +151,18 @@ The booking route accepts only a case of the property in `CUSTOMER_DECISION` who
 
 **Order:** run phase 3 before phase 2. The booking refusal of phase 1 needs this published result and no scheduling version, so record it now, then author the versions. If the versions already exist, the refusal is proved in CI only (Part 1 test 0); say so in the record.
 
-### 4. The Homeowner books (BLOCKED: R-2)
+### 4. The Homeowner books (FIX-FUL-006: on the screen)
 
 **Before the booking, the Technician sets availability** (matching is automatic: the worker matches a booked request within about a minute, so the windows must already exist): **Availability** page, "Your windows", add one window (UTC) that covers, with at least two hours to spare in each, the three homeowner windows of this run on three different days: request M's (phase 4), request F's (phase 9) and request R's (phase 10). Then "Save availability"; the page says "Saved. Fixora confirmed it." Staff A reads `getTechnicianAvailability` to confirm. The page reads and saves through the technician's own routes (`getMyAvailability`, `setMyAvailability`; FIX-SUP-006), which the server answers only for the signed-in technician's own record.
 
-| Way | Steps |
-| --- | --- |
-| Screen (R-2 option A) | On the result page, under "Booking", follow "Request a technician". On the request page ("When are you available?") tick one window that starts at least 24 hours and at most 14 days from now, then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address |
-| Script (R-2 option B, the Homeowner's own session) | `createServiceRequest`, body from a file (`--body-file`): `{"property_id": "<propertyId>", "diagnostic_case_id": "<caseId>", "urgency": "STANDARD", "availability_windows": [{"starts_at": "<T+30h>", "ends_at": "<T+34h>"}]}` (the trade is the one the reviewer named in phase 3; a `trade_code` that differs from it is refused, FIX-DIAG-010). Check the actor line is the Homeowner before typing `yes`. Then the Homeowner opens `/diagnose/request?request=<id>` |
+1. On the result page (`/diagnose/result?case=<caseId>`), under "Booking", "Request a technician" is shown (the server's booking offer for this case). If it is not shown, check phase 2 (both `fulfillment.scheduling` and `fulfillment.booking-blocks` ACTIVE), phase 3 (the reviewer named `<TRADE>`, and `<TRADE>` is on `bookableTradeCodes`) and that the property's ZIP is in a service region of the market (the zone comes from the market): the screen gives no reason by design.
+2. Follow it. "When are you available?" lists the offered blocks, each as date, part of the day, hours and zone, for example "Thursday, November 26, morning, 8 AM to 12 PM, Central Time". Only blocks from one day ahead to fourteen days ahead are listed.
+3. Tick one **morning** block, "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
+4. Go back to the result page: "Your requests for this result" lists the request; its link opens the tracking page (`/diagnose/request?request=<id>`).
 
-This is request **M** (the main journey). Book **only M** now: with matching automatic, every booked request is offered within about a minute and its two-hour offer clock starts then, so request F (phase 9) is booked only after the Technician has accepted M, and request R (phase 10) after that.
+There is no script fallback for this step: the staff script refuses `createServiceRequest` (a homeowner command, not a staff operation), and its allowlist is not changed. If the screen does not offer booking, stop and check the conditions of step 1.
+
+This is request **M** (the main journey). Book **only M** now: with matching automatic, every booked request is offered within about a minute and its two-hour offer clock starts then, so request F (phase 9) is booked only after the Technician has accepted M, and request R (phase 10) after that. One result may be booked more than once (founder round 20, D-9).
 
 ### 5. Matching and the offer (the worker, automatically; BLOCKED: R-5)
 

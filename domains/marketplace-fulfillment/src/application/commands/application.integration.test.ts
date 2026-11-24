@@ -36,6 +36,9 @@ import {
   tech,
   type Active,
   type PolicyPortOptions,
+  BOOKED_BLOCKS,
+  FIXTURE_REGION,
+  FIXTURE_REGION_ZONES,
 } from './application.test-support.js';
 
 describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
@@ -80,6 +83,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       policy,
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool(() => []) }),
       transitions: sink,
+      regionTimeZones: FIXTURE_REGION_ZONES,
       clock: options.clock ?? (() => NOW),
     });
     return { app, records, policy };
@@ -142,9 +146,10 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
+        windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     return { id: result.aggregateId, requester };
@@ -186,9 +191,10 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           propertyId: randomUUID(),
           diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
           urgency: 'STANDARD',
-          windows: [HOMEOWNER_WINDOW],
+          windows: BOOKED_BLOCKS,
           postalCode: '77406',
           scope: SCOPE,
+          serviceRegionId: FIXTURE_REGION,
         }),
       ),
     );
@@ -212,8 +218,14 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         [id],
       ),
     }));
-    expect(rows.windows.rows).toHaveLength(1);
-    expect(rows.decisions.rows).toEqual([
+    expect(rows.windows.rows).toHaveLength(2);
+    // FIX-FUL-006: the scheduling decision, then the booking-blocks decision (both blocks matched)
+    expect(
+      [...rows.decisions.rows].sort((x, y) =>
+        String(x.policy_name).localeCompare(String(y.policy_name)),
+      ),
+    ).toEqual([
+      { policy_name: 'fulfillment.booking-blocks', policy_version: 1 },
       { policy_name: 'fulfillment.scheduling', policy_version: 1 },
     ]);
     expect(h.records).toHaveLength(1);
@@ -247,9 +259,10 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
             ...diagnosis,
           },
           urgency: 'STANDARD',
-          windows: [HOMEOWNER_WINDOW],
+          windows: BOOKED_BLOCKS,
           postalCode: '77406',
           scope: SCOPE,
+          serviceRegionId: FIXTURE_REGION,
         }),
       ),
     );
@@ -273,6 +286,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
             operationId: randomUUID(),
             urgency,
             windows: [window],
+            serviceRegionId: FIXTURE_REGION,
           }),
         ),
       );
@@ -305,9 +319,10 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       propertyId: randomUUID(),
       diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
       urgency: 'STANDARD',
-      windows: [HOMEOWNER_WINDOW],
+      windows: BOOKED_BLOCKS,
       postalCode: '77406',
       scope: SCOPE,
+      serviceRegionId: FIXTURE_REGION,
     };
     const first = await inTx((tx) => h.app.commands.createServiceRequest(tx, input));
     const second = await inTx((tx) => h.app.commands.createServiceRequest(tx, input));
@@ -393,6 +408,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       active: {
         'fulfillment.matching': FIXTURE['fulfillment.matching'],
         'fulfillment.scheduling': FIXTURE['fulfillment.scheduling'],
+        'fulfillment.booking-blocks': FIXTURE['fulfillment.booking-blocks'],
       },
       pool: pool(() => [assess(1)]),
     });
@@ -713,10 +729,11 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
             propertyId: randomUUID(),
             diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
             urgency: 'STANDARD',
-            windows: [HOMEOWNER_WINDOW],
+            windows: BOOKED_BLOCKS,
             postalCode: '77406',
             scope: SCOPE,
             ...over,
+            serviceRegionId: FIXTURE_REGION,
           }),
         ),
       );
@@ -827,6 +844,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       active: {
         'fulfillment.matching': FIXTURE['fulfillment.matching'],
         'fulfillment.scheduling': FIXTURE['fulfillment.scheduling'],
+        'fulfillment.booking-blocks': FIXTURE['fulfillment.booking-blocks'],
       },
     });
     expect((await offer(noFreshness, a.id)).data).toMatchObject({

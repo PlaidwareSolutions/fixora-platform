@@ -154,6 +154,64 @@
       ]
     },
     {
+      "operationId": "getBookingOffer",
+      "method": "GET",
+      "path": "/api/v1/booking/offer",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "FULFILLMENT_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "listCaseServiceRequests",
+      "method": "GET",
+      "path": "/api/v1/booking/service-requests",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "FULFILLMENT_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "getContractor",
       "method": "GET",
       "path": "/api/v1/contractors/{contractorId}",
@@ -5770,6 +5828,7 @@
         "FULFILLMENT_INVALID_STATE_TRANSITION",
         "FULFILLMENT_OPEN_OFFER_EXISTS",
         "FULFILLMENT_POLICY_UNAVAILABLE",
+        "FULFILLMENT_PORT_UNAVAILABLE",
         "FULFILLMENT_PRECONDITION_NOT_MET",
         "FULFILLMENT_REQUEST_INVALID",
         "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",

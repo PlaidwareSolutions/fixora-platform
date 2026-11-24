@@ -5,36 +5,31 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { type BookingOffer, readBookingOffer, sortedChoice } from '../../lib/booking/offer';
+import { loadBooking } from '../../lib/booking/load';
+import { type BookingOffer, sortedChoice } from '../../lib/booking/offer';
 import { refusalOf } from '../../lib/booking/refusal';
 import { useSend } from '../../lib/booking/use-booking';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
-import { loadResult } from '../../lib/result/load';
 import { ROUTES } from '../../lib/routes';
-import { viewOf } from '../../lib/status/steps';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { BookingForm, NoOfferView, RefusalView, SentView } from './booking-views';
 
 /**
- * `/diagnose/book?case=<uuid>` (FIX-HO-008): the offer is read from the server's result, never
- * inferred; the choice, the review and the send follow. Thin glue over the views and `useSend`.
+ * `/diagnose/book?case=<uuid>` (FIX-HO-008; FIX-FUL-006): the offer is read from Fulfillment's
+ * booking-offer route, never inferred; the choice, the review and the send follow. Thin glue over the views and `useSend`.
  */
 function BookScreen({ caseId }: { readonly caseId: string }) {
   const { api, reporter } = useServices();
   const router = useRouter();
   const { state, retry } = useRevalidatingLoad(
-    (correlationId) => loadResult(api, caseId, correlationId),
+    (correlationId) => loadBooking(api, caseId, correlationId),
     `book:${caseId}`,
   );
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [step, setStep] = useState<'choose' | 'review'>('choose');
-  const offer =
-    state.phase === 'success' &&
-    state.data.kind === 'result' &&
-    viewOf(state.data.status.step).kind !== 'stop'
-      ? readBookingOffer(state.data.result)
-      : undefined;
+  // FIX-FUL-006: the offer is Fulfillment's answer; a stopped or unready case has none (the server's rule)
+  const offer = state.phase === 'success' ? state.data.offer : undefined;
   const shown = useRef(false);
   useEffect(() => {
     if (offer === undefined || shown.current) return;

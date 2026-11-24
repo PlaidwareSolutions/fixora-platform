@@ -12,7 +12,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { composeFulfillmentApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
-import { HOMEOWNER_WINDOW, NOW, SCOPE, at } from './application.test-support.js';
+import {
+  NOW,
+  SCOPE,
+  at,
+  BOOKED_BLOCKS,
+  FIXTURE_REGION,
+  FIXTURE_REGION_ZONES,
+} from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -69,9 +76,10 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
+        windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: SCOPE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     return { id: result.aggregateId, requester };
@@ -96,7 +104,8 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
       property_id: anyString,
       diagnostic_case_id: anyString,
       trade_code: 'PLUMBING',
-      service_region_id: null,
+      // FIX-FUL-006: a booking now carries its region (the blocks are judged in its zone)
+      service_region_id: FIXTURE_REGION,
       state: 'CREATED',
       requested_at: NOW.toISOString(),
     });
@@ -332,6 +341,7 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
       database: db(),
       outbox: { append: () => Promise.reject(new Error('the outbox is down')) },
       policy: world.build().policy,
+      regionTimeZones: FIXTURE_REGION_ZONES,
       clock: () => NOW,
     });
     const { id } = await create();

@@ -134,7 +134,12 @@ export interface SeededVisit {
  * `activateFulfillmentPolicies` and `activateSchedulingFixture`.
  */
 export async function seedVisit(
-  options: { readonly requester?: TestPrincipal; readonly propertyId?: string } = {},
+  options: {
+    readonly requester?: TestPrincipal;
+    readonly propertyId?: string;
+    /** FIX-FUL-006 review m7: the request carries the fixture ZIP's service region (and so its zone). */
+    readonly withRegion?: boolean;
+  } = {},
 ): Promise<SeededVisit> {
   const world = await seedOffers(1, options);
   const seeded = world.offers[0];
@@ -191,4 +196,15 @@ export async function staffAssign(requestId: string, technicianId: string): Prom
     200,
     'assignTechnician',
   );
+}
+
+/**
+ * FIX-FUL-006: a trade created by staff through FIX-SUP-006's route (no SQL); an existing code is a
+ * conflict, which is fine for an idempotent fixture.
+ */
+export async function ensureTrade(staff: TestPrincipal, tradeCode: string): Promise<void> {
+  const answer = await api(staff, 'POST', '/manage/trades', { trade_code: tradeCode });
+  if (answer.status !== 201 && answer.status !== 409) {
+    throw new Error(`createTrade answered ${String(answer.status)}`);
+  }
 }

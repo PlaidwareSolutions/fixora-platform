@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import { regionZoneOf } from '../commands/region-zone.js';
 import { AppError } from '@fixora/platform-errors';
 
 import {
@@ -120,6 +121,28 @@ export async function listMyServiceRequests(
 ): Promise<readonly ServiceRequestDto[]> {
   const rows = await runtime.requests.listServiceRequestsForRequester(
     tx,
+    readId(requesterUserId, 'requesterUserId'),
+    LIST_LIMIT,
+  );
+  return Object.freeze(rows.map(toServiceRequestDto));
+}
+
+/**
+ * FIX-FUL-006 plan D-8 (founder round 20, D-9): the caller's OWN requests booked from one diagnostic
+ * case, newest first, one page; the existing request DTO, nothing more. The route has already
+ * authorised `service-request.read` on the case's property.
+ */
+export async function listCaseServiceRequests(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  diagnosticCaseId: string,
+  propertyId: string,
+  requesterUserId: string,
+): Promise<readonly ServiceRequestDto[]> {
+  const rows = await runtime.requests.listServiceRequestsForCase(
+    tx,
+    readId(diagnosticCaseId, 'diagnosticCaseId'),
+    readId(propertyId, 'propertyId'),
     readId(requesterUserId, 'requesterUserId'),
     LIST_LIMIT,
   );
@@ -404,10 +427,16 @@ export async function homeownerAppointmentView(
     isParty: visit.request.requesterUserId === readId(viewer.userId, 'userId'),
     permitted: viewer.permitted,
   });
-  return toHomeownerAppointmentDto(visit.appointment, {
-    reschedule: { windows: allowed.includes('RESCHEDULE') ? NO_REPLACEMENT_WINDOWS : [] },
-    cancel: { reason_codes: allowed.includes('CANCEL') ? [...CANCEL_REASONS_PROVISIONAL] : [] },
-  });
+  // FIX-FUL-006 review m7: the zone the household's times are shown in, from the one zone source
+  const zone = await regionZoneOf(runtime, visit.request.serviceRegionId);
+  return toHomeownerAppointmentDto(
+    visit.appointment,
+    {
+      reschedule: { windows: allowed.includes('RESCHEDULE') ? NO_REPLACEMENT_WINDOWS : [] },
+      cancel: { reason_codes: allowed.includes('CANCEL') ? [...CANCEL_REASONS_PROVISIONAL] : [] },
+    },
+    zone.kind === 'ZONE' ? zone.zone : null,
+  );
 }
 
 export interface TechnicianVisit {

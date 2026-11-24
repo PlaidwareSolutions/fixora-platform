@@ -1,26 +1,71 @@
+'use client';
+
 import Link from 'next/link';
 
-import { readBookingOffer } from '../../lib/booking/offer';
+import { useServices } from '../../lib/app-context';
+import { type BookingRead, loadBooking } from '../../lib/booking/load';
+import { type Outcome, outcomeOf } from '../../lib/booking/request-view';
+import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 
 /**
- * The one action the result screen adds (FIX-HO-008 D1): a link to the request screen, shown only
- * when the server's response carries a valid booking offer. The client never infers eligibility;
- * with no offer nothing is rendered.
+ * What the result screen adds for booking (FIX-HO-008 D1; FIX-FUL-006 D-8, D-9): "Request a
+ * technician" exactly when the server's booking offer exists, and the caller's own requests of this
+ * result, each linked to its tracking page (no per-result limit: a request already made does not
+ * hide the action). Both come from Fulfillment's routes, never from the result response. The client
+ * never infers eligibility: no offer, or a failed read, shows no action.
  */
-export function BookingEntry({
+const STATE_WORDS: Readonly<Record<Outcome, string>> = {
+  matching: 'looking for a technician',
+  manual: 'waiting for a person at Fixora',
+  none: 'no technician available',
+  cancelled: 'cancelled',
+  assigned: 'a technician is assigned',
+  scheduled: 'appointment scheduled',
+  neutral: 'see the request',
+};
+
+export function BookingEntryView({
   caseId,
-  result,
+  read,
 }: {
   readonly caseId: string;
-  readonly result: unknown;
+  readonly read: BookingRead;
 }) {
-  if (readBookingOffer(result) === undefined) return null;
   return (
-    <p>
-      <Link href={ROUTES.diagnoseBook(caseId)} data-testid="booking-entry">
-        Request a technician
-      </Link>
-    </p>
+    <>
+      {read.offer === undefined ? null : (
+        <p>
+          <Link href={ROUTES.diagnoseBook(caseId)} data-testid="booking-entry">
+            Request a technician
+          </Link>
+        </p>
+      )}
+      {read.requests.length === 0 ? null : (
+        <div data-testid="booking-requests">
+          <h3>Your requests for this result</h3>
+          <ul>
+            {read.requests.map((request, index) => (
+              <li key={request.id}>
+                <Link href={ROUTES.diagnoseRequest(request.id)} data-testid="booking-request-link">
+                  Request {read.requests.length - index}
+                </Link>
+                : {STATE_WORDS[outcomeOf(request.state)]}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
+}
+
+export function BookingEntry({ caseId }: { readonly caseId: string }) {
+  const { api } = useServices();
+  const { state } = useRevalidatingLoad(
+    (correlationId) => loadBooking(api, caseId, correlationId),
+    `booking-entry:${caseId}`,
+  );
+  if (state.phase !== 'success') return null;
+  return <BookingEntryView caseId={caseId} read={state.data} />;
 }

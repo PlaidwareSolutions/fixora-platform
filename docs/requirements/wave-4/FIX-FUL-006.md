@@ -1,6 +1,6 @@
 # FIX-FUL-006 - Marketplace Fulfillment: booking from a published result (the booking offer)
 
-**Status:** READY  
+**Status:** IN PROGRESS (plan `docs/implementation/FIX-FUL-006-plan.md`; built on `req/FIX-FUL-006-booking-offer`)  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 18 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
@@ -29,6 +29,7 @@ The homeowner (household owner of the property).
 1. Write the plan.
 2. A Fulfillment read `GetBookingOffer` for a case, composed in `apps/api`: present only when the case awaits the decision, the result carries a bookable trade, the property is in an area with an active scheduling version, and at least one window exists; it returns `property_id`, `trade_code`, `urgency` (`STANDARD`, OD-W4-12), `max_windows`, `allowed_windows` (from the version's lead, horizon and offered-window shape), `notice` (null while OD-W4-08 is open) and the case's existing requests (id and state).
 3. The scheduling policy schema gains the offered-window shape (additive, versioned).
+   *Note 2026-11-24 (FIX-FUL-006 plan D-1):* `fulfillment.scheduling` is frozen from its first merge (ADR-0010 PE-17), so the blocks are the separate, versioned, geography-scoped policy `fulfillment.booking-blocks`; founder round 20 asked only for policy or configuration values that can differ per region.
 4. The homeowner app reads the offer from this route; `lib/booking/offer.ts` keeps every rule; the result page lists existing requests with a link.
 5. Contract, matrix rows, Fulfillment specification amendment.
 
@@ -41,6 +42,8 @@ The homeowner (household owner of the property).
 ## Policy Decisions
 
 The homeowner's booking blocks (OD-W4-17, founder round 20, D-4): **decided shape**, a morning and an afternoon block per day; **owner-accepted starting values**, 8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday. The values are a new field of the versioned `fulfillment.scheduling` policy (ADR-0010), scoped so they can differ per region, never a code constant; the lead confirms the exact hours and days with the owner before real homeowners book. The technician then places the 120-minute arrival window inside a chosen block (OD-W4-04).
+
+*Note 2026-11-24 (FIX-FUL-006 plan D-1):* the values are held in the separate policy `fulfillment.booking-blocks`, not as a field of `fulfillment.scheduling` (frozen from its first merge, ADR-0010 PE-17); this satisfies round 20's "held as policy or configuration values, never as code constants, so they can differ per region".
 
 **Time zone (an item for this requirement's plan).** The blocks are in the local time of the property's service region. The data model holds an IANA zone on the market, not on the region (`home.markets.time_zone`, migration `0017_home-geography.sql`; a service region belongs to one market through `market_id`), and the property geography read already exposes `time_zone`. The plan settles how the booking offer reads it (through the Home Intelligence port the route already uses for the property's area) and states the rule for a property with no resolvable zone (fail closed: no offer).
 

@@ -76,6 +76,8 @@ const SESSIONS = {
 } as const;
 
 interface Seed {
+  /** FIX-FUL-006: the property in the path of the booking reads; absent: the fixture property. */
+  readonly property?: string;
   readonly caseId: string;
   readonly requestId: string;
   readonly candidateId: string;
@@ -135,7 +137,7 @@ const WINDOW = { starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:0
 const SELF: readonly Kind[] = ['tech', 'colleague', 'otherTech'];
 
 // the grid has had 13 actor kinds since FIX-FUL-005 (the old title said 12); FIX-TECH-006 added a row, not a kind
-describe('FIX-FUL-005 the Fulfillment authorization matrix (30 routes x 13 actor kinds)', () => {
+describe('FIX-FUL-005 the Fulfillment authorization matrix (32 routes x 13 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -344,6 +346,27 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (30 routes x 13 actor
       }),
       // authorised, then refused by the domain: the case is unknown to Diagnosis here and no scheduling policy is composed
       allow: { who: ['owner'], status: 404, code: 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND' },
+    },
+    // FIX-FUL-006: the booking reads, on the property in the query (an unknown property: the same 403)
+    {
+      operationId: 'getBookingOffer',
+      permission: 'service-request.create',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'CREATED' },
+      path: (s) =>
+        `/booking/offer?property_id=${s.property ?? propertyId}&diagnostic_case_id=${s.caseId}`,
+      allow: { who: ['owner'], status: 200 },
+    },
+    {
+      operationId: 'listCaseServiceRequests',
+      permission: 'service-request.read',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'CREATED' },
+      path: (s) =>
+        `/booking/service-requests?property_id=${s.property ?? propertyId}&diagnostic_case_id=${s.caseId}`,
+      allow: { who: ['owner', 'member'], status: 200 },
     },
     {
       operationId: 'getServiceRequest',
@@ -650,7 +673,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (30 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 30 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 32 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -658,7 +681,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (30 routes x 13 actor
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    expect(ROWS).toHaveLength(30);
+    // FIX-FUL-008: +1 (takeOverServiceRequest); FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
+    expect(ROWS).toHaveLength(32);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
@@ -717,6 +741,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (30 routes x 13 actor
       if (!row.staff && /[0-9a-f]{8}-/.test(row.path(seeded))) {
         const unknown = {
           ...seeded,
+          property: randomUUID(),
           requestId: randomUUID(),
           offerId: randomUUID(),
           appointmentId: randomUUID(),

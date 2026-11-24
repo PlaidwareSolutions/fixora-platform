@@ -20,7 +20,7 @@ import {
   UNFULFILLED_REQUEST_ESCALATION_JOB_NAME,
 } from './jobs.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { ALL, HOMEOWNER_WINDOW, NOW, SCOPE } from './application.test-support.js';
+import { ALL, BOOKED_BLOCKS, FIXTURE_REGION, NOW, SCOPE } from './application.test-support.js';
 import { SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -191,9 +191,10 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
+        windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: SCOPE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     return created.aggregateId;
@@ -732,9 +733,10 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
         propertyId: randomUUID(),
         diagnosis: { caseId: randomUUID(), status: 'CUSTOMER_DECISION', tradeCode: 'PLUMBING' },
         urgency: 'STANDARD',
-        windows: [HOMEOWNER_WINDOW],
+        windows: BOOKED_BLOCKS,
         postalCode: '77406',
         scope: SCOPE,
+        serviceRegionId: FIXTURE_REGION,
       }),
     );
     const id = created.aggregateId;

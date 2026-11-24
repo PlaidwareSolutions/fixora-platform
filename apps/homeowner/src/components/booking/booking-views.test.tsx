@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { readBookingOffer, windowId } from '../../lib/booking/offer';
 import { CASE, at, rawOffer, resultWith } from '../../lib/booking/fixtures.test-support';
 import type { Outcome } from '../../lib/booking/request-view';
-import { BookingEntry } from './booking-entry';
+import { BookingEntryView } from './booking-entry';
 import {
+  blockLabel,
+  windowLabel,
   BookingForm,
   NoOfferView,
   RefusalView,
@@ -33,16 +35,56 @@ const form = (step: 'choose' | 'review', picked: number, sending = false): strin
 const PRICE =
   /\$|\bprice\b|\bcost\b|\bestimate\b|\bquote\b|\bpay(ment|ing)?\b|\bfee\b|\bcharge\b|\bdeposit\b|\bfree\b|\bbilled?\b/i;
 
-describe('the entry action (FIX-HO-008 D1)', () => {
+describe('the entry action (FIX-HO-008 D1; FIX-FUL-006 D-9)', () => {
+  const REQUEST = '33333333-3333-4333-8333-333333333333';
   it('is shown only when the server offers booking', () => {
     const shown = renderToStaticMarkup(
-      <BookingEntry caseId={CASE} result={resultWith(rawOffer())} />,
+      <BookingEntryView
+        caseId={CASE}
+        read={{ offer: readBookingOffer(resultWith(rawOffer())), requests: [] }}
+      />,
     );
     expect(shown).toContain('data-testid="booking-entry"');
     expect(shown).toContain(`/diagnose/book?case=${CASE}`);
     for (const none of [{}, resultWith(null), resultWith(rawOffer({ max_windows: 0 }))]) {
-      expect(renderToStaticMarkup(<BookingEntry caseId={CASE} result={none} />)).toBe('');
+      expect(
+        renderToStaticMarkup(
+          <BookingEntryView caseId={CASE} read={{ offer: readBookingOffer(none), requests: [] }} />,
+        ),
+      ).toBe('');
     }
+  });
+
+  it('lists the existing requests with a link to each tracking page, with or without an offer', () => {
+    for (const offer of [undefined, readBookingOffer(resultWith(rawOffer()))]) {
+      const shown = renderToStaticMarkup(
+        <BookingEntryView
+          caseId={CASE}
+          read={{ offer, requests: [{ id: REQUEST, state: 'MATCHING' }] }}
+        />,
+      );
+      expect(shown).toContain('data-testid="booking-request-link"');
+      expect(shown).toContain(`/diagnose/request?request=${REQUEST}`);
+      expect(shown).toContain('looking for a technician');
+      expect(shown.includes('data-testid="booking-entry"')).toBe(offer !== undefined);
+    }
+  });
+
+  it('review m7: a visit window is labelled in the zone the server names, and always with a zone', () => {
+    const w = { startsAt: '2030-03-01T15:00:00.000Z', endsAt: '2030-03-01T17:00:00.000Z' };
+    expect(windowLabel(w, 'America/New_York')).toBe('Friday, March 1 at 10:00 AM to 12:00 PM EST');
+    expect(windowLabel(w)).toMatch(/ [A-Z][A-Za-z0-9+:-]*$/);
+  });
+
+  it('labels a block in the region zone with its part of the day', () => {
+    const offer = readBookingOffer(resultWith(rawOffer()));
+    if (offer === undefined) throw new Error('no offer');
+    expect(blockLabel(at(offer.windows, 0), offer.timeZone)).toBe(
+      'Friday, March 1, morning, 8 AM to 12 PM, Central Time',
+    );
+    expect(blockLabel(at(offer.windows, 1), offer.timeZone)).toBe(
+      'Friday, March 1, afternoon, 12 PM to 5 PM, Central Time',
+    );
   });
 });
 

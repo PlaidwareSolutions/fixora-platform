@@ -215,6 +215,24 @@
         "CONDITIONS_EMPTY",
         "VALUES_INVALID"
       ]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/booking-blocks.ts",
+          "sha256": "af73a0ba6678755525ad29f1767066ca92046c12a9ef6511136f6df40c457a2c"
+        }
+      ],
+      "name": "fulfillment.booking-blocks",
+      "owner": "marketplace-fulfillment",
+      "parameters": {
+        "morningStartMinute": "integer",
+        "morningEndMinute": "integer",
+        "afternoonStartMinute": "integer",
+        "afternoonEndMinute": "integer",
+        "offeredWeekdays": "string-list"
+      },
+      "reasons": ["BLOCKS_MATCH", "WINDOW_NOT_OFFERED", "NO_WINDOWS", "VALUES_INVALID"]
     }
   ]
 }

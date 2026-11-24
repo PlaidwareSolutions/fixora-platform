@@ -7,6 +7,7 @@ import { Suspense } from 'react';
 import { useServices } from '../../lib/app-context';
 import { useResult } from '../../lib/result/use-result';
 import { Protected } from '../protected';
+import { BookingEntry } from '../booking/booking-entry';
 import { StateView } from '../state-view';
 import { type NextStep, ResultScreenView } from './result-views';
 
@@ -35,6 +36,7 @@ function ResultScreen({ caseId }: { readonly caseId: string }) {
       stale={state.stale}
       onRetry={retry}
       onNext={onNext}
+      booking={<BookingEntry caseId={caseId} />}
     />
   );
 }

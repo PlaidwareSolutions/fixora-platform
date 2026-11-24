@@ -511,6 +511,29 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     return Object.freeze({ type: 'property', id: facts?.propertyId ?? id });
   }
 
+  /**
+   * FIX-FUL-006 D-6, D-8: the booking reads are property-typed: the property is the query's, and the
+   * case is read from Diagnosis only for that property (`readBookingCase`: an unknown case and a case
+   * of another property are one answer). An unknown property and another household's answer the same
+   * 403 (the authorizer's); an unknown case and another property's case under the caller's own
+   * property answer the same empty read (lesson 1).
+   */
+  /** The two query identifiers of a booking read; a malformed one is the same 400 for every caller. */
+  function bookingQuery(request: ApiRequest): {
+    readonly propertyId: string;
+    readonly caseId: string;
+  } {
+    const propertyId = request.query.get('property_id');
+    const caseId = request.query.get('diagnostic_case_id');
+    const fields: string[] = [];
+    if (propertyId === null || !UUID.test(propertyId)) fields.push('property_id');
+    if (caseId === null || !UUID.test(caseId)) fields.push('diagnostic_case_id');
+    if (fields.length > 0 || propertyId === null || caseId === null) throw requestInvalid(fields);
+    return { propertyId, caseId };
+  }
+  const onQueryProperty = (request: ApiRequest): { type: string; id: string } =>
+    Object.freeze({ type: 'property', id: bookingQuery(request).propertyId });
+
   const staffCommand = (request: ApiRequest) => {
     const requestId = pathId(request, 'requestId', 'request_id');
     readBody(request.body, []);
@@ -555,6 +578,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         error('FULFILLMENT_URGENCY_NOT_SUPPORTED'),
         error('FULFILLMENT_WINDOWS_INVALID'),
         error('FULFILLMENT_POLICY_UNAVAILABLE'),
+        // FIX-FUL-006 review M1: the region's zone source failed (retryable; nothing written)
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
       ],
       handle: async (request) => {
         const body = readBody(request.body, [
@@ -618,6 +643,48 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         });
         return { status: 201, data: created.data as unknown as JsonValue };
       },
+    }),
+    route({
+      method: 'GET',
+      path: '/booking/offer',
+      operationId: 'getBookingOffer',
+      permission: SERVICE_REQUEST_CREATE,
+      resource: onQueryProperty,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        // FIX-FUL-006 D-6: present only when the create command would accept a booking of any one
+        // offered block now; otherwise `null`, whatever the reason (no reason is given)
+        const { propertyId, caseId } = bookingQuery(request);
+        const found = await diagnosisCase(caseId, propertyId);
+        if (found === undefined) return ok({ booking_offer: null });
+        const area = await propertyArea(propertyId);
+        if (area === undefined || area.archived) return ok({ booking_offer: null });
+        const offer = await queries.getBookingOffer({
+          tradeCode: found.tradeCode,
+          scope: area.scope,
+          // the zone comes through Fulfillment's declared RegionTimeZonePort (FIX-TECH-020)
+          serviceRegionId: area.serviceRegionId,
+        });
+        return ok({ booking_offer: offer === null ? null : { property_id: propertyId, ...offer } });
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/booking/service-requests',
+      operationId: 'listCaseServiceRequests',
+      permission: SERVICE_REQUEST_READ,
+      resource: onQueryProperty,
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        // FIX-FUL-006 D-8 (founder round 20, D-9): the caller's own requests booked from this case
+        // on this property
+        ok({
+          service_requests: await queries.listCaseServiceRequests(
+            bookingQuery(request).caseId,
+            bookingQuery(request).propertyId,
+            actingUser(request).userId,
+          ),
+        }),
     }),
     route({
       method: 'GET',
