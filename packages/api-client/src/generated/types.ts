@@ -1335,6 +1335,23 @@ export type AssignSkillsRequest = {
   readonly skill_ids: readonly string[];
 };
 
+/** One trade code (FIX-SUP-006). Opaque, upper case, never renamed. */
+export type CreateTradeRequest = {
+  readonly trade_code: string;
+};
+
+/** One skill code of the trade in the path (FIX-SUP-006). Opaque, upper case, never renamed. */
+export type CreateSkillRequest = {
+  readonly skill_code: string;
+};
+
+/** The complete skill set of a technician in review or later, at the version the caller read, with a reason code (FIX-SUP-006). */
+export type ReviseSkillsRequest = {
+  readonly expected_version: number;
+  readonly skill_ids: readonly string[];
+  readonly reason_code: string;
+};
+
 /** The complete list of availability windows of a technician, at the version the caller read. */
 export type SetAvailabilityRequest = {
   readonly expected_version: number;
@@ -1406,6 +1423,29 @@ export type TechnicianResponse = {
   readonly status_changed_at: string;
   readonly version: number;
   readonly service_profile_approved: boolean;
+};
+
+/** A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only. */
+export type TradeResponse = {
+  readonly id: string;
+  readonly trade_code: string;
+  readonly skills: ReadonlyArray<{
+    readonly id: string;
+    readonly skill_code: string;
+  }>;
+};
+
+/** A skill with the trade it belongs to (FIX-SUP-006). */
+export type SkillResponse = {
+  readonly id: string;
+  readonly trade_id: string;
+  readonly trade_code: string;
+  readonly skill_code: string;
+};
+
+/** Every trade in code order with its skills (FIX-SUP-006); empty until staff create them. */
+export type TradesWithSkillsResponse = {
+  readonly trades: readonly TradeResponse[];
 };
 
 /** What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). */
@@ -2567,6 +2607,12 @@ export interface OperationTypes {
     readonly body: ExpectedVersionRequest;
     readonly data: TechnicianResponse;
   };
+  readonly overrideTechnicianAvailability: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: SetAvailabilityRequest;
+    readonly data: TechnicianResponse;
+  };
   readonly recordBackgroundCheck: {
     readonly params: { readonly technicianId: string; };
     readonly query: undefined;
@@ -2585,6 +2631,12 @@ export interface OperationTypes {
     readonly body: ReasonedVersionRequest;
     readonly data: TechnicianResponse;
   };
+  readonly reviseTechnicianSkills: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: ReviseSkillsRequest;
+    readonly data: TechnicianResponse;
+  };
   readonly confirmOnboardingStep: {
     readonly params: { readonly technicianId: string; readonly step: string; };
     readonly query: undefined;
@@ -2596,6 +2648,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ReasonedVersionRequest;
     readonly data: TechnicianResponse;
+  };
+  readonly listTradesWithSkills: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TradesWithSkillsResponse;
+  };
+  readonly createTrade: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateTradeRequest;
+    readonly data: TradeResponse;
+  };
+  readonly createSkill: {
+    readonly params: { readonly tradeId: string; };
+    readonly query: undefined;
+    readonly body: CreateSkillRequest;
+    readonly data: SkillResponse;
   };
   readonly closeUserAccount: {
     readonly params: { readonly userId: string; };
@@ -3166,6 +3236,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianEligibilityResponse;
+  };
+  readonly getMyAvailability: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianAvailabilityResponse;
+  };
+  readonly setMyAvailability: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: SetAvailabilityRequest;
+    readonly data: TechnicianResponse;
   };
   readonly createTechnicianProfile: {
     readonly params: { readonly technicianId: string; };

@@ -16,9 +16,13 @@ export const STAFF_SESSION_RULES = Object.freeze({
 
 export interface StaffAccessOptions {
   /**
-   * A staff power action (OD-HO-001-04 item 6: assigning roles, reinstating users, approving or
-   * activating policies, placing or releasing legal holds, account closure): needs a sign-in within
-   * `RECENT_AUTHENTICATION_WINDOW_MS`.
+   * A staff power action: needs a sign-in within `RECENT_AUTHENTICATION_WINDOW_MS`. The list is the
+   * founder's (ADR-0014 decision 2) and is pinned in `apps/api/src/staff-routes.test.ts`
+   * (`POWER_ACTIONS`): OD-HO-001-04 item 6 (assigning roles, reinstating users, approving or
+   * activating policies, placing or releasing legal holds, account closure); founder round 8 added
+   * revoking a role, suspending a user and retiring a policy version; FIX-RISK-012 the eligibility
+   * block override; FIX-SUP-006 creating a trade, creating a skill and revising a reviewed
+   * technician's skills (OD-SUP-006-01, awaiting the founder's ratification).
    */
   readonly powerAction?: boolean;
 }

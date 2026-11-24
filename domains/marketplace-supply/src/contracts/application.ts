@@ -33,6 +33,8 @@ import {
   deactivateTechnician,
   recordBackgroundCheck,
   rejectTechnician,
+  reviseTechnicianSkills,
+  setMyAvailability,
   setTechnicianAvailability,
   submitTechnicianProfile,
   suspendTechnician,
@@ -44,6 +46,7 @@ import {
   setServiceZones,
   updateContractorProfile,
 } from '../application/commands/contractor-commands.js';
+import { createSkill, createTrade } from '../application/commands/reference-commands.js';
 import {
   confirmCredentialEvidenceUpload,
   recordInsurance,
@@ -112,6 +115,7 @@ export {
   SUPPLY_PERMISSIONS,
   TECHNICIAN_ACTIVATE,
   TECHNICIAN_APPROVE,
+  TECHNICIAN_AVAILABILITY_OVERRIDE,
   TECHNICIAN_AVAILABILITY_SET,
   TECHNICIAN_DEACTIVATE,
   TECHNICIAN_ELIGIBILITY_READ,
@@ -121,12 +125,20 @@ export {
   TECHNICIAN_REJECT,
   TECHNICIAN_SELF_PROFILE_CREATE,
   TECHNICIAN_SELF_PROFILE_SUBMIT,
+  TECHNICIAN_SELF_AVAILABILITY_READ,
+  TECHNICIAN_SELF_AVAILABILITY_SET,
   TECHNICIAN_SELF_READ,
+  TECHNICIAN_SKILLS_REVISE,
   TECHNICIAN_SKILLS_SET,
   TECHNICIAN_STEP_CONFIRM,
   TECHNICIAN_SUSPEND,
+  TRADE_MANAGE,
 } from '../application/commands/runtime.js';
-export { ONBOARDING_STEPS } from '../application/commands/technician-commands.js';
+export {
+  ONBOARDING_STEPS,
+  SELF_AVAILABILITY_CLOSED,
+  SKILLS_REVISABLE,
+} from '../application/commands/technician-commands.js';
 export {
   PAYMENT_MANUAL_POLICY_NAME,
   PAYMENT_MANUAL_POLICY_VERSION,
@@ -320,7 +332,11 @@ export function createSupplyApplication(options: SupplyApplicationOptions) {
     suspendTechnician: bind(runtime, suspendTechnician),
     deactivateTechnician: bind(runtime, deactivateTechnician),
     assignTechnicianSkills: bind(runtime, assignTechnicianSkills),
+    reviseTechnicianSkills: bind(runtime, reviseTechnicianSkills),
     setTechnicianAvailability: bind(runtime, setTechnicianAvailability),
+    setMyAvailability: bind(runtime, setMyAvailability),
+    createTrade: bind(runtime, createTrade),
+    createSkill: bind(runtime, createSkill),
     setServiceZones: bind(runtime, setServiceZones),
     recordBackgroundCheck: bind(runtime, recordBackgroundCheck),
     submitCredential: bind(runtime, submitCredential),
