@@ -774,13 +774,22 @@ requirements:
   deps: 'FIX-SVC-002, FIX-SVC-004, FIX-ID-005, FIX-RISK-002'
   priority: P0
   status: PLANNED
+- id: FIX-SVC-006
+  title: 'Service Execution: price on the technician-confirmed scope version (W6-C4)'
+  category: Domain
+  wave: 6
+  owner: service-execution
+  clients: '-'
+  deps: 'FIX-SVC-002, FIX-SVC-004, FIX-SVC-005'
+  priority: P0
+  status: PLANNED
 - id: FIX-COM-001
   title: 'Commerce: schema, aggregate and repository foundation'
   category: Domain
   wave: 6
   owner: commerce
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012'
   priority: P0
   status: PLANNED
 - id: FIX-COM-002
@@ -789,7 +798,7 @@ requirements:
   wave: 6
   owner: commerce
   clients: '-'
-  deps: FIX-COM-001
+  deps: 'FIX-COM-001, FIX-COM-003, FIX-COM-006, FIX-SVC-006, FIX-SVC-002, FIX-RISK-002, FIX-ID-005, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014'
   priority: P0
   status: PLANNED
 - id: FIX-COM-003
@@ -798,7 +807,7 @@ requirements:
   wave: 6
   owner: commerce
   clients: '-'
-  deps: FIX-COM-001
+  deps: 'FIX-COM-001'
   priority: P0
   status: PLANNED
 - id: FIX-COM-004
@@ -807,7 +816,7 @@ requirements:
   wave: 6
   owner: commerce
   clients: '-'
-  deps: FIX-COM-002,FIX-EVT-002
+  deps: 'FIX-COM-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-API-005, FIX-SVC-004, FIX-RISK-009, FIX-RISK-010'
   priority: P0
   status: PLANNED
 - id: FIX-COM-005
@@ -816,7 +825,16 @@ requirements:
   wave: 6
   owner: commerce
   clients: '-'
-  deps: FIX-COM-002
+  deps: 'FIX-COM-002, FIX-COM-004, FIX-ID-005, FIX-RISK-002'
+  priority: P0
+  status: PLANNED
+- id: FIX-COM-006
+  title: 'Payments: provider port, scripted fake and webhook ingress (W6-C3)'
+  category: Platform
+  wave: 6
+  owner: platform
+  clients: '-'
+  deps: 'FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007'
   priority: P0
   status: PLANNED
 - id: FIX-RISK-001
@@ -888,7 +906,7 @@ requirements:
   wave: 6
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-SVC-004
+  deps: 'FIX-RISK-002, FIX-RISK-004, FIX-SVC-004'
   priority: P1
   status: PLANNED
 - id: FIX-RISK-009
@@ -897,7 +915,7 @@ requirements:
   wave: 6
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-SVC-004,FIX-COM-004
+  deps: 'FIX-RISK-002, FIX-RISK-004, FIX-RISK-007, FIX-SVC-004'
   priority: P0
   status: PLANNED
 - id: FIX-RISK-010
@@ -915,7 +933,7 @@ requirements:
   wave: 6
   owner: trust-risk
   clients: '-'
-  deps: FIX-RISK-002,FIX-COM-004
+  deps: 'FIX-RISK-002, FIX-RISK-004, FIX-COM-004'
   priority: P1
   status: PLANNED
 - id: FIX-RISK-012
@@ -1231,7 +1249,7 @@ requirements:
   wave: 6
   owner: commerce
   clients: Homeowner/Technician/Ops
-  deps: FIX-COM-001,FIX-VS-006
+  deps: 'FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-CON-010, FIX-VS-006'
   priority: P0
   status: PLANNED
 - id: FIX-VS-008
@@ -1393,7 +1411,7 @@ requirements:
   wave: 6
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-HO-001, FIX-HO-011, FIX-HO-012, FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SEC-002, ADR-0013, ADR-0014'
   priority: P1
   status: PLANNED
 - id: FIX-HO-014
@@ -1582,7 +1600,7 @@ requirements:
   wave: 6
   owner: platform
   clients: Technician
-  deps: '-'
+  deps: 'FIX-TECH-001, FIX-TECH-012, FIX-COM-002, FIX-COM-004, FIX-COM-005'
   priority: P1
   status: PLANNED
 - id: FIX-TECH-014
@@ -1861,7 +1879,7 @@ requirements:
   wave: 6
   owner: platform
   clients: Contractor
-  deps: FIX-COM-001 to FIX-COM-005 (Wave 6)
+  deps: 'FIX-CON-001, FIX-CON-003, FIX-CON-009, FIX-COM-002, FIX-COM-004, FIX-COM-005'
   priority: P1
   status: PLANNED
 - id: FIX-CON-011

@@ -1,0 +1,102 @@
+# FIX-COM-006 - Payments: provider port, scripted fake and webhook ingress
+
+**Status:** READY
+**Wave:** 6 - Commerce
+**Sequence:** 03 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C3 (founder round 18). Two parts: Part 1 (port, fake, webhook route) before FIX-COM-002 is planned for build; Part 2 (the chosen provider's adapter) after OD-W6-17 and before FIX-VS-007 Part 2. May run beside FIX-COM-003; the early-start approval does not cover it.
+**Priority:** P0
+**Owner:** platform
+**Participating domains:** - (platform capability used by Commerce)
+**Client applications:** - (the provider's payment entry is consumed by FIX-HO-013)
+**Dependencies:** FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007; OD-W6-17 (Part 2 only), OD-W6-24
+**Required reading:** Initial Deployment Specification sections 4, 29, 32 and 41; Architecture Constitution sections 14, 15 and 23; Commerce Domain Specification sections 6, 13, 17 and 18; API and Contract Specification section 22; `platform/adapters/README.md`; `platform/webhooks/README.md`; `platform/idempotency/README.md`; `platform/retention/src/registry.ts` (`webhook-receipt-marker`); FIX-PLAT-008 and FIX-API-005 records; `docs/execution/wave-6/outline.md` (G-2, G-3, G-13); `docs/execution/wave-6/founder-decisions-needed.md`
+
+> Draft added by correction W6-C3 (`docs/execution/wave-6/outline.md` section 8). **READY for planning: the owner approved the sequence, OD-W6-01 and this row in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. No founder, legal, commercial or vendor value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Give Commerce a provider-independent payments capability: the `PaymentGateway` and `MarketplacePayoutProvider` ports, a scripted fake every Commerce test runs against, and the `/webhooks/payments/<provider>` ingress, so Commerce never imports a vendor SDK and the provider can be replaced by composing a different adapter.
+
+## User / Actor
+
+Engineers and the Commerce domain; the provider calling Fixora back.
+
+## Preconditions
+
+- Every dependency is DONE; the provider-call ADR (OD-W6-24) is Accepted before Part 1 is planned for build.
+- Part 2: a provider is chosen from the evidence table (OD-W6-17), its ADR is Accepted, and a test-mode account exists at the owner's cue.
+
+## Primary Flow
+
+1. Part 1: write the plan; create `platform/payments` (deployment specification section 4) declaring the two ports with capability-named methods (section 41: create a customer reference, authorize, adjust an authorization, capture, refund, read payment status; onboard a payee, read payee status, create a payout, read payout status), Fixora-shaped inputs and outputs in the money representation of OD-W6-23, and `ProviderCallContext`.
+2. Part 1: a scripted fake on a test-only entry, following `@fixora/platform-adapters/testing`; the four provider failure codes for every method; a client-supplied operation id on every mutating call (the ADR).
+3. Part 1: compose the webhook route `/webhooks/payments/<provider>` with a test verifier only; the receipt goes through `receiveOnce`; the business record is Commerce's (FIX-COM-004).
+4. Part 1: the provider's payment entry contract for the homeowner app (a provider-hosted page or provider-hosted fields, per the provider ADR), so no Fixora page reads card data.
+5. Part 2: the chosen provider's adapter and verifier, its configuration section with `.secret()` fields (`PAYMENT_PROVIDER_SECRET`, `PAYMENT_WEBHOOK_SECRET`, deployment specification section 29), test-mode credentials per environment (section 32), and the activation of the `webhook-receipt-marker` retention class with the provider's stated redelivery horizon.
+
+## Business Rules / Invariants
+
+- Only the adapter imports the vendor SDK (Constitution section 14); no business domain, route or client does.
+- An adapter that cannot prove the provider did not act returns an `unknown` outcome; nothing reports it as success (`platform/adapters`).
+- A webhook is verified with `signaturesEqual`, deduplicated by the provider's event id and normalised before it reaches Commerce (Constitution section 14 rule 5, section 15 rule 4).
+- No card number, security code, bank account number, tax identifier or secret appears in a port type, a log, an error or an event.
+- Live-mode configuration refuses to load in Development and Staging (OD-W6-09).
+
+## Policy Decisions
+
+None.
+
+## Authorization
+
+The webhook route is authenticated by its verifier only.
+
+## API Contracts
+
+The webhook route; no client route. `contracts/api/openapi.yaml` records the webhook path if the plan finds the contract carries webhook routes.
+
+## Events Published
+
+None.
+
+## Events Consumed
+
+None.
+
+## Background Jobs
+
+None (Commerce's jobs use the port).
+
+## Data Changes
+
+None in Part 1. Part 2: the retention registry entry `webhook-receipt-marker` moves from deferred to active with its window, through a reviewed registry change.
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Set by the plan, following the provider-call ADR and the FIX-PLAT-008 and FIX-API-005 records.
+
+## Acceptance Criteria
+
+- [ ] Part 1: the ports compile with no vendor import; the architecture suite refuses a vendor SDK import outside the adapter.
+- [ ] Part 1: the fake scripts every outcome, including `PROVIDER_OUTCOME_UNKNOWN`, for every method.
+- [ ] Part 1: a test webhook is verified once, a duplicate is answered as duplicate, a bad signature is refused with `WEBHOOK_SIGNATURE_INVALID`.
+- [ ] Part 2: the adapter passes the same port suite as the fake in test mode; live-mode keys are refused in Development and Staging.
+- [ ] Part 2: the `webhook-receipt-marker` class carries the provider's stated horizon with its source.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- Commerce commands, events and jobs (FIX-COM-002, FIX-COM-004).
+- The homeowner payment screen (FIX-HO-013).
+- Choosing the provider (OD-W6-17) and any live key (Wave 11).
+
+## Open Decisions
+
+OD-W6-17, OD-W6-23, OD-W6-24.
+
+Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the Wave 0 platform requirement files and the Wave 3 to Wave 5 domain files: plan approved, independent review at the tier the plan assigns (security-relevant), CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
