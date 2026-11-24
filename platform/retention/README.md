@@ -19,11 +19,15 @@ Server-only. Nothing here deletes a row: each class's expiry statement lives in 
 
 **Service Execution (FIX-SVC-001, decision D-14).** Twelve `deferred` classes, one per `service` table (`service-work-order` to `service-outcome` for the eleven work-order entities, and `service-aggregate-operation` for the idempotency keys), owner `@fixora/domain-service-execution`. The eleven work-order classes wait for the period of OD-W5-11 (founder with counsel; FD-14 follow-up F-4); the key class has FD-14 statement 8's 30 days decided but stays dark until FIX-SVC-004 exports its expiry operation and the worker binds it. Nothing in the `service` schema is expired meanwhile, and the schema refuses DELETE.
 
-Every active class cites `FD-14 statement 8` and quotes the words that set its window (`sourceText`); the contract suite checks the quote against the decision record. A deferred class carries its `reason` and `blockedBy`, has no window and no operation, and is never run. Unpublished and parked outbox rows, open failure records, audit records (FD-14 F-3) and policy records (OD-0010-2) are not registered and never expire here.
+The table above is the FIX-DATA-007 set; the registry in `src/registry.ts` is the complete, current list (it also holds the Supply and Fulfillment operation-key classes and `identity-privacy-export`). Every active class cites the founder decision that sets its window (`FD-14 statement 8`, or founder round 15 for `identity-privacy-export`) and quotes the words that set its window (`sourceText`); the contract suite checks the quote against the decision record. A deferred class carries its `reason` and `blockedBy`, has no window and no operation, and is never run. Unpublished and parked outbox rows, open failure records, audit records (FD-14 F-3) and policy records (OD-0010-2) are not registered and never expire here.
 
 A class id is lower-case kebab-case of at most 64 characters. It is also the audit resource type of the job's records, the metric label `data_class` and the `job_id` of the job's failure record. Since FIX-HOME-004 (D9) every registered event of `contracts/events/registry.json` names a class id as its `retention_class`; `src/event-registry.test.ts` holds the two registries together (an unknown class, or a class renamed here, fails there).
 
 **Changing a window** needs a founder decision and a reviewed change to `src/registry.ts` that cites it. No window is a code constant elsewhere, no window lives in SQL, and none comes from configuration. **Adding a class** (for example raw diagnosis media, FD-14 statement 5, Wave 2) is a registry entry plus the owner's operation and the deployable's binding; the job does not change.
+
+### The `identity-privacy-export` class (FIX-ID-006 Part C, founder round 15)
+
+Active since 2026-11-23 with a window of 7 days after `ready_at`. Its operation deletes no row: `deleted` in the job's audit row and the `retention.rows.expired` counter is the number of `READY` export requests marked `EXPIRED`. The stored files are deleted afterwards by the worker's `privacy-export-cleanup` job, which writes its own audit row per request (`identity.export.objects_deleted`). The row itself is kept (ids, states and instants only).
 
 ### The `diagnosis-raw-media` class (FIX-DIAG-008, ADR-0017)
 

@@ -65,6 +65,8 @@ export type RetentionClass = ActiveRetentionClass | DeferredRetentionClass;
 export type RetentionRegistry = readonly RetentionClass[];
 
 const FD14_STATEMENT_8 = 'FD-14 statement 8';
+/** `docs/01-business/founder-decisions/founder-round-15.md`, the export file retention decision. */
+const FOUNDER_ROUND_15_OD_ID_006_02 = 'Founder round 15, OD-ID-006-02';
 
 const SERVICE_OWNER = '@fixora/domain-service-execution';
 const SERVICE_RECORD_REASON =
@@ -192,12 +194,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     table: 'identity.export_requests',
     classification: 'RESTRICTED',
     description:
-      'Finished privacy-export bundles (FIX-ID-006 Part C): a READY request whose ready_at is past the window becomes EXPIRED; the cleanup pass then deletes the private bundle and section objects. The row keeps ids, states and instants only.',
-    status: 'deferred',
-    reason:
-      'Founder round 15 (OD-ID-006-02) decided the window: the generated export bundle is deleted 7 days after it is ready, so the window is { days: 7 } and the operation is PRIVACY_EXPORT_RETENTION. The class stays dark because no export can exist until the owner-cued composition of the export storage (runbook account-erasure.md): it is activated by one reviewed registry change with the window and source, its binding in apps/worker/src/retention.ts, and that composition.',
-    blockedBy:
-      'the owner-cued composition of the privacy export storage and jobs (founder round 15 sets the 7-day window)',
+      'Finished privacy-export bundles (FIX-ID-006 Part C): a READY request whose ready_at is past the window becomes EXPIRED; the cleanup pass then deletes the private bundle and section objects. The row keeps ids, states and instants only. Activated after the owner-cued composition of the export storage and jobs on Development and Staging (2026-11-22); where no export storage is composed no request exists, so the class finds nothing.',
+    status: 'active',
+    window: Object.freeze({ days: 7 }),
+    source: FOUNDER_ROUND_15_OD_ID_006_02,
+    sourceText: 'deleted 7 days after it is ready',
+    operation: 'PRIVACY_EXPORT_RETENTION',
   }),
   Object.freeze({
     id: 'diagnosis-raw-media',

@@ -446,6 +446,30 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(findingsOf(copy()), []);
   });
 
+  test('the decided OD-SUP-002-01 credential document limits are identical in both manifests and carried by fixora-api only (FIX-VS-003)', () => {
+    const decided = {
+      SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES: 'application/pdf,image/jpeg,image/png,image/heic',
+      SUPPLY_EVIDENCE_MAX_SIZE_BYTES: '20971520',
+    };
+    for (const file of ['development.json', 'staging.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const evidence = (name) =>
+        Object.fromEntries(
+          Object.entries(byName(manifest, name).variables).filter(([key]) =>
+            key.startsWith('SUPPLY_EVIDENCE_'),
+          ),
+        );
+      assert.deepEqual(evidence('fixora-api'), decided, `${file} fixora-api`);
+      assert.deepEqual(evidence('fixora-ai-worker'), {}, `${file} fixora-ai-worker`);
+    }
+  });
+
+  test('refuses a partial set of the credential document limits', () => {
+    const manifest = copy();
+    delete byName(manifest, 'fixora-api').variables.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;
+    assert.deepEqual(findingsOf(manifest), ['RAILWAY_VARIABLE_INVALID fixora-api']);
+  });
+
   test('the decided OD-W2-02 media limits are identical in both manifests and both services (FIX-VS-002 F-1)', () => {
     // the decided constants the suites use (apps/api composition.integration test, Staging values)
     const decided = {

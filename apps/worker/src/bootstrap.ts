@@ -23,6 +23,7 @@ import {
 } from '@fixora/domain-marketplace-supply/application';
 import {
   type FixtureDeletionRule,
+  PRIVACY_EXPORT_RETENTION,
   type RetentionHoldPort,
   createCustomerIdentityWorker,
 } from '@fixora/domain-customer-identity/application';
@@ -133,13 +134,16 @@ import {
  * The retention classes this deployable expires, bound to their owner's operation by class id
  * (FIX-DATA-007 D2, D4): the platform classes of `retention.ts` and, composed here because only a
  * composition module may reach two domains' application entries, the operation keys of Marketplace
- * Supply (FIX-SUP-004 D-12) and Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days).
+ * Supply (FIX-SUP-004 D-12) and Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
+ * and Customer & Identity's finished privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
  * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
  */
 export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   ...PLATFORM_RETENTION_BINDINGS,
   'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
   'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+  // FIX-ID-006 Part C: READY exports past 7 days become EXPIRED; the cleanup job deletes their objects
+  'identity-privacy-export': PRIVACY_EXPORT_RETENTION,
 });
 
 /** The registry and bindings the worker runs by default. */
