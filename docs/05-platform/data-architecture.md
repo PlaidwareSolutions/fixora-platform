@@ -550,3 +550,11 @@ Claude MUST NOT:
 # 33. Definition of Done
 
 Data architecture is implemented when schema ownership, migrations, outbox, idempotency, audit, R2 metadata, Redis namespaces, backup/restore, privacy workflows and architecture tests are present and documented.
+
+# Amendment 2026-11-24: money (ADR-0018)
+
+Recorded as ADR-0018's consequence ("The Data Architecture Specification gains a dated note referencing this ADR ... made when this record is accepted"; `docs/adr/ADR-0018-money-representation.md`, accepted by the owner on 2026-11-24), and made by FIX-COM-001, the first requirement after acceptance. The text above is unchanged and reads together with this note.
+
+- **Amount columns (ADR-0018 M-4 to M-6).** An amount is `bigint NOT NULL`, named `<meaning>_minor`, a whole number of the currency's minor units, bounded by a named CHECK to ±9,007,199,254,740,991; never `integer`, `numeric`, `real`, `double precision` or `money`. A row holding amounts carries one `currency text NOT NULL` column with a format CHECK (`^[A-Z]{3}$`) and a separately named `<table>_currency_supported` CHECK. A child record that must share its parent's currency references the parent by `(parent_id, currency)`. Amounts are non-negative magnitudes except where the record is itself a difference, and each signed column's comment states its meaning of positive.
+- **Reading amounts (M-8).** A repository reads an amount column as text (`amount_minor::text`) and builds the `Money` value of `@fixora/money`; it never relies on a driver-wide type parser.
+- **Enforcement.** The architecture rule `ARCH_MONEY_COLUMN_TYPE` checks every migration (FIX-COM-001). The first schema under these rules is `commerce` (migration `0055`).

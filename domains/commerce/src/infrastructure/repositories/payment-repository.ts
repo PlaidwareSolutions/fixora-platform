@@ -1,0 +1,778 @@
+import { randomUUID } from 'node:crypto';
+
+import { type Money, basisPoints, splitFee } from '@fixora/money';
+import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import type {
+  Dispute,
+  FeeSplitRecord,
+  Payment,
+  PaymentAuthorization,
+  PaymentCapture,
+  PaymentRepository,
+  PayeeAmount,
+  PlatformFee,
+  ProcessingFee,
+  Refund,
+} from '../../domain/aggregates/model.js';
+import {
+  COMMERCE_DISPUTE_NOT_FOUND,
+  COMMERCE_PAYMENT_NOT_FOUND,
+  COMMERCE_REFUND_NOT_FOUND,
+} from '../../domain/errors/commerce-errors.js';
+import {
+  assertThat,
+  isAmount,
+  isDate,
+  isPolicyName,
+  isPositiveAmount,
+  isProvider,
+  isProviderReference,
+  isRate,
+  isRecord,
+  isUuid,
+  isVersionNumber,
+  optional,
+} from '../../domain/value-objects/checks.js';
+import {
+  type DisputeStatus,
+  type PaymentState,
+  type RefundStatus,
+  isPaymentState,
+} from '../../domain/value-objects/vocabulary.js';
+import {
+  amountOf,
+  assertTransaction,
+  bumpPayment,
+  currencyOf,
+  insertOne,
+  saveVersioned,
+  write,
+} from './sql.js';
+
+/**
+ * The Payment repository (FIX-COM-001 decisions D-1, D-2, D-5, D-7, D-9, D-10; ADR-0018 M-4 to
+ * M-8, M-12). The root is saved by compare-and-set, and every child write compares and bumps the
+ * payment's version first, so a stale command writes nothing. Amounts are read as `::text` and
+ * built with `@fixora/money` (M-8); the database refuses an amount out of range, an unsupported
+ * currency, a child whose currency differs from the payment's, a fee basis that is not the captured
+ * amount, a fee not rounded down and a payee share that is not exactly the rest.
+ */
+
+const PAYMENT_COLUMNS = `id, work_order_id, payer_user_id, payee_organization_id, provider,
+  provider_payment_reference, currency, state, state_changed_at, version, created_at, updated_at`;
+const AUTHORIZATION_COLUMNS = `id, payment_id, currency, sequence_number, scope_version_id,
+  amount_minor::text AS amount_minor, provider_reference, authorized_at, created_at`;
+const CAPTURE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor,
+  provider_reference, captured_at, created_at`;
+const FEE_COLUMNS = `id, payment_id, currency, payment_capture_id, payment_authorization_id,
+  scope_version_id, basis_minor::text AS basis_minor, rate_bps, amount_minor::text AS amount_minor, policy_name, policy_version, computed_at, created_at`;
+const PAYEE_COLUMNS = `id, payment_id, currency, payee_organization_id, payment_capture_id,
+  platform_fee_id, basis_minor::text AS basis_minor,
+  platform_fee_minor::text AS platform_fee_minor, amount_minor::text AS amount_minor, created_at`;
+const REFUND_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, status,
+  provider_reference, requested_at, completed_at, created_at, updated_at`;
+const PROCESSING_FEE_COLUMNS = `id, payment_id, currency, payment_capture_id,
+  amount_minor::text AS amount_minor, provider_reference, recorded_at, created_at`;
+const DISPUTE_COLUMNS = `id, payment_id, currency, amount_minor::text AS amount_minor, provider,
+  provider_reference, status, opened_at, resolved_at, created_at, updated_at`;
+
+interface PaymentRow extends QueryRow {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly payer_user_id: string;
+  readonly payee_organization_id: string;
+  readonly provider: string;
+  readonly provider_payment_reference: string | null;
+  readonly currency: string;
+  readonly state: PaymentState;
+  readonly state_changed_at: Date;
+  readonly version: number;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+interface AuthorizationRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly sequence_number: number;
+  readonly scope_version_id: string;
+  readonly amount_minor: string;
+  readonly provider_reference: string | null;
+  readonly authorized_at: Date;
+  readonly created_at: Date;
+}
+
+interface CaptureRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly amount_minor: string;
+  readonly provider_reference: string | null;
+  readonly captured_at: Date;
+  readonly created_at: Date;
+}
+
+interface FeeRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly payment_capture_id: string;
+  readonly payment_authorization_id: string;
+  readonly scope_version_id: string;
+  readonly basis_minor: string;
+  readonly rate_bps: number;
+  readonly amount_minor: string;
+  readonly policy_name: string;
+  readonly policy_version: number;
+  readonly computed_at: Date;
+  readonly created_at: Date;
+}
+
+interface PayeeRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly payee_organization_id: string;
+  readonly payment_capture_id: string;
+  readonly platform_fee_id: string;
+  readonly basis_minor: string;
+  readonly platform_fee_minor: string;
+  readonly amount_minor: string;
+  readonly created_at: Date;
+}
+
+interface ProcessingFeeRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly payment_capture_id: string;
+  readonly amount_minor: string;
+  readonly provider_reference: string | null;
+  readonly recorded_at: Date;
+  readonly created_at: Date;
+}
+
+interface RefundRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly amount_minor: string;
+  readonly status: RefundStatus;
+  readonly provider_reference: string | null;
+  readonly requested_at: Date;
+  readonly completed_at: Date | null;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+interface DisputeRow extends QueryRow {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly amount_minor: string;
+  readonly provider: string;
+  readonly provider_reference: string;
+  readonly status: DisputeStatus;
+  readonly opened_at: Date;
+  readonly resolved_at: Date | null;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+const toPayment = (row: PaymentRow): Payment =>
+  Object.freeze({
+    id: row.id,
+    workOrderId: row.work_order_id,
+    payerUserId: row.payer_user_id,
+    payeeOrganizationId: row.payee_organization_id,
+    provider: row.provider,
+    providerPaymentReference: row.provider_payment_reference,
+    currency: currencyOf(row.currency),
+    state: row.state,
+    stateChangedAt: row.state_changed_at,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const toAuthorization = (row: AuthorizationRow): PaymentAuthorization =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    sequenceNumber: row.sequence_number,
+    scopeVersionId: row.scope_version_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    providerReference: row.provider_reference,
+    authorizedAt: row.authorized_at,
+    createdAt: row.created_at,
+  });
+
+const toCapture = (row: CaptureRow): PaymentCapture =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    providerReference: row.provider_reference,
+    capturedAt: row.captured_at,
+    createdAt: row.created_at,
+  });
+
+const toFee = (row: FeeRow): PlatformFee =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    paymentCaptureId: row.payment_capture_id,
+    paymentAuthorizationId: row.payment_authorization_id,
+    scopeVersionId: row.scope_version_id,
+    basis: amountOf(row.basis_minor, row.currency),
+    rate: basisPoints(row.rate_bps),
+    amount: amountOf(row.amount_minor, row.currency),
+    policyName: row.policy_name,
+    policyVersion: row.policy_version,
+    computedAt: row.computed_at,
+    createdAt: row.created_at,
+  });
+
+const toPayee = (row: PayeeRow): PayeeAmount =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    paymentCaptureId: row.payment_capture_id,
+    platformFeeId: row.platform_fee_id,
+    payeeOrganizationId: row.payee_organization_id,
+    basis: amountOf(row.basis_minor, row.currency),
+    platformFee: amountOf(row.platform_fee_minor, row.currency),
+    amount: amountOf(row.amount_minor, row.currency),
+    createdAt: row.created_at,
+  });
+
+const toProcessingFee = (row: ProcessingFeeRow): ProcessingFee =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    paymentCaptureId: row.payment_capture_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    providerReference: row.provider_reference,
+    recordedAt: row.recorded_at,
+    createdAt: row.created_at,
+  });
+
+const toRefund = (row: RefundRow): Refund =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    status: row.status,
+    providerReference: row.provider_reference,
+    requestedAt: row.requested_at,
+    completedAt: row.completed_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const toDispute = (row: DisputeRow): Dispute =>
+  Object.freeze({
+    id: row.id,
+    paymentId: row.payment_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    provider: row.provider,
+    providerReference: row.provider_reference,
+    status: row.status,
+    openedAt: row.opened_at,
+    resolvedAt: row.resolved_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const SELECT_PAYMENT_SQL = `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments WHERE id = $1`;
+const SAVE_PAYMENT_SQL = `UPDATE commerce.payments SET
+  state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
+  state = $2, provider_payment_reference = coalesce($3, provider_payment_reference),
+  updated_at = now(), version = version + 1
+  WHERE id = $1 AND version = $4 RETURNING version`;
+const PAYMENT_VERSION_SQL = 'SELECT version FROM commerce.payments WHERE id = $1';
+const PAYEE_OF_PAYMENT_SQL = 'SELECT payee_organization_id FROM commerce.payments WHERE id = $1';
+
+/** A `Money` as the two bound parameters of an amount: the count and its currency. */
+const amountParams = (amount: Money): readonly [bigint, string] => [
+  amount.amountMinor,
+  amount.currency,
+];
+
+function assertChildArguments(
+  operation: string,
+  paymentId: unknown,
+  expectedVersion: unknown,
+  input: unknown,
+): void {
+  assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+  assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a positive integer');
+  assertThat(isRecord(input), operation, 'input', 'an object');
+}
+
+const isOptionalReference = optional(isProviderReference);
+
+export function createPaymentRepository(): PaymentRepository {
+  const loadById = async (tx: Transaction, id: string): Promise<Payment | undefined> => {
+    const row = (await tx.query<PaymentRow>(SELECT_PAYMENT_SQL, [id])).rows[0];
+    return row === undefined ? undefined : toPayment(row);
+  };
+
+  return Object.freeze<PaymentRepository>({
+    async createPayment(tx: Transaction, input) {
+      const operation = 'createPayment';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isUuid(input.workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      assertThat(isUuid(input.payerUserId), operation, 'payerUserId', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.payeeOrganizationId),
+        operation,
+        'payeeOrganizationId',
+        'a lowercase uuid',
+      );
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        typeof input.currency === 'string',
+        operation,
+        'currency',
+        'a currency code string',
+      );
+      const row = await insertOne<PaymentRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.payments
+           (id, work_order_id, payer_user_id, payee_organization_id, provider, currency)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${PAYMENT_COLUMNS}`,
+        [
+          id,
+          input.workOrderId,
+          input.payerUserId,
+          input.payeeOrganizationId,
+          input.provider,
+          input.currency,
+        ],
+      );
+      return toPayment(row);
+    },
+
+    async loadPayment(tx: Transaction, id) {
+      assertTransaction(tx, 'loadPayment');
+      assertThat(isUuid(id), 'loadPayment', 'id', 'a lowercase uuid');
+      return loadById(tx, id);
+    },
+
+    async listPaymentsForWorkOrder(tx: Transaction, workOrderId) {
+      const operation = 'listPaymentsForWorkOrder';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
+      const { rows } = await tx.query<PaymentRow>(
+        `SELECT ${PAYMENT_COLUMNS} FROM commerce.payments WHERE work_order_id = $1
+         ORDER BY created_at, id`,
+        [workOrderId],
+      );
+      return Object.freeze(rows.map(toPayment));
+    },
+
+    async savePayment(tx: Transaction, next) {
+      const operation = 'savePayment';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(next), operation, 'next', 'an object');
+      assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
+      assertThat(isVersionNumber(next.version), operation, 'version', 'a positive integer');
+      assertThat(isPaymentState(next.state), operation, 'state', 'a payment state');
+      assertThat(
+        isOptionalReference(next.providerPaymentReference),
+        operation,
+        'providerPaymentReference',
+        'a provider reference',
+      );
+      await saveVersioned(tx, {
+        id: next.id,
+        updateSql: SAVE_PAYMENT_SQL,
+        updateParams: [next.id, next.state, next.providerPaymentReference ?? null, next.version],
+        currentVersionSql: PAYMENT_VERSION_SQL,
+        notFound: COMMERCE_PAYMENT_NOT_FOUND,
+      });
+      const saved = await loadById(tx, next.id);
+      if (saved === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return saved;
+    },
+
+    async appendAuthorization(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'appendAuthorization';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
+      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      assertThat(
+        isOptionalReference(input.providerReference),
+        operation,
+        'providerReference',
+        'a provider reference',
+      );
+      assertThat(isDate(input.authorizedAt), operation, 'authorizedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      // the next number is taken under the payment's compare-and-set; the unique key backs it
+      const row = await insertOne<AuthorizationRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.payment_authorizations
+           (id, payment_id, amount_minor, currency, sequence_number, scope_version_id,
+            provider_reference, authorized_at)
+         VALUES ($1, $2, $3, $4,
+           (SELECT coalesce(max(sequence_number), 0) + 1 FROM commerce.payment_authorizations
+            WHERE payment_id = $2),
+           $5, $6, $7)
+         RETURNING ${AUTHORIZATION_COLUMNS}`,
+        [
+          randomUUID(),
+          paymentId,
+          ...amountParams(input.amount),
+          input.scopeVersionId,
+          input.providerReference ?? null,
+          input.authorizedAt,
+        ],
+      );
+      return Object.freeze({ authorization: toAuthorization(row), rootVersion });
+    },
+
+    async listAuthorizations(tx: Transaction, paymentId) {
+      assertTransaction(tx, 'listAuthorizations');
+      assertThat(isUuid(paymentId), 'listAuthorizations', 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<AuthorizationRow>(
+        `SELECT ${AUTHORIZATION_COLUMNS} FROM commerce.payment_authorizations
+         WHERE payment_id = $1 ORDER BY sequence_number`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toAuthorization));
+    },
+
+    async recordCapture(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'recordCapture';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      assertThat(
+        isOptionalReference(input.providerReference),
+        operation,
+        'providerReference',
+        'a provider reference',
+      );
+      assertThat(isDate(input.capturedAt), operation, 'capturedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = await insertOne<CaptureRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.payment_captures
+           (id, payment_id, amount_minor, currency, provider_reference, captured_at)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${CAPTURE_COLUMNS}`,
+        [
+          randomUUID(),
+          paymentId,
+          ...amountParams(input.amount),
+          input.providerReference ?? null,
+          input.capturedAt,
+        ],
+      );
+      return Object.freeze({ capture: toCapture(row), rootVersion });
+    },
+
+    async listCaptures(tx: Transaction, paymentId) {
+      assertTransaction(tx, 'listCaptures');
+      assertThat(isUuid(paymentId), 'listCaptures', 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<CaptureRow>(
+        `SELECT ${CAPTURE_COLUMNS} FROM commerce.payment_captures WHERE payment_id = $1
+         ORDER BY captured_at, id`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toCapture));
+    },
+
+    async recordFeeSplit(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'recordFeeSplit';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.paymentCaptureId), operation, 'paymentCaptureId', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.paymentAuthorizationId),
+        operation,
+        'paymentAuthorizationId',
+        'a lowercase uuid',
+      );
+      assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
+      assertThat(isPositiveAmount(input.basis), operation, 'basis', 'a positive Money');
+      assertThat(isRate(input.rate), operation, 'rate', 'a basis-point Rate');
+      assertThat(isPolicyName(input.policyName), operation, 'policyName', 'a policy name');
+      assertThat(
+        isVersionNumber(input.policyVersion),
+        operation,
+        'policyVersion',
+        'a positive integer',
+      );
+      assertThat(isDate(input.computedAt), operation, 'computedAt', 'a valid Date');
+      // ADR-0018 M-12: computed once, here, from the approved price; the database holds the same rule
+      const { platformFee, payeeAmount } = splitFee(input.basis, input.rate);
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const payee = (
+        await tx.query<QueryRow & { readonly payee_organization_id: string }>(
+          PAYEE_OF_PAYMENT_SQL,
+          [paymentId],
+        )
+      ).rows[0];
+      if (payee === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
+      const fee = await insertOne<FeeRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.platform_fees
+           (id, payment_id, basis_minor, currency, payment_capture_id, payment_authorization_id,
+            scope_version_id, rate_bps, amount_minor, policy_name, policy_version, computed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ${FEE_COLUMNS}`,
+        [
+          randomUUID(),
+          paymentId,
+          ...amountParams(input.basis),
+          input.paymentCaptureId,
+          input.paymentAuthorizationId,
+          input.scopeVersionId,
+          Number(input.rate.bps),
+          platformFee.amountMinor,
+          input.policyName,
+          input.policyVersion,
+          input.computedAt,
+        ],
+      );
+      const share = await insertOne<PayeeRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.payee_amounts
+           (id, payment_id, basis_minor, currency, payee_organization_id, payment_capture_id,
+            platform_fee_id, platform_fee_minor, amount_minor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${PAYEE_COLUMNS}`,
+        [
+          randomUUID(),
+          paymentId,
+          ...amountParams(input.basis),
+          payee.payee_organization_id,
+          input.paymentCaptureId,
+          fee.id,
+          platformFee.amountMinor,
+          payeeAmount.amountMinor,
+        ],
+      );
+      return Object.freeze({
+        split: Object.freeze({ platformFee: toFee(fee), payeeAmount: toPayee(share) }),
+        rootVersion,
+      });
+    },
+
+    async listFeeSplits(tx: Transaction, paymentId) {
+      assertTransaction(tx, 'listFeeSplits');
+      assertThat(isUuid(paymentId), 'listFeeSplits', 'paymentId', 'a lowercase uuid');
+      const fees = (
+        await tx.query<FeeRow>(
+          `SELECT ${FEE_COLUMNS} FROM commerce.platform_fees WHERE payment_id = $1
+           ORDER BY computed_at, id`,
+          [paymentId],
+        )
+      ).rows;
+      const shares = (
+        await tx.query<PayeeRow>(
+          `SELECT ${PAYEE_COLUMNS} FROM commerce.payee_amounts WHERE payment_id = $1`,
+          [paymentId],
+        )
+      ).rows;
+      const byFee = new Map(shares.map((row) => [row.platform_fee_id, row]));
+      return Object.freeze(
+        fees.map((row): FeeSplitRecord => {
+          const share = byFee.get(row.id);
+          if (share === undefined) throw new Error('listFeeSplits: a fee has no payee share');
+          return Object.freeze({ platformFee: toFee(row), payeeAmount: toPayee(share) });
+        }),
+      );
+    },
+
+    async recordProcessingFee(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'recordProcessingFee';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.paymentCaptureId), operation, 'paymentCaptureId', 'a lowercase uuid');
+      assertThat(
+        isAmount(input.amount) && input.amount.amountMinor >= 0n,
+        operation,
+        'amount',
+        'a non-negative Money',
+      );
+      assertThat(
+        isOptionalReference(input.providerReference),
+        operation,
+        'providerReference',
+        'a provider reference',
+      );
+      assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = await insertOne<ProcessingFeeRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.processing_fees
+           (id, payment_id, amount_minor, currency, payment_capture_id, provider_reference,
+            recorded_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${PROCESSING_FEE_COLUMNS}`,
+        [
+          randomUUID(),
+          paymentId,
+          ...amountParams(input.amount),
+          input.paymentCaptureId,
+          input.providerReference ?? null,
+          input.recordedAt,
+        ],
+      );
+      return Object.freeze({ processingFee: toProcessingFee(row), rootVersion });
+    },
+
+    async listProcessingFees(tx: Transaction, paymentId) {
+      assertTransaction(tx, 'listProcessingFees');
+      assertThat(isUuid(paymentId), 'listProcessingFees', 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<ProcessingFeeRow>(
+        `SELECT ${PROCESSING_FEE_COLUMNS} FROM commerce.processing_fees WHERE payment_id = $1
+         ORDER BY recorded_at, id`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toProcessingFee));
+    },
+
+    async requestRefund(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'requestRefund';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      assertThat(
+        isOptionalReference(input.providerReference),
+        operation,
+        'providerReference',
+        'a provider reference',
+      );
+      assertThat(isDate(input.requestedAt), operation, 'requestedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = await insertOne<RefundRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.refunds
+           (id, payment_id, amount_minor, currency, provider_reference, requested_at)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${REFUND_COLUMNS}`,
+        [
+          id,
+          paymentId,
+          ...amountParams(input.amount),
+          input.providerReference ?? null,
+          input.requestedAt,
+        ],
+      );
+      return Object.freeze({ refund: toRefund(row), rootVersion });
+    },
+
+    async completeRefund(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'completeRefund';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.refundId), operation, 'refundId', 'a lowercase uuid');
+      assertThat(isDate(input.completedAt), operation, 'completedAt', 'a valid Date');
+      assertThat(
+        isOptionalReference(input.providerReference),
+        operation,
+        'providerReference',
+        'a provider reference',
+      );
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = (
+        await write<RefundRow>(
+          tx,
+          `UPDATE commerce.refunds SET status = 'COMPLETED', completed_at = $3,
+             provider_reference = coalesce($4, provider_reference), updated_at = now()
+           WHERE id = $1 AND payment_id = $2 RETURNING ${REFUND_COLUMNS}`,
+          [input.refundId, paymentId, input.completedAt, input.providerReference ?? null],
+        )
+      ).rows[0];
+      if (row === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+      return Object.freeze({ refund: toRefund(row), rootVersion });
+    },
+
+    async listRefunds(tx: Transaction, paymentId) {
+      assertTransaction(tx, 'listRefunds');
+      assertThat(isUuid(paymentId), 'listRefunds', 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<RefundRow>(
+        `SELECT ${REFUND_COLUMNS} FROM commerce.refunds WHERE payment_id = $1
+         ORDER BY requested_at, id`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toRefund));
+    },
+
+    async openDispute(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'openDispute';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      assertThat(
+        isProviderReference(input.providerReference),
+        operation,
+        'providerReference',
+        'a provider reference',
+      );
+      assertThat(isDate(input.openedAt), operation, 'openedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = await insertOne<DisputeRow>(
+        tx,
+        operation,
+        // the provider key is the payment's (held equal by disputes_payment_provider_fkey)
+        `INSERT INTO commerce.disputes
+           (id, payment_id, amount_minor, currency, provider, provider_reference, opened_at)
+         SELECT $1, $2, $3, $4, p.provider, $5, $6 FROM commerce.payments p WHERE p.id = $2
+         RETURNING ${DISPUTE_COLUMNS}`,
+        [id, paymentId, ...amountParams(input.amount), input.providerReference, input.openedAt],
+      );
+      return Object.freeze({ dispute: toDispute(row), rootVersion });
+    },
+
+    async resolveDispute(tx: Transaction, paymentId, expectedVersion, input) {
+      const operation = 'resolveDispute';
+      assertTransaction(tx, operation);
+      assertChildArguments(operation, paymentId, expectedVersion, input);
+      assertThat(isUuid(input.disputeId), operation, 'disputeId', 'a lowercase uuid');
+      assertThat(isDate(input.resolvedAt), operation, 'resolvedAt', 'a valid Date');
+      const rootVersion = await bumpPayment(tx, paymentId, expectedVersion);
+      const row = (
+        await write<DisputeRow>(
+          tx,
+          `UPDATE commerce.disputes SET status = 'RESOLVED', resolved_at = $3, updated_at = now()
+           WHERE id = $1 AND payment_id = $2 RETURNING ${DISPUTE_COLUMNS}`,
+          [input.disputeId, paymentId, input.resolvedAt],
+        )
+      ).rows[0];
+      if (row === undefined) throw new AppError(COMMERCE_DISPUTE_NOT_FOUND);
+      return Object.freeze({ dispute: toDispute(row), rootVersion });
+    },
+
+    async listDisputes(tx: Transaction, paymentId) {
+      assertTransaction(tx, 'listDisputes');
+      assertThat(isUuid(paymentId), 'listDisputes', 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<DisputeRow>(
+        `SELECT ${DISPUTE_COLUMNS} FROM commerce.disputes WHERE payment_id = $1
+         ORDER BY opened_at, id`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toDispute));
+    },
+  });
+}
+
+export const paymentRepository: PaymentRepository = createPaymentRepository();
