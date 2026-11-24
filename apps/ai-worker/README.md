@@ -33,12 +33,12 @@ defaulted). Real values live in Railway service configuration per environment an
 `.env` locally. Secret and environment conventions are FIX-SEC-001's (root `README.md`, "Secrets and
 environment"); `pnpm secrets:scan` guards the tracked tree.
 
-## Media jobs (FIX-DIAG-006, Part B), built and not switched on
+## Media jobs (FIX-DIAG-006, Part B)
 
 `src/media/` holds the media half of the Diagnosis pipeline, composed only when `startAiWorker` is
-given a `media` option; without it the process is the unchanged placeholder above. It runs on ports
-with fakes (`src/test-support/media-fakes.ts`): no FFmpeg, no transcription vendor (OD-W2-01) and no
-R2 writer are built.
+given a `media` option or switched on by configuration (below); otherwise the process is the
+unchanged placeholder above. Its tests run on fakes (`src/test-support/media-fakes.ts`) and, where
+FFmpeg is on `PATH`, on the real toolkit; no transcription vendor is chosen (OD-W2-01).
 
 - `ports.ts`: `MediaToolkit` (`probe`, `extractFrames`, `extractAudio`), `DerivedObjectWriter`,
   `TranscriptionProvider`. A read link and an object key are private and never logged.
@@ -54,23 +54,44 @@ R2 writer are built.
   against the contract and the outbox row, runs the admission consumer `diagnosis.media-uploaded`
   under `consumeOnce`, then the pipeline. The last attempt's failure (`onExhausted`) records the
   failing step in `platform.job_failures` (`ai-media:<Step>`) and fails the asset in the same
-  transaction, which appends `MEDIA_PROCESSING_COMPLETED`.
+  transaction, which appends `MEDIA_PROCESSING_COMPLETED`; a configuration refusal records the row
+  only and leaves the asset retryable (FIX-DIAG-009, m3).
 - `worker.ts`: `createMediaWorker` wraps both in the platform event-job worker on the `ai-media`
   queue (BullMQ attempts, back-off and per-job timeout). Every operating value is supplied by the
   composition; none has a default and no environment variable was added.
 
-To switch it on (owner items, plan D-14): route `MEDIA_UPLOADED` to `ai-media`
-(`EVENT_QUEUE_ROUTES`), give `fixora-ai-worker` the `storage` variables, add FFmpeg to the worker
-image, and supply the real toolkit and writer adapters and a transcription provider (the media
-limits are already configured, above).
+## Case processing on Staging without an AI provider (FIX-DIAG-009)
+
+`DIAGNOSIS_PROCESSING` switches the media jobs and the case orchestration on from configuration
+(`docs/implementation/FIX-DIAG-009-plan.md`). Unset or `off`, the process is the placeholder above,
+line for line. `on` needs the five `storage` keys (the two credentials sealed), the thirteen
+`DIAGNOSIS_PROCESSING_*` settings, the four media limits, `DIAGNOSIS_AI_PROVIDER=none` and FFmpeg in
+the image; anything less refuses to start, naming the key or the missing tool. `main.ts` passes
+`composeMediaFromConfiguration` (`src/processing.ts`), which builds:
+
+- `src/media/toolkit/`: the real `MediaToolkit`. `ffmpeg` and `ffprobe` are **system binaries** from
+  the image (`RAILPACK_DEPLOY_APT_PACKAGES=ffmpeg` on Railway), resolved once from `PATH` and checked
+  for the demuxers, decoders and encoders used. Each call downloads the private object through its
+  signed link (only the bucket's origin, no redirect, stopped at the size limit) into a fresh temp
+  directory removed on every path, then runs the tool with no shell, an empty environment, the file
+  protocol and the allowed demuxers only; the step timeout kills it. Kind, codec (H.264 or HEVC) and
+  frame size (1080p) are judged from the content (OD-W2-02).
+- `src/media/derived-writer.ts`: the create-only writer over the platform byte store; it returns the
+  stored object's size.
+- The **route-only orchestrator** (`createRouteOnlyOrchestrator`): no provider, no settings. Every
+  case goes to a person; a held case waits for its media, a refused one does not, and a case whose
+  check allows takes the failure route (`diagnosis.ai_sends_blocked{reason=no_provider}`).
+
+Both Diagnosis events are routed to `ai-media` (`EVENT_QUEUE_ROUTES`). A configuration refusal
+(`DIAGNOSIS_MEDIA_LIMITS_NOT_SET`) no longer fails an asset for good (FIX-DIAG-006 review m3): the
+row is recorded and the asset stays `UPLOADED` for a later delivery.
 
 ## What is deliberately not here
 
-- The real FFmpeg toolkit, the real object writer, a transcription or vision provider and the AI
-  orchestration (FIX-DIAG-007); AI cost and media guardrails (Initial Deployment Specification
-  sections 65 and 66). System dependencies such as FFmpeg arrive with the real toolkit.
+- A transcription or vision provider in any deployed composition (OD-W2-01, OD-W2-09); AI cost
+  guardrails (Initial Deployment Specification section 65).
 - A queue consumer in the running placeholder: the BullMQ worker above is composed only through the
-  `media` option. When work arrives, each job runs inside `runWithContext`
+  `media` option or the processing switch. When work arrives, each job runs inside `runWithContext`
   (`@fixora/platform-observability`, FIX-PLAT-002) with the `correlation_id` and `causation_id` of
   its event, and a job that changes authoritative state runs as one `database.transaction(...)`
   through the owning domain's application operation (FIX-DATA-003).
