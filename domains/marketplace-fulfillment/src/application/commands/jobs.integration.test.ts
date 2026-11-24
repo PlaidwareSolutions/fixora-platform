@@ -24,7 +24,6 @@ import {
   ALL,
   BOOKED_BLOCKS,
   FIXTURE_REGION,
-  HOMEOWNER_WINDOW,
   NOW,
   SCOPE,
 } from './application.test-support.js';
