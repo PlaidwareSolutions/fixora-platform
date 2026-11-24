@@ -1,15 +1,20 @@
 import { describe, expect, test } from 'vitest';
 
-import { MOV_DEMUXER, type ProbeRules, demuxersFor, judgeProbe } from './probe-rules.js';
+import { MOV_DEMUXER } from './ffmpeg-args.js';
+import { type ProbeRules, judgeProbe, refusalOf } from './probe-rules.js';
 
 /**
- * FIX-DIAG-009 plan D-10: what a probe accepts is read from the content and judged against the
- * decided OD-W2-02 values (the five types; H.264 or HEVC; up to 1080p), never the declared type.
+ * FIX-DIAG-009 plan D-10, security review M1 and m12: what a video probe accepts is read from the
+ * content and judged against the decided OD-W2-02 values (MP4 or QuickTime; H.264 or HEVC; up to
+ * 1080p as long edge 1920 and short edge 1080 in either orientation) and the engineering bounds
+ * chosen here (the audio codecs), never the declared type.
  */
 const RULES: ProbeRules = {
   allowedContentTypes: ['image/jpeg', 'image/png', 'image/heic', 'video/mp4', 'video/quicktime'],
   videoCodecs: ['h264', 'hevc'],
-  maxVideoPixels: 2_073_600,
+  audioCodecs: ['aac', 'opus'],
+  maxLongEdge: 1920,
+  maxShortEdge: 1080,
 };
 
 const video = (over: Record<string, unknown> = {}) => ({
@@ -21,25 +26,22 @@ const video = (over: Record<string, unknown> = {}) => ({
   disposition: { attached_pic: 0 },
   ...over,
 });
-const audio = { codec_type: 'audio', codec_name: 'aac', duration: '30.000000' };
-const probe = (format: Record<string, unknown>, streams: unknown[]): string =>
-  JSON.stringify({ format, streams });
+const audio = (codec = 'aac') => ({
+  codec_type: 'audio',
+  codec_name: codec,
+  duration: '30.000000',
+});
+const probe = (format: Record<string, unknown>, streams: unknown[], packets?: unknown[]) =>
+  JSON.stringify({ format, streams, ...(packets === undefined ? {} : { packets }) });
 const mov = (duration?: string) => ({
   format_name: MOV_DEMUXER,
   ...(duration === undefined ? {} : { duration }),
 });
-
-describe('the demuxers of the allowed types', () => {
-  test('the decided list opens the MOV/MP4 demuxer and the two image readers; HEIC maps to none (H-3)', () => {
-    expect(demuxersFor(RULES.allowedContentTypes)).toEqual(['jpeg_pipe', MOV_DEMUXER, 'png_pipe']);
-    expect(demuxersFor(['image/heic'])).toEqual([]);
-    expect(demuxersFor(['video/webm', 'application/pdf'])).toEqual([]);
-  });
-});
+const UNSUPPORTED = { ok: false, reason: 'MEDIA_UNSUPPORTED' };
 
 describe('judgeProbe', () => {
-  test('a 1080p H.264 video with audio is a video, with the container duration and its audio', () => {
-    expect(judgeProbe(probe(mov('31.5'), [video(), audio]), RULES)).toEqual({
+  test('a 1080p H.264 video with AAC is a video with its length and its audio', () => {
+    expect(judgeProbe(probe(mov('31.5'), [video(), audio()]), RULES)).toEqual({
       ok: true,
       kind: 'video',
       durationSeconds: 31.5,
@@ -47,10 +49,73 @@ describe('judgeProbe', () => {
     });
   });
 
-  test('portrait 1080p and HEVC pass; the duration falls back to the longest stream', () => {
+  test('portrait 1080p HEVC with Opus passes', () => {
     expect(
-      judgeProbe(probe(mov(), [video({ codec_name: 'hevc', width: 1080, height: 1920 })]), RULES),
-    ).toEqual({ ok: true, kind: 'video', durationSeconds: 30, hasAudio: false });
+      judgeProbe(
+        probe(mov(), [video({ codec_name: 'hevc', width: 1080, height: 1920 }), audio('opus')]),
+        RULES,
+      ),
+    ).toEqual({ ok: true, kind: 'video', durationSeconds: 30, hasAudio: true });
+  });
+
+  test('review m12: 1080p is two edges, not a pixel budget: 3840x540 and 1920x1088 are refused', () => {
+    for (const stream of [
+      video({ width: 3840, height: 540 }),
+      video({ width: 540, height: 3840 }),
+      video({ width: 1920, height: 1088 }),
+      video({ width: 3840, height: 2160 }),
+    ]) {
+      expect(judgeProbe(probe(mov('10'), [stream]), RULES)).toEqual(UNSUPPORTED);
+    }
+  });
+
+  test('a codec off the list, video or audio, or no frame size, is refused', () => {
+    for (const streams of [
+      [video({ codec_name: 'vp9' })],
+      [video({ codec_name: 'mpeg4' })],
+      [video({ width: undefined })],
+      [video(), audio('mp3')],
+      [video(), audio('pcm_s16le')],
+    ]) {
+      expect(judgeProbe(probe(mov('10'), streams), RULES)).toEqual(UNSUPPORTED);
+    }
+  });
+
+  test('M1: an attached picture is never the video: alone, or beside a video, it is refused', () => {
+    const cover = video({
+      codec_name: 'mjpeg',
+      width: 64,
+      height: 64,
+      disposition: { attached_pic: 1 },
+    });
+    expect(judgeProbe(probe(mov('10'), [cover]), RULES)).toEqual(UNSUPPORTED);
+    expect(judgeProbe(probe(mov('10'), [cover, video()]), RULES)).toEqual(UNSUPPORTED);
+    expect(judgeProbe(probe(mov('10'), [audio(), cover]), RULES)).toEqual(UNSUPPORTED);
+  });
+
+  test('subtitles or other streams with a decoder are refused; a data stream (timed metadata) is not', () => {
+    expect(
+      judgeProbe(
+        probe(mov('10'), [video(), { codec_type: 'subtitle', codec_name: 'mov_text' }]),
+        RULES,
+      ),
+    ).toEqual(UNSUPPORTED);
+    expect(
+      judgeProbe(probe(mov('10'), [video(), { codec_type: 'data', codec_name: 'none' }]), RULES),
+    ).toMatchObject({ ok: true });
+  });
+
+  test('M1: a header that understates the length is not believed: the last packet sets it', () => {
+    const packets = [
+      { stream_index: 0, pts_time: '0.000000', duration_time: '0.040000' },
+      { stream_index: 0, pts_time: '69.960000', duration_time: '0.040000' },
+    ];
+    const verdict = judgeProbe(
+      probe(mov('5.000000'), [video({ duration: '5.000000' })], packets),
+      RULES,
+    );
+    expect(verdict).toMatchObject({ ok: true });
+    if (verdict.ok) expect(verdict.durationSeconds).toBeCloseTo(70, 3);
   });
 
   test('no readable length anywhere is null (the pipeline then refuses it while a limit is set)', () => {
@@ -60,63 +125,29 @@ describe('judgeProbe', () => {
     });
   });
 
-  test('above 1080p, another codec, or no frame size is unsupported', () => {
-    for (const stream of [
-      video({ width: 1920, height: 1088 }),
-      video({ width: 3840, height: 2160 }),
-      video({ codec_name: 'vp9' }),
-      video({ codec_name: 'mpeg4' }),
-      video({ width: undefined }),
-    ]) {
-      expect(judgeProbe(probe(mov('10'), [stream]), RULES)).toEqual({
-        ok: false,
-        reason: 'MEDIA_UNSUPPORTED',
-      });
-    }
-  });
-
-  test('JPEG and PNG content are images whatever the request declared; an image type not allowed is unsupported', () => {
-    const jpeg = probe({ format_name: 'jpeg_pipe' }, [video({ codec_name: 'mjpeg' })]);
-    expect(judgeProbe(jpeg, RULES)).toEqual({
-      ok: true,
-      kind: 'image',
-      durationSeconds: null,
-      hasAudio: false,
-    });
-    expect(judgeProbe(jpeg, { ...RULES, allowedContentTypes: ['video/mp4'] })).toEqual({
-      ok: false,
-      reason: 'MEDIA_UNSUPPORTED',
-    });
-  });
-
-  test('audio only in an MP4 is audio only when an audio type is allowed (none is today)', () => {
-    expect(judgeProbe(probe(mov('20'), [audio]), RULES)).toEqual({
-      ok: false,
-      reason: 'MEDIA_UNSUPPORTED',
-    });
-    expect(
-      judgeProbe(probe(mov('20'), [audio]), {
-        ...RULES,
-        allowedContentTypes: [...RULES.allowedContentTypes, 'audio/mp4'],
-      }),
-    ).toEqual({ ok: true, kind: 'audio', durationSeconds: 20, hasAudio: true });
-  });
-
-  test('a cover picture is not a video: an MP4 of audio and an attached picture is audio', () => {
-    const verdict = judgeProbe(
-      probe(mov('20'), [audio, video({ codec_name: 'mjpeg', disposition: { attached_pic: 1 } })]),
-      { ...RULES, allowedContentTypes: ['audio/mp4'] },
+  test('another demuxer, no video type allowed, zero streams or output that is not the expected JSON', () => {
+    expect(judgeProbe(probe({ format_name: 'matroska,webm' }, [video()]), RULES)).toEqual(
+      UNSUPPORTED,
     );
-    expect(verdict).toMatchObject({ ok: true, kind: 'audio' });
-  });
-
-  test('another demuxer, no stream, or output that is not the expected JSON is refused', () => {
-    expect(judgeProbe(probe({ format_name: 'matroska,webm' }, [video()]), RULES)).toEqual({
-      ok: false,
-      reason: 'MEDIA_UNSUPPORTED',
-    });
+    expect(
+      judgeProbe(probe(mov('1'), [video()]), { ...RULES, allowedContentTypes: ['image/png'] }),
+    ).toEqual(UNSUPPORTED);
     for (const bad of ['', 'not json', '[]', '{"format":{}}', probe(mov('1'), [])]) {
       expect(judgeProbe(bad, RULES)).toEqual({ ok: false, reason: 'MEDIA_CORRUPT' });
     }
+  });
+
+  test('a run refused by a whitelist or the pixel cap is unsupported; any other failure is corrupt', () => {
+    expect(refusalOf("[mpeg4 @ 0x1] Codec (mpeg4) not on whitelist 'h264,hevc,aac,opus'")).toBe(
+      'MEDIA_UNSUPPORTED',
+    );
+    expect(refusalOf("Format not on whitelist 'mov,mp4,m4a,3gp,3g2,mj2'")).toBe(
+      'MEDIA_UNSUPPORTED',
+    );
+    expect(refusalOf('Picture size 1920x1088 exceeds specified max pixel count 2073600')).toBe(
+      'MEDIA_UNSUPPORTED',
+    );
+    expect(refusalOf('moov atom not found')).toBe('MEDIA_CORRUPT');
+    expect(refusalOf('')).toBe('MEDIA_CORRUPT');
   });
 });

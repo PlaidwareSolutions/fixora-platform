@@ -217,6 +217,7 @@ export const SECTION_SOURCES = Object.freeze({
   diagnosisAiSection: 'apps/ai-worker/src/analysis/real-provider/config.ts',
   diagnosisMediaSection: 'apps/ai-worker/src/media/limits-config.ts',
   diagnosisProcessingSection: 'apps/ai-worker/src/media/processing-config.ts',
+  diagnosisProcessingSwitchSection: 'apps/ai-worker/src/media/processing-config.ts',
   eventConsumerSection: 'apps/worker/src/event-consumer-config.ts',
   supplyExpirySection: 'apps/worker/src/supply-config.ts',
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
@@ -235,11 +236,11 @@ export const SEALED_SELECTORS = Object.freeze([
   Object.freeze({ key: 'AUTH_PROVIDER', value: 'stytch' }),
   Object.freeze({ key: 'PUBLIC_AUTH_PROVIDER', value: 'stytch' }),
   Object.freeze({ key: 'DIAGNOSIS_AI_PROVIDER', value: 'anthropic' }),
-  // FIX-DIAG-009 (plan D-15): any `R2_BUCKET` makes the two R2 credentials required live (a partial
-  // storage set stops the service), and only those two names, whatever else the service seals
+  // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
+  // worker read storage, so only then are the two R2 credentials required live, and only those two
   Object.freeze({
-    key: 'R2_BUCKET',
-    value: '*',
+    key: 'DIAGNOSIS_PROCESSING',
+    value: 'on',
     names: Object.freeze(['R2_ACCESS_KEY', 'R2_SECRET_KEY']),
   }),
 ]);
@@ -264,8 +265,11 @@ export const PROCESSING_SETTING_KEYS = Object.freeze([
   'DIAGNOSIS_PROCESSING_READ_LINK_SECONDS',
   'DIAGNOSIS_PROCESSING_FRAME_COUNT',
   'DIAGNOSIS_PROCESSING_FRAME_MAX_EDGE_PIXELS',
-  'DIAGNOSIS_PROCESSING_MAX_VIDEO_PIXELS',
+  'DIAGNOSIS_PROCESSING_MAX_VIDEO_LONG_EDGE',
+  'DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE',
   'DIAGNOSIS_PROCESSING_VIDEO_CODECS',
+  'DIAGNOSIS_PROCESSING_AUDIO_CODECS',
+  'DIAGNOSIS_PROCESSING_MAX_IMAGE_PIXELS',
   'DIAGNOSIS_PROCESSING_MAX_DERIVED_BYTES',
 ]);
 /** The media tool's run of steps a job bound must cover (MIRROR: `MEDIA_PIPELINE_MAX_STEPS`). */
@@ -404,12 +408,17 @@ export function parseSectionFields(text) {
 
 /** The section identifiers of `sections: [...]` in a bootstrap source. */
 export function composedSections(text) {
-  const match = /\bsections:\s*\[([^\]]*)\]/.exec(text);
-  if (match === null) return null;
-  return match[1]
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
+  // every `sections: [...]` of the bootstrap: a section loaded only in one state of a switch
+  // (FIX-DIAG-009 M5) is still one whose keys the service may carry
+  const matches = [...text.matchAll(/\bsections:\s*\[([^\]]*)\]/g)];
+  if (matches.length === 0) return null;
+  const names = matches.flatMap((match) =>
+    match[1]
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean),
+  );
+  return [...new Set(names)];
 }
 
 function readRepo(root, rel) {
@@ -444,11 +453,14 @@ function serviceKeys(root, deployable) {
   const identifiers = composedSections(readRepo(root, bootstrap));
   if (identifiers === null) throw new Error(`${bootstrap} composes no sections: [...] list`);
   const fields = [];
+  const read = new Set();
   for (const identifier of ['runtimeSection', ...identifiers]) {
     const source = SECTION_SOURCES[identifier];
     if (source === undefined) {
       throw new Error(`${bootstrap} composes ${identifier}, which SECTION_SOURCES does not list`);
     }
+    if (read.has(source)) continue;
+    read.add(source);
     const parsed = parseSectionFields(readRepo(root, source));
     if (parsed.length === 0) throw new Error(`${source} declares no configuration field`);
     fields.push(...parsed);
@@ -818,15 +830,24 @@ function checkCrossField(service, variables) {
   if (pLink !== undefined && ttl !== undefined && pLink > ttl) {
     fail('DIAGNOSIS_PROCESSING_READ_LINK_SECONDS must not be above STORAGE_SIGNED_URL_TTL_SECONDS');
   }
-  const codecs = variables.DIAGNOSIS_PROCESSING_VIDEO_CODECS;
-  if (codecs !== undefined) {
+  for (const key of ['DIAGNOSIS_PROCESSING_VIDEO_CODECS', 'DIAGNOSIS_PROCESSING_AUDIO_CODECS']) {
+    const codecs = variables[key];
+    if (codecs === undefined) continue;
     const list = codecs.split(',').map((codec) => codec.trim());
     if (
       !list.every((codec) => /^[a-z0-9_]{1,32}$/.test(codec)) ||
       new Set(list).size !== list.length
     ) {
-      fail('DIAGNOSIS_PROCESSING_VIDEO_CODECS must be distinct lower-case FFmpeg codec names');
+      fail(`${key} must be distinct lower-case FFmpeg codec names`);
     }
+  }
+  const longEdge = int('DIAGNOSIS_PROCESSING_MAX_VIDEO_LONG_EDGE');
+  const shortEdge = int('DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE');
+  if (longEdge !== undefined && shortEdge !== undefined && shortEdge > longEdge) {
+    fail('DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE must not be above the long edge');
+  }
+  if (variables.DIAGNOSIS_PROCESSING_TOOL_DIR !== undefined) {
+    fail('DIAGNOSIS_PROCESSING_TOOL_DIR is for local development only, never a deployed value');
   }
   const processingSwitch = variables.DIAGNOSIS_PROCESSING;
   if (processingSwitch !== undefined && processingSwitch !== 'off' && processingSwitch !== 'on') {

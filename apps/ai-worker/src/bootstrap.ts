@@ -46,6 +46,7 @@ import type { MediaPipelineSettings } from './media/pipeline.js';
 import {
   type MediaProcessingConfiguration,
   diagnosisProcessingSection,
+  diagnosisProcessingSwitchSection,
   mediaProcessingFrom,
 } from './media/processing-config.js';
 import {
@@ -284,8 +285,7 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
       redisSection,
       diagnosisAiSection,
       diagnosisMediaSection,
-      optionalStorageSection,
-      diagnosisProcessingSection,
+      diagnosisProcessingSwitchSection,
     ],
   });
   // fail closed before anything opens: a selected provider with a missing key or version, or in
@@ -293,14 +293,23 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
   const aiSelection = aiProviderSelectionFrom(config.diagnosisAi, config.runtime.APP_ENV);
   // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (admission refuses)
   const mediaLimits = mediaLimitsFromConfig(config.diagnosisMedia);
-  // FIX-DIAG-009 D-4: undefined while the switch is unset or off; a partial set, or the switch on
-  // without every key, without the limits or with a provider selected, refuses here by key
-  const processing = mediaProcessingFrom({
-    processing: config.diagnosisProcessing,
-    storage: config.storage,
-    limits: mediaLimits,
-    aiProvider: aiSelection.provider,
-  });
+  // FIX-DIAG-009 D-4 (security review M5): with the switch unset or off nothing else is read, so the
+  // placeholder ignores every storage and processing key. Only with the switch on are they loaded
+  // and validated, and then a missing key, the limits, a provider or production refuse here by key
+  let processing: MediaProcessingConfiguration | undefined;
+  if (config.diagnosisProcessingSwitch.DIAGNOSIS_PROCESSING === 'on') {
+    const switched = loadServerConfig({
+      source: options.source,
+      sections: [optionalStorageSection, diagnosisProcessingSection],
+    }).config;
+    processing = mediaProcessingFrom({
+      environment: config.runtime.APP_ENV,
+      processing: switched.diagnosisProcessing,
+      storage: switched.storage,
+      limits: mediaLimits,
+      aiProvider: aiSelection.provider,
+    });
+  }
   if (processing !== undefined) {
     if (options.media !== undefined) {
       throw new TypeError(

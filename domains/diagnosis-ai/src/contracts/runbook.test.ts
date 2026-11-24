@@ -39,13 +39,19 @@ describe('the Diagnosis review runbook', () => {
     expect(runbook).toMatch(/never Production/);
     expect(runbook).toMatch(/Where processing is not switched on in an environment/);
     expect(runbook).toMatch(/ai-media:RunOrchestrator/);
+    expect(runbook).toMatch(/AI_ORCHESTRATOR_NO_PROVIDER/);
+    expect(runbook).not.toMatch(/with the failure reason `PROVIDER_ERROR` and nothing sent/);
   });
 
   test('FIX-DIAG-009: the slice runbook says the events wait in ai-media until the switch, seal then apply, and that an old case never moves', () => {
     const slice = read('docs/runbooks/diagnosis-slice.md');
     expect(slice).toMatch(/routed to `ai-media`/);
     expect(slice).toMatch(/DIAGNOSIS_PROCESSING/);
-    expect(slice).toMatch(/sealed the two R2 credentials/);
+    expect(slice).toMatch(/sealed the two R2 credentials of the AI worker's own token/);
+    expect(slice).toMatch(/Activation record: diagnosis case processing/);
+    expect(slice).toMatch(/per bucket, not per prefix/);
+    expect(slice).toMatch(/\/proc\/<ppid>\/environ/);
+    expect(slice).toMatch(/Not enforced by the operating system/);
     expect(slice).toMatch(/no staff `route-to-review` call is needed/);
     expect(slice).toMatch(/never move: use a new case/);
     expect(slice).not.toMatch(/`EVENT_QUEUE_ROUTES` is empty/);

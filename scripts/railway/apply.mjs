@@ -61,9 +61,9 @@
  * the D13 rules (`rules.mjs`) to the live state, each domain by hostname and kind. A service's
  * `sealedVariables` (FIX-HO-001 D8) are the owner's: never written, read live by presence only (never
  * reported as "not in the manifest"), and each one absent while the service's provider selector holds
- * its sealing value (`SEALED_SELECTORS`: `stytch`, `anthropic` on the AI worker, and any `R2_BUCKET` for
- * the two R2 credentials) is `RAILWAY_DRIFT`; `apply` refuses to write `R2_BUCKET` to a configured
- * service before those two are sealed (FIX-DIAG-009 D-15, seal then apply).
+ * its sealing value (`SEALED_SELECTORS`: `stytch`, `anthropic` on the AI worker, and
+ * `DIAGNOSIS_PROCESSING=on` for the two R2 credentials) is `RAILWAY_DRIFT`; `apply` refuses only to
+ * switch `DIAGNOSIS_PROCESSING` on before those two are sealed (FIX-DIAG-009 D-15, review M5).
  *
  * Every CLI call goes through an injectable runner, so the tests never call Railway; each call is
  * given its stdin explicitly (an edit its patch, every other call empty input), so none reads the
@@ -758,21 +758,22 @@ function drift(live, desired) {
 }
 
 /**
- * FIX-DIAG-009 D-15: the services whose `R2_BUCKET` this apply would write while either sealed R2
- * credential is absent live, with the absent names (never a value). A service whose live bucket
- * already equals the manifest's is not refused: nothing about its storage changes.
+ * FIX-DIAG-009 D-15 (security review M5): the services this apply would switch processing **on**
+ * (`DIAGNOSIS_PROCESSING=on` in the manifest, not yet live) while a sealed R2 credential is absent
+ * live, with the absent names (never a value). Nothing else is refused: storage values, settings
+ * and the switch at `off` apply at any time, before or after the owner's seal.
  */
 export function sealFirstRefusals(live, manifest) {
   const refusals = [];
   for (const desired of manifest.services) {
-    if (desired.template !== undefined || desired.variables?.R2_BUCKET === undefined) continue;
-    const sealed = sealedNamesOf(desired);
-    if (!STORAGE_SEALED_NAMES.every((name) => sealed.includes(name))) continue;
+    if (desired.template !== undefined || desired.variables?.DIAGNOSIS_PROCESSING !== 'on')
+      continue;
     const stored = live.services.get(desired.name)?.settings?.variables ?? {};
-    // a service this apply creates, or one no apply has configured yet, runs nothing to stop
-    if (Object.keys(stored).length === 0) continue;
-    if (variableValue(stored.R2_BUCKET) === desired.variables.R2_BUCKET) continue;
-    const absent = STORAGE_SEALED_NAMES.filter((name) => !Object.hasOwn(stored, name));
+    if (variableValue(stored.DIAGNOSIS_PROCESSING) === 'on') continue;
+    const sealed = sealedNamesOf(desired);
+    const absent = STORAGE_SEALED_NAMES.filter(
+      (name) => !sealed.includes(name) || !Object.hasOwn(stored, name),
+    );
     if (absent.length > 0) refusals.push({ service: desired.name, names: absent });
   }
   return refusals;
@@ -1171,13 +1172,12 @@ function applyMode(runner, ids, manifest, context, out) {
   const reread = () => readLive(runner, ids, { ingress: false });
   let live = reread();
 
-  // FIX-DIAG-009 D-15: seal, then apply. A storage set written to a running service before the
-  // owner's sealed R2 credentials exist would stop it (a partial storage set refuses to start). Read
-  // before any creation: a service this run creates has nothing running to stop
+  // FIX-DIAG-009 D-15 (review M5): the switch is written `on` only once the owner's sealed R2
+  // credentials are live; every other change applies as usual
   const unsealed = sealFirstRefusals(live, manifest);
   if (unsealed.length > 0) {
     throw new Refusal(
-      `seal first: ${unsealed.map(({ service, names }) => `${service} (${names.join(', ')})`).join('; ')} not set live; the owner seals them before apply writes R2_BUCKET`,
+      `seal first: ${unsealed.map(({ service, names }) => `${service} (${names.join(', ')})`).join('; ')} not set live; the owner seals them before apply switches DIAGNOSIS_PROCESSING on`,
       1,
     );
   }

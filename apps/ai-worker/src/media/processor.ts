@@ -47,11 +47,16 @@ export const MEDIA_JOB_WAIT = defineHistogram({
 });
 
 /**
- * FIX-DIAG-006 review m3, fixed by FIX-DIAG-009 (plan D-1): refusals that say the **process** is not
- * configured, not that the asset is bad. When one exhausts a job, the failure row is recorded and the
- * asset is left as it is (`UPLOADED`: the admission never ran), so a later delivery of the same event
- * admits and processes it once the configuration is fixed, and its success resolves the row. Read
- * from the domain's catalogue, so a renamed code fails at load, not silently.
+ * FIX-DIAG-006 review m3, settled by FIX-DIAG-009 (plan D-1; security review m10). In a composition
+ * built from configuration this path is **unreachable**: the worker refuses to start with processing
+ * on and the media limits unset, so the admission never meets `DIAGNOSIS_MEDIA_LIMITS_NOT_SET`. It is
+ * kept only as a guarded fail-safe for a composition passed by hand: the failure row is recorded and
+ * the asset is left `UPLOADED` (never admitted, so nothing about it is final) instead of being failed
+ * for good. It is **not** retried by itself: the job id is the event id, so re-adding the event is a
+ * no-op while BullMQ keeps the failed job, and the redispatch sweep does not know this consumer (plan
+ * H-2). A later delivery of the same event (an operator's re-publish once the failed job is gone)
+ * admits it, and the first success resolves the row. Read from the domain's catalogue, so a renamed
+ * code fails at load, not silently.
  */
 export const MEDIA_CONFIGURATION_REFUSALS: readonly string[] = Object.freeze(
   ['DIAGNOSIS_MEDIA_LIMITS_NOT_SET'].map((code) => {
@@ -275,7 +280,7 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
             correlationId: event.correlation_id,
           }),
         );
-        // m3: a configuration refusal leaves the asset retryable; the row above is the record
+        // m3 fail-safe: a configuration refusal is not the asset's fault; the row above is the record
         if (MEDIA_CONFIGURATION_REFUSALS.includes(code)) {
           logger.warn(
             'media job exhausted on a configuration refusal, the asset is left retryable',

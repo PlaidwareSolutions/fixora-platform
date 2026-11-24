@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,73 +12,77 @@ import {
   type LocalObjectStore,
   startLocalObjectStore,
 } from '../../test-support/local-object-store.js';
+import { jpegHeader, pngHeader } from '../../test-support/photo-headers.js';
 import {
-  FFMPEG_ON_PATH,
-  FFPROBE_ON_PATH,
+  FFMPEG,
+  FFPROBE,
   REAL_FFMPEG,
+  TOOL_DIR,
   type TestMediaName,
   makeTestMedia,
 } from '../../test-support/test-media.js';
-import type { MediaToolkit } from '../ports.js';
 import { checkToolkit } from './binaries.js';
-import { type FfmpegToolkitOptions, createFfmpegMediaToolkit } from './ffmpeg-toolkit.js';
-import { MOV_DEMUXER } from './probe-rules.js';
+import {
+  type FfmpegMediaToolkit,
+  type FfmpegToolkitOptions,
+  createFfmpegMediaToolkit,
+} from './ffmpeg-toolkit.js';
+import { sniffImage } from './image-header.js';
 
 /**
- * FIX-DIAG-009 acceptance criterion 5 and plan section 3: the real FFmpeg toolkit against a real
- * binary and a loopback stand-in of the private bucket reached through the real R2 adapter. Runs
- * where `ffmpeg` and `ffprobe` are on `PATH`; elsewhere it is skipped with that reason (plan H-1:
- * whether CI provides FFmpeg). No network: every link is the loopback bucket's.
+ * FIX-DIAG-009 acceptance criterion 5, security review M1, M4, m1, m2, m6: the real toolkit against
+ * a real FFmpeg and a loopback stand-in of the private bucket reached through the real R2 adapter,
+ * including crafted inputs (built in the test from FFmpeg's own test sources, never third-party
+ * media). Runs where `ffmpeg` and `ffprobe` are in the fixed system directories (or the explicit
+ * local-development directory); elsewhere it is skipped with that reason. The controls that need no
+ * decoder are proved in every run by `toolkit-stub.test.ts`.
  */
 const BUCKET = 'fixora-test-private';
 const CASE = '6b1f8a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
+const TYPES = ['image/jpeg', 'image/png', 'image/heic', 'video/mp4', 'video/quicktime'];
+const SETTINGS: FfmpegToolkitOptions['settings'] = {
+  videoCodecs: ['h264', 'hevc'],
+  audioCodecs: ['aac', 'opus'],
+  maxVideoLongEdge: 1920,
+  maxVideoShortEdge: 1080,
+  maxImagePixels: 100_000_000,
+  frameCount: 8,
+  frameMaxEdgePixels: 320,
+  maxDerivedBytes: 8_388_608,
+};
+const UNSUPPORTED = { ok: false, reason: 'MEDIA_UNSUPPORTED' };
+type Name = TestMediaName | 'jpegBomb' | 'pngBomb';
 
 describe.skipIf(!REAL_FFMPEG)('the FFmpeg media toolkit (real binary, loopback bucket)', () => {
   let bucket: LocalObjectStore | undefined;
   let store: ObjectStore | undefined;
   let media: ReturnType<typeof makeTestMedia>;
   let workRoot = '';
-  const keys = new Map<TestMediaName, string>();
+  let fifoDir = '';
+  const keys = new Map<Name, string>();
 
   const local = (): LocalObjectStore => {
     if (bucket === undefined) throw new Error('no bucket');
     return bucket;
   };
-
-  function toolkit(over: Partial<FfmpegToolkitOptions> = {}): MediaToolkit {
+  function toolkit(over: Partial<FfmpegToolkitOptions> = {}): FfmpegMediaToolkit {
     return createFfmpegMediaToolkit({
-      binaries: { ffmpeg: FFMPEG_ON_PATH ?? '', ffprobe: FFPROBE_ON_PATH ?? '' },
+      binaries: { ffmpeg: FFMPEG ?? '', ffprobe: FFPROBE ?? '' },
       sourceOrigin: local().endpoint,
       fetch,
-      limits: {
-        allowedContentTypes: [
-          'image/jpeg',
-          'image/png',
-          'image/heic',
-          'video/mp4',
-          'video/quicktime',
-        ],
-        maxSizeBytes: 524_288_000,
-        maxDurationSeconds: 60,
-      },
-      settings: {
-        videoCodecs: ['h264', 'hevc'],
-        maxVideoPixels: 2_073_600,
-        frameCount: 8,
-        frameMaxEdgePixels: 320,
-        maxDerivedBytes: 8_388_608,
-      },
+      limits: { allowedContentTypes: TYPES, maxSizeBytes: 524_288_000, maxDurationSeconds: 60 },
+      settings: SETTINGS,
       workRoot,
       ...over,
     });
   }
-
-  const source = (name: TestMediaName) => {
+  const source = (name: Name) => {
     const key = keys.get(name) ?? '';
     if (store === undefined) throw new Error('no store');
     return { key, readUrl: store.signRead({ key, expiresInSeconds: 60 }).url };
   };
   const call = () => ({ signal: AbortSignal.timeout(60_000) });
+  const codeOf = (error: unknown) => (isAppError(error) ? error.code : String(error));
 
   beforeAll(async () => {
     media = makeTestMedia();
@@ -93,203 +98,201 @@ describe.skipIf(!REAL_FFMPEG)('the FFmpeg media toolkit (real binary, loopback b
       endpoint: bucket.endpoint,
     });
     workRoot = await mkdtemp(join(tmpdir(), 'fixora-toolkit-test-'));
+    fifoDir = await mkdtemp(join(tmpdir(), 'fixora-fifo-'));
+    const all: Record<string, Uint8Array> = {
+      ...media,
+      jpegBomb: jpegHeader(65_535, 65_535),
+      pngBomb: pngHeader(100_000, 100_000),
+    };
     let n = 0;
-    for (const [name, bytes] of Object.entries(media ?? {})) {
+    for (const [name, bytes] of Object.entries(all)) {
       n += 1;
       const key = `diagnostics/${CASE}/original/00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-      keys.set(name as TestMediaName, key);
+      keys.set(name as Name, key);
       bucket.put(key, bytes, 'application/octet-stream');
     }
-  }, 180_000);
+  }, 300_000);
 
   afterAll(async () => {
     await bucket?.close();
     await rm(workRoot, { recursive: true, force: true });
+    await rm(fifoDir, { recursive: true, force: true });
   });
 
-  // plan section 3: no temp directory survives a call, whatever its outcome
   afterEach(async () => {
     expect(await readdir(workRoot)).toEqual([]);
   });
 
-  test('the image carries what the toolkit needs: both binaries, the demuxers, H.264 and the two encoders', async () => {
+  test('the image carries what the toolkit needs, and the self-test passes on the real command lines', async () => {
     const check = await checkToolkit({
-      pathValue: process.env.PATH,
-      demuxers: [MOV_DEMUXER, 'jpeg_pipe', 'png_pipe'],
-      videoCodecs: ['h264'],
+      toolDir: TOOL_DIR,
+      decoders: ['h264', 'hevc', 'aac', 'opus'],
       timeoutMs: 20_000,
     });
     expect(check.ok).toBe(true);
-    const missing = await checkToolkit({
-      pathValue: process.env.PATH,
-      demuxers: ['no_such_demuxer'],
-      videoCodecs: ['no_such_codec'],
-      timeoutMs: 20_000,
-    });
-    expect(missing).toEqual({
-      ok: false,
-      missing: ['demuxer no_such_demuxer', 'decoder no_such_codec'],
-    });
+    await expect(toolkit().selfTest(AbortSignal.timeout(30_000))).resolves.toBeUndefined();
   });
 
-  test('probe: an MP4 and a QuickTime H.264 video are videos with their length; JPEG and PNG are images, whatever was declared', async () => {
+  test('accepted videos: MP4 with AAC, QuickTime, MP4 with Opus; a 70-second video reports its length', async () => {
     const kit = toolkit();
     const video = await kit.probe(source('video'), call());
     expect(video).toMatchObject({ ok: true, kind: 'video' });
     if (video.ok) expect(video.durationSeconds).toBeCloseTo(4, 0);
     expect(await kit.probe(source('quicktime'), call())).toMatchObject({ ok: true, kind: 'video' });
-    expect(await kit.probe(source('jpeg'), call())).toEqual({
-      ok: true,
-      kind: 'image',
-      durationSeconds: null,
-    });
-    expect(await kit.probe(source('png'), call())).toMatchObject({ ok: true, kind: 'image' });
-  });
-
-  test('probe: a 70-second video reports its length (the pipeline refuses it as MEDIA_TOO_LONG)', async () => {
-    const long = await toolkit().probe(source('long'), call());
-    expect(long).toMatchObject({ ok: true, kind: 'video' });
+    expect(await kit.probe(source('opus'), call())).toMatchObject({ ok: true, kind: 'video' });
+    const long = await kit.probe(source('long'), call());
+    expect(long).toMatchObject({ ok: true });
     if (long.ok) expect(long.durationSeconds).toBeGreaterThan(60);
   });
 
-  test('probe: another codec, above 1080p, a container outside the list, a truncated or random file are rejected with a stable reason', async () => {
-    const kit = toolkit();
-    expect(await kit.probe(source('mpeg4'), call())).toEqual({
-      ok: false,
-      reason: 'MEDIA_UNSUPPORTED',
-    });
-    expect(await kit.probe(source('above1080p'), call())).toEqual({
-      ok: false,
-      reason: 'MEDIA_UNSUPPORTED',
-    });
-    // the Matroska demuxer is not on the whitelist: no allowed reader can open it
-    expect(await kit.probe(source('matroska'), call())).toEqual({
-      ok: false,
-      reason: 'MEDIA_CORRUPT',
-    });
-    expect(await kit.probe(source('corrupt'), call())).toEqual({
-      ok: false,
-      reason: 'MEDIA_CORRUPT',
-    });
+  test('M1: a header that understates the length is not believed (the packets say 70 s)', async () => {
+    const verdict = await toolkit().probe(source('understated'), call());
+    expect(verdict).toMatchObject({ ok: true, kind: 'video' });
+    if (verdict.ok) expect(verdict.durationSeconds).toBeGreaterThan(60);
   });
 
-  test('frames: JPEG key frames, at most the count, each fitting the edge and the byte bound', async () => {
+  test('M1: a codec off the list in an allowed container, above 1080p, a 3840x540 strip (m12), an attached picture, another container: unsupported', async () => {
+    const kit = toolkit();
+    for (const name of ['mpeg4', 'above1080p', 'wide540', 'cover', 'matroska'] as const) {
+      expect(await kit.probe(source(name), call()), name).toEqual(UNSUPPORTED);
+    }
+  });
+
+  test('M1: a container with no stream, a non-video file sent as video, a truncated file: corrupt', async () => {
+    const kit = toolkit();
+    for (const name of ['zeroStreams', 'notVideo', 'corrupt'] as const) {
+      expect(await kit.probe(source(name), call()), name).toEqual({
+        ok: false,
+        reason: 'MEDIA_CORRUPT',
+      });
+    }
+  });
+
+  test('M1: a stream that grows past the pixel cap mid-way is never decoded beyond the cap', async () => {
+    const kit = toolkit({ settings: { ...SETTINGS, frameMaxEdgePixels: 4_096 } });
+    // the probe sees the first 320x240 parameters: the cap at decode time is what stops the rest
+    expect(await kit.probe(source('resolutionChange'), call())).toMatchObject({ ok: true });
+    const frames = await kit
+      .extractFrames(source('resolutionChange'), call())
+      .catch((e: unknown) => e);
+    if (Array.isArray(frames)) {
+      expect(frames.length).toBeGreaterThanOrEqual(1);
+      for (const frame of frames as { bytes: Uint8Array }[]) {
+        const header = sniffImage(frame.bytes);
+        expect(header).toMatchObject({ format: 'jpeg' });
+        if (header !== undefined && 'width' in header) {
+          expect(header.width * header.height).toBeLessThanOrEqual(320 * 240);
+        }
+      }
+    } else {
+      expect(codeOf(frames)).toBe('AI_MEDIA_TOOL_FAILED');
+    }
+  });
+
+  test('M1: an external reference is never opened (the positive control proves the file asks for one)', async () => {
+    const reference = join(fifoDir, 'run');
+    await mkdir(reference);
+    await writeFile(join(reference, 'input'), media?.externalReference ?? new Uint8Array(0));
+    expect(spawnSync('mkfifo', [join(reference, 'fifo')]).status).toBe(0);
+    // positive control: with references enabled, ffprobe blocks opening the FIFO the file names
+    const control = spawn(
+      FFPROBE ?? '',
+      [
+        '-v',
+        'quiet',
+        '-protocol_whitelist',
+        'file',
+        '-enable_drefs',
+        '1',
+        '-show_streams',
+        '-i',
+        'input',
+      ],
+      { cwd: reference, stdio: 'ignore' },
+    );
+    const exited = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        resolve(false);
+      }, 3_000);
+      control.on('exit', () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+    control.kill('SIGKILL');
+    expect(exited).toBe(false);
+    // the toolkit's runs finish without opening it (a blocked open would hang to the timeout)
+    const started = Date.now();
+    const kit = toolkit();
+    await kit.probe(source('externalReference'), call()).catch(() => undefined);
+    await kit.extractFrames(source('externalReference'), call()).catch(() => undefined);
+    expect(Date.now() - started).toBeLessThan(20_000);
+  }, 60_000);
+
+  test('frames: JPEG key frames of the video, at most the count, within the edge', async () => {
     const frames = await toolkit().extractFrames(source('video'), call());
     expect(frames.length).toBeGreaterThanOrEqual(1);
     expect(frames.length).toBeLessThanOrEqual(8);
     for (const frame of frames) {
       expect(frame.contentType).toBe('image/jpeg');
-      expect([...frame.bytes.slice(0, 2)]).toEqual([0xff, 0xd8]);
-      expect(frame.bytes.byteLength).toBeLessThanOrEqual(8_388_608);
+      const header = sniffImage(frame.bytes);
+      expect(header).toMatchObject({ format: 'jpeg' });
+      if (header !== undefined && 'width' in header) {
+        expect(Math.max(header.width, header.height)).toBeLessThanOrEqual(320);
+      }
     }
-    const few = await toolkit({
-      settings: {
-        videoCodecs: ['h264'],
-        maxVideoPixels: 2_073_600,
-        frameCount: 2,
-        frameMaxEdgePixels: 320,
-        maxDerivedBytes: 8_388_608,
-      },
-    }).extractFrames(source('video'), call());
-    expect(few.length).toBeLessThanOrEqual(2);
   });
 
-  test('audio: the track as mono 16 kHz WAV; a video with none gives null', async () => {
+  test('audio: mono 16 kHz WAV; a video with none gives null; an Opus track is read', async () => {
     const kit = toolkit();
     const track = await kit.extractAudio(source('video'), call());
-    expect(track?.contentType).toBe('audio/wav');
     expect(Buffer.from(track?.bytes.slice(0, 4) ?? []).toString('latin1')).toBe('RIFF');
-    // 16 kHz mono 16-bit: 32,000 bytes a second, about 4 seconds plus the header
     expect(track?.bytes.byteLength).toBeGreaterThan(100_000);
     expect(track?.bytes.byteLength).toBeLessThan(200_000);
     expect(await kit.extractAudio(source('silent'), call())).toBeNull();
+    expect((await kit.extractAudio(source('opus'), call()))?.contentType).toBe('audio/wav');
   });
 
-  test('an object larger than the size limit is not read to the end and is rejected at probe', async () => {
-    const kit = toolkit({
-      limits: {
-        allowedContentTypes: ['video/mp4'],
-        maxSizeBytes: 1_000,
-        maxDurationSeconds: 60,
-      },
-    });
-    expect(await kit.probe(source('video'), call())).toEqual({
-      ok: false,
-      reason: 'MEDIA_UNSUPPORTED',
-    });
-    await expect(kit.extractFrames(source('video'), call())).rejects.toMatchObject({
-      code: 'AI_MEDIA_TOOL_FAILED',
-    });
-  });
-
-  test('an object that does not announce its length is cut off at the size limit while it streams', async () => {
-    const kit = toolkit({
-      limits: {
-        allowedContentTypes: ['video/mp4'],
-        maxSizeBytes: 20_000,
-        maxDurationSeconds: 60,
-      },
-    });
-    local().omitLength(true);
-    try {
-      expect(await kit.probe(source('video'), call())).toEqual({
-        ok: false,
-        reason: 'MEDIA_UNSUPPORTED',
-      });
-    } finally {
-      local().omitLength(false);
-    }
-  });
-
-  test('a derived object over its bound fails the step with a stable code', async () => {
-    const kit = toolkit({
-      settings: {
-        videoCodecs: ['h264'],
-        maxVideoPixels: 2_073_600,
-        frameCount: 8,
-        frameMaxEdgePixels: 320,
-        maxDerivedBytes: 100,
-      },
-    });
-    await expect(kit.extractFrames(source('video'), call())).rejects.toMatchObject({
-      code: 'AI_MEDIA_OUTPUT_TOO_LARGE',
-    });
-  });
-
-  test('a link to any other origin is refused before any request; a failing read is retryable; neither error names the key or link', async () => {
+  test('m2: no title, comment, location or encoder tag of the source reaches a derived object', async () => {
     const kit = toolkit();
-    const before = local().requests('GET');
-    const foreign = {
-      key: keys.get('video') ?? '',
-      readUrl: new SecretValue('http://127.0.0.2:9/fixora-test-private/x?X-Amz-Signature=abc'),
-    };
-    const refused = await kit.probe(foreign, call()).catch((e: unknown) => e);
-    expect(isAppError(refused) && refused.code).toBe('AI_MEDIA_SOURCE_REFUSED');
-    expect(local().requests('GET')).toBe(before);
-    local().failReads(1);
-    const failed = await kit.probe(source('video'), call()).catch((e: unknown) => e);
-    expect(isAppError(failed) && failed.code).toBe('AI_MEDIA_SOURCE_UNAVAILABLE');
-    for (const error of [refused, failed]) {
-      const text = `${(error as Error).message} ${JSON.stringify(error)}`;
-      expect(text).not.toContain(CASE);
-      expect(text).not.toContain('X-Amz');
-      expect(text).not.toContain(workRoot);
+    const frames = await kit.extractFrames(source('tagged'), call());
+    const track = await kit.extractAudio(source('tagged'), call());
+    const derived = [...frames.map((f) => f.bytes), track?.bytes ?? new Uint8Array(0)];
+    expect(derived.length).toBeGreaterThan(1);
+    for (const bytes of derived) {
+      const text = Buffer.from(bytes).toString('latin1');
+      expect(text).not.toContain('SECRET');
+      expect(text).not.toContain('+29.7604');
+      expect(text).not.toContain('Lavf');
+      expect(text).not.toContain('Lavc');
     }
   });
 
-  test('an abort (the step timeout) stops the call as AI_MEDIA_STEP_TIMEOUT and leaves no file', async () => {
-    const controller = new AbortController();
-    const running = toolkit().extractFrames(source('long'), { signal: controller.signal });
-    setTimeout(() => {
-      controller.abort();
-    }, 5);
-    const error = await running.catch((e: unknown) => e);
-    expect(isAppError(error) && error.code).toBe('AI_MEDIA_STEP_TIMEOUT');
+  test('m1: the output stops at its byte bound on disk; the duration bound stops decoding', async () => {
+    const tiny = toolkit({ settings: { ...SETTINGS, maxDerivedBytes: 100 } });
+    expect(
+      codeOf(await tiny.extractAudio(source('video'), call()).catch((e: unknown) => e)),
+    ).toMatch(/AI_MEDIA_OUTPUT_TOO_LARGE|AI_MEDIA_TOOL_FAILED/);
+    // the 70-second file under a 10-second limit: decoding stops at 10 s whatever the selection keeps
+    const short = toolkit({
+      limits: { allowedContentTypes: TYPES, maxSizeBytes: 524_288_000, maxDurationSeconds: 10 },
+      settings: { ...SETTINGS, frameCount: 60 },
+    });
+    const frames = await short.extractFrames(source('long'), call());
+    expect(frames.length).toBeGreaterThanOrEqual(1);
+    // the long file has a key frame every 250 frames (10 s at 25 fps): within 10 s, one only
+    expect(frames.length).toBeLessThanOrEqual(2);
+  });
+
+  test('M4: photo dimension bombs are refused through the real toolkit, never decoded', async () => {
+    const kit = toolkit();
+    expect(await kit.probe(source('jpegBomb'), call())).toEqual(UNSUPPORTED);
+    expect(await kit.probe(source('pngBomb'), call())).toEqual(UNSUPPORTED);
   });
 });
 
 test.runIf(!REAL_FFMPEG)(
-  'the FFmpeg toolkit suite is skipped: ffmpeg or ffprobe is not on PATH',
+  'the FFmpeg toolkit suite is skipped: ffmpeg or ffprobe is not in /usr/bin, /usr/local/bin or DIAGNOSIS_PROCESSING_TOOL_DIR',
   () => {
     expect(REAL_FFMPEG).toBe(false);
   },

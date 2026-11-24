@@ -20,6 +20,7 @@ import type { ObjectStore } from '@fixora/platform-storage';
 import type { PortCall } from '../media/ports.js';
 import {
   AI_CONSENT_UNAVAILABLE,
+  AI_ORCHESTRATOR_NO_PROVIDER,
   AI_ORCHESTRATOR_WAITING,
   AI_PROVIDER_BUSY,
   AI_PROVIDER_TIMEOUT,
@@ -445,12 +446,17 @@ interface DriverParts {
   readonly commit: Commit;
   readonly readPlan: (caseId: string) => Promise<OrchestrationPlan>;
   readonly noted: (step: OrchestratorStep, outcome: string) => void;
-  /** What a case in `ANALYZING` gets: the provider's analysis, or the route-only fail-safe. */
-  readonly analyse: (
+  /**
+   * What a case in `ANALYZING` gets: the provider's analysis. Absent (route-only, FIX-DIAG-009
+   * review m9): no analysis is ever started, and a case that would need one is reported, unchanged.
+   */
+  readonly analyse?: (
     eventId: string,
     plan: OrchestrationPlan,
     onStep: (step: OrchestratorStep) => void,
   ) => Promise<OrchestratorOutcome>;
+  /** Called when a case would need the provider a route-only worker does not have. */
+  readonly noProvider?: () => void;
 }
 
 /**
@@ -460,6 +466,11 @@ interface DriverParts {
  */
 function driveCases(parts: DriverParts): Orchestrator {
   const { diagnosis, actor, commit, readPlan, noted, analyse } = parts;
+  const refuseWithoutProvider = (step: OrchestratorStep): never => {
+    parts.noProvider?.();
+    noted(step, 'no_provider');
+    throw new AppError(AI_ORCHESTRATOR_NO_PROVIDER);
+  };
   const orchestrator: Orchestrator = {
     async run({ eventId, caseId, onStep }): Promise<OrchestratorOutcome> {
       const begin = (step: OrchestratorStep): void => {
@@ -513,6 +524,8 @@ function driveCases(parts: DriverParts): Orchestrator {
             noted('RouteHeldCaseToReview', 'routed');
             return 'routed';
           }
+          // route-only: no analysis is started, so the history never claims a provider failed
+          if (analyse === undefined) refuseWithoutProvider('StartAnalysis');
           begin('StartAnalysis');
           await commit((tx) =>
             diagnosis.commands.startAnalysis(tx, {
@@ -525,7 +538,10 @@ function driveCases(parts: DriverParts): Orchestrator {
           noted('StartAnalysis', 'done');
           continue;
         }
-        if (plan.status === 'ANALYZING') return await analyse(eventId, plan, begin);
+        if (plan.status === 'ANALYZING') {
+          if (analyse === undefined) return refuseWithoutProvider('RecordAIAnalysis');
+          return await analyse(eventId, plan, begin);
+        }
         noted('StartMediaProcessing', 'skipped');
         return 'skipped';
       }
@@ -533,6 +549,8 @@ function driveCases(parts: DriverParts): Orchestrator {
     },
 
     async failAnalysis({ eventId, caseId }): Promise<boolean> {
+      // route-only records no analysis failure: no provider was ever called by it
+      if (analyse === undefined) return false;
       const plan = await readPlan(caseId);
       if (plan.status !== 'ANALYZING') return false;
       await commit((tx) =>
@@ -564,10 +582,12 @@ export interface RouteOnlyOrchestratorOptions {
  * `none`: it drives a submitted case to a person and never to an AI provider, for it holds none.
  * `SUBMITTED -> MEDIA_PROCESSING`; a refused case is routed to review at once; a case held for a
  * person (or whose media failed) is routed once no upload is pending. A case whose check allows
- * (impossible while no safety policy is active) takes the existing failure route: `StartAnalysis`,
- * then `RecordAIAnalysis` with `PROVIDER_ERROR` and **no call**, so it reaches `REVIEW_REQUIRED`;
- * `diagnosis.ai_sends_blocked{reason=no_provider}` names the truth (the FIX-DIAG-007 P2-4
- * precedent). It is never analysed and never left waiting in `ANALYZING`.
+ * (impossible while no safety policy is active) is **not** analysed and nothing false is written
+ * about it (security review m9): no `StartAnalysis`, no failure reason; it stays in
+ * `MEDIA_PROCESSING`, the delivery ends with `AI_ORCHESTRATOR_NO_PROVIDER` recorded at once in
+ * `platform.job_failures` (`ai-media:RunOrchestrator`), and `diagnosis.ai_sends_blocked{reason=
+ * no_provider}` counts it. No transition takes such a case to a person today (`routeHeldCaseToReview`
+ * refuses a case that is not held); the runbook says how an engineer finds and handles it.
  */
 export function createRouteOnlyOrchestrator(options: RouteOnlyOrchestratorOptions): Orchestrator {
   const { database, diagnosis } = options;
@@ -592,24 +612,12 @@ export function createRouteOnlyOrchestrator(options: RouteOnlyOrchestratorOption
     commit,
     readPlan,
     noted,
-    analyse: async (eventId, plan, onStep) => {
-      onStep('RecordAIAnalysis');
+    noProvider: () => {
       try {
         blockedCounter.add(1, { reason: 'no_provider' });
       } catch {
         // telemetry never fails the work it observes
       }
-      await commit((tx) =>
-        diagnosis.commands.recordAIAnalysis(tx, {
-          actor,
-          operationId: stepOperationId(eventId, 'record-analysis'),
-          caseId: plan.diagnostic_case_id,
-          expectedVersion: plan.version,
-          analysis: { kind: 'failure', reason: 'PROVIDER_ERROR' },
-        }),
-      );
-      noted('RecordAIAnalysis', 'no_provider');
-      return 'routed';
     },
   });
 }

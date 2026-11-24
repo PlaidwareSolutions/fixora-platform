@@ -910,6 +910,23 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
     ],
     [
+      'more than one ai-media job at once on 512 MiB (review m14)',
+      (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING_CONCURRENCY = '2'),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a local-development tool directory in a deployed manifest (review m3)',
+      (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING_TOOL_DIR = '/opt/x'),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
+      'a short edge above the long edge (review m12)',
+      (m) =>
+        (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE =
+          '1921'),
+      'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
+    ],
+    [
       'a switch value the process refuses',
       (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'yes'),
       'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
@@ -2607,7 +2624,7 @@ describe('verify', () => {
         );
         const worker = byName(manifest, 'fixora-ai-worker');
         assert.equal(worker.variables.DIAGNOSIS_AI_PROVIDER, 'none', file);
-        // FIX-DIAG-009 D-15: and the two R2 credentials the owner seals before the storage apply
+        // FIX-DIAG-009 D-15: and the two R2 credentials the owner seals before the switch goes on
         assert.deepEqual(worker.sealedVariables, [AI_KEY, 'R2_ACCESS_KEY', 'R2_SECRET_KEY'], file);
         assert.equal(Object.hasOwn(worker.variables, AI_KEY), false, file);
         // the registered version ids are set at activation, not now
@@ -2650,8 +2667,24 @@ describe('verify', () => {
 
     const R2_KEYS = ['R2_ACCESS_KEY', 'R2_SECRET_KEY'];
 
-    test('FIX-DIAG-009 D-15: the AI worker storage keys absent live: drift on the two R2 names only, never the AI key', () => {
+    /** The manifest with processing switched on for the AI worker. */
+    const switchedOn = () => {
       const manifest = copy(IDS);
+      byName(manifest, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'on';
+      return manifest;
+    };
+
+    test('FIX-DIAG-009 M5: with processing off, the R2 credentials absent live are not drift (seal any time)', () => {
+      const manifest = copy(IDS);
+      assert.equal(byName(manifest, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING, 'off');
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-ai-worker', [...R2_KEYS, AI_KEY]);
+      const result = run('verify', manifest, fakeRailway(state));
+      assert.equal(result.code, 0, result.output);
+    });
+
+    test('FIX-DIAG-009 M5: with processing on, drift on the two R2 names only, never the AI key', () => {
+      const manifest = switchedOn();
       const state = appliedState(manifest);
       unseal(state, 'fixora-ai-worker', [...R2_KEYS, AI_KEY]);
       const result = run('verify', manifest, fakeRailway(state));
@@ -2659,7 +2692,7 @@ describe('verify', () => {
       for (const key of R2_KEYS) {
         assert.ok(
           result.output.includes(
-            `RAILWAY_DRIFT fixora-ai-worker: sealed variable ${key} is not set while R2_BUCKET is set`,
+            `RAILWAY_DRIFT fixora-ai-worker: sealed variable ${key} is not set while DIAGNOSIS_PROCESSING is on`,
           ),
           result.output,
         );
@@ -2669,7 +2702,7 @@ describe('verify', () => {
       assert.equal(run('verify', manifest, fakeRailway(state)).code, 0);
     });
 
-    test('FIX-DIAG-009 D-15: seal, then apply. apply refuses to write R2_BUCKET to a running AI worker before the seal, and writes it after', () => {
+    test('FIX-DIAG-009 M5: the storage values and settings apply before the seal; only switching on waits for it', () => {
       const manifest = copy(IDS);
       const state = appliedState(manifest);
       // the AI worker as it runs today: configured, without storage, the R2 credentials not sealed
@@ -2678,8 +2711,12 @@ describe('verify', () => {
         Reflect.deleteProperty(state.config.services[id].variables, key);
       }
       unseal(state, 'fixora-ai-worker', R2_KEYS);
-      const before = fakeRailway(state);
-      const refused = run('apply', manifest, before);
+      // the fake would otherwise play the owner sealing the names at the first edit
+      const plain = run('apply', manifest, fakeRailway(state, { ownerSeals: false }));
+      assert.equal(plain.code, 0, plain.output);
+      // switching on before the seal is refused, and nothing is edited
+      const before = fakeRailway(state, { ownerSeals: false });
+      const refused = run('apply', switchedOn(), before);
       assert.equal(refused.code, 1, refused.output);
       assert.match(
         refused.output,
@@ -2692,9 +2729,9 @@ describe('verify', () => {
       );
       assert.equal(refused.output.includes(SEALED_VALUE), false);
       seal(state, 'fixora-ai-worker', R2_KEYS);
-      const after = run('apply', manifest, fakeRailway(state));
+      const after = run('apply', switchedOn(), fakeRailway(state));
       assert.equal(after.code, 0, after.output);
-      assert.equal(run('verify', manifest, fakeRailway(state)).code, 0);
+      assert.equal(run('verify', switchedOn(), fakeRailway(state)).code, 0);
     });
 
     test('the AI key as a manifest variable is refused (a sealed value never sits in a manifest)', () => {

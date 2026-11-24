@@ -64,27 +64,29 @@ FFmpeg is on `PATH`, on the real toolkit; no transcription vendor is chosen (OD-
 
 `DIAGNOSIS_PROCESSING` switches the media jobs and the case orchestration on from configuration
 (`docs/implementation/FIX-DIAG-009-plan.md`). Unset or `off`, the process is the placeholder above,
-line for line. `on` needs the five `storage` keys (the two credentials sealed), the thirteen
-`DIAGNOSIS_PROCESSING_*` settings, the four media limits, `DIAGNOSIS_AI_PROVIDER=none` and FFmpeg in
-the image; anything less refuses to start, naming the key or the missing tool. `main.ts` passes
-`composeMediaFromConfiguration` (`src/processing.ts`), which builds:
+line for line, and reads none of the keys below. `on` needs the five `storage` keys (the AI worker's
+own token, sealed), the sixteen `DIAGNOSIS_PROCESSING_*` settings, the four media limits,
+`DIAGNOSIS_AI_PROVIDER=none`, an environment other than production, and a working FFmpeg 5.1 or
+later; anything less refuses to start, naming the key, the missing component or the failed self-test
+step. `main.ts` passes `composeMediaFromConfiguration` (`src/processing.ts`), which builds:
 
-- `src/media/toolkit/`: the real `MediaToolkit`. `ffmpeg` and `ffprobe` are **system binaries** from
-  the image (`RAILPACK_DEPLOY_APT_PACKAGES=ffmpeg` on Railway), resolved once from `PATH` and checked
-  for the demuxers, decoders and encoders used. Each call downloads the private object through its
-  signed link (only the bucket's origin, no redirect, stopped at the size limit) into a fresh temp
-  directory removed on every path, then runs the tool with no shell, an empty environment, the file
-  protocol and the allowed demuxers only; the step timeout kills it. Kind, codec (H.264 or HEVC) and
-  frame size (1080p) are judged from the content (OD-W2-02).
+- `src/media/toolkit/`: the real `MediaToolkit`. `ffmpeg` and `ffprobe` are **system binaries**
+  found only in `/usr/bin` or `/usr/local/bin` (or `DIAGNOSIS_PROCESSING_TOOL_DIR` locally), checked
+  and self-tested at start-up. Each call downloads the private object (bucket origin only, no
+  redirect, size-capped) into its own temp directory, removed on every path. Photos are judged from
+  their headers and never decoded (HEIC is kept as uploaded). Videos run with no shell and an empty
+  environment, and every run, ffprobe included, carries the file-protocol, demuxer and decoder
+  whitelists, a decode-time pixel cap, `-enable_drefs 0` and one thread; extraction maps `0:V:0`,
+  stops at the duration limit and a byte bound, and strips metadata. The step timeout kills the tool.
 - `src/media/derived-writer.ts`: the create-only writer over the platform byte store; it returns the
   stored object's size.
-- The **route-only orchestrator** (`createRouteOnlyOrchestrator`): no provider, no settings. Every
-  case goes to a person; a held case waits for its media, a refused one does not, and a case whose
-  check allows takes the failure route (`diagnosis.ai_sends_blocked{reason=no_provider}`).
+- The **route-only orchestrator** (`createRouteOnlyOrchestrator`): no provider. Every held case goes
+  to a person once its media settles, a refused one at once; a case whose check allows is not
+  analysed and nothing false is written (it is recorded as `AI_ORCHESTRATOR_NO_PROVIDER`).
 
-Both Diagnosis events are routed to `ai-media` (`EVENT_QUEUE_ROUTES`). A configuration refusal
-(`DIAGNOSIS_MEDIA_LIMITS_NOT_SET`) no longer fails an asset for good (FIX-DIAG-006 review m3): the
-row is recorded and the asset stays `UPLOADED` for a later delivery.
+Both Diagnosis events are routed to `ai-media` (`EVENT_QUEUE_ROUTES`). `src/media/toolkit/toolkit-stub.test.ts`
+proves the toolkit's controls with stand-in binaries in every run; the real-binary suites run where
+FFmpeg is installed (CI installs it when this code changes).
 
 ## What is deliberately not here
 

@@ -299,17 +299,24 @@ describe('FIX-DIAG-009 route-only orchestration against PostgreSQL', () => {
     expect(await typesOf(c.caseId)).not.toContain('ai_analysis_started');
   });
 
-  test('a case whose check allows is never analysed and never stuck: the failure route to a person, telemetry naming the truth', async () => {
+  test('m9: a case whose check allows is never analysed and nothing false is written: it stays in MEDIA_PROCESSING, recorded at once for an engineer', async () => {
     exporter.clear();
     const c = await submitted(ALLOW, 'PROCESSED');
+    const before = await typesOf(c.caseId);
+    // not retried: the delivery ends at once with the row, no throw for the worker to repeat
     await processor().process(await jobFor(c.caseId));
-    expect((await caseState(c.caseId)).status).toBe('REVIEW_REQUIRED');
+    expect((await caseState(c.caseId)).status).toBe('MEDIA_PROCESSING');
     expect(await analyses(c.caseId)).toBe(0);
-    const requested = must(
-      (await rowsOf(c.caseId)).find((x) => x.event_type.endsWith('human_review_requested')),
-    );
-    expect(requested.payload_json).toMatchObject({ failure_reason: 'PROVIDER_ERROR' });
-    expect(await typesOf(c.caseId)).not.toContain('diagnostic_result_ready');
+    const types = await typesOf(c.caseId);
+    expect(types).not.toContain('ai_analysis_started');
+    expect(types).not.toContain('human_review_requested');
+    expect(types.filter((t) => !before.includes(t))).toEqual([]);
+    expect(
+      await count(
+        "SELECT count(*) AS n FROM platform.job_failures WHERE job_type = $1 AND entity_id = $2 AND last_error_code = 'AI_ORCHESTRATOR_NO_PROVIDER' AND status = 'open'",
+        [ORCHESTRATOR_JOB_TYPE, c.caseId],
+      ),
+    ).toBe(1);
     const metrics = exporter.records.filter((r) => r.kind === 'metric');
     expect(
       metrics.some(
@@ -320,7 +327,7 @@ describe('FIX-DIAG-009 route-only orchestration against PostgreSQL', () => {
       metrics.some(
         (m) =>
           m.name === 'diagnosis.orchestrator_steps' &&
-          m.labels.step === 'RecordAIAnalysis' &&
+          m.labels.step === 'StartAnalysis' &&
           m.labels.outcome === 'no_provider',
       ),
     ).toBe(true);

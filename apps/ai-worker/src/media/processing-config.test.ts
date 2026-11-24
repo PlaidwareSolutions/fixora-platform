@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import {
   PROCESSING_SETTING_KEYS,
   diagnosisProcessingSection,
+  diagnosisProcessingSwitchSection,
   mediaProcessingFrom,
 } from './processing-config.js';
 
@@ -38,8 +39,11 @@ const SETTINGS: Record<(typeof PROCESSING_SETTING_KEYS)[number], string> = {
   DIAGNOSIS_PROCESSING_READ_LINK_SECONDS: '600',
   DIAGNOSIS_PROCESSING_FRAME_COUNT: '8',
   DIAGNOSIS_PROCESSING_FRAME_MAX_EDGE_PIXELS: '1280',
-  DIAGNOSIS_PROCESSING_MAX_VIDEO_PIXELS: '2073600',
+  DIAGNOSIS_PROCESSING_MAX_VIDEO_LONG_EDGE: '1920',
+  DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE: '1080',
   DIAGNOSIS_PROCESSING_VIDEO_CODECS: 'h264,hevc',
+  DIAGNOSIS_PROCESSING_AUDIO_CODECS: 'aac,opus',
+  DIAGNOSIS_PROCESSING_MAX_IMAGE_PIXELS: '100000000',
   DIAGNOSIS_PROCESSING_MAX_DERIVED_BYTES: '8388608',
 };
 const LIMITS: MediaLimits = {
@@ -51,13 +55,14 @@ const LIMITS: MediaLimits = {
 
 function resolve(
   env: Record<string, string>,
-  options: { limits?: MediaLimits | null; aiProvider?: string } = {},
+  options: { limits?: MediaLimits | null; aiProvider?: string; environment?: string } = {},
 ) {
   const { config } = loadServerConfig({
     source: { ...RUNTIME, ...env },
     sections: [optionalStorageSection, diagnosisProcessingSection],
   });
   return mediaProcessingFrom({
+    environment: options.environment ?? 'staging',
     processing: config.diagnosisProcessing,
     storage: config.storage,
     limits: options.limits === undefined ? LIMITS : options.limits,
@@ -79,20 +84,32 @@ function refusal(work: () => unknown): ConfigError {
 }
 const keys = (error: ConfigError) => error.findings.map((f) => `${f.code} ${f.key}`);
 
-describe('mediaProcessingFrom (the configuration matrix)', () => {
-  test('nothing set, or the switch off with or without everything else: off (the placeholder)', () => {
-    expect(resolve({})).toBeUndefined();
-    expect(resolve({ DIAGNOSIS_PROCESSING: 'off' })).toBeUndefined();
-    expect(resolve({ DIAGNOSIS_PROCESSING: 'off', ...STORAGE, ...SETTINGS })).toBeUndefined();
-    // off ignores the provider and the limits: today's behaviour is unchanged
-    expect(
-      resolve({ ...STORAGE, ...SETTINGS }, { limits: null, aiProvider: 'a-selected-provider' }),
-    ).toBe(undefined);
-  });
+/** What the start-up loads while the switch is in a given state (review M5). */
+function switchOf(env: Record<string, string>) {
+  return loadServerConfig({
+    source: { ...RUNTIME, ...env },
+    sections: [diagnosisProcessingSwitchSection],
+  }).config.diagnosisProcessingSwitch.DIAGNOSIS_PROCESSING;
+}
 
-  test('on with everything: the settings of the media jobs, the toolkit and the store', () => {
-    const configured = resolve({ DIAGNOSIS_PROCESSING: 'on', ...STORAGE, ...SETTINGS });
-    expect(configured?.worker).toEqual({
+describe('the switch section (review M5): the only key read while processing is off', () => {
+  test('unset or off whatever else is present, partial or malformed; only off and on are values', () => {
+    expect(switchOf({})).toBeUndefined();
+    expect(
+      switchOf({
+        DIAGNOSIS_PROCESSING: 'off',
+        R2_ACCOUNT_ID: 'NOT-HEX',
+        DIAGNOSIS_PROCESSING_CONCURRENCY: 'many',
+      }),
+    ).toBe('off');
+    expect(() => switchOf({ DIAGNOSIS_PROCESSING: 'yes' })).toThrow(ConfigError);
+  });
+});
+
+describe('mediaProcessingFrom (the switch on: the configuration matrix)', () => {
+  test('everything set: the settings of the media jobs, the toolkit and the store', () => {
+    const configured = resolve({ ...STORAGE, ...SETTINGS });
+    expect(configured.worker).toEqual({
       concurrency: 1,
       maxAttempts: 10,
       backoffBaseMs: 5_000,
@@ -100,47 +117,50 @@ describe('mediaProcessingFrom (the configuration matrix)', () => {
       jobTimeoutMs: 900_000,
       jobRetentionMs: 86_400_000,
     });
-    expect(configured?.pipeline).toEqual({ stepTimeoutMs: 180_000, readLinkSeconds: 600 });
-    expect(configured?.toolkit).toEqual({
+    expect(configured.pipeline).toEqual({ stepTimeoutMs: 180_000, readLinkSeconds: 600 });
+    expect(configured.toolkit).toEqual({
       videoCodecs: ['h264', 'hevc'],
-      maxVideoPixels: 2_073_600,
+      audioCodecs: ['aac', 'opus'],
+      maxVideoLongEdge: 1920,
+      maxVideoShortEdge: 1080,
+      maxImagePixels: 100_000_000,
       frameCount: 8,
       frameMaxEdgePixels: 1280,
       maxDerivedBytes: 8_388_608,
     });
-    expect(configured?.storage.bucket).toBe('fixora-staging-private');
-    expect(configured?.limits).toBe(LIMITS);
+    expect(configured.storage.bucket).toBe('fixora-staging-private');
+    expect(configured.limits).toBe(LIMITS);
+    expect(configured.toolDir).toBeUndefined();
   });
 
-  test('a partial storage set refuses in any state of the switch, naming the absent keys (apply before the seal)', () => {
+  test('review m7: production is refused, Production stays unchanged (founder round 20 D-3)', () => {
+    const error = refusal(() =>
+      resolve({ ...STORAGE, ...SETTINGS }, { environment: 'production' }),
+    );
+    expect(keys(error)).toEqual(['CONFIG_INVALID DIAGNOSIS_PROCESSING']);
+  });
+
+  test('a partial storage set names the absent keys (the seal not yet done)', () => {
     const manifestOnly = {
       R2_ACCOUNT_ID: STORAGE.R2_ACCOUNT_ID,
       R2_BUCKET: STORAGE.R2_BUCKET,
       STORAGE_SIGNED_URL_TTL_SECONDS: '900',
     };
-    for (const state of [{}, { DIAGNOSIS_PROCESSING: 'off' }, { DIAGNOSIS_PROCESSING: 'on' }]) {
-      expect(keys(refusal(() => resolve({ ...state, ...manifestOnly, ...SETTINGS })))).toEqual([
-        'CONFIG_MISSING R2_ACCESS_KEY',
-        'CONFIG_MISSING R2_SECRET_KEY',
-      ]);
-    }
+    expect(keys(refusal(() => resolve({ ...manifestOnly, ...SETTINGS })))).toEqual([
+      'CONFIG_MISSING R2_ACCESS_KEY',
+      'CONFIG_MISSING R2_SECRET_KEY',
+    ]);
   });
 
-  test('a partial settings set refuses in any state of the switch, naming each absent setting', () => {
+  test('missing settings and storage are each named', () => {
     const partial: Record<string, string> = { ...SETTINGS };
     delete partial.DIAGNOSIS_PROCESSING_FRAME_COUNT;
-    delete partial.DIAGNOSIS_PROCESSING_VIDEO_CODECS;
-    for (const state of [{}, { DIAGNOSIS_PROCESSING: 'on', ...STORAGE }]) {
-      expect(keys(refusal(() => resolve({ ...state, ...partial })))).toEqual([
-        'CONFIG_MISSING DIAGNOSIS_PROCESSING_FRAME_COUNT',
-        'CONFIG_MISSING DIAGNOSIS_PROCESSING_VIDEO_CODECS',
-      ]);
-    }
-  });
-
-  test('on without storage or settings names every missing key', () => {
-    const error = refusal(() => resolve({ DIAGNOSIS_PROCESSING: 'on' }));
-    expect(keys(error)).toEqual([
+    delete partial.DIAGNOSIS_PROCESSING_AUDIO_CODECS;
+    expect(keys(refusal(() => resolve({ ...STORAGE, ...partial })))).toEqual([
+      'CONFIG_MISSING DIAGNOSIS_PROCESSING_FRAME_COUNT',
+      'CONFIG_MISSING DIAGNOSIS_PROCESSING_AUDIO_CODECS',
+    ]);
+    expect(keys(refusal(() => resolve({})))).toEqual([
       'CONFIG_MISSING R2_ACCOUNT_ID',
       'CONFIG_MISSING R2_BUCKET',
       'CONFIG_MISSING R2_ACCESS_KEY',
@@ -150,14 +170,8 @@ describe('mediaProcessingFrom (the configuration matrix)', () => {
     ]);
   });
 
-  test('m3 (a): on without the media limits refuses, so a switched-on worker never meets LIMITS_NOT_SET', () => {
-    expect(
-      keys(
-        refusal(() =>
-          resolve({ DIAGNOSIS_PROCESSING: 'on', ...STORAGE, ...SETTINGS }, { limits: null }),
-        ),
-      ),
-    ).toEqual([
+  test('m3 (a): without the media limits the start is refused, so the worker never meets LIMITS_NOT_SET', () => {
+    expect(keys(refusal(() => resolve({ ...STORAGE, ...SETTINGS }, { limits: null })))).toEqual([
       'CONFIG_MISSING DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES',
       'CONFIG_MISSING DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
       'CONFIG_MISSING DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
@@ -165,51 +179,51 @@ describe('mediaProcessingFrom (the configuration matrix)', () => {
     ]);
   });
 
-  test('D-5: on with a provider selected refuses: processing composes no AI provider', () => {
+  test('D-5: a provider selected is refused: processing composes no AI provider', () => {
     const error = refusal(() =>
-      resolve(
-        { DIAGNOSIS_PROCESSING: 'on', ...STORAGE, ...SETTINGS },
-        { aiProvider: 'a-selected-provider' },
-      ),
+      resolve({ ...STORAGE, ...SETTINGS }, { aiProvider: 'a-selected-provider' }),
     );
     expect(keys(error)).toEqual(['CONFIG_INVALID DIAGNOSIS_AI_PROVIDER']);
     expect(error.findings[0]?.message).toMatch(/OD-W2-09/);
   });
 
-  test('the cross-field rules: back-off, job bound over five steps, read link within the store lifetime, codec list', () => {
-    const on = { DIAGNOSIS_PROCESSING: 'on', ...STORAGE };
-    expect(
-      keys(
-        refusal(() => resolve({ ...on, ...SETTINGS, DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS: '1000' })),
-      ),
-    ).toEqual(['CONFIG_INVALID DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS']);
-    expect(
-      keys(
-        refusal(() =>
-          resolve({ ...on, ...SETTINGS, DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS: '899999' }),
-        ),
-      ),
-    ).toEqual(['CONFIG_INVALID DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS']);
-    expect(
-      keys(
-        refusal(() =>
-          resolve({ ...on, ...SETTINGS, DIAGNOSIS_PROCESSING_READ_LINK_SECONDS: '901' }),
-        ),
-      ),
-    ).toEqual(['CONFIG_INVALID DIAGNOSIS_PROCESSING_READ_LINK_SECONDS']);
+  test('the cross-field rules, the edges, the codec lists and the tool directory', () => {
+    const on = { ...STORAGE, ...SETTINGS };
+    const one = (extra: Record<string, string>) =>
+      keys(refusal(() => resolve({ ...on, ...extra })));
+    expect(one({ DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS: '1000' })).toEqual([
+      'CONFIG_INVALID DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS',
+    ]);
+    expect(one({ DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS: '899999' })).toEqual([
+      'CONFIG_INVALID DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS',
+    ]);
+    expect(one({ DIAGNOSIS_PROCESSING_READ_LINK_SECONDS: '901' })).toEqual([
+      'CONFIG_INVALID DIAGNOSIS_PROCESSING_READ_LINK_SECONDS',
+    ]);
+    expect(one({ DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE: '1921' })).toEqual([
+      'CONFIG_INVALID DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE',
+    ]);
     for (const codecs of ['h264,h264', 'H264', 'h264;rm', 'h264,']) {
-      expect(
-        keys(
-          refusal(() => resolve({ ...on, ...SETTINGS, DIAGNOSIS_PROCESSING_VIDEO_CODECS: codecs })),
-        ),
-      ).toEqual(['CONFIG_INVALID DIAGNOSIS_PROCESSING_VIDEO_CODECS']);
+      expect(one({ DIAGNOSIS_PROCESSING_VIDEO_CODECS: codecs })).toEqual([
+        'CONFIG_INVALID DIAGNOSIS_PROCESSING_VIDEO_CODECS',
+      ]);
     }
+    expect(one({ DIAGNOSIS_PROCESSING_AUDIO_CODECS: 'aac aac' })).toEqual([
+      'CONFIG_INVALID DIAGNOSIS_PROCESSING_AUDIO_CODECS',
+    ]);
+    for (const dir of ['relative/bin', '/repo/node_modules/.bin', '/opt/../bin']) {
+      expect(one({ DIAGNOSIS_PROCESSING_TOOL_DIR: dir })).toEqual([
+        'CONFIG_INVALID DIAGNOSIS_PROCESSING_TOOL_DIR',
+      ]);
+    }
+    expect(resolve({ ...on, DIAGNOSIS_PROCESSING_TOOL_DIR: '/opt/homebrew/bin' }).toolDir).toBe(
+      '/opt/homebrew/bin',
+    );
   });
 
-  test('the switch is off or on only; a bound outside its section refuses at load', () => {
-    expect(() => resolve({ DIAGNOSIS_PROCESSING: 'yes' })).toThrow(ConfigError);
-    expect(() => resolve({ ...SETTINGS, DIAGNOSIS_PROCESSING_CONCURRENCY: '0' })).toThrow(
-      ConfigError,
-    );
+  test('review m14: one job at once only; a bound outside its section refuses at load', () => {
+    expect(() =>
+      resolve({ ...STORAGE, ...SETTINGS, DIAGNOSIS_PROCESSING_CONCURRENCY: '2' }),
+    ).toThrow(ConfigError);
   });
 });

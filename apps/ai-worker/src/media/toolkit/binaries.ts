@@ -1,20 +1,26 @@
 import { constants } from 'node:fs';
 import { access, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 
-import { LIST_ARGS, REQUIRED_ENCODERS, VERSION_ARGS } from './ffmpeg-args.js';
+import { isAcceptableToolDir } from '../processing-config.js';
+import { LIST_ARGS, MOV_DEMUXER, REQUIRED_ENCODERS, VERSION_ARGS } from './ffmpeg-args.js';
 import { runTool } from './run.js';
 
 /**
- * The FFmpeg binaries of the image (FIX-DIAG-009 plan D-7): a system package, never an npm
- * dependency. Resolved once at start-up from `PATH` to absolute paths, so no later run depends on the
- * environment; checked once for the demuxers, decoders and encoders the toolkit uses.
+ * The FFmpeg binaries of the image (FIX-DIAG-009 plan D-7, security review m3): system packages,
+ * never an npm dependency. Found only in fixed system directories (Debian's apt installs to
+ * `/usr/bin`; a local install may be in `/usr/local/bin`), or in one explicit absolute directory set
+ * for local development (`DIAGNOSIS_PROCESSING_TOOL_DIR`). `PATH` is never read, so a
+ * `node_modules/.bin` or any other directory on it can never supply the tool.
  */
 export interface MediaToolBinaries {
   readonly ffmpeg: string;
   readonly ffprobe: string;
 }
+
+/** The fixed directories searched, in order, when no explicit directory is set. */
+export const SYSTEM_TOOL_DIRS = Object.freeze(['/usr/bin', '/usr/local/bin']);
 
 /** The prefix of every call's temp directory; stale ones are removed at start-up. */
 export const WORK_DIR_PREFIX = 'fixora-media-';
@@ -28,13 +34,19 @@ async function executable(path: string): Promise<boolean> {
   }
 }
 
-/** The first executable `name` on `pathValue`, as an absolute path, or `undefined`. */
-export async function findOnPath(
+/**
+ * The executable `name` in the explicit directory, or else in the first fixed system directory that
+ * has one; `undefined` when none has it. An explicit directory that is relative or inside
+ * `node_modules` is refused (`TypeError`), never searched.
+ */
+export async function findTool(
   name: 'ffmpeg' | 'ffprobe',
-  pathValue: string | undefined,
+  toolDir: string | undefined,
 ): Promise<string | undefined> {
-  for (const dir of (pathValue ?? '').split(delimiter)) {
-    if (dir === '' || !isAbsolute(dir)) continue;
+  if (toolDir !== undefined && !isAcceptableToolDir(toolDir)) {
+    throw new TypeError('findTool: the tool directory must be absolute and outside node_modules');
+  }
+  for (const dir of toolDir === undefined ? SYSTEM_TOOL_DIRS : [toolDir]) {
     const candidate = join(dir, name);
     if (await executable(candidate)) return candidate;
   }
@@ -58,23 +70,27 @@ function listed(text: string): ReadonlySet<string> {
 }
 
 /**
- * Finds both binaries and checks they run and carry what the toolkit needs: every demuxer of the
- * allowed types, a decoder for every allowed video codec, and the two encoders. Each run is bounded
- * by `timeoutMs`. `missing` names binaries and components, never a path.
+ * Finds both binaries and checks they run and carry what the toolkit needs: the MOV/MP4 demuxer, a
+ * decoder for every accepted codec, and the two encoders. Each run is bounded by `timeoutMs`.
+ * `missing` names binaries and components, never a path.
  */
 export async function checkToolkit(input: {
-  readonly pathValue: string | undefined;
-  readonly demuxers: readonly string[];
-  readonly videoCodecs: readonly string[];
+  readonly toolDir: string | undefined;
+  readonly decoders: readonly string[];
   readonly timeoutMs: number;
 }): Promise<ToolkitCheck> {
-  const ffmpeg = await findOnPath('ffmpeg', input.pathValue);
-  const ffprobe = await findOnPath('ffprobe', input.pathValue);
+  const ffmpeg = await findTool('ffmpeg', input.toolDir);
+  const ffprobe = await findTool('ffprobe', input.toolDir);
   const missing: string[] = [];
   if (ffmpeg === undefined) missing.push('ffmpeg');
   if (ffprobe === undefined) missing.push('ffprobe');
   if (ffmpeg === undefined || ffprobe === undefined) return { ok: false, missing };
-  const cwd = await mkdtemp(join(tmpdir(), WORK_DIR_PREFIX));
+  let cwd: string;
+  try {
+    cwd = await mkdtemp(join(tmpdir(), WORK_DIR_PREFIX));
+  } catch {
+    return { ok: false, missing: ['a writable temp directory'] };
+  }
   try {
     const ask = async (binary: string, args: readonly string[]): Promise<string | undefined> => {
       const outcome = await runTool({
@@ -95,12 +111,10 @@ export async function checkToolkit(input: {
     const demuxers = listed((await ask(ffmpeg, LIST_ARGS.demuxers)) ?? '');
     const decoders = listed((await ask(ffmpeg, LIST_ARGS.decoders)) ?? '');
     const encoders = listed((await ask(ffmpeg, LIST_ARGS.encoders)) ?? '');
-    for (const demuxer of input.demuxers) {
-      if (!demuxer.split(',').some((name) => demuxers.has(name))) {
-        missing.push(`demuxer ${demuxer}`);
-      }
+    if (!MOV_DEMUXER.split(',').some((name) => demuxers.has(name))) {
+      missing.push(`demuxer ${MOV_DEMUXER}`);
     }
-    for (const codec of input.videoCodecs) {
+    for (const codec of input.decoders) {
       if (!decoders.has(codec)) missing.push(`decoder ${codec}`);
     }
     for (const encoder of REQUIRED_ENCODERS) {
@@ -114,7 +128,7 @@ export async function checkToolkit(input: {
       version: /^[\w.+~:-]{1,64}$/.test(line) ? line : 'unknown',
     };
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

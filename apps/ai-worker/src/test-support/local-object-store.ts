@@ -20,6 +20,8 @@ export interface LocalObjectStore {
   failReads(count: number): void;
   /** From now on GET answers without a length (chunked), as a stream that does not announce its size. */
   omitLength(omit: boolean): void;
+  /** From now on GET answers a redirect to another key of the bucket (the reader must not follow). */
+  redirectReads(redirect: boolean): void;
   close(): Promise<void>;
 }
 
@@ -34,6 +36,7 @@ export async function startLocalObjectStore(bucket: string): Promise<LocalObject
   const counts = new Map<string, number>();
   let failingReads = 0;
   let chunked = false;
+  let redirecting = false;
   const keyOf = (url: string | undefined): string | undefined => {
     const path = decodeURIComponent(new URL(url ?? '/', 'http://local').pathname);
     const prefix = `/${bucket}/`;
@@ -64,6 +67,10 @@ export async function startLocalObjectStore(bucket: string): Promise<LocalObject
     if (method === 'DELETE') {
       objects.delete(key);
       response.writeHead(204).end();
+      return;
+    }
+    if (method === 'GET' && redirecting) {
+      response.writeHead(302, { location: `/${bucket}/redirected/elsewhere` }).end();
       return;
     }
     if (method === 'GET' && failingReads > 0) {
@@ -115,6 +122,9 @@ export async function startLocalObjectStore(bucket: string): Promise<LocalObject
     },
     omitLength: (omit) => {
       chunked = omit;
+    },
+    redirectReads: (redirect) => {
+      redirecting = redirect;
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

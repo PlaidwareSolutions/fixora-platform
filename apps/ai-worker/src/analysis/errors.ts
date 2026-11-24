@@ -73,8 +73,24 @@ export const AI_PROVIDER_BUSY = defineError({
   owner: OWNER,
 });
 
+/**
+ * FIX-DIAG-009 (security review m9): a case whose safety check allows reached a route-only worker,
+ * which holds no provider. No analysis is started and no failure is recorded on the case (that would
+ * be a false history); the case stays in `MEDIA_PROCESSING` and the job failure row with this code is
+ * how an engineer finds it. Not retried: no attempt can change it.
+ */
+export const AI_ORCHESTRATOR_NO_PROVIDER = defineError({
+  code: 'AI_ORCHESTRATOR_NO_PROVIDER',
+  category: 'MEDIA',
+  status: 503,
+  retryable: false,
+  message: 'The case may be analysed, but no AI provider is configured.',
+  owner: 'FIX-DIAG-009',
+});
+
 export const AI_ORCHESTRATOR_ERRORS = Object.freeze([
   AI_ORCHESTRATOR_WAITING,
+  AI_ORCHESTRATOR_NO_PROVIDER,
   AI_PROVIDER_TIMEOUT,
   AI_PROVIDER_FAILED,
   AI_PROVIDER_REJECTED,

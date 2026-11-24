@@ -48,7 +48,8 @@ import {
   type LocalObjectStore,
   startLocalObjectStore,
 } from '../test-support/local-object-store.js';
-import { REAL_FFMPEG, makeTestMedia } from '../test-support/test-media.js';
+import { heifHeader } from '../test-support/photo-headers.js';
+import { REAL_FFMPEG, TOOL_DIR, makeTestMedia } from '../test-support/test-media.js';
 
 /**
  * FIX-DIAG-009 acceptance criterion 1 and 5, end to end in one process: the real bootstrap switched
@@ -231,6 +232,31 @@ describe.skipIf(!REAL_FFMPEG)(
       await inTx((tx) =>
         api.commands.confirmMediaUpload(tx, { actor, operationId: randomUUID(), caseId, assetId }),
       );
+      // review M4: an iPhone photo, HEIC, kept as uploaded (its container signature, built byte-wise)
+      const heic = Buffer.concat([heifHeader('heic', ['mif1', 'heic']), Buffer.alloc(2_000, 7)]);
+      const photo = await inTx((tx) =>
+        api.commands.requestMediaUpload(tx, {
+          propertyContext: context,
+          actor,
+          operationId: randomUUID(),
+          caseId,
+          body: {
+            content_type: 'image/heic',
+            size_bytes: heic.byteLength,
+            purpose: 'diagnostic_original',
+          },
+        }),
+      );
+      const photoId = photo.data.asset_id;
+      local.put(`diagnostics/${caseId}/original/${photoId}`, heic, 'image/heic');
+      await inTx((tx) =>
+        api.commands.confirmMediaUpload(tx, {
+          actor,
+          operationId: randomUUID(),
+          caseId,
+          assetId: photoId,
+        }),
+      );
       safety.scriptNoActivePolicy();
       const version = must(
         (
@@ -285,8 +311,12 @@ describe.skipIf(!REAL_FFMPEG)(
           DIAGNOSIS_PROCESSING_READ_LINK_SECONDS: '600',
           DIAGNOSIS_PROCESSING_FRAME_COUNT: '8',
           DIAGNOSIS_PROCESSING_FRAME_MAX_EDGE_PIXELS: '1280',
-          DIAGNOSIS_PROCESSING_MAX_VIDEO_PIXELS: '2073600',
+          DIAGNOSIS_PROCESSING_MAX_VIDEO_LONG_EDGE: '1920',
+          DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE: '1080',
           DIAGNOSIS_PROCESSING_VIDEO_CODECS: 'h264,hevc',
+          DIAGNOSIS_PROCESSING_AUDIO_CODECS: 'aac,opus',
+          DIAGNOSIS_PROCESSING_MAX_IMAGE_PIXELS: '100000000',
+          ...(TOOL_DIR === undefined ? {} : { DIAGNOSIS_PROCESSING_TOOL_DIR: TOOL_DIR }),
           DIAGNOSIS_PROCESSING_MAX_DERIVED_BYTES: '8388608',
         },
         signal: controller.signal,
@@ -294,7 +324,6 @@ describe.skipIf(!REAL_FFMPEG)(
         composeMedia: (processing, options) =>
           composeMediaFromConfiguration(processing, {
             logger: options.logger,
-            pathValue: process.env.PATH,
             endpoint: local.endpoint,
             workRoot,
             queuePrefix: must(harness).prefix,
@@ -332,7 +361,9 @@ describe.skipIf(!REAL_FFMPEG)(
       });
       // the case event first: it must wait for the video, not route without it
       for (const type of ['diagnostic_case_submitted', 'media_uploaded']) {
-        await publisher.publish(envelope(must(rows.find((r) => r.event_type.endsWith(type)))));
+        for (const row of rows.filter((r) => r.event_type.endsWith(type))) {
+          await publisher.publish(envelope(row));
+        }
       }
 
       const state = async () =>
@@ -391,7 +422,24 @@ describe.skipIf(!REAL_FFMPEG)(
             analysis: 'route-only',
           },
         );
-        expect((await must(harness).counts('ai-media')).completed).toBeGreaterThanOrEqual(2);
+        expect((await must(harness).counts('ai-media')).completed).toBeGreaterThanOrEqual(3);
+        // M4: the HEIC photo is PROCESSED and usable evidence, with no derived object and a note
+        const kept = must(
+          (
+            await db.transaction((tx) =>
+              tx.query<{ processing_status: string; verified: boolean; derived: string }>(
+                `SELECT processing_status, verified_at IS NOT NULL AS verified,
+                   (SELECT count(*) FROM diagnosis.media_assets d WHERE d.source_asset_id = a.id) AS derived
+                 FROM diagnosis.media_assets a WHERE a.id = $1`,
+                [photoId],
+              ),
+            )
+          ).rows[0],
+        );
+        expect(kept).toEqual({ processing_status: 'PROCESSED', verified: true, derived: '0' });
+        expect(
+          memory.records.some((r) => r.message === 'media job' && r.outcome === 'kept_as_uploaded'),
+        ).toBe(true);
         expect(await readdir(workRoot)).toEqual([]);
       } finally {
         controller.abort();
@@ -402,7 +450,7 @@ describe.skipIf(!REAL_FFMPEG)(
 );
 
 test.runIf(!REAL_FFMPEG)(
-  'the real-adapter suite is skipped: ffmpeg or ffprobe is not on PATH',
+  'the real-adapter suite is skipped: ffmpeg or ffprobe is not in /usr/bin, /usr/local/bin or DIAGNOSIS_PROCESSING_TOOL_DIR',
   () => {
     expect(REAL_FFMPEG).toBe(false);
   },

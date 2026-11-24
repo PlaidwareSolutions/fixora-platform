@@ -7,7 +7,8 @@ import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import type { MediaProcessingConfiguration } from './media/processing-config.js';
-import { findOnPath } from './media/toolkit/binaries.js';
+import { REAL_FFMPEG, TOOL_DIR } from './test-support/test-media.js';
+import { createStubTools } from './test-support/stub-ffmpeg.js';
 import { composeMediaFromConfiguration } from './processing.js';
 
 /**
@@ -27,7 +28,10 @@ const PROCESSING: MediaProcessingConfiguration = {
   pipeline: { stepTimeoutMs: 20_000, readLinkSeconds: 600 },
   toolkit: {
     videoCodecs: ['h264', 'hevc'],
-    maxVideoPixels: 2_073_600,
+    audioCodecs: ['aac', 'opus'],
+    maxVideoLongEdge: 1920,
+    maxVideoShortEdge: 1080,
+    maxImagePixels: 100_000_000,
     frameCount: 8,
     frameMaxEdgePixels: 1280,
     maxDerivedBytes: 8_388_608,
@@ -45,9 +49,8 @@ const PROCESSING: MediaProcessingConfiguration = {
     maxAssetsPerCase: 13,
     maxDurationSeconds: 60,
   },
+  toolDir: undefined,
 };
-
-const ffmpeg = await findOnPath('ffmpeg', process.env.PATH);
 
 describe('composeMediaFromConfiguration', () => {
   const sink = createMemorySink();
@@ -64,16 +67,15 @@ describe('composeMediaFromConfiguration', () => {
   });
 
   test('FFmpeg not in the image: the start is refused, naming both binaries and no path', async () => {
-    const error = await composeMediaFromConfiguration(PROCESSING, {
-      logger,
-      pathValue: join(workRoot, 'empty-bin'),
-      workRoot,
-    }).catch((e: unknown) => e);
+    const error = await composeMediaFromConfiguration(
+      { ...PROCESSING, toolDir: join(workRoot, 'empty-bin') },
+      { logger, workRoot },
+    ).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConfigError);
     const finding = (error as ConfigError).findings[0];
     expect(finding).toMatchObject({
       code: 'CONFIG_INVALID',
-      section: 'diagnosisProcessing',
+      section: 'diagnosisProcessingSwitch',
       key: 'DIAGNOSIS_PROCESSING',
     });
     expect(finding?.message).toMatch(/missing ffmpeg, ffprobe/);
@@ -84,20 +86,44 @@ describe('composeMediaFromConfiguration', () => {
   test('the temp directories of a crashed run are removed first, and nothing else', async () => {
     await mkdir(join(workRoot, 'fixora-media-left-by-a-crash'));
     await mkdir(join(workRoot, 'unrelated'));
-    await composeMediaFromConfiguration(PROCESSING, { logger, pathValue: '', workRoot }).catch(
-      () => undefined,
-    );
+    await composeMediaFromConfiguration(
+      { ...PROCESSING, toolDir: join(workRoot, 'empty-bin') },
+      { logger, workRoot },
+    ).catch(() => undefined);
     expect((await readdir(workRoot)).sort()).toEqual(['unrelated']);
   });
 
-  test.skipIf(ffmpeg === undefined)(
+  test('review m6: a tool that fails its self-test refuses the start, naming the step', async () => {
+    const tools = createStubTools();
+    try {
+      tools.set({ mode: 'fail', tool: 'ffmpeg' });
+      const error = await composeMediaFromConfiguration(
+        { ...PROCESSING, toolDir: tools.dir },
+        { logger, workRoot },
+      ).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings[0]?.message).toMatch(
+        /failed its self-test at frames .*FFmpeg 5\.1 or later/,
+      );
+      // the stand-in passes it: the start goes on
+      tools.set({ mode: 'ok' });
+      const composed = await composeMediaFromConfiguration(
+        { ...PROCESSING, toolDir: tools.dir },
+        { logger, workRoot },
+      );
+      expect(composed.analysis).toEqual({ mode: 'route-only' });
+    } finally {
+      tools.remove();
+    }
+  });
+
+  test.skipIf(!REAL_FFMPEG)(
     'with FFmpeg: route-only orchestration on ai-media, no provider anywhere in the composition',
     async () => {
-      const composed = await composeMediaFromConfiguration(PROCESSING, {
-        logger,
-        pathValue: process.env.PATH,
-        workRoot,
-      });
+      const composed = await composeMediaFromConfiguration(
+        { ...PROCESSING, toolDir: TOOL_DIR },
+        { logger, workRoot },
+      );
       expect(composed.analysis).toEqual({ mode: 'route-only' });
       expect(composed.queue).toBe('ai-media');
       expect(composed.worker).toBe(PROCESSING.worker);

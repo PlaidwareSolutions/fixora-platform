@@ -33,8 +33,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 startAiWorker({
   source: process.env,
   signal: controller.signal,
-  composeMedia: (processing, { logger }) =>
-    composeMediaFromConfiguration(processing, { logger, pathValue: process.env.PATH }),
+  composeMedia: (processing, { logger }) => composeMediaFromConfiguration(processing, { logger }),
   onStarted: () => {
     started = true;
   },

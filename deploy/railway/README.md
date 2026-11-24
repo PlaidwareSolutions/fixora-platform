@@ -75,14 +75,14 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 (`RAILWAY_ISOLATION`), so a variable the owner sets by hand has a declared place: a service's
 `sealedVariables` lists its **names**. On Development and Staging:
 
-| Service            | `sealedVariables`                                  | Selected by                           |
-| ------------------ | -------------------------------------------------- | ------------------------------------- |
-| `fixora-api`       | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)            |
-| `homeowner-web`    | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
-| `technician-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
-| `contractor-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
-| `fixora-ai-worker` | `DIAGNOSIS_ANTHROPIC_API_KEY`                      | `DIAGNOSIS_AI_PROVIDER` (`anthropic`) |
-| `fixora-ai-worker` | `R2_ACCESS_KEY`, `R2_SECRET_KEY`                   | `R2_BUCKET` (any value; FIX-DIAG-009) |
+| Service            | `sealedVariables`                                  | Selected by                                 |
+| ------------------ | -------------------------------------------------- | ------------------------------------------- |
+| `fixora-api`       | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)                  |
+| `homeowner-web`    | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)           |
+| `technician-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)           |
+| `contractor-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)           |
+| `fixora-ai-worker` | `DIAGNOSIS_ANTHROPIC_API_KEY`                      | `DIAGNOSIS_AI_PROVIDER` (`anthropic`)       |
+| `fixora-ai-worker` | `R2_ACCESS_KEY`, `R2_SECRET_KEY`                   | `DIAGNOSIS_PROCESSING` (`on`; FIX-DIAG-009) |
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
@@ -121,28 +121,32 @@ merged and released.
 
 `fixora-ai-worker` checks and prepares uploaded videos and routes every case to a person when
 `DIAGNOSIS_PROCESSING` is `on`; with it `off` (both manifests at merge) or unset, the process is the
-placeholder. No AI provider is composed by it: `on` with `DIAGNOSIS_AI_PROVIDER` other than `none` is
-refused by the rules and by the process.
+placeholder and reads **none** of the storage or processing keys. No AI provider is composed: `on`
+with `DIAGNOSIS_AI_PROVIDER` other than `none` is refused by the rules and by the process, and the
+process refuses `on` in production.
 
 - **Storage:** `R2_ACCOUNT_ID`, `R2_BUCKET` (the environment's private bucket) and
   `STORAGE_SIGNED_URL_TTL_SECONDS` (`900`) are manifest variables; `R2_ACCESS_KEY` and `R2_SECRET_KEY`
-  are sealed. **Seal, then apply:** `apply` refuses (exit 1, `seal first: ...`) to write `R2_BUCKET` to
-  a configured service while either sealed name is absent live, and `verify` reports it as
-  `RAILWAY_DRIFT`, because a partial storage set stops the service.
-- **Worker settings** (engineering values, set together or not at all; the rules mirror the start-up
-  checks): `DIAGNOSIS_PROCESSING_CONCURRENCY` `1` (one FFmpeg at a time in 512 MiB),
-  `_MAX_ATTEMPTS` `10`, `_BACKOFF_BASE_MS` `5000`, `_BACKOFF_MAX_MS` `120000` (about 10.5 minutes of
-  waiting for media), `_JOB_TIMEOUT_MS` `900000` (at least five steps), `_JOB_RETENTION_MS`
-  `86400000`, `_STEP_TIMEOUT_MS` `180000`, `_READ_LINK_SECONDS` `600` (at most the store's link
-  lifetime), `_FRAME_COUNT` `8`, `_FRAME_MAX_EDGE_PIXELS` `1280`, `_MAX_DERIVED_BYTES` `8388608`, and
-  the decided OD-W2-02 values `_MAX_VIDEO_PIXELS` `2073600` (1080p either way) and `_VIDEO_CODECS`
-  `h264,hevc`.
+  are sealed, from the AI worker's **own** R2 token (FIX-DEP-005 D10: Object Read & Write, the
+  environment's bucket only), never the API's pair. **Seal any time:** `apply` writes every value with
+  the switch `off` whether or not the names are sealed, and refuses (exit 1, `seal first: ...`) only to
+  switch `DIAGNOSIS_PROCESSING` on while either sealed name is absent live; `verify` reports them as
+  `RAILWAY_DRIFT` only while the switch is `on`.
+- **Worker settings** (engineering values unless named; the rules mirror the start-up checks):
+  `DIAGNOSIS_PROCESSING_CONCURRENCY` `1` (the only value allowed on 512 MiB), `_MAX_ATTEMPTS` `10`,
+  `_BACKOFF_BASE_MS` `5000`, `_BACKOFF_MAX_MS` `120000`, `_JOB_TIMEOUT_MS` `900000` (at least five
+  steps), `_JOB_RETENTION_MS` `86400000`, `_STEP_TIMEOUT_MS` `180000`, `_READ_LINK_SECONDS` `600` (at
+  most the store's link lifetime), `_FRAME_COUNT` `8`, `_FRAME_MAX_EDGE_PIXELS` `1280`,
+  `_AUDIO_CODECS` `aac,opus`, `_MAX_IMAGE_PIXELS` `100000000`, `_MAX_DERIVED_BYTES` `8388608`, and the
+  decided OD-W2-02 values `_VIDEO_CODECS` `h264,hevc` and 1080p as `_MAX_VIDEO_LONG_EDGE` `1920` and
+  `_MAX_VIDEO_SHORT_EDGE` `1080`. `DIAGNOSIS_PROCESSING_TOOL_DIR` is for local development and refused
+  in a manifest.
 - **The image:** `RAILPACK_DEPLOY_APT_PACKAGES=ffmpeg` (Railpack's deploy-image apt list), on this
   service only and with this value only (`RAILWAY_BUILD`). FFmpeg is a system package, never an npm
-  dependency. With the switch on, the process finds `ffmpeg` and `ffprobe` on `PATH` and checks the
-  demuxers, decoders and encoders it needs, and refuses to start naming what is missing.
-- The activation steps (Development first, then Staging) are in
-  `docs/implementation/FIX-DIAG-009-plan.md` section 7.
+  dependency; the process finds it in `/usr/bin` or `/usr/local/bin` only, checks its components and
+  runs a self-test on an embedded clip (FFmpeg 5.1 or later), and refuses to start naming what failed.
+- The activation steps and the residual risk of the token are in `docs/runbooks/diagnosis-slice.md`
+  (Activation record) and `docs/implementation/FIX-DIAG-009-plan.md` sections 3a and 7.
 
 ### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
 

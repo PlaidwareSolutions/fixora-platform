@@ -270,7 +270,14 @@ export function createMediaPipeline(options: MediaPipelineOptions): MediaPipelin
             ),
           );
         }
-        outcome('ValidateMedia', code === undefined ? 'ok' : 'rejected', Date.now() - started);
+        // the closed outcome names a photo kept as uploaded (no decode, no derived object), so the
+        // record of what the worker did is in the step metrics and the log, never a guess
+        const kept = verdict.ok && verdict.keptAsUploaded === true;
+        outcome(
+          'ValidateMedia',
+          code === undefined ? (kept ? 'kept_as_uploaded' : 'ok') : 'rejected',
+          Date.now() - started,
+        );
         return code;
       })();
       if (rejection !== undefined) return 'rejected';

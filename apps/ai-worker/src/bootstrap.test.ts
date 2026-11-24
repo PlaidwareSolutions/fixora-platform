@@ -312,8 +312,11 @@ describe('FIX-DIAG-009: processing is switched on by configuration only, and com
     DIAGNOSIS_PROCESSING_READ_LINK_SECONDS: '600',
     DIAGNOSIS_PROCESSING_FRAME_COUNT: '8',
     DIAGNOSIS_PROCESSING_FRAME_MAX_EDGE_PIXELS: '1280',
-    DIAGNOSIS_PROCESSING_MAX_VIDEO_PIXELS: '2073600',
+    DIAGNOSIS_PROCESSING_MAX_VIDEO_LONG_EDGE: '1920',
+    DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE: '1080',
     DIAGNOSIS_PROCESSING_VIDEO_CODECS: 'h264,hevc',
+    DIAGNOSIS_PROCESSING_AUDIO_CODECS: 'aac,opus',
+    DIAGNOSIS_PROCESSING_MAX_IMAGE_PIXELS: '100000000',
     DIAGNOSIS_PROCESSING_MAX_DERIVED_BYTES: '8388608',
   };
 
@@ -367,6 +370,20 @@ describe('FIX-DIAG-009: processing is switched on by configuration only, and com
     [
       'off, with storage, settings and limits applied',
       { DIAGNOSIS_PROCESSING: 'off', ...STORAGE, ...SETTINGS, ...LIMITS },
+    ],
+    // review M5: off ignores every storage and processing key, partial or malformed
+    [
+      'off, the sealed names present but the plain storage values not yet applied',
+      { DIAGNOSIS_PROCESSING: 'off', R2_ACCESS_KEY: 'x', R2_SECRET_KEY: 'y' },
+    ],
+    [
+      'unset, with malformed processing and storage values',
+      {
+        R2_ACCOUNT_ID: 'NOT-A-HEX-ACCOUNT',
+        R2_BUCKET: 'Bad Bucket',
+        DIAGNOSIS_PROCESSING_CONCURRENCY: 'many',
+        DIAGNOSIS_PROCESSING_TOOL_DIR: 'relative',
+      },
     ],
   ])(
     'switch %s: the composer is never called and the process is the placeholder, line for line',
@@ -436,6 +453,27 @@ describe('FIX-DIAG-009: processing is switched on by configuration only, and com
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as ConfigError).findings.map((f) => f.key)).toEqual(['DIAGNOSIS_AI_PROVIDER']);
     expect(JSON.stringify((error as ConfigError).findings)).not.toContain('test-key-not-real');
+    expect(sink.records).toEqual([]);
+  });
+
+  test('review m7: switch on in production is refused by key before anything opens', async () => {
+    const sink = createMemorySink();
+    const error = await startAiWorker({
+      source: {
+        ...BASE,
+        APP_ENV: 'production',
+        NODE_ENV: 'production',
+        DIAGNOSIS_PROCESSING: 'on',
+        ...STORAGE,
+        ...SETTINGS,
+        ...LIMITS,
+      },
+      signal: new AbortController().signal,
+      sink,
+      composeMedia: () => Promise.reject(new Error('never composed')),
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings.map((f) => f.key)).toContain('DIAGNOSIS_PROCESSING');
     expect(sink.records).toEqual([]);
   });
 

@@ -16,7 +16,13 @@
  *    still in use is simply written again by its next run). A removed entry costs one re-run of its task, never a wrong
  *    result: Turborepo replays an entry only for identical inputs.
  *
- *   node scripts/ci-prepare.mjs      writes docs_only=true|false to $GITHUB_OUTPUT (or prints it)
+ * 3. The media tools (FIX-DIAG-009, security review M3, lead ruling): whether the change touches the
+ *    AI worker's media code or its tests, so the next step installs FFmpeg and the real-binary
+ *    suites run. A pull request is judged by its diff against the base; a push to main by its own
+ *    commit (`HEAD^1..HEAD`, the merged pull request). A diff that cannot be read installs nothing:
+ *    the stub-binary suites still prove every control that does not need FFmpeg.
+ *
+ *   node scripts/ci-prepare.mjs      writes docs_only and media_tools to $GITHUB_OUTPUT (or prints them)
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -43,6 +49,31 @@ export function changedPaths(env = process.env, run = execFileSync) {
   }
   try {
     const out = run('git', ['diff', '--name-only', `origin/${base}...HEAD`], {
+      encoding: 'utf8',
+      env: { ...env, LC_ALL: 'C' },
+    });
+    return out.split('\n').filter((line) => line !== '');
+  } catch {
+    return undefined;
+  }
+}
+
+/** A path whose change needs the real FFmpeg suites: the AI worker's media code, its composition and tests. */
+export function isMediaPath(path) {
+  if (typeof path !== 'string') return false;
+  return (
+    path.startsWith('apps/ai-worker/src/media/') ||
+    path.startsWith('apps/ai-worker/src/processing') ||
+    path.startsWith('apps/ai-worker/src/test-support/') ||
+    path === 'scripts/ci-media-tools.mjs'
+  );
+}
+
+/** The paths a push to main changed (its own commit against its first parent), or `undefined`. */
+export function pushedPaths(env = process.env, run = execFileSync) {
+  if (env.GITHUB_EVENT_NAME !== 'push') return undefined;
+  try {
+    const out = run('git', ['diff', '--name-only', 'HEAD^1', 'HEAD'], {
       encoding: 'utf8',
       env: { ...env, LC_ALL: 'C' },
     });
@@ -82,12 +113,15 @@ export function main(env = process.env) {
   const pruned = pruneCache(resolve('.turbo/cache'));
   const paths = changedPaths(env);
   const docsOnly = paths !== undefined && isDocumentationOnly(paths);
+  const media = paths ?? pushedPaths(env);
+  const mediaTools = media !== undefined && media.some(isMediaPath);
   const line = `docs_only=${String(docsOnly)}`;
+  const mediaLine = `media_tools=${String(mediaTools)}`;
   if (typeof env.GITHUB_OUTPUT === 'string' && env.GITHUB_OUTPUT !== '') {
-    appendFileSync(env.GITHUB_OUTPUT, `${line}\n`);
+    appendFileSync(env.GITHUB_OUTPUT, `${line}\n${mediaLine}\n`);
   }
   console.log(
-    `ci-prepare ${line} (${paths === undefined ? 'full gate: not a pull request or the diff is unreadable' : `${String(paths.length)} changed paths`}); ${String(pruned)} cache entries older than a week removed`,
+    `ci-prepare ${line} ${mediaLine} (${paths === undefined ? 'full gate: not a pull request or the diff is unreadable' : `${String(paths.length)} changed paths`}); ${String(pruned)} cache entries older than a week removed`,
   );
   return 0;
 }
