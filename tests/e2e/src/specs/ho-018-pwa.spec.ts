@@ -339,7 +339,7 @@ test.describe('a real journey with the worker in control (review m8, m9)', () =>
     await page.getByRole('link', { name: 'See progress' }).click();
     await expect(page).toHaveURL(/\/diagnose\/status/);
     await offerBrowserPrompt(page, 'accepted');
-    await expect(page.locator('[data-pwa="install"]')).toHaveAttribute('data-state', 'prompt');
+    await expect(page.locator('[data-pwa="install"]')).toHaveAttribute('data-pwa-state', 'prompt');
     await checkAccessibility();
   });
 });
@@ -357,15 +357,17 @@ test.describe('the update flow (AC-2)', () => {
     await deployNextBuild(page);
     // a new build waits while the capture page stays as it is: no notice, no reload
     await page.waitForTimeout(1_500);
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'none');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'none');
     expect(await marker(page)).toBe('same page');
     expect(new URL(page.url()).pathname).toBe('/diagnose/capture');
 
     // leaving the critical workflow: the update is offered, and still nothing reloads by itself
     await page.goto('/support');
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'ready');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
     await expect(
-      page.getByRole('status').getByRole('heading', { name: 'A new version of Fixora is ready' }),
+      page
+        .locator('#pwa-update-status')
+        .getByRole('heading', { name: 'A new version of Fixora is ready' }),
     ).toBeVisible();
     await checkAccessibility();
     await setMarker(page, 'before update');
@@ -387,16 +389,16 @@ test.describe('the update flow (AC-2)', () => {
         }),
       )
       .toBe(true);
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'none');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'none');
   });
 
   test('"Not now" hides the offer for this page', async ({ page }) => {
     await controlled(page, '/support');
     await deployNextBuild(page);
     await page.goto('/support');
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'ready');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
     await page.getByRole('button', { name: 'Not now' }).click();
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'none');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'none');
   });
 
   test('"applying" keeps focus on its text; moving into a critical page after "Update now" defers the reload until the person leaves it (review m5, m10)', async ({
@@ -408,18 +410,18 @@ test.describe('the update flow (AC-2)', () => {
     await controlled(page, '/support');
     await deployNextBuild(page);
     await page.goto('/support');
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'ready');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
     await blockTakeover(page);
     await setMarker(page, 'kept');
     await page.getByRole('button', { name: 'Update now' }).click();
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'applying');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'applying');
     await expect(page.locator('#pwa-update-status')).toBeFocused();
     await checkAccessibility();
 
     // client-side into a critical page before the new build took over
     await page.getByRole('link', { name: 'Privacy' }).click();
     await expect(page).toHaveURL(/\/account\/privacy$/);
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'applying_held');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'applying_held');
     await checkAccessibility();
     // the 10-second fallback passes: still no reload while the person is on the critical page
     await page.waitForTimeout(11_000);
@@ -443,14 +445,14 @@ test.describe('the update flow (AC-2)', () => {
     await deployNextBuild(page);
     const other = await context.newPage();
     await other.goto('/support');
-    await expect(updateNotice(other)).toHaveAttribute('data-state', 'ready');
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
     await page.goto('/support');
     await setMarker(page, 'kept');
     await Promise.all([
       other.waitForEvent('load'),
       other.getByRole('button', { name: 'Update now' }).click(),
     ]);
-    await expect(updateNotice(page)).toHaveAttribute('data-state', 'updated_elsewhere');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'updated_elsewhere');
     await expect(page.getByRole('button', { name: 'Reload now' })).toBeVisible();
     expect(await marker(page)).toBe('kept');
     await checkAccessibility();
@@ -561,7 +563,7 @@ test.describe('the install offer on iPhone', () => {
     await seedFirstTask(page);
     await page.reload();
     const offer = page.locator('[data-pwa="install"]');
-    await expect(offer).toHaveAttribute('data-state', 'ios_instructions');
+    await expect(offer).toHaveAttribute('data-pwa-state', 'ios_instructions');
     await expect(offer).toContainText('Add to Home Screen');
     await checkAccessibility();
   });

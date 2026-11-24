@@ -26,8 +26,12 @@ const UPDATE_COPY: Readonly<Record<Exclude<UpdateNotice, 'none'>, readonly [stri
 };
 
 /**
- * The update notice. The `role="status"` region is ALWAYS rendered and only its text changes, so
- * screen readers announce each change (review m10); it can take focus, so the "applying" state,
+ * The update notice. Its polite live region (`aria-live="polite"`, `aria-atomic`) is ALWAYS
+ * rendered and only its text changes, so screen readers announce each change (review m10). It
+ * deliberately has no `role="status"`: the screens' own state views are the page's one status
+ * role, and an always-present second one made `getByRole('status')` ambiguous (battery
+ * regression, ho-021); the live-region semantics are the same. Its attributes are namespaced
+ * (`data-pwa`, `data-pwa-state`), never the app-wide `data-state` of the state views; it can take focus, so the "applying" state,
  * which removes the button that had focus, moves focus to the text instead of dropping it.
  */
 export function UpdateNoticeView({
@@ -45,11 +49,17 @@ export function UpdateNoticeView({
   const actionable = notice === 'ready' || notice === 'updated_elsewhere';
   return (
     <div
-      className={copy === undefined ? undefined : 'state pwa-notice'}
+      className={copy === undefined ? undefined : 'pwa-notice'}
       data-pwa="update"
-      data-state={notice}
+      data-pwa-state={notice}
     >
-      <div role="status" id="pwa-update-status" tabIndex={-1} ref={statusRef}>
+      <div
+        aria-live="polite"
+        aria-atomic="true"
+        id="pwa-update-status"
+        tabIndex={-1}
+        ref={statusRef}
+      >
         {copy === undefined ? null : (
           <>
             <h2>{copy[0]}</h2>
@@ -83,10 +93,10 @@ export function InstallOfferView({
   if (offer === 'none') return null;
   return (
     <section
-      className="state pwa-notice"
+      className="pwa-notice"
       aria-labelledby="pwa-install-title"
       data-pwa="install"
-      data-state={offer}
+      data-pwa-state={offer}
     >
       <h2 id="pwa-install-title">Add Fixora to your home screen</h2>
       {offer === 'prompt' ? (

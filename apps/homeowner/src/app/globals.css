@@ -142,7 +142,14 @@ input[type='checkbox'] {
   color: var(--muted);
 }
 
-/* FIX-HO-018: the update and install notices; the secondary action is outlined, not a second accent */
+/* FIX-HO-018: the update and install notices; the secondary action is outlined, not a second accent.
+   Their own class, not the state views' `.state` (an app-wide selector the screens and specs use). */
+.pwa-notice {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
 .pwa-notice h2 {
   margin-top: 0;
   font-size: 1.125rem;

@@ -15,7 +15,7 @@ describe('UpdateNoticeView', () => {
       <UpdateNoticeView notice="none" onUpdate={noop} onDismiss={noop} />,
     );
     expect(html).toBe(
-      '<div data-pwa="update" data-state="none"><div role="status" id="pwa-update-status" tabindex="-1"></div></div>',
+      '<div data-pwa="update" data-pwa-state="none"><div aria-live="polite" aria-atomic="true" id="pwa-update-status" tabindex="-1"></div></div>',
     );
   });
 
@@ -23,8 +23,10 @@ describe('UpdateNoticeView', () => {
     const html = renderToStaticMarkup(
       <UpdateNoticeView notice="ready" onUpdate={noop} onDismiss={noop} />,
     );
-    expect(html).toContain('data-state="ready"');
-    expect(html).toContain('<div role="status" id="pwa-update-status" tabindex="-1"><h2>');
+    expect(html).toContain('data-pwa-state="ready"');
+    expect(html).toContain(
+      '<div aria-live="polite" aria-atomic="true" id="pwa-update-status" tabindex="-1"><h2>',
+    );
     expect(html).toContain('A new version of Fixora is ready');
     expect(html).toContain('Update now');
     expect(html).toContain('Not now');
@@ -49,6 +51,28 @@ describe('UpdateNoticeView', () => {
         <UpdateNoticeView notice="updated_elsewhere" onUpdate={noop} onDismiss={noop} />,
       ),
     ).toContain('Reload now');
+  });
+});
+
+describe('the PWA notices stay out of the app-wide selectors (battery regression 2026-11-24)', () => {
+  it('never use data-state, role="status" or the state-view class, in any state', () => {
+    const markup = [
+      ...(['none', 'ready', 'updated_elsewhere', 'applying', 'applying_held'] as const).map(
+        (notice) =>
+          renderToStaticMarkup(
+            <UpdateNoticeView notice={notice} onUpdate={noop} onDismiss={noop} />,
+          ),
+      ),
+      ...(['prompt', 'ios_instructions'] as const).map((offer) =>
+        renderToStaticMarkup(<InstallOfferView offer={offer} onInstall={noop} onDismiss={noop} />),
+      ),
+    ];
+    for (const html of markup) {
+      expect(html).not.toContain('data-state=');
+      expect(html).not.toContain('role="status"');
+      expect(html).not.toMatch(/class="state[ "]/);
+      expect(html).toContain('data-pwa-state=');
+    }
   });
 });
 
