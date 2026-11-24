@@ -6,7 +6,7 @@
 |---|---|
 | Last updated | 2026-11-24 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `7f826ff5a12698db34d75ded2a360ce14b46f290` |
+| As of `main` commit | `918baf44cf1c5a35a5d7661f7e07fed73594ba61` |
 | Prepared on | branch `docs/reconcile-svc001`, at `main` `918baf44`, the merges of pull requests #385 (the controlled real-provider run record), #386 (credential document limits and the object store wired into Supply), #387 (the end-to-end accessibility scan waits for the page title), #388 (finished privacy exports are deleted after 7 days), #389 (the technician profile screen), #390 (the technician invitation sign-in form), #391 (OD-W3-15 decided: yes for the pilot) and #392 (FIX-SVC-001). **FIX-SVC-001 is DONE: 117 of 227, and Wave 5 is started at 1 of 23** under the owner's early-start approval of 2026-11-23. FIX-VS-003 and FIX-VS-004 stay IN PROGRESS; their Staging runs are recorded by their own lane |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
@@ -15,18 +15,18 @@ This report is a **derived management view**. It never decides architecture, req
 **How this report is organised.** Sections 1 to 4 are the current picture: the snapshot, the founder decisions, progress by wave, and the recent and next requirements. Sections 5 to 10 are the plan: the roadmap, the current wave ledger, decisions, risks, metrics and the recent change log. The appendices are reference material that rarely changes: vision, strategy, product surfaces, architecture, completed work in detail, glossary and report rules.
 
 <!-- progress-metrics
-main_sha: 7f826ff5a12698db34d75ded2a360ce14b46f290
+main_sha: 918baf44cf1c5a35a5d7661f7e07fed73594ba61
 catalog_total: 227
 wave_totals: 0=41,1=21,2=21,3=21,4=14,5=23,6=12,7=14,8=30,9=15,10=6,11=9
 wave_0_done: 41
-total_done: 116
-done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DATA-006,FIX-DEP-001,FIX-DEP-002,FIX-DEP-004,FIX-DEP-005,FIX-DEP-006,FIX-DEP-007,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003,FIX-DATA-007,FIX-HO-001,FIX-HO-002,FIX-HO-003,FIX-HOME-001,FIX-HOME-002,FIX-HOME-003,FIX-HOME-004,FIX-HOME-005,FIX-HOME-006,FIX-ID-001,FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-RISK-001,FIX-RISK-002,FIX-RISK-003,FIX-RISK-004,FIX-RISK-005,FIX-VS-001,FIX-DIAG-001,FIX-DIAG-002,FIX-DIAG-003,FIX-DIAG-004,FIX-DIAG-005,FIX-DIAG-006,FIX-DIAG-007,FIX-DIAG-008,FIX-EVT-003B,FIX-HO-004,FIX-HO-005,FIX-HO-006,FIX-HO-007,FIX-HO-021,FIX-HOME-007,FIX-ID-006,FIX-OPSW-001,FIX-OPSW-005,FIX-RISK-006,FIX-SEC-004,FIX-VS-002,FIX-CON-001,FIX-CON-002,FIX-CON-003,FIX-CON-004,FIX-CON-005,FIX-CON-006,FIX-CON-007,FIX-CON-008,FIX-CON-011,FIX-CON-012,FIX-ID-007,FIX-RISK-010,FIX-RISK-012,FIX-RISK-013,FIX-SUP-001,FIX-SUP-002,FIX-SUP-003,FIX-SUP-004,FIX-SUP-005,FIX-TECH-001,FIX-FUL-001,FIX-FUL-002,FIX-FUL-003,FIX-FUL-004,FIX-FUL-005,FIX-HO-008,FIX-HO-009,FIX-HO-010,FIX-TECH-002,FIX-TECH-003,FIX-TECH-004,FIX-TECH-005,FIX-TECH-006
+total_done: 117
+done: FIX-API-001,FIX-API-002,FIX-API-003,FIX-API-004,FIX-API-005,FIX-API-006,FIX-DATA-001,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-DATA-005,FIX-DATA-006,FIX-DEP-001,FIX-DEP-002,FIX-DEP-004,FIX-DEP-005,FIX-DEP-006,FIX-DEP-007,FIX-EVT-001,FIX-EVT-002,FIX-EVT-003,FIX-EVT-004,FIX-OBS-001,FIX-OBS-002,FIX-OBS-003,FIX-PLAT-001,FIX-PLAT-002,FIX-PLAT-003,FIX-PLAT-004,FIX-PLAT-005,FIX-PLAT-006,FIX-PLAT-007,FIX-PLAT-008,FIX-REPO-001,FIX-REPO-002,FIX-REPO-003,FIX-REPO-004,FIX-REPO-005,FIX-SEC-001,FIX-SEC-002,FIX-SEC-003,FIX-DATA-007,FIX-HO-001,FIX-HO-002,FIX-HO-003,FIX-HOME-001,FIX-HOME-002,FIX-HOME-003,FIX-HOME-004,FIX-HOME-005,FIX-HOME-006,FIX-ID-001,FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-RISK-001,FIX-RISK-002,FIX-RISK-003,FIX-RISK-004,FIX-RISK-005,FIX-VS-001,FIX-DIAG-001,FIX-DIAG-002,FIX-DIAG-003,FIX-DIAG-004,FIX-DIAG-005,FIX-DIAG-006,FIX-DIAG-007,FIX-DIAG-008,FIX-EVT-003B,FIX-HO-004,FIX-HO-005,FIX-HO-006,FIX-HO-007,FIX-HO-021,FIX-HOME-007,FIX-ID-006,FIX-OPSW-001,FIX-OPSW-005,FIX-RISK-006,FIX-SEC-004,FIX-VS-002,FIX-CON-001,FIX-CON-002,FIX-CON-003,FIX-CON-004,FIX-CON-005,FIX-CON-006,FIX-CON-007,FIX-CON-008,FIX-CON-011,FIX-CON-012,FIX-ID-007,FIX-RISK-010,FIX-RISK-012,FIX-RISK-013,FIX-SUP-001,FIX-SUP-002,FIX-SUP-003,FIX-SUP-004,FIX-SUP-005,FIX-TECH-001,FIX-FUL-001,FIX-FUL-002,FIX-FUL-003,FIX-FUL-004,FIX-FUL-005,FIX-HO-008,FIX-HO-009,FIX-HO-010,FIX-TECH-002,FIX-TECH-003,FIX-TECH-004,FIX-TECH-005,FIX-TECH-006,FIX-SVC-001
 in_progress: FIX-VS-003,FIX-VS-004
 awaiting_merge: none
 blocked: none
 next: none
 next_step: FIX-SVC-003 in Wave 5; the Staging runs of FIX-VS-003 and FIX-VS-004 close Waves 3 and 4
-last_completed: FIX-VS-002
+last_completed: FIX-SVC-001
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
 not_implementation: 183592ba000c37bb0a0a563e48b871869acfd92d
 -->
