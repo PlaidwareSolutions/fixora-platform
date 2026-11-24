@@ -18,7 +18,7 @@ export interface Zone {
   readonly id: string;
   /** True when the server stated a zone this browser can use. */
   readonly local: boolean;
-  /** How the zone is named to the person, for example "Central Time (America/Chicago)". */
+  /** How the zone is named to the person, for example "Mountain Time (America/Denver)". */
   readonly label: string;
 }
 

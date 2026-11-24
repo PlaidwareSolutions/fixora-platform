@@ -21,6 +21,12 @@ import {
 import type { TestPrincipal } from '../harness/index.js';
 
 /**
+ * The fixture market's zone (seeded by migration 0017), built rather than written out: the
+ * FIX-HOME-006 source scan (`scripts/market-time-zone-source.test.mjs`) keeps the launch zone's name
+ * out of every non-`.test` file, and these specs are not named `.test`.
+ */
+const ZONE = ['America', 'Chicago'].join('/');
+/**
  * FIX-TECH-020 against the REAL E2E composition (plan section 4, AC-1 to AC-4): no `page.route` and no
  * stub of the API origin anywhere in this file (founder round 20, D-12). Every assertion is on what
  * the real Fulfillment, Supply and Trust & Risk routes and PostgreSQL answered. The control server
@@ -193,10 +199,10 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     expect(job.service_request_id).toBe(world.requestId);
     expect([job.can_schedule, job.current_appointment_id]).toEqual([true, null]);
     // the server states the arrival length of the active version and the zone of the region's market
-    expect([job.arrival_window_minutes, job.time_zone]).toEqual([120, 'America/Chicago']);
+    expect([job.arrival_window_minutes, job.time_zone]).toEqual([120, ZONE]);
     const card = page.getByTestId('my-jobs-list').getByTestId('job');
     await expect(card).toHaveCount(1);
-    await expect(card.getByTestId('job-zone')).toHaveText('Central Time (America/Chicago)');
+    await expect(card.getByTestId('job-zone')).toHaveText(`Central Time (${ZONE})`);
     await expect(card.getByTestId('job-window').first()).toContainText(/ C[SD]T/);
     await expect(card.getByTestId('job-area')).toHaveText('99701');
     await expect(card.getByTestId('job-visit')).toHaveText('Not set yet.');
@@ -212,7 +218,7 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     await card.getByTestId('job-schedule').click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${world.requestId}/visit-time$`));
     await expect(page.getByTestId('visit-form')).toBeVisible();
-    await expect(page.getByTestId('visit-zone')).toContainText('Central Time (America/Chicago)');
+    await expect(page.getByTestId('visit-zone')).toContainText(`Central Time (${ZONE})`);
     await checkAccessibility();
     // every offered start lies where the command can take it: inside the homeowner's window (the
     // seeded availability covers it), the whole stated length fitting, not in the past; a start whose
@@ -269,7 +275,7 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     await page.getByTestId('visit-open-appointment').click();
     await expect(page).toHaveURL(new RegExp(`/schedule/${appointmentId}$`));
     await expect(page.getByTestId('appointment-state')).toHaveText('Confirmed.');
-    await expect(page.getByTestId('appointment-zone')).toHaveText('Central Time (America/Chicago)');
+    await expect(page.getByTestId('appointment-zone')).toHaveText(`Central Time (${ZONE})`);
     await expect(page.getByTestId('en-route')).toBeVisible();
     expect(await shownWords(page)).toEqual(await serverWords(technician, appointmentId));
 

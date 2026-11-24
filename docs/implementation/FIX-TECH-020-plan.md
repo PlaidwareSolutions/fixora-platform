@@ -165,19 +165,25 @@ The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction)
 - **Spring forward, Sun 8 Mar 2026 (2:00 AM CST becomes 3:00 AM CDT).** Homeowner window 07:00Z-10:00Z, 60-minute length: the starts offered are 1:00 AM CST, 1:30 AM CST, 3:00 AM CDT, 3:30 AM CDT, 4:00 AM CDT. No 2:xx start exists to be offered.
 - **Fall back, Sun 1 Nov 2026 (2:00 AM CDT becomes 1:00 AM CST).** Window 05:30Z-08:30Z, 60 minutes: 12:30 AM CDT, 1:00 AM CDT, 1:30 AM CDT, 1:00 AM CST, 1:30 AM CST; the two 1:00 AM starts are 06:00Z and 07:00Z. A 120-minute window from 1:30 AM CDT is shown ending at 2:30 AM CST.
 
-### 8.5 Evidence of the second round
+### 8.5 Evidence of the second round (branch merged with `origin/main` at `e2207199`)
 
 | Suite | Result |
 | --- | --- |
+| Battery: `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture` (30), `contracts:validate`, `test:contract`, `events:validate`, `bundles:check`, `check-planning-docs` (140 files) | all exit 0 |
+| `pnpm run workspace:test` | 1399 passed, 0 failed (the first run failed one test, FIX-HOME-006 AC-02 "no source holds the launch time zone as a constant": the launch zone's name was written out in a doc comment of `lib/zoned-time.ts` and in the two `.spec.ts` files, which that scan does not treat as tests; the comment now uses another zone and the specs build the name, then it passed) |
 | Fulfillment unit (whole package) | 24 files, 305 passed (new `technician-schedule-facts.test.ts` 4) |
-| Fulfillment integration: `schedule-facts.integration.test.ts` (new) 5; `visit-allowance.integration.test.ts` 112 (four expectations moved: the technician keys, the arrival preview, the single-read preview count 1 -> 2, the job keys) | all passed |
+| Fulfillment integration (whole package) | 21 files, 371 passed (new `schedule-facts.integration.test.ts` 5; `visit-allowance.integration.test.ts` with four expectations moved: the technician keys, the arrival preview, the single-read preview count 1 -> 2, the job keys) |
 | Fulfillment contract | 41 passed |
-| API unit: contract, routes, composition (the new adapter, 2 tests) | passed |
-| API integration: `fulfillment-visit-read`, `fulfillment-matrix` | passed (see 8.6 for the full list run) |
-| Technician app unit (whole package) | see 8.6 |
-| Browser, **unmocked** `tech-020-my-jobs.spec.ts` | 4 passed: the journey now with the region's zone named on My jobs, the form and the appointment page, every offered start inside the homeowner window with the whole 120 minutes fitting and not in the past, a start whose window would overrun not offered, ONE start chosen and the created appointment exactly the policy's length; the staff-assigned job (no zone: UTC path) scheduled by one start; the stranger; a tampered send (a stored 60-minute window resent with its key) refused `LENGTH` by the real server, shown truthfully and returned to the choice with nothing set |
-| Browser, mocked `tech-020-visit-time-states.spec.ts` (contract-guarded) | 18 passed |
-| Browser, whole technician project (`--no-deps`) | 131 passed |
+| API unit (whole package) | 48 files, 967 passed (the new adapter: 2 tests) |
+| API integration: `fulfillment-visit-read`, `fulfillment-matrix`, `bootstrap`, `tech-006-brief`, `vs-004-book-match-dispatch` | 5 files, 82 passed, 2 expected fail (the GAP-1/GAP-2 pins, unchanged) |
+| Technician app unit (whole package) | 33 files, 494 passed, 1 todo |
+| Browser, **unmocked** `tech-020-my-jobs.spec.ts` | 4 passed: the journey now with the region's zone named on My jobs, the form and the appointment page, every offered start inside the homeowner window with the whole 120 minutes fitting and not in the past, a start whose window would overrun not offered, ONE start chosen and the created appointment exactly the policy's length, the homeowner's card; the staff-assigned job (no region: the UTC path) scheduled by one start; the stranger; a tampered send (a stored 60-minute window resent with its key) refused `LENGTH` by the real server, said truthfully, the person returned to the choice and nothing set |
+| Browser, mocked `tech-020-visit-time-states.spec.ts` (every 2xx checked against the contract) | 18 passed |
+| Browser, whole technician project (`--no-deps`, offset ports, database `fixora_test_tech020_e2e`) | 131 passed |
+
+**Pins:** no route, published operation, staff route, permission, policy or matrix count moved (no operation was added). The only moved bound is the single read's preview count (1 -> 2), section 8.3.
+
+**Not run:** the repository-wide `pnpm test:integration` and `pnpm test:e2e`; the chromium browser project (no homeowner file changed; the homeowner card is asserted from the technician project); the other apps/api integration suites (the shared harness `identity-api.ts` was not changed: it composes no zone port, so the HTTP suite asserts the null path, and the real composition is proven by the browser); `platform/database` integration (no migration). `apps/api/dist/e2e` is rebuilt by hand (`tsc -p tsconfig.e2e.json`).
 
 ### 8.6 Break-by-hand of the second round (each reverted, tree clean)
 

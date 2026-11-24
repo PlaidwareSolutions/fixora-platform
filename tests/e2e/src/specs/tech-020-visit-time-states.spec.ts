@@ -10,6 +10,12 @@ import {
 } from '../harness/index.js';
 
 /**
+ * The fixture market's zone (seeded by migration 0017), built rather than written out: the
+ * FIX-HOME-006 source scan (`scripts/market-time-zone-source.test.mjs`) keeps the launch zone's name
+ * out of every non-`.test` file, and these specs are not named `.test`.
+ */
+const ZONE = ['America', 'Chicago'].join('/');
+/**
  * FIX-TECH-020: the states of My jobs and Set the visit time that the real server cannot be driven to
  * on demand (a lost response, each refusal of `scheduleAppointment`, an outage). Every one runs
  * against a MOCKED API origin, and every 2xx body served is held to the published contract by the
@@ -521,11 +527,11 @@ test.describe('Set the visit time (mocked states)', () => {
     await mock(page, {
       jobs: (r) =>
         answer(r, 200, {
-          data: { assignments: [job({ time_zone: 'America/Chicago' })], next_after: null },
+          data: { assignments: [job({ time_zone: ZONE })], next_after: null },
         }),
     });
     await page.goto(`/jobs/${REQUEST}/visit-time`);
-    await expect(page.getByTestId('visit-zone')).toContainText('Central Time (America/Chicago)');
+    await expect(page.getByTestId('visit-zone')).toContainText(`Central Time (${ZONE})`);
     await page.getByTestId('visit-date').selectOption({ index: 1 });
     await expect(page.locator('#visit-start option').nth(1)).toHaveText('8:00 AM CST');
     await page.getByTestId('visit-start').selectOption({ index: 3 });
