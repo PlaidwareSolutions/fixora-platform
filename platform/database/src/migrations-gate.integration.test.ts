@@ -488,6 +488,80 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
     }
   });
 
+  test('FIX-COM-001 D-26: a Wave 5 Service Execution work order stored before the commerce foundation survives it, with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const foundation = bundled.files.findIndex((file) =>
+      file.fileName.endsWith('_commerce-foundation.sql'),
+    );
+    expect(foundation).toBeGreaterThan(0);
+    const before = bundled.files.slice(0, foundation);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-before-commerce-'));
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of before) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(before.map((file) => file.version));
+      expect(await ta().rows("SELECT to_regclass('commerce.payments') IS NULL AS absent")).toEqual([
+        { absent: true },
+      ]);
+
+      // a Wave 5 work order with its first scope version, written by raw SQL
+      const ids = { workOrder: randomUUID(), technician: randomUUID(), scope: randomUUID() };
+      await ta().rows(
+        `INSERT INTO service.work_orders (id, service_request_id, assignment_id, technician_id, state)
+         VALUES ($1, $2, $3, $4, 'SCOPE_CONFIRMED')`,
+        [ids.workOrder, randomUUID(), randomUUID(), ids.technician],
+      );
+      await ta().rows(
+        `INSERT INTO service.scope_versions (id, work_order_id, version_number, work_description,
+           authored_by_technician_id) VALUES ($1, $2, 1, 'Replace the capacitor.', $3)`,
+        [ids.scope, ids.workOrder, ids.technician],
+      );
+      const snapshot = async () => ({
+        work_orders: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          [ids.workOrder],
+        ),
+        scope_versions: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM service.scope_versions t WHERE work_order_id = $1',
+          [ids.workOrder],
+        ),
+      });
+      const stored = await snapshot();
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(foundation).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+      expect(await snapshot()).toEqual(stored);
+      // the commerce schema is created empty: nothing is backfilled from Service Execution
+      expect(
+        await ta().rows<{ tables: string; rows: string }>(
+          `SELECT count(*)::text AS tables,
+                  ((SELECT count(*) FROM commerce.payments)
+                   + (SELECT count(*) FROM commerce.payouts))::text AS rows
+           FROM information_schema.tables WHERE table_schema = 'commerce'`,
+        ),
+      ).toEqual([{ tables: '13', rows: '0' }]);
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
   test('violation: the newest ledger row removed, no wait: DATABASE_MIGRATION_PENDING naming that version only', async () => {
     const [saved] = await ta().rows<{ version: number; name: string; checksum: string }>(
       'SELECT version, name, checksum FROM platform.schema_versions WHERE version = $1',

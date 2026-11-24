@@ -16,6 +16,7 @@ import { domainForeignSchemaReferenceRule } from './domain-foreign-schema-refere
 import { domainInternalImportRule } from './domain-internal-import.js';
 import { facadeRoleKeyRule, facadeTransactionRule } from './facade.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
+import { moneyColumnTypeRule } from './money-column-type.js';
 import { deployableTestingImportRule } from './deployable-testing-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
 import { vendorSdkSingleModuleRule } from './vendor-sdk.js';
@@ -151,6 +152,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_BULLMQ_IMPORT',
     title: 'bullmq is imported only under platform/queues (FIX-ID-004 AC-10)',
     run: bullmqImportRule,
+  },
+  {
+    code: 'ARCH_MONEY_COLUMN_TYPE',
+    title:
+      'every *_minor column is bigint NOT NULL in a table with both currency checks, and no money column is a float, numeric, integer or money type (ADR-0018 M-15)',
+    run: moneyColumnTypeRule,
   },
   {
     code: 'ARCH_ROLE_LITERAL_COMPARISON',

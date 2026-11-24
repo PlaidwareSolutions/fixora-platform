@@ -1,0 +1,521 @@
+import * as testing from '@fixora/platform-database/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  DISPUTE_STATUSES,
+  OPERATION_AGGREGATES,
+  PAYMENT_STATES,
+  PAYOUT_STATES,
+  RECONCILIATION_ITEM_STATUSES,
+  REFUND_STATUSES,
+} from '../../domain/value-objects/vocabulary.js';
+import { useTestDatabase } from './commerce.test-support.js';
+
+/**
+ * AC-1 to AC-4 and AC-6 of FIX-COM-001 against a real PostgreSQL: migration `0056` creates the
+ * twelve entities and the idempotency table, every amount column follows ADR-0018 (M-4 to M-6), no
+ * column could hold card, bank or tax data, no foreign key crosses a schema, every table has exactly
+ * the columns the plan names, and every vocabulary equals its named CHECK.
+ */
+const ENTITY_TABLES = Object.freeze({
+  Payment: 'payments',
+  PaymentAuthorization: 'payment_authorizations',
+  PaymentCapture: 'payment_captures',
+  PlatformFee: 'platform_fees',
+  PayeeAmount: 'payee_amounts',
+  Refund: 'refunds',
+  Dispute: 'disputes',
+  Payout: 'payouts',
+  PayoutAdjustment: 'payout_adjustments',
+  ReconciliationItem: 'reconciliation_items',
+  ProviderEvent: 'provider_events',
+  CustomerPaymentProfileReference: 'customer_payment_profile_references',
+} as const);
+
+/** ADR-0018 M-6: the bound of every amount, as PostgreSQL prints it in a CHECK. */
+const BOUND = '9007199254740991';
+
+/** Every amount column of the plan, with its range: a magnitude, a non-negative or a signed amount. */
+const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'signed'>> = {
+  'payment_authorizations.amount_minor': 'positive',
+  'payment_captures.amount_minor': 'positive',
+  'platform_fees.basis_minor': 'positive',
+  'platform_fees.amount_minor': 'non-negative',
+  'payee_amounts.basis_minor': 'positive',
+  'payee_amounts.platform_fee_minor': 'non-negative',
+  'payee_amounts.amount_minor': 'non-negative',
+  'refunds.amount_minor': 'positive',
+  'disputes.amount_minor': 'positive',
+  'payouts.amount_minor': 'positive',
+  'payout_adjustments.amount_minor': 'signed',
+  'reconciliation_items.difference_minor': 'signed',
+};
+
+describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
+  const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
+  const rows = <T extends Record<string, unknown>>(sql: string, params: unknown[] = []) =>
+    inTx(
+      async (tx) =>
+        (await tx.query<T & Record<string, never>>(sql, params as never[])).rows as unknown as T[],
+    );
+  const definitionOf = async (constraint: string): Promise<string> => {
+    const [row] = await rows<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conname = $1 AND connamespace = 'commerce'::regnamespace`,
+      [constraint],
+    );
+    expect(row, constraint).toBeDefined();
+    return row?.def ?? '';
+  };
+  const literalsOf = async (constraint: string): Promise<string[]> =>
+    [...(await definitionOf(constraint)).matchAll(/'([^']+)'::text/g)]
+      .map((m) => m[1] ?? '')
+      .sort();
+  const columns = () =>
+    rows<{ table_name: string; column_name: string; data_type: string; is_nullable: string }>(
+      `SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns
+       WHERE table_schema = 'commerce'`,
+    );
+
+  test('every entity of specification section 3 in Wave 6 has its table, and the idempotency table exists; no membership table (W6-C7)', async () => {
+    const tables = (
+      await rows<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'commerce'`,
+      )
+    ).map((r) => r.table_name);
+    expect(tables.sort()).toEqual([...Object.values(ENTITY_TABLES), 'aggregate_operations'].sort());
+    expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
+  });
+
+  test('AC-3: every *_minor column is bigint NOT NULL with a named CHECK of exactly the M-6 range of its kind', async () => {
+    const all = await columns();
+    const minor = all.filter((c) => c.column_name.endsWith('_minor'));
+    expect(minor.map((c) => `${c.table_name}.${c.column_name}`).sort()).toEqual(
+      Object.keys(AMOUNT_COLUMNS).sort(),
+    );
+    for (const column of minor) {
+      const name = `${column.table_name}.${column.column_name}`;
+      expect(column.data_type, name).toBe('bigint');
+      expect(column.is_nullable, name).toBe('NO');
+      const def = await definitionOf(`${column.table_name}_${column.column_name}_check`);
+      const kind = AMOUNT_COLUMNS[name];
+      if (kind === 'positive')
+        expect(def, name).toContain(`>= 1) AND (${column.column_name} <= '${BOUND}'`);
+      if (kind === 'non-negative')
+        expect(def, name).toContain(`>= 0) AND (${column.column_name} <= '${BOUND}'`);
+      if (kind === 'signed')
+        expect(def, name).toContain(
+          `>= '-${BOUND}'::bigint) AND (${column.column_name} <= '${BOUND}'`,
+        );
+    }
+    // the two signed columns, and only they, allow a negative; only the adjustment refuses zero
+    expect(await definitionOf('payout_adjustments_amount_minor_check')).toContain('<> 0');
+  });
+
+  test('AC-3: no column of a money name is a float, numeric, integer or money type, and no money-typed column exists at all', async () => {
+    const all = await columns();
+    const moneyName = /(^|_)(amount|price|fee|minor)(_|$)/;
+    const forbidden = ['real', 'double precision', 'numeric', 'integer', 'smallint', 'money'];
+    for (const column of all.filter((c) => moneyName.test(c.column_name))) {
+      expect(forbidden, `${column.table_name}.${column.column_name}`).not.toContain(
+        column.data_type,
+      );
+    }
+    expect(all.filter((c) => c.data_type === 'money')).toEqual([]);
+    // the one integer near money is a rate in basis points (M-10), never an amount
+    expect(
+      all
+        .filter((c) => c.data_type === 'integer')
+        .map((c) => `${c.table_name}.${c.column_name}`)
+        .sort(),
+    ).toEqual(
+      [
+        'payment_authorizations.sequence_number',
+        'payments.version',
+        'payouts.version',
+        'platform_fees.policy_version',
+        'platform_fees.rate_bps',
+        'reconciliation_items.version',
+      ].sort(),
+    );
+  });
+
+  test('AC-3: every table holding an amount has one currency column with the format CHECK and the separately named supported CHECK (M-5)', async () => {
+    const all = await columns();
+    const withAmounts = [
+      ...new Set(all.filter((c) => c.column_name.endsWith('_minor')).map((c) => c.table_name)),
+    ];
+    for (const table of [...withAmounts, 'payments']) {
+      const currency = all.filter(
+        (c) => c.table_name === table && c.column_name.includes('currency'),
+      );
+      expect(
+        currency.map((c) => [c.column_name, c.data_type, c.is_nullable]),
+        table,
+      ).toEqual([['currency', 'text', 'NO']]);
+      expect(await definitionOf(`${table}_currency_check`), table).toContain("'^[A-Z]{3}$'");
+      expect(await literalsOf(`${table}_currency_supported`), table).toEqual(['USD']);
+    }
+  });
+
+  test('AC-3: every child of a payment references (payment_id, currency) and every adjustment (payout_id, currency): a mixed-currency pair is refused (M-5)', async () => {
+    const keys = await rows<{ conname: string; def: string }>(
+      `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE contype = 'f' AND connamespace = 'commerce'::regnamespace`,
+    );
+    const def = (name: string) => keys.find((k) => k.conname === name)?.def;
+    for (const table of [
+      'payment_authorizations',
+      'payment_captures',
+      'platform_fees',
+      'refunds',
+      'disputes',
+    ]) {
+      expect(def(`${table}_payment_fkey`), table).toBe(
+        'FOREIGN KEY (payment_id, currency) REFERENCES commerce.payments(id, currency)',
+      );
+    }
+    expect(def('payee_amounts_payment_fkey')).toBe(
+      'FOREIGN KEY (payment_id, currency, payee_organization_id) REFERENCES commerce.payments(id, currency, payee_organization_id)',
+    );
+    expect(def('payout_adjustments_payout_fkey')).toBe(
+      'FOREIGN KEY (payout_id, currency) REFERENCES commerce.payouts(id, currency)',
+    );
+    expect(def('platform_fees_capture_fkey')).toBe(
+      'FOREIGN KEY (payment_capture_id, payment_id, currency, basis_minor) REFERENCES commerce.payment_captures(id, payment_id, currency, amount_minor)',
+    );
+    expect(def('payouts_payee_amount_fkey')).toBe(
+      'FOREIGN KEY (payee_amount_id, payment_id, currency, payee_organization_id, amount_minor) REFERENCES commerce.payee_amounts(id, payment_id, currency, payee_organization_id, amount_minor)',
+    );
+  });
+
+  test('M-12: the fee is held to round down and the payee share to exactly the rest', async () => {
+    expect(await definitionOf('platform_fees_round_down_check')).toBe(
+      'CHECK (((amount_minor)::numeric = div(((basis_minor)::numeric * (rate_bps)::numeric), (10000)::numeric)))',
+    );
+    expect(await definitionOf('payee_amounts_rest_check')).toBe(
+      'CHECK ((amount_minor = (basis_minor - platform_fee_minor)))',
+    );
+    expect(await definitionOf('platform_fees_rate_bps_check')).toBe(
+      'CHECK (((rate_bps >= 0) AND (rate_bps <= 10000)))',
+    );
+  });
+
+  test('AC-4: no column is named for a card number, security code, card expiry, bank account, routing number or tax identifier; no tax, payload or free-text column (D-13, D-17)', async () => {
+    const names = (await columns()).map((c) => c.column_name);
+    const forbidden =
+      /(^|_)(card|pan|cvv|cvc|csc|security|expiry|exp|bank|account|iban|routing|aba|swift|bic|ssn|ein|tin|itin|tax|vat|payload|body|raw|note|notes|reason|description|comment|text|method)(_|$)/;
+    expect(names.filter((name) => forbidden.test(name))).toEqual([]);
+  });
+
+  test('no column stores a rate default, a minimum, a cap, a threshold, a window, a schedule, a role or a membership (D-17)', async () => {
+    const names = (await columns()).map((c) => c.column_name);
+    const forbidden =
+      /(^|_)(minimum|min|maximum|max|cap|limit|threshold|window|deadline|schedule|frequency|ttl|duration|expires|eligible_at|review|role|permission|membership|subscription|entitlement|technician)(_|$)/;
+    expect(names.filter((name) => forbidden.test(name))).toEqual([]);
+    for (const column of await rows<{
+      table_name: string;
+      column_name: string;
+      column_default: string | null;
+    }>(
+      `SELECT table_name, column_name, column_default FROM information_schema.columns
+       WHERE table_schema = 'commerce' AND column_name IN ('rate_bps', 'amount_minor', 'basis_minor')`,
+    )) {
+      expect(column.column_default, `${column.table_name}.${column.column_name}`).toBeNull();
+    }
+  });
+
+  test('no foreign key leaves the commerce schema, and no other schema points into it (D-3)', async () => {
+    const crossing = await rows<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'f'
+         AND (connamespace = 'commerce'::regnamespace OR confrelid IN
+              (SELECT oid FROM pg_class WHERE relnamespace = 'commerce'::regnamespace))
+         AND (SELECT relnamespace FROM pg_class WHERE oid = conrelid) <>
+             (SELECT relnamespace FROM pg_class WHERE oid = confrelid)`,
+    );
+    expect(crossing).toEqual([]);
+  });
+
+  test('a version column exists on the three aggregate roots and nowhere else (D-1)', async () => {
+    const withVersion = (await columns())
+      .filter((c) => c.column_name === 'version')
+      .map((c) => c.table_name);
+    expect(withVersion.sort()).toEqual(['payments', 'payouts', 'reconciliation_items']);
+  });
+
+  test('no row is seeded', async () => {
+    const counts = await rows<{ total: string }>(
+      `SELECT ((SELECT count(*) FROM commerce.payments) + (SELECT count(*) FROM commerce.payouts)
+            + (SELECT count(*) FROM commerce.platform_fees)
+            + (SELECT count(*) FROM commerce.aggregate_operations))::text AS total`,
+    );
+    expect(counts[0]?.total).toBe('0');
+  });
+
+  test('every vocabulary equals its named CHECK', async () => {
+    const pairs: readonly (readonly [string, readonly string[]])[] = [
+      ['payments_state_check', PAYMENT_STATES],
+      ['payouts_state_check', PAYOUT_STATES],
+      ['refunds_status_check', REFUND_STATUSES],
+      ['disputes_status_check', DISPUTE_STATUSES],
+      ['reconciliation_items_status_check', RECONCILIATION_ITEM_STATUSES],
+      ['aggregate_operations_aggregate_type_check', OPERATION_AGGREGATES],
+    ];
+    for (const [constraint, values] of pairs) {
+      expect(await literalsOf(constraint), constraint).toEqual([...values].sort());
+    }
+  });
+
+  test('state, payee, reference and time fields used by operational queries are indexed (specification section 12)', async () => {
+    const indexes = (
+      await rows<{ indexdef: string }>(
+        `SELECT indexdef FROM pg_indexes WHERE schemaname = 'commerce'`,
+      )
+    ).map((r) => r.indexdef);
+    for (const leading of [
+      'payments USING btree (work_order_id)',
+      'payments USING btree (payee_organization_id, state)',
+      'payments USING btree (state, state_changed_at)',
+      'payments_provider_reference_key ON commerce.payments USING btree (provider, provider_payment_reference)',
+      'payment_authorizations_sequence_key ON commerce.payment_authorizations USING btree (payment_id, sequence_number)',
+      'payouts USING btree (payee_organization_id, state)',
+      'payouts USING btree (state, state_changed_at)',
+      'refunds USING btree (payment_id, status)',
+      'disputes USING btree (status, opened_at)',
+      'reconciliation_items USING btree (status, detected_at)',
+      'provider_events_provider_event_key ON commerce.provider_events USING btree (provider, provider_event_id)',
+      'aggregate_operations USING btree (recorded_at)',
+    ]) {
+      expect(
+        indexes.some((i) => i.includes(leading)),
+        leading,
+      ).toBe(true);
+    }
+  });
+
+  test('every table carries its classification comment; provider references, people and signed amounts are marked (D-18)', async () => {
+    const comments = await rows<{ name: string; comment: string | null }>(
+      `SELECT c.relname AS name, obj_description(c.oid) AS comment
+       FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
+    );
+    expect(comments).toHaveLength(13);
+    for (const row of comments) {
+      expect(row.comment, row.name).toMatch(
+        row.name === 'aggregate_operations' ? /^INTERNAL:/ : /^CONFIDENTIAL:/,
+      );
+    }
+    const columnComments = await rows<{ name: string; comment: string | null }>(
+      `SELECT c.relname || '.' || a.attname AS name, col_description(c.oid, a.attnum) AS comment
+       FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+       WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r' AND a.attnum > 0
+         AND col_description(c.oid, a.attnum) IS NOT NULL`,
+    );
+    expect(columnComments.map((r) => r.name).sort()).toEqual(
+      [
+        'payments.payer_user_id',
+        'payments.provider_payment_reference',
+        'payment_authorizations.provider_reference',
+        'payment_captures.provider_reference',
+        'refunds.provider_reference',
+        'disputes.provider_reference',
+        'payouts.provider_payout_reference',
+        'payout_adjustments.amount_minor',
+        'provider_events.provider_event_id',
+        'provider_events.provider_object_reference',
+        'reconciliation_items.difference_minor',
+        'reconciliation_items.resolved_by_user_id',
+        'customer_payment_profile_references.payer_user_id',
+        'customer_payment_profile_references.provider_customer_reference',
+      ].sort(),
+    );
+    for (const row of columnComments) {
+      // M-6: each signed column states its meaning of positive; every other marked column is never logged
+      expect(row.comment, row.name).toMatch(
+        row.name.endsWith('_minor')
+          ? /^CONFIDENTIAL: signed .*positive/
+          : /^CONFIDENTIAL: .*never logged/,
+      );
+    }
+  });
+
+  test('every table has EXACTLY the columns the plan names: nothing for a rule, a card or an open decision slips in', async () => {
+    const expected: Readonly<Record<string, readonly string[]>> = {
+      payments: [
+        'id',
+        'work_order_id',
+        'payer_user_id',
+        'payee_organization_id',
+        'provider',
+        'provider_payment_reference',
+        'currency',
+        'state',
+        'state_changed_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      payment_authorizations: [
+        'id',
+        'payment_id',
+        'currency',
+        'sequence_number',
+        'scope_version_id',
+        'amount_minor',
+        'provider_reference',
+        'authorized_at',
+        'created_at',
+      ],
+      payment_captures: [
+        'id',
+        'payment_id',
+        'currency',
+        'amount_minor',
+        'provider_reference',
+        'captured_at',
+        'created_at',
+      ],
+      platform_fees: [
+        'id',
+        'payment_id',
+        'currency',
+        'payment_capture_id',
+        'basis_minor',
+        'rate_bps',
+        'amount_minor',
+        'policy_name',
+        'policy_version',
+        'computed_at',
+        'created_at',
+      ],
+      payee_amounts: [
+        'id',
+        'payment_id',
+        'currency',
+        'payee_organization_id',
+        'payment_capture_id',
+        'platform_fee_id',
+        'basis_minor',
+        'platform_fee_minor',
+        'amount_minor',
+        'created_at',
+      ],
+      refunds: [
+        'id',
+        'payment_id',
+        'currency',
+        'amount_minor',
+        'status',
+        'provider_reference',
+        'requested_at',
+        'completed_at',
+        'created_at',
+        'updated_at',
+      ],
+      disputes: [
+        'id',
+        'payment_id',
+        'currency',
+        'amount_minor',
+        'provider_reference',
+        'status',
+        'opened_at',
+        'resolved_at',
+        'created_at',
+        'updated_at',
+      ],
+      payouts: [
+        'id',
+        'payee_amount_id',
+        'payment_id',
+        'currency',
+        'payee_organization_id',
+        'amount_minor',
+        'provider',
+        'provider_payout_reference',
+        'state',
+        'state_changed_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      payout_adjustments: [
+        'id',
+        'payout_id',
+        'currency',
+        'amount_minor',
+        'recorded_at',
+        'created_at',
+      ],
+      reconciliation_items: [
+        'id',
+        'kind',
+        'payment_id',
+        'payout_id',
+        'provider_event_id',
+        'currency',
+        'difference_minor',
+        'status',
+        'detected_at',
+        'resolved_by_user_id',
+        'resolved_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      provider_events: [
+        'id',
+        'provider',
+        'provider_event_id',
+        'event_kind',
+        'provider_object_reference',
+        'payment_id',
+        'payout_id',
+        'occurred_at',
+        'received_at',
+        'created_at',
+      ],
+      customer_payment_profile_references: [
+        'id',
+        'payer_user_id',
+        'provider',
+        'provider_customer_reference',
+        'created_at',
+      ],
+      aggregate_operations: [
+        'aggregate_type',
+        'aggregate_id',
+        'operation_id',
+        'command',
+        'recorded_at',
+      ],
+    };
+    const byTable = new Map<string, string[]>();
+    for (const { table_name, column_name } of await columns()) {
+      byTable.set(table_name, [...(byTable.get(table_name) ?? []), column_name]);
+    }
+    expect([...byTable.keys()].sort()).toEqual(Object.keys(expected).sort());
+    for (const [table, names] of Object.entries(expected)) {
+      expect((byTable.get(table) ?? []).sort(), table).toEqual([...names].sort());
+    }
+  });
+
+  test('every entity table refuses DELETE and TRUNCATE by a trigger of its own (D-12); the key table does not', async () => {
+    const triggers = await rows<{ table_name: string; events: string }>(
+      `SELECT c.relname AS table_name,
+              coalesce(string_agg(CASE WHEN t.tgtype & 8 <> 0 THEN 'DELETE' END, ','), '') ||
+              ',' || coalesce(string_agg(CASE WHEN t.tgtype & 32 <> 0 THEN 'TRUNCATE' END, ','), '')
+                AS events
+       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+       WHERE c.relnamespace = 'commerce'::regnamespace AND NOT t.tgisinternal
+       GROUP BY c.relname`,
+    );
+    const guarded = new Set(
+      triggers
+        .filter((t) => t.events.includes('DELETE') && t.events.includes('TRUNCATE'))
+        .map((t) => t.table_name),
+    );
+    for (const table of Object.values(ENTITY_TABLES)) expect(guarded.has(table), table).toBe(true);
+    expect(guarded.has('aggregate_operations')).toBe(false);
+  });
+});
