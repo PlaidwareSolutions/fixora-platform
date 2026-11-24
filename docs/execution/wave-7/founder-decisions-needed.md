@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 7
 
-**Status:** DRAFT, PROPOSED, not binding. Drafted 2026-11-23 for the Wave 7 founder round; nothing below is decided.
+**Status:** Decided in part. Founder round 19 (2026-11-23) decided OD-W7-01 to 04 and 06 to 08 (`docs/01-business/founder-decisions/founder-round-19.md`); the lead adopted OD-W7-12 to 15 and 18 to 22 under the founder's standing delegation and deferred OD-W7-16 and 17; OD-W7-05, 09, 10 and 11 and counsel's answers stay OPEN with their placeholders. The wave is open. The options and recommendations stay below as the record. Every value still marked the founder's or counsel's (periods, lead times, quiet hours, wording) remains undecided and its fail-closed placeholder stands until it is named.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number, window, list and wording is the founder's or counsel's; each decision has options with trade-offs, an engineering recommendation where engineering can responsibly give one (labelled as such), and a fail-closed placeholder that stands until it is decided.
 
 ## 1. What the founder must decide (needs-owner summary)
@@ -45,6 +45,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-01 Approve the package, catalog corrections W7-C1 to W7-C11 and the specification amendments (owner (catalog change; precedent OD-W5-01, OD-W4-13))
 
+**Decided 2026-11-23 (founder, round 19): option A, approved in full. Corrections W7-C1 to W7-C8 applied to the catalog the same day, with the four new rows numbered FIX-HOME-008, FIX-HOME-009, FIX-ENG-006 and FIX-ID-008 (Wave 7 = 18, catalog = 231); W7-C9 and W7-C10 recorded (Wave 7 has no dependency on Wave 6); the specification amendments (W7-C11) land as dated notes with wording closed at planning.**
+
 - **Question.** May the 14 Wave 7 rows carry the real dependencies of outline section 2, may the four new rows of W7-C5 to W7-C8 be added (FIX-HOME-008, FIX-HOME-009, FIX-ENG-006, FIX-ID-008), may the Phase I exit gate be read as W7-C9 proposes, may payment items wait for Commerce (W7-C10), and may the specifications be amended at planning (outline section 9)?
 - **Why.** The catalog's column lists `-` for seven rows and gives FIX-VS-008 a dependency that supplies nothing (outline G-1, G-2); no row builds the Home Intelligence learning side or warranties (G-3, G-4).
 - **Blocks.** Opening the wave (entry gates 1 and 3); FIX-ENG-001.
@@ -53,6 +55,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** The catalog column is not edited; the sequence's real dependencies govern; FIX-HOME-008 and FIX-HOME-009 are unmet tokens, so FIX-HO-015, FIX-HO-016 and FIX-VS-008 cannot start; no specification is amended.
 
 ### OD-W7-02 Start timing: may Wave 7 begin beside Wave 5 (owner (sequence; precedent: FIX-FUL-001 and the Wave 2 Diagnosis lane started early on owner approval))
+
+**Decided 2026-11-23 (founder, round 19): the messaging foundation (schema, state machines, in-app notifications: FIX-ENG-001, FIX-ENG-003, FIX-ENG-002) may start now beside Wave 5; Wave 5 has priority when both are ready. The founder did not name the other group 1 rows; they start when their real dependencies are DONE.**
 
 - **Question.** Group 1 of outline section 5 (FIX-ENG-001 to 005 on Part A, FIX-HO-017, FIX-HO-018) depends on nothing in Wave 5 or Wave 6. May it start once this round approves the package, while Wave 5 is running, or does Wave 7 wait for the Wave 5 exit gate?
 - **Why.** "A later wave may start early only when its dependencies are satisfied and the architecture is stable" (progress report section 5). The Engagement foundation has no Wave 5 input; waiting would serialise it behind 23 rows.
@@ -63,6 +67,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-03 Which delivery channels Wave 7 builds (founder (product; possible spend; vendor; precedent OD-W4-07, OD-W5-07))
 
+**Decided 2026-11-23 (founder, round 19): option B, in-app plus email. Email stays switched off until counsel answers on consent (OD-W7-12) and the founder picks a provider (OD-W7-15). No text messages and no phone push in Wave 7.**
+
 - **Question.** Engagement can deliver in-app (inbox and the existing SSE status stream), by email, by text message (SMS) or by web push. Which does Wave 7 build and prove?
 - **Why.** Every external channel needs a provider (a vendor decision and new spend), counsel on consent and content (OD-W7-12, 13), and for email or SMS a contact address Fixora does not hold today (outline G-5, proposed FIX-ID-008). SMS also needs a phone number, its verification and opt-out handling. Push needs the PWA service worker (FIX-HO-018) and platform checks (OD-W7-17).
 - **Blocks.** Proposed FIX-ENG-006 and FIX-ID-008; the channel settings in FIX-HO-017; FIX-VS-010's live channel. Not the domain foundation.
@@ -71,6 +77,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** A: in-app only; no provider account, no external send, no contact field.
 
 ### OD-W7-04 FD-13: warranty and insurance advisory language (founder with counsel; register FD-13, "Required before launch", OPEN)
+
+**Decided 2026-11-23 (founder, round 19): option A. Record only what the homeowner types in, labelled as theirs; show dates; never say a repair is covered; say nothing about insurance. Interim wording for testing only; counsel approves the wording before real users. FD-13 is decided at this level only (`docs/01-business/founder-decisions/FD-13-warranty-insurance-language.md`); the wording stays open.**
 
 - **Question.** What may Fixora say, show or record about warranties and insurance? Sub-questions: (i) Does Fixora record warranty information at all in the pilot, and from whom (homeowner-entered, technician-entered, documents later)? (ii) May Fixora show a computed state ("active", "expiring", "expired") or only the dates as entered? (iii) May Fixora tell a homeowner an issue "may be covered" and route them to the builder, manufacturer or insurer (business plan section 8.12, "route potentially warranty-eligible issues for user verification")? (iv) Do technicians or contractors make any warranty statement through Fixora (parts or workmanship), and is a Fixora workmanship guarantee part of the offer at all (a commercial decision)? (v) Does Fixora say anything about the homeowner's insurance?
 - **Why.** "Advisory only; never definitive coverage determination" (business plan sections 8.12, 11.2); the risk register lists "misguided warranty advice" as a trust risk. Today no warranty record or wording exists (FIX-HO-003 AC-10).
@@ -81,6 +89,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-05 Maintenance: where schedules come from and what Fixora may recommend (founder (product; with counsel for advice wording))
 
+**OPEN after round 19.** The placeholder stands: no schedule is created and no due state is computed. Blocks first: FIX-HOME-009 (maintenance half).
+
 - **Question.** `CreateMaintenanceSchedule` and `MaintenanceDueScan` exist in the specification, but no source says who defines an interval (every N months for which equipment). Does Fixora show only maintenance that a technician recorded on a completed job and that the homeowner entered, or does Fixora propose schedules, and from what source?
 - **Why.** An interval is a value Fixora has not decided; manufacturer data is Ecosystem (Wave 10); a due-date prompt reads as advice. "Maintenance schedule recalculated" is in the Phase I journey (W7-C9).
 - **Blocks.** Proposed FIX-HOME-009 (maintenance half), FIX-HO-016 (maintenance half), any maintenance notice.
@@ -89,6 +99,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** No schedule is created and no "due" state is computed; the maintenance view lists recorded maintenance only, or an honest empty state.
 
 ### OD-W7-06 Reviews, ratings and referrals in Wave 7 (founder (product; links FD-09 and Growth))
+
+**Decided 2026-11-23 (founder, round 19): option A, private feedback only to Fixora after a job; no star scores, nothing published, nothing shown to the contractor as a rating. Referrals move to Wave 9 with Growth. The founder names the feedback questions before the form is used.**
 
 - **Question.** The Engagement specification owns `Review` (`REQUESTED -> SUBMITTED -> MODERATED/PUBLISHED`) and `Referral` (`CREATED -> SHARED -> ATTRIBUTED -> QUALIFIED/EXPIRED`). Does Wave 7 ask homeowners for a review after a job? Is it private feedback to Fixora, a rating of the technician, or published? Do referrals ship now?
 - **Why.** The progress report promises "reviews and referrals" for Wave 7; no catalog row names them (outline G-10). Trust & Risk consumes `REVIEW_SUBMITTED` for quality, where FD-09 suspension thresholds are OPEN (the owner exhibit's "<4.5 average" is a proposal, not a decision). Publication raises moderation and consumer-review questions for counsel. Referral attribution is Growth's (Wave 9) and any reward is commercial.
@@ -99,6 +111,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-07 What sign-off means, and closure when nobody answers (founder with counsel; links FD-10 and OD-W5-09)
 
+**Decided 2026-11-23 (founder, round 19): option A. Sign-off means "the work was done as described" and says nothing about payment; "Report a problem" goes to a person; a job the homeowner never answers stays open for a person, with no automatic close until the founder names a waiting period (FD-10 open).**
+
 - **Question.** On the completion screen, what does the homeowner's "sign-off" accept (that the work was done as recorded, nothing more)? What does "report a problem" do before complaints (FIX-RISK-008, Wave 6, not yet planned) and Operations (Wave 8) exist? Is there a window after which an unanswered completion closes, and who records the service outcome?
 - **Why.** Wave 5 built the commands server-side only and set no window or auto-close (OD-W5-09). FD-10 ("customer review window and payout release") is OPEN and Commerce-linked; the owner exhibit's "24-hour review" is a proposal, not a decision. A sign-off that implies payment acceptance would need Commerce and counsel.
 - **Blocks.** FIX-HO-014.
@@ -107,6 +121,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** The screen shows the completed work read-only and no sign-off button; OD-W5-09's audited person path stays the only way to record sign-off.
 
 ### OD-W7-08 What a completed job teaches the Digital Twin, and what Wave 7 computes (founder (product; exit gate reading W7-C9))
+
+**Decided 2026-11-23 (founder, round 19): option A. Record the technician-confirmed equipment facts, installed parts, outcome and a history entry, each with its source; compute no scores.**
 
 - **Question.** From a completed job, which facts enter the home record: technician-confirmed equipment facts (make, model, serial, condition), installed parts, the outcome, a service-history entry? With what status (technician-confirmed versus reported)? And does Wave 7 compute anything from them: AI-versus-outcome comparison, estimate variance, technician quality, maintenance recalculation?
 - **Why.** The Phase I exit gate needs only "structured, provenance-aware learning data". Each computation needs a value that is OPEN (FD-03 AI confidence, FD-09 quality thresholds, a maintenance source) or a domain not built (Commerce for estimate variance, against OD-W2-06 "no estimate figures"; Intelligence for evaluation).
@@ -117,6 +133,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-09 What the homeowner sees of completed work and service history (founder (privacy; carried from OD-W5-10))
 
+**OPEN after round 19.** The placeholder stands: only the request's creator sees findings, parts and outcome as text; no photo; nothing for a later owner. Blocks first: FIX-HO-014 (sequence 10).
+
 - **Question.** On the completion screen and in service history, may the homeowner see the technician's completion evidence (photos), findings, installed parts and outcome? Is history per property (it stays with the house, FD-14 statements 2 and 6) or per person? Which household members see it? After a home sale, what does the new owner see?
 - **Why.** OD-W5-10 left homeowner-visible evidence "a separate privacy decision". FD-14 statement 6 passes equipment and repair facts to the next owner, photos and video only with the seller's explicit agreement.
 - **Blocks.** FIX-HO-014 (evidence), FIX-HO-015.
@@ -126,6 +144,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-10 Reminders, quiet hours and frequency (founder (values); with counsel for legal limits)
 
+**OPEN after round 19.** The placeholder stands: no time-based send; no external message without a quiet-hours configuration. Blocks first: any time-based job of FIX-ENG-004; it does not block the event-triggered notices.
+
 - **Question.** Which notifications are time-based (appointment reminder, scope change waiting, sign-off waiting), with what lead times? Are external messages held during quiet hours, which hours, in whose time zone? Is there a cap on messages per person per day?
 - **Why.** FIX-FUL-004 left `REMINDER_LEAD = unresolved('OD-W4-07')`; OD-W5-06 set no reminder for scope changes; OD-W5-09 none for sign-off. No source names quiet hours or a cap; frequency policy is named for promotional delivery only (Constitution section 24). Whatever rule is chosen must read the recipient's market time zone rather than assume one.
 - **Blocks.** Any time-based job in FIX-ENG-004; reminders in FIX-VS-010. Not the event-triggered notices.
@@ -134,6 +154,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** No time-based job runs; with no quiet-hours configuration, no external message is sent at all (in-app only).
 
 ### OD-W7-11 Customer-technician conversations (founder (product; privacy; safety))
+
+**OPEN after round 19.** The placeholder stands: no conversation table, command or route. Blocks no row as long as it stays closed.
 
 - **Question.** The Engagement specification owns `Conversation` and `Message` with a `ConversationRetention` job. Does Wave 7 let a homeowner and their technician message each other in the app?
 - **Why.** No client row in any wave shows it (outline G-11). Messaging raises moderation, off-platform contact, retention and safety questions, and Trust & Risk moderation is a synchronous dependency.
@@ -146,6 +168,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-12 Messaging consent and contact law (counsel; carried from counsel brief state-law item 5)
 
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): option A. Engineering drafted the counsel annex (`docs/01-business/founder-decisions/counsel-annex-messaging-2026-11.md`); the founder sends it. Counsel's answers are OPEN; the placeholder stands until they arrive.**
+
 - **Question.** For each channel the founder chooses: (i) which notifications are transactional and which would count as marketing; (ii) whether transactional email, text or push needs a separate consent, a record of consent, or only an opt-out, under federal and Texas rules; (iii) what a text message must say about stopping messages and how a "stop" reply must be honoured; (iv) whether quiet-hour or frequency limits are required by law; (v) whether a sixth consent type amending FD-14 statement 1 is needed; (vi) whether household members who did not book may be messaged about a job.
 - **Why.** FD-14's five consents cover media, audio, AI training, marketing and the waitlist, not transactional messaging; Engagement invariant 2 rechecks consent "before non-essential delivery" without defining essential (outline A-2). Counsel round 14 approved approaches but returned no messaging answer.
 - **Blocks.** Switching on any external channel for real people. Not the build.
@@ -155,6 +179,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-13 Advisory, disclaimer and message-content wording (counsel with the founder; FD-13 wording, safety wording precedent)
 
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): sent with the same annex. Counsel's answers are OPEN; the placeholder stands.**
+
 - **Question.** The wording of warranty and insurance content (OD-W7-04), maintenance content (OD-W7-05), the review request and its terms (OD-W7-06), the sign-off statement (OD-W7-07), and what a message preview may contain (address, technician name, safety or scope detail) per channel.
 - **Why.** Every consent, safety and disclaimer text is a placeholder marked "not for release" until counsel review (counsel brief); round 16 allows owner-reviewed interim wording in test environments only.
 - **Blocks.** Release to real people of FIX-HO-014, FIX-HO-016 and every template. Not the build.
@@ -163,6 +189,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** Templates render content-free notices; screens show interim wording only in test environments; the release composition refuses interim wording.
 
 ### OD-W7-14 Retention and deletion of engagement records (founder with counsel; FD-14 F-4, ADR-0017)
+
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): sent with the same annex. Counsel's answers are OPEN; the deferred retention class and the placeholder stand.**
 
 - **Question.** How long are notifications, delivery attempts, provider message ids, suppressions, reviews and contact addresses kept? What happens on account deletion and on erasure at the provider? Must a suppression ("never message this address") outlive the account?
 - **Why.** FD-14 statement 8 covers outbox and dedupe markers (30 days) but not engagement records; a provider keeps its own logs; ADR-0017 governs deletion with holds.
@@ -175,6 +203,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-15 Email provider criteria (owner picks; recorded by an ADR; precedent ADR-0016 and the AI evidence table)
 
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): the criteria above are adopted; engineering prepares the evidence table and the owner picks. No provider is chosen.**
+
 - **Question.** If OD-W7-03 includes email, which criteria must a provider meet before the owner picks one?
 - **Why.** Vendor SDKs sit behind adapters (Constitution section 14); provider choices are explicitly unresolved (section 33); the AI choice went through an evidence table, a founder pick and ADR-0016.
 - **Blocks.** Proposed FIX-ENG-006 (email adapter).
@@ -184,6 +214,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-16 SMS provider criteria (owner picks; only if OD-W7-03 includes SMS)
 
+**Deferred 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): not needed in Wave 7, because OD-W7-03 chose no text messages.**
+
 - **Question.** If SMS is chosen, which criteria apply?
 - **Why.** As OD-W7-15, plus phone-number handling.
 - **Blocks.** The SMS adapter in proposed FIX-ENG-006; the phone field in proposed FIX-ID-008.
@@ -192,6 +224,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** No SMS anywhere.
 
 ### OD-W7-17 Web push approach (owner; only if OD-W7-03 includes push)
+
+**Deferred 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): not needed in Wave 7, because OD-W7-03 chose no phone push.**
 
 - **Question.** If push is chosen, does Fixora send through the browsers' own push services with its own keys, or through a third-party push vendor, and which platforms must it reach?
 - **Why.** Push needs the service worker (FIX-HO-018); whether an iPhone user receives web push without installing the PWA, and with what permission flow, is a platform behaviour engineering has not verified.
@@ -204,6 +238,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-18 The Wave 7 notification catalogue and the preference vocabulary (lead; closes IDN2-F2)
 
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): option A.**
+
 - **Question.** Which events become which notices, for whom, critical or not, and which may a person turn off? Which topic keys does Customer & Identity accept (today only `marketing`)?
 - **Why.** Engagement's consumed-event list and the app specifications disagree (outline A-1); IDN2-F2 waits for this.
 - **Blocks.** FIX-ENG-002 (planned for build), FIX-ENG-004, FIX-HO-017, FIX-VS-010.
@@ -212,6 +248,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** No notice is created for any event; the topic vocabulary stays `marketing` only.
 
 ### OD-W7-19 Delivery-failure fallback before Operations exists (lead with the owner; precedent OD-W5-02)
+
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): option A.**
 
 - **Question.** Engagement invariant 6 and section 20 send critical failures to an `OpsCase`, but Operations is Wave 8. What does a person use until then?
 - **Why.** FIX-ENG-005 and FIX-VS-010 need a fallback to prove.
@@ -222,6 +260,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-20 Homeowner PWA install, update and offline reads (lead; privacy for device data)
 
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): option A.**
+
 - **Question.** When is the install prompt offered? Which reads may the homeowner app keep for offline viewing (FIX-HO-019), and how long?
 - **Why.** Client Experience Standard sections 10 to 14; the never-cache list; Homeowner App Specification section 11 ("app shell and selected safe reads").
 - **Blocks.** FIX-HO-018, FIX-HO-019.
@@ -231,6 +271,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W7-21 Homeowner analytics and accessibility baseline (lead; precedent OD-W5-16)
 
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): option A.**
+
 - **Question.** Which funnel events (Homeowner App Specification section 15) are emitted, carrying what, and kept how long? Which accessibility checks gate the build?
 - **Why.** No analytics vendor is chosen; FIX-HO-001 already defined four funnel event names with no pipeline.
 - **Blocks.** FIX-HO-020.
@@ -239,6 +281,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** Only the A fields are emitted; nothing leaves the observability abstraction; no numeric target is set.
 
 ### OD-W7-22 How the twin records facts from a completed job (lead with the specification owner; outline A-4, A-5)
+
+**Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): option A.**
 
 - **Question.** A consumer (a system actor) receives `TECHNICIAN_FINDING_RECORDED` or `PART_INSTALLED`; the Home Intelligence amendment says a confirming-source fact is always recorded by a `user` actor. How is the fact recorded? Which source may supersede which (OD-HOME-003-03)? How is replaced equipment kept (FIX-HOME-001 OI-1)?
 - **Why.** Without an answer FIX-HOME-008 either breaks the amendment or records nothing confirmed.

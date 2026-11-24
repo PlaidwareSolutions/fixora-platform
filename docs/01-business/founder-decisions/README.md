@@ -5,6 +5,7 @@ This folder records the founder decisions of the Founder Decision Register (`doc
 | ID | Decision | Decided | Record | Counsel review |
 |---|---|---|---|---|
 | FD-01 | Launch corridor and initial communities | 2026-11-01 | [FD-01-launch-corridor.md](FD-01-launch-corridor.md) | Not required; sales tax obligations to an advisor |
+| FD-13 | Warranty and insurance advisory language | 2026-11-23, rule level only (founder round 19) | [FD-13-warranty-insurance-language.md](FD-13-warranty-insurance-language.md) | Required before release: counsel approves the wording before real users |
 | FD-14 | Data retention, deletion and media consent | 2026-11-01; amended 2026-11-02 (a fifth consent, for the waitlist) | [FD-14-retention-consent.md](FD-14-retention-consent.md) | Recommended before beta; checklist in the record |
 | OD-HO-001-04 | Identity provider (Stytch), sign-in methods, MFA, recent sign-in and session rules (with Z-7, OD-ID-002-02/-03/-04) | 2026-11-02/03 | [OD-HO-001-04-identity-provider.md](OD-HO-001-04-identity-provider.md) | Counsel brief question 1.4 applies (deletion at the provider) |
 

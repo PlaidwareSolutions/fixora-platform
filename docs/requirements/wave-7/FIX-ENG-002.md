@@ -1,8 +1,8 @@
 # FIX-ENG-002 - Engagement: command/query application layer
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 03 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`).
+**Sequence:** 03 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
 **Priority:** P0
 **Owner:** engagement
 **Participating domains:** Engagement, Customer & Identity (consent and preference port)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-ENG-001, FIX-ENG-003, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012
 **Required reading:** Engagement Domain Specification (`docs/04-domains/09-engagement.md`), sections 6 to 8, 11, 14, 15, 18; Customer & Identity Domain Specification (consent, `CommunicationPreference`, invariant 4); API and Contract Specification section 13 (`GET /api/v1/notifications`); Client Experience Standard section 19; FD-14 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`); ADR-0010, ADR-0011, ADR-0012, ADR-0014; FIX-ID-002 record (follow-up IDN2-F2); `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -86,7 +86,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- External channels and provider adapters (proposed FIX-ENG-006).
+- External channels and provider adapters (FIX-ENG-006).
 - The consumers that create notifications from events (FIX-ENG-004).
 - The homeowner screens (FIX-HO-017).
 - Referrals and conversations unless OD-W7-06 and OD-W7-11 bring them in.

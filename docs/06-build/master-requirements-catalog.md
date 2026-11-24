@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 227  
+**Total catalog items:** 231  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -83,6 +83,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ID-005` | Customer & Identity: authorization, policy, audit and failure tests | Domain | 1 | customer-identity | - | FIX-ID-002 | P0 |
 | `FIX-ID-006` | Customer & Identity: homeowner privacy controls and data export | Domain | 2 | customer-identity | Homeowner | FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001,FIX-DIAG-004,FIX-DIAG-008,FIX-DATA-007,FIX-RISK-002 | P0 |
 | `FIX-ID-007` | Customer & Identity: organization membership, partner roles and invitations (W3-C1) | Domain | 3 | customer-identity | - | FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-SUP-001 | P0 |
+| `FIX-ID-008` | Customer & Identity: contact addresses for delivery | Domain | 7 | customer-identity | - | FIX-ID-002, FIX-ID-004, FIX-ID-005, FIX-ID-006 | P1 |
 | `FIX-HOME-001` | Home Intelligence: schema, aggregate and repository foundation | Domain | 1 | home-intelligence | - | - | P0 |
 | `FIX-HOME-002` | Home Intelligence: command/query application layer | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
 | `FIX-HOME-003` | Home Intelligence: state-machine and invariant enforcement | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
@@ -90,6 +91,8 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-HOME-005` | Home Intelligence: authorization, policy, audit and failure tests | Domain | 1 | home-intelligence | - | FIX-HOME-002 | P0 |
 | `FIX-HOME-006` | Home Intelligence: geography, market model and out-of-area waitlist | Domain | 1 | home-intelligence | - | FIX-HOME-001,FIX-HOME-002,FIX-ID-002 | P0 |
 | `FIX-HOME-007` | Home Intelligence: automatic waitlist removal (FIX-HOME-005 part B) | Domain | 2 | home-intelligence | - | FIX-HOME-005,FIX-ID-004,FIX-RISK-002 | P0 |
+| `FIX-HOME-008` | Home Intelligence: completed-work learning consumers, service history and installed-part projections | Domain | 7 | home-intelligence | - | FIX-HOME-002, FIX-HOME-003, FIX-HOME-004, FIX-HOME-005, FIX-EVT-004, FIX-SVC-004 | P0 |
+| `FIX-HOME-009` | Home Intelligence: warranty and maintenance records | Domain | 7 | home-intelligence | - | FIX-HOME-002, FIX-HOME-003, FIX-HOME-004, FIX-HOME-005 | P1 |
 | `FIX-DIAG-001` | Diagnosis & AI: schema, aggregate and repository foundation | Domain | 2 | diagnosis-ai | - | FIX-SEC-003,FIX-DATA-002,FIX-DATA-003,FIX-DATA-004,FIX-ID-001 | P0 |
 | `FIX-DIAG-002` | Diagnosis & AI: command/query application layer | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001,FIX-DIAG-003,FIX-ID-002,FIX-HOME-002,FIX-RISK-002,FIX-API-003,FIX-API-004,FIX-DATA-004 | P0 |
 | `FIX-DIAG-003` | Diagnosis & AI: state-machine and invariant enforcement | Domain | 2 | diagnosis-ai | - | FIX-DIAG-001 | P0 |
@@ -131,11 +134,12 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-RISK-011` | Trust & Risk: fraud signals | Domain | 6 | trust-risk | - | FIX-RISK-002,FIX-COM-004 | P1 |
 | `FIX-RISK-012` | Trust & Risk: manual overrides | Domain | 3 | trust-risk | - | FIX-RISK-010, FIX-RISK-013, ADR-0014 | P1 |
 | `FIX-RISK-013` | Trust & Risk: compliance decisions | Domain | 3 | trust-risk | - | FIX-RISK-002, FIX-RISK-010, FIX-SUP-004 | P0 |
-| `FIX-ENG-001` | Engagement: schema, aggregate and repository foundation | Domain | 7 | engagement | - | - | P0 |
-| `FIX-ENG-002` | Engagement: command/query application layer | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
+| `FIX-ENG-001` | Engagement: schema, aggregate and repository foundation | Domain | 7 | engagement | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012 | P0 |
+| `FIX-ENG-002` | Engagement: command/query application layer | Domain | 7 | engagement | - | FIX-ENG-001, FIX-ENG-003, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012 | P0 |
 | `FIX-ENG-003` | Engagement: state-machine and invariant enforcement | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
-| `FIX-ENG-004` | Engagement: canonical events and consumers | Domain | 7 | engagement | - | FIX-ENG-002,FIX-EVT-002 | P0 |
-| `FIX-ENG-005` | Engagement: authorization, policy, audit and failure tests | Domain | 7 | engagement | - | FIX-ENG-002 | P0 |
+| `FIX-ENG-004` | Engagement: canonical events and consumers | Domain | 7 | engagement | - | FIX-ENG-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-ID-006, FIX-DIAG-004, FIX-FUL-004, FIX-SVC-004 | P0 |
+| `FIX-ENG-005` | Engagement: authorization, policy, audit and failure tests | Domain | 7 | engagement | - | FIX-ENG-002, FIX-ENG-004, FIX-ID-005, FIX-RISK-002 | P0 |
+| `FIX-ENG-006` | Engagement: delivery channels, provider adapters and delivery webhooks | Domain | 7 | engagement | - | FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-PLAT-008, FIX-API-005, FIX-SEC-001, FIX-ID-008 | P1 |
 | `FIX-GROW-001` | Growth & Demand Orchestration: schema, aggregate and repository foundation | Domain | 9 | growth | - | - | P0 |
 | `FIX-GROW-002` | Growth & Demand Orchestration: command/query application layer | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
 | `FIX-GROW-003` | Growth & Demand Orchestration: state-machine and invariant enforcement | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
@@ -163,9 +167,9 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-VS-005` | Service execution end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-HO-011, FIX-VS-004 | P0 |
 | `FIX-VS-006` | Scope change approval end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-VS-005, FIX-TECH-009, FIX-HO-012 | P0 |
 | `FIX-VS-007` | Payment + payout foundation end-to-end | Vertical Slice | 6 | commerce | Homeowner/Technician/Ops | FIX-COM-001,FIX-VS-006 | P0 |
-| `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005,FIX-HOME-004 | P0 |
+| `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-HO-015 | P0 |
 | `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001 | P0 |
-| `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | All | FIX-ENG-001 | P0 |
+| `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | Homeowner | FIX-ENG-001, FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004 | P0 |
 | `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001,FIX-ENG-005 | P0 |
 | `FIX-VS-012` | Partner integration/webhook flow | Vertical Slice | 10 | ecosystem | Management | FIX-ECO-001 | P0 |
 | `FIX-HO-001` | Authentication and household entry | Client | 1 | platform | Homeowner | - | P0 |
@@ -181,13 +185,13 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-HO-011` | Current scope review | Client | 5 | platform | Homeowner | FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-HO-009, FIX-TECH-008 | P1 |
 | `FIX-HO-012` | Scope-change approval/rejection | Client | 5 | platform | Homeowner | FIX-HO-011, FIX-TECH-009, FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-ID-005, ADR-0014 | P1 |
 | `FIX-HO-013` | Payment authorization/status | Client | 6 | platform | Homeowner | - | P1 |
-| `FIX-HO-014` | Completion/signoff | Client | 7 | platform | Homeowner | - | P1 |
-| `FIX-HO-015` | Service history | Client | 7 | platform | Homeowner | - | P1 |
-| `FIX-HO-016` | Maintenance and warranty center | Client | 7 | platform | Homeowner | - | P1 |
-| `FIX-HO-017` | Notifications/preferences | Client | 7 | platform | Homeowner | - | P1 |
-| `FIX-HO-018` | PWA install/update behavior | Client | 7 | platform | Homeowner | - | P1 |
-| `FIX-HO-019` | Offline/read-only resilience | Client | 7 | platform | Homeowner | - | P1 |
-| `FIX-HO-020` | Accessibility and analytics baseline | Client | 7 | platform | Homeowner | - | P1 |
+| `FIX-HO-014` | Completion/signoff | Client | 7 | platform | Homeowner | FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-TECH-012, FIX-HO-011, FIX-ID-005, ADR-0014, FIX-ENG-002, FIX-ENG-005 | P1 |
+| `FIX-HO-015` | Service history | Client | 7 | platform | Homeowner | FIX-HOME-008, FIX-HO-003, FIX-ID-005 | P1 |
+| `FIX-HO-016` | Maintenance and warranty center | Client | 7 | platform | Homeowner | FIX-HOME-009, FIX-HO-003 | P1 |
+| `FIX-HO-017` | Notifications/preferences | Client | 7 | platform | Homeowner | FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ID-002, FIX-HO-001 | P1 |
+| `FIX-HO-018` | PWA install/update behavior | Client | 7 | platform | Homeowner | FIX-HO-001 | P1 |
+| `FIX-HO-019` | Offline/read-only resilience | Client | 7 | platform | Homeowner | FIX-HO-018, FIX-HO-003, FIX-HO-015 | P1 |
+| `FIX-HO-020` | Accessibility and analytics baseline | Client | 7 | platform | Homeowner | FIX-HO-014, FIX-HO-015, FIX-HO-016, FIX-HO-017, FIX-HO-018, FIX-HO-019, FIX-OBS-002 | P1 |
 | `FIX-HO-021` | Password sign-up, email verification, password reset and passkey registration | Client | 2 | platform | Homeowner | FIX-HO-001,FIX-ID-005,FIX-SEC-002 | P0 |
 | `FIX-TECH-001` | Authentication and technician context | Client | 3 | platform | Technician | FIX-HO-001, FIX-SUP-002, FIX-ID-005, FIX-ID-007, ADR-0013, ADR-0014 | P0 |
 | `FIX-TECH-002` | Job-offer inbox | Client | 4 | platform | Technician | FIX-FUL-001, FIX-FUL-002, FIX-FUL-003, FIX-FUL-004, FIX-FUL-005, FIX-SUP-005, FIX-TECH-001 | P0 |
@@ -268,6 +272,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - Completed requirements remain in the catalog.
 - 2026-11-04 (owner-approved, Wave 2 plan): 6 rows added (FIX-DIAG-006, FIX-DIAG-007, FIX-DIAG-008, FIX-HOME-007, FIX-EVT-003B, FIX-HO-021; 219 to 225); FIX-OPSW-001 and FIX-OPSW-005 moved from Wave 8 to Wave 2; the Wave 2 dependency columns now carry the specification-derived dependencies (FIX identifiers). No ID was reused or renumbered.
 - 2026-11-07 (owner-approved, founder decision round 7, item 1): 2 rows added (FIX-SEC-004, Wave 2, staff sign-in hardening; FIX-ID-007, Wave 3, the Identity organization row W3-C1; 225 to 227). Wave totals are now `0=41,1=21,2=21,3=26,4=11,5=22,6=11,7=14,8=30,9=15,10=6,11=9`. No other row changed; W3-C2 to W3-C5 remain proposals. No ID was reused or renumbered.
+- 2026-11-23 (owner-approved, founder round 19, OD-W7-01): 4 Wave 7 rows added (FIX-ID-008, FIX-HOME-008, FIX-HOME-009, FIX-ENG-006; corrections W7-C5 to W7-C8; 227 to 231, Wave 7 from 14 to 18); the Wave 7 dependency columns now carry the real dependencies (W7-C1 to W7-C4) and FIX-VS-010's clients read Homeowner (W7-C4). No ID was reused or renumbered.
 
 # 5. Implementation Order
 

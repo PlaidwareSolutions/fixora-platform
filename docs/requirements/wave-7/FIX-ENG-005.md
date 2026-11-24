@@ -1,8 +1,8 @@
 # FIX-ENG-005 - Engagement: authorization, policy, audit and failure tests
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 05 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`). Runs on FIX-ENG-004 Part A; Part B's consumers join its duplicate-delivery battery as they land.
+**Sequence:** 05 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Runs on FIX-ENG-004 Part A; Part B's consumers join its duplicate-delivery battery as they land.
 **Priority:** P0
 **Owner:** engagement
 **Participating domains:** Engagement
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-ENG-002, FIX-ENG-004, FIX-ID-005, FIX-RISK-002
 **Required reading:** Engagement Domain Specification (`docs/04-domains/09-engagement.md`), sections 6, 15, 17, 20, 22; Architecture Constitution sections 21 to 24; ADR-0010, ADR-0011, ADR-0012, ADR-0014; FIX-SVC-005 and FIX-FUL-005 records (the pattern); `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -84,7 +84,7 @@ Set by the plan: the battery is the acceptance criteria.
 
 ## Out of Scope
 
-- Live provider tests (proposed FIX-ENG-006, FIX-VS-010 Part 2).
+- Live provider tests (FIX-ENG-006, FIX-VS-010 Part 2).
 - The homeowner screens (FIX-HO-017).
 
 ## Open Decisions

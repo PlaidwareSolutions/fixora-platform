@@ -1,0 +1,101 @@
+# FIX-ENG-006 - Engagement: delivery channels, provider adapters and delivery webhooks
+
+**Status:** READY
+**Wave:** 7 - Completion / Digital Twin Learning / Engagement
+**Sequence:** 07 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C7 in founder round 19. Email only; may merge switched off.
+**Priority:** P1
+**Owner:** engagement
+**Participating domains:** Engagement, Customer & Identity (contact-address port)
+**Client applications:** -
+**Dependencies:** FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-PLAT-008, FIX-API-005, FIX-SEC-001, FIX-ID-008
+**Required reading:** Engagement Domain Specification (`docs/04-domains/09-engagement.md`), sections 6, 16 to 18; Initial Deployment Specification sections 16 and 43 (`EmailProvider`); Railway and Cloudflare Deployment Manifest (`EMAIL_PROVIDER_*`); Architecture Constitution sections 14, 23, 33; `platform/adapters` and `platform/webhooks` READMEs; ADR-0016 and the AI vendor evidence table (the selection precedent); FIX-DIAG-007 record (adapter merged switched off); `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
+
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Add email as a delivery channel behind a provider-neutral port, with a provider the owner picks from an evidence table, so Engagement can deliver email once counsel and the founder allow it, and never before.
+
+## User / Actor
+
+System: Engagement's delivery jobs and the provider's delivery-status webhook.
+
+## Preconditions
+
+- Every dependency is DONE.
+- The real adapter needs the owner's provider pick from the evidence table (OD-W7-15) recorded by a new ADR; until then only the port and a test double are built.
+- Switching email on for real people needs counsel's answers (OD-W7-12, OD-W7-13) and the founder's go.
+
+## Primary Flow
+
+1. Define the `EmailProvider` port (Initial Deployment Specification section 43) under the FIX-PLAT-008 conventions, with a test double that never delivers.
+2. Wire `SendNotification` and `RetryDelivery` to the email channel: the recipient address read from Customer & Identity's port (FIX-ID-008) at delivery time, consent, preference and suppression rechecked, an idempotency key per send.
+3. Add the delivery-status webhook under `/webhooks/messaging/<provider>` through FIX-API-005 (verification, dedupe on the provider event id) and `ProcessProviderDeliveryWebhook`, recording `RecordDeliveryStatus`; bounces and complaints create suppressions.
+4. After the pick and its ADR: the real adapter, its configuration section and secrets (`EMAIL_PROVIDER_*`), merged with the provider set to none in every environment; activation is a reviewed change at the owner's cue.
+
+## Business Rules / Invariants
+
+- No vendor SDK outside the adapter (Constitution section 14); provider ids are metadata (invariant 5).
+- A timeout or ambiguous answer is never recorded as delivered (section 17).
+- Email bodies follow the content-minimised templates of OD-W7-13; no address, price, safety or scope detail beyond what counsel allows.
+- No SMS or push adapter is built (OD-W7-03).
+- Nothing is sent to a real address before counsel's answers and the founder's go; test environments use test addresses and the provider's test mode only.
+
+## Policy Decisions
+
+Quiet hours and frequency (OD-W7-10, OPEN) are read from versioned configuration; with none configured, no external message is sent.
+
+## Authorization
+
+None for users; the webhook is authenticated by the provider's signature only.
+
+## API Contracts
+
+The webhook route (not part of the public API surface); no user route.
+
+## Events Published
+
+`NOTIFICATION_SENT`, `NOTIFICATION_DELIVERED`, `NOTIFICATION_FAILED`, `SUPPRESSION_CREATED` for the email channel (registered by FIX-ENG-004).
+
+## Events Consumed
+
+None new.
+
+## Background Jobs
+
+`SendNotification`, `RetryDelivery` (email path), `ProcessProviderDeliveryWebhook`.
+
+## Data Changes
+
+Configuration sections and secrets; delivery-attempt metadata; no new domain table unless the plan shows one is needed.
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Set by the plan, following the FIX-DIAG-007 and FIX-API-005 records. Delivery failures reach the OD-W7-19 fallback.
+
+## Acceptance Criteria
+
+- [ ] The port and the test double exist; no test touches the network.
+- [ ] A duplicate provider callback is applied once; an unsigned or wrongly signed callback is refused.
+- [ ] A bounce or complaint creates a suppression and stops later sends to that recipient.
+- [ ] With the provider set to none, no email leaves any environment (tested).
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- SMS and web push (not in Wave 7).
+- Marketing email (Growth, Wave 9).
+- Choosing the provider (the owner's pick, OD-W7-15).
+
+## Open Decisions
+
+OD-W7-10, OD-W7-12, OD-W7-13, OD-W7-14, OD-W7-15 (provider not chosen).
+
+Register: `docs/execution/wave-7/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.

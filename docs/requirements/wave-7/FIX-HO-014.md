@@ -1,8 +1,8 @@
 # FIX-HO-014 - Completion/signoff
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 07 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`). The review prompt, if reviews are in, is a second part after FIX-ENG-005.
+**Sequence:** 10 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). The review prompt, if reviews are in, is a second part after FIX-ENG-005.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Service Execution through the API; Engagement for the review part
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-TECH-012, FIX-HO-011, FIX-ID-005, ADR-0014; review part: FIX-ENG-002, FIX-ENG-005
 **Required reading:** Homeowner App Specification (sections 5, 7 journey 6, 10, 11, 14, 16, 17); Service Execution Domain Specification sections 5 to 8; API and Contract Specification section 13 (`POST /api/v1/work-orders/{id}/signoff`); Client Experience Standard; FIX-HO-011 and FIX-HO-012 drafts or records (Wave 5); ADR-0012, ADR-0013, ADR-0014; Wave 5 founder decisions OD-W5-05, OD-W5-09, OD-W5-10 (`docs/execution/wave-5/founder-decisions-needed.md`); `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

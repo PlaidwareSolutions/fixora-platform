@@ -1,8 +1,8 @@
 # FIX-ENG-004 - Engagement: canonical events and consumers
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 04 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`). Two parts: Part A for producers merged today, Part B for Service Execution's events after FIX-SVC-004.
+**Sequence:** 04 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Two parts: Part A for producers merged today, Part B for Service Execution's events after FIX-SVC-004.
 **Priority:** P0
 **Owner:** engagement
 **Participating domains:** Engagement, Customer & Identity, Diagnosis & AI, Marketplace Fulfillment, Service Execution (event producers)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-ENG-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-ID-006, FIX-DIAG-004, FIX-FUL-004; Part B: FIX-SVC-004
 **Required reading:** Engagement Domain Specification (`docs/04-domains/09-engagement.md`), sections 9, 10, 16, 17, 20; Canonical Event Catalog; `contracts/events/README.md` and `registry.json`; Initial Deployment Specification section 16 (`notifications` jobs); ADR-0011, ADR-0017; FIX-SVC-004, FIX-FUL-004 and FIX-ID-006 records (FIX-ID-006 decision C11; FIX-FUL-004 hand-off H-7); `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -31,7 +31,7 @@ System: outbox dispatcher, consumers and jobs.
 2. Part A: consume the events of the notification catalogue whose producers are merged (`DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_ASSIGNED`, `APPOINTMENT_SCHEDULED`, `PRIVACY_EXPORT_READY`, by specification amendment for the last), and the projection and deletion events `CONSENT_WITHDRAWN`, `COMMUNICATION_PREFERENCE_CHANGED` and `USER_DELETION_DUE` (ADR-0017).
 3. Part B: consume `SCOPE_CHANGE_REQUESTED`, `WORK_COMPLETED` and the further Service Execution events the catalogue names (for example `SCOPE_CHANGE_APPROVED`, `SCOPE_CHANGE_REJECTED`, `CUSTOMER_SIGNED_OFF`).
 4. `PAYMENT_CAPTURED`, `PAYOUT_FAILED` (Commerce, Wave 6, not yet planned) and `CAMPAIGN_SEND_REQUESTED` (Growth, Wave 9) have no producer: their consumers are not built and the hand-off is recorded (W7-C10).
-5. Implement `SendNotification` and `RetryDelivery` for the in-app channel with idempotency, retry, timeout, backoff, terminal failure and the Ops escalation of OD-W7-19; `ProcessProviderDeliveryWebhook` waits for proposed FIX-ENG-006; `RequestReview` only if reviews are in; `ConversationRetention` only if conversations are in.
+5. Implement `SendNotification` and `RetryDelivery` for the in-app channel with idempotency, retry, timeout, backoff, terminal failure and the Ops escalation of OD-W7-19; `ProcessProviderDeliveryWebhook` waits for FIX-ENG-006; `RequestReview` only if reviews are in; `ConversationRetention` only if conversations are in.
 
 ## Business Rules / Invariants
 
@@ -87,7 +87,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- External channels and the provider delivery webhook (proposed FIX-ENG-006).
+- External channels and the provider delivery webhook (FIX-ENG-006).
 - Payment and campaign consumers (Wave 6, Wave 9).
 - Technician notices unless OD-W7-18 adds them.
 

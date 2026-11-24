@@ -1,16 +1,16 @@
 # FIX-HO-015 - Service history
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 08 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`).
+**Sequence:** 11 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Home Intelligence through the API
 **Client applications:** Homeowner
-**Dependencies:** FIX-HOME-008 (proposed, correction W7-C5), FIX-HO-003, FIX-ID-005
+**Dependencies:** FIX-HOME-008, FIX-HO-003, FIX-ID-005
 **Required reading:** Homeowner App Specification (sections 4, 5, 7 journey 6, 11, 16, 17); Home Intelligence Domain Specification sections 3, 6 (invariant 6), 8, 18 and amendments; FD-14 statements 2 and 6 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`); Client Experience Standard; FIX-HO-003 record; ADR-0011, ADR-0012, ADR-0013; `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -81,7 +81,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- The projection itself (proposed FIX-HOME-008).
+- The projection itself (FIX-HOME-008).
 - Warranties and maintenance (FIX-HO-016).
 - Documents and manuals (FD-14 F-4).
 

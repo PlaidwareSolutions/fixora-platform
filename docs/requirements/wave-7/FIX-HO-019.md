@@ -1,8 +1,8 @@
 # FIX-HO-019 - Offline/read-only resilience
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 12 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`).
+**Sequence:** 16 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** None (client only)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-HO-018, FIX-HO-003, FIX-HO-015
 **Required reading:** Homeowner App Specification (sections 11, 12, 14, 17); Client Experience Standard sections 10, 12, 14, 26, 31; Architecture Constitution section 17; FIX-HO-003 and FIX-HO-005 records; FIX-HO-018 record; ADR-0013; `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

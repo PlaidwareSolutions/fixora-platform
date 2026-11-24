@@ -1,8 +1,8 @@
 # FIX-HO-017 - Notifications/preferences
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 10 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`). Needs no Wave 5 row: it may follow FIX-ENG-005 directly.
+**Sequence:** 13 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Needs no Wave 5 row: it may follow FIX-ENG-005 directly.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Engagement and Customer & Identity through the API
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ID-002, FIX-HO-001
 **Required reading:** Homeowner App Specification (sections 4, 8, 13, 16, 17); Client Experience Standard sections 19 and 20; Engagement Domain Specification sections 6 to 8; Customer & Identity Domain Specification (`CommunicationPreference`, invariant 4); FD-14 statement 1; FIX-ID-002 and FIX-ID-006 records; ADR-0012, ADR-0013, ADR-0014; `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -83,8 +83,8 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Email, SMS or push delivery (proposed FIX-ENG-006).
-- Contact-address entry and verification (proposed FIX-ID-008).
+- Email delivery (FIX-ENG-006); SMS and push are not in Wave 7 (OD-W7-03).
+- Contact-address entry and verification (FIX-ID-008).
 - Technician, contractor and operations notification screens.
 
 ## Open Decisions

@@ -1,8 +1,8 @@
 # FIX-HO-018 - PWA install/update behavior
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 06 of 14 (PROPOSED; see `docs/execution/wave-7/execution-sequence.md`). No domain dependency: may start as soon as the wave opens, beside Wave 5 if OD-W7-02 allows.
+**Sequence:** 08 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). No domain dependency: may start as soon as the wave opens, beside Wave 5 if OD-W7-02 allows.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** None (client only)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-HO-001
 **Required reading:** Homeowner App Specification (sections 1, 11, 17 to 22); Client Experience Standard sections 9 to 11, 14, 32; Architecture Constitution section 17; FIX-HO-001 record; FIX-TECH-015 draft or record (Wave 5, the same behaviour for the technician app); ADR-0013; `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
-> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **DRAFT: the Wave 7 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 5 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, proposals). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -36,7 +36,7 @@ Homeowners and household members.
 
 - Never cache payment state, scope approvals, eligibility or policy decisions, privileged responses or signed media URLs (section 10).
 - A new service worker never silently interrupts a critical workflow: scope approval (FIX-HO-012), sign-off (FIX-HO-014), media capture and upload (FIX-HO-005), and payment when it exists.
-- The service worker requests no push permission; push is proposed FIX-ENG-006 and OD-W7-17.
+- The service worker requests no push permission; push is not in Wave 7 (OD-W7-03).
 - Update failures are telemetry (section 11, item 7).
 
 ## Policy Decisions
@@ -84,7 +84,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Out of Scope
 
 - Offline reads beyond the app shell (FIX-HO-019).
-- Push notifications (proposed FIX-ENG-006).
+- Push notifications (not in Wave 7, OD-W7-03).
 
 ## Open Decisions
 
