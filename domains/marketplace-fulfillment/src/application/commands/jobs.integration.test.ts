@@ -251,7 +251,8 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     const a = world.technician();
     world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
     const id = await book();
-    const { 'fulfillment.matching': _absent, ...withoutMatching } = ALL;
+    const withoutMatching = { ...ALL };
+    delete withoutMatching['fulfillment.matching'];
     const worker = world.buildWorker({ active: withoutMatching });
     expect(summaryOf(await run(worker.matchServiceRequest)).failed).toBe(0);
     expect(await world.offersOf(id)).toEqual([]);
@@ -266,7 +267,8 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
   test('FIX-FUL-009 D-4: with no active freshness policy no offer is made either', async () => {
     const a = world.technician();
     const seeded = await readyToOffer([a.technicianId]);
-    const { 'fulfillment.eligibility-freshness': _absent, ...withoutFreshness } = ALL;
+    const withoutFreshness = { ...ALL };
+    delete withoutFreshness['fulfillment.eligibility-freshness'];
     const worker = world.buildWorker({ active: withoutFreshness });
     await run(worker.dispatchRetry);
     expect(await world.offersOf(seeded.requestId)).toEqual([]);

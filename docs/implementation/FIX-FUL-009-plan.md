@@ -79,6 +79,30 @@ New: `domains/marketplace-fulfillment/src/application/ports/eligibility-sources.
 Changed: the domain's `contracts/application.ts`, `application/commands/jobs.ts`, `application/ports/candidate-pool.ts` (comment), `jobs.integration.test.ts`, `part-b.test-support.ts`; `apps/api/src/composition/fulfillment.ts` (now forwarding only), its unit test and guard, `apps/api/src/bootstrap.ts` (the shared list limit and region check), `apps/api/src/test-support/worker-process.ts` (extra variables); `apps/worker/src/fulfillment-config.ts`, `bootstrap.ts`, `bootstrap.test.ts`, `bootstrap.integration.test.ts`, `.env.example` (root and worker); `deploy/railway/development.json`, `staging.json`, `scripts/railway/rules.mjs`, `manifest.test.mjs`; `docs/04-domains/05-marketplace-fulfillment.md` (amendment), `docs/runbooks/dispatch-staging-run.md` (phases 1, 2, 4, 5, 9, 10, 11, B11, evidence, known limits, R-9), `docs/implementation/FIX-FUL-004-plan.md` (H-2 taken), the requirement's status.
 No migration, no route, no permission, no event, no system actor, no policy definition.
 
-## 7. Completion record
+## 7. Break-by-hand table
 
-Filled in at hand-back (section 8). DONE only by the reconciliation after merge to `main`.
+Each rule was broken once in the source (the domain rebuilt where the named suite reads its build), the named suite run against PostgreSQL 16 (`fixora_test_ful009`, Redis database 2), and the change reverted with `git checkout`; all eleven failed as they must.
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| 1 | The worker's composition module differs from the API's by one character | `fulfillment-eligibility-assembly.test.ts` "the worker composes the same module, byte for byte" |
+| 2 | A second worker module names `techniciansForTrade` | same guard, "no other non-test source outside Supply names them" |
+| 3 | A superseded step is recorded as a failure | `jobs.integration.test.ts` "D-6: a step another actor overtook is superseded" and "two workers and a staff member ... (5 rounds)" |
+| 4 | `MatchServiceRequest` makes no first offer | `jobs.integration.test.ts` "offered in ONE run" |
+| 5 | `true` in production is not refused | `fulfillment-config.test.ts` "true in production is a configuration error", `bootstrap.test.ts` "switched on in production is refused before anything opens" |
+| 6 | The switch defaults to on | `fulfillment-config.test.ts` "absent is off" |
+| 7 | An unknown rule reason maps to nothing | `fulfillment.test.ts` "a reason outside the vocabulary is a POLICY refusal" |
+| 8 | A rejecting requirement read is not caught | `fulfillment.test.ts` "a rejecting requirement-set read is a refusal" |
+| 9 | The technician's facts are cached across assessments | `fulfillment.test.ts` "assessOne reads the technician live at the decision" |
+| 10 | The Railway checker accepts any boolean text | `manifest.test.mjs` "a matching switch that is neither true nor false" |
+| 11 | `MatchServiceRequest` selects `MANUAL_DISPATCH` requests | `jobs.integration.test.ts` "a request in MANUAL_DISPATCH is left alone by every job" |
+
+## 8. Completion record (2026-11-24)
+
+**Status: complete on this branch; DONE only by the reconciliation after merge.**
+
+- **AC-1 met:** with the switch on, the real worker process takes a booking to the first technician's offer list in one run of `MatchServiceRequest` (about a minute in deployment), with no staff call before the technician's own acceptance.
+- **AC-2 met:** with the switch off (absent or `false`) both jobs log `fulfillment job deferred` and move nothing, now with the truthful reason `MATCHING_SWITCHED_OFF` (the message is unchanged; the old reason named a wiring that now exists).
+- **AC-3 met:** the guard proves one assembly (domain module), one composition (two byte-identical files) and that nothing else composes it.
+- **Pins moved (measured on this branch):** `scripts/railway/rules.mjs` `SECTION_SOURCES` 20 -> 21; `fixora-worker` variables in both manifests +1 (`FULFILLMENT_MATCHING_ENABLED`); the worker start line gains `fulfillment_matching`; the guard 2 -> 4 tests; `fulfillment.test.ts` 13 -> 18; the domain `jobs.integration.test.ts` 9 -> 16. Unchanged: routes, published operations (211), staff routes, permissions, events (88 registered contracts), system actors, declared policies (12), retention classes, the job list, migrations (none).
+- **Validation (real output):** `pnpm install --frozen-lockfile --offline` ok, `pnpm build` ok, `pnpm lint` 89/89, `pnpm format:check` ok, `pnpm typecheck` 87/87, `pnpm test:architecture` 30 passed, `contracts:validate` OK (211 operations), `test:contract` 45/45 tasks, `events:validate` OK, `check-planning-docs` OK (138 files), `workspace:test` 1401 passed; unit: Fulfillment 301, worker 93, api 972; integration: Fulfillment 373 in 20 files, worker 71 in 12 files, api 84 in 7 files (the four suites on the changed harness and composition, the new suite, VS-004 Part 1 20 passed and 2 expected fail); browser: `tech-002-offers` and `tech-003-accept-decline` on the technician project, 32 passed, the eight `tech-003` real-composition tests unmocked over the changed composition module.
