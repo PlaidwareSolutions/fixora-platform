@@ -1,6 +1,16 @@
 import type { Database } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
+import {
+  type EligibilityInput,
+  type EligibilityReason,
+  evaluateEligibility,
+} from '../../domain/state-machines/eligibility.js';
+import {
+  type AreaCoverage,
+  type CoverageArea,
+  coverageOfArea,
+} from '../../domain/state-machines/service-area-coverage.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { contractorRepository } from '../../infrastructure/repositories/contractor-repository.js';
 import { credentialRepository } from '../../infrastructure/repositories/credential-repository.js';
@@ -51,7 +61,43 @@ export interface TradeCandidates {
   readonly technicianIds: readonly string[];
 }
 
+/**
+ * What Fulfillment's one eligibility assembly reads of a technician for one area (FIX-FUL-009 review M3):
+ * ids, the skills and the declared availability, and Supply's own coverage answer for the area
+ * (`coverageOfArea`). No status, credential or zone crosses: Supply's rule judges those itself.
+ */
+export interface TechnicianMatchingFacts {
+  readonly technicianId: string;
+  readonly contractorId: string;
+  readonly skillIds: readonly string[];
+  readonly availability: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
+  readonly coverage: AreaCoverage;
+}
+
+/** The inputs from outside Supply that its eligibility rule needs (the caller reads them itself). */
+export type OutsideEligibilityInputs = Pick<
+  EligibilityInput,
+  'requirements' | 'blockState' | 'serviceArea' | 'now'
+>;
+
 export interface MarketplaceSupplyFacade {
+  /**
+   * FIX-FUL-009 review M3: the technician's ids, skills, availability and Supply's coverage answer for
+   * the area; `null` for an unknown technician or a malformed id. A failed read rejects.
+   */
+  technicianMatchingFacts(
+    technicianId: string,
+    area: CoverageArea,
+  ): Promise<TechnicianMatchingFacts | null>;
+  /**
+   * FIX-FUL-009 review M3: Supply's own eligibility rule (`evaluateEligibility`) over the technician's
+   * own rows (status, credentials, skills) and the outside inputs the caller read; the reasons are
+   * Supply's vocabulary. `null` for an unknown technician. A failed read rejects.
+   */
+  evaluateTechnicianEligibility(
+    technicianId: string,
+    outside: OutsideEligibilityInputs,
+  ): Promise<{ readonly eligible: boolean; readonly reasons: readonly EligibilityReason[] } | null>;
   /** The candidate list for a trade code: `null` for a trade Supply does not hold. A superset source. */
   techniciansForTrade(tradeCode: string, limit: number): Promise<TradeCandidates | null>;
   /** The eligibility facts of one technician; `null` for an unknown technician or a malformed id. */
@@ -100,6 +146,57 @@ export function createMarketplaceSupplyFacade(options: {
     throw new TypeError('createMarketplaceSupplyFacade: options.database must be a Database');
   }
   return Object.freeze({
+    async technicianMatchingFacts(technicianId: string, area: CoverageArea) {
+      if (!isUuid(technicianId)) return null;
+      return database.transaction(async (tx) => {
+        const aggregate = await technicianRepository.loadTechnician(tx, technicianId);
+        if (aggregate === undefined) return null;
+        const { technician } = aggregate;
+        const zones = [
+          ...(await serviceZoneRepository.listZones(tx, {
+            contractorId: technician.contractorId,
+            technicianId: technician.id,
+          })),
+          ...(await serviceZoneRepository.listZones(tx, {
+            contractorId: technician.contractorId,
+            technicianId: null,
+          })),
+        ];
+        return Object.freeze({
+          technicianId: technician.id,
+          contractorId: technician.contractorId,
+          skillIds: aggregate.skillIds,
+          availability: Object.freeze(
+            aggregate.availability.map((w) =>
+              Object.freeze({ startsAt: w.startsAt, endsAt: w.endsAt }),
+            ),
+          ),
+          coverage: coverageOfArea(zones, area),
+        });
+      });
+    },
+    async evaluateTechnicianEligibility(technicianId: string, outside: OutsideEligibilityInputs) {
+      if (!isUuid(technicianId)) return null;
+      return database.transaction(async (tx) => {
+        const aggregate = await technicianRepository.loadTechnician(tx, technicianId);
+        if (aggregate === undefined) return null;
+        const { technician } = aggregate;
+        const own = await credentialRepository.listCredentialsForTechnician(tx, technician.id);
+        const held = await credentialRepository.listCredentialsForContractor(
+          tx,
+          technician.contractorId,
+        );
+        const result = evaluateEligibility(technician.status, {
+          credentials: [...own, ...held],
+          skillIds: aggregate.skillIds,
+          requirements: outside.requirements,
+          blockState: outside.blockState,
+          serviceArea: outside.serviceArea,
+          now: outside.now,
+        });
+        return Object.freeze({ eligible: result.eligible, reasons: result.reasons });
+      });
+    },
     async techniciansForTrade(tradeCode: string, limit: number) {
       return database.transaction(async (tx) => {
         const trade = (await referenceRepository.listTrades(tx)).find(

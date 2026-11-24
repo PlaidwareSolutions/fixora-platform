@@ -1,61 +1,42 @@
 /**
- * The eligibility sources port (FIX-FUL-009 decision D-1; ADR-0011 S2, S6, P1, P2). The ONE assembly of
- * cross-domain eligibility for Fulfillment (`createCandidatePool`, `application/commands/
- * candidate-assembly.ts`) reads the other domains only through these sources, each a single read at
- * depth 1 that a composition root forwards to the provider's own facade, reader or pure rule:
+ * The eligibility sources (FIX-FUL-009 decision D-1 and review M2/M3; ADR-0011 S2, S6, P1, P2 and its
+ * Wave 4 amendment). The ONE assembly of cross-domain eligibility for Fulfillment (`createCandidatePool`,
+ * `application/commands/candidate-assembly.ts`) reads the other domains only through these sources,
+ * each one read at depth 1 that a composition root forwards to the provider's own facade or reader.
+ * Every rule stays with its owner: Supply answers its own coverage rule and its own eligibility rule
+ * (reasons in Supply's vocabulary, opaque codes here), Trust & Risk its requirement set and block state,
+ * Home Intelligence whether a region exists. The manifest declares each source as a port
+ * (`domains/marketplace-fulfillment/manifest.yaml`, `ports`).
  *
- * - `tradeCandidates` and `technicianFacts`: Marketplace Supply's plain facts (a superset list and one
- *   technician's own rows);
- * - `requirementSet` and `blockState`: Trust & Risk's own readers, already mapped (a requirement set
- *   that is not one is `null`; anything but `CLEAR` or `BLOCKED` is `UNKNOWN`);
- * - `regionKnown`: Home Intelligence's geography check of a service region;
- * - `evaluate`: Marketplace Supply's pure eligibility rule over the inputs the assembly built.
- *
- * Fulfillment owns the vocabulary below; the composition roots of `fixora-api` and `fixora-worker`
- * hold only the forwarding (`apps/api/src/composition/fulfillment.ts` and its identical twin
- * `apps/worker/src/fulfillment-composition.ts`, guard `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`). A source
- * that rejects or answers outside this vocabulary is read as "not eligible", never as a pass.
+ * A source that rejects or answers outside these shapes is read as "not eligible", never as a pass.
  */
 import type { TimeSpan } from './candidate-pool.js';
 
-/**
- * The reasons the eligibility rule answers (Marketplace Supply's `ELIGIBILITY_REASONS`, held equal by
- * the composition's type check and by `apps/api/src/composition/fulfillment.test.ts`).
- */
-export const ELIGIBILITY_RULE_REASONS = Object.freeze([
-  'NO_ACTIVE_REQUIREMENTS',
-  'TECHNICIAN_NOT_ACTIVE',
-  'CREDENTIAL_NOT_CURRENT',
-  'SKILL_MISSING',
-  'ELIGIBILITY_BLOCKED',
-  'BLOCK_STATE_UNKNOWN',
-  'OUTSIDE_SERVICE_AREA',
-  'SERVICE_AREA_UNKNOWN',
-] as const);
-export type EligibilityRuleReason = (typeof ELIGIBILITY_RULE_REASONS)[number];
-
+/** Port `TradeCandidates` (Supply `ListEligibleTechnicians`): a superset list for a trade code. */
 export interface TradeCandidateList {
   readonly tradeId: string;
   readonly skillIds: readonly string[];
   readonly technicianIds: readonly string[];
 }
 
-export interface TechnicianFacts {
+/** The area the coverage answer is asked for: the request's, for the request's trade. */
+export interface MatchingArea {
+  readonly tradeId: string;
+  readonly serviceRegionId: string | null;
+  readonly postalCode: string | null;
+}
+
+/**
+ * Port `TechnicianMatchingFacts` (Supply `GetTechnicianEligibility`): ids, skills, declared availability
+ * and Supply's own coverage answer for the area: `POSTAL_CODE` (covered), `SERVICE_REGION` (covered if
+ * Home Intelligence knows the region), `NONE`; anything else is unknown.
+ */
+export interface TechnicianMatchingFacts {
   readonly technicianId: string;
   readonly contractorId: string;
-  readonly status: string;
   readonly skillIds: readonly string[];
-  readonly credentials: readonly {
-    readonly credentialCode: string;
-    readonly status: string;
-    readonly expiresAt: Date | null;
-  }[];
-  readonly zones: readonly {
-    readonly tradeId: string | null;
-    readonly serviceRegionId: string | null;
-    readonly postalCode: string | null;
-  }[];
   readonly availability: readonly TimeSpan[];
+  readonly coverage: string;
 }
 
 export interface RequirementSet {
@@ -68,9 +49,8 @@ export interface RequirementSet {
 export type BlockState = 'CLEAR' | 'BLOCKED' | 'UNKNOWN';
 export type ServiceAreaAnswer = 'COVERED' | 'NOT_COVERED' | 'UNKNOWN';
 
-export interface EligibilityRuleInput {
-  readonly credentials: TechnicianFacts['credentials'];
-  readonly skillIds: readonly string[];
+/** What Supply's rule is told from outside Supply (read by the assembly, never by Supply). */
+export interface OutsideEligibilityInputs {
   readonly requirements: RequirementSet | null;
   readonly blockState: BlockState;
   readonly serviceArea: ServiceAreaAnswer;
@@ -78,21 +58,25 @@ export interface EligibilityRuleInput {
 }
 
 export interface EligibilitySourcesPort {
-  /** The superset candidate list of a trade code; `null` for a trade the source does not hold. */
+  /** Port `TradeCandidates`; `null` for a trade the source does not hold. */
   tradeCandidates(tradeCode: string, limit: number): Promise<TradeCandidateList | null>;
-  /** One technician's facts; `null` for an unknown technician. */
-  technicianFacts(technicianId: string): Promise<TechnicianFacts | null>;
-  /** The requirement set that applies to the technician; `null` when none is usable. */
+  /** Port `TechnicianMatchingFacts`; `null` for an unknown technician. */
+  technicianFacts(
+    technicianId: string,
+    area: MatchingArea,
+  ): Promise<TechnicianMatchingFacts | null>;
+  /** Port `ComplianceRequirements` (Trust & Risk `GetComplianceRequirements`); `null` when none is usable. */
   requirementSet(technicianId: string): Promise<RequirementSet | null>;
-  /** The block state of the technician and their contractor together. */
-  blockState(
-    subjects: readonly { readonly type: string; readonly id: string }[],
-  ): Promise<BlockState>;
-  /** Whether the id is a known service region. */
+  /** Port `EligibilityBlockState` (Trust & Risk `GetEligibilityBlockState`): technician and contractor together. */
+  blockState(technicianId: string, contractorId: string): Promise<string>;
+  /** Port `ServiceRegion` (Home Intelligence `GetGeographyPath`): whether the id is a known service region. */
   regionKnown(serviceRegionId: string): Promise<boolean>;
-  /** The pure eligibility rule over the technician's status and the inputs built here. */
+  /**
+   * Port `TechnicianEligibility` (Supply `GetTechnicianEligibility`): Supply's own rule over its own rows
+   * and the outside inputs; the reasons are Supply's codes, opaque here. `null` for an unknown technician.
+   */
   evaluate(
-    status: string,
-    input: EligibilityRuleInput,
-  ): { readonly reasons: readonly EligibilityRuleReason[] };
+    technicianId: string,
+    outside: OutsideEligibilityInputs,
+  ): Promise<{ readonly reasons: readonly string[] } | null>;
 }

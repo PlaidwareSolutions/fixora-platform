@@ -202,14 +202,29 @@ async function guarded(
     const code = isAppError(error) ? error.code : 'UNKNOWN';
     // FIX-FUL-009 D-6: another actor moved the request first (a staff member's command, the other
     // matching job, a second worker): the step rolled back and is no failure of this job; the domain
-    // made sure only one of them changed anything
-    if (movedOn !== undefined && (await movedOn().catch(() => false))) {
+    // made sure only one of them changed anything. Review m1: the re-read is tried twice; if it still
+    // cannot say, the step counts as failed but writes no JOB_ERROR row (it would blame a request
+    // another actor may have moved), and the next run tries again
+    const moved = movedOn === undefined ? false : await readTwice(movedOn);
+    if (moved === true) {
       counts.superseded += 1;
       logger.info('fulfillment job step superseded', {
         service_request_id: requestId,
         step,
         error_code: code,
       });
+      return false;
+    }
+    if (moved === undefined) {
+      counts.failed += 1;
+      logger.error(
+        'fulfillment job step failed; whether another actor moved the request is unknown',
+        {
+          service_request_id: requestId,
+          step,
+          error_code: code,
+        },
+      );
       return false;
     }
     counts.failed += 1;
@@ -271,6 +286,18 @@ async function guarded(
     });
   }
   return false;
+}
+
+/** A re-read asked twice: its answer, or `undefined` when both reads failed. */
+async function readTwice(read: () => Promise<boolean>): Promise<boolean | undefined> {
+  for (let attempt = 0; attempt <= 1; attempt += 1) {
+    try {
+      return await read();
+    } catch {
+      // asked again once; then the answer is unknown
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -428,6 +455,7 @@ export function createMatchServiceRequest(options: {
                   actor,
                   operationId: derivedOperationId(name, 'generate', request.id),
                   requestId: request.id,
+                  retryUnavailable: true, // review m7
                 }),
           movedFrom(deps, request.id, phase.from),
         );
@@ -454,6 +482,7 @@ export function createMatchServiceRequest(options: {
             actor,
             operationId: derivedOperationId(name, 'offer', requestId, String(attempts)),
             requestId,
+            retryUnavailable: true, // review m7
           }),
         movedFrom(deps, requestId, 'OFFERING'),
       );
@@ -501,6 +530,7 @@ export function createDispatchRetry(options: {
             // new operation, a crash and retry of the same step replays
             operationId: derivedOperationId(name, 'offer', request.id, String(attempts)),
             requestId: request.id,
+            retryUnavailable: true, // review m7
           }),
         movedFrom(deps, request.id, 'OFFERING'),
       );

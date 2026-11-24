@@ -90,3 +90,13 @@ PostgreSQL named by `DATABASE_URL`, one file at a time, marker-guarded test data
 - Compiled with `@fixora/tsconfig/node.json` since FIX-FUL-001 (the Node crypto and the database
   client need it).
 - Other domains never write the `fulfillment` schema, and this domain never writes theirs.
+
+## Automatic matching (FIX-FUL-009)
+
+- The one assembly of cross-domain eligibility is `createCandidatePool` (`src/application/commands/
+candidate-assembly.ts`) over the eligibility sources port; both deployables compose it through the
+  byte-identical module `apps/api/src/composition/fulfillment.ts` = `apps/worker/src/fulfillment-composition.ts`
+  (architecture rule `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`). The ports are declared in `manifest.yaml`.
+- `fixora-worker` runs `MatchServiceRequest` and `DispatchRetry` only with `FULFILLMENT_MATCHING_ENABLED=true`;
+  Production refuses it until the owner decides otherwise (hand-off in `deploy/railway/README.md`,
+  "Before Production").

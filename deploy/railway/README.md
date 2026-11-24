@@ -656,6 +656,18 @@ its start line is there, no FAIL line and every other check passing. After the m
 
 The Production rollback and its runbook are FIX-DEP-008's (finding M5).
 
+## Before Production (hand-offs to FIX-DEP-003)
+
+Decisions other requirements left for the Production project, each needing the owner's decision before
+it changes:
+
+- **Automatic matching (FIX-FUL-009 decision D-2).** `fixora-worker` refuses to start with
+  `FULFILLMENT_MATCHING_ENABLED=true` when `APP_ENV=production` (`fulfillmentMatchingModeFrom` in
+  `apps/worker/src/fulfillment-config.ts`, the `if (enabled && environment === 'production')` refusal).
+  Nobody has decided that Production matches by itself: switching it on there means removing that
+  refusal in a reviewed change, setting the variable in the Production manifest, and the owner's yes.
+  Until then Production matching is the staff commands (OD-W4-01).
+
 ## Deliberately not here
 
 - DNS, TLS and the edge rules: FIX-DEP-004, `deploy/cloudflare/` and `scripts/cloudflare/`. Only the

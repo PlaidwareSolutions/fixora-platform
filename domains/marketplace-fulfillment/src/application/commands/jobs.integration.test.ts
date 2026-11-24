@@ -8,6 +8,7 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { JobRunContext, ScheduledJob } from '@fixora/platform-scheduler';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -349,6 +350,182 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
         ]),
       );
     }
+  });
+
+  test('review m1: when the re-read that would classify a failed step fails twice, the step counts failed and writes no JOB_ERROR row', async () => {
+    const a = world.technician();
+    const seeded = await readyToOffer([a.technicianId]);
+    // transactions of one DispatchRetry run: 1 the list, 2 the failure tail, 3 the step, 4 and 5 the re-reads
+    let calls = 0;
+    const flaky = {
+      transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+        calls += 1;
+        if (calls >= 3 && calls <= 5) return Promise.reject(new Error('the database is away'));
+        return db().transaction(work);
+      },
+    };
+    const worker = world.buildWorker({ database: flaky });
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({
+      scanned: 1,
+      failed: 1,
+      superseded: 0,
+    });
+    expect(await attemptsOf(seeded.requestId)).toEqual([]);
+    expect(await world.offersOf(seeded.requestId)).toEqual([]);
+  });
+
+  test('review m1 boundary: a re-read that fails once and then answers "moved" is superseded', async () => {
+    const a = world.technician();
+    const seeded = await readyToOffer([a.technicianId]);
+    const { app } = world.build();
+    let calls = 0;
+    const flaky = {
+      transaction: async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+        calls += 1;
+        if (calls === 3) {
+          // a staff member offers first; the job's own step then fails on the open offer
+          await inTx((tx) =>
+            app.commands.offerJob(tx, {
+              actor: user(randomUUID()),
+              operationId: randomUUID(),
+              requestId: seeded.requestId,
+            }),
+          );
+        }
+        if (calls === 4) throw new Error('the first re-read fails');
+        return db().transaction(work);
+      },
+    };
+    const worker = world.buildWorker({ database: flaky });
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ failed: 0, superseded: 1 });
+    expect(await attemptsOf(seeded.requestId)).toEqual(['OFFERED']);
+  });
+
+  test('review m2: a staff USER offering at the same time as the job (5 rounds): exactly one offer, no JOB_ERROR', async () => {
+    const { app } = world.build();
+    for (let round = 0; round < 5; round += 1) {
+      const a = world.technician();
+      const b = world.technician();
+      const seeded = await readyToOffer([a.technicianId, b.technicianId]);
+      const worker = world.buildWorker();
+      const staff = randomUUID();
+      const [jobRun, staffCall] = await Promise.allSettled([
+        run(worker.dispatchRetry),
+        inTx((tx) =>
+          app.commands.offerJob(tx, {
+            actor: user(staff),
+            operationId: randomUUID(),
+            requestId: seeded.requestId,
+          }),
+        ),
+      ]);
+      expect(jobRun.status).toBe('fulfilled');
+      if (jobRun.status === 'fulfilled') expect(summaryOf(jobRun.value).failed).toBe(0);
+      expect(['fulfilled', 'rejected']).toContain(staffCall.status);
+      const live = (await world.offersOf(seeded.requestId)).filter(
+        (o) => o.state === 'CREATED' || o.state === 'OFFERED',
+      );
+      expect(live, `round ${String(round)}`).toHaveLength(1);
+      expect((await attemptsOf(seeded.requestId)).filter((c) => c.startsWith('JOB_ERROR'))).toEqual(
+        [],
+      );
+      await db().transaction((tx) =>
+        tx.query("UPDATE fulfillment.service_requests SET state = 'CANCELLED' WHERE id = $1", [
+          seeded.requestId,
+        ]),
+      );
+    }
+  });
+
+  test("review m4: the automatic steps are audited under the matching job, told apart from a person's offer", async () => {
+    const a = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);
+    const id = await book();
+    const worker = world.buildWorker();
+    await run(worker.matchServiceRequest);
+    const automatic = (await readAuditEvents(db(), { actorId: SYSTEM_MATCHING().id })).filter(
+      (r) => r.resource_id === id,
+    );
+    expect(automatic.map((r) => [r.actor_type, r.action, r.reason])).toEqual([
+      ['system', 'service_request.start_matching', 'AUTOMATIC_DISPATCH_STEP'],
+      ['system', 'service_request.generate_candidates', 'AUTOMATIC_DISPATCH_STEP'],
+      ['system', 'service_request.offer', 'AUTOMATIC_DISPATCH_STEP'],
+    ]);
+    expect(automatic.map((r) => [r.before_summary, r.after_summary])).toEqual([
+      [
+        expect.objectContaining({ state: 'CREATED' }),
+        expect.objectContaining({ state: 'MATCHING', authority: 'fulfillment.matching-job' }),
+      ],
+      [
+        expect.objectContaining({ state: 'MATCHING' }),
+        expect.objectContaining({ state: 'OFFERING', authority: 'fulfillment.matching-job' }),
+      ],
+      [
+        expect.objectContaining({ state: 'OFFERING' }),
+        expect.objectContaining({ state: 'OFFERING', authority: 'fulfillment.matching-job' }),
+      ],
+    ]);
+    // a person's offer on another request: actor type user, the route's authority, the staff reason
+    const b = world.technician();
+    const other = await readyToOffer([b.technicianId]);
+    const staff = randomUUID();
+    const { app } = world.build();
+    await inTx((tx) =>
+      app.commands.offerJob(tx, {
+        actor: user(staff),
+        operationId: randomUUID(),
+        requestId: other.requestId,
+      }),
+    );
+    const manual = await readAuditEvents(db(), { actorId: staff });
+    expect(manual.map((r) => [r.actor_type, r.action, r.reason])).toEqual([
+      ['user', 'service_request.offer', 'STAFF_DISPATCH_STEP'],
+    ]);
+    expect(manual[0]?.after_summary).toMatchObject({ authority: 'dispatch.match' });
+    world.poolCandidates.length = 0;
+  });
+
+  test('review m7: a source that is down is a retried failed step, never an escalation; a definite answer still escalates', async () => {
+    const a = world.technician();
+    const seeded = await readyToOffer([a.technicianId]);
+    const down = {
+      assess: () => Promise.reject(new Error('the decision pool timed out')),
+      assessOne: () => Promise.reject(new Error('the decision pool timed out')),
+    };
+    const worker = world.buildWorker({ pool: down });
+    expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ failed: 1, escalated: 0 });
+    expect(await stateOf(seeded.requestId)).toBe('OFFERING');
+    expect(await attemptsOf(seeded.requestId)).toEqual(['JOB_ERROR_OFFER']);
+    // the policy port down on candidate generation: the same, the request stays MATCHING-bound
+    const b = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, b.technicianId);
+    const id = await book();
+    const policyDown = world.buildWorker({
+      policyOptions: { onEvaluate: () => Promise.reject(new Error('Trust & Risk is down')) },
+    });
+    await run(policyDown.matchServiceRequest);
+    expect(await stateOf(id)).toBe('MATCHING');
+    expect((await attemptsOf(id)).filter((c) => c.startsWith('JOB_ERROR'))).toEqual([
+      'JOB_ERROR_GENERATE',
+    ]);
+    // a person running the same command with the source down still sees the request routed at once
+    const { app } = world.build({ pool: down });
+    const staffRun = await inTx((tx) =>
+      app.commands.offerJob(tx, {
+        actor: user(randomUUID()),
+        operationId: randomUUID(),
+        requestId: seeded.requestId,
+      }),
+    );
+    expect(staffRun.data).toMatchObject({
+      routedTo: 'MANUAL_DISPATCH',
+      reason: 'ELIGIBILITY_UNDETERMINED',
+    });
+    // and a definite answer (nobody eligible) escalates through the job at once, as before
+    world.poolCandidates.length = 0;
+    const c = await book();
+    await run(world.buildWorker().matchServiceRequest);
+    expect(await stateOf(c)).toBe('MANUAL_DISPATCH');
   });
 
   test('FIX-FUL-009: a request in MANUAL_DISPATCH is left alone by every job', async () => {

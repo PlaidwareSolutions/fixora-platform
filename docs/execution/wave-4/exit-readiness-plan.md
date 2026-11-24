@@ -125,7 +125,7 @@ Each gap: what the person sees, the evidence on `ba444a0e`, and why the earlier 
 
 **G-8. The same result can be booked any number of times (new, a product-mechanic gap).** `createServiceRequest` checks no open request for the same case (`request-commands.ts`, no such read; no unique index on `diagnostic_case_id`, `0041_fulfillment-foundation.sql:70,87`). The run sheet relies on this (requests M, F and R from one case). Not a defect today; the booking offer should at least show the homeowner their existing requests (D-9).
 
-**G-9. Matching never runs by itself (R-9).** `FULFILLMENT_MATCHING_WIRED = false` (`apps/worker/src/fulfillment-config.ts:43`); wiring needs guard F8 widened (FIX-FUL-004 D-11, hand-off H-2, naming the lead and FIX-VS-004 as takers). Consequence: on Staging a booking sits at "Looking for a technician" until staff run three commands, and the exit gate's "automated matching" is not shown.
+**G-9. Matching never runs by itself (R-9).** *(Closed by FIX-FUL-009, 2026-11-24: the constant is gone; the worker matches behind the per-environment switch `FULFILLMENT_MATCHING_ENABLED`, off by default, refused in production.)* As found: `FULFILLMENT_MATCHING_WIRED = false` (`apps/worker/src/fulfillment-config.ts:43`); wiring needs guard F8 widened (FIX-FUL-004 D-11, hand-off H-2, naming the lead and FIX-VS-004 as takers). Consequence: on Staging a booking sits at "Looking for a technician" until staff run three commands, and the exit gate's "automated matching" is not shown.
 
 **G-10. GAP-1 and GAP-2 decided, not built (R-8).** Pins at `vs-004-book-match-dispatch.integration.test.ts:1647,1664`; rule from founder round 17. FIX-SVC-003 D-5 records that the decided takeover dead-ends in Service Execution until OD-SVC-003-01 is answered.
 

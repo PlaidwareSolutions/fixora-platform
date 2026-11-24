@@ -119,7 +119,7 @@ import {
   fulfillmentMatchingModeFrom,
   fulfillmentMatchingSection,
 } from './fulfillment-config.js';
-import { composeFulfillmentPorts } from './fulfillment-ports.js';
+import { composeFulfillmentPorts } from './fulfillment-composition.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';

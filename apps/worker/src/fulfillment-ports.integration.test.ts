@@ -25,7 +25,7 @@ import { createOutbox } from '@fixora/platform-outbox';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
-import { composeFulfillmentPorts } from './fulfillment-ports.js';
+import { composeFulfillmentPorts } from './fulfillment-composition.js';
 
 /**
  * FIX-FUL-009 decision D-1 and the ADR-0011 P1 rule ("every port contract test runs with a decision pool
@@ -312,6 +312,27 @@ describe('FIX-FUL-009 the worker Fulfillment ports on a decision pool of one con
     expect(await held(() => ports.technicians.userOfTechnician(world.technicianId))).toBe(
       world.userId,
     );
+  });
+
+  test('review m3: Trust & Risk unreadable while Supply answers: undetermined inputs, never eligible (as the API composition)', async () => {
+    const ports = portsOn(d());
+    if (admin === undefined) throw new Error('not initialised');
+    // eligible a moment ago (the versions are active): now Trust & Risk's two tables cannot be read
+    expect(
+      (await held(() => ports.pool.assessOne(request(), world.technicianId)))?.finding.outcome,
+    ).toBe('ELIGIBLE');
+    await admin.rows('ALTER TABLE risk.eligibility_blocks RENAME TO eligibility_blocks_probe');
+    await admin.rows('ALTER TABLE risk.policy_versions RENAME TO policy_versions_probe');
+    try {
+      const answer = await held(() => ports.pool.assessOne(request(), world.technicianId));
+      expect(answer?.finding.outcome).toBe('INELIGIBLE');
+      expect(answer?.finding.blocks).toEqual(['POLICY']);
+      const listed = await held(() => ports.pool.assess(request()));
+      expect(listed.map((a) => a.finding.outcome)).toEqual(['INELIGIBLE']);
+    } finally {
+      await admin.rows('ALTER TABLE risk.policy_versions_probe RENAME TO policy_versions');
+      await admin.rows('ALTER TABLE risk.eligibility_blocks_probe RENAME TO eligibility_blocks');
+    }
   });
 
   test('every unknown is a refusal: an unknown trade, an area no zone covers, a block on the technician', async () => {

@@ -5,29 +5,33 @@ import type {
 } from '../ports/candidate-pool.js';
 import type {
   BlockState,
-  EligibilityRuleReason,
   EligibilitySourcesPort,
+  MatchingArea,
   RequirementSet,
   ServiceAreaAnswer,
-  TechnicianFacts,
+  TechnicianMatchingFacts,
 } from '../ports/eligibility-sources.js';
 import type { EligibilityBlock } from '../../domain/state-machines/eligibility.js';
 
 /**
- * The ONE assembly of cross-domain eligibility for Fulfillment (FIX-FUL-009 decision D-1, moved here
- * from `apps/api/src/composition/fulfillment.ts`; FIX-FUL-002 Part A and the lead ruling of 2026-11-10
- * on assumption 1). Both deployables compose it: `fixora-api` for the staff-driven commands and the
- * technician's accept, `fixora-worker` for the matching jobs, each over its own forwarding of the
- * eligibility sources (ADR-0011 S2, P1, P2). It reads Marketplace Supply's plain facts, Trust & Risk's
- * requirement set and block state, and the request's own area, evaluates Supply's pure rule over inputs
- * it built itself, and stamps `evaluatedAt` at compute time, after every read. Every unknown is a
- * refusal: an unreadable block state, an absent requirement set, a zone that does not match, a region
- * Home Intelligence cannot confirm. Nothing here decides who is eligible beyond mapping the rule's
- * reasons onto the blocks of invariant 4.
+ * The ONE assembly of cross-domain eligibility for Fulfillment (FIX-FUL-009 decision D-1 and review
+ * M3; FIX-FUL-002 Part A and the lead ruling of 2026-11-10 on assumption 1). Both deployables compose
+ * it: `fixora-api` for the staff-driven commands and the technician's accept, `fixora-worker` for the
+ * matching jobs, each through the shared composition module (ADR-0011 S2, P1, P2). It decides only
+ * ORDER and FAIL-CLOSED READING: the technician's facts with Supply's coverage answer, then Trust &
+ * Risk's requirement set and block state, Home Intelligence's confirmation of a region match, then
+ * Supply's own eligibility rule over those inputs; the finding is stamped at compute time, after every
+ * read. The rules themselves are their owners': Supply's coverage and eligibility, Trust & Risk's sets
+ * and blocks. Fulfillment owns one table, Supply's reason codes onto its six blocks, and its own
+ * `TRADE` (a skill of the request's trade) and `AVAILABILITY` (some window declared) blocks.
  */
 
-/** Supply's reasons onto the six blocks of invariant 4; no reason maps to nothing. */
-const BLOCK_OF: Readonly<Record<EligibilityRuleReason, EligibilityBlock>> = Object.freeze({
+/**
+ * Supply's eligibility reasons onto the six blocks of invariant 4: the one place Fulfillment names
+ * them. `apps/api/src/composition/fulfillment.test.ts` holds it equal to Supply's `ELIGIBILITY_REASONS`
+ * (every Supply reason mapped); a reason not in the table is a `POLICY` refusal, never a pass.
+ */
+export const ELIGIBILITY_REASON_BLOCKS: Readonly<Record<string, EligibilityBlock>> = Object.freeze({
   NO_ACTIVE_REQUIREMENTS: 'POLICY',
   TECHNICIAN_NOT_ACTIVE: 'POLICY',
   CREDENTIAL_NOT_CURRENT: 'CREDENTIAL',
@@ -38,9 +42,14 @@ const BLOCK_OF: Readonly<Record<EligibilityRuleReason, EligibilityBlock>> = Obje
   SERVICE_AREA_UNKNOWN: 'ZONE',
 });
 
-/** A reason outside the vocabulary is a refusal too (POLICY), never ignored. */
-const blockOf = (reason: string): EligibilityBlock =>
-  Object.hasOwn(BLOCK_OF, reason) ? BLOCK_OF[reason as EligibilityRuleReason] : 'POLICY';
+/** The block of one Supply reason; an unknown reason is a refusal (POLICY), never ignored. */
+export function blockOfReason(reason: string): EligibilityBlock {
+  return (
+    (Object.hasOwn(ELIGIBILITY_REASON_BLOCKS, reason)
+      ? ELIGIBILITY_REASON_BLOCKS[reason]
+      : undefined) ?? 'POLICY'
+  );
+}
 
 export interface CandidatePoolOptions {
   readonly clock?: () => Date;
@@ -48,18 +57,12 @@ export interface CandidatePoolOptions {
   readonly listLimit: number;
 }
 
-interface TradeSkills {
-  readonly tradeId: string;
-  readonly skillIds: readonly string[];
-}
-
 async function requirementSetOf(
   sources: EligibilitySourcesPort,
   technicianId: string,
 ): Promise<RequirementSet | null> {
   try {
-    const answer = await sources.requirementSet(technicianId);
-    return answer ?? null;
+    return (await sources.requirementSet(technicianId)) ?? null;
   } catch {
     return null;
   }
@@ -67,41 +70,27 @@ async function requirementSetOf(
 
 async function blockStateOf(
   sources: EligibilitySourcesPort,
-  facts: TechnicianFacts,
+  facts: TechnicianMatchingFacts,
 ): Promise<BlockState> {
   try {
-    const state = await sources.blockState([
-      { type: 'technician', id: facts.technicianId },
-      { type: 'contractor', id: facts.contractorId },
-    ]);
+    const state = await sources.blockState(facts.technicianId, facts.contractorId);
     return state === 'CLEAR' || state === 'BLOCKED' ? state : 'UNKNOWN';
   } catch {
     return 'UNKNOWN';
   }
 }
 
-/**
- * The zone must cover THIS request's area (a region the zone names, or the exact ZIP), for this trade
- * or every trade; a matched region is confirmed with Home Intelligence.
- */
+/** Supply's coverage answer, a region match confirmed by Home Intelligence; anything else is unknown. */
 async function serviceAreaOf(
   sources: EligibilitySourcesPort,
   request: PoolRequest,
-  facts: TechnicianFacts,
-  trade: TradeSkills,
+  facts: TechnicianMatchingFacts,
 ): Promise<ServiceAreaAnswer> {
-  const covering = facts.zones.filter(
-    (zone) =>
-      (zone.tradeId === null || zone.tradeId === trade.tradeId) &&
-      ((request.serviceRegionId !== null && zone.serviceRegionId === request.serviceRegionId) ||
-        (request.postalCode !== null && zone.postalCode === request.postalCode)),
-  );
-  if (covering.length === 0) return 'NOT_COVERED';
-  if (covering.some((zone) => zone.postalCode !== null && zone.postalCode === request.postalCode)) {
-    return 'COVERED';
-  }
+  if (facts.coverage === 'POSTAL_CODE') return 'COVERED';
+  if (facts.coverage === 'NONE') return 'NOT_COVERED';
+  if (facts.coverage !== 'SERVICE_REGION' || request.serviceRegionId === null) return 'UNKNOWN';
   try {
-    return (await sources.regionKnown(request.serviceRegionId ?? '')) ? 'COVERED' : 'UNKNOWN';
+    return (await sources.regionKnown(request.serviceRegionId)) ? 'COVERED' : 'UNKNOWN';
   } catch {
     return 'UNKNOWN';
   }
@@ -120,24 +109,27 @@ export function createCandidatePool(
   async function assessWith(
     request: PoolRequest,
     technicianId: string,
-    trade: TradeSkills,
+    trade: { readonly tradeId: string; readonly skillIds: readonly string[] },
   ): Promise<CandidateAssessment | null> {
-    // a rejection of the facts read propagates: the command reads it as "undetermined" (S6)
-    const facts = await sources.technicianFacts(technicianId);
+    const area: MatchingArea = {
+      tradeId: trade.tradeId,
+      serviceRegionId: request.serviceRegionId,
+      postalCode: request.postalCode,
+    };
+    // a rejection of Supply's own reads propagates: the command reads it as "undetermined" (S6)
+    const facts = await sources.technicianFacts(technicianId, area);
     if (facts === null) return null;
     const requirements = await requirementSetOf(sources, technicianId);
     const blockState = await blockStateOf(sources, facts);
-    const serviceArea = await serviceAreaOf(sources, request, facts, trade);
-
-    const result = sources.evaluate(facts.status, {
-      credentials: facts.credentials,
-      skillIds: facts.skillIds,
+    const serviceArea = await serviceAreaOf(sources, request, facts);
+    const evaluated = await sources.evaluate(technicianId, {
       requirements,
       blockState,
       serviceArea,
       now: clock(),
     });
-    const blocks = new Set<EligibilityBlock>(result.reasons.map(blockOf));
+    if (evaluated === null) return null;
+    const blocks = new Set<EligibilityBlock>(evaluated.reasons.map(blockOfReason));
     if (!facts.skillIds.some((id) => trade.skillIds.includes(id))) blocks.add('TRADE');
     if (facts.availability.length === 0) blocks.add('AVAILABILITY');
     const eligible = blocks.size === 0;

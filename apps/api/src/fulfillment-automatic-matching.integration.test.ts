@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
-import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   createDeclaredPolicies,
   technicianComplianceContextSchema,
@@ -10,12 +9,17 @@ import {
 import { SecretValue } from '@fixora/platform-config';
 import type { Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
-import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import {
+  NOOP_TELEMETRY,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
 import { createQueueConnection } from '@fixora/platform-queues';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { createTechnicianIdentityAdapter } from './composition/fulfillment.js';
+import { composeFulfillmentPorts } from './composition/fulfillment.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { publishedCase, setUpDiagnosisActors } from './test-support/diagnosis-actors.js';
 import { ADDRESS, createPropertyCall, grantHousehold } from './test-support/home-api.js';
@@ -408,24 +412,28 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
     skillId = skill[0]?.id ?? '';
     companyA = await world.company();
     companyB = await world.company();
-    const ports = a().fulfillmentPorts;
-    if (ports === undefined) throw new Error('the real Fulfillment ports were not composed');
+    // review M5: exactly as the worker composes them: the jobs on the MAIN pool, every port over the
+    // DECISION pool through the shared composition module (the worker's own copy is byte-identical)
+    const jobLogger = createLogger({
+      identity: {
+        service_name: 'fixora-worker',
+        service_version: 'test',
+        environment: 'development',
+      },
+      sink: createMemorySink(),
+    });
     jobsHandle = createFulfillmentWorker({
-      database: a().decision,
-      logger: createLogger({
-        identity: {
-          service_name: 'fixora-worker',
-          service_version: 'test',
-          environment: 'development',
-        },
-        sink: createMemorySink(),
-      }),
+      database: a().database,
+      logger: jobLogger,
       outbox,
-      policy: ports.policy,
-      pool: ports.pool,
-      technicians: createTechnicianIdentityAdapter(
-        createMarketplaceSupplyFacade({ database: a().decision }),
-      ),
+      ...composeFulfillmentPorts({
+        decisionDatabase: a().decision,
+        declared: a().declared,
+        logger: jobLogger,
+        telemetry: NOOP_TELEMETRY,
+        serviceVersion: 'test',
+        clock: now,
+      }),
       matching: { wired: true },
       jobs: { intervalMs: 60_000, runBoundMs: 30_000, pageSize: 50 },
       retry: { maxConsecutiveFailures: 3, backoffBaseMs: 60_000, backoffMaxMs: 600_000 },
@@ -558,6 +566,57 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
     expect(await fingerprint(journey)).toBe(before);
   });
 
+  test('1b. DispatchRetry in the real worker: the first technician DECLINES on the real route, the worker offers the next, audited as the matching job', async () => {
+    const staffBefore = staffCalls.length;
+    const id = await book(8);
+    await kick();
+    await until('the first offer', async () => (await offersOf(id)).length > 0);
+    const [first] = await offersOf(id);
+    const declining = roster.get(first?.technician_id ?? '');
+    if (first === undefined || declining === undefined) throw new Error('no first offer');
+    const declined = await call(
+      declining.principal,
+      'declineJobOffer',
+      'POST',
+      `/technician/job-offers/${first.id}/decline`,
+    );
+    expect([declined.status, declined.code]).toEqual([200, undefined]);
+    // the request is OFFERING with no live offer: only DispatchRetry selects it now
+    const before = w().lines.length;
+    await kick();
+    await until('the second offer', async () => (await offersOf(id)).length > 1);
+    const offers = await offersOf(id);
+    expect(offers.map((o) => o.state)).toEqual(['DECLINED', 'OFFERED']);
+    expect(offers[1]?.technician_id).not.toBe(first.technician_id);
+    const retried = w().lines.find(
+      (l) =>
+        w().lines.indexOf(l) >= before &&
+        l.message === 'fulfillment job run' &&
+        l.job === 'fulfillment-dispatch-retry' &&
+        l.done === 1,
+    );
+    expect(retried).toBeDefined();
+    // the event and the audit row of the second offer name the matching job, never a person
+    const offered = (await events(id)).filter((e) => e.event_type.endsWith('job_offered'));
+    expect(offered).toHaveLength(2);
+    expect(offered[1]?.actor_id).toBe(MATCHING_JOB_ID);
+    const audit = await sql<{
+      actor_type: string;
+      actor_id: string;
+      action: string;
+      reason: string;
+    }>(
+      `SELECT actor_type, actor_id, action, reason FROM platform.audit_events
+        WHERE resource_id = $1 AND action = 'service_request.offer' ORDER BY occurred_at, audit_id`,
+      [id],
+    );
+    expect(audit.map((r) => [r.actor_type, r.actor_id, r.reason])).toEqual([
+      ['system', MATCHING_JOB_ID, 'AUTOMATIC_DISPATCH_STEP'],
+      ['system', MATCHING_JOB_ID, 'AUTOMATIC_DISPATCH_STEP'],
+    ]);
+    expect(staffCalls.slice(staffBefore)).toEqual([]);
+  });
+
   test('2. no eligible technician: the worker routes the request to a person, then leaves it alone; staff resolve it by hand', async () => {
     const id = await book(4, property2Id, case2Id);
     await kick();
@@ -626,7 +685,11 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
   });
 
   test('4. expiry to exhaustion: each unanswered offer expires, the next candidate is tried up to the decided three, then a person is asked', async () => {
-    // the worker process is stopped: two hours pass on the suite's clock, which only in-process jobs read
+    // What this proves (review M5): the SAME domain jobs over the SAME composition as the worker (the
+    // shared module, the jobs on the main pool, the ports on the decision pool), under the suite's clock:
+    // an offer's two hours cannot pass in a worker process, and the schema fixes an offer's times. The
+    // worker process itself is proven by tests 0 to 3 (matching, DispatchRetry after a decline).
+    // The worker process is stopped meanwhile.
     expect(w().running).toBe(false);
     const id = await book(6);
     expect((await runJob(jobs().matchServiceRequest)).summary).toMatchObject({ failed: 0 });

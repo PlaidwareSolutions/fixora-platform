@@ -1,14 +1,16 @@
 /**
- * The Fulfillment composition shared by `fixora-api` and `fixora-worker` (FIX-FUL-009 decision D-1).
+ * The Fulfillment composition shared by `fixora-api` and `fixora-worker` (FIX-FUL-009 decision D-1 and
+ * review M1).
  *
  * `apps/api/src/composition/fulfillment.ts` and `apps/worker/src/fulfillment-composition.ts` are the SAME
- * text, held byte-identical by the guard `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`
- * (`apps/api/src/composition/fulfillment-eligibility-assembly.test.ts`), because one deployable may not
- * import another's source. Nothing here decides eligibility: the one assembly is Marketplace
- * Fulfillment's `createCandidatePool`, and this module only forwards each of its sources to the
- * provider's own facade, reader or pure rule, one read at depth 1 on the caller's decision pool
- * (ADR-0011 S2, P1, P2). It also builds the policy port over Trust & Risk's facade and the technician
- * identity port over Supply's facade, the same in both deployables.
+ * text, held byte-identical by the architecture rule `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`
+ * (`tests/architecture`), because one deployable may not import another's source. It holds the whole
+ * WIRING of Fulfillment's three outside ports: which pool each provider reads (the decision pool the
+ * caller passes, ADR-0011 P1), how each provider is built, and the forwarding of each eligibility
+ * source to its provider's own facade or reader, one read at depth 1 (ADR-0011 S2, P2). It decides
+ * nothing: the one assembly is Marketplace Fulfillment's `createCandidatePool`, and every rule stays
+ * with its owner (Supply's coverage and eligibility, Trust & Risk's requirement set and block state,
+ * Home Intelligence's geography).
  */
 import {
   ELIGIBILITY_FRESHNESS_POLICY_NAME,
@@ -24,16 +26,25 @@ import type {
   TechnicianIdentityPort,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  type HomeIntelligenceFacade,
+  createHomeIntelligenceFacade,
+} from '@fixora/domain-home-intelligence';
+import {
   type MarketplaceSupplyFacade,
-  evaluateEligibility,
+  createMarketplaceSupplyFacade,
 } from '@fixora/domain-marketplace-supply';
 import {
   type ComplianceRequirementsReader,
+  type DeclaredPolicies,
   type EligibilityBlockStateReader,
   type TrustRiskFacade,
+  createComplianceRequirementsReader,
+  createEligibilityBlockStateReader,
+  createTrustRiskFacade,
   isRequirementSet,
 } from '@fixora/domain-trust-risk';
-import type { HomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
+import type { Database } from '@fixora/platform-database';
+import type { Logger, Telemetry } from '@fixora/platform-observability';
 
 /**
  * Upper bound on the candidate list one assessment reads (input hygiene, not a business value); the
@@ -44,7 +55,7 @@ export const FULFILLMENT_CANDIDATE_LIST_LIMIT = 200;
 export interface CandidatePoolDeps {
   readonly supply: Pick<
     MarketplaceSupplyFacade,
-    'techniciansForTrade' | 'technicianEligibilityFacts'
+    'techniciansForTrade' | 'technicianMatchingFacts' | 'evaluateTechnicianEligibility'
   >;
   readonly requirements: Pick<ComplianceRequirementsReader, 'requirementsFor'>;
   readonly blocks: Pick<EligibilityBlockStateReader, 'stateOf'>;
@@ -55,14 +66,17 @@ export interface CandidatePoolDeps {
   readonly listLimit: number;
 }
 
-/** The forwarding of each eligibility source to its provider: no branching beyond the mapping. */
+/** The forwarding of each eligibility source to its provider: one call each, no rule of its own. */
 export function createEligibilitySources(
   deps: Omit<CandidatePoolDeps, 'clock' | 'listLimit'>,
 ): EligibilitySourcesPort {
   return Object.freeze({
     tradeCandidates: (tradeCode: string, limit: number) =>
       deps.supply.techniciansForTrade(tradeCode, limit),
-    technicianFacts: (technicianId: string) => deps.supply.technicianEligibilityFacts(technicianId),
+    technicianFacts: (
+      technicianId: string,
+      area: Parameters<EligibilitySourcesPort['technicianFacts']>[1],
+    ) => deps.supply.technicianMatchingFacts(technicianId, area),
     // only a published requirement set is one; any other answer is none (Trust & Risk's own test)
     requirementSet: async (technicianId: string) => {
       const answer: unknown = await deps.requirements.requirementsFor({ technicianId });
@@ -75,22 +89,22 @@ export function createEligibilitySources(
           }
         : null;
     },
-    blockState: async (subjects: readonly { readonly type: string; readonly id: string }[]) => {
-      const { state } = await deps.blocks.stateOf({
-        subjects: subjects.map((subject) => ({ type: subject.type, id: subject.id })),
-      });
-      return state === 'CLEAR' || state === 'BLOCKED' ? state : 'UNKNOWN';
-    },
+    blockState: async (technicianId: string, contractorId: string) =>
+      (
+        await deps.blocks.stateOf({
+          subjects: [
+            { type: 'technician', id: technicianId },
+            { type: 'contractor', id: contractorId },
+          ],
+        })
+      ).state,
     regionKnown: (serviceRegionId: string) => deps.regionKnown(serviceRegionId),
-    evaluate: (status: string, input: Parameters<EligibilitySourcesPort['evaluate']>[1]) =>
-      evaluateEligibility(
-        status as Parameters<typeof evaluateEligibility>[0],
-        input as Parameters<typeof evaluateEligibility>[1],
-      ),
+    evaluate: (technicianId: string, outside: Parameters<EligibilitySourcesPort['evaluate']>[1]) =>
+      deps.supply.evaluateTechnicianEligibility(technicianId, outside),
   });
 }
 
-/** The candidate pool both deployables compose: Fulfillment's one assembly over the sources above. */
+/** The candidate pool: Fulfillment's one assembly over the sources above. */
 export function createCandidatePoolAdapter(deps: CandidatePoolDeps): CandidatePoolPort {
   return createCandidatePool(createEligibilitySources(deps), {
     listLimit: deps.listLimit,
@@ -106,6 +120,68 @@ export function createServiceRegionCheck(
     const node = await facade.getGeographyPath(id);
     return node.found && node.level === 'service_region';
   };
+}
+
+export interface FulfillmentPortsDeps {
+  /**
+   * The DECISION pool (ADR-0011 P1): a command or a job holds a transaction of the main pool while it
+   * asks these ports, so every provider is built here over this handle and no other.
+   */
+  readonly decisionDatabase: Database;
+  readonly declared: DeclaredPolicies;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  readonly serviceVersion: string;
+  /** The assembly's clock; the system clock by default (a test passes its own). */
+  readonly clock?: () => Date;
+  /** Trust & Risk's evaluation clock; the system clock by default (a test passes its own). */
+  readonly riskClock?: () => Date;
+}
+
+export interface FulfillmentPorts {
+  readonly pool: CandidatePoolPort;
+  readonly policy: FulfillmentPolicyPort;
+  readonly technicians: TechnicianIdentityPort;
+}
+
+/**
+ * The three outside ports of Fulfillment, wired the same way in both deployables: Supply's facade,
+ * Trust & Risk's requirement reader, block reader and facade (with the decided-values allowlist) and
+ * Home Intelligence's facade, every one over `decisionDatabase`.
+ */
+export function composeFulfillmentPorts(deps: FulfillmentPortsDeps): FulfillmentPorts {
+  const database = deps.decisionDatabase;
+  const riskClock = deps.riskClock === undefined ? {} : { clock: deps.riskClock };
+  const supply = createMarketplaceSupplyFacade({ database });
+  return Object.freeze({
+    pool: createCandidatePoolAdapter({
+      supply,
+      requirements: createComplianceRequirementsReader({
+        database,
+        declared: deps.declared,
+        logger: deps.logger,
+        telemetry: deps.telemetry,
+        serviceVersion: deps.serviceVersion,
+        ...riskClock,
+      }),
+      blocks: createEligibilityBlockStateReader({ database, logger: deps.logger }),
+      regionKnown: createServiceRegionCheck(createHomeIntelligenceFacade({ database })),
+      listLimit: FULFILLMENT_CANDIDATE_LIST_LIMIT,
+      ...(deps.clock === undefined ? {} : { clock: deps.clock }),
+    }),
+    policy: createFulfillmentPolicyAdapter(
+      createTrustRiskFacade({
+        database,
+        declared: deps.declared,
+        logger: deps.logger,
+        telemetry: deps.telemetry,
+        serviceVersion: deps.serviceVersion,
+        decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
+        ...riskClock,
+      }),
+    ),
+    technicians: createTechnicianIdentityAdapter(supply),
+  });
 }
 
 /**

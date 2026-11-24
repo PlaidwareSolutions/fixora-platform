@@ -93,7 +93,6 @@ import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
-  createRegionExists,
   createRequirementsAdapter,
   createStepGateAdapter,
 } from '../composition/supply.js';
@@ -118,9 +117,8 @@ import {
   composeFulfillmentApplication,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
-  FULFILLMENT_DECIDED_VALUE_POLICIES,
-  createCandidatePoolAdapter,
-  createFulfillmentPolicyAdapter,
+  composeFulfillmentPorts,
+  createServiceRegionCheck,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
@@ -833,33 +831,17 @@ export async function startIdentityApi(
           ...(options.fulfillmentReal.clock === undefined
             ? {}
             : { clock: options.fulfillmentReal.clock }),
-          policy: createFulfillmentPolicyAdapter(
-            createTrustRiskFacade({
-              database: decision,
-              declared,
-              logger,
-              telemetry: riskTelemetry,
-              serviceVersion: 'test',
-              decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
-              ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
-            }),
-          ),
-          pool: createCandidatePoolAdapter({
-            supply: createMarketplaceSupplyFacade({ database: decision }),
-            requirements: createComplianceRequirementsReader({
-              database: decision,
-              declared,
-              logger,
-              telemetry: riskTelemetry,
-              serviceVersion: 'test',
-              ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
-            }),
-            blocks: createEligibilityBlockStateReader({ database: decision, logger }),
-            regionKnown: createRegionExists(homeFacade),
-            listLimit: 200,
+          // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
+          ...composeFulfillmentPorts({
+            decisionDatabase: decision,
+            declared,
+            logger,
+            telemetry: riskTelemetry,
+            serviceVersion: 'test',
             ...(options.fulfillmentReal.clock === undefined
               ? {}
               : { clock: options.fulfillmentReal.clock }),
+            ...(options.riskClock === undefined ? {} : { riskClock: options.riskClock }),
           }),
         };
   // FIX-SVC-002: the real Service Execution application; its Fulfillment port reads a Fulfillment

@@ -206,7 +206,7 @@ export function createWorld(env: {
       database: options.database ?? env.db(),
       outbox: env.outbox,
       policy: port,
-      ...(options.noPool === true ? {} : { pool }),
+      ...(options.noPool === true ? {} : { pool: options.pool ?? pool }),
       technicians: {
         techniciansOfUser: (userId) => Promise.resolve(techOfUser.get(userId) ?? []),
         userOfTechnician: (technicianId) => Promise.resolve(userOfTech.get(technicianId) ?? null),

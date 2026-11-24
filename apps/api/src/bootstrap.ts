@@ -48,13 +48,10 @@ import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import {
-  FULFILLMENT_CANDIDATE_LIST_LIMIT,
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   composeFulfillmentApplication,
-  createCandidatePoolAdapter,
-  createFulfillmentPolicyAdapter,
+  composeFulfillmentPorts,
   createServiceRegionCheck,
-  createTechnicianIdentityAdapter,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import {
@@ -78,7 +75,6 @@ import {
   createDeciderScopeAdapter,
   interimAgreementVersion,
   createRequirementsAdapter,
-  createRegionExists,
   createServiceAreaAdapter,
   createStepGateAdapter,
 } from './composition/supply.js';
@@ -398,20 +394,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
-      policy: createFulfillmentPolicyAdapter(trustRiskFacade),
-      technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
-      pool: createCandidatePoolAdapter({
-        supply: fulfillmentSupply,
-        requirements: createComplianceRequirementsReader({
-          database: decisionDatabase,
-          declared: declaredPolicies,
-          logger,
-          telemetry,
-          serviceVersion: identity.service_version,
-        }),
-        blocks: createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
-        regionKnown: createServiceRegionCheck(homeGeography),
-        listLimit: FULFILLMENT_CANDIDATE_LIST_LIMIT,
+      // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
+      // composition module's, the same call the worker makes
+      ...composeFulfillmentPorts({
+        decisionDatabase,
+        declared: declaredPolicies,
+        logger,
+        telemetry,
+        serviceVersion: identity.service_version,
       }),
     });
     // FIX-SVC-002 (ADR-0011 S2, P1; plan D-12, D-13): the Service Execution application. Its
@@ -453,7 +443,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         {
           supply: {
             application: supply,
-            regionExists: createRegionExists(homeGeography),
+            regionExists: createServiceRegionCheck(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
           },
           customerIdentity: customerIdentity.application,

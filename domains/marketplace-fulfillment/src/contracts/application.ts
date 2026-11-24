@@ -150,17 +150,18 @@ export { UNAVAILABLE_CANDIDATE_POOL } from '../application/ports/candidate-pool.
 // FIX-FUL-009 D-1: the one assembly of cross-domain eligibility, composed by both deployables
 export {
   type CandidatePoolOptions,
+  ELIGIBILITY_REASON_BLOCKS,
+  blockOfReason,
   createCandidatePool,
 } from '../application/commands/candidate-assembly.js';
-export {
-  type BlockState,
-  ELIGIBILITY_RULE_REASONS,
-  type EligibilityRuleInput,
-  type EligibilityRuleReason,
-  type EligibilitySourcesPort,
-  type RequirementSet,
-  type TechnicianFacts,
-  type TradeCandidateList,
+export type {
+  BlockState,
+  EligibilitySourcesPort,
+  MatchingArea,
+  OutsideEligibilityInputs,
+  RequirementSet,
+  TechnicianMatchingFacts,
+  TradeCandidateList,
 } from '../application/ports/eligibility-sources.js';
 export type {
   FulfillmentPolicyPort,

@@ -1,13 +1,35 @@
 import { POLICY_EFFECTIVE_DATE_JOB } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
-import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  type Database,
+  type Transaction,
+  createDatabase,
+  databaseSection,
+} from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { type LogSink, createLogger, createMemorySink } from '@fixora/platform-observability';
+import {
+  type LogSink,
+  createLogger,
+  createMemorySink,
+  getContext,
+  runWithContext,
+} from '@fixora/platform-observability';
+import { randomUUID } from 'node:crypto';
+import {
+  createDeclaredPolicies,
+  technicianComplianceContextSchema,
+  technicianCompliancePolicy,
+} from '@fixora/domain-trust-risk';
+import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
+import { NOOP_TELEMETRY } from '@fixora/platform-observability';
+import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import {
   type ActiveRetentionClass,
@@ -505,6 +527,169 @@ describe('fixora-worker bootstrap against real services', () => {
       }
     },
   );
+
+  test('FIX-FUL-009 review M1: every read the matching job makes of Supply, Trust & Risk and Home Intelligence runs on the DECISION pool, none on the main pool', async () => {
+    if (admin === undefined || database === undefined) throw new Error('the suite did not start');
+    const main = database;
+    await admin.rows('DELETE FROM platform.scheduled_jobs');
+    // the three Fulfillment versions, so the job reaches every port (an unknown trade: no candidate)
+    const declared = createDeclaredPolicies([
+      { definition: technicianCompliancePolicy, contextSchema: technicianComplianceContextSchema },
+      ...FULFILLMENT_POLICY_DEFINITIONS,
+    ]);
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const risk = createTrustRiskApplication({
+      database: main,
+      declared,
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-worker',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
+    }).commands;
+    const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+        main.transaction(work),
+      );
+    const creator = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' };
+    const approver = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e2f' };
+    for (const [policyName, values] of [
+      [
+        'fulfillment.scheduling',
+        {
+          bookableTradeCodes: ['NO_SUCH_TRADE'],
+          arrivalWindowMinutes: 120,
+          leadDays: 1,
+          horizonDays: 14,
+          maxReschedulesPerSide: 2,
+        },
+      ],
+      [
+        'fulfillment.matching',
+        {
+          offerExpiryMinutes: 120,
+          maxSimultaneousOffers: 1,
+          maxCandidatesTried: 3,
+          orderingRule: 'EARLIEST_AVAILABILITY_THEN_LEAST_RECENTLY_OFFERED',
+        },
+      ],
+      ['fulfillment.eligibility-freshness', { eligibilityFindingMaxAgeSeconds: 300 }],
+    ] as const) {
+      const created = await inTx((tx) =>
+        risk.createPolicyVersion(tx, {
+          policyName,
+          scope: {},
+          values,
+          effectiveFrom: null,
+          effectiveTo: null,
+          actor: creator,
+        }),
+      );
+      const validated = await inTx((tx) =>
+        risk.validatePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: created.version,
+          actor: creator,
+        }),
+      );
+      const approved = await inTx((tx) =>
+        risk.approvePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: validated.version,
+          reason: 'fixture for the FIX-FUL-009 pool test',
+          environment: 'staging',
+          approverIsSoleHolder: false,
+          actor: approver,
+        }),
+      );
+      await inTx((tx) =>
+        risk.activatePolicyVersion(tx, {
+          versionId: approved.policy_version_id,
+          expectedVersion: approved.version,
+          reason: 'fixture for the FIX-FUL-009 pool test',
+          actor: approver,
+        }),
+      );
+    }
+    // one booked request, as the booking route stores it
+    const [request] = await admin.rows<{ id: string }>(
+      `INSERT INTO fulfillment.service_requests (requested_at, requester_user_id, property_id,
+         diagnostic_case_id, trade_code, postal_code, geography_scope)
+       VALUES (now(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'NO_SUCH_TRADE', '77406',
+         '{"geography": {"country": "US", "state": "US-TX"}}'::jsonb) RETURNING id`,
+    );
+    const requestId = String(request?.id);
+    await admin.rows(
+      `INSERT INTO fulfillment.request_availability_windows (service_request_id, starts_at, ends_at)
+       VALUES ($1, now() + interval '3 days', now() + interval '3 days 4 hours')`,
+      [requestId],
+    );
+    // every pool the bootstrap opens, tagged by its settings, with each statement and the job it ran for
+    const statements: { pool: 'main' | 'decision'; job: unknown; sql: string }[] = [];
+    const recording = ((options: Parameters<typeof createDatabase>[0]) => {
+      const real = createDatabase(options);
+      const pool = options.pool === undefined ? ('main' as const) : ('decision' as const);
+      // the handle is a frozen object of own methods: a copy with a recording transaction
+      return {
+        ...real,
+        transaction: <T>(work: (tx: Transaction) => Promise<T>) =>
+          real.transaction((tx) =>
+            work({
+              query: (sql, params) => {
+                statements.push({ pool, job: getContext()?.job, sql });
+                return tx.query(sql, params);
+              },
+            } as Transaction),
+          ),
+      } as Database;
+    }) as typeof createDatabase;
+    const controller = new AbortController();
+    const memory = createMemorySink();
+    const run = startWorker({
+      source: { ...SOURCE(), FULFILLMENT_MATCHING_ENABLED: 'true' },
+      signal: controller.signal,
+      sink: memory,
+      createDatabase: recording,
+    });
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const [row] = await admin.rows<{ state: string }>(
+        'SELECT state FROM fulfillment.service_requests WHERE id = $1',
+        [requestId],
+      );
+      if (row?.state === 'MANUAL_DISPATCH') break;
+      if (Date.now() > deadline) throw new Error(`the request stayed ${String(row?.state)}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    controller.abort();
+    await run;
+    const ofJob = statements.filter((s) => s.job === 'fulfillment-match-service-request');
+    const foreign = (s: { sql: string }) => /\b(risk|supply|home)\./.test(s.sql);
+    // the ports were reached: Trust & Risk (the policies) and Supply (the unknown trade) were read
+    expect(
+      ofJob.filter((s) => s.pool === 'decision' && /\brisk\./.test(s.sql)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      ofJob.filter((s) => s.pool === 'decision' && /\bsupply\./.test(s.sql)).length,
+    ).toBeGreaterThan(0);
+    // and never on the main pool, where the job holds its own transaction
+    expect(ofJob.filter((s) => s.pool === 'main' && foreign(s))).toEqual([]);
+    // the request went to a person with the definite answer: no technician holds the trade
+    const [reason] = await admin.rows<{ reason_codes: string[] }>(
+      "SELECT reason_codes FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = 'MANUAL_DISPATCH'",
+      [requestId],
+    );
+    expect(reason?.reason_codes).toEqual(['NO_ELIGIBLE_CANDIDATE']);
+    await admin.rows("UPDATE fulfillment.service_requests SET state = 'CANCELLED' WHERE id = $1", [
+      requestId,
+    ]);
+  });
 
   test('AC-15: a stop during a gated retention batch lets the batch finish, records interrupted and clears the lease before the worker closes', async () => {
     if (admin === undefined) throw new Error('the suite did not start');
