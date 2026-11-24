@@ -1,0 +1,220 @@
+import { randomUUID } from 'node:crypto';
+
+import type { QueryRow, Transaction } from '@fixora/platform-database';
+
+import type { Payout, PayoutAdjustment, PayoutRepository } from '../../domain/aggregates/model.js';
+import { COMMERCE_PAYOUT_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import {
+  assertThat,
+  isDate,
+  isNonZeroAmount,
+  isPositiveAmount,
+  isProvider,
+  isProviderReference,
+  isRecord,
+  isUuid,
+  isVersionNumber,
+  optional,
+} from '../../domain/value-objects/checks.js';
+import { type PayoutState, isPayoutState } from '../../domain/value-objects/vocabulary.js';
+import { amountOf, assertTransaction, bumpPayout, insertOne, saveVersioned } from './sql.js';
+
+/**
+ * The Payout repository (FIX-COM-001 decisions D-1, D-2, D-11). A payout pays one payee share to
+ * the contractor company (FD-11); the database holds its amount, payment and payee equal to the
+ * share's, and one payout per share. Saved by compare-and-set; an adjustment is signed, non-zero,
+ * append only and written under the payout's version. Eligibility, holds and timing are FIX-COM-003
+ * and OD-W6-07's: no column holds a window or a schedule.
+ */
+
+const PAYOUT_COLUMNS = `id, payee_amount_id, payment_id, currency, payee_organization_id,
+  amount_minor::text AS amount_minor, provider, provider_payout_reference, state, state_changed_at,
+  version, created_at, updated_at`;
+const ADJUSTMENT_COLUMNS = `id, payout_id, currency, amount_minor::text AS amount_minor,
+  recorded_at, created_at`;
+
+interface PayoutRow extends QueryRow {
+  readonly id: string;
+  readonly payee_amount_id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly payee_organization_id: string;
+  readonly amount_minor: string;
+  readonly provider: string;
+  readonly provider_payout_reference: string | null;
+  readonly state: PayoutState;
+  readonly state_changed_at: Date;
+  readonly version: number;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+interface AdjustmentRow extends QueryRow {
+  readonly id: string;
+  readonly payout_id: string;
+  readonly currency: string;
+  readonly amount_minor: string;
+  readonly recorded_at: Date;
+  readonly created_at: Date;
+}
+
+const toPayout = (row: PayoutRow): Payout =>
+  Object.freeze({
+    id: row.id,
+    payeeAmountId: row.payee_amount_id,
+    paymentId: row.payment_id,
+    payeeOrganizationId: row.payee_organization_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    provider: row.provider,
+    providerPayoutReference: row.provider_payout_reference,
+    state: row.state,
+    stateChangedAt: row.state_changed_at,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const toAdjustment = (row: AdjustmentRow): PayoutAdjustment =>
+  Object.freeze({
+    id: row.id,
+    payoutId: row.payout_id,
+    amount: amountOf(row.amount_minor, row.currency),
+    recordedAt: row.recorded_at,
+    createdAt: row.created_at,
+  });
+
+const SELECT_SQL = `SELECT ${PAYOUT_COLUMNS} FROM commerce.payouts WHERE id = $1`;
+const SAVE_SQL = `UPDATE commerce.payouts SET
+  state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
+  state = $2, provider_payout_reference = coalesce($3, provider_payout_reference),
+  updated_at = now(), version = version + 1
+  WHERE id = $1 AND version = $4 RETURNING version`;
+const VERSION_SQL = 'SELECT version FROM commerce.payouts WHERE id = $1';
+
+const isOptionalReference = optional(isProviderReference);
+
+export function createPayoutRepository(): PayoutRepository {
+  const loadById = async (tx: Transaction, id: string): Promise<Payout | undefined> => {
+    const row = (await tx.query<PayoutRow>(SELECT_SQL, [id])).rows[0];
+    return row === undefined ? undefined : toPayout(row);
+  };
+
+  return Object.freeze<PayoutRepository>({
+    async createPayout(tx: Transaction, input) {
+      const operation = 'createPayout';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isUuid(input.payeeAmountId), operation, 'payeeAmountId', 'a lowercase uuid');
+      assertThat(isUuid(input.paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.payeeOrganizationId),
+        operation,
+        'payeeOrganizationId',
+        'a lowercase uuid',
+      );
+      assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const row = await insertOne<PayoutRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.payouts
+           (id, payee_amount_id, payment_id, amount_minor, currency, payee_organization_id,
+            provider)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${PAYOUT_COLUMNS}`,
+        [
+          id,
+          input.payeeAmountId,
+          input.paymentId,
+          input.amount.amountMinor,
+          input.amount.currency,
+          input.payeeOrganizationId,
+          input.provider,
+        ],
+      );
+      return toPayout(row);
+    },
+
+    async loadPayout(tx: Transaction, id) {
+      assertTransaction(tx, 'loadPayout');
+      assertThat(isUuid(id), 'loadPayout', 'id', 'a lowercase uuid');
+      return loadById(tx, id);
+    },
+
+    async loadPayoutForPayeeAmount(tx: Transaction, payeeAmountId) {
+      const operation = 'loadPayoutForPayeeAmount';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payeeAmountId), operation, 'payeeAmountId', 'a lowercase uuid');
+      const row = (
+        await tx.query<PayoutRow>(
+          `SELECT ${PAYOUT_COLUMNS} FROM commerce.payouts WHERE payee_amount_id = $1`,
+          [payeeAmountId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toPayout(row);
+    },
+
+    async savePayout(tx: Transaction, next) {
+      const operation = 'savePayout';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(next), operation, 'next', 'an object');
+      assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
+      assertThat(isVersionNumber(next.version), operation, 'version', 'a positive integer');
+      assertThat(isPayoutState(next.state), operation, 'state', 'a payout state');
+      assertThat(
+        isOptionalReference(next.providerPayoutReference),
+        operation,
+        'providerPayoutReference',
+        'a provider reference',
+      );
+      await saveVersioned(tx, {
+        id: next.id,
+        updateSql: SAVE_SQL,
+        updateParams: [next.id, next.state, next.providerPayoutReference ?? null, next.version],
+        currentVersionSql: VERSION_SQL,
+        notFound: COMMERCE_PAYOUT_NOT_FOUND,
+      });
+      const saved = await loadById(tx, next.id);
+      if (saved === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return saved;
+    },
+
+    async appendAdjustment(tx: Transaction, payoutId, expectedVersion, input) {
+      const operation = 'appendAdjustment';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
+      assertThat(
+        isVersionNumber(expectedVersion),
+        operation,
+        'expectedVersion',
+        'a positive integer',
+      );
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isNonZeroAmount(input.amount), operation, 'amount', 'a non-zero Money');
+      assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
+      const rootVersion = await bumpPayout(tx, payoutId, expectedVersion);
+      const row = await insertOne<AdjustmentRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.payout_adjustments (id, payout_id, amount_minor, currency, recorded_at)
+         VALUES ($1, $2, $3, $4, $5) RETURNING ${ADJUSTMENT_COLUMNS}`,
+        [randomUUID(), payoutId, input.amount.amountMinor, input.amount.currency, input.recordedAt],
+      );
+      return Object.freeze({ adjustment: toAdjustment(row), rootVersion });
+    },
+
+    async listAdjustments(tx: Transaction, payoutId) {
+      assertTransaction(tx, 'listAdjustments');
+      assertThat(isUuid(payoutId), 'listAdjustments', 'payoutId', 'a lowercase uuid');
+      const { rows } = await tx.query<AdjustmentRow>(
+        `SELECT ${ADJUSTMENT_COLUMNS} FROM commerce.payout_adjustments WHERE payout_id = $1
+         ORDER BY recorded_at, id`,
+        [payoutId],
+      );
+      return Object.freeze(rows.map(toAdjustment));
+    },
+  });
+}
+
+export const payoutRepository: PayoutRepository = createPayoutRepository();

@@ -1,0 +1,63 @@
+/**
+ * The closed vocabularies of the `commerce` schema (FIX-COM-001 decisions D-4, D-10, D-16). Each
+ * list is held equal to its named CHECK constraint of migration `0056` by the schema suite. The
+ * payment and payout states are those of Commerce specification section 5, exactly: where the
+ * business plan (sections 9.5, 9.6) lists other states, the specification wins (its status line;
+ * outline A-1); the moves between them are FIX-COM-003's. Refund and dispute statuses are the
+ * suffixes of the section 9 events (`REFUND_REQUESTED`, `REFUND_COMPLETED`, `DISPUTE_OPENED`,
+ * `DISPUTE_RESOLVED`); no failure status is invented. A reconciliation item is open until a person
+ * records its resolution (OD-W6-25 option A).
+ */
+
+export const PAYMENT_STATES = Object.freeze([
+  'CREATED',
+  'AUTHORIZATION_PENDING',
+  'AUTHORIZED',
+  'CAPTURE_PENDING',
+  'CAPTURED',
+  'AUTH_FAILED',
+  'PARTIALLY_REFUNDED',
+  'REFUNDED',
+  'DISPUTED',
+] as const);
+export type PaymentState = (typeof PAYMENT_STATES)[number];
+
+export const PAYOUT_STATES = Object.freeze([
+  'NOT_ELIGIBLE',
+  'ELIGIBLE',
+  'HOLD',
+  'RELEASE_PENDING',
+  'RELEASED',
+  'PAID',
+  'FAILED',
+] as const);
+export type PayoutState = (typeof PAYOUT_STATES)[number];
+
+export const REFUND_STATUSES = Object.freeze(['REQUESTED', 'COMPLETED'] as const);
+export type RefundStatus = (typeof REFUND_STATUSES)[number];
+
+export const DISPUTE_STATUSES = Object.freeze(['OPENED', 'RESOLVED'] as const);
+export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
+
+export const RECONCILIATION_ITEM_STATUSES = Object.freeze(['OPEN', 'RESOLVED'] as const);
+export type ReconciliationItemStatus = (typeof RECONCILIATION_ITEM_STATUSES)[number];
+
+/** The aggregate roots an operation id is recorded against (decision D-16). */
+export const OPERATION_AGGREGATES = Object.freeze([
+  'Payment',
+  'Payout',
+  'ReconciliationItem',
+] as const);
+export type OperationAggregate = (typeof OPERATION_AGGREGATES)[number];
+
+const member =
+  <T extends string>(values: readonly T[]) =>
+  (value: unknown): value is T =>
+    typeof value === 'string' && (values as readonly string[]).includes(value);
+
+export const isPaymentState = member(PAYMENT_STATES);
+export const isPayoutState = member(PAYOUT_STATES);
+export const isRefundStatus = member(REFUND_STATUSES);
+export const isDisputeStatus = member(DISPUTE_STATUSES);
+export const isReconciliationItemStatus = member(RECONCILIATION_ITEM_STATUSES);
+export const isOperationAggregate = member(OPERATION_AGGREGATES);

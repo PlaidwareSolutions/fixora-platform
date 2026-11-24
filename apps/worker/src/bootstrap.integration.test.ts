@@ -313,6 +313,20 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-customer-signoff',
         'service-outcome',
         'service-aggregate-operation',
+        // FIX-COM-001 D-14: every commerce table, deferred (OD-W6-14; the key class until FIX-COM-004)
+        'commerce-payment',
+        'commerce-payment-authorization',
+        'commerce-payment-capture',
+        'commerce-platform-fee',
+        'commerce-payee-amount',
+        'commerce-refund',
+        'commerce-dispute',
+        'commerce-payout',
+        'commerce-payout-adjustment',
+        'commerce-reconciliation-item',
+        'commerce-provider-event',
+        'commerce-customer-payment-profile-reference',
+        'commerce-aggregate-operation',
       ],
     });
     const finished = sink.records.find(

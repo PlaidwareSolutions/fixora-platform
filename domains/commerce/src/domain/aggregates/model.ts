@@ -1,0 +1,472 @@
+import type { CurrencyCode, Money, Rate } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+
+import type {
+  DisputeStatus,
+  OperationAggregate,
+  PaymentState,
+  PayoutState,
+  ReconciliationItemStatus,
+  RefundStatus,
+} from '../value-objects/vocabulary.js';
+
+/**
+ * The aggregates and repository interfaces of Commerce (FIX-COM-001 decisions D-1 to D-16).
+ * Domain-private: `contracts/public.ts` exports vocabularies only. Every repository method takes
+ * the caller's `Transaction` and opens none; a call outside one is a `TypeError`. The repositories
+ * write no audit row and no event, evaluate no policy and decide no state move: commands do
+ * (FIX-COM-002, FIX-COM-003, FIX-COM-004). A root save is a compare-and-set on `version`, and EVERY
+ * child write compares and bumps its root's version in the same transaction, so it is written only
+ * under the version the command read (FIX-SVC-001 review M2, applied from the start).
+ *
+ * Every amount is a `Money` of `@fixora/money` (ADR-0018 M-1): read from the database as text and
+ * built with `BigInt` (M-8), written as `bigint`. Ids of other domains (work order, scope version,
+ * user, organization) are opaque lower-case uuids: no repository reads another schema. Provider
+ * identifiers are opaque strings (Constitution section 14 rule 3); no provider is chosen (OD-W6-17).
+ */
+
+/** What a child write returns: the row and the root version it bumped to. */
+export type UnderVersion<K extends string, T> = Readonly<Record<K, T>> & {
+  readonly rootVersion: number;
+};
+
+// payment aggregate: the root -------------------------------------------------------------------
+
+export interface Payment {
+  readonly id: string;
+  readonly workOrderId: string;
+  readonly payerUserId: string;
+  /** The contractor company (FD-11). */
+  readonly payeeOrganizationId: string;
+  readonly provider: string;
+  readonly providerPaymentReference: string | null;
+  /** The one currency of every amount of this payment (M-5). */
+  readonly currency: CurrencyCode;
+  readonly state: PaymentState;
+  readonly stateChangedAt: Date;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewPayment {
+  readonly id?: string;
+  readonly workOrderId: string;
+  readonly payerUserId: string;
+  readonly payeeOrganizationId: string;
+  readonly provider: string;
+  readonly currency: string;
+}
+
+/**
+ * A save compares `version` and bumps it. The state moves (which moves are legal is FIX-COM-003's);
+ * the provider's reference may be written once (omitted leaves it as it is).
+ */
+export interface PaymentChange {
+  readonly id: string;
+  readonly version: number;
+  readonly state: PaymentState;
+  readonly providerPaymentReference?: string;
+}
+
+// payment aggregate: the children ---------------------------------------------------------------
+
+/** A hold the provider confirmed; an adjustment is the next numbered row (append only, D-7). */
+export interface PaymentAuthorization {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly sequenceNumber: number;
+  readonly scopeVersionId: string;
+  /** The total held as of this record. */
+  readonly amount: Money;
+  readonly providerReference: string | null;
+  readonly authorizedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewPaymentAuthorization {
+  readonly scopeVersionId: string;
+  /** Positive, in the payment's currency (the database refuses another). */
+  readonly amount: Money;
+  readonly providerReference?: string | null;
+  readonly authorizedAt: Date;
+}
+
+export interface PaymentCapture {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly amount: Money;
+  readonly providerReference: string | null;
+  readonly capturedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewPaymentCapture {
+  readonly amount: Money;
+  readonly providerReference?: string | null;
+  readonly capturedAt: Date;
+}
+
+/** Fixora's fee on one capture (D-9): the basis times the rate, rounded down (M-12). */
+export interface PlatformFee {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly paymentCaptureId: string;
+  readonly basis: Money;
+  readonly rate: Rate;
+  readonly amount: Money;
+  readonly policyName: string;
+  readonly policyVersion: number;
+  readonly computedAt: Date;
+  readonly createdAt: Date;
+}
+
+/** The contractor company's share of one capture: exactly the rest after the fee (D-6, D-9). */
+export interface PayeeAmount {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly paymentCaptureId: string;
+  readonly platformFeeId: string;
+  readonly payeeOrganizationId: string;
+  readonly basis: Money;
+  readonly platformFee: Money;
+  readonly amount: Money;
+  readonly createdAt: Date;
+}
+
+export interface FeeSplitRecord {
+  readonly platformFee: PlatformFee;
+  readonly payeeAmount: PayeeAmount;
+}
+
+/**
+ * The split of one capture, computed once at write by `@fixora/money` `splitFee` from the captured
+ * amount and the rate of the named policy version; the database holds the basis equal to the
+ * capture and the parts to the round-down rule. With no active fee policy there is no split
+ * (OD-W6-05): FIX-COM-002 fails closed before calling this.
+ */
+export interface NewFeeSplit {
+  readonly paymentCaptureId: string;
+  /** The captured amount (held equal to the capture by the database). */
+  readonly basis: Money;
+  readonly rate: Rate;
+  readonly policyName: string;
+  readonly policyVersion: number;
+  readonly computedAt: Date;
+}
+
+export interface Refund {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly amount: Money;
+  readonly status: RefundStatus;
+  readonly providerReference: string | null;
+  readonly requestedAt: Date;
+  readonly completedAt: Date | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewRefund {
+  readonly id?: string;
+  readonly amount: Money;
+  readonly providerReference?: string | null;
+  readonly requestedAt: Date;
+}
+
+export interface RefundCompletion {
+  readonly refundId: string;
+  readonly completedAt: Date;
+  /** Written once: omitted (or null) leaves the stored reference as it is. */
+  readonly providerReference?: string | null;
+}
+
+export interface Dispute {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly amount: Money;
+  readonly providerReference: string;
+  readonly status: DisputeStatus;
+  readonly openedAt: Date;
+  readonly resolvedAt: Date | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewDispute {
+  readonly id?: string;
+  readonly amount: Money;
+  readonly providerReference: string;
+  readonly openedAt: Date;
+}
+
+export interface DisputeResolution {
+  readonly disputeId: string;
+  readonly resolvedAt: Date;
+}
+
+/**
+ * Every child write takes the payment, the version the caller read and the child, compares and
+ * bumps the payment version, then writes; a stale version is `VERSION_CONFLICT` and writes nothing,
+ * an unknown payment `COMMERCE_PAYMENT_NOT_FOUND` (decision D-2).
+ */
+export interface PaymentRepository {
+  createPayment(tx: Transaction, input: NewPayment): Promise<Payment>;
+  loadPayment(tx: Transaction, id: string): Promise<Payment | undefined>;
+  listPaymentsForWorkOrder(tx: Transaction, workOrderId: string): Promise<readonly Payment[]>;
+  savePayment(tx: Transaction, next: PaymentChange): Promise<Payment>;
+
+  /** Appends the next numbered authorization (two writers cannot both make number n). */
+  appendAuthorization(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewPaymentAuthorization,
+  ): Promise<UnderVersion<'authorization', PaymentAuthorization>>;
+  listAuthorizations(tx: Transaction, paymentId: string): Promise<readonly PaymentAuthorization[]>;
+
+  recordCapture(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewPaymentCapture,
+  ): Promise<UnderVersion<'capture', PaymentCapture>>;
+  listCaptures(tx: Transaction, paymentId: string): Promise<readonly PaymentCapture[]>;
+
+  /** A second split of the same capture is `COMMERCE_WRITE_CONFLICT`. */
+  recordFeeSplit(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewFeeSplit,
+  ): Promise<UnderVersion<'split', FeeSplitRecord>>;
+  listFeeSplits(tx: Transaction, paymentId: string): Promise<readonly FeeSplitRecord[]>;
+
+  requestRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewRefund,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  /** A refund of another payment is `COMMERCE_REFUND_NOT_FOUND`; a completed one conflicts. */
+  completeRefund(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: RefundCompletion,
+  ): Promise<UnderVersion<'refund', Refund>>;
+  listRefunds(tx: Transaction, paymentId: string): Promise<readonly Refund[]>;
+
+  /** The same provider dispute twice on one payment is `COMMERCE_WRITE_CONFLICT`. */
+  openDispute(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: NewDispute,
+  ): Promise<UnderVersion<'dispute', Dispute>>;
+  resolveDispute(
+    tx: Transaction,
+    paymentId: string,
+    expectedVersion: number,
+    input: DisputeResolution,
+  ): Promise<UnderVersion<'dispute', Dispute>>;
+  listDisputes(tx: Transaction, paymentId: string): Promise<readonly Dispute[]>;
+}
+
+// payout aggregate ------------------------------------------------------------------------------
+
+/** The payout of one payee share to the contractor company (D-11). */
+export interface Payout {
+  readonly id: string;
+  readonly payeeAmountId: string;
+  readonly paymentId: string;
+  readonly payeeOrganizationId: string;
+  /** Equal to the share at creation (held by the database). */
+  readonly amount: Money;
+  readonly provider: string;
+  readonly providerPayoutReference: string | null;
+  readonly state: PayoutState;
+  readonly stateChangedAt: Date;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewPayout {
+  readonly id?: string;
+  readonly payeeAmountId: string;
+  readonly paymentId: string;
+  readonly payeeOrganizationId: string;
+  readonly amount: Money;
+  readonly provider: string;
+}
+
+export interface PayoutChange {
+  readonly id: string;
+  readonly version: number;
+  readonly state: PayoutState;
+  readonly providerPayoutReference?: string;
+}
+
+export interface PayoutAdjustment {
+  readonly id: string;
+  readonly payoutId: string;
+  /** Signed: positive increases what the payee receives (M-6); never zero. */
+  readonly amount: Money;
+  readonly recordedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewPayoutAdjustment {
+  readonly amount: Money;
+  readonly recordedAt: Date;
+}
+
+export interface PayoutRepository {
+  /** A second payout of the same payee share is `COMMERCE_WRITE_CONFLICT`. */
+  createPayout(tx: Transaction, input: NewPayout): Promise<Payout>;
+  loadPayout(tx: Transaction, id: string): Promise<Payout | undefined>;
+  loadPayoutForPayeeAmount(tx: Transaction, payeeAmountId: string): Promise<Payout | undefined>;
+  savePayout(tx: Transaction, next: PayoutChange): Promise<Payout>;
+  appendAdjustment(
+    tx: Transaction,
+    payoutId: string,
+    expectedVersion: number,
+    input: NewPayoutAdjustment,
+  ): Promise<UnderVersion<'adjustment', PayoutAdjustment>>;
+  listAdjustments(tx: Transaction, payoutId: string): Promise<readonly PayoutAdjustment[]>;
+}
+
+// reconciliation item ---------------------------------------------------------------------------
+
+export interface ReconciliationItem {
+  readonly id: string;
+  readonly kind: string;
+  readonly paymentId: string | null;
+  readonly payoutId: string | null;
+  readonly providerEventId: string | null;
+  /** Signed: provider-reported minus Fixora-recorded; zero when the mismatch is not an amount. */
+  readonly difference: Money;
+  readonly status: ReconciliationItemStatus;
+  readonly detectedAt: Date;
+  readonly resolvedByUserId: string | null;
+  readonly resolvedAt: Date | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewReconciliationItem {
+  readonly id?: string;
+  readonly kind: string;
+  readonly paymentId?: string | null;
+  readonly payoutId?: string | null;
+  readonly providerEventId?: string | null;
+  readonly difference: Money;
+  readonly detectedAt: Date;
+}
+
+export interface ReconciliationResolution {
+  readonly id: string;
+  readonly version: number;
+  readonly resolvedByUserId: string;
+  readonly resolvedAt: Date;
+}
+
+export interface ReconciliationRepository {
+  createReconciliationItem(
+    tx: Transaction,
+    input: NewReconciliationItem,
+  ): Promise<ReconciliationItem>;
+  loadReconciliationItem(tx: Transaction, id: string): Promise<ReconciliationItem | undefined>;
+  /** Compare-and-set on the item's version; a resolved item stays resolved. */
+  resolveReconciliationItem(
+    tx: Transaction,
+    input: ReconciliationResolution,
+  ): Promise<ReconciliationItem>;
+}
+
+// provider event --------------------------------------------------------------------------------
+
+export interface ProviderEvent {
+  readonly id: string;
+  readonly provider: string;
+  readonly providerEventId: string;
+  readonly eventKind: string;
+  readonly providerObjectReference: string | null;
+  readonly paymentId: string | null;
+  readonly payoutId: string | null;
+  readonly occurredAt: Date;
+  readonly receivedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewProviderEvent {
+  readonly id?: string;
+  readonly provider: string;
+  readonly providerEventId: string;
+  readonly eventKind: string;
+  readonly providerObjectReference?: string | null;
+  readonly paymentId?: string | null;
+  readonly payoutId?: string | null;
+  readonly occurredAt: Date;
+  readonly receivedAt: Date;
+}
+
+export interface ProviderEventRepository {
+  /** The same `(provider, providerEventId)` twice is `COMMERCE_WRITE_CONFLICT` (invariant 3). */
+  recordProviderEvent(tx: Transaction, input: NewProviderEvent): Promise<ProviderEvent>;
+  loadProviderEvent(
+    tx: Transaction,
+    provider: string,
+    providerEventId: string,
+  ): Promise<ProviderEvent | undefined>;
+}
+
+// customer payment profile reference ------------------------------------------------------------
+
+export interface CustomerPaymentProfileReference {
+  readonly id: string;
+  readonly payerUserId: string;
+  readonly provider: string;
+  readonly providerCustomerReference: string;
+  readonly createdAt: Date;
+}
+
+export interface NewCustomerPaymentProfileReference {
+  readonly id?: string;
+  readonly payerUserId: string;
+  readonly provider: string;
+  readonly providerCustomerReference: string;
+}
+
+export interface CustomerPaymentProfileRepository {
+  /** A second reference of the payer at the provider is `COMMERCE_WRITE_CONFLICT`. */
+  recordProfileReference(
+    tx: Transaction,
+    input: NewCustomerPaymentProfileReference,
+  ): Promise<CustomerPaymentProfileReference>;
+  loadProfileReference(
+    tx: Transaction,
+    payerUserId: string,
+    provider: string,
+  ): Promise<CustomerPaymentProfileReference | undefined>;
+}
+
+// idempotency key -------------------------------------------------------------------------------
+
+export interface OperationRepository {
+  /** Records an operation id against an aggregate; `recorded` is false when it already existed. */
+  recordOperation(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+    command: string,
+  ): Promise<{ readonly recorded: boolean }>;
+  /** The command an earlier operation with this id ran, if any. */
+  commandOf(
+    tx: Transaction,
+    aggregate: { readonly type: OperationAggregate; readonly id: string },
+    operationId: string,
+  ): Promise<string | undefined>;
+}
