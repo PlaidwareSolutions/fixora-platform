@@ -54,7 +54,7 @@ const offer = (over: Record<string, unknown> = {}) => ({
   urgency: 'STANDARD',
   max_windows: 2,
   allowed_windows: W,
-  time_zone: 'America/Chicago',
+  time_zone: 'America/New_York',
   notice: null,
   ...over,
 });
