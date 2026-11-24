@@ -92,7 +92,7 @@ Run after phase 3 and the booking refusal (see the order note at the end of phas
 
 For each table: Staff A `createPolicyVersion` (`policyName`, the body shown), keep `data` id and version; Staff A `validatePolicyVersion` (`versionId`, body `{"expected_version": n}`); Staff B `approvePolicyVersion` (`versionId`, body `{"expected_version": n, "reason": "Fixture for the FIX-VS-004 Staging run"}`); Staff B `activatePolicyVersion` (`versionId`, same body shape). The author cannot approve on Staging.
 
-Every number below is the founder's decided value (round 12). The versions are still labelled fixtures, because no production version exists and these are retired at phase 11 (plan sections 5 and 8 item 1). The only value that is not decided is the trade list (OD-W2-03 and OD-W4-12): it holds the opaque fixture code `<TRADE>` of R-5, and nothing else.
+Every number in the `fulfillment.scheduling`, `fulfillment.matching` and `fulfillment.eligibility-freshness` tables is the founder's decided value (round 12). The `fulfillment.booking-blocks` table is not: it holds the owner-accepted starting values (see its heading). The versions are still labelled fixtures, because no production version exists and these are retired at phase 11 (plan sections 5 and 8 item 1). The only value that is not decided is the trade list (OD-W2-03 and OD-W4-12): it holds the opaque fixture code `<TRADE>` of R-5, and nothing else.
 
 **`fulfillment.scheduling`** (owner `marketplace-fulfillment`; with no active version every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`)
 
@@ -103,7 +103,7 @@ Every number below is the founder's decided value (round 12). The versions are s
 | Source of the values | OD-W4-04 A (2-hour arrival window, 1 to 14 days ahead, two reschedules per side); the trade list a fixture |
 | Author / approver | Staff A / Staff B |
 
-**`fulfillment.booking-blocks`** (FIX-FUL-006; owner `marketplace-fulfillment`; with no active version no booking offer is shown and every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`)
+**`fulfillment.booking-blocks`: starting values (OD-W4-17), not decided; the owner confirms them before activation** (FIX-FUL-006; owner `marketplace-fulfillment`; with no active version no booking offer is shown and every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`). Staff B activates this version only after the owner has confirmed the hours and days.
 
 | Field | Value |
 | --- | --- |
@@ -155,7 +155,7 @@ The booking route accepts only a case of the property in `CUSTOMER_DECISION` who
 3. Tick one **morning** block, "Review request", then "Send request". The page moves to "Your request", "Looking for a technician". Keep the `request` id from the address.
 4. Go back to the result page: "Your requests for this result" lists the request; its link opens the tracking page (`/diagnose/request?request=<id>`).
 
-The script way (the Homeowner's own session) stays as a fallback: `getBookingOffer` (query `property_id`, `diagnostic_case_id`), then `createServiceRequest` with one of its `allowed_windows` sent back unchanged as `{"starts_at", "ends_at"}`; any other window is refused `FULFILLMENT_WINDOWS_INVALID` (`WINDOW_NOT_OFFERED`).
+There is no script fallback for this step: the staff script refuses `createServiceRequest` (a homeowner command, not a staff operation), and its allowlist is not changed. If the screen does not offer booking, stop and check the conditions of step 1.
 
 This is request **M** (the main journey). Book request **F** (the forced-failure run) the same way at once, with a block on another day; it is used in phase 9. One result may be booked more than once (founder round 20, D-9).
 

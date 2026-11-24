@@ -255,6 +255,8 @@ describe('FIX-FUL-002 Part B: technician and homeowner appointment routes with t
       'id',
       'service_request_id',
       'state',
+      // FIX-FUL-006 review m7: the region's zone (null when unknown)
+      'time_zone',
       'version',
       'window_ends_at',
       'window_starts_at',

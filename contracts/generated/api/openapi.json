@@ -29692,6 +29692,13 @@
           },
           "allowed_actions": {
             "$ref": "#/components/schemas/HomeownerAppointmentAllowance"
+          },
+          "time_zone": {
+            "description": "FIX-FUL-006 review m7: the IANA zone of the request's service region (its market's zone, through Fulfillment's RegionTimeZonePort, the source of the booking blocks and of the technician's reads), so the household sees the visit in the zone it booked in; null when unknown. Always sent by the server; optional in the schema (additive).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

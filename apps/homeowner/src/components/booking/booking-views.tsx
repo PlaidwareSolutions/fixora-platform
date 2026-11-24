@@ -27,8 +27,18 @@ const clock = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 });
 
-export function windowLabel(w: AllowedWindow): string {
-  return `${day.format(new Date(w.startsAt))} to ${clock.format(new Date(w.endsAt))}`;
+/**
+ * A window with its zone named. With `zone` (the server's zone of the request's region, FIX-FUL-006
+ * review m7) the times are in that zone; without it, in the device's zone, still named, so a time is
+ * never shown without its zone.
+ */
+export function windowLabel(w: AllowedWindow, zone?: string): string {
+  if (zone === undefined) {
+    return `${day.format(new Date(w.startsAt))} to ${clock.format(new Date(w.endsAt))}`;
+  }
+  const inZone = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-US', { ...options, timeZone: zone });
+  return `${inZone({ weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(w.startsAt))} to ${inZone({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(w.endsAt))}`;
 }
 
 /**

@@ -1514,7 +1514,12 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
   // =================================================================================================
   test('5. no eligible technician: the request goes to manual dispatch, eligibility is never relaxed, a person resolves it', async () => {
     scenario = '5 no eligible';
-    const booked = await book('homeowner books outside every coverage', property2Id, case2Id, 9);
+    const booked = await book(
+      'homeowner books inside a service region, outside every contractor coverage',
+      property2Id,
+      case2Id,
+      9,
+    );
     const id = booked.id;
     const { generated } = await matchingSteps(id, 'ops');
     expect(generated.data).toMatchObject({

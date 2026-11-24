@@ -235,8 +235,11 @@ export function createTechnicianIdentityAdapter(
  * FIX-TECH-020 (lead ruling; gap G-TECH-020-1; ADR-0011 S4): the zone of a service region, read from
  * Home Intelligence's own query (`ListMarkets`: each market's IANA `time_zone` and its regions), ONE
  * read per call whatever the number of regions asked. Fulfillment never reads Home Intelligence's
- * tables. A region the answer does not list is absent; a failure propagates and the query reads it
- * as "unknown" (UTC is shown), never a default zone.
+ * tables. A region the answer does not list is absent; a failure propagates: the technician's query
+ * reads it as "unknown" (UTC is shown), and the booking rule (FIX-FUL-006) offers nothing and refuses a
+ * booking `FULFILLMENT_PORT_UNAVAILABLE`; never a default zone. The compositions build it over Home
+ * Intelligence composed on the decision pool, because the create command reads it inside its request
+ * transaction (ADR-0011 P1).
  */
 export function createRegionTimeZoneAdapter(home: {
   readonly listMarkets: () => Promise<{

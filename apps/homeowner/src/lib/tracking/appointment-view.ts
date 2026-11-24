@@ -61,11 +61,24 @@ export interface AppointmentView {
   readonly outcome: AppointmentOutcome;
   readonly window: ArrivalWindow | undefined;
   readonly allowance: Allowance;
+  /** FIX-FUL-006 review m7: the server's zone of the request's region; `undefined` when unknown. */
+  readonly timeZone?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE = /^[A-Z0-9_]{1,64}$/;
 const MAX_LISTED = 50;
+
+/** A zone the browser can format in; anything else is no zone (the device's zone is named instead). */
+function isZone(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -137,5 +150,6 @@ export function readAppointment(raw: unknown, requestId: string): AppointmentVie
     outcome,
     window: readWindow(raw, 'window_starts_at', 'window_ends_at'),
     allowance: canChange(outcome) ? readAllowance(raw.allowed_actions) : NO_ALLOWANCE,
+    ...(isZone(raw.time_zone) ? { timeZone: raw.time_zone } : {}),
   });
 }

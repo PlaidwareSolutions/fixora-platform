@@ -7,6 +7,7 @@ import type { Outcome } from '../../lib/booking/request-view';
 import { BookingEntryView } from './booking-entry';
 import {
   blockLabel,
+  windowLabel,
   BookingForm,
   NoOfferView,
   RefusalView,
@@ -67,6 +68,12 @@ describe('the entry action (FIX-HO-008 D1; FIX-FUL-006 D-9)', () => {
       expect(shown).toContain('looking for a technician');
       expect(shown.includes('data-testid="booking-entry"')).toBe(offer !== undefined);
     }
+  });
+
+  it('review m7: a visit window is labelled in the zone the server names, and always with a zone', () => {
+    const w = { startsAt: '2030-03-01T15:00:00.000Z', endsAt: '2030-03-01T17:00:00.000Z' };
+    expect(windowLabel(w, 'America/New_York')).toBe('Friday, March 1 at 10:00 AM to 12:00 PM EST');
+    expect(windowLabel(w)).toMatch(/ [A-Z][A-Za-z0-9+:-]*$/);
   });
 
   it('labels a block in the region zone with its part of the day', () => {

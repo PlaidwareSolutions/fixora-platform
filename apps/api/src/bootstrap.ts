@@ -420,7 +420,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
       policy: createFulfillmentPolicyAdapter(trustRiskFacade),
       technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
-      // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
+      // FIX-TECH-020, FIX-FUL-006: the zone of a service region, from Home Intelligence's own query on
+      // the decision pool; displayed to technicians and read by the booking rule (the blocks' wall clock)
       regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
       pool: createCandidatePoolAdapter({
         supply: fulfillmentSupply,

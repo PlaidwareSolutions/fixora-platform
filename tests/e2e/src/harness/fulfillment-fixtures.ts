@@ -132,7 +132,12 @@ export interface SeededVisit {
  * `activateFulfillmentPolicies` and `activateSchedulingFixture`.
  */
 export async function seedVisit(
-  options: { readonly requester?: TestPrincipal; readonly propertyId?: string } = {},
+  options: {
+    readonly requester?: TestPrincipal;
+    readonly propertyId?: string;
+    /** FIX-FUL-006 review m7: the request carries the fixture ZIP's service region (and so its zone). */
+    readonly withRegion?: boolean;
+  } = {},
 ): Promise<SeededVisit> {
   const world = await seedOffers(1, options);
   const seeded = world.offers[0];

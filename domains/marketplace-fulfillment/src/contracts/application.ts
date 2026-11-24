@@ -295,7 +295,10 @@ export interface FulfillmentApplicationDeps {
   readonly pool?: CandidatePoolPort;
   /** Absent: every technician command fails closed (the retryable port error, ADR-0011 S6). */
   readonly technicians?: TechnicianIdentityPort;
-  /** FIX-TECH-020: the zone of a service region (display only). Absent: every zone is unknown (UTC shown). */
+  /**
+   * FIX-TECH-020, FIX-FUL-006: the zone of a service region, displayed to technicians and read by the
+   * booking rule. Absent: every zone is unknown (UTC shown; no booking is offered or accepted).
+   */
   readonly regionTimeZones?: RegionTimeZonePort;
   /**
    * The transactional outbox the commands append their canonical events through

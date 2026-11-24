@@ -180,7 +180,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Blocks.** FIX-FUL-006 (the booking offer's windows) on Staging; not its build.
 - **Options.** (A) A morning and an afternoon block per day, hours named by the founder (for example 8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday). (B) Whole days. (C) 2-hour slots.
 - **Recommendation.** A.
-- **Placeholder until decided (fails closed).** With no block values in the active scheduling version, no booking offer is made.
+- **Placeholder until decided (fails closed).** With no active `fulfillment.booking-blocks` version (FIX-FUL-006: a policy of its own, as round 20 allows, "policy or configuration values ... so they can differ per region"), no booking offer is made and every booking is refused.
 - **Where the values live (FIX-FUL-006, 2026-11-24).** `fulfillment.scheduling` is frozen from its first merge (ADR-0010 PE-17), so the blocks are a policy of their own, `fulfillment.booking-blocks` (the two blocks' hours in minutes after local midnight and the weekdays offered), versioned and scoped by geography like every policy. With no active version no offer is made and every booking is refused. The zone is the property's region's market zone, read through Fulfillment's `RegionTimeZonePort`. The starting values are entered as a labelled fixture version on Staging (`docs/runbooks/dispatch-staging-run.md` phase 2).
 
 ### OD-FUL-006-01 A booking block whose boundary falls in a daylight-saving hour (lead item; raised by the FIX-FUL-006 plan)

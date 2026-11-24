@@ -1723,6 +1723,7 @@ export type HomeownerAppointmentResponse = {
   readonly window_ends_at: string | null;
   readonly version: number;
   readonly allowed_actions: HomeownerAppointmentAllowance;
+  readonly time_zone?: string | null;
 };
 
 /** What the homeowner may do now (FIX-HO-009 H-3). An empty list means that action is not offered. The replacement windows are empty while OD-FUL-007-01 is open; the reasons are the server's provisional closed list (OD-W4-10). */

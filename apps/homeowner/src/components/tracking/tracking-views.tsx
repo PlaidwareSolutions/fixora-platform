@@ -177,7 +177,7 @@ export function AppointmentPanelView({
       </p>
       <p data-testid="appointment-text">{copy.text}</p>
       {model.window === undefined || model.outcome === 'cancelled' ? null : (
-        <p data-testid="appointment-window">{windowLabel(model.window)}</p>
+        <p data-testid="appointment-window">{windowLabel(model.window, model.timeZone)}</p>
       )}
       {stale ? (
         <p data-testid="appointment-stale">
@@ -218,6 +218,7 @@ export function AppointmentPanelView({
       {mode === 'reschedule' && hasReschedule ? (
         <RescheduleForm
           windows={model.allowance.reschedule}
+          zone={model.timeZone}
           sending={sending}
           onSend={onReschedule}
           onBack={() => {
@@ -241,11 +242,13 @@ export function AppointmentPanelView({
 
 function RescheduleForm({
   windows,
+  zone,
   sending,
   onSend,
   onBack,
 }: {
   readonly windows: readonly ArrivalWindow[];
+  readonly zone: string | undefined;
   readonly sending: boolean;
   readonly onSend: (w: ArrivalWindow) => void;
   readonly onBack: () => void;
@@ -275,7 +278,7 @@ function RescheduleForm({
                 }}
                 data-testid="reschedule-window"
               />{' '}
-              {windowLabel(w)}
+              {windowLabel(w, zone)}
             </label>
           </p>
         ))}
