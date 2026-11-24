@@ -53,11 +53,10 @@ import {
 
 /**
  * The facts a route reads from Diagnosis (ADR-0011 S4), passed in typed. A request may be booked
- * only from a case whose result exists and awaits the customer's decision. PROVISIONAL: Diagnosis
- * names no "bookable" status and carries no trade, so FIX-HO-008 confirms these two states and where
- * the trade comes from; until then the trade is the caller's choice from the server's bookable list
- * (the command checks it against the decided scheduling version) and safety-escalated or draft cases
- * are refused.
+ * only from a case whose result exists and awaits the customer's decision. The trade is the one the
+ * named reviewer gave the published result (FIX-DIAG-010, Diagnosis amendment A-52), read by the
+ * route with the case and never taken from the client; the command still checks it against the
+ * decided scheduling version's bookable list, and safety-escalated or draft cases are refused.
  */
 export const BOOKABLE_CASE_STATUSES = Object.freeze([
   'PRELIMINARY_RESULT_READY',
