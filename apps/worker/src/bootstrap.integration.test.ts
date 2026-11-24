@@ -297,7 +297,23 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
       ],
-      deferred_classes: ['webhook-receipt-marker', 'diagnosis-raw-media'],
+      deferred_classes: [
+        'webhook-receipt-marker',
+        'diagnosis-raw-media',
+        // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class until FIX-SVC-004)
+        'service-work-order',
+        'service-technician-finding',
+        'service-scope-version',
+        'service-scope-confirmation',
+        'service-scope-change',
+        'service-work-task',
+        'service-installed-part',
+        'service-completion-evidence',
+        'service-technician-completion',
+        'service-customer-signoff',
+        'service-outcome',
+        'service-aggregate-operation',
+      ],
     });
     const finished = sink.records.find(
       (r) => r.message === 'scheduled job finished' && r.job === RETENTION_EXPIRY_JOB_NAME,

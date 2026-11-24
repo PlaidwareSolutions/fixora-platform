@@ -2,7 +2,7 @@
   "name": "@fixora/domain-service-execution",
   "version": "0.0.0",
   "private": true,
-  "description": "Service Execution domain module of the fixora-api modular monolith (owning PostgreSQL schema `service`). A logical module, never a separate deployable.",
+  "description": "Service Execution domain module of the fixora-api modular monolith (owning PostgreSQL schema `service`). A logical module, never a separate deployable. Since FIX-SVC-001 it holds the schema foundation: the aggregates and domain-private repositories over the service schema, and the type-only public contract.",
   "type": "module",
   "exports": {
     ".": {
@@ -20,12 +20,26 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
   }
 }

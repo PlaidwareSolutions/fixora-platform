@@ -101,6 +101,91 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'diagnosis.media_assets',
         'RESTRICTED',
       ],
+      // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class until FIX-SVC-004)
+      [
+        'service-work-order',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.work_orders',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-technician-finding',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.technician_findings',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-scope-version',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.scope_versions',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-scope-confirmation',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.scope_confirmations',
+        'INTERNAL',
+      ],
+      [
+        'service-scope-change',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.scope_changes',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-work-task',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.work_tasks',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-installed-part',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.installed_parts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-completion-evidence',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.completion_evidence',
+        'RESTRICTED',
+      ],
+      [
+        'service-technician-completion',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.technician_completions',
+        'INTERNAL',
+      ],
+      [
+        'service-customer-signoff',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.customer_signoffs',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-outcome',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.service_outcomes',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-aggregate-operation',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.aggregate_operations',
+        'INTERNAL',
+      ],
     ]);
   });
 
@@ -148,10 +233,31 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
       // FIX-DIAG-008 Q-8: decided (FD-14 statement 5) but dark until OD-0011-2 is answered
       ['diagnosis-raw-media', expect.stringContaining('OD-0011-2')],
+      // FIX-SVC-001 D-14: the work-order records wait for OD-W5-11's period; the key for FIX-SVC-004
+      ...[
+        'service-work-order',
+        'service-technician-finding',
+        'service-scope-version',
+        'service-scope-confirmation',
+        'service-scope-change',
+        'service-work-task',
+        'service-installed-part',
+        'service-completion-evidence',
+        'service-technician-completion',
+        'service-customer-signoff',
+        'service-outcome',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
+      ['service-aggregate-operation', expect.stringContaining('FIX-SVC-004')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
-        entry.id === 'diagnosis-raw-media' ? /FD-14 statement 5/ : /redelivery horizon/,
+        entry.id === 'diagnosis-raw-media'
+          ? /FD-14 statement 5/
+          : entry.id === 'service-aggregate-operation'
+            ? /FD-14 statement 8/
+            : entry.id.startsWith('service-')
+              ? /OD-W5-11/
+              : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');
