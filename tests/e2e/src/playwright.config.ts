@@ -26,15 +26,27 @@ export default defineConfig({
     {
       name: 'chromium',
       // FIX-TECH-001: the technician specs run in their own project against the technician app
-      // (FIX-FUL-008: and the Fulfillment specs whose screens are the technician's)
-      testIgnore: /(tech|ful)-\d+-.*\.spec\.ts$/,
+      // (FIX-FUL-008: and the Fulfillment specs whose screens are the technician's);
+      // FIX-HO-018: the service worker specs run in their own project (below)
+      testIgnore: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-018-.*\.spec\.ts$/],
       use: {
         ...devices['Desktop Chrome'],
+        // FIX-HO-018: the homeowner app registers a service worker. These suites mock API answers
+        // with page.route, which a worker must not stand between; the worker never handles an API
+        // request anyway (proved by the pwa project), so here it is blocked.
+        serviceWorkers: 'block',
         // FIX-HO-005: a fake camera and microphone stream, with the permission prompt answered
         launchOptions: {
           args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
         },
       },
+    },
+    {
+      // FIX-HO-018: the manifest, the service worker, the update flow and the install offer, with
+      // service workers allowed; independent of the other projects (run alone with --project pwa)
+      name: 'pwa',
+      testMatch: /ho-018-.*\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'], serviceWorkers: 'allow' },
     },
     {
       name: 'technician',

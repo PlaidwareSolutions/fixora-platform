@@ -8,6 +8,7 @@ import { useServices } from '../app-context';
 import { createGuard } from '../diagnose/guard';
 import { submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
+import { FIRST_TASK_EVENTS } from '../reporting';
 import type { BookingOffer, AllowedWindow } from './offer';
 import { signatureOf } from './offer';
 import { settleIntent } from './refusal';
@@ -59,7 +60,7 @@ export function useSend(caseId: string, offer: BookingOffer) {
         if (outcome.ok) {
           reporter.report({
             kind: 'funnel',
-            name: 'booking_request_sent',
+            name: FIRST_TASK_EVENTS.serviceRequestSent,
             route: window.location.pathname,
             state: 'sent',
           });
