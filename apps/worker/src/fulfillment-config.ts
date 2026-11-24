@@ -1,3 +1,4 @@
+import { MATCHING_SWITCHED_OFF } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   type AppEnvironment,
   ConfigError,
@@ -61,8 +62,8 @@ export const fulfillmentMatchingSection = defineSection('fulfillment_matching', 
 
 export type FulfillmentMatchingConfig = SectionValues<typeof fulfillmentMatchingSection.fields>;
 
-/** The reason the matching jobs log while the switch is off. */
-export const MATCHING_SWITCHED_OFF = 'MATCHING_SWITCHED_OFF';
+/** The reason the matching jobs log while the switch is off (the domain's own constant). */
+export { MATCHING_SWITCHED_OFF };
 
 /** The matching mode of the worker; `true` in production is a configuration error, before anything opens. */
 export function fulfillmentMatchingModeFrom(

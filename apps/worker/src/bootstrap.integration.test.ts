@@ -560,10 +560,15 @@ describe('fixora-worker bootstrap against real services', () => {
     const creator = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' };
     const approver = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e2f' };
     for (const [policyName, values] of [
+      // second review item 3: an active compliance version, so the requirement set is really evaluated
+      [
+        technicianCompliancePolicy.name,
+        { requiredCredentialCodes: ['FIXTURE_POOL_CODE'], requiredSkillIds: [] },
+      ],
       [
         'fulfillment.scheduling',
         {
-          bookableTradeCodes: ['NO_SUCH_TRADE'],
+          bookableTradeCodes: ['POOL_PROBE'],
           arrivalWindowMinutes: 120,
           leadDays: 1,
           horizonDays: 14,
@@ -617,12 +622,51 @@ describe('fixora-worker bootstrap against real services', () => {
         }),
       );
     }
-    // one booked request, as the booking route stores it
+    // second review item 3: an ACTIVE technician holding the trade, with a current credential, availability
+    // and a zone naming a service REGION, so every technician-level read and Home Intelligence's region
+    // check run (the region is not a known Home region, so the answer is ZONE: nobody eligible)
+    const region = randomUUID();
+    const [trade] = await admin.rows<{ id: string }>(
+      "INSERT INTO supply.trades (trade_code) VALUES ('POOL_PROBE') RETURNING id",
+    );
+    const [skill] = await admin.rows<{ id: string }>(
+      "INSERT INTO supply.skills (trade_id, skill_code) VALUES ($1, 'POOL_PROBE_SERVICE') RETURNING id",
+      [String(trade?.id)],
+    );
+    const [contractor] = await admin.rows<{ id: string }>(
+      "INSERT INTO supply.contractors (legal_name) VALUES ('Pool Probe Co') RETURNING id",
+    );
+    const [technician] = await admin.rows<{ id: string }>(
+      "INSERT INTO supply.technicians (contractor_id, user_id, status) VALUES ($1, gen_random_uuid(), 'ACTIVE') RETURNING id",
+      [String(contractor?.id)],
+    );
+    const technicianId = String(technician?.id);
+    await admin.rows(
+      'INSERT INTO supply.technician_skills (technician_id, skill_id) VALUES ($1, $2)',
+      [technicianId, String(skill?.id)],
+    );
+    await admin.rows(
+      `INSERT INTO supply.credentials (contractor_id, technician_id, kind, credential_code, status,
+         submitted_at, expires_at, decided_at, decided_by_user_id)
+       VALUES ($1, $2, 'OTHER', 'FIXTURE_POOL_CODE', 'VERIFIED', now() - interval '2 days',
+         now() + interval '300 days', now() - interval '1 day', gen_random_uuid())`,
+      [String(contractor?.id), technicianId],
+    );
+    await admin.rows(
+      'INSERT INTO supply.service_zones (contractor_id, technician_id, service_region_id) VALUES ($1, NULL, $2)',
+      [String(contractor?.id), region],
+    );
+    await admin.rows(
+      "INSERT INTO supply.availability (technician_id, starts_at, ends_at) VALUES ($1, now() - interval '1 day', now() + interval '30 days')",
+      [technicianId],
+    );
+    // one booked request in that region, as the booking route stores it
     const [request] = await admin.rows<{ id: string }>(
       `INSERT INTO fulfillment.service_requests (requested_at, requester_user_id, property_id,
-         diagnostic_case_id, trade_code, postal_code, geography_scope)
-       VALUES (now(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'NO_SUCH_TRADE', '77406',
+         diagnostic_case_id, trade_code, service_region_id, geography_scope)
+       VALUES (now(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'POOL_PROBE', $1,
          '{"geography": {"country": "US", "state": "US-TX"}}'::jsonb) RETURNING id`,
+      [region],
     );
     const requestId = String(request?.id);
     await admin.rows(
@@ -671,16 +715,25 @@ describe('fixora-worker bootstrap against real services', () => {
     await run;
     const ofJob = statements.filter((s) => s.job === 'fulfillment-match-service-request');
     const foreign = (s: { sql: string }) => /\b(risk|supply|home)\./.test(s.sql);
-    // the ports were reached: Trust & Risk (the policies) and Supply (the unknown trade) were read
+    // the ports were reached: Trust & Risk (the policies, the requirement set, the block state), Supply
+    // (the trade, the technician's facts and Supply's rule) and Home Intelligence (the region check)
+    for (const schema of ['risk', 'supply', 'home']) {
+      expect(
+        ofJob.filter((s) => s.pool === 'decision' && new RegExp(`\\b${schema}\\.`).test(s.sql))
+          .length,
+        schema,
+      ).toBeGreaterThan(0);
+    }
     expect(
-      ofJob.filter((s) => s.pool === 'decision' && /\brisk\./.test(s.sql)).length,
-    ).toBeGreaterThan(0);
-    expect(
-      ofJob.filter((s) => s.pool === 'decision' && /\bsupply\./.test(s.sql)).length,
+      ofJob.filter(
+        (s) =>
+          s.pool === 'decision' &&
+          /\bsupply\.(technicians|credentials|service_zones)\b/.test(s.sql),
+      ).length,
     ).toBeGreaterThan(0);
     // and never on the main pool, where the job holds its own transaction
     expect(ofJob.filter((s) => s.pool === 'main' && foreign(s))).toEqual([]);
-    // the request went to a person with the definite answer: no technician holds the trade
+    // the request went to a person with the definite answer: the one technician's region is not known
     const [reason] = await admin.rows<{ reason_codes: string[] }>(
       "SELECT reason_codes FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = 'MANUAL_DISPATCH'",
       [requestId],
@@ -688,6 +741,9 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(reason?.reason_codes).toEqual(['NO_ELIGIBLE_CANDIDATE']);
     await admin.rows("UPDATE fulfillment.service_requests SET state = 'CANCELLED' WHERE id = $1", [
       requestId,
+    ]);
+    await admin.rows("UPDATE supply.technicians SET status = 'INACTIVE' WHERE id = $1", [
+      technicianId,
     ]);
   });
 

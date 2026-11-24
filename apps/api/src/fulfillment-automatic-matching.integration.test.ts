@@ -581,7 +581,15 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
       `/technician/job-offers/${first.id}/decline`,
     );
     expect([declined.status, declined.code]).toEqual([200, undefined]);
-    // the request is OFFERING with no live offer: only DispatchRetry selects it now
+    // the request is OFFERING with no live offer: only DispatchRetry selects it now, and it is the only
+    // such request (second review item 8), so the run line below is this request's offer
+    const waiting = await sql<{ id: string }>(
+      `SELECT r.id FROM fulfillment.service_requests r
+        WHERE r.state = 'OFFERING' AND NOT EXISTS (
+          SELECT 1 FROM fulfillment.job_offers o
+           WHERE o.service_request_id = r.id AND o.state IN ('CREATED', 'OFFERED'))`,
+    );
+    expect(waiting.map((r) => r.id)).toEqual([id]);
     const before = w().lines.length;
     await kick();
     await until('the second offer', async () => (await offersOf(id)).length > 1);

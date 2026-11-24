@@ -44,6 +44,7 @@ import {
   isRequirementSet,
 } from '@fixora/domain-trust-risk';
 import type { Database } from '@fixora/platform-database';
+import { isRecord } from '@fixora/shared-types';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 
 /**
@@ -77,9 +78,14 @@ export function createEligibilitySources(
       technicianId: string,
       area: Parameters<EligibilitySourcesPort['technicianFacts']>[1],
     ) => deps.supply.technicianMatchingFacts(technicianId, area),
-    // only a published requirement set is one; any other answer is none (Trust & Risk's own test)
+    // only a published requirement set is one; any other answer is none (Trust & Risk's own test), and
+    // the reader's "could not read" answer is a rejection, so the job's mode can retry it (second
+    // review item 2); the assembly reads a rejection as "none" for every other caller
     requirementSet: async (technicianId: string) => {
       const answer: unknown = await deps.requirements.requirementsFor({ technicianId });
+      if (isRecord(answer) && answer.reason === 'POLICY_UNAVAILABLE') {
+        throw new Error('the requirement set could not be read');
+      }
       return isRequirementSet(answer)
         ? {
             policyName: answer.policyName,

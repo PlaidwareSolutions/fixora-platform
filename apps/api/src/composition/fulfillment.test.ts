@@ -278,6 +278,41 @@ describe('the Fulfillment candidate pool through the shared composition (the sin
   });
 });
 
+describe("second review item 2: an unreadable Trust & Risk or Home Intelligence source in the job's mode", () => {
+  const strict = { ...REQ, rejectUnavailable: true };
+  const unavailableSet = { kind: 'NO_REQUIREMENT_SET', reason: 'POLICY_UNAVAILABLE' };
+
+  test.each([
+    ['the requirement set cannot be read', { requirements: unavailableSet }],
+    ['the requirement reader rejects', { requirements: new Error('down') }],
+    ['the block state is unknown', { block: 'UNKNOWN' as const }],
+    ['the block reader rejects', { block: new Error('down') }],
+    ['the region check rejects', { regionKnown: new Error('down') }],
+  ])(
+    "%s: the job's assessment rejects (a retry); every other caller reads a refusal, never eligible",
+    async (_name, over) => {
+      await expect(adapter(over).assess(strict)).rejects.toThrow('eligibility source unavailable');
+      await expect(adapter(over).assessOne(strict, T)).rejects.toThrow(
+        'eligibility source unavailable',
+      );
+      const [one] = await adapter(over).assess(REQ);
+      expect(one?.finding.outcome).toBe('INELIGIBLE');
+      expect(one?.finding.blocks.some((b) => b === 'POLICY' || b === 'ZONE')).toBe(true);
+    },
+  );
+
+  test('a definite answer is not an outage: no active policy and a block refuse in both modes', async () => {
+    for (const over of [
+      { requirements: { kind: 'NO_REQUIREMENT_SET', reason: 'NO_ACTIVE_POLICY' } },
+      { block: 'BLOCKED' as const },
+    ]) {
+      const [one] = await adapter(over).assess(strict);
+      expect(one?.finding).toMatchObject({ outcome: 'INELIGIBLE', blocks: ['POLICY'] });
+    }
+    expect((await adapter().assess(strict))[0]?.finding.outcome).toBe('ELIGIBLE');
+  });
+});
+
 /**
  * FIX-FUL-009 review M3: the one table Fulfillment holds of Supply's vocabulary. This suite is in
  * `@fixora/api`, which depends on both domains, so it runs again whenever either side changes.

@@ -20,6 +20,13 @@ export interface PoolRequest {
   readonly tradeCode: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
+  /**
+   * FIX-FUL-009 second review item 2: the matching job's mode. A source that could not be READ (Trust &
+   * Risk's requirement set or block state, Home Intelligence's region check) makes the assessment
+   * REJECT, so the job's step rolls back and retries; absent or false, it is read as "not eligible"
+   * (`POLICY` or `ZONE`), as before. Never, in either mode, is an unreadable source a pass.
+   */
+  readonly rejectUnavailable?: boolean;
 }
 
 export interface TimeSpan {

@@ -90,11 +90,13 @@ async function loadRequest(
   return found;
 }
 
-const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
+const poolRequestOf = (request: ServiceRequest, rejectUnavailable = false): PoolRequest => ({
   serviceRequestId: request.id,
   tradeCode: request.tradeCode,
   serviceRegionId: request.serviceRegionId,
   postalCode: request.postalCode,
+  // second review item 2: the job's mode reaches the assembly, so an outage is a retry, not a refusal
+  ...(rejectUnavailable ? { rejectUnavailable: true } : {}),
 });
 
 export async function generateMatchCandidates(
@@ -227,7 +229,9 @@ export async function generateMatchCandidates(
       if (runtime.pool === undefined) return await toManual('ELIGIBILITY_UNDETERMINED');
       let assessments: readonly CandidateAssessment[];
       try {
-        assessments = await runtime.pool.assess(poolRequestOf(request));
+        assessments = await runtime.pool.assess(
+          poolRequestOf(request, input.retryUnavailable === true),
+        );
       } catch {
         return unavailable('ELIGIBILITY_UNDETERMINED');
       }
@@ -444,7 +448,10 @@ export async function offerJob(
         if (runtime.pool === undefined) return await toManual('ELIGIBILITY_UNDETERMINED');
         let assessment: CandidateAssessment | null;
         try {
-          assessment = await runtime.pool.assessOne(poolRequestOf(request), candidate.technicianId);
+          assessment = await runtime.pool.assessOne(
+            poolRequestOf(request, input.retryUnavailable === true),
+            candidate.technicianId,
+          );
         } catch {
           return unavailable('ELIGIBILITY_UNDETERMINED');
         }

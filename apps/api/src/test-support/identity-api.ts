@@ -830,7 +830,8 @@ export async function startIdentityApi(
           ...(options.fulfillmentReal.clock === undefined
             ? {}
             : { clock: options.fulfillmentReal.clock }),
-          // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
+          // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it (all three ports on
+          // the decision pool; the application itself runs on the fault harness)
           ...composeFulfillmentPorts({
             decisionDatabase: decision,
             declared,
@@ -905,12 +906,14 @@ export async function startIdentityApi(
             logger,
             telemetry: riskTelemetry,
             outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
-            ...(fulfillmentPorts ?? {}),
-
-            // FIX-FUL-002 Part B: the signed-in user's own technician, through the real Supply facade
-            technicians: createTechnicianIdentityAdapter(
-              createMarketplaceSupplyFacade({ database: faults }),
-            ),
+            // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
+            // (no port replaced after it); without them, the signed-in user's own technician through the
+            // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
+            ...(fulfillmentPorts ?? {
+              technicians: createTechnicianIdentityAdapter(
+                createMarketplaceSupplyFacade({ database: faults }),
+              ),
+            }),
           }),
           contractorOfTechnician: async (technicianId) =>
             (

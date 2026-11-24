@@ -314,7 +314,7 @@ describe('FIX-FUL-009 the worker Fulfillment ports on a decision pool of one con
     );
   });
 
-  test('review m3: Trust & Risk unreadable while Supply answers: undetermined inputs, never eligible (as the API composition)', async () => {
+  test('review m3 and second review item 2: Trust & Risk unreadable while Supply answers: a refusal for a person call, a rejection in the job mode, never eligible', async () => {
     const ports = portsOn(d());
     if (admin === undefined) throw new Error('not initialised');
     // eligible a moment ago (the versions are active): now Trust & Risk's two tables cannot be read
@@ -329,6 +329,13 @@ describe('FIX-FUL-009 the worker Fulfillment ports on a decision pool of one con
       expect(answer?.finding.blocks).toEqual(['POLICY']);
       const listed = await held(() => ports.pool.assess(request()));
       expect(listed.map((a) => a.finding.outcome)).toEqual(['INELIGIBLE']);
+      // second review item 2: in the matching job's mode the same outage is a rejection (a retry),
+      // never a refusal that would send the request to a person, and never a pass
+      await expect(
+        held(() =>
+          ports.pool.assessOne({ ...request(), rejectUnavailable: true }, world.technicianId),
+        ),
+      ).rejects.toThrow('eligibility source unavailable');
     } finally {
       await admin.rows('ALTER TABLE risk.policy_versions_probe RENAME TO policy_versions');
       await admin.rows('ALTER TABLE risk.eligibility_blocks_probe RENAME TO eligibility_blocks');

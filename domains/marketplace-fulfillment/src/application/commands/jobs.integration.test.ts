@@ -567,12 +567,12 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     expect(await world.offersOf(seeded.requestId)).toEqual([]);
   });
 
-  test('D-11: with the eligibility ports not wired the matching jobs are deferred and move nothing', async () => {
+  test('D-11 (FIX-FUL-009 second review): a worker that is not wired defers with MATCHING_SWITCHED_OFF by default, never the retired reason, and moves nothing', async () => {
     const a = world.technician();
     const seeded = await readyToOffer([a.technicianId]);
     const worker = world.buildWorker({ wired: false });
     for (const job of [worker.matchServiceRequest, worker.dispatchRetry]) {
-      expect((await run(job)).summary).toEqual({ deferred: 'ELIGIBILITY_ASSEMBLY_NOT_WIRED' });
+      expect((await run(job)).summary).toEqual({ deferred: 'MATCHING_SWITCHED_OFF' });
     }
     expect(await world.offersOf(seeded.requestId)).toEqual([]);
     expect(await eventNames(seeded.requestId)).toEqual([]);
@@ -636,6 +636,20 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
       state: 'MANUAL_DISPATCH',
       reason: 'JOB_FAILED',
     });
+    // second review item 1: the job's escalation is audited under the matching job, as its other steps
+    const escalated = (await readAuditEvents(db(), { actorId: SYSTEM_MATCHING().id })).filter(
+      (r) => r.resource_id === seeded.requestId && r.action === 'service_request.escalate',
+    );
+    expect(
+      escalated.map((r) => [r.actor_type, r.reason, r.before_summary, r.after_summary]),
+    ).toEqual([
+      [
+        'system',
+        'JOB_FAILED',
+        expect.objectContaining({ state: 'OFFERING' }),
+        { state: 'MANUAL_DISPATCH', authority: 'fulfillment.matching-job' },
+      ],
+    ]);
     // nothing more happens to it
     expect(summaryOf(await run(worker.dispatchRetry))).toMatchObject({ scanned: 0 });
     world.resetClock();

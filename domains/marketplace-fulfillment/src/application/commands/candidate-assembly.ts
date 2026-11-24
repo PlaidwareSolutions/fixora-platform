@@ -57,13 +57,23 @@ export interface CandidatePoolOptions {
   readonly listLimit: number;
 }
 
+/** A source that could not be read, in the matching job's mode (second review item 2). */
+class SourceUnavailable extends Error {
+  constructor(source: string) {
+    super(`eligibility source unavailable: ${source}`);
+    this.name = 'SourceUnavailable';
+  }
+}
+
 async function requirementSetOf(
   sources: EligibilitySourcesPort,
   technicianId: string,
+  strict: boolean,
 ): Promise<RequirementSet | null> {
   try {
     return (await sources.requirementSet(technicianId)) ?? null;
   } catch {
+    if (strict) throw new SourceUnavailable('requirement set');
     return null;
   }
 }
@@ -71,13 +81,18 @@ async function requirementSetOf(
 async function blockStateOf(
   sources: EligibilitySourcesPort,
   facts: TechnicianMatchingFacts,
+  strict: boolean,
 ): Promise<BlockState> {
+  let state: string;
   try {
-    const state = await sources.blockState(facts.technicianId, facts.contractorId);
-    return state === 'CLEAR' || state === 'BLOCKED' ? state : 'UNKNOWN';
+    state = await sources.blockState(facts.technicianId, facts.contractorId);
   } catch {
-    return 'UNKNOWN';
+    state = 'UNKNOWN';
   }
+  if (state === 'CLEAR' || state === 'BLOCKED') return state;
+  // the block reader answers UNKNOWN for a source it could not read
+  if (strict) throw new SourceUnavailable('block state');
+  return 'UNKNOWN';
 }
 
 /** Supply's coverage answer, a region match confirmed by Home Intelligence; anything else is unknown. */
@@ -92,6 +107,7 @@ async function serviceAreaOf(
   try {
     return (await sources.regionKnown(request.serviceRegionId)) ? 'COVERED' : 'UNKNOWN';
   } catch {
+    if (request.rejectUnavailable === true) throw new SourceUnavailable('service region');
     return 'UNKNOWN';
   }
 }
@@ -119,8 +135,9 @@ export function createCandidatePool(
     // a rejection of Supply's own reads propagates: the command reads it as "undetermined" (S6)
     const facts = await sources.technicianFacts(technicianId, area);
     if (facts === null) return null;
-    const requirements = await requirementSetOf(sources, technicianId);
-    const blockState = await blockStateOf(sources, facts);
+    const strict = request.rejectUnavailable === true;
+    const requirements = await requirementSetOf(sources, technicianId, strict);
+    const blockState = await blockStateOf(sources, facts, strict);
     const serviceArea = await serviceAreaOf(sources, request, facts);
     const evaluated = await sources.evaluate(technicianId, {
       requirements,

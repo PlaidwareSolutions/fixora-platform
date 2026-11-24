@@ -47,7 +47,12 @@ export const JOB_FAILED_REASON = 'JOB_FAILED';
 /** The reason of a request that outlived the (fixture) unfulfilled threshold. */
 export const UNFULFILLED_THRESHOLD_REASON = 'UNFULFILLED_THRESHOLD';
 const JOB_ERROR_PREFIX = 'JOB_ERROR_';
-export const ELIGIBILITY_NOT_WIRED = 'ELIGIBILITY_ASSEMBLY_NOT_WIRED';
+/**
+ * The reason a matching job that is not wired logs (FIX-FUL-009 second review): the worker's switch is
+ * off. The FIX-FUL-004 reason `ELIGIBILITY_ASSEMBLY_NOT_WIRED` is retired: the assembly is wired, so no
+ * caller can emit it, by omission or otherwise.
+ */
+export const MATCHING_SWITCHED_OFF = 'MATCHING_SWITCHED_OFF';
 
 export interface FulfillmentJobSettings {
   readonly intervalMs: number;
@@ -65,8 +70,8 @@ export interface RetrySettings {
 
 /**
  * Whether the worker runs automatic matching (FIX-FUL-004 D-11; FIX-FUL-009 D-2). Not `wired`: the two
- * matching jobs log `deferred` with `deferredReason` (by default `ELIGIBILITY_ASSEMBLY_NOT_WIRED`, the
- * FIX-FUL-004 meaning; `fixora-worker` passes the truthful reason of its switch) and move nothing.
+ * matching jobs log `deferred` with `deferredReason` (by default `MATCHING_SWITCHED_OFF`, the only
+ * reason a worker has since the assembly is wired; `fixora-worker` passes it explicitly) and move nothing.
  */
 export interface MatchingMode {
   readonly wired: boolean;
@@ -419,7 +424,7 @@ export function createMatchServiceRequest(options: {
   const name = MATCH_SERVICE_REQUEST_JOB_NAME;
   return schedule(name, settings, async (context) => {
     if (!mode.wired)
-      return deferredResult(deps, name, mode.deferredReason ?? ELIGIBILITY_NOT_WIRED);
+      return deferredResult(deps, name, mode.deferredReason ?? MATCHING_SWITCHED_OFF);
     const counts = newCounts();
     const actor = systemActorOf(runtime, MATCHING_JOB_KEY);
     const phases: readonly { readonly from: ServiceRequestState; readonly step: Step }[] = [
@@ -503,7 +508,7 @@ export function createDispatchRetry(options: {
   const name = DISPATCH_RETRY_JOB_NAME;
   return schedule(name, settings, async (context) => {
     if (!mode.wired)
-      return deferredResult(deps, name, mode.deferredReason ?? ELIGIBILITY_NOT_WIRED);
+      return deferredResult(deps, name, mode.deferredReason ?? MATCHING_SWITCHED_OFF);
     const counts = newCounts();
     const actor = systemActorOf(runtime, MATCHING_JOB_KEY);
     const requests = await database.transaction((tx) =>

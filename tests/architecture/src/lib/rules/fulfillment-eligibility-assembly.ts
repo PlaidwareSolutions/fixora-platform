@@ -16,8 +16,13 @@ import { isTestFile } from './external-import.js';
  *   between `fixora-api` and `fixora-worker`.
  * - Supply's eligibility reads and rule are named by no other non-test source outside Supply itself.
  * - Each deployable's bootstrap composes the ports through `composeFulfillmentPorts` and hands it its
- *   `decisionDatabase` (lexical; the worker's integration suite proves at run time that every port
- *   read runs on the decision pool).
+ *   `decisionDatabase`, which is not the main `database` under another name, and replaces no port of the
+ *   spread (`pool`, `policy`, `technicians`) later in the same object.
+ *
+ * Remaining limit: these bootstrap checks are lexical. A decision pool built with the main pool's
+ * settings, an alias through another variable or a port replaced through a computed key is not seen
+ * here; the worker's integration suite proves at run time that every port read of the matching job
+ * runs on the decision pool, and the API composes the same byte-identical function.
  *
  * It lives in the architecture suite (never cached) because it compares files of several packages: a
  * change to one deployable's copy alone must re-run it.
@@ -57,6 +62,33 @@ const CODE = 'ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY';
 /** The source without comments: a name in a doc comment is not a use. */
 function stripped(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+/**
+ * Whether a `pool`, `policy` or `technicians` key follows the `...composeFulfillmentPorts(` spread whose
+ * argument list starts at `from`, inside the same object literal (lexical: the rest of the enclosing
+ * object, nested brackets included).
+ */
+function overridesAfter(code: string, from: number): boolean {
+  let depth = 1; // inside the call's parenthesis
+  let i = from;
+  for (; i < code.length && depth > 0; i += 1) {
+    const ch = code[i];
+    if (ch === '(' || ch === '{' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === '}' || ch === ']') depth -= 1;
+  }
+  // now just after the call: read on until the enclosing object closes
+  const start = i;
+  depth = 0;
+  for (; i < code.length; i += 1) {
+    const ch = code[i];
+    if (ch === '(' || ch === '{' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === '}' || ch === ']') {
+      if (depth === 0) break;
+      depth -= 1;
+    }
+  }
+  return /(^|[\s,{])(pool|policy|technicians)\s*:/.test(code.slice(start, i));
 }
 
 export function fulfillmentEligibilityAssemblyRule(
@@ -99,7 +131,8 @@ export function fulfillmentEligibilityAssemblyRule(
   for (const path of config.bootstraps) {
     const text = read(path);
     if (text === undefined) continue;
-    const call = /composeFulfillmentPorts\(\{([\s\S]*?)\}\)/.exec(stripped(text));
+    const code = stripped(text);
+    const call = /composeFulfillmentPorts\(\{([\s\S]*?)\}\)/.exec(code);
     if (
       call === null ||
       !/\bdecisionDatabase\b(?!\s*:)|\bdecisionDatabase\s*:\s*decisionDatabase\b/.test(
@@ -113,6 +146,28 @@ export function fulfillmentEligibilityAssemblyRule(
           { path },
         ),
       );
+    }
+    // second review item 4: the decision pool must not be the main pool under another name
+    if (/\bdecisionDatabase\s*=\s*database\s*[;,\n)]/.test(code)) {
+      found.push(
+        violation(
+          CODE,
+          'makes decisionDatabase the main database: the ports would wait on the pool their caller holds (ADR-0011 P1)',
+          { path },
+        ),
+      );
+    }
+    // second review item 4: no port of the spread may be replaced later in the same object
+    for (const spread of code.matchAll(/\.\.\.composeFulfillmentPorts\(/g)) {
+      if (overridesAfter(code, spread.index + spread[0].length)) {
+        found.push(
+          violation(
+            CODE,
+            'replaces a port of composeFulfillmentPorts (pool, policy or technicians) after the spread: the shared wiring is the only wiring',
+            { path },
+          ),
+        );
+      }
     }
   }
   const names = new RegExp(`\\b(${config.names.join('|')})\\b`);

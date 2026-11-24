@@ -74,6 +74,23 @@ describe('ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY', () => {
     ).toEqual([['ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY', 'apps/api/src/bootstrap.ts']]);
   });
 
+  test('second review item 4: a port replaced after the spread, and the main pool aliased as the decision pool, are refused', () => {
+    const replacing =
+      'declare const composeFulfillmentPorts: (d: object) => object;\ndeclare const decisionDatabase: object;\ndeclare const other: object;\ndeclare function compose(d: object): object;\nexport const app = compose({\n  ...composeFulfillmentPorts({\n    decisionDatabase,\n  }),\n  technicians: other,\n});\n';
+    expect(run({ ...CLEAN, 'apps/api/src/bootstrap.ts': replacing })).toEqual([
+      ['ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY', 'apps/api/src/bootstrap.ts'],
+    ]);
+    const aliased =
+      'declare const composeFulfillmentPorts: (d: object) => object;\ndeclare const database: object;\nconst decisionDatabase = database;\nexport const ports = composeFulfillmentPorts({\n  decisionDatabase,\n});\n';
+    expect(run({ ...CLEAN, 'apps/api/src/bootstrap.ts': aliased })).toEqual([
+      ['ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY', 'apps/api/src/bootstrap.ts'],
+    ]);
+    // keys BEFORE the spread are the caller's own (database, logger, outbox): not a replacement
+    const before =
+      'declare const composeFulfillmentPorts: (d: object) => object;\ndeclare const decisionDatabase: object;\ndeclare function compose(d: object): object;\nexport const app = compose({\n  database: 1,\n  ...composeFulfillmentPorts({\n    decisionDatabase,\n  }),\n  matching: { wired: true },\n});\n';
+    expect(run({ ...CLEAN, 'apps/api/src/bootstrap.ts': before })).toEqual([]);
+  });
+
   test('a missing composition copy or a missing assembly is refused; names in comments and tests are not uses', () => {
     const withoutTwin = Object.fromEntries(
       Object.entries(CLEAN).filter(([path]) => path !== 'apps/api/src/twin/eligibility.ts'),

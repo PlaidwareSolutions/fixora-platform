@@ -291,12 +291,15 @@ export async function audit(tx: Transaction, input: AuditEventInput): Promise<vo
 }
 
 /**
- * The audit row of a STAFF-run dispatch step (FIX-FUL-005 F-2; OD-W4-01: the audited script runs
- * `StartMatching`, `GenerateMatchCandidates` and `OfferJob` under a named staff actor). Written in
- * the command's own transaction, only when the call changed something and the actor is a user (the
- * matching job is a system actor and is recorded by its transitions): actor, action, resource, the
- * reason code, the request's state and version before, and its state, version and the permission the
- * route authorised after. Ids and closed codes only: no address, contact or coordinates.
+ * The audit row of a dispatch step (FIX-FUL-005 F-2; OD-W4-01: the audited script runs
+ * `StartMatching`, `GenerateMatchCandidates` and `OfferJob` under a named staff actor; FIX-FUL-009
+ * D-11: the matching job's runs of the same commands are audited too). Written in the command's own
+ * transaction, only when the call changed something: actor (`user`, or `system` for the matching job),
+ * action, resource, the reason code (the result's routing reason, else `STAFF_DISPATCH_STEP` or
+ * `AUTOMATIC_DISPATCH_STEP`), the request's state and version before, and its state, version and the
+ * authority after (the permission the route authorised, or `fulfillment.matching-job`).
+ * `EscalateManualDispatch` writes its own row in the same shape. Ids and closed codes only: no address,
+ * contact or coordinates.
  */
 export async function auditedStaffRun<
   T extends {
