@@ -1,0 +1,345 @@
+import * as testing from '@fixora/platform-database/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  EVIDENCE_DELETION_STATUSES,
+  EVIDENCE_KINDS,
+  EVIDENCE_PROCESSING_STATUSES,
+  EVIDENCE_RETENTION_POLICIES,
+  FINDING_SOURCE_TYPES,
+  OPERATION_AGGREGATES,
+  SCOPE_CHANGE_STATUSES,
+  WORK_ORDER_STATES,
+} from '../../domain/value-objects/vocabulary.js';
+import { useTestDatabase } from './service.test-support.js';
+
+/**
+ * AC-1, AC-2 and AC-4 of FIX-SVC-001 against a real PostgreSQL: migration `0053` creates the eleven
+ * entities and the idempotency table, no foreign key crosses a schema, no column stores what the
+ * open decisions forbid, every table has exactly the columns the plan names, and every vocabulary
+ * of the domain equals its named CHECK.
+ */
+const ENTITY_TABLES = Object.freeze({
+  WorkOrder: 'work_orders',
+  TechnicianFinding: 'technician_findings',
+  ScopeVersion: 'scope_versions',
+  ScopeConfirmation: 'scope_confirmations',
+  ScopeChange: 'scope_changes',
+  WorkTask: 'work_tasks',
+  InstalledPart: 'installed_parts',
+  CompletionEvidence: 'completion_evidence',
+  TechnicianCompletion: 'technician_completions',
+  CustomerSignoff: 'customer_signoffs',
+  ServiceOutcome: 'service_outcomes',
+} as const);
+
+describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
+  const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
+  const rows = <T extends Record<string, unknown>>(sql: string, params: unknown[] = []) =>
+    inTx(
+      async (tx) =>
+        (await tx.query<T & Record<string, never>>(sql, params as never[])).rows as unknown as T[],
+    );
+  const literalsOf = async (constraint: string): Promise<string[]> => {
+    const [row] = await rows<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conname = $1 AND connamespace = 'service'::regnamespace`,
+      [constraint],
+    );
+    expect(row, constraint).toBeDefined();
+    return [...(row?.def ?? '').matchAll(/'([^']+)'::text/g)].map((m) => m[1] ?? '').sort();
+  };
+  const columnNames = async (): Promise<string[]> =>
+    (
+      await rows<{ column_name: string }>(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'service'`,
+      )
+    ).map((r) => r.column_name);
+
+  test('every entity of specification section 3 has its table, and the idempotency table exists', async () => {
+    const tables = (
+      await rows<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'service'`,
+      )
+    ).map((r) => r.table_name);
+    expect(tables.sort()).toEqual([...Object.values(ENTITY_TABLES), 'aggregate_operations'].sort());
+  });
+
+  test('no foreign key leaves the service schema, and no other schema points into it (D-3)', async () => {
+    const crossing = await rows<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+       WHERE contype = 'f'
+         AND (connamespace = 'service'::regnamespace OR confrelid IN
+              (SELECT oid FROM pg_class WHERE relnamespace = 'service'::regnamespace))
+         AND (SELECT relnamespace FROM pg_class WHERE oid = conrelid) <>
+             (SELECT relnamespace FROM pg_class WHERE oid = confrelid)`,
+    );
+    expect(crossing).toEqual([]);
+  });
+
+  test('no column stores a price, a payment, an address, a role, a window or a policy value (D-15, OD-W5-04)', async () => {
+    const forbidden =
+      /(^|_)(price|fee|fees|payment|payments|amount|currency|cents|charge|cost|quote|estimate|tax|discount|refund|payout|street|address|latitude|longitude|role|permission|membership|ttl|duration|window|deadline|reminder|retention_days|retention_period|expires|limit|max|reason|threshold|checklist)(_|$)/;
+    expect((await columnNames()).filter((name) => forbidden.test(name))).toEqual([]);
+  });
+
+  test('a version column exists on the three aggregate roots and nowhere else (D-17)', async () => {
+    const withVersion = (
+      await rows<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.columns
+         WHERE table_schema = 'service' AND column_name = 'version'`,
+      )
+    ).map((r) => r.table_name);
+    expect(withVersion.sort()).toEqual(['completion_evidence', 'scope_changes', 'work_orders']);
+  });
+
+  test('no row is seeded', async () => {
+    const counts = await rows<{ total: string }>(
+      `SELECT (SELECT count(*) FROM service.work_orders)
+            + (SELECT count(*) FROM service.scope_versions)
+            + (SELECT count(*) FROM service.completion_evidence)
+            + (SELECT count(*) FROM service.aggregate_operations) AS total`,
+    );
+    expect(counts[0]?.total).toBe('0');
+  });
+
+  test('every vocabulary equals its named CHECK', async () => {
+    const pairs: readonly (readonly [string, readonly string[]])[] = [
+      ['work_orders_state_check', WORK_ORDER_STATES],
+      ['technician_findings_source_type_check', FINDING_SOURCE_TYPES],
+      ['scope_changes_status_check', SCOPE_CHANGE_STATUSES],
+      ['completion_evidence_evidence_kind_check', EVIDENCE_KINDS],
+      ['completion_evidence_processing_status_check', EVIDENCE_PROCESSING_STATUSES],
+      ['completion_evidence_deletion_status_check', EVIDENCE_DELETION_STATUSES],
+      ['completion_evidence_retention_policy_check', EVIDENCE_RETENTION_POLICIES],
+      ['aggregate_operations_aggregate_type_check', OPERATION_AGGREGATES],
+    ];
+    for (const [constraint, values] of pairs) {
+      expect(await literalsOf(constraint), constraint).toEqual([...values].sort());
+    }
+  });
+
+  test('state, technician and time fields used by operational queries are indexed (specification section 12)', async () => {
+    const indexes = (
+      await rows<{ indexdef: string }>(
+        `SELECT indexdef FROM pg_indexes WHERE schemaname = 'service'`,
+      )
+    ).map((r) => r.indexdef);
+    for (const leading of [
+      'work_orders USING btree (state, state_changed_at)',
+      'work_orders USING btree (technician_id, state)',
+      'work_orders USING btree (service_request_id)',
+      'work_orders_assignment_key ON service.work_orders USING btree (assignment_id)',
+      'scope_changes USING btree (work_order_id, status)',
+      'completion_evidence USING btree (work_order_id, evidence_kind)',
+      'aggregate_operations USING btree (recorded_at)',
+    ]) {
+      expect(
+        indexes.some((i) => i.includes(leading)),
+        leading,
+      ).toBe(true);
+    }
+  });
+
+  test('every table carries its classification comment; the evidence table is RESTRICTED and free text is marked (D-18)', async () => {
+    const comments = await rows<{ name: string; comment: string | null }>(
+      `SELECT c.relname AS name, obj_description(c.oid) AS comment
+       FROM pg_class c WHERE c.relnamespace = 'service'::regnamespace AND c.relkind = 'r'`,
+    );
+    expect(comments).toHaveLength(12);
+    const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
+    for (const row of comments) {
+      expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
+    }
+    expect(level('completion_evidence')).toBe('RESTRICTED');
+    for (const name of ['scope_confirmations', 'technician_completions', 'aggregate_operations']) {
+      expect(level(name), name).toBe('INTERNAL');
+    }
+    const columns = await rows<{ name: string; comment: string | null }>(
+      `SELECT c.relname || '.' || a.attname AS name, col_description(c.oid, a.attnum) AS comment
+       FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+       WHERE c.relnamespace = 'service'::regnamespace AND c.relkind = 'r' AND a.attnum > 0
+         AND col_description(c.oid, a.attnum) IS NOT NULL`,
+    );
+    expect(columns.map((r) => r.name).sort()).toEqual(
+      [
+        'technician_findings.description',
+        'scope_versions.work_description',
+        'scope_changes.decided_by_user_id',
+        'work_tasks.description',
+        'installed_parts.description',
+        'installed_parts.serial_number',
+        'completion_evidence.object_key',
+        'customer_signoffs.signed_off_by_user_id',
+        'service_outcomes.summary',
+      ].sort(),
+    );
+    for (const row of columns) {
+      expect(row.comment, row.name).toMatch(/^(CONFIDENTIAL|RESTRICTED): .*never logged/);
+    }
+  });
+
+  test('every table has EXACTLY the columns the plan names: nothing for a price, a rule or an open decision slips in', async () => {
+    const expected: Readonly<Record<string, readonly string[]>> = {
+      work_orders: [
+        'id',
+        'service_request_id',
+        'assignment_id',
+        'technician_id',
+        'state',
+        'state_changed_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      technician_findings: [
+        'id',
+        'work_order_id',
+        'technician_id',
+        'source_type',
+        'description',
+        'observed_at',
+        'supersedes_finding_id',
+        'created_at',
+      ],
+      scope_versions: [
+        'id',
+        'work_order_id',
+        'version_number',
+        'based_on_scope_version_id',
+        'work_description',
+        'authored_by_technician_id',
+        'created_at',
+      ],
+      scope_confirmations: [
+        'id',
+        'work_order_id',
+        'scope_version_id',
+        'confirmed_by_technician_id',
+        'confirmed_at',
+        'created_at',
+      ],
+      scope_changes: [
+        'id',
+        'work_order_id',
+        'base_scope_version_id',
+        'proposed_scope_version_id',
+        'requested_by_technician_id',
+        'requested_at',
+        'status',
+        'status_changed_at',
+        'decided_by_user_id',
+        'decided_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      work_tasks: [
+        'id',
+        'work_order_id',
+        'scope_version_id',
+        'description',
+        'performed_by_technician_id',
+        'completed_at',
+        'created_at',
+      ],
+      installed_parts: [
+        'id',
+        'work_order_id',
+        'work_task_id',
+        'description',
+        'manufacturer',
+        'model_number',
+        'serial_number',
+        'quantity',
+        'installed_by_technician_id',
+        'installed_at',
+        'supersedes_installed_part_id',
+        'created_at',
+      ],
+      completion_evidence: [
+        'id',
+        'work_order_id',
+        'evidence_kind',
+        'owner_domain',
+        'bucket',
+        'object_key',
+        'content_type',
+        'size_bytes',
+        'checksum',
+        'classification',
+        'retention_policy',
+        'deletion_status',
+        'uploaded_by',
+        'uploaded_at',
+        'verified_at',
+        'processing_status',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      technician_completions: [
+        'id',
+        'work_order_id',
+        'completed_by_technician_id',
+        'completed_at',
+        'created_at',
+      ],
+      customer_signoffs: [
+        'id',
+        'work_order_id',
+        'technician_completion_id',
+        'signed_off_by_user_id',
+        'signed_off_at',
+        'created_at',
+      ],
+      service_outcomes: [
+        'id',
+        'work_order_id',
+        'outcome_code',
+        'summary',
+        'recorded_by_actor_id',
+        'recorded_at',
+        'supersedes_outcome_id',
+        'created_at',
+      ],
+      aggregate_operations: [
+        'aggregate_type',
+        'aggregate_id',
+        'operation_id',
+        'command',
+        'recorded_at',
+      ],
+    };
+    const actual = await rows<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = 'service'`,
+    );
+    const byTable = new Map<string, string[]>();
+    for (const { table_name, column_name } of actual) {
+      byTable.set(table_name, [...(byTable.get(table_name) ?? []), column_name]);
+    }
+    expect([...byTable.keys()].sort()).toEqual(Object.keys(expected).sort());
+    for (const [table, columns] of Object.entries(expected)) {
+      expect((byTable.get(table) ?? []).sort(), table).toEqual([...columns].sort());
+    }
+  });
+
+  test('every table refuses DELETE and TRUNCATE by a trigger (D-12)', async () => {
+    const triggers = await rows<{ table_name: string; events: string }>(
+      `SELECT c.relname AS table_name,
+              coalesce(string_agg(CASE WHEN t.tgtype & 8 <> 0 THEN 'DELETE' END, ','), '') ||
+              ',' || coalesce(string_agg(CASE WHEN t.tgtype & 32 <> 0 THEN 'TRUNCATE' END, ','), '')
+                AS events
+       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+       WHERE c.relnamespace = 'service'::regnamespace AND NOT t.tgisinternal
+       GROUP BY c.relname`,
+    );
+    const guarded = new Set(
+      triggers
+        .filter((t) => t.events.includes('DELETE') && t.events.includes('TRUNCATE'))
+        .map((t) => t.table_name),
+    );
+    for (const table of Object.values(ENTITY_TABLES)) expect(guarded.has(table), table).toBe(true);
+  });
+});

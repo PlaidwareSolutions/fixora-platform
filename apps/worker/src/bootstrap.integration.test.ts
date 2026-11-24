@@ -300,6 +300,19 @@ describe('fixora-worker bootstrap against real services', () => {
         'webhook-receipt-marker',
         'identity-privacy-export',
         'diagnosis-raw-media',
+        // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class until FIX-SVC-004)
+        'service-work-order',
+        'service-technician-finding',
+        'service-scope-version',
+        'service-scope-confirmation',
+        'service-scope-change',
+        'service-work-task',
+        'service-installed-part',
+        'service-completion-evidence',
+        'service-technician-completion',
+        'service-customer-signoff',
+        'service-outcome',
+        'service-aggregate-operation',
       ],
     });
     const finished = sink.records.find(
