@@ -19,13 +19,7 @@ import {
   UNFULFILLED_REQUEST_ESCALATION_JOB_NAME,
 } from './jobs.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import {
-  HOMEOWNER_WINDOW,
-  NOW,
-  SCOPE,
-  BOOKED_BLOCKS,
-  FIXTURE_REGION,
-} from './application.test-support.js';
+import { NOW, SCOPE, BOOKED_BLOCKS, FIXTURE_REGION } from './application.test-support.js';
 import { SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**

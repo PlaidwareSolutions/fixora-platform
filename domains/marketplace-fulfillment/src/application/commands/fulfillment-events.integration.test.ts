@@ -13,7 +13,6 @@ import { composeFulfillmentApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import {
-  HOMEOWNER_WINDOW,
   NOW,
   SCOPE,
   at,

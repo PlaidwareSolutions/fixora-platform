@@ -258,7 +258,7 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
     expect([
       shifted.status,
       shifted.code,
-      ((shifted.body.error as { details?: { reason?: string } } | undefined)?.details ?? {}).reason,
+      (shifted.body.error as { details?: { reason?: string } } | undefined)?.details?.reason,
     ]).toEqual([422, 'FULFILLMENT_WINDOWS_INVALID', 'WINDOW_NOT_OFFERED']);
   });
 

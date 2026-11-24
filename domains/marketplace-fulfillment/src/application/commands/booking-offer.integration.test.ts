@@ -208,11 +208,8 @@ describe('FIX-FUL-006: the booking offer equals what the create command accepts'
   });
 
   test('no offer, and no reason, when anything the create command checks would fail', async () => {
-    const without = (name: keyof typeof FIXTURE): Active => {
-      const active: Active = { ...ALL };
-      delete active[name];
-      return active;
-    };
+    const without = (name: keyof typeof FIXTURE): Active =>
+      Object.fromEntries(Object.entries(ALL).filter(([key]) => key !== name));
     const cases: [string, Promise<BookingOfferDto | null>][] = [
       ['no scheduling version', offerOf(build(TUESDAY, without('fulfillment.scheduling')).app)],
       ['no blocks version', offerOf(build(TUESDAY, without('fulfillment.booking-blocks')).app)],
