@@ -26,6 +26,7 @@ import {
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
+  createDiagnosisBookingReader,
   createStaticTradeCatalog,
 } from '../../contracts/application.js';
 import {
@@ -1906,5 +1907,40 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
     );
     expect(refused.code).toBe('DIAGNOSIS_REQUEST_INVALID');
     expect(await snapshot(c.caseId, c.reviewId)).toEqual(before);
+  });
+
+  test('T-07 (review items 2, 3): the booking read gives the trade only for the authorised property and a served result', async () => {
+    const reader = createDiagnosisBookingReader({ database: db() });
+    const c = await inReview(NO_POLICY);
+    // a case under review: its own property, no trade yet
+    expect(await reader.bookingFacts(c.caseId, c.ctx.propertyId)).toEqual({
+      status: 'REVIEWING',
+      tradeCode: null,
+    });
+    await conclude(c.reviewId, c.version, user(c.reviewer), { trade_code: 'PLUMBING' });
+    expect(await reader.bookingFacts(c.caseId, c.ctx.propertyId)).toEqual({
+      status: 'CUSTOMER_DECISION',
+      tradeCode: 'PLUMBING',
+    });
+    // another property, an unknown case and malformed ids are one answer: nothing
+    expect(await reader.bookingFacts(c.caseId, newId())).toBeUndefined();
+    expect(await reader.bookingFacts(newId(), c.ctx.propertyId)).toBeUndefined();
+    expect(await reader.bookingFacts('not-a-uuid', c.ctx.propertyId)).toBeUndefined();
+    expect(await reader.bookingFacts(c.caseId, 'not-a-uuid')).toBeUndefined();
+    // a result with no trade
+    const none = await inReview(NO_POLICY);
+    await conclude(none.reviewId, none.version, user(none.reviewer));
+    expect((await reader.bookingFacts(none.caseId, none.ctx.propertyId))?.tradeCode).toBeNull();
+    // a stop recorded after the result (A-46) takes the trade away, as it takes the result away
+    await inTx((tx) =>
+      tx.query(
+        "UPDATE diagnosis.human_reviews SET outcome = 'SAFETY_ESCALATION' WHERE diagnostic_case_id = $1",
+        [c.caseId],
+      ),
+    );
+    expect(await reader.bookingFacts(c.caseId, c.ctx.propertyId)).toEqual({
+      status: 'CUSTOMER_DECISION',
+      tradeCode: null,
+    });
   });
 });

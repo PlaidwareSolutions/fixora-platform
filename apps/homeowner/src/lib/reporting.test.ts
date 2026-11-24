@@ -68,7 +68,20 @@ describe('the market field and the property funnel (K1)', () => {
   it('lists the funnel events once each', async () => {
     const { FUNNEL_EVENTS } = await import('./reporting');
     expect(new Set(FUNNEL_EVENTS).size).toBe(FUNNEL_EVENTS.length);
-    // 14 until FIX-HO-004, which adds three diagnostic intake events ; FIX-HO-005 adds seven capture and upload events
-    expect(FUNNEL_EVENTS).toHaveLength(39);
+    // 14 until FIX-HO-004, which adds three diagnostic intake events ; FIX-HO-005 adds seven capture and upload events;
+    // FIX-HO-018 adds five install and update events
+    expect(FUNNEL_EVENTS).toHaveLength(44);
+  });
+
+  it('pins the three first-task events of the install offer to the event list (FIX-HO-018, review m8)', async () => {
+    const { FIRST_TASK_EVENTS, FUNNEL_EVENTS } = await import('./reporting');
+    expect(Object.values(FIRST_TASK_EVENTS).sort()).toEqual([
+      'booking_request_sent',
+      'capture_submitted',
+      'property_created_viewed',
+    ]);
+    for (const name of Object.values(FIRST_TASK_EVENTS)) {
+      expect(FUNNEL_EVENTS as readonly string[]).toContain(name);
+    }
   });
 });

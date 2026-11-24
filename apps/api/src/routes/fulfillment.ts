@@ -61,11 +61,15 @@ import type { BriefMediaResult, TechnicianBriefReaders } from './technician-brie
 export interface FulfillmentRoutesOptions {
   readonly application: FulfillmentApplication;
   /**
-   * Built by the bootstrap over Diagnosis (S4; `readBookingCase`, FIX-DIAG-010): the case's property,
-   * status and the bookable trade the reviewer gave its published result (`null`: none, not
-   * bookable); `undefined` when unknown.
+   * Built by the bootstrap over Diagnosis (S4; `readBookingCase` on the decision pool, FIX-DIAG-010):
+   * the case's status and the bookable trade the reviewer gave its published result (`null`: none,
+   * not bookable); `undefined` when the case is unknown or of another property than the one the
+   * caller was authorised on (one answer, decided before any result is read).
    */
-  readonly diagnosisCase: (caseId: string) => Promise<
+  readonly diagnosisCase: (
+    caseId: string,
+    propertyId: string,
+  ) => Promise<
     | {
         readonly propertyId: string;
         readonly status: string;
@@ -557,7 +561,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           };
         });
         // the case must be of this property and in a state that awaits the customer (S4)
-        const found = await diagnosisCase(caseId);
+        const found = await diagnosisCase(caseId, propertyId);
         if (found?.propertyId !== propertyId) throw new AppError(NOT_FOUND);
         if (!BOOKABLE_CASE_STATUSES.includes(found.status)) {
           throw new AppError(error('FULFILLMENT_TRADE_NOT_BOOKABLE'));

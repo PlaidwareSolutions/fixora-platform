@@ -236,6 +236,12 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
       'FULFILLMENT_TRADE_NOT_BOOKABLE',
     ],
     ['a case that is not ready', { status: 'DRAFT' }, 'FULFILLMENT_TRADE_NOT_BOOKABLE'],
+    // FIX-DIAG-010 review item 7: a result not yet presented to the household is not bookable
+    [
+      'a result not yet presented',
+      { status: 'PRELIMINARY_RESULT_READY' },
+      'FULFILLMENT_TRADE_NOT_BOOKABLE',
+    ],
   ])('%s is refused', async (_name, diagnosis, code) => {
     const h = harness({});
     const error = await appRejection(

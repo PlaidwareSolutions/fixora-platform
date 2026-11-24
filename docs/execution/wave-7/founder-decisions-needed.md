@@ -291,6 +291,26 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A, with supersession "a technician-confirmed fact supersedes reported, template and inferred facts, never another technician-confirmed fact without a person", and a replaced unit kept as a superseded fact with its successor, pending OI-1. Wording closed at planning.
 - **Placeholder until decided (fails closed).** C: no equipment fact is written from an event.
 
+### (e) Raised at planning
+
+### OD-HO-018-01 Re-offering the homeowner install offer after "Not now" (product; raised by FIX-HO-018, 2026-11-24)
+
+- **Question.** After a homeowner dismisses the install offer, may the app offer it again, and when?
+- **Why.** OD-W7-20 A fixes the first offer (after a completed first task, never at first launch) but not a second one; how often to ask again is a product choice, not an engineering value.
+- **Blocks.** Nothing (FIX-HO-018 ships on the placeholder).
+- **Options.** (A) Never again on that device. (B) Once more after a later completed task. (C) Again after a period the founder names.
+- **Engineering recommendation.** A for the alpha; revisit with install telemetry (`pwa_install_prompt_*`).
+- **Placeholder until decided (fails closed).** A: never re-offered automatically on that device; clearing the site's data resets it.
+
+### OD-HO-018-02 Homeowner app icons and splash artwork (owner; raised by FIX-HO-018, 2026-11-24)
+
+- **Question.** Which artwork represents Fixora on a home screen?
+- **Why.** The manifest needs icons; no brand artwork exists in the repository.
+- **Blocks.** Release to real users (not the build).
+- **Options.** (A) The owner supplies artwork at 192, 512, 512 maskable and 180 (Apple) pixels. (B) Keep the placeholders for the alpha.
+- **Engineering recommendation.** A before invited homeowners.
+- **Placeholder until decided.** Generated placeholders (a white "F" on the app's accent colour) in `apps/homeowner/public/icons/`, replaceable file for file.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.

@@ -123,7 +123,7 @@ A new edge that would close a cycle uses route composition instead (S4).
 
 ### Wave 4 port (FIX-DIAG-010; recorded by engineering, no decision changes)
 
-*Amendment, 2026-11-24.* Diagnosis & AI declares one more port under `src/application/ports/` (S2), implemented in `apps/api/src/composition/diagnosis.ts` over Marketplace Supply's facade on the decision pool (P1; the facade calls no other domain, P2). A failure, or an answer that is not a list of codes, fails closed (S6). The graph stays acyclic: Marketplace Supply declares no port, and nothing reaches Diagnosis by a port (Marketplace Fulfillment reads Diagnosis by route composition, S4).
+*Amendment, 2026-11-24.* Diagnosis & AI declares one more port under `src/application/ports/` (S2), implemented in `apps/api/src/composition/diagnosis.ts` over Marketplace Supply's facade on the decision pool (P1; the facade calls no other domain, P2). A failure, or an answer that is not a list of codes, fails closed (S6). The graph stays acyclic: Marketplace Supply's own ports reach only Customer & Identity, Trust & Risk and Home Intelligence (the Wave 3 table above), none of those three reads Diagnosis by a port or otherwise, and no domain reaches Diagnosis by a port (Marketplace Fulfillment reads Diagnosis by route composition, S4), so the new edge Diagnosis -> Supply closes no cycle. *Note:* Supply's ports are in its code and in the table above but not in `domains/marketplace-supply/manifest.yaml`, and `ARCH_DOMAIN_CYCLE` reads only manifests, so the automated cycle check cannot see them today (a hand-off to the lead, FIX-DIAG-010 plan H-6).
 
 | Consumer | Provider | Port and what it decides |
 | --- | --- | --- |
