@@ -23,14 +23,32 @@ describe('the Diagnosis review runbook', () => {
     expect(runbook).toMatch(/stranded/);
   });
 
-  test('FIX-DIAG-007: it says how a held case is found, that the orchestrator is not switched on, and what a reviewer may write for a case with no active policy', () => {
+  test('FIX-DIAG-007: it says how a held case is found and what a reviewer may write for a case with no active policy', () => {
     expect(runbook).toMatch(/GET \/api\/v1\/manage\/diagnostics\/held/);
-    expect(runbook).toMatch(/not switched on in any environment/);
     expect(runbook).toMatch(/conclude-with-result/);
     expect(runbook).toMatch(/no price, range or estimate figure/);
     expect(runbook).toMatch(/does not clear the check/);
     // the refusals stay in the document: a deny is only a safety close
     expect(runbook).toMatch(/real `deny`/);
+  });
+
+  test('FIX-DIAG-009: where processing is switched on the worker routes a held case by itself, with no AI provider; where it is off, the step does not work', () => {
+    expect(runbook).toMatch(/DIAGNOSIS_PROCESSING=on/);
+    expect(runbook).toMatch(/routes a held case to review by itself, with no staff call/);
+    expect(runbook).toMatch(/No AI provider runs there/);
+    expect(runbook).toMatch(/never Production/);
+    expect(runbook).toMatch(/Where processing is not switched on in an environment/);
+    expect(runbook).toMatch(/ai-media:RunOrchestrator/);
+  });
+
+  test('FIX-DIAG-009: the slice runbook says the events wait in ai-media until the switch, seal then apply, and that an old case never moves', () => {
+    const slice = read('docs/runbooks/diagnosis-slice.md');
+    expect(slice).toMatch(/routed to `ai-media`/);
+    expect(slice).toMatch(/DIAGNOSIS_PROCESSING/);
+    expect(slice).toMatch(/sealed the two R2 credentials/);
+    expect(slice).toMatch(/no staff `route-to-review` call is needed/);
+    expect(slice).toMatch(/never move: use a new case/);
+    expect(slice).not.toMatch(/`EVENT_QUEUE_ROUTES` is empty/);
   });
 
   test('it is listed in the runbook index and invents no guidance wording', () => {
