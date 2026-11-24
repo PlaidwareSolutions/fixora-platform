@@ -160,3 +160,25 @@ export async function seedVisit(
   );
   return { requestId: world.requestId, appointmentId: scheduled.appointment.id, technician };
 }
+
+/**
+ * FIX-TECH-020: a staff-assigned job made through the REAL staff routes (no SQL): staff move the
+ * seeded request to manual dispatch and assign the technician, so the assignment has no offer.
+ */
+export async function staffAssign(requestId: string, technicianId: string): Promise<void> {
+  const staff = await mintPlatformAdmin();
+  data(
+    await api(staff, 'POST', `/manage/service-requests/${requestId}/escalate`, {
+      reason_code: 'TEST_ESCALATION',
+    }),
+    200,
+    'escalateManualDispatch',
+  );
+  data(
+    await api(staff, 'POST', `/manage/service-requests/${requestId}/assign`, {
+      assignee_technician_id: technicianId,
+    }),
+    200,
+    'assignTechnician',
+  );
+}

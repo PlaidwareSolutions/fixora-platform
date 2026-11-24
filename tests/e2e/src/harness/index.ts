@@ -73,6 +73,7 @@ export {
   fulfillmentRows,
   seedOffers,
   seedVisit,
+  staffAssign,
 } from './fulfillment-fixtures.js';
 export type {
   FulfillmentRows,
