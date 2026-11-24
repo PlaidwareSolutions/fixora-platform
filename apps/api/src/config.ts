@@ -113,6 +113,21 @@ export const apiSection = defineSection('api', {
       owner: 'FIX-VS-002',
     })
     .optional(),
+  SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES: field
+    .string({
+      description:
+        'The file types a credential document may have, comma-separated lower-case type/subtype values (OD-SUP-002-01, decided 2026-11-08). Set together with SUPPLY_EVIDENCE_MAX_SIZE_BYTES or not at all; while unset, RequestCredentialEvidenceUpload refuses with SUPPLY_EVIDENCE_LIMITS_NOT_SET',
+      owner: 'FIX-VS-003',
+    })
+    .optional(),
+  SUPPLY_EVIDENCE_MAX_SIZE_BYTES: field
+    .integer({
+      min: 1,
+      description:
+        'The largest single credential document, in bytes (OD-SUP-002-01). Set together with SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES or not at all',
+      owner: 'FIX-VS-003',
+    })
+    .optional(),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',
@@ -122,6 +137,16 @@ export const apiSection = defineSection('api', {
 });
 
 export type ApiConfig = SectionValues<typeof apiSection.fields>;
+
+/**
+ * The credential document limits as the API reads them (OD-SUP-002-01). The shape is the Supply
+ * application's `EvidenceLimits`, declared here so this module reaches one domain only
+ * (ARCH_ROUTE_SINGLE_APPLICATION); the composition hands it over structurally.
+ */
+export interface EvidenceLimitsSettings {
+  readonly allowedContentTypes: readonly string[];
+  readonly maxSizeBytes: number;
+}
 
 /** The settings the server needs, in the vocabulary of the code rather than of the environment. */
 export interface ApiSettings {
@@ -145,6 +170,11 @@ export interface ApiSettings {
    * four DIAGNOSIS_MEDIA_* keys are unset, in which case uploads keep refusing (fail closed).
    */
   readonly mediaLimits: MediaLimits | null;
+  /**
+   * FIX-VS-003 (OD-SUP-002-01, decided 2026-11-08): the credential document limits, or `null` while
+   * the two SUPPLY_EVIDENCE_* keys are unset, in which case document uploads keep refusing.
+   */
+  readonly evidenceLimits: EvidenceLimitsSettings | null;
 }
 
 /**
@@ -177,6 +207,32 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
     maxStreams: config.API_SSE_MAX_STREAMS,
   });
 }
+
+/** The credential document limits: both SUPPLY_EVIDENCE_* keys or none; a refusal names the keys. */
+function evidenceLimitsFrom(config: ApiConfig): EvidenceLimitsSettings | null {
+  const types = config.SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES;
+  const size = config.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;
+  if (types === undefined && size === undefined) return null;
+  if (types === undefined || size === undefined) {
+    throw new TypeError(
+      'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES and SUPPLY_EVIDENCE_MAX_SIZE_BYTES are set together or not at all',
+    );
+  }
+  const list = types.split(',').map((type) => type.trim());
+  if (
+    !list.every((type) => EVIDENCE_CONTENT_TYPE.test(type)) ||
+    new Set(list).size !== list.length
+  ) {
+    throw new TypeError(
+      'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES must be a comma-separated list of distinct lower-case type/subtype values',
+    );
+  }
+  return Object.freeze({ allowedContentTypes: Object.freeze(list), maxSizeBytes: size });
+}
+
+/** Mirror of `CONTENT_TYPE_VALUE` in the media settings and in scripts/railway/rules.mjs. */
+const EVIDENCE_CONTENT_TYPE =
+  /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 
 /** The media limits: all four DIAGNOSIS_MEDIA_* keys or none; a refusal names the keys. */
 function mediaLimitsFrom(config: ApiConfig): MediaLimits | null {
@@ -214,6 +270,7 @@ export function apiSettingsFrom(config: ApiConfig, environment: AppEnvironment):
     cors: parseCorsOrigins(config.API_CORS_ALLOWED_ORIGINS, environment),
     organizationInvitationLifetimeMs: config.ORGANIZATION_INVITATION_LIFETIME_MS,
     mediaLimits: mediaLimitsFrom(config),
+    evidenceLimits: evidenceLimitsFrom(config),
   };
   return Object.freeze(settings);
 }

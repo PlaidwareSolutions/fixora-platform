@@ -687,6 +687,11 @@ export const MEDIA_LIMIT_KEYS = Object.freeze([
   'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
   'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
 ]);
+/** The two credential-document keys of OD-SUP-002-01 (FIX-VS-003), carried by `fixora-api` only. */
+export const EVIDENCE_LIMIT_KEYS = Object.freeze([
+  'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES',
+  'SUPPLY_EVIDENCE_MAX_SIZE_BYTES',
+]);
 /** Mirror of `CONTENT_TYPE_VALUE` in settings.ts (the source of truth). */
 const CONTENT_TYPE_VALUE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 
@@ -714,6 +719,20 @@ function checkCrossField(service, variables) {
       );
     } else if (new Set(types).size !== types.length) {
       fail('DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES must not repeat a type');
+    }
+  }
+  // FIX-VS-003 (OD-SUP-002-01): the two document-limit keys are set together or not at all, with the
+  // same type-list rules. MIRROR: `evidenceLimitsFrom` in apps/api/src/config.ts.
+  together(EVIDENCE_LIMIT_KEYS);
+  const evidenceTypes = variables.SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES;
+  if (evidenceTypes !== undefined) {
+    const types = evidenceTypes.split(',').map((type) => type.trim());
+    if (!types.every((type) => CONTENT_TYPE_VALUE.test(type))) {
+      fail(
+        'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES must be a comma-separated list of lower-case type/subtype values',
+      );
+    } else if (new Set(types).size !== types.length) {
+      fail('SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES must not repeat a type');
     }
   }
   const health = int('API_HEALTH_CHECK_TIMEOUT_MS');

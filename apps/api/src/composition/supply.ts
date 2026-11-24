@@ -4,6 +4,7 @@ import {
   type DeciderScopePort,
   type EligibilityBlockPort,
   type EligibilityRequirementsPort,
+  type EvidenceLimits,
   type ServiceAreaPort,
   type StepGatePort,
   type SupplyApplication,
@@ -186,6 +187,8 @@ export interface SupplyCompositionDependencies {
   readonly outbox: Outbox;
   /** Composed only where a deployment wires the storage section (FIX-DIAG-002 D-17 pattern). */
   readonly objectStore?: ObjectStore;
+  /** The credential document limits (OD-SUP-002-01); absent or `null` refuses every upload request. */
+  readonly evidenceLimits?: EvidenceLimits | null;
   /**
    * The active contractor-agreement version source (OD-W3-01). Absent, no version is active and
    * every acceptance is refused (FIX-CON-002 D-5). The bootstrap passes
@@ -227,7 +230,7 @@ export function supplyApplicationOptions(
     serviceArea: deps.serviceArea,
     outbox: deps.outbox,
     backgroundCheck: refusingBackgroundCheckPort,
-    evidenceLimits: null,
+    evidenceLimits: deps.evidenceLimits ?? null,
     // OD-W3-01: counsel's wording is still pending; outside production the round-16 interim
     // version is served when the bootstrap passes it, and with no source every acceptance is
     // refused and the agreement reads as not available (FIX-CON-002 D-5)

@@ -236,6 +236,7 @@
         "PUBLIC_AUTH_PROVIDER": "stytch",
         "PUBLIC_SESSION_MINUTES": "720",
         "PUBLIC_TECHNICIAN_APP_ORIGIN": "https://fixora-technician.nawazcoded.me",
+        "PUBLIC_STORAGE_ORIGIN": "https://db356ac44b40bc2b194b6838d03eb84b.r2.cloudflarestorage.com",
         "NEXT_TELEMETRY_DISABLED": "1",
         "PORT": "8080"
       },
@@ -347,6 +348,8 @@
         "DIAGNOSIS_MEDIA_MAX_SIZE_BYTES": "524288000",
         "DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE": "13",
         "DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS": "60",
+        "SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES": "application/pdf,image/jpeg,image/png,image/heic",
+        "SUPPLY_EVIDENCE_MAX_SIZE_BYTES": "20971520",
         "R2_ACCOUNT_ID": "db356ac44b40bc2b194b6838d03eb84b",
         "R2_BUCKET": "fixora-development-private",
         "STORAGE_SIGNED_URL_TTL_SECONDS": "900",
