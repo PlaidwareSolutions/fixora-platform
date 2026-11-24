@@ -371,6 +371,9 @@ describe('FIX-SVC-002 review round: liveness, supersession, rejection path, inst
             ...extra,
           }),
         );
+      expect(await codeOf(signoff({ instructionReference: undefined }))).toBe(
+        'SERVICE_REQUEST_INVALID',
+      );
       expect(await codeOf(signoff({ instructionReference: '  ' }))).toBe('SERVICE_REQUEST_INVALID');
       expect(await codeOf(signoff({ instructionReference: 'x'.repeat(1001) }))).toBe(
         'SERVICE_REQUEST_INVALID',
