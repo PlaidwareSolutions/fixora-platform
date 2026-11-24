@@ -144,7 +144,7 @@ export function composeFor(
         if (world.policyValues === null) return Promise.reject(noActiveVersionError());
         const evaluation = completionEvidencePolicy.evaluate(
           request.context as never,
-          world.policyValues as never,
+          world.policyValues,
         );
         const decision = {
           decisionId: randomUUID(),

@@ -359,9 +359,13 @@ export function prepareRejectionPathChoice(
 /** The latest decided change of the history when it is a rejection, else `undefined`. */
 export function rejectedChange(scope: ScopeHistory): ScopeHistory['changes'][number] | undefined {
   let latest: ScopeHistory['changes'][number] | undefined;
+  let latestAt = -Infinity;
   for (const c of scope.changes) {
     if (c.decidedAt === null) continue;
-    if (latest?.decidedAt == null || c.decidedAt.getTime() > latest.decidedAt.getTime()) latest = c;
+    if (c.decidedAt.getTime() > latestAt) {
+      latest = c;
+      latestAt = c.decidedAt.getTime();
+    }
   }
   return latest?.status === 'REJECTED' ? latest : undefined;
 }

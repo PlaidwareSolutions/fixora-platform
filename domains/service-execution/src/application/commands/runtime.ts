@@ -190,8 +190,7 @@ export async function requireLiveAssignment(
 ): Promise<AssignmentContext> {
   const context = await assignmentContext(runtime, workOrder.assignmentId);
   if (
-    context === null ||
-    context.endedAt !== null ||
+    context?.endedAt !== null ||
     context.technicianId !== workOrder.technicianId ||
     context.serviceRequestId !== workOrder.serviceRequestId
   ) {

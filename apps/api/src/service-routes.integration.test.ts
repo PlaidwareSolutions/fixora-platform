@@ -45,7 +45,11 @@ interface Seeded {
   readonly assignmentId: string;
 }
 
-type Change = { id: string; version: number; proposed_scope_version_id: string };
+interface Change {
+  id: string;
+  version: number;
+  proposed_scope_version_id: string;
+}
 
 describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', () => {
   let api: IdentityApi | undefined;
