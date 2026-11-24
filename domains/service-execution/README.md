@@ -19,11 +19,19 @@ tables and pure operations for `WorkOrder` (exactly the 16 arrows of specificati
 (which work-order state allows which record). Each operation returns the change to save under the
 version it read and a transition record for the outbox, or throws a stable `SERVICE_*` refusal
 having written nothing. Migration `0054_service-open-work-order.sql` holds at most one open work
-order per service request. `CANCELLED` is entered only after a rejected scope change
-(OD-SVC-003-01); completion is refused until the OD-W5-08 configuration is supplied.
+order per service request. Completion is refused until the OD-W5-08 configuration is supplied.
 
-There is no command, query, route, policy evaluation, event, consumer or job yet: the commands and
-queries are FIX-SVC-002, the events FIX-SVC-004. `manifest.yaml` is unchanged.
+**FIX-SVC-002: the command/query application layer** (implementation record
+`docs/implementation/FIX-SVC-002-plan.md`). `src/application/` holds the fifteen commands of
+specification section 7 (`AttachCompletionEvidence` in its two storage steps), the seven queries
+of section 8 and the two A-3 list queries, the ports this domain declares (Fulfillment context,
+technician identity, governed configuration, object store, transition sink) and the nine
+permissions; `src/contracts/application.ts` is the composition-root entry
+(`@fixora/domain-service-execution/application`, importable from `apps/` only). `CANCELLED` is
+entered after a rejected scope change or, by OD-SVC-003-01 option N (decided 2026-11-24), by
+`supersedeWorkOrder` before `IN_PROGRESS` once Fulfillment has ended the assignment and reassigned
+the request. Events are FIX-SVC-004's: the commands hand their transition records to the pending
+sink until then. `manifest.yaml` is unchanged.
 
 ## The schema
 
@@ -52,14 +60,18 @@ holds an amount, a price or a payment (OD-W5-04), an address, a role, a window o
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-service-execution` resolves to
-  `src/contracts/public.ts` (the closed vocabularies; the DTOs stay internal until FIX-SVC-002) and
+  `src/contracts/public.ts` (the closed vocabularies and, since FIX-SVC-002, the DTO types),
+  `@fixora/domain-service-execution/application` to `src/contracts/application.ts` (the commands,
+  queries, ports, permissions and errors, for `apps/` only) and
   `@fixora/domain-service-execution/events` to `src/contracts/events.ts` (empty until FIX-SVC-004).
   The `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
   another package; the contract test holds the runtime export list.
 - Every repository method takes the caller's `Transaction` and opens none; a call outside one is a
   `TypeError`. Repositories log nothing, write no audit row and no event, and decide no state move.
 - `boundary.test.ts` scans all of `src/`: no SQL names another schema and the only imports are own
-  modules, `node:crypto` and the platform database, errors and shared-types packages.
+  modules, `node:crypto` and the platform audit, auth, database, errors, observability, storage and
+  shared-types packages. Another domain is reached only through a port the composition root
+  implements (ADR-0011 S2).
 - Compiled with `@fixora/tsconfig/node.json` (the Node crypto and the database client need it).
 
 ## Tests
@@ -72,4 +84,10 @@ holds an amount, a price or a payment (OD-W5-04), an address, a role, a window o
 - `pnpm test:integration` with `DATABASE_URL` naming the dedicated test database: the schema suite
   (exact columns, vocabularies equal their CHECKs, no cross-schema key, comments, no-delete triggers)
   the three repository suites, each guard broken once, and the state-machine suite (the full path
-  to `CLOSED` and to `CANCELLED` through the operations; racing decisions, requests and creations). Fails closed without the variable.
+  to `CLOSED` and to `CANCELLED` through the operations; racing decisions, requests and creations),
+  and the FIX-SVC-002 command suites (`application.integration.test.ts`: every command and query
+  with in-memory ports and real repositories and audit; `concurrency.integration.test.ts`: two
+  approvals, approve racing reject, two creations, five rounds each). Fails closed without the
+  variable.
+- `pnpm test:contract`: the public and application entries (commands equal to section 7, queries to
+  section 8 plus A-3, unique error codes, the nine permissions, the pending sink).
