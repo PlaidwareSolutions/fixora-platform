@@ -19,7 +19,8 @@ only (OD-W6-09).
 Every amount is the `Money` value of `@fixora/money` (ADR-0018): a `bigint` count of minor units
 with a currency code, read from the database as text (M-8). The payee is the contractor company
 (FD-11): the specification's `TechnicianAmount` is `PayeeAmount` here, by the dated amendment of
-2026-11-24, and `manifest.yaml` names it so.
+2026-11-24; `manifest.yaml` transcribes the section 3 table as written (the workspace validator
+holds it to the specification text) and notes the reading in a comment.
 
 ## The schema
 
