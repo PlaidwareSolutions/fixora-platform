@@ -75,7 +75,9 @@ describe('ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY', () => {
   });
 
   test('a missing composition copy or a missing assembly is refused; names in comments and tests are not uses', () => {
-    const { 'apps/api/src/twin/eligibility.ts': _twin, ...withoutTwin } = CLEAN;
+    const withoutTwin = Object.fromEntries(
+      Object.entries(CLEAN).filter(([path]) => path !== 'apps/api/src/twin/eligibility.ts'),
+    );
     expect(run(withoutTwin)).toEqual([
       ['ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY', 'apps/api/src/twin/eligibility.ts'],
     ]);

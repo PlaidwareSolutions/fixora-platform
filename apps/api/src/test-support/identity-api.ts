@@ -118,7 +118,6 @@ import {
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   composeFulfillmentPorts,
-  createServiceRegionCheck,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';

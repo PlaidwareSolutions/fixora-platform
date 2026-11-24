@@ -70,7 +70,7 @@ export function fulfillmentEligibilityAssemblyRule(
     return file === undefined ? undefined : readFileSync(file.absolute, 'utf8');
   };
   const assembly = read(config.assembly);
-  if (assembly === undefined || !/export function createCandidatePool\(/.test(assembly)) {
+  if (!assembly?.includes('export function createCandidatePool(')) {
     found.push(
       violation(CODE, 'the one assembly module does not define createCandidatePool', {
         path: config.assembly,

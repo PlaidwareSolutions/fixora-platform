@@ -645,9 +645,9 @@ describe('fixora-worker bootstrap against real services', () => {
                 statements.push({ pool, job: getContext()?.job, sql });
                 return tx.query(sql, params);
               },
-            } as Transaction),
+            }),
           ),
-      } as Database;
+      };
     }) as typeof createDatabase;
     const controller = new AbortController();
     const memory = createMemorySink();

@@ -15,6 +15,8 @@ describe('FIX-SUP-001 public contract surface', () => {
       'EVIDENCE_PROCESSING_STATUSES',
       'EVIDENCE_RETENTION_POLICIES',
       'TECHNICIAN_STATUSES',
+      // FIX-FUL-009 review M3: Supply's coverage rule, answered through the facade
+      'coverageOfArea',
       'createMarketplaceSupplyFacade',
       'evaluateEligibility',
     ]);
