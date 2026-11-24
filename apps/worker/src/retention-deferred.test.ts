@@ -46,6 +46,7 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
       'consumer-dedupe-marker',
       'delivered-outbox-event',
       'fulfillment-aggregate-operation',
+      'identity-privacy-export',
       'resolved-job-failure',
       'supply-aggregate-operation',
     ]);

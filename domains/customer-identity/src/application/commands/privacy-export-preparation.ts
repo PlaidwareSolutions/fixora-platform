@@ -11,6 +11,7 @@ import {
 import { describeError } from '@fixora/platform-observability';
 import type { OutboxEventInput } from '@fixora/platform-outbox';
 import {
+  MAX_RETENTION_BATCH_SIZE,
   RETENTION_EXPIRY_ACTOR_KEY,
   type RetentionExpireInput,
   type RetentionOperation,
@@ -442,6 +443,20 @@ function assertTimes(input: unknown, where: string): asserts input is RetentionO
   }
 }
 
+/** The retention contract's batch bound, checked before any statement is sent. */
+function assertBatchSize(batchSize: unknown, where: string): void {
+  if (
+    typeof batchSize !== 'number' ||
+    !Number.isInteger(batchSize) ||
+    batchSize < 1 ||
+    batchSize > MAX_RETENTION_BATCH_SIZE
+  ) {
+    throw new TypeError(
+      `${where}: batchSize must be an integer from 1 to ${String(MAX_RETENTION_BATCH_SIZE)}`,
+    );
+  }
+}
+
 export function createPrivacyExportRetention(
   options: { readonly registry?: SystemActorRegistry } = {},
 ): RetentionOperation {
@@ -451,6 +466,7 @@ export function createPrivacyExportRetention(
       const where = 'PRIVACY_EXPORT_RETENTION.expire';
       assertRetentionActor(isRecord(input) ? input.actor : undefined, where, registry);
       assertTimes(input, where);
+      assertBatchSize(input.batchSize, where);
       const deleted = await exportRequestRepository.expireReady(tx, {
         cutoff: input.cutoff,
         asOf: input.asOf,

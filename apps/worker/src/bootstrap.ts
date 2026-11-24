@@ -23,6 +23,7 @@ import {
 } from '@fixora/domain-marketplace-supply/application';
 import {
   type FixtureDeletionRule,
+  PRIVACY_EXPORT_RETENTION,
   type RetentionHoldPort,
   createCustomerIdentityWorker,
 } from '@fixora/domain-customer-identity/application';
@@ -140,6 +141,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   ...PLATFORM_RETENTION_BINDINGS,
   'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
   'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+  // FIX-ID-006 Part C: READY exports past 7 days become EXPIRED; the cleanup job deletes their objects
+  'identity-privacy-export': PRIVACY_EXPORT_RETENTION,
 });
 
 /** The registry and bindings the worker runs by default. */

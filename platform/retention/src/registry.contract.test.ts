@@ -19,6 +19,12 @@ const fd14 = readFileSync(
   'utf8',
 );
 const statement8 = /^8\. \*\*Technical records\.\*\* (.+)$/m.exec(fd14)?.[1] ?? '';
+const round15 = readFileSync(
+  join(repositoryRoot, 'docs', '01-business', 'founder-decisions', 'founder-round-15.md'),
+  'utf8',
+);
+/** The paragraph under the OD-ID-006-02 heading: the founder's words on the export file. */
+const exportDecision = /^### OD-ID-006-02 [^\n]*DECIDED\n\n(.+)$/m.exec(round15)?.[1] ?? '';
 
 describe('the real retention registry (FD-14 statement 8)', () => {
   test('is valid and lists the five classes in run order with their owner, status and classification', () => {
@@ -83,7 +89,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       [
         'identity-privacy-export',
-        'deferred',
+        'active',
         '@fixora/domain-customer-identity',
         'identity.export_requests',
         'RESTRICTED',
@@ -118,9 +124,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'FULFILLMENT_AGGREGATE_OPERATION_RETENTION',
       ],
+      // FIX-ID-006 Part C: the one window statement 8 does not set; founder round 15 does
+      [
+        'identity-privacy-export',
+        { days: 7 },
+        'Founder round 15, OD-ID-006-02',
+        'PRIVACY_EXPORT_RETENTION',
+      ],
     ]);
+    expect(exportDecision).not.toBe('');
     for (const entry of active) {
-      expect(statement8, entry.id).toContain(entry.sourceText);
+      expect(
+        entry.id === 'identity-privacy-export' ? exportDecision : statement8,
+        entry.id,
+      ).toContain(entry.sourceText);
     }
     expect(statement8).toContain('**supersedes**');
   });
@@ -130,17 +147,11 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     expect(deferred.map((entry) => [entry.id, entry.blockedBy])).toEqual([
       ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
       // FIX-DIAG-008 Q-8: decided (FD-14 statement 5) but dark until OD-0011-2 is answered
-      // FIX-ID-006 Part C: the 7-day window is decided (founder round 15) but the class is dark until the composition
-      ['identity-privacy-export', expect.stringContaining('privacy export')],
       ['diagnosis-raw-media', expect.stringContaining('OD-0011-2')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
-        entry.id === 'diagnosis-raw-media'
-          ? /FD-14 statement 5/
-          : entry.id === 'identity-privacy-export'
-            ? /round 15/
-            : /redelivery horizon/,
+        entry.id === 'diagnosis-raw-media' ? /FD-14 statement 5/ : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

@@ -295,12 +295,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker', // FIX-ID-004 D13
         'supply-aggregate-operation', // FIX-SUP-004 D-12
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
+        'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
       ],
-      deferred_classes: [
-        'webhook-receipt-marker',
-        'identity-privacy-export',
-        'diagnosis-raw-media',
-      ],
+      deferred_classes: ['webhook-receipt-marker', 'diagnosis-raw-media'],
     });
     const finished = sink.records.find(
       (r) => r.message === 'scheduled job finished' && r.job === RETENTION_EXPIRY_JOB_NAME,
