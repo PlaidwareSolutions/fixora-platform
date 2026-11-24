@@ -180,6 +180,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'service-rejection-path-choice',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.rejection_path_choices',
+        'INTERNAL',
+      ],
+      [
         'service-aggregate-operation',
         'deferred',
         '@fixora/domain-service-execution',
@@ -345,6 +352,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-technician-completion',
         'service-customer-signoff',
         'service-outcome',
+        'service-rejection-path-choice',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
       ['service-aggregate-operation', expect.stringContaining('FIX-SVC-004')],
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004

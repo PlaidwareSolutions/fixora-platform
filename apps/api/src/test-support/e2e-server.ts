@@ -29,6 +29,7 @@ import {
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import { composeServiceApplication } from '@fixora/domain-service-execution/application';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
@@ -86,6 +87,10 @@ import {
   interimAgreementVersion,
   supplyApplicationOptions,
 } from '../composition/supply.js';
+import {
+  createServiceFulfillmentAdapter,
+  createServiceTechnicianAdapter,
+} from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -98,6 +103,7 @@ import { fulfillmentRows, seedFulfillmentWorld } from './e2e-fulfillment.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
+import { SERVICE_POLICY_DEFINITIONS } from '../service-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from '../supply-policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
@@ -519,6 +525,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     ...POLICY_DEFINITIONS,
     ...FULFILLMENT_POLICY_DEFINITIONS,
     ...SUPPLY_POLICY_DEFINITIONS,
+    ...SERVICE_POLICY_DEFINITIONS,
   ]);
   const trustRisk = composeTrustRisk({
     database,
@@ -704,6 +711,24 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: supplyApplication,
             regionExists: createRegionExists(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
+          },
+          // FIX-SVC-002: the Service Execution routes over the real application; nothing configured
+          serviceExecution: {
+            application: composeServiceApplication({
+              database,
+              logger,
+              // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
+              fulfillment: createServiceFulfillmentAdapter(
+                composeFulfillmentApplication({ database: decisionDatabase, logger, outbox })
+                  .lookups,
+              ),
+              technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+            }),
+            requestProperty: async (serviceRequestId) =>
+              (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
+            contractorOfTechnician: async (technicianId) =>
+              (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
           },
           fulfillment: {
             application: fulfillment,

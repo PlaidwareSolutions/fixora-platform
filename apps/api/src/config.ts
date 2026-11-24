@@ -128,6 +128,21 @@ export const apiSection = defineSection('api', {
       owner: 'FIX-VS-003',
     })
     .optional(),
+  SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: field
+    .string({
+      description:
+        'The file types a work-order evidence photo may have, comma-separated lower-case type/subtype values (OD-SVC-001-01, decided 2026-11-23). Set together with SERVICE_EVIDENCE_MAX_SIZE_BYTES or not at all; while unset, RequestCompletionEvidenceUpload refuses with SERVICE_EVIDENCE_LIMITS_NOT_SET',
+      owner: 'FIX-SVC-002',
+    })
+    .optional(),
+  SERVICE_EVIDENCE_MAX_SIZE_BYTES: field
+    .integer({
+      min: 1,
+      description:
+        'The largest single work-order evidence photo, in bytes (OD-SVC-001-01). Set together with SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES or not at all',
+      owner: 'FIX-SVC-002',
+    })
+    .optional(),
   API_LOG_LEVEL: field
     .enum(LOG_LEVELS, {
       description: 'Minimum level the API process logs; debug shows the identifier replacements',
@@ -175,6 +190,11 @@ export interface ApiSettings {
    * the two SUPPLY_EVIDENCE_* keys are unset, in which case document uploads keep refusing.
    */
   readonly evidenceLimits: EvidenceLimitsSettings | null;
+  /**
+   * FIX-SVC-002 (OD-SVC-001-01, decided 2026-11-23): the work-order evidence limits, or `null` while
+   * the two SERVICE_EVIDENCE_* keys are unset, in which case no evidence upload link is issued.
+   */
+  readonly workOrderEvidenceLimits: EvidenceLimitsSettings | null;
 }
 
 /**
@@ -208,15 +228,21 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
   });
 }
 
-/** The credential document limits: both SUPPLY_EVIDENCE_* keys or none; a refusal names the keys. */
-function evidenceLimitsFrom(config: ApiConfig): EvidenceLimitsSettings | null {
-  const types = config.SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES;
-  const size = config.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;
+/**
+ * Two limit keys set together or not at all, the types a list of distinct lower-case type/subtype
+ * values; a refusal names the keys, never a value. Shared by the credential document limits
+ * (OD-SUP-002-01) and the work-order evidence limits (OD-SVC-001-01). MIRROR: `checkCrossField` in
+ * scripts/railway/rules.mjs.
+ */
+function limitPairFrom(
+  types: string | undefined,
+  size: number | undefined,
+  typesKey: string,
+  sizeKey: string,
+): EvidenceLimitsSettings | null {
   if (types === undefined && size === undefined) return null;
   if (types === undefined || size === undefined) {
-    throw new TypeError(
-      'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES and SUPPLY_EVIDENCE_MAX_SIZE_BYTES are set together or not at all',
-    );
+    throw new TypeError(`${typesKey} and ${sizeKey} are set together or not at all`);
   }
   const list = types.split(',').map((type) => type.trim());
   if (
@@ -224,11 +250,29 @@ function evidenceLimitsFrom(config: ApiConfig): EvidenceLimitsSettings | null {
     new Set(list).size !== list.length
   ) {
     throw new TypeError(
-      'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES must be a comma-separated list of distinct lower-case type/subtype values',
+      `${typesKey} must be a comma-separated list of distinct lower-case type/subtype values`,
     );
   }
   return Object.freeze({ allowedContentTypes: Object.freeze(list), maxSizeBytes: size });
 }
+
+/** The credential document limits: both SUPPLY_EVIDENCE_* keys or none; a refusal names the keys. */
+const evidenceLimitsFrom = (config: ApiConfig): EvidenceLimitsSettings | null =>
+  limitPairFrom(
+    config.SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES,
+    config.SUPPLY_EVIDENCE_MAX_SIZE_BYTES,
+    'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES',
+    'SUPPLY_EVIDENCE_MAX_SIZE_BYTES',
+  );
+
+/** The work-order evidence limits: both SERVICE_EVIDENCE_* keys or none (OD-SVC-001-01). */
+const workOrderEvidenceLimitsFrom = (config: ApiConfig): EvidenceLimitsSettings | null =>
+  limitPairFrom(
+    config.SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES,
+    config.SERVICE_EVIDENCE_MAX_SIZE_BYTES,
+    'SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES',
+    'SERVICE_EVIDENCE_MAX_SIZE_BYTES',
+  );
 
 /** Mirror of `CONTENT_TYPE_VALUE` in the media settings and in scripts/railway/rules.mjs. */
 const EVIDENCE_CONTENT_TYPE =
@@ -271,6 +315,7 @@ export function apiSettingsFrom(config: ApiConfig, environment: AppEnvironment):
     organizationInvitationLifetimeMs: config.ORGANIZATION_INVITATION_LIFETIME_MS,
     mediaLimits: mediaLimitsFrom(config),
     evidenceLimits: evidenceLimitsFrom(config),
+    workOrderEvidenceLimits: workOrderEvidenceLimitsFrom(config),
   };
   return Object.freeze(settings);
 }

@@ -8,6 +8,7 @@ import {
   EVIDENCE_RETENTION_POLICIES,
   FINDING_SOURCE_TYPES,
   OPERATION_AGGREGATES,
+  REJECTION_PATHS,
   SCOPE_CHANGE_STATUSES,
   WORK_ORDER_STATES,
 } from '../../domain/value-objects/vocabulary.js';
@@ -31,6 +32,8 @@ const ENTITY_TABLES = Object.freeze({
   TechnicianCompletion: 'technician_completions',
   CustomerSignoff: 'customer_signoffs',
   ServiceOutcome: 'service_outcomes',
+  // FIX-SVC-002 review M3 (migration `_service-rejection-path-and-completion-decision.sql`; OD-W5-06): not a section 3 entity, a work-order child
+  RejectionPathChoice: 'rejection_path_choices',
 } as const);
 
 describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
@@ -115,6 +118,7 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
       ['completion_evidence_deletion_status_check', EVIDENCE_DELETION_STATUSES],
       ['completion_evidence_retention_policy_check', EVIDENCE_RETENTION_POLICIES],
       ['aggregate_operations_aggregate_type_check', OPERATION_AGGREGATES],
+      ['rejection_path_choices_choice_check', REJECTION_PATHS],
     ];
     for (const [constraint, values] of pairs) {
       expect(await literalsOf(constraint), constraint).toEqual([...values].sort());
@@ -152,13 +156,18 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'service'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(12);
+    expect(comments).toHaveLength(13);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
     }
     expect(level('completion_evidence')).toBe('RESTRICTED');
-    for (const name of ['scope_confirmations', 'technician_completions', 'aggregate_operations']) {
+    for (const name of [
+      'scope_confirmations',
+      'technician_completions',
+      'aggregate_operations',
+      'rejection_path_choices',
+    ]) {
       expect(level(name), name).toBe('INTERNAL');
     }
     const columns = await rows<{ name: string; comment: string | null }>(
@@ -179,9 +188,16 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'customer_signoffs.signed_off_by_user_id',
         'customer_signoffs.recorded_by_user_id',
         'service_outcomes.summary',
+        'rejection_path_choices.confirmed_by_user_id',
+        'technician_completions.policy_decision_id',
       ].sort(),
     );
     for (const row of columns) {
+      if (row.name === 'technician_completions.policy_decision_id') {
+        // a Trust & Risk decision id: a reference, not personal data
+        expect(row.comment, row.name).toMatch(/^INTERNAL: /);
+        continue;
+      }
       expect(row.comment, row.name).toMatch(/^(CONFIDENTIAL|RESTRICTED): .*never logged/);
     }
   });
@@ -290,6 +306,18 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'work_order_id',
         'completed_by_technician_id',
         'completed_at',
+        'policy_decision_id',
+        'created_at',
+      ],
+      rejection_path_choices: [
+        'id',
+        'work_order_id',
+        'scope_change_id',
+        'choice',
+        'chosen_by_technician_id',
+        'chosen_at',
+        'confirmed_by_user_id',
+        'confirmed_at',
         'created_at',
       ],
       customer_signoffs: [

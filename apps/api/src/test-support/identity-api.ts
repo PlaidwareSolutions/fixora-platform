@@ -98,6 +98,12 @@ import {
   createStepGateAdapter,
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import {
+  SERVICE_DECIDED_VALUE_POLICIES,
+  createServiceFulfillmentAdapter,
+  createServicePolicyAdapter,
+  createServiceTechnicianAdapter,
+} from '../composition/service-execution.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -118,6 +124,10 @@ import {
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import {
+  type ServiceApplicationDeps,
+  composeServiceApplication,
+} from '@fixora/domain-service-execution/application';
 import { supplyRoutesForTests } from './supply-api.js';
 
 const IDENTITY = Object.freeze({
@@ -461,6 +471,15 @@ export interface StartIdentityApiOptions {
    * `declared` must include the Fulfillment and technician compliance definitions.
    */
   readonly fulfillmentReal?: { readonly clock?: () => Date };
+  /**
+   * FIX-SVC-002: what a Service Execution suite injects into the real application (the object
+   * store, the evidence limits, the policy port, the outcome codes); absent, each fails closed as
+   * in production with nothing configured. `policy: 'real'` composes the production adapter over a
+   * Trust & Risk facade with the suite's `declared` policies.
+   */
+  readonly serviceExecution?: Partial<
+    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes'>
+  > & { readonly policy?: 'real' };
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -843,10 +862,59 @@ export async function startIdentityApi(
               : { clock: options.fulfillmentReal.clock }),
           }),
         };
+  // FIX-SVC-002: the real Service Execution application; its Fulfillment port reads a Fulfillment
+  // instance over the same database (one pool in this harness) and its technician port the real
+  // Supply facade, as the bootstrap composes them
+  const serviceFulfillment = composeFulfillmentApplication({
+    database: faults,
+    logger,
+    telemetry: riskTelemetry,
+    outbox,
+  });
+  const serviceSupply = createMarketplaceSupplyFacade({ database: faults });
+  const serviceExecution = {
+    application: composeServiceApplication({
+      database: faults,
+      logger,
+      telemetry: riskTelemetry,
+      fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
+      technicians: createServiceTechnicianAdapter(serviceSupply),
+      ...(options.serviceExecution?.objectStore === undefined
+        ? {}
+        : { objectStore: options.serviceExecution.objectStore }),
+      ...(options.serviceExecution?.evidenceLimits === undefined
+        ? {}
+        : { evidenceLimits: options.serviceExecution.evidenceLimits }),
+      ...(options.serviceExecution?.outcomeCodes === undefined
+        ? {}
+        : { outcomeCodes: options.serviceExecution.outcomeCodes }),
+      // review M4: the production policy adapter over a real Trust & Risk facade, when asked for
+      ...(options.serviceExecution?.policy === 'real'
+        ? {
+            policy: createServicePolicyAdapter(
+              createTrustRiskFacade({
+                database: decision,
+                declared,
+                logger,
+                telemetry: riskTelemetry,
+                serviceVersion: 'test',
+                decidedValuesPolicies: SERVICE_DECIDED_VALUE_POLICIES,
+              }),
+            ),
+          }
+        : {}),
+    }),
+    requestProperty: async (serviceRequestId: string) =>
+      (await serviceFulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
+    contractorOfTechnician: async (technicianId: string) =>
+      (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
+    contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
+  };
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
         supply,
+        serviceExecution,
         // FIX-FUL-002: the real Fulfillment application over the suite's database, with no policy and no
         // candidate pool composed (every policy-gated command fails closed); the facts are read through
         // the Diagnosis and Home Intelligence applications of the same harness (ADR-0011 S4)

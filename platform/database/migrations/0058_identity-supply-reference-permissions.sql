@@ -1,4 +1,4 @@
--- 00XX_identity-supply-reference-permissions.sql (FIX-SUP-006; number allotted by the lead at merge)
+-- 0058_identity-supply-reference-permissions.sql (FIX-SUP-006; number allotted by the lead at merge)
 -- owner: customer-identity
 --
 -- The permissions Marketplace Supply declares for the FIX-SUP-006 routes (plan decisions D-2 to

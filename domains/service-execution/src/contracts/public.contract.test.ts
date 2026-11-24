@@ -32,8 +32,11 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/Price|Payment|Amount|ObjectKey|Bucket/);
   });
 
-  test('no DTO is published ahead of FIX-SVC-002 (review m13)', () => {
-    expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
+  test('FIX-SVC-002 publishes the DTOs as types only: no runtime mapper leaves the package', () => {
+    expect(strip('./public.ts')).toMatch(
+      /export type \{[^}]*WorkOrderDto[^}]*\} from '\.\.\/domain\/aggregates\/dto\.js'/,
+    );
+    expect(strip('./public.ts')).not.toMatch(/\bto[A-Z][A-Za-z]*Dto\b/);
   });
 
   test('the events entry exports nothing: events arrive with FIX-SVC-004', async () => {

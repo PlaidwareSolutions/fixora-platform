@@ -53,6 +53,10 @@ const POWER_ACTIONS = [
   'createTrade',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
+  // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
+  // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
+  'recordCustomerSignoff',
   'reinstateUser',
   'releaseRetentionHold',
   'retirePolicyVersion',
@@ -79,10 +83,13 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 59 routes under /manage, every one authenticated', () => {
-    // FIX-SUP-006: 54 to 59 (listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills,
-    // and overrideTechnicianAvailability, the staff fallback write of review m2)
-    expect(staff).toHaveLength(59);
+  test('the staff routes are the 65 routes under /manage, every one authenticated', () => {
+    // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
+    // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
+    // outcome and close routes, review M5)
+    // FIX-SUP-006 adds five: listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills,
+    // and overrideTechnicianAvailability (the staff fallback write of review m2)
+    expect(staff).toHaveLength(65);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 
@@ -181,6 +188,9 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   // FIX-ID-006 Part C: the data export request and its download link
   'requestDataExport',
   'issueExportDownloadLink',
+  // FIX-SVC-002 (OD-W5-05, ADR-0014 decision 2): the creator's scope-change decision
+  'approveScopeChange',
+  'rejectScopeChange',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

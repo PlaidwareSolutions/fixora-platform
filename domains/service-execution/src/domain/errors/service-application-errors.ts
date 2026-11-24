@@ -1,0 +1,136 @@
+import { defineError } from '@fixora/platform-errors';
+
+const OWNER = 'FIX-SVC-002';
+
+/**
+ * The stable codes of the Service Execution application layer (FIX-SVC-002 plan section 5). The
+ * repository codes (FIX-SVC-001) and the rule codes (FIX-SVC-003) stay theirs. Messages are fixed
+ * text; `details` hold closed values only, never an id or a technician's text.
+ */
+
+export const SERVICE_REQUEST_INVALID = defineError({
+  code: 'SERVICE_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is not valid.',
+  owner: OWNER,
+  description: 'details.fields names the fields that are missing or malformed.',
+});
+
+export const SERVICE_IDEMPOTENCY_MISMATCH = defineError({
+  code: 'SERVICE_IDEMPOTENCY_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation id was already used for another command.',
+  owner: OWNER,
+});
+
+export const SERVICE_PORT_UNAVAILABLE = defineError({
+  code: 'SERVICE_PORT_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A fact this command needs could not be read; nothing was changed.',
+  owner: OWNER,
+});
+
+export const SERVICE_ASSIGNMENT_NOT_FOUND = defineError({
+  code: 'SERVICE_ASSIGNMENT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The assignment was not found.',
+  owner: OWNER,
+});
+
+export const SERVICE_ASSIGNMENT_ENDED = defineError({
+  code: 'SERVICE_ASSIGNMENT_ENDED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The assignment has ended; no work order is created for it.',
+  owner: OWNER,
+});
+
+export const SERVICE_STORAGE_UNAVAILABLE = defineError({
+  code: 'SERVICE_STORAGE_UNAVAILABLE',
+  category: 'MEDIA',
+  status: 503,
+  retryable: true,
+  message: 'Evidence storage is not available in this environment.',
+  owner: OWNER,
+});
+
+export const SERVICE_EVIDENCE_LIMITS_NOT_SET = defineError({
+  code: 'SERVICE_EVIDENCE_LIMITS_NOT_SET',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'Work-order evidence limits are not configured; no upload is issued.',
+  owner: OWNER,
+});
+
+export const SERVICE_EVIDENCE_LIMIT_EXCEEDED = defineError({
+  code: 'SERVICE_EVIDENCE_LIMIT_EXCEEDED',
+  category: 'MEDIA',
+  status: 422,
+  retryable: false,
+  message: 'The file type or size is not allowed for work-order evidence.',
+  owner: OWNER,
+});
+
+export const SERVICE_EVIDENCE_NOT_PENDING = defineError({
+  code: 'SERVICE_EVIDENCE_NOT_PENDING',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The evidence upload is no longer waiting for confirmation.',
+  owner: OWNER,
+});
+
+export const SERVICE_EVIDENCE_NOT_UPLOADED = defineError({
+  code: 'SERVICE_EVIDENCE_NOT_UPLOADED',
+  category: 'MEDIA',
+  status: 409,
+  retryable: false,
+  message: 'No uploaded object was found for this evidence.',
+  owner: OWNER,
+});
+
+export const SERVICE_EVIDENCE_MISMATCH = defineError({
+  code: 'SERVICE_EVIDENCE_MISMATCH',
+  category: 'MEDIA',
+  status: 422,
+  retryable: false,
+  message: 'The uploaded object does not match what was announced.',
+  owner: OWNER,
+  description: 'details.fields lists size_bytes and/or content_type.',
+});
+
+export const SERVICE_OUTCOME_CODES_UNCONFIGURED = defineError({
+  code: 'SERVICE_OUTCOME_CODES_UNCONFIGURED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The service outcome codes are not configured; no outcome is recorded.',
+  owner: OWNER,
+  description:
+    'details.ops_review is true: a person resolves it (OD-SVC-002-02). An outcome code that is not on a configured list answers the same code.',
+});
+
+export const SERVICE_APPLICATION_ERRORS = Object.freeze([
+  SERVICE_REQUEST_INVALID,
+  SERVICE_IDEMPOTENCY_MISMATCH,
+  SERVICE_PORT_UNAVAILABLE,
+  SERVICE_ASSIGNMENT_NOT_FOUND,
+  SERVICE_ASSIGNMENT_ENDED,
+  SERVICE_STORAGE_UNAVAILABLE,
+  SERVICE_EVIDENCE_LIMITS_NOT_SET,
+  SERVICE_EVIDENCE_LIMIT_EXCEEDED,
+  SERVICE_EVIDENCE_NOT_PENDING,
+  SERVICE_EVIDENCE_NOT_UPLOADED,
+  SERVICE_EVIDENCE_MISMATCH,
+  SERVICE_OUTCOME_CODES_UNCONFIGURED,
+]);

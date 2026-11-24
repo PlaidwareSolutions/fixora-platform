@@ -1812,6 +1812,295 @@ export type AssignTechnicianResponse = {
   };
 };
 
+/** A Service Execution command with no input beyond the path. */
+export type EmptyServiceCommandRequest = Readonly<Record<string, never>>;
+
+/** A work-order command at the version the client read (FIX-API-004). */
+export type WorkOrderVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** The technician's own finding (invariant 1): text, when it was observed, and the finding it corrects, if any. */
+export type TechnicianFindingRequest = {
+  readonly expected_version: number;
+  readonly description: string;
+  readonly observed_at: string;
+  readonly supersedes_finding_id?: string | null;
+};
+
+/** The work authorised, in words (OD-W5-04: never an amount); the server computes which version it is based on. */
+export type ScopeDescriptionRequest = {
+  readonly expected_version: number;
+  readonly work_description: string;
+};
+
+/** A task performed under the current authorised scope version (invariant 3). */
+export type WorkTaskRequest = {
+  readonly expected_version: number;
+  readonly scope_version_id: string;
+  readonly description: string;
+  readonly completed_at: string;
+};
+
+/** A part installed (invariants 3 and 6); a task is optional; no price (OD-W5-04). */
+export type InstalledPartRequest = {
+  readonly expected_version: number;
+  readonly description: string;
+  readonly quantity: number;
+  readonly installed_at: string;
+  readonly work_task_id?: string | null;
+  readonly manufacturer?: string | null;
+  readonly model_number?: string | null;
+  readonly serial_number?: string | null;
+  readonly supersedes_installed_part_id?: string | null;
+};
+
+/** The object a technician is about to upload: its kind, media type and exact size (checked against the configured limits, OD-SVC-001-01). */
+export type EvidenceUploadRequest = {
+  readonly evidence_kind: "BEFORE" | "AFTER" | "SCOPE_CHANGE" | "COMPLETION";
+  readonly content_type: string;
+  readonly size_bytes: number;
+};
+
+/** The homeowner's decision on the change version and the proposal they saw (invariant 4). */
+export type ScopeDecisionRequest = {
+  readonly expected_version: number;
+  readonly proposed_scope_version_id: string;
+};
+
+/** The live Fulfillment assignment a work order is created for. */
+export type CreateWorkOrderRequest = {
+  readonly assignment_id: string;
+};
+
+/** A sign-off a person records solely at the homeowner's explicit instruction (OD-W5-09): what they cite for it (who instructed, how, any reference) and when the homeowner gave it. */
+export type CustomerSignoffRequest = {
+  readonly expected_version: number;
+  readonly instruction_reference: string;
+  readonly instruction_received_at: string;
+};
+
+/** The path after a rejected scope change the technician records (OD-W5-06): continue under the last authorised scope, or stop. */
+export type RejectionPathRequest = {
+  readonly expected_version: number;
+  readonly choice: "RESUME" | "CANCEL";
+};
+
+/** The path recorded after a rejected scope change and whether a person confirmed it. */
+export type RejectionPathChoiceResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly scope_change_id: string;
+  readonly choice: string;
+  readonly chosen_at: string;
+  readonly confirmed_at: string | null;
+};
+
+/** A work order and the path recorded after its latest rejection, if any (staff). */
+export type RejectionPathViewResponse = {
+  readonly work_order_id: string;
+  readonly work_order_state: string;
+  readonly rejection_path: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly scope_change_id: string;
+    readonly choice: string;
+    readonly chosen_at: string;
+    readonly confirmed_at: string | null;
+  } | null;
+};
+
+/** A work order: its request, its server-confirmed state and version. No technician, assignment, user or price. */
+export type WorkOrderResponse = {
+  readonly id: string;
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+};
+
+/** Work-order summaries (outline A-3). */
+export type WorkOrderListResponse = {
+  readonly work_orders: readonly WorkOrderResponse[];
+};
+
+/** A technician-confirmed finding (invariant 1). */
+export type TechnicianFindingResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly description: string;
+  readonly observed_at: string;
+  readonly supersedes_finding_id: string | null;
+  readonly recorded_at: string;
+};
+
+/** An immutable scope version (invariant 2): the work authorised, in words. No amount (OD-W5-04). */
+export type ScopeVersionResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly version_number: number;
+  readonly based_on_scope_version_id: string | null;
+  readonly work_description: string;
+  readonly created_at: string;
+};
+
+/** A scope change: the base and proposed versions, its status and its version (sent back with a decision). */
+export type ScopeChangeResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly base_scope_version_id: string;
+  readonly proposed_scope_version_id: string;
+  readonly status: string;
+  readonly requested_at: string;
+  readonly decided_at: string | null;
+  readonly version: number;
+};
+
+/** A performed task and the scope version it was performed under. */
+export type WorkTaskResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly scope_version_id: string;
+  readonly description: string;
+  readonly completed_at: string;
+};
+
+/** An installed part. No price (OD-W5-04). */
+export type InstalledPartResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly work_task_id: string | null;
+  readonly description: string;
+  readonly manufacturer: string | null;
+  readonly model_number: string | null;
+  readonly serial_number: string | null;
+  readonly quantity: number;
+  readonly installed_at: string;
+  readonly supersedes_installed_part_id: string | null;
+};
+
+/** Evidence metadata; never the object key or the bucket (RESTRICTED objects). */
+export type CompletionEvidenceResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly evidence_kind: string;
+  readonly content_type: string;
+  readonly size_bytes: number;
+  readonly processing_status: string;
+  readonly uploaded_at: string | null;
+  readonly version: number;
+};
+
+/** A short-lived signed upload link; the client sends the headers unchanged. */
+export type EvidenceUploadLinkResponse = {
+  readonly method: "PUT";
+  readonly upload_url: string;
+  readonly expires_at: string;
+  readonly required_headers: Readonly<Record<string, unknown>>;
+};
+
+/** A service outcome (invariant 6): a code from the governed list and an optional summary. */
+export type ServiceOutcomeResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly outcome_code: string;
+  readonly summary: string | null;
+  readonly recorded_at: string;
+  readonly supersedes_outcome_id: string | null;
+};
+
+/** The work order as it now is, and the record the command wrote when it wrote one (a replay carries the work order only). */
+export type WorkOrderCommandResponse = {
+  readonly work_order: WorkOrderResponse;
+  readonly finding?: TechnicianFindingResponse;
+  readonly scope_version?: ScopeVersionResponse;
+  readonly scope_change?: ScopeChangeResponse;
+  readonly work_task?: WorkTaskResponse;
+  readonly installed_part?: InstalledPartResponse;
+  readonly evidence?: CompletionEvidenceResponse;
+  readonly upload?: EvidenceUploadLinkResponse;
+  readonly outcome?: ServiceOutcomeResponse;
+  readonly rejection_path?: RejectionPathChoiceResponse;
+};
+
+/** The current authorised scope version and the pending proposal, if any. */
+export type CurrentScopeResponse = {
+  readonly work_order_id: string;
+  readonly work_order_state: string;
+  readonly current: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly version_number: number;
+    readonly based_on_scope_version_id: string | null;
+    readonly work_description: string;
+    readonly created_at: string;
+  } | null;
+  readonly pending_change: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly base_scope_version_id: string;
+    readonly proposed_scope_version_id: string;
+    readonly status: string;
+    readonly requested_at: string;
+    readonly decided_at: string | null;
+    readonly version: number;
+  } | null;
+};
+
+/** Every scope version and change of a work order, oldest first, and which version is current. */
+export type ScopeHistoryResponse = {
+  readonly work_order_id: string;
+  readonly current_scope_version_id: string | null;
+  readonly versions: readonly ScopeVersionResponse[];
+  readonly changes: readonly ScopeChangeResponse[];
+};
+
+/** The technician's findings of a work order, superseded ones included. */
+export type TechnicianFindingsResponse = {
+  readonly work_order_id: string;
+  readonly findings: readonly TechnicianFindingResponse[];
+};
+
+/** The evidence metadata of a work order. */
+export type CompletionEvidenceListResponse = {
+  readonly work_order_id: string;
+  readonly evidence: readonly CompletionEvidenceResponse[];
+};
+
+/** The outcome nothing supersedes, or null while none is recorded. */
+export type ServiceOutcomeViewResponse = {
+  readonly work_order_id: string;
+  readonly outcome: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly outcome_code: string;
+    readonly summary: string | null;
+    readonly recorded_at: string;
+    readonly supersedes_outcome_id: string | null;
+  } | null;
+};
+
+/** What the homeowner is asked to decide, with the version to send back (invariant 4), or the latest decision. No amount (OD-W5-04). */
+export type CustomerApprovalStatusResponse = {
+  readonly work_order_id: string;
+  readonly work_order_state: string;
+  readonly pending: {
+    readonly scope_change_id: string;
+    readonly version: number;
+    readonly requested_at: string;
+    readonly base_scope_version_id: string;
+    readonly base_work_description: string;
+    readonly proposed_scope_version_id: string;
+    readonly proposed_work_description: string;
+  } | null;
+  readonly last_decision: {
+    readonly scope_change_id: string;
+    readonly status: string;
+    readonly decided_at: string;
+  } | null;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -2300,6 +2589,12 @@ export interface OperationTypes {
     readonly body: DispatchCommandRequest;
     readonly data: ServiceRequestCommandResponse;
   };
+  readonly listWorkOrdersForServiceRequestAsStaff: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkOrderListResponse;
+  };
   readonly activateTechnician: {
     readonly params: { readonly technicianId: string; };
     readonly query: undefined;
@@ -2401,6 +2696,36 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WaitlistDemandResponse;
+  };
+  readonly createWorkOrder: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateWorkOrderRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly getWorkOrderAsStaff: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkOrderResponse;
+  };
+  readonly recordCustomerSignoff: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: CustomerSignoffRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly getRejectionPath: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: RejectionPathViewResponse;
+  };
+  readonly confirmRejectionPath: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkOrderVersionRequest;
+    readonly data: WorkOrderCommandResponse;
   };
   readonly getCurrentUserContext: {
     readonly params: undefined;
@@ -2678,6 +3003,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: TechnicianEtaResponse;
   };
+  readonly listWorkOrdersForServiceRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkOrderListResponse;
+  };
   readonly checkServiceability: {
     readonly params: undefined;
     readonly query: { readonly postal_code: string; };
@@ -2713,6 +3044,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
+  };
+  readonly listMyWorkOrders: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkOrderListResponse;
   };
   readonly listMyJobOffers: {
     readonly params: undefined;
@@ -2761,6 +3098,102 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianDiagnosticBriefResponse;
+  };
+  readonly getWorkOrderAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkOrderResponse;
+  };
+  readonly acceptWorkOrder: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkOrderVersionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly completeWork: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkOrderVersionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly getCompletionEvidence: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CompletionEvidenceListResponse;
+  };
+  readonly requestCompletionEvidenceUpload: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: EvidenceUploadRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly attachCompletionEvidence: {
+    readonly params: { readonly workOrderId: string; readonly evidenceId: string; };
+    readonly query: undefined;
+    readonly body: EmptyServiceCommandRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly getTechnicianFindings: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianFindingsResponse;
+  };
+  readonly recordTechnicianFinding: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: TechnicianFindingRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly recordInstalledPart: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: InstalledPartRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly recordRejectionPathChoice: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: RejectionPathRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly getCurrentScopeAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CurrentScopeResponse;
+  };
+  readonly requestScopeChange: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: ScopeDescriptionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly getScopeHistoryAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ScopeHistoryResponse;
+  };
+  readonly confirmScope: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: ScopeDescriptionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly startWork: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkOrderVersionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly recordWorkTask: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkTaskRequest;
+    readonly data: WorkOrderCommandResponse;
   };
   readonly getTechnician: {
     readonly params: { readonly technicianId: string; };
@@ -2869,6 +3302,48 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WaitlistEntryLeftResponse;
+  };
+  readonly getWorkOrder: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkOrderResponse;
+  };
+  readonly getCustomerApprovalStatus: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CustomerApprovalStatusResponse;
+  };
+  readonly getServiceOutcome: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ServiceOutcomeViewResponse;
+  };
+  readonly getCurrentScope: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CurrentScopeResponse;
+  };
+  readonly approveScopeChange: {
+    readonly params: { readonly workOrderId: string; readonly scopeChangeId: string; };
+    readonly query: undefined;
+    readonly body: ScopeDecisionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly rejectScopeChange: {
+    readonly params: { readonly workOrderId: string; readonly scopeChangeId: string; };
+    readonly query: undefined;
+    readonly body: ScopeDecisionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly getScopeHistory: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ScopeHistoryResponse;
   };
   readonly getHealthLive: {
     readonly params: undefined;
