@@ -79,19 +79,26 @@ describe('the CI cache housekeeping', () => {
 });
 
 describe('the media tools scope (FIX-DIAG-009)', () => {
-  test('a change to the AI worker media code, its composition or test support needs FFmpeg; nothing else does', () => {
+  test('a change to the AI worker or the three packages its real-binary suites run through needs FFmpeg; nothing else does', () => {
     for (const path of [
       'apps/ai-worker/src/media/toolkit/ffmpeg-toolkit.ts',
       'apps/ai-worker/src/media/pipeline.test.ts',
       'apps/ai-worker/src/processing.ts',
+      'apps/ai-worker/src/analysis/orchestrator.ts',
+      'apps/ai-worker/src/bootstrap.ts',
+      'apps/ai-worker/src/main.ts',
       'apps/ai-worker/src/test-support/test-media.ts',
+      'domains/diagnosis-ai/src/application/commands/worker-commands.ts',
+      'platform/storage/src/r2.ts',
+      'platform/queues/src/topology.ts',
       'scripts/ci-media-tools.mjs',
     ]) {
       assert.equal(isMediaPath(path), true, path);
     }
     for (const path of [
-      'apps/ai-worker/src/analysis/orchestrator.ts',
       'apps/api/src/media/x.ts',
+      'domains/marketplace-supply/src/x.ts',
+      'platform/database/src/x.ts',
       'docs/implementation/FIX-DIAG-009-plan.md',
       '',
     ]) {

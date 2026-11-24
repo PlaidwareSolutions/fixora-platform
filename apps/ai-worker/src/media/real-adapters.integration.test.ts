@@ -248,6 +248,30 @@ describe.skipIf(!REAL_FFMPEG)(
         }),
       );
       const photoId = photo.data.asset_id;
+      // review m-G: the same HEIF body declared as a JPEG is refused, not kept as uploaded
+      const posing = await inTx((tx) =>
+        api.commands.requestMediaUpload(tx, {
+          propertyContext: context,
+          actor,
+          operationId: randomUUID(),
+          caseId,
+          body: {
+            content_type: 'image/jpeg',
+            size_bytes: heic.byteLength,
+            purpose: 'diagnostic_original',
+          },
+        }),
+      );
+      const posingId = posing.data.asset_id;
+      local.put(`diagnostics/${caseId}/original/${posingId}`, heic, 'image/jpeg');
+      await inTx((tx) =>
+        api.commands.confirmMediaUpload(tx, {
+          actor,
+          operationId: randomUUID(),
+          caseId,
+          assetId: posingId,
+        }),
+      );
       local.put(`diagnostics/${caseId}/original/${photoId}`, heic, 'image/heic');
       await inTx((tx) =>
         api.commands.confirmMediaUpload(tx, {
@@ -422,7 +446,18 @@ describe.skipIf(!REAL_FFMPEG)(
             analysis: 'route-only',
           },
         );
-        expect((await must(harness).counts('ai-media')).completed).toBeGreaterThanOrEqual(3);
+        expect((await must(harness).counts('ai-media')).completed).toBeGreaterThanOrEqual(4);
+        const posingRow = must(
+          (
+            await db.transaction((tx) =>
+              tx.query<{ processing_status: string; processing_failure_code: string | null }>(
+                'SELECT processing_status, processing_failure_code FROM diagnosis.media_assets WHERE id = $1',
+                [posingId],
+              ),
+            )
+          ).rows[0],
+        );
+        expect(posingRow.processing_status).toBe('REJECTED');
         // M4: the HEIC photo is PROCESSED and usable evidence, with no derived object and a note
         const kept = must(
           (

@@ -14,7 +14,6 @@ import {
 import { heifHeader, jpegHeader, pngHeader } from '../../test-support/photo-headers.js';
 import { type StubTools, createStubTools } from '../../test-support/stub-ffmpeg.js';
 import { checkToolkit, findTool } from './binaries.js';
-import { audioArgs, frameArgs, probeArgs } from './ffmpeg-args.js';
 import {
   type FfmpegMediaToolkit,
   type FfmpegToolkitOptions,
@@ -40,7 +39,6 @@ const SETTINGS: FfmpegToolkitOptions['settings'] = {
   frameMaxEdgePixels: 1280,
   maxDerivedBytes: 1_024,
 };
-const BOUNDS = { decoders: ['h264', 'hevc', 'aac', 'opus'], maxPixels: 2_073_600 };
 
 describe('the FFmpeg media toolkit with stand-in binaries (no real FFmpeg needed)', () => {
   let tools!: StubTools;
@@ -133,40 +131,216 @@ describe('the FFmpeg media toolkit with stand-in binaries (no real FFmpeg needed
     ).toEqual({ ok: false, missing: ['decoder vp9'] });
   });
 
-  test('the exact argv of the probe, the frames and the audio runs; an empty environment; the call directory', async () => {
+  /** The input options every run carries before `-i`, written out literally (review m-D). */
+  const IN = [
+    '-threads',
+    '1',
+    '-protocol_whitelist',
+    'file',
+    '-format_whitelist',
+    'mov,mp4,m4a,3gp,3g2,mj2',
+    '-codec_whitelist',
+    'h264,hevc,aac,opus',
+    '-max_pixels',
+    '2088960',
+    '-enable_drefs',
+    '0',
+  ];
+  const INVENTORY = ['-nostdin', '-hide_banner', '-loglevel', 'info', ...IN, '-i', 'input'];
+  const STREAMS = [
+    '-v',
+    'error',
+    '-hide_banner',
+    ...IN,
+    '-print_format',
+    'json',
+    '-show_entries',
+    'format=format_name,duration:stream=index,codec_type,codec_name,width,height,duration:stream_disposition=attached_pic',
+    '-i',
+    'input',
+  ];
+  const PACKETS = [
+    '-v',
+    'error',
+    '-hide_banner',
+    ...IN,
+    '-select_streams',
+    'V:0',
+    '-show_entries',
+    'packet=pts_time,duration_time',
+    '-print_format',
+    'csv=p=0',
+    '-i',
+    'input',
+  ];
+  const DECODING = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-xerror', ...IN];
+  const STRIPPED = ['-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bitexact'];
+
+  test('m-D: the exact argv of every run, written out; an empty environment; the call directory', async () => {
     const kit = toolkit();
     expect(await kit.probe(source(VIDEO_KEY), call())).toEqual({
       ok: true,
       kind: 'video',
       durationSeconds: 4,
     });
-    const frames = await kit.extractFrames(source(VIDEO_KEY), call());
-    expect(frames).toHaveLength(3);
-    const audio = await kit.extractAudio(source(VIDEO_KEY), call());
-    expect(audio?.contentType).toBe('audio/wav');
+    expect(await kit.extractFrames(source(VIDEO_KEY), call())).toHaveLength(3);
+    expect((await kit.extractAudio(source(VIDEO_KEY), call()))?.contentType).toBe('audio/wav');
     const runs = tools.runs();
-    expect(runs.map((r) => r.tool)).toEqual(['ffprobe', 'ffprobe', 'ffmpeg', 'ffprobe', 'ffmpeg']);
-    const [probe, , framesRun, , audioRun] = runs;
-    expect(probe?.argv).toEqual(probeArgs(BOUNDS));
-    expect(framesRun?.argv).toEqual(
-      frameArgs({
-        bounds: BOUNDS,
-        maxDurationSeconds: 60,
-        durationSeconds: 4,
-        frameCount: 8,
-        maxEdgePixels: 1280,
-        maxOutputBytes: 8 * 1_024,
-      }),
-    );
-    expect(audioRun?.argv).toEqual(
-      audioArgs({ bounds: BOUNDS, maxDurationSeconds: 60, maxOutputBytes: 1_024 }),
-    );
+    const prepare = [
+      ['ffmpeg', INVENTORY],
+      ['ffprobe', STREAMS],
+      ['ffprobe', PACKETS],
+    ];
+    expect(runs.map((r) => [r.tool, r.argv])).toEqual([
+      ...prepare,
+      ...prepare,
+      [
+        'ffmpeg',
+        [
+          ...DECODING,
+          '-filter_threads',
+          '1',
+          '-skip_frame',
+          'nokey',
+          '-t',
+          '60',
+          '-i',
+          'input',
+          '-map',
+          '0:V:0',
+          '-an',
+          '-sn',
+          '-dn',
+          ...STRIPPED,
+          '-flags:v',
+          '+bitexact',
+          '-vf',
+          "select='isnan(prev_selected_t)+gte(t-prev_selected_t,0.500)',scale=w='min(iw,1280)':h='min(ih,1280)':force_original_aspect_ratio=decrease",
+          '-fps_mode',
+          'vfr',
+          '-frames:v',
+          '8',
+          '-fs',
+          '8192',
+          '-c:v',
+          'mjpeg',
+          '-q:v',
+          '4',
+          '-f',
+          'image2',
+          'frame-%03d.jpg',
+        ],
+      ],
+      ...prepare,
+      [
+        'ffmpeg',
+        [
+          ...DECODING,
+          '-t',
+          '60',
+          '-i',
+          'input',
+          '-map',
+          '0:1',
+          '-vn',
+          '-sn',
+          '-dn',
+          ...STRIPPED,
+          '-flags:a',
+          '+bitexact',
+          '-ac',
+          '1',
+          '-ar',
+          '16000',
+          '-fs',
+          '1024',
+          '-c:a',
+          'pcm_s16le',
+          '-f',
+          'wav',
+          'audio.wav',
+        ],
+      ],
+    ]);
     for (const run of runs) {
       // macOS may add its own launcher variable; nothing of the worker's environment is passed
       expect(run.env.filter((key) => !key.startsWith('__CF'))).toEqual([]);
       expect(run.cwd).toContain('fixora-media-');
       expect(run.argv.join(' ')).not.toContain(CASE);
     }
+  });
+
+  test('M-A: an audio track whose decoder is not accepted is ignored: a stream copy of the video and the accepted track is probed and extracted', async () => {
+    tools.set({
+      mode: 'ok',
+      inventory: [
+        '  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), 640x360 (default)',
+        '  Stream #0:1[0x2](und): Audio: pcm_s16le (sowt / 0x74776F73), 44100 Hz (default)',
+        '  Stream #0:2[0x3](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz',
+        '',
+      ].join('\n'),
+    });
+    expect(await toolkit().probe(source(VIDEO_KEY), call())).toMatchObject({ ok: true });
+    const runs = tools.runs();
+    expect(runs[1]?.argv).toEqual([
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      ...IN,
+      '-i',
+      'input',
+      '-map',
+      '0:V:0',
+      '-map',
+      '0:2',
+      '-c',
+      'copy',
+      '-map_metadata',
+      '-1',
+      '-map_chapters',
+      '-1',
+      '-fs',
+      '100000',
+      '-f',
+      'mov',
+      'clean.mov',
+    ]);
+    expect(runs[2]?.argv.at(-1)).toBe('clean.mov');
+    expect(runs[3]?.argv.at(-1)).toBe('clean.mov');
+  });
+
+  test('M-A: a cover picture or a video codec off the list in the inventory refuses before any probe', async () => {
+    for (const line of [
+      '  Stream #0:2[0x0]: Video: mjpeg (Baseline), 64x64, 90k tbn (attached pic)',
+      '  Stream #0:2[0x3]: Video: vp9, 640x360',
+      '  Stream #0:2[0x3]: Subtitle: mov_text (tx3g / 0x67337874)',
+    ]) {
+      tools.clear();
+      tools.set({
+        mode: 'ok',
+        inventory: `  Stream #0:0[0x1]: Video: h264 (High), 640x360\n${line}\n`,
+      });
+      expect(await toolkit().probe(source(VIDEO_KEY), call())).toEqual({
+        ok: false,
+        reason: 'MEDIA_UNSUPPORTED',
+      });
+      expect(tools.runs().map((r) => r.tool)).toEqual(['ffmpeg']);
+    }
+  });
+
+  test('m-C: a packet listing past its bound is a video too long, not a corrupt one', async () => {
+    tools.set({ mode: 'flood', tool: 'ffprobe' });
+    // the flood answers both probes: the stream probe (1 MiB) refuses first as corrupt
+    expect(await toolkit().probe(source(VIDEO_KEY), call())).toEqual({
+      ok: false,
+      reason: 'MEDIA_CORRUPT',
+    });
+    tools.set({ mode: 'ok', packets: '0.1,0.04\n'.repeat(500_000) });
+    expect(await toolkit().probe(source(VIDEO_KEY), call())).toEqual({
+      ok: false,
+      reason: 'MEDIA_UNSUPPORTED',
+    });
   });
 
   test('M1, M4: photos are judged from their headers and never reach the tools', async () => {
@@ -316,16 +490,11 @@ describe('the FFmpeg media toolkit with stand-in binaries (no real FFmpeg needed
 
   test('review m6: the self-test runs the real command lines on the embedded clip and names the failing step', async () => {
     await expect(toolkit().selfTest(AbortSignal.timeout(20_000))).resolves.toBeUndefined();
-    expect(tools.runs().map((r) => r.tool)).toEqual([
-      'ffprobe',
-      'ffprobe',
-      'ffmpeg',
-      'ffprobe',
-      'ffmpeg',
-    ]);
+    // three clips (the clip with audio, then 1080x1920 portrait in H.264 and HEVC)
+    expect(tools.runs().filter((r) => r.argv.includes('mjpeg'))).toHaveLength(3);
     tools.set({ mode: 'fail', tool: 'ffmpeg' });
     await expect(toolkit().selfTest(AbortSignal.timeout(20_000))).rejects.toThrow(
-      'the media tool self-test failed at frames',
+      'the media tool self-test failed at frames (clip)',
     );
   });
 });

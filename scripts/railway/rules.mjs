@@ -235,7 +235,12 @@ export const SECTION_SOURCES = Object.freeze({
 export const SEALED_SELECTORS = Object.freeze([
   Object.freeze({ key: 'AUTH_PROVIDER', value: 'stytch' }),
   Object.freeze({ key: 'PUBLIC_AUTH_PROVIDER', value: 'stytch' }),
-  Object.freeze({ key: 'DIAGNOSIS_AI_PROVIDER', value: 'anthropic' }),
+  // FIX-DIAG-009 review m-E: only the provider's key, never the storage credentials
+  Object.freeze({
+    key: 'DIAGNOSIS_AI_PROVIDER',
+    value: 'anthropic',
+    names: Object.freeze(['DIAGNOSIS_ANTHROPIC_API_KEY']),
+  }),
   // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
   // worker read storage, so only then are the two R2 credentials required live, and only those two
   Object.freeze({

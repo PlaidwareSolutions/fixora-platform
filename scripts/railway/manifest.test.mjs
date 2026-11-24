@@ -2734,6 +2734,15 @@ describe('verify', () => {
       assert.equal(run('verify', switchedOn(), fakeRailway(state)).code, 0);
     });
 
+    test('review m-E: the AI provider selected demands its own key only, never the R2 credentials', () => {
+      const manifest = copy(IDS);
+      byName(manifest, 'fixora-ai-worker').variables.DIAGNOSIS_AI_PROVIDER = 'anthropic';
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-ai-worker', [...R2_KEYS]);
+      const result = run('verify', manifest, fakeRailway(state));
+      assert.equal(result.output.includes('sealed variable R2_'), false, result.output);
+    });
+
     test('the AI key as a manifest variable is refused (a sealed value never sits in a manifest)', () => {
       const manifest = copy(IDS);
       byName(manifest, 'fixora-ai-worker').variables[AI_KEY] = 'x';

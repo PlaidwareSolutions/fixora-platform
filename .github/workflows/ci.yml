@@ -95,9 +95,9 @@ jobs:
       # a diff the script cannot read runs every step. It also removes cache entries written more than a week ago.
       - run: pnpm ci:prepare
         id: scope
-      # FIX-DIAG-009 (security review M3): FFmpeg from the runner's own apt, only when the change
-      # touches the AI worker's media code or tests, so its real-binary suites run; every other run
-      # skips it. The stub-binary suites prove the media controls in every run.
+      # FIX-DIAG-009 (security review M3, m-F): FFmpeg from the runner's own apt, only when the change
+      # touches the AI worker or the Diagnosis domain, storage or queues packages, so the real-binary
+      # suites run; every other run skips it. The stub-binary suites prove the media controls always.
       - run: pnpm ci:media-tools
         if: steps.scope.outputs.media_tools == 'true'
       - run: pnpm lint

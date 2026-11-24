@@ -30,7 +30,17 @@ export type TestMediaName =
   | 'externalReference'
   | 'zeroStreams'
   | 'notVideo'
-  | 'corrupt';
+  | 'corrupt'
+  | 'pcmOnly'
+  | 'aacThenAc3'
+  | 'ac3ThenAac'
+  | 'landscapeH264'
+  | 'portraitH264'
+  | 'landscapeHevc'
+  | 'portraitHevc'
+  | 'overLongEdge'
+  | 'overShortEdge'
+  | 'veryLong';
 
 export const TOOL_DIR = process.env.DIAGNOSIS_PROCESSING_TOOL_DIR;
 export const FFMPEG = await findTool('ffmpeg', TOOL_DIR);
@@ -47,6 +57,20 @@ const SOURCE = (size: string, seconds: number, audio: false | 'aac' | 'opus'): s
   String(seconds),
 ];
 const H264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p'];
+const HEVC = [
+  '-c:v',
+  'libx265',
+  '-preset',
+  'ultrafast',
+  '-pix_fmt',
+  'yuv420p',
+  '-x265-params',
+  'log-level=none',
+  '-tag:v',
+  'hvc1',
+];
+/** A second tone, for a second audio input. */
+const TONE = ['-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000'];
 
 const RECIPES: Readonly<Partial<Record<TestMediaName, readonly string[]>>> = {
   video: [
@@ -83,6 +107,63 @@ const RECIPES: Readonly<Partial<Record<TestMediaName, readonly string[]>>> = {
   above1080p: [...SOURCE('1920x1088', 1, false), ...H264, '-f', 'mp4'],
   wide540: [...SOURCE('3840x540', 1, false), ...H264, '-f', 'mp4'],
   matroska: [...SOURCE('320x240', 1, false), ...H264, '-f', 'matroska'],
+  // review M-A: audio a phone may carry beside, or instead of, an accepted track
+  pcmOnly: [...SOURCE('320x240', 2, 'aac'), ...H264, '-c:a', 'pcm_s16le', '-shortest', '-f', 'mov'],
+  aacThenAc3: [
+    ...SOURCE('320x240', 2, 'aac'),
+    ...TONE,
+    '-map',
+    '0:v',
+    '-map',
+    '1:a',
+    '-map',
+    '2:a',
+    ...H264,
+    '-c:a:0',
+    'aac',
+    '-c:a:1',
+    'ac3',
+    '-shortest',
+    '-f',
+    'mp4',
+  ],
+  ac3ThenAac: [
+    ...SOURCE('320x240', 2, 'aac'),
+    ...TONE,
+    '-map',
+    '0:v',
+    '-map',
+    '1:a',
+    '-map',
+    '2:a',
+    ...H264,
+    '-c:a:0',
+    'ac3',
+    '-c:a:1',
+    'aac',
+    '-shortest',
+    '-f',
+    'mp4',
+  ],
+  // review M-B: exactly the decided edges, both orientations, both codecs; and just over each edge
+  landscapeH264: [...SOURCE('1920x1080', 1, false), ...H264, '-f', 'mp4'],
+  portraitH264: [...SOURCE('1080x1920', 1, false), ...H264, '-f', 'mp4'],
+  landscapeHevc: [...SOURCE('1920x1080', 1, false), ...HEVC, '-f', 'mp4'],
+  portraitHevc: [...SOURCE('1080x1920', 1, false), ...HEVC, '-f', 'mp4'],
+  overLongEdge: [...SOURCE('1922x1080', 1, false), ...H264, '-f', 'mp4'],
+  overShortEdge: [...SOURCE('1082x1920', 1, false), ...H264, '-f', 'mp4'],
+  // review m-C: a legitimate video far over the limit, many packets: 30 minutes at 60 frames a second
+  veryLong: [
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=gray:size=64x48:rate=60',
+    '-t',
+    '1800',
+    ...H264,
+    '-f',
+    'mp4',
+  ],
 };
 
 function ffmpeg(args: readonly string[], cwd: string): void {

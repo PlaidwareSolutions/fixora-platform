@@ -16,8 +16,8 @@
  *    still in use is simply written again by its next run). A removed entry costs one re-run of its task, never a wrong
  *    result: Turborepo replays an entry only for identical inputs.
  *
- * 3. The media tools (FIX-DIAG-009, security review M3, lead ruling): whether the change touches the
- *    AI worker's media code or its tests, so the next step installs FFmpeg and the real-binary
+ * 3. The media tools (FIX-DIAG-009, security review M3 and m-F, lead ruling): whether the change
+ *    touches the AI worker or a package its real-binary suites depend on, so the next step installs FFmpeg and the real-binary
  *    suites run. A pull request is judged by its diff against the base; a push to main by its own
  *    commit (`HEAD^1..HEAD`, the merged pull request). A diff that cannot be read installs nothing:
  *    the stub-binary suites still prove every control that does not need FFmpeg.
@@ -58,13 +58,18 @@ export function changedPaths(env = process.env, run = execFileSync) {
   }
 }
 
-/** A path whose change needs the real FFmpeg suites: the AI worker's media code, its composition and tests. */
+/**
+ * A path whose change needs the real FFmpeg suites (FIX-DIAG-009 review m-F): the AI worker as a
+ * whole (its media code, composition, orchestration, bootstrap and tests) and the three packages the
+ * real-adapter suite runs through (the Diagnosis domain, storage and queues), and the install script.
+ */
 export function isMediaPath(path) {
   if (typeof path !== 'string') return false;
   return (
-    path.startsWith('apps/ai-worker/src/media/') ||
-    path.startsWith('apps/ai-worker/src/processing') ||
-    path.startsWith('apps/ai-worker/src/test-support/') ||
+    path.startsWith('apps/ai-worker/') ||
+    path.startsWith('domains/diagnosis-ai/') ||
+    path.startsWith('platform/storage/') ||
+    path.startsWith('platform/queues/') ||
     path === 'scripts/ci-media-tools.mjs'
   );
 }

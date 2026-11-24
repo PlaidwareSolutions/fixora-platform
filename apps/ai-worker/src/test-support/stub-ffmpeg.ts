@@ -17,8 +17,12 @@ export interface StubControl {
   /** Applies only to this tool; the other one answers `ok`. */
   readonly tool?: 'ffmpeg' | 'ffprobe';
   readonly stderr?: string;
-  /** The ffprobe answer in `ok` mode. */
+  /** The ffprobe stream answer in `ok` mode. */
   readonly probe?: unknown;
+  /** The ffprobe packet answer (csv) in `ok` mode. */
+  readonly packets?: string;
+  /** FFmpeg's stream listing on standard error for the inventory run. */
+  readonly inventory?: string;
 }
 
 export interface StubRun {
@@ -43,8 +47,17 @@ export const STUB_PROBE = Object.freeze({
     },
     { index: 1, codec_type: 'audio', codec_name: 'aac', duration: '4.000000' },
   ],
-  packets: [{ stream_index: 0, pts_time: '3.960000', duration_time: '0.040000' }],
 });
+
+export const STUB_PACKETS = '0.000000,0.040000\n3.960000,0.040000\n';
+export const STUB_INVENTORY = [
+  "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'input':",
+  '  Duration: 00:00:04.00, start: 0.000000, bitrate: 100 kb/s',
+  '  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 640x360, 25 fps (default)',
+  '  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, mono, fltp (default)',
+  'At least one output file must be specified',
+  '',
+].join('\n');
 
 const SCRIPT = (tool: string, controlPath: string, logPath: string) => `#!${process.execPath}
 'use strict';
@@ -52,7 +65,7 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ tool: ${JSON.stringify(tool)}, argv: args, cwd: process.cwd(), env: Object.keys(process.env), pid: process.pid }) + '\\n');
 const control = JSON.parse(fs.readFileSync(${JSON.stringify(controlPath)}, 'utf8'));
-const out = (text) => process.stdout.write(text);
+const out = (text) => { const b = Buffer.from(text); for (let at = 0; at < b.length; ) at += fs.writeSync(1, b, at); };
 if (args.includes('-version')) { out('${tool} version 9.9-stub Copyright\\n'); process.exit(0); }
 if (args.includes('-demuxers')) { out(' D  mov,mp4,m4a,3gp,3g2,mj2 QuickTime / MOV\\n'); process.exit(0); }
 if (args.includes('-decoders')) { out(' V....D h264 H.264\\n V....D hevc HEVC\\n A....D aac AAC\\n A....D opus Opus\\n'); process.exit(0); }
@@ -61,8 +74,13 @@ const mode = control.tool === undefined || control.tool === ${JSON.stringify(too
 if (mode === 'hang') { setInterval(() => {}, 1000); return; }
 if (mode === 'flood') { const chunk = 'x'.repeat(65536); for (let i = 0; i < 200; i++) out(chunk); process.exit(0); }
 if (mode === 'fail') { process.stderr.write(control.stderr || 'stub failure'); process.exit(1); }
-if (${JSON.stringify(tool)} === 'ffprobe') { out(JSON.stringify(control.probe)); process.exit(0); }
+if (${JSON.stringify(tool)} === 'ffprobe') {
+  if (args.includes('-select_streams')) out(control.packets); else out(JSON.stringify(control.probe));
+  process.exit(0);
+}
+if (args.includes('info')) { process.stderr.write(control.inventory); process.exit(1); }
 const target = args[args.length - 1];
+if (target === 'clean.mov') { fs.writeFileSync('clean.mov', Buffer.alloc(100)); process.exit(0); }
 if (target === 'audio.wav') { fs.writeFileSync('audio.wav', Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(200)])); process.exit(0); }
 if (mode === 'no-frames') process.exit(0);
 const size = mode === 'big-frames' ? 4096 : 64;
@@ -88,7 +106,15 @@ export function createStubTools(): StubTools {
     chmodSync(path, 0o755);
   }
   const set = (control: StubControl): void => {
-    writeFileSync(controlPath, JSON.stringify({ probe: STUB_PROBE, ...control }));
+    writeFileSync(
+      controlPath,
+      JSON.stringify({
+        probe: STUB_PROBE,
+        packets: STUB_PACKETS,
+        inventory: STUB_INVENTORY,
+        ...control,
+      }),
+    );
   };
   set({ mode: 'ok' });
   writeFileSync(logPath, '');

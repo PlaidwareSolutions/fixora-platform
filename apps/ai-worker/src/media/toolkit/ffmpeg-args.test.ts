@@ -1,12 +1,20 @@
 import { describe, expect, test } from 'vitest';
 
-import { audioArgs, frameArgs, probeArgs } from './ffmpeg-args.js';
+import {
+  audioArgs,
+  cleanCopyArgs,
+  decodePixelCap,
+  frameArgs,
+  inventoryArgs,
+  packetArgs,
+  probeArgs,
+} from './ffmpeg-args.js';
 
 /**
  * FIX-DIAG-009 plan D-8, security review M1, m1, m2: the exact argument lists, verbatim. Every run
  * carries the same input bounds before `-i`; nothing from outside the composition is an argument.
  */
-const BOUNDS = { decoders: ['h264', 'hevc', 'aac', 'opus'], maxPixels: 2_073_600 };
+const BOUNDS = { decoders: ['h264', 'hevc', 'aac', 'opus'], maxPixels: 2_088_960 };
 const INPUT = [
   '-threads',
   '1',
@@ -17,14 +25,14 @@ const INPUT = [
   '-codec_whitelist',
   'h264,hevc,aac,opus',
   '-max_pixels',
-  '2073600',
+  '2088960',
   '-enable_drefs',
   '0',
 ];
 
 describe('the FFmpeg argument lists', () => {
   test('probe: the input bounds before -i; the container, streams and every packet time as JSON', () => {
-    expect(probeArgs(BOUNDS)).toEqual([
+    expect(probeArgs(BOUNDS, 'input')).toEqual([
       '-v',
       'error',
       '-hide_banner',
@@ -32,16 +40,67 @@ describe('the FFmpeg argument lists', () => {
       '-print_format',
       'json',
       '-show_entries',
-      'format=format_name,duration:stream=index,codec_type,codec_name,width,height,duration:stream_disposition=attached_pic:packet=stream_index,pts_time,duration_time',
+      'format=format_name,duration:stream=index,codec_type,codec_name,width,height,duration:stream_disposition=attached_pic',
       '-i',
       'input',
     ]);
+    expect(packetArgs(BOUNDS, 'clean.mov')).toEqual([
+      '-v',
+      'error',
+      '-hide_banner',
+      ...INPUT,
+      '-select_streams',
+      'V:0',
+      '-show_entries',
+      'packet=pts_time,duration_time',
+      '-print_format',
+      'csv=p=0',
+      '-i',
+      'clean.mov',
+    ]);
+    expect(inventoryArgs(BOUNDS)).toEqual([
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'info',
+      ...INPUT,
+      '-i',
+      'input',
+    ]);
+    expect(cleanCopyArgs({ bounds: BOUNDS, audioIndex: 2, maxOutputBytes: 1_000 })).toEqual([
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      ...INPUT,
+      '-i',
+      'input',
+      '-map',
+      '0:V:0',
+      '-map',
+      '0:2',
+      '-c',
+      'copy',
+      '-map_metadata',
+      '-1',
+      '-map_chapters',
+      '-1',
+      '-fs',
+      '1000',
+      '-f',
+      'mov',
+      'clean.mov',
+    ]);
+    expect(cleanCopyArgs({ bounds: BOUNDS, audioIndex: null, maxOutputBytes: 1 })).not.toContain(
+      '0:2',
+    );
   });
 
   test('frames: key frames of the true video stream, bounded in time, count, size and bytes, metadata stripped', () => {
     expect(
       frameArgs({
         bounds: BOUNDS,
+        input: 'input',
         maxDurationSeconds: 60,
         durationSeconds: 30,
         frameCount: 8,
@@ -96,7 +155,13 @@ describe('the FFmpeg argument lists', () => {
 
   test('audio: the first track, mono 16 kHz PCM WAV, bounded in time and bytes, metadata stripped', () => {
     expect(
-      audioArgs({ bounds: BOUNDS, maxDurationSeconds: 60, maxOutputBytes: 8_388_608 }),
+      audioArgs({
+        bounds: BOUNDS,
+        input: 'input',
+        audioIndex: 1,
+        maxDurationSeconds: 60,
+        maxOutputBytes: 8_388_608,
+      }),
     ).toEqual([
       '-nostdin',
       '-hide_banner',
@@ -109,7 +174,7 @@ describe('the FFmpeg argument lists', () => {
       '-i',
       'input',
       '-map',
-      '0:a:0',
+      '0:1',
       '-vn',
       '-sn',
       '-dn',
@@ -137,8 +202,14 @@ describe('the FFmpeg argument lists', () => {
 
   test('no argument is a URL, an absolute path or anything a shell would read', () => {
     for (const args of [
-      probeArgs(BOUNDS),
-      audioArgs({ bounds: BOUNDS, maxDurationSeconds: 60, maxOutputBytes: 1 }),
+      probeArgs(BOUNDS, 'input'),
+      audioArgs({
+        bounds: BOUNDS,
+        input: 'input',
+        audioIndex: 0,
+        maxDurationSeconds: 60,
+        maxOutputBytes: 1,
+      }),
     ]) {
       for (const arg of args) expect(arg).not.toMatch(/:\/\/|^\/|[;&|`$<>]/);
     }
@@ -147,6 +218,7 @@ describe('the FFmpeg argument lists', () => {
   test('an unknown duration takes key frames from the start (decoding still stops at -t)', () => {
     const args = frameArgs({
       bounds: BOUNDS,
+      input: 'input',
       maxDurationSeconds: 60,
       durationSeconds: null,
       frameCount: 3,
@@ -159,11 +231,26 @@ describe('the FFmpeg argument lists', () => {
   });
 
   test('a value that is not a positive integer, or a malformed decoder, is refused before any run', () => {
-    expect(() => probeArgs({ decoders: [], maxPixels: 1 })).toThrow(TypeError);
-    expect(() => probeArgs({ decoders: ['h264; rm'], maxPixels: 1 })).toThrow(TypeError);
-    expect(() => probeArgs({ decoders: ['h264'], maxPixels: 0 })).toThrow(TypeError);
-    expect(() => audioArgs({ bounds: BOUNDS, maxDurationSeconds: 1.5, maxOutputBytes: 1 })).toThrow(
-      TypeError,
-    );
+    expect(() => probeArgs({ decoders: [], maxPixels: 1 }, 'input')).toThrow(TypeError);
+    expect(() => probeArgs({ decoders: ['h264; rm'], maxPixels: 1 }, 'input')).toThrow(TypeError);
+    expect(() => probeArgs({ decoders: ['h264'], maxPixels: 0 }, 'input')).toThrow(TypeError);
+    const audio = (audioIndex: number, maxDurationSeconds: number) =>
+      audioArgs({
+        bounds: BOUNDS,
+        input: 'input',
+        audioIndex,
+        maxDurationSeconds,
+        maxOutputBytes: 1,
+      });
+    expect(() => audio(0, 1.5)).toThrow(TypeError);
+    expect(() => audio(-1, 1)).toThrow(TypeError);
+  });
+
+  test('M-B: the decode cap is each configured edge rounded up to the coded alignment of 64, multiplied', () => {
+    expect(decodePixelCap(1920, 1080)).toBe(1920 * 1088);
+    // libavcodec allocates a true-portrait 1080x1920 as 1088x1920: inside the cap
+    expect(1088 * 1920).toBeLessThanOrEqual(decodePixelCap(1920, 1080));
+    expect(decodePixelCap(1280, 720)).toBe(1280 * 768);
+    expect(decodePixelCap(64, 64)).toBe(64 * 64);
   });
 });

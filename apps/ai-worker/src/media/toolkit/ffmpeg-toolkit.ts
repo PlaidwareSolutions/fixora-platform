@@ -20,20 +20,43 @@ import type {
 import { type MediaToolBinaries, WORK_DIR_PREFIX } from './binaries.js';
 import {
   AUDIO_FILE,
+  CLEAN_FILE,
   FRAME_FILE,
   INPUT_FILE,
   type InputBounds,
+  type RunInput,
   audioArgs,
+  cleanCopyArgs,
+  decodePixelCap,
   frameArgs,
+  inventoryArgs,
+  packetArgs,
   probeArgs,
 } from './ffmpeg-args.js';
 import { IMAGE_HEADER_BYTES, IMAGE_TYPE, sniffImage } from './image-header.js';
-import { type ProbeRules, type ProbeVerdict, judgeProbe, refusalOf } from './probe-rules.js';
+import {
+  type ProbeRules,
+  type ProbeVerdict,
+  judgeProbe,
+  parseInventory,
+  planFromInventory,
+  refusalOf,
+} from './probe-rules.js';
 import { runTool } from './run.js';
-import { SELF_TEST_CLIP_BASE64 } from './self-test-fixture.js';
+import {
+  SELF_TEST_CLIP_BASE64,
+  SELF_TEST_PORTRAIT_H264_BASE64,
+  SELF_TEST_PORTRAIT_HEVC_BASE64,
+} from './self-test-fixture.js';
 
-/** The most `ffprobe` may print for one object (streams and every packet's time). */
-const PROBE_OUTPUT_BYTES = 4_194_304;
+/** The most the stream probe may print: a list of streams, never long for real media. */
+const PROBE_OUTPUT_BYTES = 1_048_576;
+/**
+ * The most the packet probe may print: one short line per video packet (about 20 bytes), so about
+ * 200,000 packets, more than an hour at 30 frames a second. Beyond it the video is far too long, and
+ * it is refused as such, not as corrupt (review m-C).
+ */
+const PACKET_OUTPUT_BYTES = 4_194_304;
 /** `ffmpeg` writes its outputs to files; it prints nothing on standard output. */
 const RUN_OUTPUT_BYTES = 65_536;
 
@@ -132,7 +155,7 @@ export function createFfmpegMediaToolkit(options: FfmpegToolkitOptions): FfmpegM
   };
   const bounds: InputBounds = Object.freeze({
     decoders: Object.freeze([...settings.videoCodecs, ...settings.audioCodecs]),
-    maxPixels: settings.maxVideoLongEdge * settings.maxVideoShortEdge,
+    maxPixels: decodePixelCap(settings.maxVideoLongEdge, settings.maxVideoShortEdge),
   });
 
   /** Runs `work` in a temp directory of its own; the directory is removed on every path. */
@@ -245,20 +268,94 @@ export function createFfmpegMediaToolkit(options: FfmpegToolkitOptions): FfmpegM
     return { ok: true, kind: 'image', durationSeconds: null };
   }
 
-  async function probeVideo(dir: string, signal: AbortSignal): Promise<ProbeVerdict> {
+  /** One ffprobe run on the chosen input; a refusal or a failure is the verdict to return. */
+  async function ffprobe(
+    dir: string,
+    args: readonly string[],
+    maxStdoutBytes: number,
+    overflowReason: 'MEDIA_CORRUPT' | 'MEDIA_UNSUPPORTED',
+    signal: AbortSignal,
+  ): Promise<{ readonly stdout: string } | ProbeVerdict> {
     const outcome = await runTool({
       binary: binaries.ffprobe,
-      args: probeArgs(bounds),
+      args,
       cwd: dir,
       signal,
-      maxStdoutBytes: PROBE_OUTPUT_BYTES,
+      maxStdoutBytes,
     });
     if (outcome.kind === 'aborted') throw new AppError(AI_MEDIA_STEP_TIMEOUT);
     if (outcome.kind === 'unstartable') throw new AppError(AI_MEDIA_TOOL_FAILED);
-    // an answer that floods the bound is not media we accept
-    if (outcome.kind === 'overflow') return { ok: false, reason: 'MEDIA_CORRUPT' };
+    if (outcome.kind === 'overflow') return { ok: false, reason: overflowReason };
     if (outcome.code !== 0) return { ok: false, reason: refusalOf(outcome.stderr) };
-    return judgeProbe(outcome.stdout.toString('utf8'), rules);
+    return { stdout: outcome.stdout.toString('utf8') };
+  }
+
+  /**
+   * The video's verdict and the file the extraction reads (review M-A, m-C): FFmpeg's own inventory
+   * first (it lists an audio track whose decoder is not accepted, where ffprobe would refuse the whole
+   * file); a file with such a track is probed and extracted from a stream copy of the video and its
+   * first accepted audio track (nothing decoded by the copy); then the stream probe and the packet
+   * probe of the video stream.
+   */
+  async function prepareVideo(
+    dir: string,
+    signal: AbortSignal,
+  ): Promise<{ readonly verdict: ProbeVerdict; readonly input: RunInput }> {
+    const listing = await runTool({
+      binary: binaries.ffmpeg,
+      args: inventoryArgs(bounds),
+      cwd: dir,
+      signal,
+      maxStdoutBytes: RUN_OUTPUT_BYTES,
+    });
+    if (listing.kind === 'aborted') throw new AppError(AI_MEDIA_STEP_TIMEOUT);
+    if (listing.kind === 'unstartable') throw new AppError(AI_MEDIA_TOOL_FAILED);
+    let input: RunInput = INPUT_FILE;
+    const streams = listing.kind === 'exited' ? parseInventory(listing.stderr) : undefined;
+    if (streams !== undefined) {
+      const plan = planFromInventory(streams, rules);
+      if (plan.action === 'refuse') {
+        return { verdict: { ok: false, reason: 'MEDIA_UNSUPPORTED' }, input };
+      }
+      if (plan.action === 'clean-copy') {
+        try {
+          await encode(
+            dir,
+            cleanCopyArgs({
+              bounds,
+              audioIndex: plan.audioIndex,
+              maxOutputBytes: limits.maxSizeBytes,
+            }),
+            signal,
+          );
+        } catch (error) {
+          if (isAppError(error) && error.code === AI_MEDIA_STEP_TIMEOUT.code) throw error;
+          return { verdict: { ok: false, reason: 'MEDIA_CORRUPT' }, input };
+        }
+        input = CLEAN_FILE;
+      }
+    }
+    const described = await ffprobe(
+      dir,
+      probeArgs(bounds, input),
+      PROBE_OUTPUT_BYTES,
+      'MEDIA_CORRUPT',
+      signal,
+    );
+    if ('ok' in described) return { verdict: described, input };
+    const packets = await ffprobe(
+      dir,
+      packetArgs(bounds, input),
+      PACKET_OUTPUT_BYTES,
+      'MEDIA_UNSUPPORTED',
+      signal,
+    );
+    if ('ok' in packets) return { verdict: packets, input };
+    return { verdict: judgeProbe(described.stdout, packets.stdout, rules), input };
+  }
+
+  async function probeVideo(dir: string, signal: AbortSignal): Promise<ProbeVerdict> {
+    return (await prepareVideo(dir, signal)).verdict;
   }
 
   async function encode(dir: string, args: readonly string[], signal: AbortSignal): Promise<void> {
@@ -284,17 +381,18 @@ export function createFfmpegMediaToolkit(options: FfmpegToolkitOptions): FfmpegM
   async function acceptedVideo(dir: string, signal: AbortSignal) {
     // the pipeline extracts only after its own probe passed; a change since is a tool failure
     if ((await judgePhoto(dir)) !== undefined) throw new AppError(AI_MEDIA_TOOL_FAILED);
-    const verdict = await probeVideo(dir, signal);
+    const { verdict, input } = await prepareVideo(dir, signal);
     if (!verdict.ok) throw new AppError(AI_MEDIA_TOOL_FAILED);
-    return verdict;
+    return { verdict, input };
   }
 
   async function framesIn(dir: string, signal: AbortSignal): Promise<readonly ExtractedObject[]> {
-    const verdict = await acceptedVideo(dir, signal);
+    const { verdict, input } = await acceptedVideo(dir, signal);
     await encode(
       dir,
       frameArgs({
         bounds,
+        input,
         maxDurationSeconds,
         durationSeconds: verdict.durationSeconds,
         frameCount: settings.frameCount,
@@ -311,11 +409,19 @@ export function createFfmpegMediaToolkit(options: FfmpegToolkitOptions): FfmpegM
   }
 
   async function audioIn(dir: string, signal: AbortSignal): Promise<ExtractedObject | null> {
-    const verdict = await acceptedVideo(dir, signal);
-    if (!verdict.hasAudio) return null;
+    const { verdict, input } = await acceptedVideo(dir, signal);
+    // no accepted audio track (none at all, or only tracks whose decoder is not accepted): the
+    // video is processed without derived audio (review M-A)
+    if (verdict.audioIndex === null) return null;
     await encode(
       dir,
-      audioArgs({ bounds, maxDurationSeconds, maxOutputBytes: settings.maxDerivedBytes }),
+      audioArgs({
+        bounds,
+        input,
+        audioIndex: verdict.audioIndex,
+        maxDurationSeconds,
+        maxOutputBytes: settings.maxDerivedBytes,
+      }),
       signal,
     );
     return readBounded(join(dir, AUDIO_FILE), 'audio/wav');
@@ -355,20 +461,30 @@ export function createFfmpegMediaToolkit(options: FfmpegToolkitOptions): FfmpegM
     },
 
     async selfTest(signal: AbortSignal): Promise<void> {
-      const failed = await inWorkDir(async (dir): Promise<string | undefined> => {
-        await writeFile(join(dir, INPUT_FILE), Buffer.from(SELF_TEST_CLIP_BASE64, 'base64'), {
-          flag: 'wx',
-          mode: 0o600,
-        });
-        const verdict = await probeVideo(dir, signal).catch(() => undefined);
-        if (verdict?.ok !== true || !verdict.hasAudio) return 'probe';
-        const frames = await framesIn(dir, signal).catch(() => []);
-        if (frames.length === 0) return 'frames';
-        const audio = await audioIn(dir, signal).catch(() => null);
-        if (audio === null) return 'audio';
-        return undefined;
-      }).catch(() => 'setup');
-      if (failed !== undefined) throw new Error(`the media tool self-test failed at ${failed}`);
+      // the clip with audio (probe, frames, audio), then true-portrait 1080x1920 in H.264 and in
+      // HEVC (frames): the decode-time pixel cap must admit a legitimate portrait video (review M-B)
+      const clips = [
+        { name: 'clip', base64: SELF_TEST_CLIP_BASE64, audio: true },
+        { name: 'portrait-h264', base64: SELF_TEST_PORTRAIT_H264_BASE64, audio: false },
+        { name: 'portrait-hevc', base64: SELF_TEST_PORTRAIT_HEVC_BASE64, audio: false },
+      ];
+      for (const clip of clips) {
+        const failed = await inWorkDir(async (dir): Promise<string | undefined> => {
+          await writeFile(join(dir, INPUT_FILE), Buffer.from(clip.base64, 'base64'), {
+            flag: 'wx',
+            mode: 0o600,
+          });
+          const verdict = await probeVideo(dir, signal).catch(() => undefined);
+          if (verdict?.ok !== true || (clip.audio && !verdict.hasAudio)) return 'probe';
+          const frames = await framesIn(dir, signal).catch(() => []);
+          if (frames.length === 0) return 'frames';
+          if (clip.audio && (await audioIn(dir, signal).catch(() => null)) === null) return 'audio';
+          return undefined;
+        }).catch(() => 'setup');
+        if (failed !== undefined) {
+          throw new Error(`the media tool self-test failed at ${failed} (${clip.name})`);
+        }
+      }
     },
   };
   return Object.freeze(toolkit);

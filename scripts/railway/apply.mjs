@@ -726,8 +726,9 @@ function drift(live, desired) {
     if (!Object.hasOwn(desired.variables, key)) fail(`variable ${key} is not in the manifest`);
   }
   // FIX-HO-001 D8: with the provider selected, an absent sealed variable would stop the service.
-  // A selector names the sealed variables it needs (FIX-DIAG-009 D-15: R2_BUCKET, the two R2
-  // credentials) or, without a list, every sealed variable of the service; each name is reported once.
+  // A selector names the sealed variables it needs (FIX-DIAG-009: `DIAGNOSIS_PROCESSING=on` needs
+  // the two R2 credentials; `DIAGNOSIS_AI_PROVIDER=anthropic` the provider key) or, without a list,
+  // every sealed variable of the service; each name is reported once.
   const reported = new Set();
   for (const selected of SEALED_SELECTORS) {
     if (!selectorHolds(selected, desired.variables) && !selectorHolds(selected, live.variables)) {

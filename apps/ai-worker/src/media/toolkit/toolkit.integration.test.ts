@@ -282,6 +282,63 @@ describe.skipIf(!REAL_FFMPEG)('the FFmpeg media toolkit (real binary, loopback b
     expect(frames.length).toBeLessThanOrEqual(2);
   });
 
+  test('M-A: LPCM only in a MOV: a video without derived audio; the probe still lists the streams', async () => {
+    const kit = toolkit();
+    expect(await kit.probe(source('pcmOnly'), call())).toMatchObject({ ok: true, kind: 'video' });
+    expect((await kit.extractFrames(source('pcmOnly'), call())).length).toBeGreaterThanOrEqual(1);
+    expect(await kit.extractAudio(source('pcmOnly'), call())).toBeNull();
+  });
+
+  test('M-A: AAC first and an AC-3 second track, and the reverse: the AAC track is the one extracted', async () => {
+    const kit = toolkit();
+    for (const name of ['aacThenAc3', 'ac3ThenAac'] as const) {
+      expect(await kit.probe(source(name), call()), name).toMatchObject({
+        ok: true,
+        kind: 'video',
+      });
+      const track = await kit.extractAudio(source(name), call());
+      expect(track?.contentType, name).toBe('audio/wav');
+      expect(Buffer.from(track?.bytes.slice(0, 4) ?? []).toString('latin1'), name).toBe('RIFF');
+    }
+  });
+
+  test('M-B: exactly 1920x1080 and 1080x1920, H.264 and HEVC, are probed and their frames decoded', async () => {
+    const kit = toolkit({ settings: { ...SETTINGS, frameMaxEdgePixels: 1920 } });
+    for (const name of [
+      'landscapeH264',
+      'portraitH264',
+      'landscapeHevc',
+      'portraitHevc',
+    ] as const) {
+      expect(await kit.probe(source(name), call()), name).toMatchObject({
+        ok: true,
+        kind: 'video',
+      });
+      const frames = await kit.extractFrames(source(name), call());
+      expect(frames.length, name).toBeGreaterThanOrEqual(1);
+      const header = sniffImage(frames[0]?.bytes ?? new Uint8Array(0));
+      if (header !== undefined && 'width' in header) {
+        expect(
+          [header.width, header.height].sort((a, b) => a - b),
+          name,
+        ).toEqual([1080, 1920]);
+      }
+    }
+  });
+
+  test('M-B: just over either edge is refused by the probe rule', async () => {
+    const kit = toolkit();
+    for (const name of ['overLongEdge', 'overShortEdge'] as const) {
+      expect(await kit.probe(source(name), call()), name).toEqual(UNSUPPORTED);
+    }
+  });
+
+  test('m-C: a legitimate 30-minute video is reported with its length (too long for the pipeline), never corrupt', async () => {
+    const verdict = await toolkit().probe(source('veryLong'), call());
+    expect(verdict).toMatchObject({ ok: true, kind: 'video' });
+    if (verdict.ok) expect(verdict.durationSeconds).toBeGreaterThan(1_700);
+  });
+
   test('M4: photo dimension bombs are refused through the real toolkit, never decoded', async () => {
     const kit = toolkit();
     expect(await kit.probe(source('jpegBomb'), call())).toEqual(UNSUPPORTED);

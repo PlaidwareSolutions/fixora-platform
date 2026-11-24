@@ -13,6 +13,15 @@
 
 /** The downloaded object, inside the call's temp directory (the working directory of the run). */
 export const INPUT_FILE = 'input';
+/**
+ * The stream copy of the video and its first accepted audio track (review M-A), made when the
+ * object carries an audio track whose decoder is not accepted: ffprobe opens a decoder for every
+ * stream and refuses the whole file when one is not whitelisted, so the probe and the extraction run
+ * on this copy instead. Made with `-c copy`: nothing is decoded.
+ */
+export const CLEAN_FILE = 'clean.mov';
+/** The two files a run may read: never anything else. */
+export type RunInput = typeof INPUT_FILE | typeof CLEAN_FILE;
 /** The frames a run writes, `frame-001.jpg` and on. */
 export const FRAME_PATTERN = 'frame-%03d.jpg';
 export const FRAME_FILE = /^frame-\d{3}\.jpg$/;
@@ -25,8 +34,24 @@ export const MOV_DEMUXER = 'mov,mp4,m4a,3gp,3g2,mj2';
 export interface InputBounds {
   /** The accepted decoders: the video codecs and the audio codecs of the track, nothing else. */
   readonly decoders: readonly string[];
-  /** The decode-time pixel cap: the long edge times the short edge of the bound. */
+  /** The decode-time pixel cap (`decodePixelCap`). */
   readonly maxPixels: number;
+}
+
+/** The alignment libavcodec may pad a coded frame to on each edge (review M-B). */
+export const CODED_ALIGNMENT = 64;
+
+const aligned = (edge: number): number => Math.ceil(edge / CODED_ALIGNMENT) * CODED_ALIGNMENT;
+
+/**
+ * The decode-time pixel cap from the two configured edges (review M-B): each edge rounded up to the
+ * coded alignment, multiplied. libavcodec checks the aligned picture (a true-portrait 1080x1920 H.264
+ * is allocated as 1088x1920), so the exact product would refuse a legitimate 1080p portrait video.
+ * The exact edges are still enforced by the probe rule (`judgeProbe`). 1920 and 1080 give
+ * 1920 x 1088 = 2,088,960.
+ */
+export function decodePixelCap(maxLongEdge: number, maxShortEdge: number): number {
+  return aligned(maxLongEdge) * aligned(maxShortEdge);
 }
 
 function positive(name: string, value: number): string {
@@ -34,6 +59,13 @@ function positive(name: string, value: number): string {
     throw new TypeError(`ffmpeg arguments: ${name} must be a positive integer`);
   }
   return String(value);
+}
+
+function nonNegative(name: string, value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`ffmpeg arguments: ${name} must be a non-negative integer`);
+  }
+  return value;
 }
 
 function decoderList(decoders: readonly string[]): string {
@@ -61,11 +93,11 @@ export function inputOptions(bounds: InputBounds): readonly string[] {
   ];
 }
 
-/** What a probe shows: the container, the streams and every packet's time (the true length). */
+/** What the stream probe shows: the container and every stream. */
 export const PROBE_ENTRIES =
-  'format=format_name,duration:stream=index,codec_type,codec_name,width,height,duration:stream_disposition=attached_pic:packet=stream_index,pts_time,duration_time';
+  'format=format_name,duration:stream=index,codec_type,codec_name,width,height,duration:stream_disposition=attached_pic';
 
-export function probeArgs(bounds: InputBounds): readonly string[] {
+export function probeArgs(bounds: InputBounds, input: RunInput): readonly string[] {
   return Object.freeze([
     '-v',
     'error',
@@ -76,7 +108,79 @@ export function probeArgs(bounds: InputBounds): readonly string[] {
     '-show_entries',
     PROBE_ENTRIES,
     '-i',
+    input,
+  ]);
+}
+
+/**
+ * The packet probe (review m-C): the time of every packet of the video stream only, one short line
+ * each, so a long legitimate video stays well inside the output bound; its last packet's end is the
+ * true length whatever the headers claim. No decoding.
+ */
+export function packetArgs(bounds: InputBounds, input: RunInput): readonly string[] {
+  return Object.freeze([
+    '-v',
+    'error',
+    '-hide_banner',
+    ...inputOptions(bounds),
+    '-select_streams',
+    'V:0',
+    '-show_entries',
+    'packet=pts_time,duration_time',
+    '-print_format',
+    'csv=p=0',
+    '-i',
+    input,
+  ]);
+}
+
+/**
+ * The inventory (review M-A): FFmpeg's own stream listing on standard error, with no output file
+ * (the run exits non-zero by design). Unlike ffprobe it does not refuse a file whose audio track has
+ * a decoder that is not whitelisted: it lists it, decoding nothing of it.
+ */
+export function inventoryArgs(bounds: InputBounds): readonly string[] {
+  return Object.freeze([
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'info',
+    ...inputOptions(bounds),
+    '-i',
     INPUT_FILE,
+  ]);
+}
+
+/** The stream copy of the first video stream and the accepted audio track at `audioIndex`. */
+export function cleanCopyArgs(input: {
+  readonly bounds: InputBounds;
+  readonly audioIndex: number | null;
+  readonly maxOutputBytes: number;
+}): readonly string[] {
+  return Object.freeze([
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    ...inputOptions(input.bounds),
+    '-i',
+    INPUT_FILE,
+    '-map',
+    '0:V:0',
+    ...(input.audioIndex === null
+      ? []
+      : ['-map', `0:${String(nonNegative('audioIndex', input.audioIndex))}`]),
+    '-c',
+    'copy',
+    '-map_metadata',
+    '-1',
+    '-map_chapters',
+    '-1',
+    '-fs',
+    positive('maxOutputBytes', input.maxOutputBytes),
+    '-f',
+    'mov',
+    CLEAN_FILE,
   ]);
 }
 
@@ -88,6 +192,7 @@ const STRIPPED = ['-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bit
 
 export interface FrameArgs {
   readonly bounds: InputBounds;
+  readonly input: RunInput;
   readonly maxDurationSeconds: number;
   /** The probed duration, to spread the frames; `null` takes key frames from the start. */
   readonly durationSeconds: number | null;
@@ -121,7 +226,7 @@ export function frameArgs(input: FrameArgs): readonly string[] {
     '-t',
     positive('maxDurationSeconds', input.maxDurationSeconds),
     '-i',
-    INPUT_FILE,
+    input.input,
     '-map',
     '0:V:0',
     '-an',
@@ -148,9 +253,14 @@ export function frameArgs(input: FrameArgs): readonly string[] {
   ]);
 }
 
-/** The first audio track as mono 16 kHz 16-bit PCM WAV, bounded in time and on disk. */
+/**
+ * The accepted audio track at `audioIndex` (the first one whose decoder is accepted, review M-A) as
+ * mono 16 kHz 16-bit PCM WAV, bounded in time and on disk.
+ */
 export function audioArgs(input: {
   readonly bounds: InputBounds;
+  readonly input: RunInput;
+  readonly audioIndex: number;
   readonly maxDurationSeconds: number;
   readonly maxOutputBytes: number;
 }): readonly string[] {
@@ -160,9 +270,9 @@ export function audioArgs(input: {
     '-t',
     positive('maxDurationSeconds', input.maxDurationSeconds),
     '-i',
-    INPUT_FILE,
+    input.input,
     '-map',
-    '0:a:0',
+    `0:${String(nonNegative('audioIndex', input.audioIndex))}`,
     '-vn',
     '-sn',
     '-dn',

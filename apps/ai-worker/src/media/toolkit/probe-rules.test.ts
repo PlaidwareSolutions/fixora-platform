@@ -1,7 +1,17 @@
 import { describe, expect, test } from 'vitest';
 
 import { MOV_DEMUXER } from './ffmpeg-args.js';
-import { type ProbeRules, judgeProbe, refusalOf } from './probe-rules.js';
+import {
+  type ProbeRules,
+  judgeProbe as judge,
+  packetEnd,
+  parseInventory,
+  planFromInventory,
+  refusalOf,
+} from './probe-rules.js';
+
+const judgeProbe = (stdout: string, rules: ProbeRules, packets = '') =>
+  judge(stdout, packets, rules);
 
 /**
  * FIX-DIAG-009 plan D-10, security review M1 and m12: what a video probe accepts is read from the
@@ -31,8 +41,11 @@ const audio = (codec = 'aac') => ({
   codec_name: codec,
   duration: '30.000000',
 });
-const probe = (format: Record<string, unknown>, streams: unknown[], packets?: unknown[]) =>
-  JSON.stringify({ format, streams, ...(packets === undefined ? {} : { packets }) });
+const probe = (format: Record<string, unknown>, streams: unknown[]) =>
+  JSON.stringify({
+    format,
+    streams: streams.map((stream, index) => ({ index, ...(stream as Record<string, unknown>) })),
+  });
 const mov = (duration?: string) => ({
   format_name: MOV_DEMUXER,
   ...(duration === undefined ? {} : { duration }),
@@ -46,6 +59,7 @@ describe('judgeProbe', () => {
       kind: 'video',
       durationSeconds: 31.5,
       hasAudio: true,
+      audioIndex: 1,
     });
   });
 
@@ -55,7 +69,21 @@ describe('judgeProbe', () => {
         probe(mov(), [video({ codec_name: 'hevc', width: 1080, height: 1920 }), audio('opus')]),
         RULES,
       ),
-    ).toEqual({ ok: true, kind: 'video', durationSeconds: 30, hasAudio: true });
+    ).toEqual({ ok: true, kind: 'video', durationSeconds: 30, hasAudio: true, audioIndex: 1 });
+  });
+
+  test('M-A: an audio track whose codec is not accepted is ignored, never a reason to refuse', () => {
+    expect(judgeProbe(probe(mov('10'), [video(), audio('pcm_s16le')]), RULES)).toEqual({
+      ok: true,
+      kind: 'video',
+      durationSeconds: 30,
+      hasAudio: false,
+      audioIndex: null,
+    });
+    // the accepted track is chosen even when another comes first
+    expect(
+      judgeProbe(probe(mov('10'), [video(), audio('amr_nb'), audio('aac')]), RULES),
+    ).toMatchObject({ ok: true, hasAudio: true, audioIndex: 2 });
   });
 
   test('review m12: 1080p is two edges, not a pixel budget: 3840x540 and 1920x1088 are refused', () => {
@@ -69,13 +97,11 @@ describe('judgeProbe', () => {
     }
   });
 
-  test('a codec off the list, video or audio, or no frame size, is refused', () => {
+  test('a video codec off the list, or no frame size, is refused', () => {
     for (const streams of [
       [video({ codec_name: 'vp9' })],
       [video({ codec_name: 'mpeg4' })],
       [video({ width: undefined })],
-      [video(), audio('mp3')],
-      [video(), audio('pcm_s16le')],
     ]) {
       expect(judgeProbe(probe(mov('10'), streams), RULES)).toEqual(UNSUPPORTED);
     }
@@ -106,13 +132,11 @@ describe('judgeProbe', () => {
   });
 
   test('M1: a header that understates the length is not believed: the last packet sets it', () => {
-    const packets = [
-      { stream_index: 0, pts_time: '0.000000', duration_time: '0.040000' },
-      { stream_index: 0, pts_time: '69.960000', duration_time: '0.040000' },
-    ];
+    const packets = '0.000000,0.040000\n69.960000,0.040000\n';
     const verdict = judgeProbe(
-      probe(mov('5.000000'), [video({ duration: '5.000000' })], packets),
+      probe(mov('5.000000'), [video({ duration: '5.000000' })]),
       RULES,
+      packets,
     );
     expect(verdict).toMatchObject({ ok: true });
     if (verdict.ok) expect(verdict.durationSeconds).toBeCloseTo(70, 3);
@@ -149,5 +173,64 @@ describe('judgeProbe', () => {
     );
     expect(refusalOf('moov atom not found')).toBe('MEDIA_CORRUPT');
     expect(refusalOf('')).toBe('MEDIA_CORRUPT');
+  });
+});
+
+describe('the inventory (review M-A)', () => {
+  const LISTING = [
+    "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'input':",
+    '  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p, 1080x1920 (default)',
+    '  Stream #0:1[0x2](und): Audio: pcm_s16le (sowt / 0x74776F73), 44100 Hz, mono (default)',
+    '  Stream #0:2(eng): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo',
+    '  Stream #0:3[0x0]: Data: none (mebx / 0x7862656D)',
+    '  Stream #0:4[0x0]: Video: mjpeg (Baseline), 64x64 (attached pic)',
+  ].join('\n');
+
+  test('FFmpeg 5.1 to 8 stream lines are read, the attached picture marked', () => {
+    expect(parseInventory(LISTING)).toEqual([
+      { index: 0, type: 'video', codec: 'h264', attachedPicture: false },
+      { index: 1, type: 'audio', codec: 'pcm_s16le', attachedPicture: false },
+      { index: 2, type: 'audio', codec: 'aac', attachedPicture: false },
+      { index: 3, type: 'data', codec: 'none', attachedPicture: false },
+      { index: 4, type: 'video', codec: 'mjpeg', attachedPicture: true },
+    ]);
+    expect(parseInventory('nothing here')).toBeUndefined();
+  });
+
+  test('the plan: refuse, as it is, or a stream copy with the first accepted track', () => {
+    const lines = parseInventory(LISTING) ?? [];
+    expect(planFromInventory(lines, RULES)).toEqual({ action: 'refuse' });
+    const noCover = lines.filter((s) => s.index !== 4);
+    expect(planFromInventory(noCover, RULES)).toEqual({ action: 'clean-copy', audioIndex: 2 });
+    expect(
+      planFromInventory(
+        noCover.filter((s) => s.index !== 2),
+        RULES,
+      ),
+    ).toEqual({
+      action: 'clean-copy',
+      audioIndex: null,
+    });
+    expect(
+      planFromInventory(
+        noCover.filter((s) => s.index !== 1),
+        RULES,
+      ),
+    ).toEqual({
+      action: 'as-is',
+    });
+    expect(
+      planFromInventory(
+        noCover.filter((s) => s.type !== 'video'),
+        RULES,
+      ),
+    ).toEqual({
+      action: 'refuse',
+    });
+  });
+
+  test('the packet listing: the last packet end of the video stream', () => {
+    expect(packetEnd('0.000000,0.040000\n59.960000,0.040000\n')).toBeCloseTo(60, 6);
+    expect(packetEnd('N/A,N/A\n\n')).toBe(0);
   });
 });
