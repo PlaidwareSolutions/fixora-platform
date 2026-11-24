@@ -7,8 +7,14 @@ describe('the proxy matcher', () => {
   const source = config.matcher[0]?.source ?? '';
   const matches = (path: string): boolean => new RegExp(`^${source}$`).test(path);
 
-  it('skips only /health, static assets and the favicon', () => {
-    for (const path of ['/health', '/_next/static/a.js', '/_next/image', '/favicon.ico']) {
+  it('skips only /health, the service worker (FIX-HO-018), static assets and the favicon', () => {
+    for (const path of [
+      '/health',
+      '/sw.js',
+      '/_next/static/a.js',
+      '/_next/image',
+      '/favicon.ico',
+    ]) {
       expect(matches(path), path).toBe(false);
     }
   });
@@ -23,6 +29,12 @@ describe('the proxy matcher', () => {
       '/healthy/x',
       '/faviconXico',
       '/diagnose/capture',
+      // FIX-HO-018: only the exact worker path is skipped; the manifest and /version keep the headers
+      '/sw.jsx',
+      '/sw.js/x',
+      '/swXjs',
+      '/manifest.webmanifest',
+      '/version',
     ]) {
       expect(matches(path), path).toBe(true);
     }

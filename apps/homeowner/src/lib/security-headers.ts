@@ -51,6 +51,11 @@ export function contentSecurityPolicy(options: SecurityHeaderOptions): string {
       ...options.provider.connect,
     ])}`,
     `frame-src ${frame}`,
+    // FIX-HO-018: the one worker is this origin's `/sw.js`. Stated explicitly rather than inherited
+    // from script-src, whose 'strict-dynamic' treatment of workers is not the same in every browser;
+    // it also keeps any worker from another origin out
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",

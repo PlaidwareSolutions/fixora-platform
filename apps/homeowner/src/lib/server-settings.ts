@@ -2,6 +2,7 @@ import { loadServerConfig } from '@fixora/platform-config';
 import { loadPublicConfig } from '@fixora/platform-config/public';
 
 import { homeownerPublicSection } from './public-config';
+import { readBuildId, readBuiltAt } from './pwa/server-identity';
 import { type ClientSettings, clientSettingsFrom } from './settings';
 
 /**
@@ -21,5 +22,8 @@ export function loadClientSettings(
     PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: config.homeowner.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN,
     PUBLIC_STORAGE_ORIGIN: config.homeowner.PUBLIC_STORAGE_ORIGIN,
     SERVICE_VERSION: server.runtime.SERVICE_VERSION,
+    BUILD_ID: readBuildId(),
+    DEPLOYED_AT: readBuiltAt(),
+    BUILT_RUNTIME: source.NODE_ENV === 'production',
   });
 }
