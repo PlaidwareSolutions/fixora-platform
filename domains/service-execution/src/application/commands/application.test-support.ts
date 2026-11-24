@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Database, Transaction } from '@fixora/platform-database';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
-import { type MemoryObjectStore, createMemoryObjectStore } from '@fixora/platform-storage/testing';
+import type { ObjectStore } from '@fixora/platform-storage';
 
 import {
   type AssignmentContext,
@@ -23,11 +23,21 @@ import type { TransitionRecord } from '../../domain/state-machines/common.js';
  * recording sink; the repositories, the audit table and the database are real.
  */
 
+/**
+ * The part of `@fixora/platform-storage/testing`'s memory store the suites use. The suite creates it
+ * and passes it in, because the lint rule lets only test files import a `/testing` entry.
+ */
+export interface TestStore extends ObjectStore {
+  put(key: string, object: { readonly contentType: string; readonly sizeBytes: number }): void;
+  remove(key: string): void;
+  readonly issued: () => readonly { readonly method: 'PUT' | 'GET'; readonly key: string }[];
+}
+
 export interface World {
   readonly assignments: Map<string, AssignmentContext>;
   readonly requests: Map<string, RequestParties>;
   readonly technicians: Map<string, TechnicianRow[]>;
-  readonly store: MemoryObjectStore;
+  readonly store: TestStore;
   readonly recorded: { records: readonly TransitionRecord[]; context: TransitionContext }[];
   conditions: unknown;
   outcomeCodes: ServiceOutcomeCodes | null;
@@ -54,12 +64,12 @@ export const LIMITS = Object.freeze({
   maxSizeBytes: 20_971_520,
 });
 
-export function newWorld(): World {
+export function newWorld(store: TestStore): World {
   return {
     assignments: new Map(),
     requests: new Map(),
     technicians: new Map(),
-    store: createMemoryObjectStore({ ttlSeconds: 900 }),
+    store,
     recorded: [],
     conditions: null,
     outcomeCodes: null,

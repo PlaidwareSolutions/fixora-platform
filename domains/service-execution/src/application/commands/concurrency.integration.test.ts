@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
+import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -58,16 +59,15 @@ describe('FIX-SVC-002: concurrent decisions and creations', () => {
   let app: ServiceApplication;
 
   const fresh = () => {
-    world = newWorld();
+    world = newWorld(createMemoryObjectStore({ ttlSeconds: 900 }));
     app = composeFor(handle.db(), world);
   };
 
   async function pendingChange(party: Party) {
-    const tech = (id: string, extra: Record<string, unknown> = {}) => ({
+    const tech = (id: string) => ({
       actor: user(party.technicianUserId),
       operationId: op(),
       workOrderId: id,
-      ...extra,
     });
     const id = (
       await inTx((tx) =>
@@ -79,10 +79,12 @@ describe('FIX-SVC-002: concurrent decisions and creations', () => {
       )
     ).aggregateId;
     await inTx((tx) => app.commands.acceptWorkOrder(tx, tech(id)));
-    await inTx((tx) => app.commands.confirmScope(tx, tech(id, { workDescription: 'Clear it.' })));
+    await inTx((tx) =>
+      app.commands.confirmScope(tx, { ...tech(id), workDescription: 'Clear it.' }),
+    );
     await inTx((tx) => app.commands.startWork(tx, tech(id)));
     const requested = await inTx((tx) =>
-      app.commands.requestScopeChange(tx, tech(id, { workDescription: 'Clear and replace.' })),
+      app.commands.requestScopeChange(tx, { ...tech(id), workDescription: 'Clear and replace.' }),
     );
     const change = requested.data.scope_change as {
       id: string;

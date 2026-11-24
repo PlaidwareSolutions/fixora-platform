@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
+import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -49,7 +50,7 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
   let app: ServiceApplication;
 
   const fresh = (options?: Parameters<typeof composeFor>[2]) => {
-    world = newWorld();
+    world = newWorld(createMemoryObjectStore({ ttlSeconds: 900 }));
     app = composeFor(db(), world, options);
   };
 
@@ -72,12 +73,22 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       }),
     );
 
-  const asTech = (party: Party, workOrderId: string, extra: Record<string, unknown> = {}) => ({
-    actor: user(party.technicianUserId),
-    operationId: op(),
-    workOrderId,
-    ...extra,
-  });
+  // the extra fields are the command's own input: typed by the caller, unknown at the boundary
+  const asTech = <E extends Record<string, unknown> = Record<string, never>>(
+    party: Party,
+    workOrderId: string,
+    extra?: E,
+  ) =>
+    ({
+      actor: user(party.technicianUserId),
+      operationId: op(),
+      workOrderId,
+      ...(extra ?? {}),
+    }) as {
+      actor: ReturnType<typeof user>;
+      operationId: string;
+      workOrderId: string;
+    } & E;
 
   /** Created, accepted, scope confirmed (visit caught up to ARRIVED), work started. */
   async function inProgress(party: Party): Promise<string> {
