@@ -806,6 +806,45 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
 
   // ---- Queries ----------------------------------------------------------------------------------
 
+  describe('the assignment-context lookup Service Execution reads (FIX-SVC-002 D-12)', () => {
+    test('an assignment, its end and its live appointment; a reschedule moves the live one; unknown is undefined', async () => {
+      const t = world.technician();
+      const assigned = await world.seedAssigned(t.technicianId);
+      const assignment = await inTx((tx) =>
+        assignmentRepository.loadActiveAssignment(tx, assigned.requestId),
+      );
+      if (assignment === undefined) throw new Error('no assignment');
+      expect(await app.lookups.assignmentContext(assignment.id)).toEqual({
+        assignmentId: assignment.id,
+        serviceRequestId: assigned.requestId,
+        technicianId: t.technicianId,
+        endedAt: null,
+        liveAppointment: null,
+      });
+      const first = await schedule(t.userId, assigned.requestId, A_START, A_END);
+      expect((await app.lookups.assignmentContext(assignment.id))?.liveAppointment).toEqual({
+        appointmentId: first.data.appointment.id,
+        state: 'CONFIRMED',
+      });
+      const moved = await inTx((tx) =>
+        app.commands.rescheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          appointmentId: first.data.appointment.id,
+          side: 'TECHNICIAN',
+          windowStartsAt: B_START,
+          windowEndsAt: B_END,
+        }),
+      );
+      expect((await app.lookups.assignmentContext(assignment.id))?.liveAppointment).toEqual({
+        appointmentId: moved.data.appointment.id,
+        state: 'CONFIRMED',
+      });
+      expect(await app.lookups.assignmentContext(randomUUID())).toBeUndefined();
+      expect(await app.lookups.assignmentContext('not-a-uuid')).toBeUndefined();
+    });
+  });
+
   describe('the Part B queries', () => {
     test('GetJobOffer and ListMyJobOffers show a technician only their own offers, area level only', async () => {
       const t = world.technician();
