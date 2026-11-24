@@ -69,6 +69,10 @@ export const PRECONDITIONS = Object.freeze([
   'ROW_ALREADY_SUPERSEDED',
   'RECORDER_IS_SIGNER',
   'TIME_BEFORE_UPLOAD_REQUEST',
+  'ASSIGNMENT_NOT_ENDED',
+  'NOT_REASSIGNED',
+  'REQUEST_CLOSED',
+  'NO_REJECTION_PATH_CHOICE',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

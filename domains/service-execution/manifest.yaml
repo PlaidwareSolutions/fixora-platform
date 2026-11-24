@@ -44,6 +44,9 @@ operations:
     - RecordCustomerSignoff
     - CloseWorkOrder
     - RecordServiceOutcome
+    # Amendment 2026-11-24 (FIX-SVC-002 review M3; OD-W5-06 option A)
+    - RecordRejectionPathChoice
+    - ConfirmRejectionPath
   # Section 8
   queries:
     - GetWorkOrder

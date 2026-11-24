@@ -65,6 +65,14 @@ export type EvidenceDeletionStatus = (typeof EVIDENCE_DELETION_STATUSES)[number]
 export const EVIDENCE_RETENTION_POLICIES = Object.freeze(['SERVICE_RETENTION_UNDECIDED'] as const);
 export type EvidenceRetentionPolicy = (typeof EVIDENCE_RETENTION_POLICIES)[number];
 
+/**
+ * OD-W5-06 option A (FIX-SVC-002 review M3): the path after a rejected scope change the technician
+ * records and a person confirms: continue under the last authorised scope, or stop. Held equal to
+ * `rejection_path_choices_choice_check` of migration `_service-rejection-path-and-completion-decision.sql`.
+ */
+export const REJECTION_PATHS = Object.freeze(['RESUME', 'CANCEL'] as const);
+export type RejectionPath = (typeof REJECTION_PATHS)[number];
+
 /** The aggregate roots an operation id is recorded against (decision D-16). */
 export const OPERATION_AGGREGATES = Object.freeze([
   'WorkOrder',
@@ -87,3 +95,4 @@ export const isEvidenceProcessingStatus = member(EVIDENCE_PROCESSING_STATUSES);
 export const isEvidenceDeletionStatus = member(EVIDENCE_DELETION_STATUSES);
 export const isEvidenceRetentionPolicy = member(EVIDENCE_RETENTION_POLICIES);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);
+export const isRejectionPath = member(REJECTION_PATHS);
