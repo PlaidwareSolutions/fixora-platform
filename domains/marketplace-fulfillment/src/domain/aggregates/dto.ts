@@ -10,6 +10,7 @@ import type {
   JobOfferState,
   ServiceRequestState,
 } from '../value-objects/vocabulary.js';
+import type { VisitAction } from '../state-machines/visit-allowance.js';
 
 /**
  * The DTOs of `contracts/public.ts` (FIX-FUL-001; specification section 8: purpose-built, never
@@ -98,6 +99,50 @@ export const toAppointmentDto = (value: Appointment): AppointmentDto =>
     version: value.version,
   });
 
+// FIX-FUL-007: the visit read model, one shape per audience (plan section 4). The two allowance
+// shapes share a field name on the wire but never a type or a schema.
+
+/** The homeowner's request read: the request and its CURRENT appointment id (D-6), nothing more. */
+export interface HomeownerServiceRequestDto extends ServiceRequestDto {
+  readonly current_appointment_id: string | null;
+}
+
+export const toHomeownerServiceRequestDto = (
+  value: ServiceRequest,
+  currentAppointmentId: string | null,
+): HomeownerServiceRequestDto =>
+  Object.freeze({ ...toServiceRequestDto(value), current_appointment_id: currentAppointmentId });
+
+/**
+ * What the homeowner may do now (FIX-HO-009 H-3): the replacement windows the server offers and the
+ * cancellation reasons it accepts. An empty list means that action is not offered.
+ */
+export interface HomeownerAppointmentAllowanceDto {
+  readonly reschedule: { readonly windows: readonly AvailabilityWindowDto[] };
+  readonly cancel: { readonly reason_codes: readonly string[] };
+}
+
+export interface HomeownerAppointmentDto extends AppointmentDto {
+  readonly allowed_actions: HomeownerAppointmentAllowanceDto;
+}
+
+export const toHomeownerAppointmentDto = (
+  value: Appointment,
+  allowance: HomeownerAppointmentAllowanceDto,
+): HomeownerAppointmentDto =>
+  Object.freeze({ ...toAppointmentDto(value), allowed_actions: allowance });
+
+/** What the assigned technician may do now (FIX-TECH-004 D3, FIX-TECH-005 D2): the server's words. */
+export interface TechnicianAppointmentDto extends AppointmentDto {
+  readonly allowed_actions: readonly VisitAction[];
+}
+
+export const toTechnicianAppointmentDto = (
+  value: Appointment,
+  allowed: readonly VisitAction[],
+): TechnicianAppointmentDto =>
+  Object.freeze({ ...toAppointmentDto(value), allowed_actions: Object.freeze([...allowed]) });
+
 /** A window of the homeowner's availability, in which the technician picks the arrival window (OD-W4-04 A). */
 export interface AvailabilityWindowDto {
   readonly starts_at: string;
@@ -161,6 +206,20 @@ export const toTechnicianOfferDto = (
     availability_windows: windowsOf(windows),
     version: offer.version,
   });
+
+/**
+ * One job of the technician's list (FIX-FUL-007 D-7, review m3): the assignment as `GetAssignment`
+ * shows it, its current appointment and whether a visit time may be set. Area level only.
+ */
+export interface TechnicianAssignmentListItemDto extends TechnicianAssignmentDto {
+  /** The latest appointment of THIS assignment that is not in a terminal state; null when none. */
+  readonly current_appointment_id: string | null;
+  /**
+   * The scheduling command's state rule accepts (request ASSIGNED or SCHEDULED, assignment live, no
+   * live appointment); eligibility, freshness, policy and the window stay the command's to judge.
+   */
+  readonly can_schedule: boolean;
+}
 
 export const toTechnicianAssignmentDto = (
   assignment: Assignment,

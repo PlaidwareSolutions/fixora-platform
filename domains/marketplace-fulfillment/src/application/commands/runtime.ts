@@ -37,7 +37,12 @@ import {
 } from '../../domain/errors/fulfillment-application-errors.js';
 import type { JobRepository } from '../../infrastructure/repositories/job-repository.js';
 import type { CandidatePoolPort } from '../ports/candidate-pool.js';
-import type { FulfillmentPolicyPort, PolicyDecision, PolicyValues } from '../ports/policy.js';
+import type {
+  FulfillmentPolicyPort,
+  PolicyDecision,
+  PolicyPreview,
+  PolicyValues,
+} from '../ports/policy.js';
 import type { TechnicianIdentityPort } from '../ports/technician-identity.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
@@ -463,6 +468,47 @@ export async function evaluatePolicy(
       context: input.context,
       operationId: runtime.newId(),
       actor: auditActor(input.actor),
+    });
+    return { kind: 'DECIDED', decision };
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      return { kind: 'NO_ACTIVE_POLICY' };
+    }
+    if (isAppError(error) && error.code === 'POLICY_CONTEXT_INVALID') {
+      return { kind: 'CONTEXT_INVALID' };
+    }
+    return { kind: 'UNAVAILABLE' };
+  }
+}
+
+export type PolicyPreviewAnswer =
+  | { readonly kind: 'DECIDED'; readonly decision: PolicyPreview }
+  | { readonly kind: 'NO_ACTIVE_POLICY' }
+  | { readonly kind: 'CONTEXT_INVALID' }
+  | { readonly kind: 'UNAVAILABLE' };
+
+/**
+ * `evaluatePolicy` for a read that gates nothing (FIX-FUL-007 D-2; ADR-0010 PE-22): the same request
+ * and the same closed answers, through the port's `preview`, so no decision row and no audit row is
+ * written. No port, no `preview`, no active version or any failure is a closed answer, never an allow.
+ */
+export async function previewPolicy(
+  runtime: FulfillmentRuntime,
+  input: {
+    readonly policyName: string;
+    readonly request: Pick<ServiceRequest, 'id'>;
+    readonly scope: unknown;
+    readonly context: unknown;
+  },
+): Promise<PolicyPreviewAnswer> {
+  const port = runtime.policy;
+  if (port?.preview === undefined) return { kind: 'UNAVAILABLE' };
+  try {
+    const decision = await port.preview({
+      policyName: input.policyName,
+      subject: { type: 'service_request', id: input.request.id },
+      scope: input.scope,
+      context: input.context,
     });
     return { kind: 'DECIDED', decision };
   } catch (error) {

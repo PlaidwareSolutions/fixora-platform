@@ -10,6 +10,12 @@ export interface RequestView {
   readonly id: string;
   readonly state: string;
   readonly outcome: Outcome;
+  /**
+   * The request's CURRENT appointment, as the server names it (FIX-FUL-007 D-6; closes FIX-HO-009
+   * H-1): the card is found from the request, never from the address. Absent when the server names
+   * none or names it malformed.
+   */
+  readonly currentAppointmentId: string | undefined;
 }
 
 const OUTCOMES: Readonly<Record<string, Outcome>> = Object.freeze({
@@ -42,7 +48,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 export function readRequest(raw: unknown): RequestView | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
-  const { id, state } = raw as Record<string, unknown>;
+  const record = raw as Record<string, unknown>;
+  const { id, state } = record;
   if (typeof id !== 'string' || !UUID.test(id) || typeof state !== 'string') return undefined;
-  return Object.freeze({ id, state, outcome: outcomeOf(state) });
+  const current = Object.hasOwn(record, 'current_appointment_id')
+    ? record.current_appointment_id
+    : undefined;
+  return Object.freeze({
+    id,
+    state,
+    outcome: outcomeOf(state),
+    currentAppointmentId: typeof current === 'string' && UUID.test(current) ? current : undefined,
+  });
 }

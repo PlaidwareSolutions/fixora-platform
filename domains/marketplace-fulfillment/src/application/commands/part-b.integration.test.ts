@@ -11,7 +11,7 @@ import {
 import { appointmentRepository } from '../../infrastructure/repositories/appointment-repository.js';
 import { assignmentRepository } from '../../infrastructure/repositories/assignment-repository.js';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
-import { ALL, FIXTURE, NOW, at } from './application.test-support.js';
+import { ALL, EVERY_ROW, FIXTURE, NOW, at, householdViewer } from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -864,8 +864,10 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await appRejection(app.queries.getJobOffer(t.userId, randomUUID()))).code).toBe(
         'FULFILLMENT_ACTOR_NOT_PERMITTED',
       );
-      expect((await app.queries.listMyJobOffers(t.userId)).map((o) => o.id)).toContain(offer.id);
-      expect(await app.queries.listMyJobOffers(stranger.userId)).toEqual([]);
+      expect((await app.queries.listMyJobOffers(t.userId, EVERY_ROW)).map((o) => o.id)).toContain(
+        offer.id,
+      );
+      expect(await app.queries.listMyJobOffers(stranger.userId, EVERY_ROW)).toEqual([]);
     });
 
     test('GetAssignment, GetAppointment and ListMyAppointments answer the assigned technician; the ETA says there is no source', async () => {
@@ -879,26 +881,22 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
         (await appRejection(app.queries.getAssignment(stranger.userId, assigned.requestId))).code,
       ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
       expect(
-        (await app.queries.getAppointment(appointment.id, { kind: 'TECHNICIAN', userId: t.userId }))
-          .state,
+        (await app.queries.getTechnicianAppointment(t.userId, appointment.id, new Set())).state,
       ).toBe('CONFIRMED');
-      expect((await app.queries.getAppointment(appointment.id, { kind: 'HOMEOWNER' })).id).toBe(
-        appointment.id,
-      );
+      expect(
+        (await app.queries.getAppointment(appointment.id, householdViewer(randomUUID()))).id,
+      ).toBe(appointment.id);
       expect(
         (
           await appRejection(
-            app.queries.getAppointment(appointment.id, {
-              kind: 'TECHNICIAN',
-              userId: stranger.userId,
-            }),
+            app.queries.getTechnicianAppointment(stranger.userId, appointment.id, new Set()),
           )
         ).code,
       ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
-      expect((await app.queries.listMyAppointments(t.userId)).map((a) => a.id)).toContain(
-        appointment.id,
-      );
-      expect(await app.queries.listMyAppointments(stranger.userId)).toEqual([]);
+      expect(
+        (await app.queries.listMyAppointments(t.userId, EVERY_ROW)).map((a) => a.id),
+      ).toContain(appointment.id);
+      expect(await app.queries.listMyAppointments(stranger.userId, EVERY_ROW)).toEqual([]);
       expect(await app.queries.getTechnicianEta(assigned.requestId)).toEqual({
         service_request_id: assigned.requestId,
         available: false,
@@ -1050,7 +1048,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
         blocks: ['POLICY'],
         evaluatedAt: NOW,
       }));
-      const appointment = (await app.queries.listMyAppointments(t.userId))[0];
+      const appointment = (await app.queries.listMyAppointments(t.userId, EVERY_ROW))[0];
       if (appointment === undefined) throw new Error('appointment');
       const en = await inTx((tx) =>
         app.commands.markTechnicianEnRoute(tx, {
@@ -1081,13 +1079,15 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       const seeded = await world.seedOffering([t.technicianId]);
       const offer = seeded.offers[0];
       if (offer === undefined) throw new Error('offer');
-      expect((await app.queries.listMyJobOffers(t.userId)).map((o) => o.id)).toContain(offer.id);
+      expect((await app.queries.listMyJobOffers(t.userId, EVERY_ROW)).map((o) => o.id)).toContain(
+        offer.id,
+      );
       world.setNow(new Date(NOW.getTime() + 7_200_001));
       try {
         const later = world.build().app;
-        expect((await later.queries.listMyJobOffers(t.userId)).map((o) => o.id)).not.toContain(
-          offer.id,
-        );
+        expect(
+          (await later.queries.listMyJobOffers(t.userId, EVERY_ROW)).map((o) => o.id),
+        ).not.toContain(offer.id);
       } finally {
         world.resetClock();
       }

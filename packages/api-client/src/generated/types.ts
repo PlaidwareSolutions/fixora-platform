@@ -1579,6 +1579,17 @@ export type ServiceRequestResponse = {
   readonly version: number;
 };
 
+/** A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester. */
+export type HomeownerServiceRequestResponse = {
+  readonly id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly version: number;
+  readonly current_appointment_id: string | null;
+};
+
 /** The request a command returned. */
 export type ServiceRequestCommandResponse = {
   readonly request: ServiceRequestResponse;
@@ -1668,9 +1679,47 @@ export type AppointmentCommandResponse = {
   readonly appointment: AppointmentResponse;
 };
 
-/** The technician's own appointments, soonest first. */
+/** An appointment as the household sees it (FIX-FUL-007): its window, state and version, and what THIS caller may do with it now in the homeowner's shape. Never the technician's words. */
+export type HomeownerAppointmentResponse = {
+  readonly id: string;
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly window_starts_at: string | null;
+  readonly window_ends_at: string | null;
+  readonly version: number;
+  readonly allowed_actions: HomeownerAppointmentAllowance;
+};
+
+/** What the homeowner may do now (FIX-HO-009 H-3). An empty list means that action is not offered. The replacement windows are empty while OD-FUL-007-01 is open; the reasons are the server's provisional closed list (OD-W4-10). */
+export type HomeownerAppointmentAllowance = {
+  readonly reschedule: {
+    readonly windows: ReadonlyArray<{
+      readonly starts_at: string;
+      readonly ends_at: string;
+    }>;
+  };
+  readonly cancel: {
+    readonly reason_codes: readonly string[];
+  };
+};
+
+/** An appointment as its assigned technician sees it (FIX-FUL-007): its window, state and version, and the server's words for what the caller may do now. Never the homeowner's shape. No address, name, contact or position. */
+export type TechnicianAppointmentResponse = {
+  readonly id: string;
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly window_starts_at: string | null;
+  readonly window_ends_at: string | null;
+  readonly version: number;
+  readonly allowed_actions: TechnicianAppointmentActions;
+};
+
+/** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
+export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
+
+/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
 export type AppointmentListResponse = {
-  readonly appointments: readonly AppointmentResponse[];
+  readonly appointments: readonly TechnicianAppointmentResponse[];
 };
 
 /** A proposed arrival window; its length must equal the decided arrival window length. */
@@ -1782,6 +1831,30 @@ export type TechnicianAssignmentResponse = {
     readonly ends_at: string;
   }>;
   readonly version: number;
+};
+
+/** One page of the technician's live jobs, oldest first (FIX-FUL-007 D-7). */
+export type TechnicianAssignmentListResponse = {
+  readonly assignments: readonly TechnicianAssignmentListItem[];
+  readonly next_after: string | null;
+};
+
+/** A job as its technician sees it: the assignment as getAssignment answers it, its current appointment and whether a visit time may be set. Area level only. */
+export type TechnicianAssignmentListItem = {
+  readonly id: string;
+  readonly service_request_id: string;
+  readonly assigned_at: string;
+  readonly ended_at: string | null;
+  readonly trade_code: string;
+  readonly postal_code: string | null;
+  readonly service_region_id: string | null;
+  readonly availability_windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+  readonly version: number;
+  readonly current_appointment_id: string | null;
+  readonly can_schedule: boolean;
 };
 
 /** The accepted offer and the assignment it created. */
@@ -2113,7 +2186,7 @@ export interface OperationTypes {
     readonly params: { readonly appointmentId: string; };
     readonly query: undefined;
     readonly body: undefined;
-    readonly data: AppointmentResponse;
+    readonly data: HomeownerAppointmentResponse;
   };
   readonly cancelAppointmentAsHomeowner: {
     readonly params: { readonly appointmentId: string; };
@@ -2989,7 +3062,7 @@ export interface OperationTypes {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
     readonly body: undefined;
-    readonly data: ServiceRequestResponse;
+    readonly data: HomeownerServiceRequestResponse;
   };
   readonly cancelServiceRequest: {
     readonly params: { readonly requestId: string; };
@@ -3021,6 +3094,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: AppointmentListResponse;
   };
+  readonly getTechnicianAppointment: {
+    readonly params: { readonly appointmentId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianAppointmentResponse;
+  };
   readonly markTechnicianArrived: {
     readonly params: { readonly appointmentId: string; };
     readonly query: undefined;
@@ -3044,6 +3123,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
+  };
+  readonly listMyAssignments: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: TechnicianAssignmentListResponse;
   };
   readonly listMyWorkOrders: {
     readonly params: { readonly contractorId: string; };

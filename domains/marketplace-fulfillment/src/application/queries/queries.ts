@@ -1,24 +1,41 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import { type ServiceRequestDto, toServiceRequestDto } from '../../domain/aggregates/dto.js';
+import {
+  type HomeownerAppointmentDto,
+  type HomeownerServiceRequestDto,
+  type ServiceRequestDto,
+  type TechnicianAppointmentDto,
+  type TechnicianAssignmentDto,
+  type TechnicianAssignmentListItemDto,
+  type TechnicianOfferDto,
+  toHomeownerAppointmentDto,
+  toHomeownerServiceRequestDto,
+  toServiceRequestDto,
+  toTechnicianAppointmentDto,
+  toTechnicianAssignmentDto,
+  toTechnicianOfferDto,
+} from '../../domain/aggregates/dto.js';
+import type { Appointment, Assignment } from '../../domain/aggregates/model.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import {
-  type AppointmentDto,
-  type TechnicianAssignmentDto,
-  type TechnicianOfferDto,
-  toAppointmentDto,
-} from '../../domain/aggregates/dto.js';
+  isLiveAppointment,
+  openAppointment,
+} from '../../domain/state-machines/appointment-operations.js';
+import type { VisitAction } from '../../domain/state-machines/visit-allowance.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
+import { CANCEL_REASONS_PROVISIONAL } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import {
   actorNotPermitted,
   readId,
+  requestInvalid,
   requireOwnTechnician,
   technicianIdsOf,
 } from '../commands/runtime.js';
+import { type LocatedVisit, type RescheduleFacts, visitAllowance } from './visit-allowance.js';
 
 /**
  * The Part A queries (FIX-FUL-002 plan section 4): purpose-built DTOs, never rows. Authorization is
@@ -35,14 +52,22 @@ const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
 /** A page bound for list queries (input hygiene, not a business value). */
 export const LIST_LIMIT = 50;
 
+/**
+ * `GetServiceRequest` for the household (the route checked the property grant): the request and its
+ * CURRENT appointment id (FIX-FUL-007 D-6; closes FIX-HO-009 H-1), so the homeowner's card is found
+ * from the request and follows a replacement made by either side.
+ */
 export async function getServiceRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   id: string,
-): Promise<ServiceRequestDto> {
+): Promise<HomeownerServiceRequestDto> {
   const found = await runtime.requests.loadServiceRequest(tx, readId(id, 'id'));
   if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
-  return toServiceRequestDto(found);
+  return toHomeownerServiceRequestDto(
+    found,
+    await runtime.appointments.currentAppointmentIdOfRequest(tx, found.id),
+  );
 }
 
 export interface MatchCandidateDto {
@@ -184,25 +209,34 @@ export async function getJobOffer(
   return technicianOfferView(runtime, tx, offer);
 }
 
-/** `ListMyJobOffers`: the technician's own offers still open to them, soonest expiry first. */
+/**
+ * `ListMyJobOffers`: the caller's own offers still open to them, soonest expiry first, only of the
+ * technician rows whose organization authorises the caller (FIX-FUL-007 review M1: `rows`, resolved
+ * by the route before this transaction opens). The requests and windows are read set-based (M3).
+ */
 export async function listMyJobOffers(
   runtime: FulfillmentRuntime,
   tx: Transaction,
-  userId: string,
+  rows: TechnicianRows,
 ): Promise<readonly TechnicianOfferDto[]> {
-  // every one of the user's technician rows (a user at two companies sees both companies' offers)
-  const technicianIds = await technicianIdsOf(runtime, readId(userId, 'userId'));
-  if (technicianIds.length === 0) return Object.freeze([]);
+  if (rows.size === 0) return Object.freeze([]);
   // expired but unclosed offers are excluded in SQL, before the page limit
   const live = await runtime.offers.listOffersForTechnician(
     tx,
-    technicianIds,
+    [...rows.keys()],
     OPEN_OFFER_STATES,
     LIST_LIMIT,
     runtime.clock(),
   );
+  const requestIds = [...new Set(live.map((o) => o.serviceRequestId))];
+  const requests = await runtime.requests.loadServiceRequests(tx, requestIds);
+  const windows = await runtime.availability.listWindowsForRequests(tx, requestIds);
   const views: TechnicianOfferDto[] = [];
-  for (const offer of live) views.push(await technicianOfferView(runtime, tx, offer));
+  for (const offer of live) {
+    const request = requests.get(offer.serviceRequestId);
+    if (request === undefined) continue;
+    views.push(toTechnicianOfferDto(offer, request, windows.get(request.id) ?? []));
+  }
   return Object.freeze(views);
 }
 
@@ -224,44 +258,324 @@ export async function getAssignment(
   return technicianAssignmentView(runtime, tx, assignment);
 }
 
-export type AppointmentViewer =
-  { readonly kind: 'HOMEOWNER' } | { readonly kind: 'TECHNICIAN'; readonly userId: string };
+// FIX-FUL-007: the visit read model ---------------------------------------------------------------
+
+/** No action, the answer for a row the viewer holds no action permission on. */
+const NO_ACTIONS: ReadonlySet<VisitAction> = new Set<VisitAction>();
 
 /**
- * `GetAppointment`: window, state and version. The homeowner's property grant was checked by the
- * route; a technician must be the assigned one. No technician, address or position is returned.
+ * The homeowner's replacement windows (OD-FUL-007-01, fails closed): none is offered until the lead
+ * or founder rules how a homeowner is offered a replacement time, so the client shows no reschedule.
  */
-export async function getAppointment(
+const NO_REPLACEMENT_WINDOWS = Object.freeze([]) as readonly never[];
+
+/** The household viewer of an appointment: who they are and the action permissions the route found. */
+export interface HomeownerAppointmentViewer {
+  readonly userId: string;
+  readonly permitted: ReadonlySet<VisitAction>;
+}
+
+/**
+ * The technician rows the caller may read through, each with the action permissions held in its
+ * organization (FIX-FUL-007 D-8), resolved by the route BEFORE any read transaction opens. A row of an
+ * organization the caller is not authorised in is absent.
+ */
+export type TechnicianRows = ReadonlyMap<string, ReadonlySet<VisitAction>>;
+
+/**
+ * Asked by the route for one of the caller's technician rows: the action permissions held in that
+ * row's organization, or `undefined` when the caller may not read there at all.
+ */
+export type TechnicianRowScope = (
+  technicianId: string,
+) => Promise<ReadonlySet<VisitAction> | undefined>;
+
+/** The caller's own technician rows, kept only where the scope authorises them (no transaction). */
+export async function authorisedTechnicianRows(
+  runtime: FulfillmentRuntime,
+  userId: string,
+  scope: TechnicianRowScope,
+): Promise<TechnicianRows> {
+  const rows = new Map<string, ReadonlySet<VisitAction>>();
+  for (const technicianId of await technicianIdsOf(runtime, readId(userId, 'userId'))) {
+    const permitted = await scope(technicianId);
+    if (permitted !== undefined) rows.set(technicianId, permitted);
+  }
+  return rows;
+}
+
+interface Located {
+  readonly appointment: Appointment;
+  readonly assignment: Assignment;
+}
+
+/**
+ * The appointment and its assignment, when the caller owns the technician row of that assignment
+ * AND the assignment is live. An unknown appointment, a colleague's, another company's, a user who is
+ * no technician and the displaced technician of an ended assignment all answer the one
+ * `FULFILLMENT_ACTOR_NOT_PERMITTED` (no existence oracle; the access-after period is undecided).
+ * `proven`: the technician row the route already proved for this user in this request (review M3:
+ * proved once); it is held against the live assignment read here, so an assignment that ended since
+ * still refuses.
+ */
+async function locateForAssignee(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  userId: string,
+  appointmentId: string,
+  proven?: string,
+): Promise<Located> {
+  const appointment = await runtime.appointments.loadAppointment(
+    tx,
+    readId(appointmentId, 'appointmentId'),
+  );
+  const assignment =
+    appointment === undefined
+      ? undefined
+      : await runtime.assignments.loadAssignment(tx, appointment.assignmentId);
+  const live = assignment?.endedAt === null ? assignment.technicianId : undefined;
+  if (proven === undefined) {
+    // the identity read runs for every caller, so an unknown id costs what a foreign one costs
+    await requireOwnTechnician(runtime, readId(userId, 'userId'), live);
+  } else if (live === undefined || live !== proven) {
+    throw actorNotPermitted();
+  }
+  if (appointment === undefined || assignment === undefined) throw actorNotPermitted();
+  return { appointment, assignment };
+}
+
+/** The technician row of the caller's own LIVE appointment, for the route's organization (proven first). */
+export async function appointmentAssignee(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  userId: string,
+  appointmentId: string,
+): Promise<string> {
+  return (await locateForAssignee(runtime, tx, userId, appointmentId)).assignment.technicianId;
+}
+
+async function requestOfVisit(runtime: FulfillmentRuntime, tx: Transaction, id: string) {
+  const request = await runtime.requests.loadServiceRequest(tx, id);
+  if (request === undefined) throw actorNotPermitted();
+  return request;
+}
+
+/** The household's visit, gathered in the read transaction (3 statements). */
+export async function gatherHomeownerVisit(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   appointmentId: string,
-  viewer: AppointmentViewer,
-): Promise<AppointmentDto> {
+): Promise<LocatedVisit> {
   const appointment = await runtime.appointments.loadAppointment(
     tx,
     readId(appointmentId, 'appointmentId'),
   );
   if (appointment === undefined) throw actorNotPermitted();
-  if (viewer.kind === 'TECHNICIAN') {
-    await requireOwnTechnician(runtime, readId(viewer.userId, 'userId'), appointment.technicianId);
-  }
-  return toAppointmentDto(appointment);
+  const request = await requestOfVisit(runtime, tx, appointment.serviceRequestId);
+  const assignment = await runtime.assignments.loadAssignment(tx, appointment.assignmentId);
+  if (assignment === undefined) throw actorNotPermitted();
+  return { appointment, request, assignment };
 }
 
-/** `ListMyAppointments`: the technician's own, soonest first. */
-export async function listMyAppointments(
+/**
+ * `GetAppointment` for the household (the route checked `service-request.read` on the property): the
+ * window, state and version, and what THIS viewer may do now in the homeowner's shape (FIX-HO-009
+ * H-3). Only the requester can be a party; the reasons are the command's closed list (OD-W4-10 open).
+ * No outside read is made: the homeowner side is never previewed (OD-FUL-007-01).
+ */
+export async function homeownerAppointmentView(
+  runtime: FulfillmentRuntime,
+  visit: LocatedVisit,
+  viewer: HomeownerAppointmentViewer,
+): Promise<HomeownerAppointmentDto> {
+  const allowed = await visitAllowance(runtime, visit, {
+    side: 'HOMEOWNER',
+    isParty: visit.request.requesterUserId === readId(viewer.userId, 'userId'),
+    permitted: viewer.permitted,
+  });
+  return toHomeownerAppointmentDto(visit.appointment, {
+    reschedule: { windows: allowed.includes('RESCHEDULE') ? NO_REPLACEMENT_WINDOWS : [] },
+    cancel: { reason_codes: allowed.includes('CANCEL') ? [...CANCEL_REASONS_PROVISIONAL] : [] },
+  });
+}
+
+export interface TechnicianVisit {
+  readonly visit: LocatedVisit;
+  readonly reschedule: RescheduleFacts;
+}
+
+/**
+ * The assignee's visit and the facts its reschedule reads, gathered in the read transaction (6
+ * statements, plus one identity read when `proven` is absent). Nothing outside Fulfillment is asked
+ * here: the policy, the pool and the clock are asked after the transaction closed (review M3).
+ */
+export async function gatherTechnicianVisit(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   userId: string,
-): Promise<readonly AppointmentDto[]> {
-  const technicianIds = await technicianIdsOf(runtime, readId(userId, 'userId'));
-  if (technicianIds.length === 0) return Object.freeze([]);
-  const rows = await runtime.appointments.listAppointmentsForTechnician(
+  appointmentId: string,
+  proven?: string,
+): Promise<TechnicianVisit> {
+  const { appointment, assignment } = await locateForAssignee(
+    runtime,
     tx,
-    technicianIds,
+    userId,
+    appointmentId,
+    proven,
+  );
+  const request = await requestOfVisit(runtime, tx, appointment.serviceRequestId);
+  return {
+    visit: { appointment, request, assignment },
+    reschedule: {
+      homeownerWindows: await runtime.availability.listWindows(tx, request.id),
+      rescheduleCount: await runtime.reschedules.countBySide(tx, request.id, 'TECHNICIAN'),
+      live: await runtime.appointments.listLiveAppointmentsForTechnician(
+        tx,
+        assignment.technicianId,
+      ),
+    },
+  };
+}
+
+/**
+ * `GetAppointment` for the assigned technician (FIX-FUL-007 D-5; closes FIX-TECH-004 H4): the caller's
+ * own appointment of a LIVE assignment, with the server's words for what the caller may do now,
+ * RESCHEDULE included (this read is its authority).
+ */
+export async function technicianAppointmentView(
+  runtime: FulfillmentRuntime,
+  gathered: TechnicianVisit,
+  permitted: ReadonlySet<VisitAction>,
+): Promise<TechnicianAppointmentDto> {
+  const allowed = await visitAllowance(
+    runtime,
+    gathered.visit,
+    { side: 'TECHNICIAN', isParty: true, permitted },
+    gathered.reschedule,
+  );
+  return toTechnicianAppointmentDto(gathered.visit.appointment, allowed);
+}
+
+/**
+ * `ListMyAppointments`: the caller's own appointments of live assignments, soonest first, in the
+ * organizations the caller is authorised in (D-8), each with the server's CHEAP words: CANCEL and the
+ * two progress marks. RESCHEDULE is never listed here (review M3): its answer needs the policy, the
+ * pool and the calendar per row, so the technician's single read is its authority. Three statements
+ * per page, whatever its length, and no outside read.
+ */
+export async function listMyAppointments(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  rows: TechnicianRows,
+): Promise<readonly TechnicianAppointmentDto[]> {
+  if (rows.size === 0) return Object.freeze([]);
+  const list = await runtime.appointments.listAppointmentsForTechnician(
+    tx,
+    [...rows.keys()],
     LIST_LIMIT,
   );
-  return Object.freeze(rows.map(toAppointmentDto));
+  const assignments = await runtime.assignments.loadAssignments(tx, [
+    ...new Set(list.map((a) => a.assignmentId)),
+  ]);
+  const requests = await runtime.requests.loadServiceRequests(tx, [
+    ...new Set(list.map((a) => a.serviceRequestId)),
+  ]);
+  const views: TechnicianAppointmentDto[] = [];
+  for (const appointment of list) {
+    const assignment = assignments.get(appointment.assignmentId);
+    const request = requests.get(appointment.serviceRequestId);
+    if (assignment === undefined || request === undefined) continue;
+    const allowed = await visitAllowance(
+      runtime,
+      { appointment, request, assignment },
+      {
+        side: 'TECHNICIAN',
+        isParty: true,
+        permitted: rows.get(assignment.technicianId) ?? NO_ACTIONS,
+      },
+    );
+    views.push(toTechnicianAppointmentDto(appointment, allowed));
+  }
+  return Object.freeze(views);
+}
+
+export interface AssignmentPage {
+  readonly limit: number;
+  /** The `next_after` of the previous page. */
+  readonly after?: string;
+}
+
+export interface TechnicianAssignmentListDto {
+  readonly assignments: readonly TechnicianAssignmentListItemDto[];
+  /** The last item's id when the page is full, else `null`. */
+  readonly next_after: string | null;
+}
+
+/** True when the rule accepts; a stable refusal is `false`. */
+function accepts(rule: () => unknown): boolean {
+  try {
+    rule();
+    return true;
+  } catch (error) {
+    if (error instanceof AppError) return false;
+    throw error;
+  }
+}
+
+/**
+ * `ListMyAssignments` (FIX-FUL-007 D-7; gap G-6): every LIVE assignment of the caller's technician rows
+ * in the organizations the caller is authorised in, offer-born and staff-assigned alike, oldest first,
+ * one keyset page bounded in SQL. Area level only (OD-W4-09): trade, ZIP, service region and the
+ * homeowner's windows. Per item (review m3): `current_appointment_id`, the latest appointment OF THIS
+ * ASSIGNMENT that is not in a terminal state (null when none), and `can_schedule`, true exactly when the
+ * scheduling command's state rule (`openAppointment`: request ASSIGNED or SCHEDULED, assignment live,
+ * no live appointment of the assignment) accepts; eligibility, freshness, policy and the window stay
+ * the command's to judge. Five statements per page, whatever its length.
+ */
+export async function listMyAssignments(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  rows: TechnicianRows,
+  page: AssignmentPage,
+): Promise<TechnicianAssignmentListDto> {
+  if (!Number.isSafeInteger(page.limit) || page.limit < 1 || page.limit > LIST_LIMIT) {
+    throw requestInvalid(['limit']);
+  }
+  const after = page.after === undefined ? undefined : readId(page.after, 'after');
+  if (rows.size === 0) return Object.freeze({ assignments: Object.freeze([]), next_after: null });
+  const list = await runtime.assignments.listLiveAssignmentsForTechnicians(
+    tx,
+    [...rows.keys()],
+    page.limit,
+    after,
+  );
+  const requestIds = [...new Set(list.map((a) => a.serviceRequestId))];
+  const requests = await runtime.requests.loadServiceRequests(tx, requestIds);
+  const windows = await runtime.availability.listWindowsForRequests(tx, requestIds);
+  const appointments = await runtime.appointments.listAppointmentsForAssignments(
+    tx,
+    list.map((a) => a.id),
+  );
+  const items: TechnicianAssignmentListItemDto[] = [];
+  for (const assignment of list) {
+    const request = requests.get(assignment.serviceRequestId);
+    if (request === undefined) continue;
+    const own = appointments.filter((a) => a.assignmentId === assignment.id);
+    const current = own.filter(isLiveAppointment).at(-1);
+    items.push(
+      Object.freeze({
+        ...toTechnicianAssignmentDto(assignment, request, windows.get(request.id) ?? []),
+        current_appointment_id: current?.id ?? null,
+        can_schedule: accepts(() =>
+          openAppointment({ request, assignment, otherAppointments: own }),
+        ),
+      }),
+    );
+  }
+  return Object.freeze({
+    assignments: Object.freeze(items),
+    next_after: list.length === page.limit ? (list.at(-1)?.id ?? null) : null,
+  });
 }
 
 export interface TechnicianEtaDto {

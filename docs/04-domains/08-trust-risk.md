@@ -481,3 +481,10 @@ This amendment records the second deleting domain under ADR-0017, under the dele
 This amendment records the third deleting domain under ADR-0017, under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it.
 
 - **Section 10, Consumed events.** `ACCOUNT_ERASURE_REQUESTED`: consumed by `trust-risk.identity-deletion-requested`, which runs the same decision as `trust-risk.deletion-requested` (the answer names the domain by `source_domain`, here `customer-identity`). The sweep, the decision table and the three decision events are unchanged.
+
+# Amendment 2026-11-24: FIX-FUL-007 (the policy preview on the facade)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, as an additive read on the facade in the precedent of `readDecidedPolicyValues` (FIX-FUL-002, lead ruling 2); the text above is unchanged and reads together with it. It closes FIX-RISK-002 hand-off H-12.
+
+- **Section 8, Query contract.** `PreviewPolicy` is exposed on the public facade: the evaluation of `EvaluatePolicy` with the same checks, resolution and refusals (an undeclared policy, a malformed subject path, a context outside the schema, no active version) and **without persistence**: no decision row and no audit row (ADR-0010 PE-22: a preview that gates nothing may skip persistence; a later mutation evaluates again). It runs in a transaction of its own, takes no operation id and no actor, and answers the version label, outcome and reason codes. Its first caller is Marketplace Fulfillment's visit allowance, which tells a viewer whether a reschedule would be accepted without recording a decision on every read.
+

@@ -866,6 +866,21 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
               ? { kind: 'changed', appointment: current }
               : { kind: settled.kind as 'not_allowed' | 'precondition', appointment: current };
         }
+        if (
+          settled.kind === 'rescheduled' ||
+          settled.kind === 'cancelled' ||
+          settled.kind === 'en_route' ||
+          settled.kind === 'arrived'
+        ) {
+          // FIX-FUL-007: a command's answer names the state it produced but carries no allowance; the
+          // technician's own read states what may be done next (a failed read keeps the answer)
+          const again = await loadAppointment(
+            api,
+            settled.appointment.id,
+            createCorrelation().correlationId,
+          );
+          if (again.ok) settled = { kind: settled.kind, appointment: again.data };
+        }
         if (resolvesIntent(settled)) store.resolve(appointment.id);
         if (settled.kind === 'rescheduled') {
           appointmentRef.current = settled.appointment;

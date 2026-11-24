@@ -19,6 +19,12 @@ export interface FulfillmentSeed {
   /** A code the fixture technician compliance policy requires; each technician is given it, verified. */
   readonly credentialCode: string;
   readonly expiresInSeconds: number;
+  /**
+   * FIX-FUL-007: the homeowner who makes the request (a registered account's provider subject) and
+   * the property it is for, so the household's real routes can read it; random ids by default.
+   */
+  readonly requesterSubject?: string;
+  readonly propertyId?: string;
 }
 
 export interface FulfillmentWorld {
@@ -59,12 +65,20 @@ export async function seedFulfillmentWorld(
       [trade.id],
     );
     const requestId = randomUUID();
+    const requesterUserId =
+      seed.requesterSubject === undefined
+        ? randomUUID()
+        : (
+            await one('SELECT user_id FROM identity.auth_identity_references WHERE subject = $1', [
+              seed.requesterSubject,
+            ])
+          ).user_id;
     await tx.query(
       `INSERT INTO fulfillment.service_requests
          (id, state, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code,
           postal_code, geography_scope)
        VALUES ($1, 'OFFERING', now(), $2, $3, $4, $5, $6, '{"geography":{}}'::jsonb)`,
-      [requestId, randomUUID(), randomUUID(), randomUUID(), TRADE, ZIP],
+      [requestId, requesterUserId, seed.propertyId ?? randomUUID(), randomUUID(), TRADE, ZIP],
     );
     await tx.query(
       `INSERT INTO fulfillment.request_availability_windows (service_request_id, starts_at, ends_at)

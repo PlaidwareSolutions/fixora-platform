@@ -46,7 +46,12 @@ export interface SeededRequest {
  */
 export async function seedOffers(
   count: number,
-  options: { readonly expiresInSeconds?: number } = {},
+  options: {
+    readonly expiresInSeconds?: number;
+    /** FIX-FUL-007: the registered homeowner who makes the request, and their property. */
+    readonly requester?: TestPrincipal;
+    readonly propertyId?: string;
+  } = {},
 ): Promise<SeededRequest> {
   const staff = await mintPlatformAdmin();
   const created = data<{ id: string }>(
@@ -67,6 +72,8 @@ export async function seedOffers(
     ...(options.expiresInSeconds === undefined
       ? {}
       : { expires_in_seconds: options.expiresInSeconds }),
+    ...(options.requester === undefined ? {} : { requester_token: options.requester.token }),
+    ...(options.propertyId === undefined ? {} : { property_id: options.propertyId }),
   });
   const world = (await response.json()) as {
     request_id: string;
@@ -96,4 +103,60 @@ export async function fulfillmentRows(requestId: string): Promise<FulfillmentRow
   );
   if (!response.ok) throw new Error(`rows answered ${String(response.status)}`);
   return (await response.json()) as FulfillmentRows;
+}
+
+/** FIX-FUL-007: the FIXTURE scheduling version (OD-W4-04's shape), authored through Trust & Risk's commands. */
+export async function activateSchedulingFixture(): Promise<void> {
+  await post('/fulfillment/scheduling-policy');
+}
+
+/** FIX-FUL-007 review m7: retires that version (idempotent), for a spec's teardown. */
+export async function retireSchedulingFixture(): Promise<void> {
+  await post('/fulfillment/scheduling-policy/retire');
+}
+
+export interface SeededVisit {
+  readonly requestId: string;
+  readonly appointmentId: string;
+  readonly technician: TestPrincipal;
+}
+
+/**
+ * FIX-FUL-007: a scheduled visit made through the REAL routes. The control server seeds only what no
+ * route creates yet (the request, the technician's Supply facts and the offer, FIX-TECH-003); the
+ * technician then accepts the offer and sets the visit time through the API (the screen for that is
+ * FIX-TECH-020), inside the homeowner's window the assignment read returns. Needs
+ * `activateFulfillmentPolicies` and `activateSchedulingFixture`.
+ */
+export async function seedVisit(
+  options: { readonly requester?: TestPrincipal; readonly propertyId?: string } = {},
+): Promise<SeededVisit> {
+  const world = await seedOffers(1, options);
+  const seeded = world.offers[0];
+  if (seeded === undefined) throw new Error('no offer was seeded');
+  const technician = seeded.technician;
+  data(
+    await api(technician, 'POST', `/technician/job-offers/${seeded.offerId}/accept`, {}),
+    200,
+    'acceptJobOffer',
+  );
+  const assignment = data<{ availability_windows: { starts_at: string; ends_at: string }[] }>(
+    await api(technician, 'GET', `/technician/service-requests/${world.requestId}/assignment`),
+    200,
+    'getAssignment',
+  );
+  const window = assignment.availability_windows[0];
+  if (window === undefined) throw new Error('the assignment carries no homeowner window');
+  // a 120-minute arrival window (the fixture version's value) starting 30 minutes into the homeowner's
+  const startsAt = new Date(Date.parse(window.starts_at) + 30 * 60_000);
+  const endsAt = new Date(startsAt.getTime() + 120 * 60_000);
+  const scheduled = data<{ appointment: { id: string } }>(
+    await api(technician, 'POST', `/technician/service-requests/${world.requestId}/appointment`, {
+      starts_at: startsAt.toISOString(),
+      ends_at: endsAt.toISOString(),
+    }),
+    201,
+    'scheduleAppointment',
+  );
+  return { requestId: world.requestId, appointmentId: scheduled.appointment.id, technician };
 }

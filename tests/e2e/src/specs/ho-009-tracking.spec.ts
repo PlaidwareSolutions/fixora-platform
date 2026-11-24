@@ -1,6 +1,13 @@
 import type { Page, Route } from '@playwright/test';
 
-import { API_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
 
 /**
  * FIX-HO-009 against a STUBBED API origin for the service-request and appointment routes (the real
@@ -28,6 +35,14 @@ const CORS = {
 };
 const PRICE =
   /\$|\bprice|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|\bdeposit|\bfree\b|\bbill|\binvoice|\brefund/i;
+/**
+ * FIX-FUL-007 review m4: a homeowner read always carries `allowed_actions` in the contract's shape.
+ * `ALLOWED` lists replacement windows the contract permits but the real server does not send today
+ * (OD-FUL-007-01: always empty, proven unmocked by tech-007): this spec keeps them to cover the
+ * client's reschedule form for the day the server lists windows. `NONE` is what is sent with nothing
+ * allowed.
+ */
+const NONE = { reschedule: { windows: [] }, cancel: { reason_codes: [] } };
 const ALLOWED = {
   reschedule: { windows: [W[1], W[2]] },
   cancel: { reason_codes: ['NO_LONGER_NEEDED', 'SCHEDULING_CONFLICT'] },
@@ -43,6 +58,8 @@ interface Posted {
 }
 interface Stub {
   requestState: string;
+  /** FIX-FUL-007 D-6: the appointment the request names as current (the card's only source). */
+  current: string | null;
   /** The appointments the server holds, by id. */
   appointments: Record<string, Record<string, unknown>>;
   /** One answer per POST, in order; the last repeats. `undefined` body means success. */
@@ -61,10 +78,29 @@ const appointment = (over: Record<string, unknown> = {}) => ({
   window_starts_at: W[0]?.starts_at,
   window_ends_at: W[0]?.ends_at,
   version: 1,
+  allowed_actions: NONE,
   ...over,
 });
 
+/**
+ * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
+ * the client's allowlist); everything else a mock serves is held to the contract.
+ */
+const DELIBERATE: readonly string[] = [
+  'technician_name',
+  'technician',
+  'eta',
+  'position',
+  'price',
+  'html',
+];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -76,6 +112,7 @@ async function answer(route: Route, status: number, body: unknown): Promise<void
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   const stub: Stub = {
     requestState: 'SCHEDULED',
+    current: APPT,
     appointments: { [APPT]: appointment({ allowed_actions: ALLOWED }) },
     posts: [{ status: 200 }],
     posted: [],
@@ -91,6 +128,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         trade_code: 'TEST_TRADE',
         postal_code: '77406',
         version: 1,
+        current_appointment_id: stub.current,
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
       },
@@ -129,28 +167,31 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     if (!stub.applied.includes(key)) {
       stub.applied.push(key);
       if (path === 'reschedule') {
+        stub.current = APPT2;
         stub.appointments[APPT] = appointment({ state: 'RESCHEDULED' });
         stub.appointments[APPT2] = appointment({
           id: APPT2,
           window_starts_at: body.starts_at,
           window_ends_at: body.ends_at,
-          allowed_actions: { cancel: ALLOWED.cancel },
+          allowed_actions: { reschedule: { windows: [] }, cancel: ALLOWED.cancel },
         });
       } else {
         stub.appointments[APPT] = appointment({ state: 'CANCELLED' });
       }
     }
     const id = path === 'reschedule' ? APPT2 : APPT;
-    return answer(route, 200, { data: { appointment: stub.appointments[id] } });
+    // a command's answer is the plain appointment: no allowance (the page reads it again)
+    const answered = Object.fromEntries(
+      Object.entries(stub.appointments[id] ?? {}).filter(([key]) => key !== 'allowed_actions'),
+    );
+    return answer(route, 200, { data: { appointment: answered } });
   });
   return stub;
 }
 
 const text = (page: Page) => page.locator('main, body').first().innerText();
-const open = (page: Page, appointment_: string | null = APPT) =>
-  page.goto(
-    `/diagnose/request?request=${REQUEST}${appointment_ === null ? '' : `&appointment=${appointment_}`}`,
-  );
+// FIX-FUL-007 D-9: the card is found from the request's current appointment, never from the address
+const open = (page: Page) => page.goto(`/diagnose/request?request=${REQUEST}`);
 
 const STATES: [string, string, string][] = [
   ['CREATED', 'matching', 'Looking for a technician'],
@@ -171,8 +212,8 @@ for (const [state, outcome, title] of STATES) {
     checkAccessibility,
   }) => {
     await signInAs('homeowner');
-    await install(page, { requestState: state });
-    await open(page, null);
+    await install(page, { requestState: state, current: null });
+    await open(page);
     await expect(page.getByTestId('request-outcome')).toHaveAttribute('data-outcome', outcome);
     await expect(page.getByTestId('request-title')).toHaveText(title);
     await checkAccessibility();
@@ -184,7 +225,7 @@ for (const [state, outcome, title] of STATES) {
       await expect(page.getByTestId('request-text')).toContainText(
         'waiting for a person at Fixora',
       );
-    // no appointment id in the address: no appointment is asked for or shown
+    // the request names no current appointment: no appointment is asked for or shown
     await expect(page.getByTestId('appointment')).toHaveCount(0);
   });
 }
@@ -209,23 +250,33 @@ test('the appointment shows the server window and survives a reload; hostile fie
   expect(await text(page)).not.toMatch(/\bETA\b|on the way|arrives?\b/i);
 });
 
-test('an appointment of another request, a malformed id and an unknown one never show a window', async ({
+test('an appointment of another request, a malformed id and an unknown one never show a window; an address parameter is ignored', async ({
   page,
   signInAs,
 }) => {
+  // a malformed current appointment id is served on purpose: the page must ignore it
+  servesMalformedOnPurpose();
   await signInAs('homeowner');
-  await install(page, {
+  const stub = await install(page, {
     appointments: { [APPT]: appointment({ service_request_id: OTHER_REQUEST }) },
   });
   await open(page);
   await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'neutral');
   await expect(page.getByTestId('appointment-window')).toHaveCount(0);
-  await open(page, 'not-an-id');
+  stub.current = 'not-an-id';
+  await open(page);
   await expect(page.getByTestId('request-outcome')).toBeVisible();
   await expect(page.getByTestId('appointment')).toHaveCount(0);
-  await open(page, APPT2);
+  stub.current = APPT2;
+  await open(page);
   await expect(page.getByTestId('appointment')).toHaveCount(0);
   await expect(page.locator('[data-state]')).toBeVisible();
+  // FIX-FUL-007 D-9: an appointment id in the address is not read; the request's current one is
+  stub.current = APPT;
+  stub.appointments[APPT] = appointment({ allowed_actions: ALLOWED });
+  await page.goto(`/diagnose/request?request=${REQUEST}&appointment=${APPT2}`);
+  await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'scheduled');
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
 });
 
 test('reschedule and cancel are hidden unless the server lists them and the appointment can change', async ({
@@ -233,6 +284,8 @@ test('reschedule and cancel are hidden unless the server lists them and the appo
   signInAs,
   checkAccessibility,
 }) => {
+  // a malformed allowance is served on purpose below: the page must list nothing from it
+  servesMalformedOnPurpose();
   await signInAs('homeowner');
   const stub = await install(page, {
     appointments: { [APPT]: appointment() },
@@ -243,7 +296,9 @@ test('reschedule and cancel are hidden unless the server lists them and the appo
   await expect(page.getByTestId('cancel-open')).toHaveCount(0);
   await checkAccessibility();
   // one action alone
-  stub.appointments[APPT] = appointment({ allowed_actions: { cancel: ALLOWED.cancel } });
+  stub.appointments[APPT] = appointment({
+    allowed_actions: { reschedule: { windows: [] }, cancel: ALLOWED.cancel },
+  });
   await open(page);
   await expect(page.getByTestId('cancel-open')).toBeVisible();
   await expect(page.getByTestId('reschedule-open')).toHaveCount(0);
@@ -303,8 +358,10 @@ test('a reschedule is pending until the server answers, then reads the replaceme
   await expect(page.getByTestId('appointment-status')).not.toContainText('confirmed');
   expect(stub.applied).toHaveLength(0);
   release();
-  await expect(page).toHaveURL(new RegExp(`appointment=${APPT2}$`));
+  // FIX-FUL-007 D-9: the request names the replacement; the address does not change
   await expect(page.getByTestId('appointment-status')).toHaveText('Fixora confirmed the new time.');
+  await expect(page.getByTestId('appointment-window')).toContainText('Sunday, March 3');
+  expect(page.url()).not.toContain('appointment=');
   await expect(page.getByTestId('appointment-window')).toContainText('Sunday, March 3');
   expect(stub.posted).toHaveLength(1);
   expect(stub.posted[0]?.path).toBe('reschedule');
@@ -330,7 +387,7 @@ test('a retry after a 503 reuses the key and the server applies the change once'
   await page.getByTestId('reschedule-open').click();
   await page.getByTestId('reschedule-window').first().check();
   await page.getByTestId('reschedule-send').click();
-  await expect(page).toHaveURL(new RegExp(`appointment=${APPT2}$`));
+  await expect(page.getByTestId('appointment-status')).toHaveText('Fixora confirmed the new time.');
   expect(stub.posted).toHaveLength(2);
   expect(stub.posted[1]?.key).toBe(stub.posted[0]?.key);
   expect(stub.applied).toHaveLength(1);

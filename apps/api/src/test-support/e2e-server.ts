@@ -17,9 +17,12 @@
  * `drainOutbox()` of the harness to wait for it.
  */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+import { join } from 'node:path';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { assertResponseMatchesSchema } from '@fixora/platform-api-contract/testing';
 import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import {
   createComplianceRequirementsReader,
@@ -119,6 +122,31 @@ function repositoryRoot(): string {
   const root = findRepositoryRoot(process.cwd());
   if (root === undefined) throw new Error('the E2E composition runs inside the repository');
   return root;
+}
+
+/** The published contract (the generated JSON copy of `contracts/api/openapi.yaml`), read once. */
+let contract: Record<string, unknown> | undefined;
+function contractDocument(): Record<string, unknown> {
+  contract ??= JSON.parse(
+    readFileSync(join(repositoryRoot(), 'contracts/generated/api/openapi.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  return contract;
+}
+
+/** The operation the contract declares for `method` on a concrete `/api/v1/...` path. */
+function operationOfPath(method: string, path: string): string | undefined {
+  const paths = (contractDocument().paths ?? {}) as Record<
+    string,
+    Record<string, { operationId?: string }>
+  >;
+  for (const [template, operations] of Object.entries(paths)) {
+    const pattern = new RegExp(`^${template.replace(/\{[^}]+\}/g, '[^/]+')}$`);
+    if (pattern.test(path)) {
+      const id = operations[method.toLowerCase()]?.operationId;
+      if (id !== undefined) return id;
+    }
+  }
+  return undefined;
 }
 
 function port(name: string, fallback: number): number {
@@ -639,7 +667,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
    * too); it is not the API route's 'development', which only labels the override route, and no
    * approval rule in this composition keys on it.
    */
-  const activateVersion = (policyName: string, values: Record<string, unknown>): Promise<void> =>
+  const activateVersion = (
+    policyName: string,
+    values: Record<string, unknown>,
+  ): Promise<{ readonly id: string; readonly version: number }> =>
     inContext(async () => {
       const created = await database.transaction((tx) =>
         risk.createPolicyVersion(tx, {
@@ -668,7 +699,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           actor: policyApprover,
         }),
       );
-      await database.transaction((tx) =>
+      const active = await database.transaction((tx) =>
         risk.activatePolicyVersion(tx, {
           versionId: approved.policy_version_id,
           expectedVersion: approved.version,
@@ -676,12 +707,19 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           actor: policyApprover,
         }),
       );
+      return { id: active.policy_version_id, version: active.version };
     });
-  const activateFixturePolicy = (codes: readonly string[]): Promise<void> =>
-    activateVersion(technicianCompliancePolicy.name, {
+  /**
+   * FIX-FUL-007 review m7: the FIXTURE scheduling version a spec activated, so activation is idempotent
+   * (a second call while it is active does nothing) and the spec can retire it in its teardown.
+   */
+  let schedulingFixture: { readonly id: string; readonly version: number } | undefined;
+  const activateFixturePolicy = async (codes: readonly string[]): Promise<void> => {
+    await activateVersion(technicianCompliancePolicy.name, {
       requiredCredentialCodes: [...codes],
       requiredSkillIds: [],
     });
+  };
   /** A staff block on a technician (the block feed's input); the clear is the real override route. */
   const createFixtureBlock = (technicianId: string, staffUserId: string): Promise<string> =>
     inContext(async () => {
@@ -1018,6 +1056,40 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 204, {});
           return;
         }
+        // FIX-FUL-007: a FIXTURE scheduling version (the shape OD-W4-04 decided: a 120-minute arrival
+        // window, 1 to 14 days ahead, two reschedules per side; the fixture trade), authored through
+        // Trust & Risk's own commands; until a test calls this every scheduling command fails closed
+        if (request.method === 'POST' && url.pathname === '/fulfillment/scheduling-policy') {
+          schedulingFixture ??= await activateVersion('fulfillment.scheduling', {
+            bookableTradeCodes: ['PLUMBING'],
+            arrivalWindowMinutes: 120,
+            leadDays: 1,
+            horizonDays: 14,
+            maxReschedulesPerSide: 2,
+          });
+          send(response, 204, {});
+          return;
+        }
+        // FIX-FUL-007 review m7: retires the fixture version through the lifecycle command, so a later
+        // spec does not inherit an active scheduling version (idempotent: nothing active, nothing done)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/scheduling-policy/retire') {
+          const active = schedulingFixture;
+          if (active !== undefined) {
+            await inContext(() =>
+              database.transaction((tx) =>
+                risk.retirePolicyVersion(tx, {
+                  versionId: active.id,
+                  expectedVersion: active.version,
+                  reason: 'E2E fixture policy',
+                  actor: policyApprover,
+                }),
+              ),
+            );
+            schedulingFixture = undefined;
+          }
+          send(response, 204, {});
+          return;
+        }
         // FIX-TECH-003: the inputs no route creates yet (see `e2e-fulfillment.ts`)
         if (request.method === 'POST' && url.pathname === '/fulfillment/offers') {
           const body = (await readJson(request)) as {
@@ -1025,6 +1097,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             tokens?: unknown;
             expires_in_seconds?: unknown;
             credential_code?: unknown;
+            requester_token?: unknown;
+            property_id?: unknown;
           };
           const tokens = Array.isArray(body.tokens)
             ? body.tokens.filter((t): t is string => typeof t === 'string')
@@ -1039,6 +1113,15 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             send(response, 400, {});
             return;
           }
+          // FIX-FUL-007: an optional homeowner (a registered principal) and property for the request
+          const requesterSubject =
+            typeof body.requester_token === 'string'
+              ? provider.subjectOf(body.requester_token)
+              : undefined;
+          if (typeof body.requester_token === 'string' && requesterSubject === undefined) {
+            send(response, 400, {});
+            return;
+          }
           send(
             response,
             201,
@@ -1048,6 +1131,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               credentialCode: body.credential_code,
               expiresInSeconds:
                 typeof body.expires_in_seconds === 'number' ? body.expires_in_seconds : 7200,
+              ...(requesterSubject === undefined ? {} : { requesterSubject }),
+              ...(typeof body.property_id === 'string' ? { propertyId: body.property_id } : {}),
             }),
           );
           return;
@@ -1060,6 +1145,39 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             return;
           }
           send(response, 200, await fulfillmentRows(database, requestId));
+          return;
+        }
+        // FIX-FUL-007 review m4: a mocked browser answer is checked against the contract the real
+        // routes publish, so a spec cannot mock a shape the server never sends (test-only)
+        if (request.method === 'POST' && url.pathname === '/contract/response') {
+          const body = (await readJson(request)) as {
+            method?: unknown;
+            path?: unknown;
+            status?: unknown;
+            body?: unknown;
+          };
+          if (
+            typeof body.method !== 'string' ||
+            typeof body.path !== 'string' ||
+            typeof body.status !== 'number'
+          ) {
+            send(response, 400, {});
+            return;
+          }
+          const operationId = operationOfPath(body.method, body.path);
+          if (operationId === undefined) {
+            send(response, 422, { problem: `no operation answers ${body.method} ${body.path}` });
+            return;
+          }
+          try {
+            assertResponseMatchesSchema(contractDocument(), operationId, body.status, body.body);
+            send(response, 200, { operation_id: operationId });
+          } catch (failure) {
+            send(response, 422, {
+              operation_id: operationId,
+              problem: failure instanceof Error ? failure.message : String(failure),
+            });
+          }
           return;
         }
         if (request.method === 'GET' && url.pathname === '/ready') {
