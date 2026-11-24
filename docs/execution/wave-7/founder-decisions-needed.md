@@ -291,6 +291,15 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A, with supersession "a technician-confirmed fact supersedes reported, template and inferred facts, never another technician-confirmed fact without a person", and a replaced unit kept as a superseded fact with its successor, pending OI-1. Wording closed at planning.
 - **Placeholder until decided (fails closed).** C: no equipment fact is written from an event.
 
+### (e) Raised by requirement plans
+
+### OD-ENG-001-01 The private feedback questions and their answers (founder; raised by the FIX-ENG-001 plan; completes OD-W7-06 option A)
+
+- **Question.** OD-W7-06 option A (round 19) decided private feedback to Fixora after a job and that "the founder names the feedback questions before the form is used". Which questions does the form ask, and what kind of answer does each take (a fixed choice from a list the founder names, a yes or no, free text, and how long)? No star score is allowed (round 19).
+- **Why.** The `engagement.reviews` table (FIX-ENG-001) records that feedback was requested for a job and when it was submitted; the answers need columns whose shape depends on the questions. Engineering proposes no question and no answer type.
+- **Blocks.** Recording any feedback content: `SubmitReview` in FIX-ENG-002 and the feedback part of FIX-HO-014. Not FIX-ENG-001.
+- **Placeholder until decided (fails closed).** `engagement.reviews` has no answer column, so no feedback content can be stored; `SubmitReview` refuses with a stable code until an expand migration adds the founder's questions. A request may be recorded; nothing is shown to anyone.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.
