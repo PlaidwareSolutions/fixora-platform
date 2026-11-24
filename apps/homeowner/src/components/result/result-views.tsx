@@ -1,12 +1,11 @@
 import type { AnalysisStatusResponse, PreliminaryResultResponse } from '@fixora/api-client';
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 
 import { intakeUrl } from '../../lib/diagnose/flow';
 import { scopeParagraphs } from '../../lib/result/scope';
 import { ROUTES } from '../../lib/routes';
 import { viewOf } from '../../lib/status/steps';
-import { BookingEntry } from '../booking/booking-entry';
 import { StaleNotice, StopView } from '../status/status-views';
 
 /**
@@ -69,7 +68,10 @@ export function ResultView({
   updatedAt,
   onRetry,
   onNext,
+  booking,
 }: Common & {
+  /** FIX-FUL-006: the booking slot the screen fills (the entry and the case's requests). */
+  readonly booking?: ReactNode;
   readonly data: Result;
   readonly stale: boolean;
   readonly updatedAt: Date | undefined;
@@ -125,8 +127,8 @@ export function ResultView({
       <p data-testid="result-next-step">{p.next_step_notice}</p>
       <h2>Booking</h2>
       <p data-testid="result-booking">{p.booking_notice}</p>
-      {/* shown only when the server's response carries a booking offer (FIX-HO-008) */}
-      <BookingEntry caseId={caseId} result={data} />
+      {/* FIX-FUL-006: the booking action and the existing requests, from Fulfillment's routes */}
+      {booking}
       {updatedAt === undefined ? null : (
         <p data-testid="result-updated">Last updated {updatedAt.toLocaleTimeString()}.</p>
       )}
@@ -217,7 +219,9 @@ export function ResultScreenView({
   stale,
   onRetry,
   onNext,
+  booking,
 }: Common & {
+  readonly booking?: ReactNode;
   readonly loaded:
     | {
         readonly kind: 'result';
@@ -240,6 +244,7 @@ export function ResultScreenView({
         updatedAt={loaded.at}
         onRetry={onRetry}
         onNext={onNext}
+        booking={booking}
       />
     );
   }

@@ -1,12 +1,17 @@
 /**
- * The booking offer (FIX-HO-008 D1, D3): the server's statement that this result may be turned
- * into a request, read through a strict field allowlist. The client never infers eligibility: no
- * offer, or an offer with any field malformed, is no action at all (fail closed). The offer is read
- * as `unknown` because the generated result type does not carry it yet (hand-off H-1).
+ * The booking offer (FIX-HO-008 D1, D3; FIX-FUL-006 D-9): the server's statement that this result may
+ * be turned into a request, read through a strict field allowlist from the answer of
+ * `getBookingOffer` (`{ booking_offer }`). The client never infers eligibility and keeps no rule the
+ * server owns: which blocks, how many, the zone and the part of the day are all the server's. No
+ * offer, or an offer with any field malformed, is no action at all (fail closed).
  */
+export type DayPart = 'MORNING' | 'AFTERNOON';
+
 export interface AllowedWindow {
   readonly startsAt: string;
   readonly endsAt: string;
+  /** FIX-FUL-006: which block of its day the window is, as the server names it (display only). */
+  readonly part?: DayPart;
 }
 
 export interface BookingOffer {
@@ -15,6 +20,8 @@ export interface BookingOffer {
   readonly urgency: string;
   readonly maxWindows: number;
   readonly windows: readonly AllowedWindow[];
+  /** FIX-FUL-006: the IANA zone the blocks are local to (the property's region): labels use it. */
+  readonly timeZone: string;
   /** The server's governed commitment wording (OD-W4-08), shown as it arrived; `null` when none. */
   readonly notice: string | null;
 }
@@ -24,6 +31,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE = /^[A-Z0-9_]{1,64}$/;
 const MAX_NOTICE = 2000;
 const MAX_LISTED = 200;
+
+/** A zone the browser can format in; an unknown one refuses the offer (no label could be truthful). */
+function isZone(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -46,7 +64,9 @@ function readWindows(raw: unknown): readonly AllowedWindow[] | undefined {
     const key = `${String(start)}|${String(end)}`;
     if (seen.has(key)) return undefined;
     seen.add(key);
-    out.push({ startsAt: item.starts_at as string, endsAt: item.ends_at as string });
+    const part = item.part_of_day;
+    if (part !== 'MORNING' && part !== 'AFTERNOON') return undefined;
+    out.push({ startsAt: item.starts_at as string, endsAt: item.ends_at as string, part });
   }
   return out;
 }
@@ -56,7 +76,8 @@ export function readBookingOffer(result: unknown): BookingOffer | undefined {
   if (!isRecord(result)) return undefined;
   const raw = result.booking_offer;
   if (!isRecord(raw)) return undefined;
-  const { property_id, trade_code, urgency, max_windows, allowed_windows, notice } = raw;
+  const { property_id, trade_code, urgency, max_windows, allowed_windows, notice, time_zone } = raw;
+  if (!isZone(time_zone)) return undefined;
   if (typeof property_id !== 'string' || !UUID.test(property_id)) return undefined;
   if (typeof trade_code !== 'string' || !CODE.test(trade_code)) return undefined;
   if (typeof urgency !== 'string' || !CODE.test(urgency)) return undefined;
@@ -74,6 +95,7 @@ export function readBookingOffer(result: unknown): BookingOffer | undefined {
     urgency,
     maxWindows: max_windows,
     windows: Object.freeze(windows),
+    timeZone: time_zone,
     notice: typeof notice === 'string' && notice.length > 0 ? notice : null,
   });
 }

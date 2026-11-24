@@ -23,10 +23,10 @@ describe('the booking offer allowlist (FIX-HO-008 D3)', () => {
     });
     const offer = readBookingOffer({ ...resultWith(hostile), extra: 'HOSTILE' });
     expect(Object.keys(offer ?? {}).sort()).toEqual(
-      ['maxWindows', 'notice', 'propertyId', 'tradeCode', 'urgency', 'windows'].sort(),
+      ['maxWindows', 'notice', 'propertyId', 'timeZone', 'tradeCode', 'urgency', 'windows'].sort(),
     );
     expect(JSON.stringify(offer)).not.toMatch(/HOSTILE|price|\$99|onerror/);
-    expect(Object.keys(offer?.windows[0] ?? {}).sort()).toEqual(['endsAt', 'startsAt']);
+    expect(Object.keys(offer?.windows[0] ?? {}).sort()).toEqual(['endsAt', 'part', 'startsAt']);
   });
 
   it('no offer is no action', () => {
@@ -48,14 +48,28 @@ describe('the booking offer allowlist (FIX-HO-008 D3)', () => {
     ['no windows', { allowed_windows: [] }],
     [
       'a window that ends before it starts',
-      { max_windows: 1, allowed_windows: [{ starts_at: W1.ends_at, ends_at: W1.starts_at }] },
+      {
+        max_windows: 1,
+        allowed_windows: [{ ...W1, starts_at: W1.ends_at, ends_at: W1.starts_at }],
+      },
     ],
     [
       'a window that is not a date',
-      { max_windows: 1, allowed_windows: [{ starts_at: 'soon', ends_at: W1.ends_at }] },
+      { max_windows: 1, allowed_windows: [{ ...W1, starts_at: 'soon' }] },
     ],
     ['a duplicate window', { allowed_windows: [W1, W1] }],
     ['a notice that is not a string', { notice: 4 }],
+    // FIX-FUL-006: the zone and the part of the day are the server's; a missing or unknown one refuses
+    ['no zone', { time_zone: undefined }],
+    ['a zone the browser does not know', { time_zone: 'Mars/Olympus' }],
+    [
+      'a window without its part of the day',
+      { allowed_windows: [{ ...W1, part_of_day: undefined }, W2] },
+    ],
+    [
+      'a part of the day the server does not name',
+      { allowed_windows: [{ ...W1, part_of_day: 'EVENING' }, W2] },
+    ],
   ])('refuses the whole offer for %s', (_name, over) => {
     expect(readBookingOffer(resultWith(rawOffer(over)))).toBeUndefined();
   });

@@ -2,9 +2,21 @@
 export const CASE = '11111111-1111-4111-8111-111111111111';
 export const PROPERTY = '22222222-2222-4222-8222-222222222222';
 
-export const W1 = { starts_at: '2030-03-01T15:00:00.000Z', ends_at: '2030-03-01T17:00:00.000Z' };
-export const W2 = { starts_at: '2030-03-02T15:00:00.000Z', ends_at: '2030-03-02T17:00:00.000Z' };
-export const W3 = { starts_at: '2030-03-03T15:00:00.000Z', ends_at: '2030-03-03T17:00:00.000Z' };
+export const W1 = {
+  starts_at: '2030-03-01T14:00:00.000Z',
+  ends_at: '2030-03-01T18:00:00.000Z',
+  part_of_day: 'MORNING',
+};
+export const W2 = {
+  starts_at: '2030-03-01T18:00:00.000Z',
+  ends_at: '2030-03-01T23:00:00.000Z',
+  part_of_day: 'AFTERNOON',
+};
+export const W3 = {
+  starts_at: '2030-03-02T14:00:00.000Z',
+  ends_at: '2030-03-02T18:00:00.000Z',
+  part_of_day: 'MORNING',
+};
 
 export function rawOffer(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -13,6 +25,7 @@ export function rawOffer(over: Record<string, unknown> = {}): Record<string, unk
     urgency: 'STANDARD',
     max_windows: 2,
     allowed_windows: [W1, W2, W3],
+    time_zone: 'America/Chicago',
     notice: 'SERVER COMMITMENT NOTICE',
     ...over,
   };
