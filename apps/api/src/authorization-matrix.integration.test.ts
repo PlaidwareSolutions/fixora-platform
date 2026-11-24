@@ -9,6 +9,7 @@ import {
   HOME_PERMISSIONS,
 } from '@fixora/domain-home-intelligence/application';
 import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/application';
+import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -91,10 +92,18 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.location.update',
     // FIX-TECH-006 (0052): the technician diagnostic brief
     'technician.diagnostic-brief.read',
+    // FIX-SVC-002 (0056): the four work-order keys of the technician routes
+    'technician.work-order.read',
+    'technician.work-order.progress',
+    'technician.work-order.record',
+    'technician.work-order.scope',
     'contractor.read',
     'technician.self.profile.create',
     'technician.self.profile.submit',
     'technician.self.read',
+    // FIX-SUP-006 (the identity-supply-reference-permissions migration): the technician's own availability
+    'technician.self.availability.read',
+    'technician.self.availability.set',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -153,6 +162,11 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'dispatch.exception.read',
     // FIX-FUL-002 Part B (0048): manual dispatch, platform_admin only
     'dispatch.assign',
+    // FIX-SVC-002 (0056): the audited script (OD-W5-02) and the homeowner-instruction path (OD-W5-09)
+    'work-order.create',
+    'work-order.homeowner-instruction',
+    'work-order.rejection-path.confirm',
+    'work-order.staff-read',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',
@@ -185,6 +199,12 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-CON-002 (0039): the profile edit only; an acceptance is the company's own act, so staff
     // do not hold contractor.agreement.accept
     'contractor.update',
+    // FIX-SUP-006 (the identity-supply-reference-permissions migration): reference data and the
+    // post-review skill change, platform_admin only
+    'trade.manage',
+    'technician.skills.revise',
+    // review m2: the staff fallback write of a technician's availability (OD-W4-11 A)
+    'technician.availability.override',
   ],
 });
 
@@ -213,6 +233,9 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     // FIX-FUL-002 Part B (0048): an owner reschedules and cancels an appointment
     'appointment.reschedule',
     'appointment.cancel',
+    // FIX-SVC-002 (0056): an owner reads work orders and decides scope changes (the creator only)
+    'work-order.read',
+    'scope-change.decide',
   ],
   // OD-ID-005-01; OD-HOME-002-01 keeps create, activate and archive denied
   member: [
@@ -229,6 +252,8 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'diagnostic.media.upload',
     // FIX-FUL-002 (0043): a member reads
     'service-request.read',
+    // FIX-SVC-002 (0056): a member reads work orders and decides nothing
+    'work-order.read',
   ],
 });
 
@@ -247,6 +272,7 @@ const DECLARED = new Map<string, string | null>(
     ...DIAGNOSIS_PERMISSIONS,
     ...SUPPLY_PERMISSIONS,
     ...FULFILLMENT_PERMISSIONS,
+    ...SERVICE_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

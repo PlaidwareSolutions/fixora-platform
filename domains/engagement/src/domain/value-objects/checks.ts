@@ -4,7 +4,7 @@ import { isRecord } from '@fixora/shared-types';
  * Input checks shared by the repositories (the FIX-SVC-001 D-22 pattern; FIX-ENG-001 decision
  * D-21). A malformed value is the caller's `TypeError` before any statement; the message names the
  * operation and the field, never the value, so an identifier, a provider reference or template
- * wording cannot reach an error or a log. The same bounds are named CHECKs of migration `0057`.
+ * wording cannot reach an error or a log. The same bounds are named CHECKs of migration `0059`.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

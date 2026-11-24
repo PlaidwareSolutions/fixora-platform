@@ -46,11 +46,21 @@ const POWER_ACTIONS = [
   'approvePolicyVersion',
   'assignRole',
   'closeUserAccount',
+  // FIX-SUP-006 D-4: the reference-data creates and the post-review skill change, as the
+  // exit-readiness plan asks of them ("recent second factor"); the founder sees the list grown by
+  // three (OD-SUP-006-01), as FIX-RISK-012 did for overrideEligibilityBlock
+  'createSkill',
+  'createTrade',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
+  // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
+  // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
+  'recordCustomerSignoff',
   'reinstateUser',
   'releaseRetentionHold',
   'retirePolicyVersion',
+  'reviseTechnicianSkills',
   'revokeRole',
   'suspendUser',
 ];
@@ -62,16 +72,24 @@ const POWER_ACTIONS = [
  */
 const TECHNICIAN_SELF_ROUTES = [
   'createTechnicianProfile',
+  // FIX-SUP-006: the technician's own availability (technician.self.availability.*)
+  'getMyAvailability',
   'getMyTechnician',
   'listClaimableTechnicians',
+  'setMyAvailability',
   'submitTechnicianProfile',
 ];
 
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 54 routes under /manage, every one authenticated', () => {
-    expect(staff).toHaveLength(54);
+  test('the staff routes are the 65 routes under /manage, every one authenticated', () => {
+    // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
+    // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
+    // outcome and close routes, review M5)
+    // FIX-SUP-006 adds five: listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills,
+    // and overrideTechnicianAvailability (the staff fallback write of review m2)
+    expect(staff).toHaveLength(65);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 
@@ -170,6 +188,9 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   // FIX-ID-006 Part C: the data export request and its download link
   'requestDataExport',
   'issueExportDownloadLink',
+  // FIX-SVC-002 (OD-W5-05, ADR-0014 decision 2): the creator's scope-change decision
+  'approveScopeChange',
+  'rejectScopeChange',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

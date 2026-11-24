@@ -19,6 +19,7 @@ root task graph relies on.
 | `@fixora/api-client`    | implemented           | FIX-HO-001: the client generated from the contract, the typed call, failure classification and the same-key submission runner |
 | `@fixora/event-types`   | skeleton              | FIX-EVT-001                                                                                                                   |
 | `@fixora/validation`    | skeleton              | not yet assigned in Wave 0                                                                                                    |
+| `@fixora/money`         | implemented           | FIX-COM-001: the money value of ADR-0018 (M-14): `Money`, currency table, rates, rounding modes, fee split, allocation, wire  |
 | `@fixora/observability` | skeleton              | FIX-OBS-002                                                                                                                   |
 
 A skeleton compiles, typechecks and lints, and exports nothing. Its owning requirement defines its
@@ -37,7 +38,8 @@ API; nothing is added ahead of that.
   may appear in `devDependencies` only.
 - **Dependency direction.** eslint-config depends on nothing internal; tsconfig depends on
   eslint-config (dev); test-utils depends on both (dev); shared-types depends on all three (dev);
-  skeletons depend on tsconfig and eslint-config (dev). Applications under `apps/` depend on
+  skeletons depend on tsconfig and eslint-config (dev); money depends on tsconfig, eslint-config
+  and test-utils (dev) and on nothing at runtime (ADR-0018 M-14). Applications under `apps/` depend on
   packages and are never depended upon (their `exports` is closed; the validator rejects any
   dependency on an application). No cycles.
 

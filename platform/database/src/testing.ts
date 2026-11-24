@@ -41,7 +41,7 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0057_engagement-foundation.sql (FIX-ENG-001), referencing tables before the tables they reference
+  // 0059_engagement-foundation.sql (FIX-ENG-001), referencing tables before the tables they reference
   'engagement.aggregate_operations',
   'engagement.reviews',
   'engagement.suppressions',
@@ -50,6 +50,23 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'engagement.notifications',
   'engagement.template_versions',
   'engagement.message_templates',
+  // 0057_service-rejection-path-and-completion-decision.sql (FIX-SVC-002)
+  'service.rejection_path_choices',
+  // 0055_commerce-foundation.sql (FIX-COM-001), referencing tables before the tables they reference
+  'commerce.aggregate_operations',
+  'commerce.customer_payment_profile_references',
+  'commerce.reconciliation_items',
+  'commerce.provider_events',
+  'commerce.payout_adjustments',
+  'commerce.payouts',
+  'commerce.processing_fees',
+  'commerce.payee_amounts',
+  'commerce.platform_fees',
+  'commerce.payment_captures',
+  'commerce.payment_authorizations',
+  'commerce.refunds',
+  'commerce.disputes',
+  'commerce.payments',
   // 0053_service-foundation.sql (FIX-SVC-001), referencing tables before the tables they reference
   'service.aggregate_operations',
   'service.customer_signoffs',
@@ -202,7 +219,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
-  // 0057 (FIX-ENG-001)
+  // 0059 (FIX-ENG-001)
   'engagement.reviews_guard()',
   'engagement.preference_projections_guard()',
   'engagement.delivery_attempts_guard()',
@@ -210,6 +227,16 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'engagement.message_templates_guard()',
   'engagement.reject_delete()',
   'engagement.reject_append_only_change()',
+  // 0057_service-rejection-path-and-completion-decision.sql (FIX-SVC-002)
+  'service.rejection_path_choices_guard()',
+  // 0055 (FIX-COM-001)
+  'commerce.reconciliation_items_guard()',
+  'commerce.payouts_guard()',
+  'commerce.disputes_guard()',
+  'commerce.refunds_guard()',
+  'commerce.payments_guard()',
+  'commerce.reject_delete()',
+  'commerce.reject_append_only_change()',
   // 0053 (FIX-SVC-001)
   'service.completion_evidence_guard()',
   'service.scope_changes_guard()',

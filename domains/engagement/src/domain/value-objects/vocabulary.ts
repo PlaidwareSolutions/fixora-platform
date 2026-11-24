@@ -1,6 +1,6 @@
 /**
  * The closed vocabularies of the `engagement` schema (FIX-ENG-001 decisions D-4, D-9, D-15). Each
- * list is held equal to its named CHECK constraint of migration `0057` by the schema suite. The
+ * list is held equal to its named CHECK constraint of migration `0059` by the schema suite. The
  * notification states are those of Engagement specification section 5; the review states are those
  * of the same section that apply under OD-W7-06 option A (private feedback: nothing published, so
  * nothing moderated). The moves between states are FIX-ENG-003's. A value no source defines is not

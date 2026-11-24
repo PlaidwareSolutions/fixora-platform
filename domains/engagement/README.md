@@ -8,7 +8,7 @@ Engagement domain module. Owning PostgreSQL schema: `engagement`. Specification:
 ## Status
 
 **FIX-ENG-001: the schema, aggregate and repository foundation** (implementation record
-`docs/implementation/FIX-ENG-001-plan.md`). Migration `0057_engagement-foundation.sql` creates the
+`docs/implementation/FIX-ENG-001-plan.md`). Migration `0059_engagement-foundation.sql` creates the
 seven entities Wave 7 uses and the idempotency-key table; the repositories inside this package are
 the only code that writes them. There is no command, query, route, policy, event, consumer, job or
 provider adapter yet: the state machines and invariants are FIX-ENG-003, the commands, queries and

@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 6
 
-**Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. Still open: OD-W6-06, 07, 15, 16, 23 and 24, the provider pick, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
+**Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. ADR-0018 (OD-W6-23) was accepted by the owner on 2026-11-24. Still open: OD-W6-06, 07, 15, 16 and 24, the provider pick, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number, rule value, wording and vendor is the founder's (with counsel, a CPA or the broker where named); each decision has options, a recommendation where engineering can responsibly give one, and a fail-closed placeholder. Where engineering gives no recommendation it says so and why. Statements about how payment providers behave are questions to confirm in writing with the provider chosen, not facts asserted here.
 
 ## 1. What the founder must decide (needs-owner summary)
@@ -285,6 +285,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-23 Money representation (ADR; owner)
 
+**Decided 2026-11-24 (owner): option A, ADR-0018 accepted.** The owner merged pull request #396, which proposed `docs/adr/ADR-0018-money-representation.md`; its status line reads Accepted from the FIX-COM-001 branch on. FIX-COM-001 may start.
+
 - **Question.** May engineering draft an ADR fixing how amounts are stored and carried (integer minor units with an ISO currency code, one rounding rule for derived amounts, sign conventions for refunds and adjustments, the contract shape), to be accepted before FIX-COM-001's migration?
 - **Options.** (A) Draft now, accept before FIX-COM-001. (B) Decide inside FIX-COM-001's plan without an ADR (not offered: it is cross-cutting and binds contracts and clients, `CLAUDE.md` "material architecture changes require ADR").
 - **Recommendation.** A. The representation carries a currency code even though the FD-01 pilot market is in one country, so a single currency is a fact of the pilot, not a limit of the design.
@@ -296,6 +298,16 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Options.** (A) Draft now, accept before FIX-COM-002 is planned for build. (B) Decide in FIX-COM-002's plan (not offered: it is a platform protocol other domains will reuse).
 - **Recommendation.** A.
 - **Placeholder until decided (fails closed).** No Commerce command calls a provider, fake or real.
+
+### OD-COM-001-01 May a capture differ from the approved price, and what then happens to the fee and the payee's share (founder; raised by the FIX-COM-001 plan, reframed in its review; links OD-W6-03, OD-W6-05, OD-W6-17)
+
+- **What is already answered.** The fee's basis is the exact price the homeowner approved for a named scope version: ADR-0018 M-12, accepted by the owner on 2026-11-24. FIX-COM-001 records each fee with that scope version and the approved price, and the database holds both.
+- **Question.** May a capture ever be for a different amount than the approved price it was held for (a partial capture, or a capture after a price change the homeowner has not approved), and if so: is the fee still the stated percentage of the approved price, or does the capture change it, and who carries a shortfall (Fixora's fee or the contractor's share)?
+- **Why.** OD-W6-03 lets the hold rise after the first authorization, and whether a provider can capture less than it holds is a selection criterion still to confirm (OD-W6-17 criterion 2). The schema takes a fee only on a capture equal to the approved price.
+- **Blocks.** Any capture of an amount other than the approved price (FIX-COM-002 `CapturePayment`); live money. Not FIX-COM-001.
+- **Options.** (A) A capture always equals the approved price; any difference is a refund or a new scope version the homeowner approves. (B) Partial captures are allowed; the fee stays the percentage of the approved price and the contractor's share carries the shortfall. (C) Partial captures are allowed; the fee and the share are reduced in proportion (an ADR-0018 amendment, since M-12 computes from the approved price).
+- **Recommendation (engineering, labelled).** A for the alpha: one figure the homeowner approved, charged and split. B or C only if a real case needs a partial capture; the choice is commercial and the founder's.
+- **Placeholder until decided (fails closed).** FIX-COM-002 captures only exactly the approved price of the latest approved scope version and refuses any other amount with a stable code; the database refuses a fee on a capture of another amount (`platform_fees_capture_fkey`).
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

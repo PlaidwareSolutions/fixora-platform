@@ -124,6 +124,24 @@ describe('what the script may call', () => {
     assert.equal(operations.get(ACTOR_OPERATION)?.path, '/api/v1/me');
   });
 
+  test('FIX-SUP-006: staff can create trades and skills, list them and revise a reviewed technician skills; the technician self availability write is not a script operation', () => {
+    for (const [operationId, method, path] of [
+      ['listTradesWithSkills', 'GET', '/api/v1/manage/trades'],
+      ['createTrade', 'POST', '/api/v1/manage/trades'],
+      ['createSkill', 'POST', '/api/v1/manage/trades/{tradeId}/skills'],
+      ['reviseTechnicianSkills', 'POST', '/api/v1/manage/technicians/{technicianId}/skills'],
+    ]) {
+      const operation = selectOperation(operations, operationId);
+      assert.deepEqual([operation.method, operation.path], [method, path], operationId);
+      if (method === 'POST') assert.equal(operation.idempotent, true, operationId);
+    }
+    // the technician saves their own availability on the Availability page, never through the script
+    assert.equal(
+      code(() => selectOperation(operations, 'setMyAvailability')),
+      'STAFF_OPERATION_NOT_ALLOWED',
+    );
+  });
+
   test('the named extra mutations exist in the contract and are mutations outside the staff prefix', () => {
     for (const extra of EXTRA_MUTATIONS) {
       const operation = operations.get(extra.operationId);

@@ -262,3 +262,5 @@ No Blocker; three Majors and nine minors. Each citation was checked against the 
 | m9 | `related_record_type` could leak a fact | Hand-off to FIX-ENG-002: held to the catalogue, never naming another domain's sensitive fact |
 | m10 | This record | Added |
 
+**At merge (lead, 2026-11-24).** FIX-COM-001 (0055), FIX-SVC-002 (0056, 0057) and FIX-SUP-006 (0058) merged first, so this requirement's migration merged as `0059_engagement-foundation.sql`: the file, its header and every reference in the domain and the test support changed with it; lines above that say `0057` describe the branch before the rename. The upgrade case now also writes one Commerce payment below the engagement file and holds it unchanged across the upgrade (review M3, AC-1 "Wave 6 data"). The retention pins were merged with Commerce's.
+

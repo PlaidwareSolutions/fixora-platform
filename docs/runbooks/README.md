@@ -14,6 +14,7 @@ implementation record and the steps that need the owner's approval.
 | [Staff second factor](staff-second-factor.md)                  | platform (FIX-SEC-004)  | The staff rules the server enforces (two factors, 8-hour session, recent sign-in), enrolment, a lost authenticator, the order of the parts and the owner's Part 2 steps |
 | [Staff script](staff-script.md) | platform (FIX-VS-003) | `scripts/staff/staff-call.mjs`, the audited API client of OD-W2-05, OD-W3-11 and OD-W4-01: what it may call, handing it the session, the record, and the staff legs of the exit proofs |
 | [Onboarding run on Staging](onboarding-staging-run.md) | platform (FIX-VS-003) | The run sheet of the FIX-VS-003 Part 2b joint session: who does what, each call in order, the evidence recorded |
+| [Dispatch run on Staging](dispatch-staging-run.md) | marketplace-fulfillment (FIX-VS-004) | The run sheet of the FIX-VS-004 Part 2 joint session: fixture policy versions, booking, staff-driven matching, accept, schedule, en route and arrived, the forced-failure run, the evidence, and the readiness items that block it today |
 
 The remaining runbooks of IDS section 57 ("Redis unavailable" included) belong to FIX-PROD-006, and
 the Production backup restore drill to FIX-PROD-001.

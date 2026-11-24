@@ -42,9 +42,14 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** Import specifiers that are not an own module, node:crypto or an allowed platform package. */
+/**
+ * Import specifiers that are not an own module, node:crypto or an allowed platform package. FIX-SVC-002
+ * (plan D-22) adds what the application layer needs: the audit row, the permission declaration, the
+ * command counter and the object store; never another domain and never a vendor SDK.
+ */
 export function importFindings(source: string): string[] {
-  const allowed = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
+  const allowed =
+    /^@fixora\/(platform-audit|platform-auth|platform-database|platform-errors|platform-observability|platform-policy|platform-storage|shared-types)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

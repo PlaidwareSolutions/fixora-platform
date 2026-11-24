@@ -15,6 +15,11 @@ import {
   SUPPLY_TRANSITION_ERRORS,
 } from '@fixora/domain-marketplace-supply/application';
 import { RISK_ERRORS } from '@fixora/domain-trust-risk/application';
+import {
+  SERVICE_APPLICATION_ERRORS,
+  SERVICE_ERRORS,
+  SERVICE_RULE_ERRORS,
+} from '@fixora/domain-service-execution/application';
 import { CONTRACT_GRAMMAR, PATH_PREFIXES, loadApiContract } from '@fixora/platform-api-contract';
 import { AUTHORIZATION_ERRORS, AUTH_ERRORS } from '@fixora/platform-auth';
 import {
@@ -86,6 +91,9 @@ const CATALOG = createErrorCatalog([
   ...FULFILLMENT_ERRORS,
   ...FULFILLMENT_RULE_ERRORS,
   ...FULFILLMENT_APPLICATION_ERRORS,
+  ...SERVICE_ERRORS,
+  ...SERVICE_RULE_ERRORS,
+  ...SERVICE_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -163,7 +171,9 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(168);
+    // FIX-SUP-006: +7 (createTrade, createSkill, listTradesWithSkills, reviseTechnicianSkills,
+    // getMyAvailability, setMyAvailability, overrideTechnicianAvailability) on FIX-SVC-002's 199
+    expect(published).toBe(206);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {

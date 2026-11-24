@@ -10,7 +10,7 @@ import {
 import { refusal, useTestDatabase } from './engagement.test-support.js';
 
 /**
- * AC-1, AC-2 and AC-4 of FIX-ENG-001 against a real PostgreSQL: migration `0057` creates the seven
+ * AC-1, AC-2 and AC-4 of FIX-ENG-001 against a real PostgreSQL: migration `0059` creates the seven
  * entity tables Wave 7 uses and the idempotency table and nothing else (no conversation, message or
  * referral), no foreign key crosses a schema, no column stores what the founder's decisions and the
  * open decisions forbid, every table has exactly the columns the plan names, every vocabulary equals

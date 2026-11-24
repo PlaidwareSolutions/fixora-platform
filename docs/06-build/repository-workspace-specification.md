@@ -304,3 +304,7 @@ CI must reject:
 # 15. Repository Definition of Done
 
 Wave 0 repository foundation is done when all eight deployables compile/build, architecture tests run, contracts validate, root commands are documented and a trivial request can trace client -> API -> domain -> outbox -> worker.
+
+# Amendment 2026-11-24: `packages/money` (FIX-COM-001; ADR-0018)
+
+Recorded as ADR-0018's consequence for FIX-COM-001 (`docs/adr/ADR-0018-money-representation.md`, rule M-14, accepted by the owner on 2026-11-24). The text above is unchanged and reads together with this note. The `packages/` tree of section 2 gains one shared package, `packages/money` (`@fixora/money`, section 4 naming): the browser-safe money value (an integer count of minor units with an ISO 4217 currency code), its currency table, rates, rounding modes, fee split, allocation, exact decimal parsing and wire conversion. It has no runtime dependency and imports no domain, so the section 6 dependency rules hold unchanged: domains, platform packages, deployables and the five clients may depend on it, and no domain imports another to obtain money behaviour (ADR-0011 S2). Implementation record: `docs/implementation/FIX-COM-001-plan.md`.

@@ -6,11 +6,13 @@ import {
   prepareEvidence,
   prepareFinding,
   prepareInstalledPart,
+  prepareRejectionPathChoice,
   prepareScopeVersion,
   prepareServiceOutcome,
   prepareWorkTask,
 } from './child-writes.js';
 import {
+  CHANGE_ID,
   HOMEOWNER_ID,
   OTHER_TECH,
   OTHER_WORK_ORDER_ID,
@@ -22,6 +24,7 @@ import {
   TECH_ID,
   V1,
   V2,
+  V3,
   WORK_ORDER_ID,
   codeOf,
   completion,
@@ -84,6 +87,14 @@ const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
       signedOffByUserId: HOMEOWNER_ID,
       signedOffAt: T2,
     }),
+  rejectionPathChoice: (s) =>
+    prepareRejectionPathChoice(workOrder(s), {
+      actor: TECH,
+      choice: 'RESUME',
+      chosenAt: T2,
+      scope: withChange('REJECTED'),
+      existing: undefined,
+    }),
   evidence: (s) =>
     prepareEvidence(workOrder(s), {
       evidenceKind: 'BEFORE',
@@ -124,6 +135,7 @@ describe('each child record is written only in its listed states', () => {
       installedPart: ['IN_PROGRESS'],
       serviceOutcome: ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'],
       customerSignoff: ['CUSTOMER_REVIEW'],
+      rejectionPathChoice: ['CUSTOMER_REJECTED'],
       evidence: [
         'ARRIVED',
         'IN_PROGRESS',
@@ -290,5 +302,51 @@ describe('a part under a task is under the current authorised scope (invariant 3
     expect(
       prepareInstalledPart(workOrder('IN_PROGRESS'), { ...base, tasks: [] }).input.workTaskId,
     ).toBe(null);
+  });
+});
+
+describe('the path after a rejection (OD-W5-06; review M3)', () => {
+  const choose = (overrides: Record<string, unknown> = {}) =>
+    prepareRejectionPathChoice(workOrder('CUSTOMER_REJECTED'), {
+      actor: TECH,
+      choice: 'CANCEL',
+      chosenAt: T2,
+      scope: withChange('REJECTED'),
+      existing: undefined,
+      ...overrides,
+    } as never);
+
+  test("the work order's own technician records it, for the rejected change, under the version read", () => {
+    expect(choose()).toEqual({
+      expectedVersion: 7,
+      input: {
+        scopeChangeId: CHANGE_ID,
+        choice: 'CANCEL',
+        chosenByTechnicianId: TECH_ID,
+        chosenAt: T2,
+      },
+    });
+  });
+
+  test('a person, another technician, an unknown choice, no rejected change or a second choice are refused', () => {
+    expect(codeOf(() => choose({ actor: STAFF })).code).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    expect(codeOf(() => choose({ actor: OTHER_TECH })).code).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    expect(() => choose({ choice: 'MAYBE' })).toThrow(TypeError);
+    expect(codeOf(() => choose({ scope: withChange('APPROVED') }))).toEqual({
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'SCOPE_CHANGE_NOT_PENDING' },
+    });
+    const existing = {
+      id: V3,
+      workOrderId: WORK_ORDER_ID,
+      scopeChangeId: CHANGE_ID,
+      choice: 'RESUME',
+      chosenByTechnicianId: TECH_ID,
+      chosenAt: T1,
+      confirmedByUserId: null,
+      confirmedAt: null,
+      createdAt: T1,
+    };
+    expect(codeOf(() => choose({ existing })).code).toBe('SERVICE_WRITE_CONFLICT');
   });
 });

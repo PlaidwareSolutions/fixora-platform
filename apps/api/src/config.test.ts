@@ -38,6 +38,8 @@ describe('the api configuration section', () => {
       'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
       'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES',
       'SUPPLY_EVIDENCE_MAX_SIZE_BYTES',
+      'SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES',
+      'SERVICE_EVIDENCE_MAX_SIZE_BYTES',
       'API_LOG_LEVEL',
     ]);
     for (const key of [
@@ -81,7 +83,8 @@ describe('the api configuration section', () => {
         key !== 'API_CORS_ALLOWED_ORIGINS' &&
         key !== 'ORGANIZATION_INVITATION_LIFETIME_MS' &&
         !key.startsWith('DIAGNOSIS_MEDIA_') &&
-        !key.startsWith('SUPPLY_EVIDENCE_')
+        !key.startsWith('SUPPLY_EVIDENCE_') &&
+        !key.startsWith('SERVICE_EVIDENCE_')
       )
         expect(field.spec.owner).toBe('FIX-API-001');
     }
@@ -109,6 +112,7 @@ describe('the api configuration section', () => {
       organizationInvitationLifetimeMs: undefined,
       mediaLimits: null,
       evidenceLimits: null,
+      workOrderEvidenceLimits: null,
     });
     expect(Object.isFrozen(settings)).toBe(true);
     const explicit = loadServerConfig({
@@ -358,6 +362,63 @@ describe('the governed credential document limits (OD-SUP-002-01, FIX-VS-003)', 
   test.each([
     ['SUPPLY_EVIDENCE_MAX_SIZE_BYTES', '0'],
     ['SUPPLY_EVIDENCE_MAX_SIZE_BYTES', '20MB'],
+  ])('refuses %s=%s at configuration load, naming the key', (key, value) => {
+    expect(() =>
+      loadServerConfig({
+        source: { ...complete, ...evidence, [key]: value },
+        sections: [apiSection],
+      }),
+    ).toThrow(new RegExp(key));
+  });
+});
+
+describe('the governed work-order evidence limits (OD-SVC-001-01, FIX-SVC-002)', () => {
+  const evidence = {
+    SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: 'image/jpeg,image/png,image/heic',
+    SERVICE_EVIDENCE_MAX_SIZE_BYTES: '20971520',
+  };
+  const settingsOf = (extra: Record<string, string>) =>
+    apiSettingsFrom(
+      loadServerConfig({ source: { ...complete, ...extra }, sections: [apiSection] }).config.api,
+      'development',
+    );
+
+  test('absent: the limits stay null so no evidence upload link is issued', () => {
+    expect(settingsOf({}).workOrderEvidenceLimits).toBeNull();
+  });
+
+  test('valid: both keys become the frozen limits, independent of the credential limits', () => {
+    const settings = settingsOf(evidence);
+    expect(settings.workOrderEvidenceLimits).toEqual({
+      allowedContentTypes: ['image/jpeg', 'image/png', 'image/heic'],
+      maxSizeBytes: 20971520,
+    });
+    expect(Object.isFrozen(settings.workOrderEvidenceLimits)).toBe(true);
+    expect(settings.evidenceLimits).toBeNull();
+  });
+
+  test.each([
+    ['only the size', { SERVICE_EVIDENCE_MAX_SIZE_BYTES: '1000' }],
+    ['only the types', { SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: 'image/jpeg' }],
+    ['an upper-case type', { ...evidence, SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: 'Image/JPEG' }],
+    [
+      'an empty type in the list',
+      { ...evidence, SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: 'image/jpeg,' },
+    ],
+    [
+      'a repeated type',
+      { ...evidence, SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: 'image/png,image/png' },
+    ],
+  ])('refuses %s, naming the keys and no value', (_name, extra) => {
+    const run = () => settingsOf(extra);
+    expect(run).toThrow(TypeError);
+    expect(run).toThrow(/SERVICE_EVIDENCE_/);
+    expect(run).not.toThrow(/1000|Image/);
+  });
+
+  test.each([
+    ['SERVICE_EVIDENCE_MAX_SIZE_BYTES', '0'],
+    ['SERVICE_EVIDENCE_MAX_SIZE_BYTES', '20MB'],
   ])('refuses %s=%s at configuration load, naming the key', (key, value) => {
     expect(() =>
       loadServerConfig({

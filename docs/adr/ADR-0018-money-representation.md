@@ -1,6 +1,6 @@
 # ADR-0018: Money is an integer count of minor units with an ISO 4217 currency code
 
-**Status:** Proposed (drafted 2026-11-24 by engineering for OD-W6-23 of the Wave 6 planning package; only the owner accepts it; FIX-COM-001 does not start until it is Accepted on `main`)
+**Status:** Accepted (2026-11-24, by the owner, who merged the proposing pull request #396 the same day, merge commit `04f36b36`; drafted by engineering for OD-W6-23 of the Wave 6 planning package)
 **Date:** 2026-11-24
 **Deciders:** Owner (acceptance); engineering drafted the options and recommends the decision below
 
