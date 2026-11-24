@@ -167,7 +167,7 @@ export function resolveAnalysis(
   // FIX-DIAG-009 D-5: the route-only mode holds no provider and is composed only while none is
   // selected; it sends nothing anywhere, so it is not refused in production
   if ('mode' in requested) {
-    if (requested.mode !== 'route-only' || selection.provider !== 'none') {
+    if (selection.provider !== 'none') {
       throw new TypeError(
         'fixora-ai-worker: route-only orchestration composes no provider, and DIAGNOSIS_AI_PROVIDER selects one; refused',
       );

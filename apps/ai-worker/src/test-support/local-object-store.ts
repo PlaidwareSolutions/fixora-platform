@@ -53,7 +53,7 @@ export async function startLocalObjectStore(bucket: string): Promise<LocalObject
       }
       objects.set(key, {
         bytes,
-        contentType: String(request.headers['content-type'] ?? 'application/octet-stream'),
+        contentType: request.headers['content-type'] ?? 'application/octet-stream',
       });
       response.writeHead(200).end();
       return;

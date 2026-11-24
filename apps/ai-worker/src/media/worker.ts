@@ -63,7 +63,7 @@ export interface RouteOnlyJobsOptions {
 
 export const isRouteOnly = (
   analysis: AnalysisJobsOptions | RouteOnlyJobsOptions,
-): analysis is RouteOnlyJobsOptions => 'mode' in analysis && analysis.mode === 'route-only';
+): analysis is RouteOnlyJobsOptions => 'mode' in analysis;
 
 export interface MediaWorkerOptions {
   readonly database: Database;

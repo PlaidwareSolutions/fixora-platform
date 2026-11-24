@@ -348,7 +348,7 @@ describe('FIX-DIAG-009: processing is switched on by configuration only, and com
       signal: controller.signal,
       sink,
       createDatabase: db.create,
-      createStore: (() => createMemoryRedisStore()) as never,
+      createStore: () => createMemoryRedisStore(),
       composeMedia: () => {
         composed += 1;
         return Promise.reject(new Error('the composer must not be called with the switch off'));
@@ -402,10 +402,10 @@ describe('FIX-DIAG-009: processing is switched on by configuration only, and com
       signal: controller.signal,
       sink: createMemorySink(),
       createDatabase: db.create,
-      createStore: (() => {
+      createStore: () => {
         stores += 1;
         return createMemoryRedisStore();
-      }) as never,
+      },
       composeMedia: () => Promise.reject(refusal),
     }).catch((e: unknown) => e);
     expect(error).toBe(refusal);

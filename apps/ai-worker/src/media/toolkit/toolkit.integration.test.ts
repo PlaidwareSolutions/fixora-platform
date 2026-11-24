@@ -74,7 +74,8 @@ describe.skipIf(!REAL_FFMPEG)('the FFmpeg media toolkit (real binary, loopback b
 
   const source = (name: TestMediaName) => {
     const key = keys.get(name) ?? '';
-    return { key, readUrl: (store as ObjectStore).signRead({ key, expiresInSeconds: 60 }).url };
+    if (store === undefined) throw new Error('no store');
+    return { key, readUrl: store.signRead({ key, expiresInSeconds: 60 }).url };
   };
   const call = () => ({ signal: AbortSignal.timeout(60_000) });
 
@@ -250,7 +251,7 @@ describe.skipIf(!REAL_FFMPEG)('the FFmpeg media toolkit (real binary, loopback b
     const failed = await kit.probe(source('video'), call()).catch((e: unknown) => e);
     expect(isAppError(failed) && failed.code).toBe('AI_MEDIA_SOURCE_UNAVAILABLE');
     for (const error of [refused, failed]) {
-      const text = `${String((error as Error).message)} ${JSON.stringify(error)}`;
+      const text = `${(error as Error).message} ${JSON.stringify(error)}`;
       expect(text).not.toContain(CASE);
       expect(text).not.toContain('X-Amz');
       expect(text).not.toContain(workRoot);

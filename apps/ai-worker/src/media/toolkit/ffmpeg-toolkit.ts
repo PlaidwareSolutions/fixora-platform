@@ -58,6 +58,9 @@ export interface FfmpegToolkitOptions {
   readonly workRoot: string;
 }
 
+/** Read through a call, so a check after an earlier one is not narrowed away. */
+const isAborted = (signal: AbortSignal): boolean => signal.aborted;
+
 const isNodeError = (error: unknown): error is NodeJS.ErrnoException =>
   error instanceof Error && 'code' in error;
 
@@ -140,7 +143,7 @@ export function createFfmpegMediaToolkit(options: FfmpegToolkitOptions): MediaTo
         signal,
       });
     } catch (cause) {
-      if (signal.aborted) throw new AppError(AI_MEDIA_STEP_TIMEOUT);
+      if (isAborted(signal)) throw new AppError(AI_MEDIA_STEP_TIMEOUT);
       throw new AppError(AI_MEDIA_SOURCE_UNAVAILABLE, { cause });
     }
     if (response.status !== 200 || response.body === null) {
@@ -165,7 +168,7 @@ export function createFfmpegMediaToolkit(options: FfmpegToolkitOptions): MediaTo
         await file.write(chunk);
       }
     } catch (cause) {
-      if (signal.aborted) throw new AppError(AI_MEDIA_STEP_TIMEOUT);
+      if (isAborted(signal)) throw new AppError(AI_MEDIA_STEP_TIMEOUT);
       throw new AppError(AI_MEDIA_SOURCE_UNAVAILABLE, { cause });
     } finally {
       await file.close();

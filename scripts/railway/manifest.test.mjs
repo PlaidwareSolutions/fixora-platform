@@ -903,7 +903,9 @@ describe('deploy/railway/development.json', () => {
       (m) => {
         const v = byName(m, 'fixora-ai-worker').variables;
         v.DIAGNOSIS_PROCESSING = 'on';
-        for (const key of Object.keys(v)) if (key.startsWith('DIAGNOSIS_MEDIA_')) delete v[key];
+        for (const key of Object.keys(v)) {
+          if (key.startsWith('DIAGNOSIS_MEDIA_')) Reflect.deleteProperty(v, key);
+        }
       },
       'RAILWAY_VARIABLE_INVALID fixora-ai-worker',
     ],
