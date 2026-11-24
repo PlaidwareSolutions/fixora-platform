@@ -331,7 +331,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 6,
+      batches: 7,
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -340,6 +340,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'consumer-dedupe-marker',
         'supply-aggregate-operation',
         'fulfillment-aggregate-operation',
+        'identity-privacy-export',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -474,6 +475,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'consumer-dedupe-marker',
           'supply-aggregate-operation',
           'fulfillment-aggregate-operation',
+          'identity-privacy-export',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',

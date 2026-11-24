@@ -476,7 +476,11 @@ export function createPrivacyExportRetention(
     },
     async oldestOverdue(tx: Transaction, input: RetentionOverdueInput) {
       assertTimes(input, 'PRIVACY_EXPORT_RETENTION.oldestOverdue');
-      return exportRequestRepository.oldestOverdueReady(tx, input.cutoff);
+      const anchor = await exportRequestRepository.oldestOverdueReady(tx, input.cutoff);
+      // the oldest overdue request became due one window (asOf - cutoff) after its ready_at
+      return anchor === null
+        ? null
+        : new Date(anchor.getTime() + (input.asOf.getTime() - input.cutoff.getTime()));
     },
   });
 }
