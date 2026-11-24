@@ -366,19 +366,18 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
     expect(Array.isArray(homeowner.allowed_actions)).toBe(false);
     expect(Object.keys(homeowner.allowed_actions).sort()).toEqual(['cancel', 'reschedule']);
     expect(Array.isArray(technician.allowed_actions)).toBe(true);
-    for (const dto of [homeowner, technician]) {
-      expect(Object.keys(dto).sort()).toEqual(
-        [
-          'allowed_actions',
-          'id',
-          'service_request_id',
-          'state',
-          'version',
-          'window_ends_at',
-          'window_starts_at',
-        ].sort(),
-      );
-    }
+    const shared = [
+      'allowed_actions',
+      'id',
+      'service_request_id',
+      'state',
+      'version',
+      'window_ends_at',
+      'window_starts_at',
+    ];
+    expect(Object.keys(homeowner).sort()).toEqual([...shared].sort());
+    // FIX-TECH-020: the technician's single read alone carries the zone (review m1: no arrival length here)
+    expect(Object.keys(technician).sort()).toEqual([...shared, 'time_zone'].sort());
   });
 
   test('the current appointment of a request: none before a visit time, the replacement after a reschedule, the cancelled one after a cancel', async () => {
@@ -632,6 +631,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       }
       expect(seen.transactions).toBe(1);
       expect(seen.statements).toBeLessThanOrEqual(7);
+      // FIX-TECH-020 review m1: no second preview (the single read states no arrival length)
       expect(counted.policy.previews.length - previews).toBe(1);
       expect(world.calls.assessOne - pool).toBe(1);
       expect(openAtPool).toBe(0);
@@ -716,6 +716,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
         [
           'assigned_at',
           'availability_windows',
+          'arrival_window_minutes',
           'can_schedule',
           'current_appointment_id',
           'ended_at',
@@ -723,6 +724,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
           'postal_code',
           'service_region_id',
           'service_request_id',
+          'time_zone',
           'trade_code',
           'version',
         ].sort(),

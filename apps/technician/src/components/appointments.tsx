@@ -19,7 +19,7 @@ import {
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { type Poller, createPoller } from '../lib/poller';
 import { ROUTES } from '../lib/routes';
-import { whenUtc } from '../lib/time';
+import { type Zone, UTC_ZONE, whenIn } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -30,16 +30,25 @@ const CLOCK = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 });
 
-/** The server's window of an appointment, in UTC, or the plain statement that it has none. */
-export function WindowText({ appointment }: { readonly appointment: AppointmentView }) {
+/**
+ * The server's window of an appointment, in the zone the server stated (FIX-TECH-020) or in UTC, or
+ * the plain statement that it has none.
+ */
+export function WindowText({
+  appointment,
+  zone = UTC_ZONE,
+}: {
+  readonly appointment: AppointmentView;
+  readonly zone?: Zone;
+}) {
   const { startsAt, endsAt } = appointment;
   if (startsAt === null || endsAt === null) {
     return <span data-testid="appointment-window">No arrival window yet</span>;
   }
   return (
     <span data-testid="appointment-window">
-      <time dateTime={startsAt}>{whenUtc(startsAt)}</time> to{' '}
-      <time dateTime={endsAt}>{whenUtc(endsAt)}</time>
+      <time dateTime={startsAt}>{whenIn(startsAt, zone)}</time> to{' '}
+      <time dateTime={endsAt}>{whenIn(endsAt, zone)}</time>
     </span>
   );
 }

@@ -129,6 +129,14 @@ A new edge that would close a cycle uses route composition instead (S4).
 | --- | --- | --- |
 | Diagnosis & AI | Marketplace Supply | `TradeCatalog` over `listTradeCodes` (`ListTrades`): whether the bookable trade a reviewer names on a result is one Supply holds (Diagnosis amendment A-52); unknown is `DIAGNOSIS_TRADE_UNKNOWN`, a failed read `DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE` |
 
+### Wave 4 port, second (FIX-TECH-020; recorded by engineering, no decision changes)
+
+*Amendment, 2026-11-24.* Marketplace Fulfillment declares `RegionTimeZonePort` under `src/application/ports/` (S2) and in its manifest's `ports:`, for display only: the IANA zone of a request's service region, which is its market's zone, owned by Home Intelligence. The composition root implements it in `apps/api/src/composition/fulfillment.ts` over Home Intelligence's own `ListMarkets` query, read after Fulfillment's read transaction closed, one read per page or single read. **Deviation from P1, recorded:** the Home Intelligence facade on the decision pool (`getGeographyPath`, `listServiceRegions`) exposes no market zone, so the adapter uses the composition-root application query (`ListMarkets`, its own read transaction on the request pool) rather than add a facade operation to another domain in this change; a facade operation returning a region's zone would restore P1 and is the natural follow-up. A failure is "unknown" (the client shows UTC with the label), never a default zone (S6). No rule of Fulfillment reads a zone. The graph stays acyclic: Home Intelligence imports nothing from Fulfillment.
+
+| Caller | Provider | Operations |
+| --- | --- | --- |
+| Marketplace Fulfillment | Home Intelligence | `ListMarkets`, through `RegionTimeZonePort` (display only; a failed read is an unknown zone) |
+
 ### Wave 1 interactions
 
 | Interaction | Requirements | How it is done |

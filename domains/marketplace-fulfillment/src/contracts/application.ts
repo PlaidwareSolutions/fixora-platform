@@ -16,6 +16,7 @@ import { isRecord } from '@fixora/shared-types';
 import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
+import type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
 import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 import type { TransitionSink } from '../application/ports/transition-sink.js';
@@ -107,6 +108,7 @@ import {
   technicianAppointmentView,
   getTechnicianEta,
   listMyAppointments,
+  gatherMyAssignments,
   listMyAssignments,
   listMyJobOffers,
   listMyServiceRequests,
@@ -211,6 +213,7 @@ export {
   type VisitSide,
 } from '../domain/state-machines/visit-allowance.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
+export type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
 export type {
   AppointmentDto,
@@ -291,6 +294,8 @@ export interface FulfillmentApplicationDeps {
   readonly pool?: CandidatePoolPort;
   /** Absent: every technician command fails closed (the retryable port error, ADR-0011 S6). */
   readonly technicians?: TechnicianIdentityPort;
+  /** FIX-TECH-020: the zone of a service region (display only). Absent: every zone is unknown (UTC shown). */
+  readonly regionTimeZones?: RegionTimeZonePort;
   /**
    * The transactional outbox the commands append their canonical events through
    * (`createOutbox({ contracts: loadEventContracts(...) })`). Required unless a test passes its own
@@ -576,6 +581,8 @@ export function composeFulfillmentApplication(
         gathered,
         permitted,
         await standingOf(runtime, userId, gathered.visit.assignment.technicianId),
+        // FIX-TECH-020: the zone, read after the transaction closed
+        deps.regionTimeZones,
       );
     },
     // the organizations, and (FIX-FUL-008 GAP-1) the caller's standing, are read BEFORE the read
@@ -590,7 +597,9 @@ export function composeFulfillmentApplication(
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
       const active =
         rows.size === 0 ? new Set<string>() : await activeTechnicianIdsOf(runtime, userId);
-      return read((tx) => listMyAssignments(runtime, tx, rows, page, active));
+      // FIX-TECH-020: the arrival length and the zone after the read transaction closed
+      const gathered = await read((tx) => gatherMyAssignments(runtime, tx, rows, page, active));
+      return listMyAssignments(runtime, gathered, deps.regionTimeZones);
     },
     getTechnicianEta: (requestId) => read((tx) => getTechnicianEta(runtime, tx, requestId)),
   });
