@@ -119,6 +119,41 @@ const commerceRecord = (
  * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
  * 30 days FD-14 makes conditional on a provider's redelivery horizon nothing bounds yet. Frozen to the leaves.
  */
+const ENGAGEMENT_OWNER = '@fixora/domain-engagement';
+const ENGAGEMENT_RECORD_BLOCKER =
+  'OD-W7-14 period (founder with counsel; FD-14 follow-up F-4; lead-adopted 2026-11-23, counsel open)';
+
+/**
+ * One Engagement table under the OD-W7-14 deferral (FIX-ENG-001 decision D-13). Each class states
+ * its own reason: what the table holds and why no period exists for it yet.
+ */
+const engagementRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+  reason: string,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: ENGAGEMENT_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason,
+    blockedBy: ENGAGEMENT_RECORD_BLOCKER,
+  });
+
+/** The OD-W7-14 placeholder, as the Wave 7 register states it, closing every engagement reason. */
+const OD_W7_14_PLACEHOLDER =
+  'Until then (OD-W7-14 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a job, and the schema refuses DELETE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+
+/**
+ * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
+ * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
+ * 30 days FD-14 makes conditional on a provider's redelivery horizon nothing bounds yet. Frozen to the leaves.
+ */
 export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   Object.freeze({
     id: 'http-idempotency-key',
@@ -415,6 +450,69 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
     blockedBy:
       'FIX-COM-004 (the expiry operation and its worker binding; FIX-COM-001 plan section 7)',
+  }),
+  // FIX-ENG-001 (D-13): every table of the engagement schema, deferred
+  engagementRecord(
+    'engagement-message-template',
+    'engagement.message_templates',
+    'INTERNAL',
+    'Message templates: one Fixora template key per channel (no recipient data).',
+    `A template holds no personal data, but it is kept as long as any notification that names one of its versions is kept, so historical sends stay reproducible (Engagement invariant 4); its period therefore follows the notification period OD-W7-14 asks founder and counsel to name. ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  engagementRecord(
+    'engagement-template-version',
+    'engagement.template_versions',
+    'INTERNAL',
+    "Immutable, numbered versions of a template's Fixora-authored wording (append only).",
+    `A template version holds no personal data, but a notification names the version it rendered (Engagement invariant 4), so the version is kept as long as such a notification; its period follows the notification period of OD-W7-14. ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  engagementRecord(
+    'engagement-notification',
+    'engagement.notifications',
+    'CONFIDENTIAL',
+    'Transactional notices: which user was told what kind of thing, about which record, on which channel (no content, no address).',
+    `How long notifications are kept is OD-W7-14 (founder with counsel; FD-14 statement 8 covers outbox and dedupe markers, not engagement records). Removal on account erasure is not a retention period: it follows ADR-0017 through the erasure participant FIX-ENG-004 owns. ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  engagementRecord(
+    'engagement-delivery-attempt',
+    'engagement.delivery_attempts',
+    'CONFIDENTIAL',
+    "Attempts to deliver a notification, with the provider's opaque message reference and the outcome code.",
+    `How long delivery attempts and provider message references are kept, including at the provider, is OD-W7-14 (founder with counsel); no provider holds real users' data meanwhile. ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  engagementRecord(
+    'engagement-preference-projection',
+    'engagement.preference_projections',
+    'CONFIDENTIAL',
+    "A projection of Customer & Identity's communication preferences (never the authority).",
+    `The projection copies Customer & Identity preferences, which Identity erases with the account (migration 0006); its removal on account erasure follows ADR-0017 through the erasure participant FIX-ENG-004 owns, and account erasure must not be activated for real users before it exists (docs/runbooks/account-erasure.md). What remains open under OD-W7-14 is only how long a projection row is kept while the account lives. ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  engagementRecord(
+    'engagement-suppression',
+    'engagement.suppressions',
+    'CONFIDENTIAL',
+    'Records that a user must not be messaged on a channel (append only; by user reference, never an address).',
+    `Whether a suppression must outlive the account, and in what form, is OD-W7-14 (founder with counsel): a suppression kept beyond the account needs counsel's answer. ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  engagementRecord(
+    'engagement-review',
+    'engagement.reviews',
+    'CONFIDENTIAL',
+    'Requests for private feedback to Fixora about one job and their submission (OD-W7-06; never published, no score).',
+    `How long a feedback request and its submission are kept is OD-W7-14 (founder with counsel; the review records are named in its question). ${OD_W7_14_PLACEHOLDER}`,
+  ),
+  Object.freeze({
+    id: 'engagement-aggregate-operation',
+    owner: ENGAGEMENT_OWNER,
+    table: 'engagement.aggregate_operations',
+    classification: 'INTERNAL',
+    description:
+      'Stored idempotency keys of the Engagement commands (engagement.aggregate_operations: aggregate, operation id, command name).',
+    status: 'deferred',
+    reason:
+      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
+    blockedBy:
+      'FIX-ENG-004 (the expiry operation and its worker binding; FIX-ENG-001 plan section 7)',
   }),
 ] satisfies readonly RetentionClass[]);
 

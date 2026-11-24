@@ -76,6 +76,15 @@
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },
+    "@fixora/domain-engagement#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/04-domains/09-engagement.md",
+        "$TURBO_ROOT$/docs/01-business/founder-decisions/founder-round-19.md",
+        "$TURBO_ROOT$/platform/database/migrations/**"
+      ]
+    },
     "@fixora/architecture-tests#test": {
       "dependsOn": ["^build"],
       "cache": false

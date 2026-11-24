@@ -66,6 +66,7 @@ Records involved: notifications and their delivery attempts (including the email
 1. Minimum and maximum retention for each record type, if any.
 2. On account deletion (counsel approved the deletion approach in round 14), what must be erased, and may a suppression entry outlive the account (for example as a one-way hash) so a deleted person is never emailed again?
 3. What must the email provider's contract say about its own logs and their deletion, and what must the privacy notice disclose about it?
+4. (Added 2026-11-24, register OD-ENG-001-03.) Lifting a suppression: who may lift one (the person, Fixora staff, or nobody) and how; whether a suppression attaches to the person or to the specific address (so that a bounce on an old address does not block a newly verified one); and whether a person must be able to opt back in after a stop or a complaint, and how that is recorded.
 
 **What Fixora does today.** These records would be kept under a deferred retention class and never purged automatically; nothing is deleted by a job; no external provider holds any real person's data.
 
