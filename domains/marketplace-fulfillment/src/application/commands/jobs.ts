@@ -47,7 +47,12 @@ export const JOB_FAILED_REASON = 'JOB_FAILED';
 /** The reason of a request that outlived the (fixture) unfulfilled threshold. */
 export const UNFULFILLED_THRESHOLD_REASON = 'UNFULFILLED_THRESHOLD';
 const JOB_ERROR_PREFIX = 'JOB_ERROR_';
-export const ELIGIBILITY_NOT_WIRED = 'ELIGIBILITY_ASSEMBLY_NOT_WIRED';
+/**
+ * The reason a matching job that is not wired logs (FIX-FUL-009 second review): the worker's switch is
+ * off. The FIX-FUL-004 reason `ELIGIBILITY_ASSEMBLY_NOT_WIRED` is retired: the assembly is wired, so no
+ * caller can emit it, by omission or otherwise.
+ */
+export const MATCHING_SWITCHED_OFF = 'MATCHING_SWITCHED_OFF';
 
 export interface FulfillmentJobSettings {
   readonly intervalMs: number;
@@ -63,9 +68,14 @@ export interface RetrySettings {
   readonly backoffMaxMs: number;
 }
 
-/** Whether the outside ports of cross-domain eligibility are wired (decision D-11). */
+/**
+ * Whether the worker runs automatic matching (FIX-FUL-004 D-11; FIX-FUL-009 D-2). Not `wired`: the two
+ * matching jobs log `deferred` with `deferredReason` (by default `MATCHING_SWITCHED_OFF`, the only
+ * reason a worker has since the assembly is wired; `fixora-worker` passes it explicitly) and move nothing.
+ */
 export interface MatchingMode {
   readonly wired: boolean;
+  readonly deferredReason?: string;
 }
 
 const LIVE_OFFER: readonly JobOfferState[] = ['CREATED', 'OFFERED'];
@@ -76,9 +86,18 @@ interface Counts {
   failed: number;
   backoff: number;
   escalated: number;
+  /** Steps another actor overtook (a staff member, the other job, a second worker): no failure. */
+  superseded: number;
 }
 
-const newCounts = (): Counts => ({ scanned: 0, done: 0, failed: 0, backoff: 0, escalated: 0 });
+const newCounts = (): Counts => ({
+  scanned: 0,
+  done: 0,
+  failed: 0,
+  backoff: 0,
+  escalated: 0,
+  superseded: 0,
+});
 
 const summaryOf = (counts: Counts): JobRunResult['summary'] => ({ ...counts });
 
@@ -144,7 +163,9 @@ async function markTerminal(
 
 /**
  * One guarded step on a request: honours the backoff, runs the step in its own transaction, and on a
- * failure records the attempt and, after the configured failures, routes the request to a person.
+ * failure records the attempt and, after the configured failures, routes the request to a person. A
+ * failed step whose request another actor moved meanwhile (`movedOn`) is counted `superseded`, not
+ * recorded. Resolves `true` when the step committed.
  */
 async function guarded(
   deps: FulfillmentJobRuntime,
@@ -154,7 +175,8 @@ async function guarded(
   requestId: string,
   step: Step,
   work: (tx: Transaction, attempts: number) => Promise<unknown>,
-): Promise<void> {
+  movedOn?: () => Promise<boolean>,
+): Promise<boolean> {
   const { runtime, database } = deps;
   const logger = runtime.logger.child({ job });
   counts.scanned += 1;
@@ -167,7 +189,7 @@ async function guarded(
       service_request_id: requestId,
       ...describeError(error),
     });
-    return;
+    return false;
   }
   if (
     tail.failures > 0 &&
@@ -175,18 +197,46 @@ async function guarded(
     runtime.clock().getTime() < tail.lastAt.getTime() + backoffMs(retry, tail.failures)
   ) {
     counts.backoff += 1;
-    return;
+    return false;
   }
   try {
     await database.transaction((tx) => work(tx, tail.attempts));
     counts.done += 1;
-    return;
+    return true;
   } catch (error) {
+    const code = isAppError(error) ? error.code : 'UNKNOWN';
+    // FIX-FUL-009 D-6: another actor moved the request first (a staff member's command, the other
+    // matching job, a second worker): the step rolled back and is no failure of this job; the domain
+    // made sure only one of them changed anything. Review m1: the re-read is tried twice; if it still
+    // cannot say, the step counts as failed but writes no JOB_ERROR row (it would blame a request
+    // another actor may have moved), and the next run tries again
+    const moved = movedOn === undefined ? false : await readTwice(movedOn);
+    if (moved === true) {
+      counts.superseded += 1;
+      logger.info('fulfillment job step superseded', {
+        service_request_id: requestId,
+        step,
+        error_code: code,
+      });
+      return false;
+    }
+    if (moved === undefined) {
+      counts.failed += 1;
+      logger.error(
+        'fulfillment job step failed; whether another actor moved the request is unknown',
+        {
+          service_request_id: requestId,
+          step,
+          error_code: code,
+        },
+      );
+      return false;
+    }
     counts.failed += 1;
     logger.error('fulfillment job step failed', {
       service_request_id: requestId,
       step,
-      error_code: isAppError(error) ? error.code : 'UNKNOWN',
+      error_code: code,
     });
   }
   // the step rolled back: record the failure in a transaction of its own, then maybe route to a person
@@ -205,9 +255,9 @@ async function guarded(
       service_request_id: requestId,
       ...describeError(error),
     });
-    return;
+    return false;
   }
-  if (failures < retry.maxConsecutiveFailures) return;
+  if (failures < retry.maxConsecutiveFailures) return false;
   try {
     await database.transaction((tx) =>
       escalateManualDispatch(runtime, tx, {
@@ -240,6 +290,39 @@ async function guarded(
       ...describeError(error),
     });
   }
+  return false;
+}
+
+/** A re-read asked twice: its answer, or `undefined` when both reads failed. */
+async function readTwice(read: () => Promise<boolean>): Promise<boolean | undefined> {
+  for (let attempt = 0; attempt <= 1; attempt += 1) {
+    try {
+      return await read();
+    } catch {
+      // asked again once; then the answer is unknown
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether a request left the state a job step selected it in, or (for an offer) gained a live offer,
+ * since the step's selection: the step was overtaken, not failed (FIX-FUL-009 D-6).
+ */
+function movedFrom(
+  deps: FulfillmentJobRuntime,
+  requestId: string,
+  selected: ServiceRequestState,
+): () => Promise<boolean> {
+  return () =>
+    deps.database.transaction(async (tx) => {
+      const request = await deps.runtime.requests.loadServiceRequest(tx, requestId);
+      if (request === undefined) return false;
+      if (request.state !== selected) return true;
+      if (selected !== 'OFFERING') return false;
+      const offers = await deps.runtime.offers.listOffersForRequest(tx, requestId);
+      return offers.some((offer) => LIVE_OFFER.includes(offer.state));
+    });
 }
 
 function stopped(context: JobRunContext): boolean {
@@ -322,7 +405,14 @@ export function createExpireJobOffers(options: {
   });
 }
 
-/** `MatchServiceRequest`: starts matching, then generates candidates, as the matching actor. */
+/**
+ * `MatchServiceRequest`: starts matching, generates candidates and makes the first serial offer, as the
+ * matching actor. The first offer (FIX-FUL-009 D-5) is the same `OfferJob` `DispatchRetry` runs, made in
+ * the same run for each request this run moved to `OFFERING`, so a booking reaches the first technician's
+ * offer list within one run of the job; whichever of the two jobs (or a staff member) offers first, the
+ * domain's request claim and the one-open-offer rule let exactly one offer through, and the other step is
+ * `superseded`.
+ */
 export function createMatchServiceRequest(options: {
   readonly deps: FulfillmentJobRuntime;
   readonly settings: FulfillmentJobSettings;
@@ -333,13 +423,15 @@ export function createMatchServiceRequest(options: {
   const { runtime, database, jobs } = deps;
   const name = MATCH_SERVICE_REQUEST_JOB_NAME;
   return schedule(name, settings, async (context) => {
-    if (!mode.wired) return deferredResult(deps, name, ELIGIBILITY_NOT_WIRED);
+    if (!mode.wired)
+      return deferredResult(deps, name, mode.deferredReason ?? MATCHING_SWITCHED_OFF);
     const counts = newCounts();
     const actor = systemActorOf(runtime, MATCHING_JOB_KEY);
     const phases: readonly { readonly from: ServiceRequestState; readonly step: Step }[] = [
       { from: 'CREATED', step: 'START' },
       { from: 'MATCHING', step: 'GENERATE' },
     ];
+    const generated: string[] = [];
     for (const phase of phases) {
       const requests = await database.transaction((tx) =>
         jobs.listRequestsInState(tx, {
@@ -350,20 +442,55 @@ export function createMatchServiceRequest(options: {
       );
       for (const request of requests) {
         if (stopped(context)) return resultOf(context, counts, name, deps);
-        await guarded(deps, retry, counts, name, request.id, phase.step, (tx) =>
-          phase.step === 'START'
-            ? startMatching(runtime, tx, {
-                actor,
-                operationId: derivedOperationId(name, 'start', request.id),
-                requestId: request.id,
-              })
-            : generateMatchCandidates(runtime, tx, {
-                actor,
-                operationId: derivedOperationId(name, 'generate', request.id),
-                requestId: request.id,
-              }),
+        const committed = await guarded(
+          deps,
+          retry,
+          counts,
+          name,
+          request.id,
+          phase.step,
+          (tx) =>
+            phase.step === 'START'
+              ? startMatching(runtime, tx, {
+                  actor,
+                  operationId: derivedOperationId(name, 'start', request.id),
+                  requestId: request.id,
+                })
+              : generateMatchCandidates(runtime, tx, {
+                  actor,
+                  operationId: derivedOperationId(name, 'generate', request.id),
+                  requestId: request.id,
+                  retryUnavailable: true, // review m7
+                }),
+          movedFrom(deps, request.id, phase.from),
         );
+        if (committed && phase.step === 'GENERATE') generated.push(request.id);
       }
+    }
+    // the first offer of each request this run admitted candidates for (a request routed to a person
+    // instead is not OFFERING, and the offer command refuses it before writing)
+    for (const requestId of generated) {
+      if (stopped(context)) return resultOf(context, counts, name, deps);
+      const offering = await database.transaction(
+        async (tx) => (await runtime.requests.loadServiceRequest(tx, requestId))?.state,
+      );
+      if (offering !== 'OFFERING') continue;
+      await guarded(
+        deps,
+        retry,
+        counts,
+        name,
+        requestId,
+        'OFFER',
+        (tx, attempts) =>
+          offerJob(runtime, tx, {
+            actor,
+            operationId: derivedOperationId(name, 'offer', requestId, String(attempts)),
+            requestId,
+            retryUnavailable: true, // review m7
+          }),
+        movedFrom(deps, requestId, 'OFFERING'),
+      );
     }
     return resultOf(context, counts, name, deps);
   });
@@ -380,7 +507,8 @@ export function createDispatchRetry(options: {
   const { runtime, database, jobs } = deps;
   const name = DISPATCH_RETRY_JOB_NAME;
   return schedule(name, settings, async (context) => {
-    if (!mode.wired) return deferredResult(deps, name, ELIGIBILITY_NOT_WIRED);
+    if (!mode.wired)
+      return deferredResult(deps, name, mode.deferredReason ?? MATCHING_SWITCHED_OFF);
     const counts = newCounts();
     const actor = systemActorOf(runtime, MATCHING_JOB_KEY);
     const requests = await database.transaction((tx) =>
@@ -393,14 +521,23 @@ export function createDispatchRetry(options: {
     );
     for (const request of requests) {
       if (stopped(context)) return resultOf(context, counts, name, deps);
-      await guarded(deps, retry, counts, name, request.id, 'OFFER', (tx, attempts) =>
-        offerJob(runtime, tx, {
-          actor,
-          // the attempt count moves with every committed offer, expiry or escalation: a new step is a
-          // new operation, a crash and retry of the same step replays
-          operationId: derivedOperationId(name, 'offer', request.id, String(attempts)),
-          requestId: request.id,
-        }),
+      await guarded(
+        deps,
+        retry,
+        counts,
+        name,
+        request.id,
+        'OFFER',
+        (tx, attempts) =>
+          offerJob(runtime, tx, {
+            actor,
+            // the attempt count moves with every committed offer, expiry or escalation: a new step is a
+            // new operation, a crash and retry of the same step replays
+            operationId: derivedOperationId(name, 'offer', request.id, String(attempts)),
+            requestId: request.id,
+            retryUnavailable: true, // review m7
+          }),
+        movedFrom(deps, request.id, 'OFFERING'),
       );
     }
     return resultOf(context, counts, name, deps);

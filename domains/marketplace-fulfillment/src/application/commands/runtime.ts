@@ -337,12 +337,15 @@ export async function audit(tx: Transaction, input: AuditEventInput): Promise<vo
 }
 
 /**
- * The audit row of a STAFF-run dispatch step (FIX-FUL-005 F-2; OD-W4-01: the audited script runs
- * `StartMatching`, `GenerateMatchCandidates` and `OfferJob` under a named staff actor). Written in
- * the command's own transaction, only when the call changed something and the actor is a user (the
- * matching job is a system actor and is recorded by its transitions): actor, action, resource, the
- * reason code, the request's state and version before, and its state, version and the permission the
- * route authorised after. Ids and closed codes only: no address, contact or coordinates.
+ * The audit row of a dispatch step (FIX-FUL-005 F-2; OD-W4-01: the audited script runs
+ * `StartMatching`, `GenerateMatchCandidates` and `OfferJob` under a named staff actor; FIX-FUL-009
+ * D-11: the matching job's runs of the same commands are audited too). Written in the command's own
+ * transaction, only when the call changed something: actor (`user`, or `system` for the matching job),
+ * action, resource, the reason code (the result's routing reason, else `STAFF_DISPATCH_STEP` or
+ * `AUTOMATIC_DISPATCH_STEP`), the request's state and version before, and its state, version and the
+ * authority after (the permission the route authorised, or `fulfillment.matching-job`).
+ * `EscalateManualDispatch` writes its own row in the same shape. Ids and closed codes only: no address,
+ * contact or coordinates.
  */
 export async function auditedStaffRun<
   T extends {
@@ -361,22 +364,35 @@ export async function auditedStaffRun<
   work: () => Promise<CommandResult<T>>,
 ): Promise<CommandResult<T>> {
   const { actor, requestId } = spec;
-  if (!isRecord(actor) || actor.type !== 'user' || !isUuid(actor.userId) || !isUuid(requestId)) {
+  // FIX-FUL-009 review m4: an automatic step (the matching job) is audited too, under its system actor
+  // and a reason of its own, so a person's step and the worker's are told apart in the audit trail
+  const auditActor =
+    isRecord(actor) && actor.type === 'user' && isUuid(actor.userId)
+      ? { type: 'user' as const, id: actor.userId }
+      : isRecord(actor) &&
+          actor.type === 'system' &&
+          typeof actor.id === 'string' &&
+          isUuid(actor.id)
+        ? { type: 'system' as const, id: actor.id }
+        : undefined;
+  if (auditActor === undefined || !isUuid(requestId)) {
     return work(); // an invalid call is refused by the command itself, before anything is written
   }
   const before = await runtime.requests.loadServiceRequest(tx, requestId);
   const result = await work();
   if (result.outcome === 'changed' && before !== undefined) {
+    const automatic = auditActor.type === 'system';
     await audit(tx, {
-      actor: { type: 'user', id: actor.userId },
+      actor: auditActor,
       action: spec.action,
       resource: { type: 'service_request', id: requestId },
-      reason: result.data.reason ?? 'STAFF_DISPATCH_STEP',
+      reason: result.data.reason ?? (automatic ? 'AUTOMATIC_DISPATCH_STEP' : 'STAFF_DISPATCH_STEP'),
       before: { state: before.state, version: before.version },
       after: {
         state: result.data.request.state,
         version: result.data.request.version,
-        authority: spec.authority,
+        // a person acts under the permission of the route; the job under its registered actor
+        authority: automatic ? MATCHING_JOB_KEY : spec.authority,
       },
     });
   }

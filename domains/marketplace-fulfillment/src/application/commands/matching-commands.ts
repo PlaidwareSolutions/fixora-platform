@@ -10,6 +10,7 @@ import type { MatchCandidate, ServiceRequest } from '../../domain/aggregates/mod
 import { rankFindings } from '../../domain/state-machines/ranking.js';
 import { earliestArrival, windowStats } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
+import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import {
@@ -67,6 +68,15 @@ export interface MatchingInput {
   readonly actor: unknown;
   readonly operationId: string;
   readonly requestId: string;
+  /**
+   * FIX-FUL-009 review m7: the matching job's mode. An answer that is only "a source could not be read
+   * now" (a policy port or the eligibility pool unavailable or timed out) rolls the step back with the
+   * retryable `FULFILLMENT_PORT_UNAVAILABLE` instead of routing the request to a person, so the job
+   * retries on its next run and escalates through its own three-failure rule (`JOB_FAILED`). A definite
+   * answer (no active version, no eligible candidate, a refused or stale finding) still routes at once.
+   * A person's call (the staff route) never sets it: there the answer is shown at once, as before.
+   */
+  readonly retryUnavailable?: boolean;
 }
 
 async function loadRequest(
@@ -80,11 +90,13 @@ async function loadRequest(
   return found;
 }
 
-const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
+const poolRequestOf = (request: ServiceRequest, rejectUnavailable = false): PoolRequest => ({
   serviceRequestId: request.id,
   tradeCode: request.tradeCode,
   serviceRegionId: request.serviceRegionId,
   postalCode: request.postalCode,
+  // second review item 2: the job's mode reaches the assembly, so an outage is a retry, not a refusal
+  ...(rejectUnavailable ? { rejectUnavailable: true } : {}),
 });
 
 export async function generateMatchCandidates(
@@ -158,6 +170,11 @@ export async function generateMatchCandidates(
           },
         };
       };
+      // review m7: a source that could not be read now is a retry for the job, a person for staff
+      const unavailable = (reason: string): Promise<CommandResult<MatchingResult>> =>
+        input.retryUnavailable === true
+          ? Promise.reject(new AppError(FULFILLMENT_PORT_UNAVAILABLE, { details: { reason } }))
+          : toManual(reason);
 
       if (request.geographyScope === null) return toManual('GEOGRAPHY_UNKNOWN');
       const windows = await runtime.availability.listWindows(tx, requestId);
@@ -173,6 +190,7 @@ export async function generateMatchCandidates(
         actor,
       });
       if (scheduling.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
+      if (scheduling.kind === 'UNAVAILABLE') return unavailable('POLICY_UNAVAILABLE');
       if (scheduling.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
       ledger.policy(scheduling.decision, runtime.clock());
       if (scheduling.decision.outcome !== 'allow') {
@@ -182,7 +200,7 @@ export async function generateMatchCandidates(
       try {
         values = await valuesOfDecision(runtime, scheduling.decision);
       } catch {
-        return toManual('POLICY_UNAVAILABLE');
+        return unavailable('POLICY_UNAVAILABLE');
       }
       const arrivalMinutes: unknown = values.arrivalWindowMinutes;
       if (typeof arrivalMinutes !== 'number') return toManual('POLICY_UNAVAILABLE');
@@ -200,6 +218,7 @@ export async function generateMatchCandidates(
         actor,
       });
       if (matching.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
+      if (matching.kind === 'UNAVAILABLE') return unavailable('POLICY_UNAVAILABLE');
       if (matching.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
       ledger.policy(matching.decision, runtime.clock());
       if (matching.decision.outcome !== 'allow') {
@@ -210,9 +229,11 @@ export async function generateMatchCandidates(
       if (runtime.pool === undefined) return await toManual('ELIGIBILITY_UNDETERMINED');
       let assessments: readonly CandidateAssessment[];
       try {
-        assessments = await runtime.pool.assess(poolRequestOf(request));
+        assessments = await runtime.pool.assess(
+          poolRequestOf(request, input.retryUnavailable === true),
+        );
       } catch {
-        return toManual('ELIGIBILITY_UNDETERMINED');
+        return unavailable('ELIGIBILITY_UNDETERMINED');
       }
       // read AFTER the assessment: a finding is stamped at its compute time, never later than now
       const now = runtime.clock();
@@ -226,6 +247,7 @@ export async function generateMatchCandidates(
         assessments.map((a) => a.finding),
         now,
       );
+      if (stale === 'POLICY_UNAVAILABLE') return unavailable(stale);
       if (stale !== null) return toManual(stale);
 
       const ids = assessments.map((a) => a.finding.technicianId);
@@ -371,6 +393,11 @@ export async function offerJob(
         await handOver(runtime, tx, operation, records, actor);
         return view(reason, null, 'changed');
       };
+      // review m7: a source that could not be read now is a retry for the job, a person for staff
+      const unavailable = (reason: string): Promise<CommandResult<OfferJobResult>> =>
+        input.retryUnavailable === true
+          ? Promise.reject(new AppError(FULFILLMENT_PORT_UNAVAILABLE, { details: { reason } }))
+          : toManual(reason);
 
       const closed = offers.filter((o) => CLOSED_OFFER_STATES.includes(o.state)).length;
       const open = offers.filter(isOpenOffer).length;
@@ -383,6 +410,7 @@ export async function offerJob(
         actor,
       });
       if (matching.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
+      if (matching.kind === 'UNAVAILABLE') return unavailable('POLICY_UNAVAILABLE');
       if (matching.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
       ledger.policy(matching.decision, runtime.clock());
       if (matching.decision.outcome !== 'allow') {
@@ -399,7 +427,7 @@ export async function offerJob(
       try {
         expiryMinutes = (await valuesOfDecision(runtime, matching.decision)).offerExpiryMinutes;
       } catch {
-        return toManual('POLICY_UNAVAILABLE');
+        return unavailable('POLICY_UNAVAILABLE');
       }
       if (typeof expiryMinutes !== 'number') return toManual('POLICY_UNAVAILABLE');
 
@@ -420,9 +448,12 @@ export async function offerJob(
         if (runtime.pool === undefined) return await toManual('ELIGIBILITY_UNDETERMINED');
         let assessment: CandidateAssessment | null;
         try {
-          assessment = await runtime.pool.assessOne(poolRequestOf(request), candidate.technicianId);
+          assessment = await runtime.pool.assessOne(
+            poolRequestOf(request, input.retryUnavailable === true),
+            candidate.technicianId,
+          );
         } catch {
-          return toManual('ELIGIBILITY_UNDETERMINED');
+          return unavailable('ELIGIBILITY_UNDETERMINED');
         }
         const now = runtime.clock();
         if (assessment === null) continue;
@@ -435,6 +466,7 @@ export async function offerJob(
           [assessment.finding],
           now,
         );
+        if (stale === 'POLICY_UNAVAILABLE') return unavailable(stale);
         if (stale !== null) return toManual(stale);
         if (outcomeOf(assessment.finding, findingContextOf(candidate, now)) !== 'ELIGIBLE') {
           ledger.unpolicied('CANDIDATE_REFUSED', ['NOT_ELIGIBLE'], now);

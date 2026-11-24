@@ -39,6 +39,8 @@ export function parseLogLines(text: string): WorkerLine[] {
 export interface WorkerProcessOptions {
   readonly databaseUrl: string;
   readonly redisUrl: string;
+  /** Further variables of the worker (FIX-FUL-009: `FULFILLMENT_MATCHING_ENABLED`); none by default. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface WorkerProcess {
@@ -89,6 +91,7 @@ function sourceFor(options: WorkerProcessOptions): NodeJS.ProcessEnv {
     EVENT_CONSUMER_JOB_RETENTION_MS: '60000',
     ACCOUNT_DELETION_INTERVAL_MS: '86400000',
     ACCOUNT_DELETION_RUN_BOUND_MS: '60000',
+    ...options.env,
   };
 }
 

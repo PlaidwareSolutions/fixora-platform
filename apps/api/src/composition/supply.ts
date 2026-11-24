@@ -161,16 +161,6 @@ export function createServiceAreaAdapter(
   });
 }
 
-/** Whether a service region exists, for the route's zone confirmation (geography by route). */
-export function createRegionExists(
-  facade: Pick<HomeIntelligenceFacade, 'getGeographyPath'>,
-): (serviceRegionId: string) => Promise<boolean> {
-  return async (id) => {
-    const node = await facade.getGeographyPath(id);
-    return node.found && node.level === 'service_region';
-  };
-}
-
 export interface SupplyCompositionDependencies {
   /** The request pool: the queries read here, each in its own transaction. */
   readonly database: Database;

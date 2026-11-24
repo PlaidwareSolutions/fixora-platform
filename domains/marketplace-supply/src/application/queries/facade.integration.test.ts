@@ -185,4 +185,54 @@ describe('FIX-ID-007: the Supply facade confirms an organization', () => {
     expect(await facade.technicianEligibilityFacts(newId())).toBeNull();
     expect(await facade.technicianEligibilityFacts('not-a-uuid')).toBeNull();
   });
+
+  test("FIX-FUL-009 review M3: matching facts carry Supply's coverage answer; Supply's own rule evaluates its own rows", async () => {
+    const facade = createMarketplaceSupplyFacade({ database: db() });
+    const { technician, tradeId } = await db().transaction(async (tx) => {
+      const trade = await referenceRepository.createTrade(tx, {
+        tradeCode: `TRADE_${newId().replaceAll('-', '').slice(0, 8).toUpperCase()}`,
+      });
+      const made = await createTechnician(tx, { userId: newId() });
+      await tx.query(
+        'INSERT INTO supply.service_zones (contractor_id, technician_id, postal_code) VALUES ($1, NULL, $2)',
+        [made.technician.contractorId, '77406'],
+      );
+      return { technician: made.technician, tradeId: trade.id };
+    });
+    const area = { tradeId, serviceRegionId: null, postalCode: '77406' };
+    expect(await facade.technicianMatchingFacts(technician.id, area)).toMatchObject({
+      technicianId: technician.id,
+      contractorId: technician.contractorId,
+      coverage: 'POSTAL_CODE',
+    });
+    expect(
+      (await facade.technicianMatchingFacts(technician.id, { ...area, postalCode: '10001' }))
+        ?.coverage,
+    ).toBe('NONE');
+    expect(await facade.technicianMatchingFacts(newId(), area)).toBeNull();
+    expect(await facade.technicianMatchingFacts('not-a-uuid', area)).toBeNull();
+    // not ACTIVE, no requirement set, an unknown block state: Supply's reasons, in Supply's order
+    const answer = await facade.evaluateTechnicianEligibility(technician.id, {
+      requirements: null,
+      blockState: 'UNKNOWN',
+      serviceArea: 'COVERED',
+      now: new Date(),
+    });
+    expect(answer?.eligible).toBe(false);
+    expect(answer?.reasons).toEqual(
+      expect.arrayContaining([
+        'NO_ACTIVE_REQUIREMENTS',
+        'TECHNICIAN_NOT_ACTIVE',
+        'BLOCK_STATE_UNKNOWN',
+      ]),
+    );
+    expect(
+      await facade.evaluateTechnicianEligibility(newId(), {
+        requirements: null,
+        blockState: 'CLEAR',
+        serviceArea: 'COVERED',
+        now: new Date(),
+      }),
+    ).toBeNull();
+  });
 });

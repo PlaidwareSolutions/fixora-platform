@@ -93,7 +93,6 @@ import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
-  createRegionExists,
   createRequirementsAdapter,
   createStepGateAdapter,
 } from '../composition/supply.js';
@@ -124,10 +123,8 @@ import {
   composeFulfillmentApplication,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
-  FULFILLMENT_DECIDED_VALUE_POLICIES,
-  createCandidatePoolAdapter,
-  createFulfillmentPolicyAdapter,
   activeTechnicianIdsOf,
+  composeFulfillmentPorts,
   createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
@@ -862,33 +859,18 @@ export async function startIdentityApi(
           ...(options.fulfillmentReal.clock === undefined
             ? {}
             : { clock: options.fulfillmentReal.clock }),
-          policy: createFulfillmentPolicyAdapter(
-            createTrustRiskFacade({
-              database: decision,
-              declared,
-              logger,
-              telemetry: riskTelemetry,
-              serviceVersion: 'test',
-              decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
-              ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
-            }),
-          ),
-          pool: createCandidatePoolAdapter({
-            supply: createMarketplaceSupplyFacade({ database: decision }),
-            requirements: createComplianceRequirementsReader({
-              database: decision,
-              declared,
-              logger,
-              telemetry: riskTelemetry,
-              serviceVersion: 'test',
-              ...(options.riskClock === undefined ? {} : { clock: options.riskClock }),
-            }),
-            blocks: createEligibilityBlockStateReader({ database: decision, logger }),
-            regionKnown: createRegionExists(homeFacade),
-            listLimit: 200,
+          // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it (all three ports on
+          // the decision pool; the application itself runs on the fault harness)
+          ...composeFulfillmentPorts({
+            decisionDatabase: decision,
+            declared,
+            logger,
+            telemetry: riskTelemetry,
+            serviceVersion: 'test',
             ...(options.fulfillmentReal.clock === undefined
               ? {}
               : { clock: options.fulfillmentReal.clock }),
+            ...(options.riskClock === undefined ? {} : { riskClock: options.riskClock }),
           }),
         };
   // FIX-SVC-002: the real Service Execution application; its Fulfillment port reads a Fulfillment
@@ -957,12 +939,14 @@ export async function startIdentityApi(
             outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
             // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
             regionTimeZones: zonePort,
-            ...(fulfillmentPorts ?? {}),
-
-            // FIX-FUL-002 Part B: the signed-in user's own technician, through the real Supply facade
-            technicians: createTechnicianIdentityAdapter(
-              createMarketplaceSupplyFacade({ database: faults }),
-            ),
+            // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
+            // (no port replaced after it); without them, the signed-in user's own technician through the
+            // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
+            ...(fulfillmentPorts ?? {
+              technicians: createTechnicianIdentityAdapter(
+                createMarketplaceSupplyFacade({ database: faults }),
+              ),
+            }),
           }),
           contractorOfTechnician: async (technicianId) =>
             (

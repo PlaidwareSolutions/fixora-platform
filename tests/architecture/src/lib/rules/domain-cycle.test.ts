@@ -146,6 +146,18 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/diagnosis-ai RetentionHold trust-risk',
       'domains/diagnosis-ai TradeCatalog marketplace-supply',
       'domains/home-intelligence WaitlistConsent customer-identity',
+      // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), in manifest order
+      'domains/marketplace-fulfillment TradeCandidates marketplace-supply',
+      'domains/marketplace-fulfillment TechnicianMatchingFacts marketplace-supply',
+      'domains/marketplace-fulfillment TechnicianEligibility marketplace-supply',
+      'domains/marketplace-fulfillment ComplianceRequirements trust-risk',
+      'domains/marketplace-fulfillment EligibilityBlockState trust-risk',
+      'domains/marketplace-fulfillment ServiceRegion home-intelligence',
+      'domains/marketplace-fulfillment FulfillmentPolicy trust-risk',
+      'domains/marketplace-fulfillment FulfillmentPolicyPreview trust-risk',
+      'domains/marketplace-fulfillment DecidedPolicyValues trust-risk',
+      'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
+      'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
     ]);
     expect(domainCycleRule(workspace)).toEqual([]);

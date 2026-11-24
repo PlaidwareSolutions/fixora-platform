@@ -1,60 +1,64 @@
+/**
+ * The Fulfillment composition shared by `fixora-api` and `fixora-worker` (FIX-FUL-009 decision D-1 and
+ * review M1).
+ *
+ * `apps/api/src/composition/fulfillment.ts` and `apps/worker/src/fulfillment-composition.ts` are the SAME
+ * text, held byte-identical by the architecture rule `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`
+ * (`tests/architecture`), because one deployable may not import another's source. It holds the whole
+ * WIRING of Fulfillment's three outside ports: which pool each provider reads (the decision pool the
+ * caller passes, ADR-0011 P1), how each provider is built, and the forwarding of each eligibility
+ * source to its provider's own facade or reader, one read at depth 1 (ADR-0011 S2, P2). It decides
+ * nothing: the one assembly is Marketplace Fulfillment's `createCandidatePool`, and every rule stays
+ * with its owner (Supply's coverage and eligibility, Trust & Risk's requirement set and block state,
+ * Home Intelligence's geography).
+ */
 import {
   BOOKING_BLOCKS_POLICY_NAME,
   ELIGIBILITY_FRESHNESS_POLICY_NAME,
   MATCHING_POLICY_NAME,
   SCHEDULING_POLICY_NAME,
   composeFulfillmentApplication,
+  createCandidatePool,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import type {
-  CandidateAssessment,
   CandidatePoolPort,
+  EligibilitySourcesPort,
   FulfillmentPolicyPort,
-  PoolRequest,
   RegionTimeZonePort,
   TechnicianIdentityPort,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
-  type EligibilityInput,
-  type EligibilityReason,
+  type HomeIntelligenceFacade,
+  createHomeIntelligenceFacade,
+} from '@fixora/domain-home-intelligence';
+import {
   type MarketplaceSupplyFacade,
-  evaluateEligibility,
+  createMarketplaceSupplyFacade,
 } from '@fixora/domain-marketplace-supply';
 import {
   type ComplianceRequirementsReader,
+  type DeclaredPolicies,
   type EligibilityBlockStateReader,
   type TrustRiskFacade,
+  createComplianceRequirementsReader,
+  createEligibilityBlockStateReader,
+  createTrustRiskFacade,
   isRequirementSet,
 } from '@fixora/domain-trust-risk';
+import type { Database } from '@fixora/platform-database';
+import { isRecord } from '@fixora/shared-types';
+import type { Logger, Telemetry } from '@fixora/platform-observability';
 
 /**
- * The Fulfillment composition of `fixora-api` (FIX-FUL-002 Part A; lead ruling 2026-11-10 on
- * assumption 1, ADR-0011 S2, S4, P2). This module is the ONLY place that assembles cross-domain
- * eligibility for Fulfillment: it reads Supply's plain facts (one facade call), Trust & Risk's
- * requirement set and block state (their own readers), and the request's own area, evaluates
- * Supply's pure rule over inputs it built itself, and stamps `evaluatedAt` at compute time. No
- * domain facade makes a cross-domain call for it (guard: the Supply facade scan,
- * `facade-no-cross-domain.test.ts`; and `fulfillment-eligibility-assembly.test.ts`). Every unknown is
- * a refusal: an unreadable block state, an absent requirement set, a zone that does not match.
+ * Upper bound on the candidate list one assessment reads (input hygiene, not a business value); the
+ * same in both deployables.
  */
-
-type Blocks = CandidateAssessment['finding']['blocks'][number];
-
-/** Supply's reasons onto the six blocks of invariant 4; no reason maps to nothing. */
-const BLOCK_OF: Readonly<Record<EligibilityReason, Blocks>> = {
-  NO_ACTIVE_REQUIREMENTS: 'POLICY',
-  TECHNICIAN_NOT_ACTIVE: 'POLICY',
-  CREDENTIAL_NOT_CURRENT: 'CREDENTIAL',
-  SKILL_MISSING: 'TRADE',
-  ELIGIBILITY_BLOCKED: 'POLICY',
-  BLOCK_STATE_UNKNOWN: 'POLICY',
-  OUTSIDE_SERVICE_AREA: 'ZONE',
-  SERVICE_AREA_UNKNOWN: 'ZONE',
-};
+export const FULFILLMENT_CANDIDATE_LIST_LIMIT = 200;
 
 export interface CandidatePoolDeps {
   readonly supply: Pick<
     MarketplaceSupplyFacade,
-    'techniciansForTrade' | 'technicianEligibilityFacts'
+    'techniciansForTrade' | 'technicianMatchingFacts' | 'evaluateTechnicianEligibility'
   >;
   readonly requirements: Pick<ComplianceRequirementsReader, 'requirementsFor'>;
   readonly blocks: Pick<EligibilityBlockStateReader, 'stateOf'>;
@@ -65,116 +69,126 @@ export interface CandidatePoolDeps {
   readonly listLimit: number;
 }
 
-export function createCandidatePoolAdapter(deps: CandidatePoolDeps): CandidatePoolPort {
-  const clock = deps.clock ?? (() => new Date());
-
-  async function assessWith(
-    request: PoolRequest,
-    technicianId: string,
-    trade: { readonly tradeId: string; readonly skillIds: readonly string[] },
-  ): Promise<CandidateAssessment | null> {
-    const facts = await deps.supply.technicianEligibilityFacts(technicianId);
-    if (facts === null) return null;
-
-    // the requirement set and the block state are Trust & Risk's own readers; unknown is a refusal
-    const answer: unknown = await deps.requirements
-      .requirementsFor({ technicianId })
-      .catch(() => null);
-    const requirements = isRequirementSet(answer)
-      ? {
-          policyName: answer.policyName,
-          policyVersion: answer.policyVersion,
-          requiredCredentialCodes: answer.requiredCredentialCodes,
-          requiredSkillIds: answer.requiredSkillIds,
-        }
-      : null;
-    const blockState = await deps.blocks
-      .stateOf({
-        subjects: [
-          { type: 'technician', id: technicianId },
-          { type: 'contractor', id: facts.contractorId },
-        ],
-      })
-      .then(({ state }) =>
-        state === 'CLEAR' || state === 'BLOCKED' ? state : ('UNKNOWN' as const),
-      )
-      .catch(() => 'UNKNOWN' as const);
-
-    // the zone must cover THIS request's area (a region the zone names, or the exact ZIP), for this
-    // trade or every trade; a matched region is confirmed with Home Intelligence
-    const covering = facts.zones.filter(
-      (zone) =>
-        (zone.tradeId === null || zone.tradeId === trade.tradeId) &&
-        ((request.serviceRegionId !== null && zone.serviceRegionId === request.serviceRegionId) ||
-          (request.postalCode !== null && zone.postalCode === request.postalCode)),
-    );
-    let serviceArea: EligibilityInput['serviceArea'] = 'NOT_COVERED';
-    if (covering.length > 0) {
-      const regionMatched = covering.some(
-        (zone) => zone.serviceRegionId !== null && zone.serviceRegionId === request.serviceRegionId,
-      );
-      const zipMatched = covering.some(
-        (zone) => zone.postalCode !== null && zone.postalCode === request.postalCode,
-      );
-      if (zipMatched) serviceArea = 'COVERED';
-      else if (regionMatched) {
-        serviceArea = await deps
-          .regionKnown(request.serviceRegionId ?? '')
-          .then((known) => (known ? ('COVERED' as const) : ('UNKNOWN' as const)))
-          .catch(() => 'UNKNOWN' as const);
-      }
-    }
-
-    const now = clock();
-    const result = evaluateEligibility(facts.status as Parameters<typeof evaluateEligibility>[0], {
-      credentials: facts.credentials.map((c) => ({
-        credentialCode: c.credentialCode,
-        status: c.status as never,
-        expiresAt: c.expiresAt,
-      })),
-      skillIds: facts.skillIds,
-      requirements,
-      blockState,
-      serviceArea,
-      now,
-    });
-    const blocks = new Set<Blocks>(result.reasons.map((reason) => BLOCK_OF[reason]));
-    if (!facts.skillIds.some((id) => trade.skillIds.includes(id))) blocks.add('TRADE');
-    if (facts.availability.length === 0) blocks.add('AVAILABILITY');
-    const eligible = blocks.size === 0;
-    return Object.freeze({
-      finding: Object.freeze({
-        technicianId,
-        serviceRequestId: request.serviceRequestId,
-        outcome: eligible ? ('ELIGIBLE' as const) : ('INELIGIBLE' as const),
-        blocks: Object.freeze([...blocks]),
-        // stamped at compute time, after every read above (the freshness policy measures from here)
-        evaluatedAt: clock(),
-      }),
-      availability: facts.availability,
-    });
-  }
-
+/** The forwarding of each eligibility source to its provider: one call each, no rule of its own. */
+export function createEligibilitySources(
+  deps: Omit<CandidatePoolDeps, 'clock' | 'listLimit'>,
+): EligibilitySourcesPort {
   return Object.freeze({
-    async assess(request: PoolRequest) {
-      const candidates = await deps.supply.techniciansForTrade(request.tradeCode, deps.listLimit);
-      if (candidates === null) return Object.freeze([]);
-      const trade = { tradeId: candidates.tradeId, skillIds: candidates.skillIds };
-      const assessed: CandidateAssessment[] = [];
-      for (const technicianId of candidates.technicianIds) {
-        const one = await assessWith(request, technicianId, trade);
-        if (one !== null) assessed.push(one);
+    tradeCandidates: (tradeCode: string, limit: number) =>
+      deps.supply.techniciansForTrade(tradeCode, limit),
+    technicianFacts: (
+      technicianId: string,
+      area: Parameters<EligibilitySourcesPort['technicianFacts']>[1],
+    ) => deps.supply.technicianMatchingFacts(technicianId, area),
+    // only a published requirement set is one; any other answer is none (Trust & Risk's own test), and
+    // the reader's "could not read" answer is a rejection, so the job's mode can retry it (second
+    // review item 2); the assembly reads a rejection as "none" for every other caller
+    requirementSet: async (technicianId: string) => {
+      const answer: unknown = await deps.requirements.requirementsFor({ technicianId });
+      if (isRecord(answer) && answer.reason === 'POLICY_UNAVAILABLE') {
+        throw new Error('the requirement set could not be read');
       }
-      return Object.freeze(assessed);
+      return isRequirementSet(answer)
+        ? {
+            policyName: answer.policyName,
+            policyVersion: answer.policyVersion,
+            requiredCredentialCodes: answer.requiredCredentialCodes,
+            requiredSkillIds: answer.requiredSkillIds,
+          }
+        : null;
     },
-    async assessOne(request: PoolRequest, technicianId: string) {
-      const candidates = await deps.supply.techniciansForTrade(request.tradeCode, 1);
-      if (candidates === null) return null;
-      return assessWith(request, technicianId, {
-        tradeId: candidates.tradeId,
-        skillIds: candidates.skillIds,
-      });
-    },
+    blockState: async (technicianId: string, contractorId: string) =>
+      (
+        await deps.blocks.stateOf({
+          subjects: [
+            { type: 'technician', id: technicianId },
+            { type: 'contractor', id: contractorId },
+          ],
+        })
+      ).state,
+    regionKnown: (serviceRegionId: string) => deps.regionKnown(serviceRegionId),
+    evaluate: (technicianId: string, outside: Parameters<EligibilitySourcesPort['evaluate']>[1]) =>
+      deps.supply.evaluateTechnicianEligibility(technicianId, outside),
+  });
+}
+
+/** The candidate pool: Fulfillment's one assembly over the sources above. */
+export function createCandidatePoolAdapter(deps: CandidatePoolDeps): CandidatePoolPort {
+  return createCandidatePool(createEligibilitySources(deps), {
+    listLimit: deps.listLimit,
+    ...(deps.clock === undefined ? {} : { clock: deps.clock }),
+  });
+}
+
+/** Whether Home Intelligence knows the id as a service region (its geography query, ids only). */
+export function createServiceRegionCheck(
+  facade: Pick<HomeIntelligenceFacade, 'getGeographyPath'>,
+): (serviceRegionId: string) => Promise<boolean> {
+  return async (id) => {
+    const node = await facade.getGeographyPath(id);
+    return node.found && node.level === 'service_region';
+  };
+}
+
+export interface FulfillmentPortsDeps {
+  /**
+   * The DECISION pool (ADR-0011 P1): a command or a job holds a transaction of the main pool while it
+   * asks these ports, so every provider is built here over this handle and no other.
+   */
+  readonly decisionDatabase: Database;
+  readonly declared: DeclaredPolicies;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+  readonly serviceVersion: string;
+  /** The assembly's clock; the system clock by default (a test passes its own). */
+  readonly clock?: () => Date;
+  /** Trust & Risk's evaluation clock; the system clock by default (a test passes its own). */
+  readonly riskClock?: () => Date;
+}
+
+export interface FulfillmentPorts {
+  readonly pool: CandidatePoolPort;
+  readonly policy: FulfillmentPolicyPort;
+  readonly technicians: TechnicianIdentityPort;
+}
+
+/**
+ * The three outside ports of Fulfillment, wired the same way in both deployables: Supply's facade,
+ * Trust & Risk's requirement reader, block reader and facade (with the decided-values allowlist) and
+ * Home Intelligence's facade, every one over `decisionDatabase`.
+ */
+export function composeFulfillmentPorts(deps: FulfillmentPortsDeps): FulfillmentPorts {
+  const database = deps.decisionDatabase;
+  const riskClock = deps.riskClock === undefined ? {} : { clock: deps.riskClock };
+  const supply = createMarketplaceSupplyFacade({ database });
+  return Object.freeze({
+    pool: createCandidatePoolAdapter({
+      supply,
+      requirements: createComplianceRequirementsReader({
+        database,
+        declared: deps.declared,
+        logger: deps.logger,
+        telemetry: deps.telemetry,
+        serviceVersion: deps.serviceVersion,
+        ...riskClock,
+      }),
+      blocks: createEligibilityBlockStateReader({ database, logger: deps.logger }),
+      regionKnown: createServiceRegionCheck(createHomeIntelligenceFacade({ database })),
+      listLimit: FULFILLMENT_CANDIDATE_LIST_LIMIT,
+      ...(deps.clock === undefined ? {} : { clock: deps.clock }),
+    }),
+    policy: createFulfillmentPolicyAdapter(
+      createTrustRiskFacade({
+        database,
+        declared: deps.declared,
+        logger: deps.logger,
+        telemetry: deps.telemetry,
+        serviceVersion: deps.serviceVersion,
+        decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
+        ...riskClock,
+      }),
+    ),
+    technicians: createTechnicianIdentityAdapter(supply),
   });
 }
 
@@ -253,9 +267,9 @@ export function createTechnicianIdentityAdapter(
  * read per call whatever the number of regions asked. Fulfillment never reads Home Intelligence's
  * tables. A region the answer does not list is absent; a failure propagates: the technician's query
  * reads it as "unknown" (UTC is shown), and the booking rule (FIX-FUL-006) offers nothing and refuses a
- * booking `FULFILLMENT_PORT_UNAVAILABLE`; never a default zone. The compositions build it over Home
- * Intelligence composed on the decision pool, because the create command reads it inside its request
- * transaction (ADR-0011 P1).
+ * booking `FULFILLMENT_PORT_UNAVAILABLE`; never a default zone. Wired by `fixora-api` only (no job reads
+ * it), over Home Intelligence composed on the decision pool, because the create command reads it inside
+ * its request transaction (ADR-0011 P1); kept here so the composition stays one module.
  */
 export function createRegionTimeZoneAdapter(home: {
   readonly listMarkets: () => Promise<{

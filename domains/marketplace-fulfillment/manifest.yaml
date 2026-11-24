@@ -95,12 +95,58 @@ sync_dependencies:
   - Trust & Risk for blocks/policy.
   - Geospatial for distance/route/zone.
   - Service Execution to create work-order handoff after assignment.
-# ADR-0011 S2 and Verification ("Declared ports"): the synchronous cross-domain calls this domain
-# makes through a port of its own under src/application/ports/, implemented by a composition-root
-# adapter. Checked by scripts/validate-workspace.mjs (REPO_DOMAIN_MANIFEST_PORT) and by
-# ARCH_DOMAIN_CYCLE. FIX-TECH-020 declares the first (section 11, amendment of 2026-11-24); the ports
-# composed earlier (policy, candidate pool, technician identity) are not listed here by this change.
+# ADR-0011 S2 and Verification ("Declared ports"; FIX-FUL-009 review M2, and the Wave 4 port graph
+# amendment of ADR-0011): the synchronous cross-domain calls this domain makes, each through a port
+# under src/application/ports/ that the shared composition module (apps/api/src/composition/
+# fulfillment.ts and its identical twin in apps/worker) implements over the provider's facade or reader
+# on the decision pool. Declared here for the first time: the ports of FIX-FUL-002 (policy, candidate
+# pool, technician identity) were undeclared until now; the candidate pool's sources are one port each.
+# FIX-TECH-020's RegionTimeZone (section 11, amendment of 2026-11-24) is composed by fixora-api only.
 ports:
+  - port: TradeCandidates
+    provider: marketplace-supply
+    operation: ListEligibleTechnicians
+    kind: query
+  - port: TechnicianMatchingFacts
+    provider: marketplace-supply
+    operation: GetTechnicianEligibility
+    kind: query
+  - port: TechnicianEligibility
+    provider: marketplace-supply
+    operation: GetTechnicianEligibility
+    kind: query
+  - port: ComplianceRequirements
+    provider: trust-risk
+    operation: GetComplianceRequirements
+    kind: query
+  - port: EligibilityBlockState
+    provider: trust-risk
+    operation: GetEligibilityBlockState
+    kind: query
+  - port: ServiceRegion
+    provider: home-intelligence
+    operation: GetGeographyPath
+    kind: query
+  - port: FulfillmentPolicy
+    provider: trust-risk
+    operation: EvaluatePolicy
+    kind: command
+  - port: FulfillmentPolicyPreview
+    provider: trust-risk
+    operation: PreviewPolicy
+    kind: query
+  - port: DecidedPolicyValues
+    provider: trust-risk
+    operation: GetPolicyVersion
+    kind: query
+  - port: TechnicianIdentity
+    provider: marketplace-supply
+    operation: GetMyTechnician
+    kind: query
+  - port: TechnicianAffiliation
+    provider: marketplace-supply
+    operation: GetTechnician
+    kind: query
   - port: RegionTimeZone
     provider: home-intelligence
     operation: ListMarkets

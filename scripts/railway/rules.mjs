@@ -222,6 +222,7 @@ export const SECTION_SOURCES = Object.freeze({
   supplyExpirySection: 'apps/worker/src/supply-config.ts',
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
   organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
+  fulfillmentMatchingSection: 'apps/worker/src/fulfillment-config.ts',
 });
 
 /**
@@ -699,6 +700,10 @@ function checkVariables(service, context, keys) {
       ) {
         fail('RAILWAY_VARIABLE_INVALID', `${key} is outside its section's integer bounds`);
       }
+    }
+    // FIX-FUL-009 D-2: a boolean key holds exactly true or false, as its section reads it
+    if (field?.kind === 'boolean' && value !== 'true' && value !== 'false') {
+      fail('RAILWAY_VARIABLE_INVALID', `${key} is not true or false`);
     }
   }
   for (const key of keys.required) {
