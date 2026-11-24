@@ -41,8 +41,10 @@ import {
  * both schemas, the rest is applied, and the plan finds nothing pending and no drift while every
  * row reads back unchanged. Since FIX-SVC-001 (D-26) it proves the same for the service foundation:
  * a Wave 4 Fulfillment aggregate written below the `service-foundation` file reads back unchanged
- * after it, and the `service` schema is created empty. Fails closed without the variable; nothing is
- * skipped.
+ * after it, and the `service` schema is created empty. Since FIX-ENG-001 (D-25) it proves the same
+ * for the engagement foundation: a Wave 5 Service Execution aggregate and a Customer & Identity
+ * preference written below the `engagement-foundation` file read back unchanged after it, and the
+ * `engagement` schema is created empty. Fails closed without the variable; nothing is skipped.
  */
 const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
@@ -482,6 +484,110 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
            FROM information_schema.tables WHERE table_schema = 'service'`,
         ),
       ).toEqual([{ tables: '12', rows: '0' }]);
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('FIX-ENG-001 D-25: a Wave 5 Service Execution aggregate and an Identity preference stored before the engagement foundation survive it, with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const foundation = bundled.files.findIndex((file) =>
+      file.fileName.endsWith('_engagement-foundation.sql'),
+    );
+    expect(foundation).toBeGreaterThan(0);
+    const before = bundled.files.slice(0, foundation);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-before-engagement-'));
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of before) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(before.map((file) => file.version));
+      expect(
+        await ta().rows("SELECT to_regclass('engagement.notifications') IS NULL AS absent"),
+      ).toEqual([{ absent: true }]);
+
+      // a Wave 5 work order in progress with its first scope and a finding, and a homeowner's
+      // communication preference, written by raw SQL
+      const ids = {
+        workOrder: randomUUID(),
+        technician: randomUUID(),
+        scope: randomUUID(),
+        finding: randomUUID(),
+        user: randomUUID(),
+      };
+      const statements: readonly (readonly [string, readonly (string | null)[]])[] = [
+        [
+          `INSERT INTO service.work_orders (id, service_request_id, assignment_id, technician_id, state)
+           VALUES ($1, $2, $3, $4, 'IN_PROGRESS')`,
+          [ids.workOrder, randomUUID(), randomUUID(), ids.technician],
+        ],
+        [
+          `INSERT INTO service.scope_versions (id, work_order_id, version_number, work_description,
+             authored_by_technician_id) VALUES ($1, $2, 1, 'Clear the condensate line.', $3)`,
+          [ids.scope, ids.workOrder, ids.technician],
+        ],
+        [
+          `INSERT INTO service.technician_findings (id, work_order_id, technician_id, description,
+             observed_at) VALUES ($1, $2, $3, 'The drain line is blocked.', now())`,
+          [ids.finding, ids.workOrder, ids.technician],
+        ],
+        [`INSERT INTO identity.users (id, status) VALUES ($1, 'ACTIVE')`, [ids.user]],
+        [
+          `INSERT INTO identity.communication_preferences (user_id, channel, topic, enabled)
+           VALUES ($1, 'email', 'service_updates', true)`,
+          [ids.user],
+        ],
+      ];
+      for (const [sql, params] of statements) await ta().rows(sql, params);
+      const snapshot = async () => ({
+        work_orders: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          [ids.workOrder],
+        ),
+        scope_versions: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM service.scope_versions t WHERE work_order_id = $1',
+          [ids.workOrder],
+        ),
+        technician_findings: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM service.technician_findings t WHERE work_order_id = $1',
+          [ids.workOrder],
+        ),
+        communication_preferences: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM identity.communication_preferences t WHERE user_id = $1',
+          [ids.user],
+        ),
+      });
+      const stored = await snapshot();
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(foundation).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+      expect(await snapshot()).toEqual(stored);
+      // the engagement schema is created empty: nothing is projected or backfilled from Identity
+      expect(
+        await ta().rows<{ tables: string; rows: string }>(
+          `SELECT count(*)::text AS tables,
+                  ((SELECT count(*) FROM engagement.notifications)
+                   + (SELECT count(*) FROM engagement.preference_projections)
+                   + (SELECT count(*) FROM engagement.reviews))::text AS rows
+           FROM information_schema.tables WHERE table_schema = 'engagement'`,
+        ),
+      ).toEqual([{ tables: '8', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
