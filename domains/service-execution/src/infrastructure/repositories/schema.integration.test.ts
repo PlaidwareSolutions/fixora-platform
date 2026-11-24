@@ -32,7 +32,7 @@ const ENTITY_TABLES = Object.freeze({
   TechnicianCompletion: 'technician_completions',
   CustomerSignoff: 'customer_signoffs',
   ServiceOutcome: 'service_outcomes',
-  // FIX-SVC-002 review M3 (migration 0058; OD-W5-06): not a section 3 entity, a work-order child
+  // FIX-SVC-002 review M3 (migration `_service-rejection-path-and-completion-decision.sql`; OD-W5-06): not a section 3 entity, a work-order child
   RejectionPathChoice: 'rejection_path_choices',
 } as const);
 

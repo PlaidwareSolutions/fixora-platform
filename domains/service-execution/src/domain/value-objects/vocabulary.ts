@@ -68,7 +68,7 @@ export type EvidenceRetentionPolicy = (typeof EVIDENCE_RETENTION_POLICIES)[numbe
 /**
  * OD-W5-06 option A (FIX-SVC-002 review M3): the path after a rejected scope change the technician
  * records and a person confirms: continue under the last authorised scope, or stop. Held equal to
- * `rejection_path_choices_choice_check` of migration 0058.
+ * `rejection_path_choices_choice_check` of migration `_service-rejection-path-and-completion-decision.sql`.
  */
 export const REJECTION_PATHS = Object.freeze(['RESUME', 'CANCEL'] as const);
 export type RejectionPath = (typeof REJECTION_PATHS)[number];

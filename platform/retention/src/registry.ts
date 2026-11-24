@@ -281,7 +281,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'The final outcome of a work order, with an optional summary (append only).',
   ),
-  // FIX-SVC-002 review M3 (migration 0058): the path after a rejected scope change (OD-W5-06)
+  // FIX-SVC-002 review M3 (migration `_service-rejection-path-and-completion-decision.sql`): the path after a rejected scope change (OD-W5-06)
   serviceRecord(
     'service-rejection-path-choice',
     'service.rejection_path_choices',

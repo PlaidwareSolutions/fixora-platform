@@ -32,7 +32,7 @@ entered after a rejected scope change or, by OD-SVC-003-01 option N (decided 202
 `supersedeWorkOrder` before `IN_PROGRESS` once Fulfillment has ended the assignment and reassigned
 the request (the interim predicate of the review round: the old assignment ended and the request's
 live assignment was made after that end). The review round added the path after a rejected scope
-change (migration 0058; `RecordRejectionPathChoice`, `ConfirmRejectionPath`), the live-assignment
+change (migration `_service-rejection-path-and-completion-decision.sql`; `RecordRejectionPathChoice`, `ConfirmRejectionPath`), the live-assignment
 check on every technician and homeowner action, and the declared policy
 `service.completion-evidence` (`src/policies/`) that `CompleteWork` evaluates through Trust & Risk.
 Events are FIX-SVC-004's: the commands hand their transition records to the pending

@@ -308,14 +308,14 @@ describe('FIX-SVC-001: the ScopeChange aggregate', () => {
     expect(
       await direct('DELETE FROM service.scope_changes WHERE id = $1', [change.id]),
     ).toMatchObject({ constraint: 'scope_changes_no_delete' });
-    // CASCADE since 0058 (rejection_path_choices references a change): the table's own trigger fires first
+    // CASCADE since the rejection-path migration (rejection_path_choices references a change): the table's own trigger fires first
     expect(await direct('TRUNCATE service.scope_changes CASCADE')).toEqual({
       code: 'DATABASE_CONSTRAINT_VIOLATION',
       constraint: 'scope_changes_no_delete',
     });
   });
 
-  describe('the path after a rejection (FIX-SVC-002 review M3; migration 0058)', () => {
+  describe('the path after a rejection (FIX-SVC-002 review M3; migration `_service-rejection-path-and-completion-decision.sql`)', () => {
     async function rejectedChange(tx: Transaction) {
       const pending = await pendingChange(tx);
       const decided = await repo.decideScopeChange(tx, {

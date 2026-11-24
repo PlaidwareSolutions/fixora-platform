@@ -672,6 +672,11 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       party = seedAssignment(world, { appointmentState: 'ARRIVED' });
       id = await inProgress(party);
       expect(await codeOf(ask(party, id))).toBe('SERVICE_STORAGE_UNAVAILABLE');
+      // review m3 (c): with neither, the stable configuration refusal comes first
+      fresh({ store: false, limits: false });
+      party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      id = await inProgress(party);
+      expect(await codeOf(ask(party, id))).toBe('SERVICE_EVIDENCE_LIMITS_NOT_SET');
     });
   });
 

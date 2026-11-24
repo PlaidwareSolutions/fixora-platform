@@ -172,13 +172,13 @@ export interface TechnicianCompletion {
 export interface NewTechnicianCompletion {
   readonly completedByTechnicianId: string;
   readonly completedAt: Date;
-  /** The policy decision that allowed it (migration 0058); the command always writes it. */
+  /** The policy decision that allowed it (migration `_service-rejection-path-and-completion-decision.sql`); the command always writes it. */
   readonly policyDecisionId?: string | null;
 }
 
 /**
  * The technician's recorded path after a rejected scope change and its confirmation by a person
- * (OD-W5-06 option A; FIX-SVC-002 review M3; migration 0058): one per rejected change.
+ * (OD-W5-06 option A; FIX-SVC-002 review M3; migration `_service-rejection-path-and-completion-decision.sql`): one per rejected change.
  */
 export interface RejectionPathChoice {
   readonly id: string;

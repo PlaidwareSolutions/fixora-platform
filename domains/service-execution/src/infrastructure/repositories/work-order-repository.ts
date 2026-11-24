@@ -457,7 +457,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       return Object.freeze({ completion: toCompletion(row), workOrderVersion });
     },
 
-    // the path after a rejected change (OD-W5-06; migration 0058) ---------------------------------
+    // the path after a rejected change (OD-W5-06; migration `_service-rejection-path-and-completion-decision.sql`) ---------------------------------
 
     async recordRejectionPathChoice(tx: Transaction, workOrderId, expectedVersion, input) {
       const operation = 'recordRejectionPathChoice';

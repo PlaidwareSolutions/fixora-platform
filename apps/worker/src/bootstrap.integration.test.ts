@@ -312,7 +312,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-technician-completion',
         'service-customer-signoff',
         'service-outcome',
-        // FIX-SVC-002 review M3 (migration 0058)
+        // FIX-SVC-002 review M3 (migration `_service-rejection-path-and-completion-decision.sql`)
         'service-rejection-path-choice',
         'service-aggregate-operation',
       ],

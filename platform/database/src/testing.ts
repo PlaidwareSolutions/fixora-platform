@@ -41,7 +41,7 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0058_service-rejection-path-and-completion-decision.sql (FIX-SVC-002; provisional number)
+  // _service-rejection-path-and-completion-decision.sql (FIX-SVC-002; provisional number)
   'service.rejection_path_choices',
   // 0053_service-foundation.sql (FIX-SVC-001), referencing tables before the tables they reference
   'service.aggregate_operations',
@@ -195,7 +195,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
-  // 0058 (FIX-SVC-002; provisional number)
+  // _service-rejection-path-and-completion-decision.sql (FIX-SVC-002; provisional number)
   'service.rejection_path_choices_guard()',
   // 0053 (FIX-SVC-001)
   'service.completion_evidence_guard()',

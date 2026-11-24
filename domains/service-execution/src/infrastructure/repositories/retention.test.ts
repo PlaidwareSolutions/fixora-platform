@@ -15,7 +15,7 @@ import { describe, expect, test } from 'vitest';
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-// every migration this domain owns (FIX-SVC-001's 0053, FIX-SVC-002's 0058, ...)
+// every migration this domain owns (FIX-SVC-001's foundation, FIX-SVC-002's rejection path, ...)
 const sql = readdirSync(migrations)
   .filter((name) => name.endsWith('.sql'))
   .map((name) => readFileSync(`${migrations}${name}`, 'utf8'))
@@ -25,7 +25,7 @@ const tables = [...sql.matchAll(/^CREATE TABLE (service\.[a-z_]+) \(/gm)].map((m
 const service = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('service.'));
 
 describe('FIX-SVC-001 D-14: one deferred retention class per service table', () => {
-  test('the migrations create the thirteen tables (0058 adds the rejection path choices)', () => {
+  test('the migrations create the thirteen tables (the rejection-path migration adds the choices)', () => {
     expect(tables).toHaveLength(13);
   });
 
