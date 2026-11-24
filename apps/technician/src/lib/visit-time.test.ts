@@ -9,6 +9,8 @@ import {
   START_STEP_MINUTES,
   isWindowRefusal,
   offerStarts,
+  refusalIsForTheJob,
+  sentMinutesOf,
   windowFor,
   resolvesSchedule,
   sendSchedule,
@@ -163,11 +165,50 @@ describe('the offered starts (lead ruling items 1 and 3)', () => {
       120,
       at('2030-01-05T14:45:00Z'),
     );
+    // review m4: the meeting's own (clipped) start and its latest fitting start are offered too
     expect(offer.kind === 'starts' && offer.starts.map((s) => new Date(s).toISOString())).toEqual([
+      '2030-01-05T14:45:00.000Z',
       '2030-01-05T15:00:00.000Z',
       '2030-01-05T15:30:00.000Z',
       '2030-01-05T16:00:00.000Z',
     ]);
+  });
+
+  it('review m4: a meeting off the step marks that holds exactly one window offers it, never no_fit', () => {
+    const offer = offerStarts([w('2030-01-05T14:10:00Z', '2030-01-05T16:10:00Z')], open, 120, now);
+    expect(offer.kind === 'starts' && offer.starts.map((s) => new Date(s).toISOString())).toEqual([
+      '2030-01-05T14:10:00.000Z',
+    ]);
+    const late = offerStarts([w('2030-01-05T14:10:00Z', '2030-01-05T16:50:00Z')], open, 120, now);
+    expect(late.kind === 'starts' && late.starts.map((s) => new Date(s).toISOString())).toEqual([
+      '2030-01-05T14:10:00.000Z',
+      '2030-01-05T14:30:00.000Z',
+      '2030-01-05T14:50:00.000Z',
+    ]);
+  });
+
+  it('review m5: starts whose window overlaps one of my live appointments are hidden; all hidden is all_busy', () => {
+    const busy = [{ startsAt: '2030-01-05T16:00:00Z', endsAt: '2030-01-05T18:00:00Z' }];
+    const offer = offerStarts(home, open, 120, now, busy);
+    expect(offer.kind === 'starts' && offer.starts.map((s) => new Date(s).toISOString())).toEqual([
+      '2030-01-05T14:00:00.000Z',
+    ]);
+    const all = [{ startsAt: '2030-01-05T13:00:00Z', endsAt: '2030-01-05T19:00:00Z' }];
+    expect(offerStarts(home, open, 120, now, all).kind).toBe('all_busy');
+  });
+
+  it('review M1: a refusal no other start can cure', () => {
+    const sent = { starts_at: '2030-01-05T15:00:00.000Z', ends_at: '2030-01-05T17:00:00.000Z' };
+    expect(sentMinutesOf(sent)).toBe(120);
+    expect(refusalIsForTheJob({ kind: 'window_rules_sooner' }, 120, 120)).toBe(true);
+    expect(refusalIsForTheJob({ kind: 'window_rules_later' }, 120, 120)).toBe(true);
+    expect(refusalIsForTheJob({ kind: 'window_length' }, 120, 120)).toBe(true);
+    // a stale or tampered length: another choice (with the length read again) can cure it
+    expect(refusalIsForTheJob({ kind: 'window_length' }, 60, 120)).toBe(false);
+    expect(refusalIsForTheJob({ kind: 'window_length' }, 120, null)).toBe(false);
+    for (const kind of ['window_past', 'window_outside_homeowner', 'overlap'] as const) {
+      expect(refusalIsForTheJob({ kind }, 120, 120)).toBe(false);
+    }
   });
 
   it('names the empty side: no homeowner time left, no overlap, overlap too short', () => {

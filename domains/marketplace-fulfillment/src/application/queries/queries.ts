@@ -461,15 +461,13 @@ export async function technicianAppointmentView(
     { side: 'TECHNICIAN', isParty: true, permitted },
     gathered.reschedule,
   );
-  // FIX-TECH-020: the arrival length and the zone, after the transaction closed (review M3)
+  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
+  // stated here (review m1): no screen reads it from this read, and asking it would need a second
+  // preview beside the allowance's
   const { request } = gathered.visit;
-  const arrival = await arrivalMinutesByRequest(runtime, [
-    { request, windows: gathered.reschedule.homeownerWindows },
-  ]);
   const zone = await timeZonesByRegion(zones, [request.serviceRegionId]);
   return Object.freeze({
     ...toTechnicianAppointmentDto(gathered.visit.appointment, allowed),
-    arrival_window_minutes: arrival.get(request.id) ?? null,
     time_zone:
       request.serviceRegionId === null ? null : (zone.get(request.serviceRegionId) ?? null),
   });

@@ -135,8 +135,6 @@ export const toHomeownerAppointmentDto = (
 /** What the assigned technician may do now (FIX-TECH-004 D3, FIX-TECH-005 D2): the server's words. */
 export interface TechnicianAppointmentDto extends AppointmentDto {
   readonly allowed_actions: readonly VisitAction[];
-  /** FIX-TECH-020: on the technician's single read only (never on a list row). */
-  readonly arrival_window_minutes?: number | null;
   /** FIX-TECH-020: on the technician's single read only; display only. */
   readonly time_zone?: string | null;
 }

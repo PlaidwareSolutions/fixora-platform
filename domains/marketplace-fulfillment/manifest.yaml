@@ -90,6 +90,16 @@ sync_dependencies:
   - Trust & Risk for blocks/policy.
   - Geospatial for distance/route/zone.
   - Service Execution to create work-order handoff after assignment.
+# ADR-0011 S2 and Verification ("Declared ports"): the synchronous cross-domain calls this domain
+# makes through a port of its own under src/application/ports/, implemented by a composition-root
+# adapter. Checked by scripts/validate-workspace.mjs (REPO_DOMAIN_MANIFEST_PORT) and by
+# ARCH_DOMAIN_CYCLE. FIX-TECH-020 declares the first (section 11, amendment of 2026-11-24); the ports
+# composed earlier (policy, candidate pool, technician identity) are not listed here by this change.
+ports:
+  - port: RegionTimeZone
+    provider: home-intelligence
+    operation: ListMarkets
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

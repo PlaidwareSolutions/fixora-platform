@@ -17,7 +17,15 @@ const request = (id: string, scope: Record<string, unknown> | null): ServiceRequ
     requestedAt: new Date('2026-11-10T09:00:00Z'),
   }) as unknown as ServiceRequest;
 
-function runtime(values: Record<string, unknown> = { arrivalWindowMinutes: 120 }) {
+const VALUES = {
+  bookableTradeCodes: ['PLUMBING'],
+  arrivalWindowMinutes: 120,
+  leadDays: 1,
+  horizonDays: 14,
+  maxReschedulesPerSide: 2,
+};
+
+function runtime(values: Record<string, unknown> = VALUES) {
   const previews: unknown[] = [];
   let reads = 0;
   const rt = {
@@ -42,7 +50,7 @@ function runtime(values: Record<string, unknown> = { arrivalWindowMinutes: 120 }
 }
 
 describe('the arrival length of a page (FIX-TECH-020)', () => {
-  it('one preview per distinct scope (key order ignored), one values read per version; the version value whatever the outcome', async () => {
+  it('one preview per distinct scope (key order ignored), one values read per version; the length when the version allows the request', async () => {
     const { rt, previews, reads } = runtime();
     const got = await arrivalMinutesByRequest(rt, [
       { request: request('a', { geography: { market: 'm', country: 'US' } }), windows: [window] },
@@ -66,7 +74,7 @@ describe('the arrival length of a page (FIX-TECH-020)', () => {
       { request: request('ok', { geography: {} }), windows: [window] },
     ]);
     expect(got.get('none')).toBeNull();
-    expect(got.get('empty')).toBe(120);
+    expect(got.get('empty')).toBeNull(); // the command could not evaluate it either (review M1)
     expect(got.get('ok')).toBe(120);
     expect(previews).toHaveLength(1);
   });
@@ -85,6 +93,37 @@ describe('the arrival length of a page (FIX-TECH-020)', () => {
     expect(
       (await arrivalMinutesByRequest({ policy: undefined } as never, entries)).get('a'),
     ).toBeNull();
+  });
+});
+
+describe('review M1: a version that denies the request states no length', () => {
+  it('too soon, too far and too short are null, by the policy own evaluation, with no extra call', async () => {
+    const entries = [{ request: request('a', { geography: {} }), windows: [window] }];
+    // the window starts 48 hours after the request: a three-day lead is too soon
+    for (const values of [
+      { ...VALUES, leadDays: 3 },
+      { ...VALUES, horizonDays: 1, leadDays: 0 },
+      { ...VALUES, arrivalWindowMinutes: 600 },
+    ]) {
+      const { rt, previews, reads } = runtime(values);
+      expect((await arrivalMinutesByRequest(rt, entries)).get('a')).toBeNull();
+      expect([previews.length, reads()]).toEqual([1, 1]);
+    }
+  });
+
+  it('per request within one scope: one allowed, one denied', async () => {
+    const late = {
+      ...window,
+      startsAt: new Date('2026-11-30T09:00:00Z'),
+      endsAt: new Date('2026-11-30T17:00:00Z'),
+    } as unknown as AvailabilityWindowRecord;
+    const { rt, previews } = runtime();
+    const got = await arrivalMinutesByRequest(rt, [
+      { request: request('ok', { geography: {} }), windows: [window] },
+      { request: request('far', { geography: {} }), windows: [late] },
+    ]);
+    expect([got.get('ok'), got.get('far')]).toEqual([120, null]);
+    expect(previews).toHaveLength(1);
   });
 });
 

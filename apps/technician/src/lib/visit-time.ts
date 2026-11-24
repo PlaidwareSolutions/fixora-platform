@@ -88,17 +88,30 @@ export type Offer =
   /** The homeowner's remaining times and the technician's availability do not meet. */
   | { readonly kind: 'no_overlap' }
   /** They meet, but no arrival window of the stated length fits inside a meeting. */
-  | { readonly kind: 'no_fit' };
+  | { readonly kind: 'no_fit' }
+  /** Windows fit, but each overlaps another appointment of the technician (a display hint, review m5). */
+  | { readonly kind: 'all_busy' };
+
+/** An appointment window of the technician's own, used only to hide clashing starts (review m5). */
+export interface BusyWindow {
+  readonly startsAt: string;
+  readonly endsAt: string;
+}
 
 /**
- * What the form can offer (item 3 of the lead ruling): each refusal names the empty side in neutral
- * words; no number is restated.
+ * What the form can offer (lead ruling item 3; review m4 and m5): every step mark inside a meeting
+ * where the whole window fits, plus the meeting's own start and its latest fitting start when those
+ * fall off the step marks, so a meeting that holds a window is never reported as not fitting; none
+ * before the device's now; and, as a display hint only, none whose window overlaps one of the
+ * technician's own live appointments (the server stays the authority on the overlap). Each empty
+ * result names its side in neutral words; no number is restated.
  */
 export function offerStarts(
   homeowner: readonly JobWindow[],
   availability: readonly JobWindow[],
   arrivalMinutes: number,
   nowMs: number,
+  busy: readonly BusyWindow[] = [],
 ): Offer {
   if (!homeowner.some((h) => Number.isFinite(ms(h.endsAt)) && ms(h.endsAt) > nowMs)) {
     return { kind: 'no_homeowner_time' };
@@ -106,19 +119,22 @@ export function offerStarts(
   const ranges = candidateRanges(homeowner, availability, nowMs);
   if (ranges.length === 0) return { kind: 'no_overlap' };
   const length = arrivalMinutes * 60_000;
-  const starts = new Set<number>();
+  const fitting = new Set<number>();
   for (const range of ranges) {
     const from = Math.max(ms(range.startsAt), nowMs);
-    for (
-      let at = Math.ceil(from / STEP_MS) * STEP_MS;
-      at + length <= ms(range.endsAt);
-      at += STEP_MS
-    ) {
-      starts.add(at);
-    }
+    const last = ms(range.endsAt) - length;
+    if (last < from) continue;
+    fitting.add(from);
+    fitting.add(last);
+    for (let at = Math.ceil(from / STEP_MS) * STEP_MS; at <= last; at += STEP_MS) fitting.add(at);
   }
-  if (starts.size === 0) return { kind: 'no_fit' };
-  return { kind: 'starts', starts: Object.freeze([...starts].sort((a, b) => a - b)) };
+  if (fitting.size === 0) return { kind: 'no_fit' };
+  const taken = busy
+    .map((b) => ({ from: ms(b.startsAt), to: ms(b.endsAt) }))
+    .filter((b) => Number.isFinite(b.from) && Number.isFinite(b.to) && b.to > b.from);
+  const free = [...fitting].filter((at) => !taken.some((b) => at < b.to && b.from < at + length));
+  if (free.length === 0) return { kind: 'all_busy' };
+  return { kind: 'starts', starts: Object.freeze(free.sort((a, b) => a - b)) };
 }
 
 /** The request body for a chosen start: the end is the start plus the server's arrival length. */
@@ -307,3 +323,25 @@ export const resolvesSchedule = (settled: ScheduleSettled): boolean =>
 /** A refusal of the window: the job is read again and the person is returned to the choice (review 4). */
 export const isWindowRefusal = (settled: ScheduleSettled): boolean =>
   settled.kind.startsWith('window_') || settled.kind === 'overlap';
+
+/**
+ * Review M1: a refusal that no other start can cure. The booking rules' two reasons are about the
+ * homeowner's stored times, and a length refusal of a window that WAS the stated length means the
+ * rules refuse this job as it stands (for example a homeowner window shorter than the length). Those
+ * do not return the person to the same choice; they are told to contact Fixora.
+ */
+export function refusalIsForTheJob(
+  settled: ScheduleSettled,
+  sentMinutes: number,
+  statedMinutes: number | null,
+): boolean {
+  if (settled.kind === 'window_rules_sooner' || settled.kind === 'window_rules_later') return true;
+  return (
+    settled.kind === 'window_length' && statedMinutes !== null && sentMinutes === statedMinutes
+  );
+}
+
+/** The length in whole minutes of a sent window (NaN when it does not parse). */
+export function sentMinutesOf(payload: Readonly<Record<string, unknown>>): number {
+  return (Date.parse(String(payload.ends_at)) - Date.parse(String(payload.starts_at))) / 60_000;
+}

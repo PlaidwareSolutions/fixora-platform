@@ -91,8 +91,10 @@ describe('the job list (FIX-TECH-020 D-2 to D-4)', () => {
     expect(JSON.stringify(job)).not.toMatch(/Hostile|Pat|88888888/);
   });
 
-  it('the arrival length is a whole number of minutes from 1 to a day, else none; an empty zone is none', () => {
-    for (const bad of [0, -5, 1.5, 24 * 60 + 1, '120', null, Number.NaN]) {
+  it('the arrival length is a whole number of minutes, at least 1, else none; an empty zone is none', () => {
+    // review m6: the contract bounds it below only; a long length is kept as stated
+    expect(toJob(item({ arrival_window_minutes: 24 * 60 + 1 })).arrivalMinutes).toBe(1441);
+    for (const bad of [0, -5, 1.5, '120', null, Number.NaN]) {
       expect(toJob({ ...item(), arrival_window_minutes: bad } as never).arrivalMinutes).toBeNull();
     }
     expect(toJob(item({ arrival_window_minutes: 90 })).arrivalMinutes).toBe(90);

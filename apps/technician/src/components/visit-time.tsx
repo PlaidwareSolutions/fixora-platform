@@ -6,6 +6,7 @@ import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } fr
 
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
 import { useServices } from '../lib/app-context';
+import { loadAppointments } from '../lib/appointments';
 import { type JobView, findMyJob } from '../lib/jobs';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -15,7 +16,9 @@ import {
   isWindowRefusal,
   loadOwnAvailability,
   offerStarts,
+  refusalIsForTheJob,
   resolvesSchedule,
+  sentMinutesOf,
   sendSchedule,
   settleSchedule,
   windowFor,
@@ -76,6 +79,8 @@ export type Visit =
       readonly settled: ScheduleSettled;
       /** `changed`: the job as the server lists it now, or absent when it no longer does. */
       readonly reread?: JobView | null | undefined;
+      /** Review M1: a window refusal no other start can cure (the rules refuse this job as it stands). */
+      readonly forJob?: boolean;
     };
 
 export interface VisitHandlers {
@@ -108,8 +113,10 @@ const TITLES: Readonly<Record<ScheduleSettled['kind'], string>> = Object.freeze(
   window_past: 'That start had already passed',
   window_outside_homeowner: "That window is not inside the homeowner's times",
   window_outside_availability: 'That window is not inside your availability',
-  window_rules_sooner: 'That time is sooner than Fixora allows for booking this visit',
-  window_rules_later: 'That time is later than Fixora allows for booking this visit',
+  window_rules_sooner:
+    "The homeowner's times are sooner than Fixora now allows for booking this visit",
+  window_rules_later:
+    "The homeowner's times are later than Fixora now allows for booking this visit",
   window_invalid: 'Fixora did not accept that window',
   overlap: 'That window overlaps another appointment',
   not_eligible: 'Fixora does not allow you to take this visit now',
@@ -350,7 +357,29 @@ function SettledView({
         </>
       );
     default:
-      // the window refusals normally return the person to the choice (the form's notice)
+      if (visit.forJob === true) {
+        // review M1: no other start would be accepted, so the person is not sent back to choose
+        const rulesLength = settled.kind === 'window_length';
+        return (
+          <>
+            <Result
+              kind={rulesLength ? 'job_not_bookable' : settled.kind}
+              title={rulesLength ? 'Fixora cannot set a visit time for this job right now' : title}
+              focusRef={focusRef}
+            >
+              <p>
+                {rulesLength
+                  ? "Fixora's current booking rules do not allow a visit time for this job at the homeowner's times."
+                  : (WINDOW_BODY[settled.kind] ?? '')}{' '}
+                {NOTHING} Choosing another time would not change this. Contact Fixora about this
+                job.
+              </p>
+            </Result>
+            {BACK}
+          </>
+        );
+      }
+      // the other window refusals return the person to the choice (the form's notice)
       return (
         <>
           <Result kind={settled.kind} title={title} focusRef={focusRef}>
@@ -404,13 +433,21 @@ function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }>
       ? "None of the homeowner's times for this job is still ahead, so there is no time to offer."
       : offer.kind === 'no_overlap'
         ? "Your availability does not overlap the homeowner's times for this job."
-        : "Your availability and the homeowner's times overlap, but not for long enough to fit an arrival window.";
+        : offer.kind === 'all_busy'
+          ? 'Every time that fits overlaps another appointment of yours.'
+          : "Your availability and the homeowner's times overlap, but not for long enough to fit an arrival window.";
   return (
     <section className="state" data-state={`visit_${offer.kind}`} aria-labelledby="no-offer">
       <h2 id="no-offer">No time to offer</h2>
       <p>{body}</p>
       {offer.kind === 'no_homeowner_time' ? (
         <p>Contact Fixora about this job.</p>
+      ) : offer.kind === 'all_busy' ? (
+        <p>
+          <Link href={ROUTES.schedule} data-testid="visit-to-schedule">
+            See your schedule
+          </Link>
+        </p>
       ) : (
         <p>{TO_AVAILABILITY}</p>
       )}
@@ -800,6 +837,9 @@ function VisitContent({
   }
 }
 
+/** The appointment states the server's calendar check counts as occupying (a display hint, review m5). */
+const LIVE_STATES: ReadonlySet<string> = new Set(['SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED']);
+
 const sentOf = (payload: Readonly<Record<string, unknown>>): SentWindow => ({
   startsAt: String(payload.starts_at),
   endsAt: String(payload.ends_at),
@@ -848,6 +888,17 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       }
       if (settled.kind === 'scheduled') {
         reporter.report({ kind: 'funnel', name: 'visit_time_confirmed', route });
+      }
+      if (
+        refusalIsForTheJob(
+          settled,
+          sentMinutesOf(intent.payload),
+          jobRef.current?.arrivalMinutes ?? null,
+        )
+      ) {
+        // review M1: no other start can cure it: say so, never loop back to the same choice
+        show({ phase: 'settled', zone, settled, forJob: true });
+        return;
       }
       if (isWindowRefusal(settled)) {
         // review 4: the job and the server's lists are read again and the person chooses again
@@ -930,12 +981,24 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         show({ phase: 'no_profile', job });
         return;
       }
+      // review m5: the technician's own live appointments hide clashing starts (a display hint only:
+      // the server judges the overlap; a failed read hides nothing)
+      const mine = await loadAppointments(api, correlationId);
+      if (!isLive()) return;
+      const busy =
+        mine.ok && mine.data.kind === 'appointments'
+          ? mine.data.appointments.flatMap((a) =>
+              LIVE_STATES.has(a.state) && a.startsAt !== null && a.endsAt !== null
+                ? [{ startsAt: a.startsAt, endsAt: a.endsAt }]
+                : [],
+            )
+          : [];
       const form: Extract<Visit, { phase: 'form' }> = {
         phase: 'form',
         job,
         zone,
         arrival,
-        offer: offerStarts(job.windows, own.data.windows, arrival, Date.now()),
+        offer: offerStarts(job.windows, own.data.windows, arrival, Date.now(), busy),
         records: own.data.records,
         skipped: own.data.skipped,
         ...(notice === undefined ? {} : { notice }),

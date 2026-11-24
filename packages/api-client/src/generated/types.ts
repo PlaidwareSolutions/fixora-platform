@@ -1712,7 +1712,6 @@ export type TechnicianAppointmentResponse = {
   readonly window_ends_at: string | null;
   readonly version: number;
   readonly allowed_actions: TechnicianAppointmentActions;
-  readonly arrival_window_minutes?: number | null;
   readonly time_zone?: string | null;
 };
 

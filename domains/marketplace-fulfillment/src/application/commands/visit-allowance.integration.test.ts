@@ -315,19 +315,11 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
     expect(built.policy.requests.length).toBe(evaluations);
     expect(built.policy.previews.length).toBeGreaterThan(previews);
     // the preview asks exactly what the technician reschedule asks: no identifier, no window of its own
-    expect(built.policy.previews.at(-2)).toMatchObject({
+    expect(built.policy.previews.at(-1)).toMatchObject({
       policyName: 'fulfillment.scheduling',
       subject: { type: 'service_request', id: visit.requestId },
       context: { urgency: 'STANDARD', windowCount: 1, rescheduleCountBySide: 0 },
     });
-    // FIX-TECH-020: the arrival length is asked as the SCHEDULE command asks (no reschedule count)
-    const arrivalAsk = built.policy.previews.at(-1) as { context: Record<string, unknown> };
-    expect(arrivalAsk).toMatchObject({
-      policyName: 'fulfillment.scheduling',
-      subject: { type: 'service_request', id: visit.requestId },
-      context: { urgency: 'STANDARD', windowCount: 1 },
-    });
-    expect(Object.hasOwn(arrivalAsk.context, 'rescheduleCountBySide')).toBe(false);
   });
 
   test('the words need the permission the route asked for: none held, none listed; the household member and a co-owner are no party', async () => {
@@ -386,10 +378,8 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       'window_starts_at',
     ];
     expect(Object.keys(homeowner).sort()).toEqual([...shared].sort());
-    // FIX-TECH-020: the technician's single read alone carries the arrival length and the zone
-    expect(Object.keys(technician).sort()).toEqual(
-      [...shared, 'arrival_window_minutes', 'time_zone'].sort(),
-    );
+    // FIX-TECH-020: the technician's single read alone carries the zone (review m1: no arrival length here)
+    expect(Object.keys(technician).sort()).toEqual([...shared, 'time_zone'].sort());
   });
 
   test('the current appointment of a request: none before a visit time, the replacement after a reschedule, the cancelled one after a cancel', async () => {
@@ -626,8 +616,8 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       }
       expect(seen.transactions).toBe(1);
       expect(seen.statements).toBeLessThanOrEqual(7);
-      // FIX-TECH-020: one more preview (the arrival length, asked as the schedule command asks)
-      expect(counted.policy.previews.length - previews).toBe(2);
+      // FIX-TECH-020 review m1: no second preview (the single read states no arrival length)
+      expect(counted.policy.previews.length - previews).toBe(1);
       expect(world.calls.assessOne - pool).toBe(1);
       expect(openAtPool).toBe(0);
       // and with the proof the route already made, the identity read is not repeated

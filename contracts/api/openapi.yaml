@@ -21201,10 +21201,6 @@ components:
         window_ends_at: { type: [string, 'null'], format: date-time }
         version: { type: integer }
         allowed_actions: { $ref: '#/components/schemas/TechnicianAppointmentActions' }
-        arrival_window_minutes:
-          description: "FIX-TECH-020, on getTechnicianAppointment only (never on a list row): the decided arrival-window length (minutes) of the scheduling version that applies to this request's stored scope, asked as the scheduling command asks it (its own context builder, a preview that records nothing, the decided values of the version named). A window the technician sends must be exactly this long. Null when no version is active or the value cannot be read: the command would refuse then too."
-          type: [integer, 'null']
-          minimum: 1
         time_zone:
           description: "FIX-TECH-020, on getTechnicianAppointment only: the IANA time zone of the request's service region (its market's zone, read from Home Intelligence), for display only: every instant stays UTC on the wire and every rule compares instants. Null when unknown."
           type: [string, 'null']
