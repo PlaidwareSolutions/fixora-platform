@@ -694,6 +694,22 @@ describe('deploy/railway/development.json', () => {
       context.keys.get('fixora-api').allowed.has('PRIVACY_EXPORT_JOB_INTERVAL_MS'),
       false,
     );
+    // FIX-FUL-009 D-2: the automatic-matching switch, a worker key with a default (off), set to off in
+    // both manifests until the lead's cue turns Staging on (the run sheet, phase 2)
+    assert.equal(
+      context.keys.get('fixora-worker').allowed.has('FULFILLMENT_MATCHING_ENABLED'),
+      true,
+    );
+    assert.equal(
+      context.keys.get('fixora-worker').required.has('FULFILLMENT_MATCHING_ENABLED'),
+      false,
+    );
+    assert.equal(context.keys.get('fixora-api').allowed.has('FULFILLMENT_MATCHING_ENABLED'), false);
+    for (const file of ['development.json', 'staging.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const worker = manifest.services.find((service) => service.name === 'fixora-worker');
+      assert.equal(worker.variables.FULFILLMENT_MATCHING_ENABLED, 'false', file);
+    }
   });
 
   const violations = [
@@ -1129,6 +1145,16 @@ describe('deploy/railway/development.json', () => {
       'a non-integer timeout',
       (m) => (byName(m, 'fixora-api').variables.API_REQUEST_TIMEOUT_MS = '10s'),
       'RAILWAY_VARIABLE_INVALID fixora-api',
+    ],
+    [
+      'FIX-FUL-009: a matching switch that is neither true nor false',
+      (m) => (byName(m, 'fixora-worker').variables.FULFILLMENT_MATCHING_ENABLED = 'on'),
+      'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ],
+    [
+      'FIX-FUL-009: the matching switch on the API, which does not read it',
+      (m) => (byName(m, 'fixora-api').variables.FULFILLMENT_MATCHING_ENABLED = 'false'),
+      'RAILWAY_VARIABLE_UNKNOWN fixora-api',
     ],
     [
       'a health timeout not below the request timeout',

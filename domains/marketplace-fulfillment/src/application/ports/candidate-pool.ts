@@ -2,11 +2,13 @@ import type { EligibilityFinding } from '../../domain/state-machines/eligibility
 
 /**
  * The candidate-pool port (FIX-FUL-002 plan section 8; lead ruling 2026-11-10 on assumption 1).
- * Fulfillment declares what it needs in its own vocabulary; the `apps/api` composition root is the
- * ONLY place that assembles it, calling Supply's pure eligibility check and data read, Trust &
- * Risk's block state and Home Intelligence's coverage, each at depth 1 (ADR-0011 S2, S4, P2), and
- * stamping `evaluatedAt` itself at compute time. No domain facade composes another domain's answer
- * for Fulfillment (mechanical guard: `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`).
+ * Fulfillment declares what it needs in its own vocabulary. Since FIX-FUL-009 (decision D-1) the ONE
+ * assembly behind it is Fulfillment's own `createCandidatePool` (`application/commands/
+ * candidate-assembly.ts`), over the eligibility sources each deployable's composition forwards to
+ * Supply's pure eligibility check and data read, Trust & Risk's block state and requirement set and
+ * Home Intelligence's coverage, each at depth 1 (ADR-0011 S2, S4, P2); it stamps `evaluatedAt` itself
+ * at compute time. No domain facade composes another domain's answer for Fulfillment (mechanical
+ * guard: `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`).
  *
  * Every answer is "unknown" unless proven: a rejection, a timeout, a missing technician, a finding
  * for another request or an `UNDETERMINED` outcome is read as not eligible (ADR-0011 S6). The list
@@ -18,6 +20,13 @@ export interface PoolRequest {
   readonly tradeCode: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
+  /**
+   * FIX-FUL-009 second review item 2: the matching job's mode. A source that could not be READ (Trust &
+   * Risk's requirement set or block state, Home Intelligence's region check) makes the assessment
+   * REJECT, so the job's step rolls back and retries; absent or false, it is read as "not eligible"
+   * (`POLICY` or `ZONE`), as before. Never, in either mode, is an unreadable source a pass.
+   */
+  readonly rejectUnavailable?: boolean;
 }
 
 export interface TimeSpan {

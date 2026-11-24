@@ -1,3 +1,12 @@
+import { MATCHING_SWITCHED_OFF } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  type AppEnvironment,
+  ConfigError,
+  type SectionValues,
+  defineSection,
+  field,
+} from '@fixora/platform-config';
+
 /**
  * The engineering settings of the Fulfillment jobs (FIX-FUL-004 decisions D-10 to D-12; specification
  * section 16 asks the plan for idempotency, retry, timeout, backoff and terminal failure). They are
@@ -27,13 +36,52 @@ export const FULFILLMENT_RETRY_SETTINGS = Object.freeze({
   backoffMaxMs: 15 * MINUTE_MS,
 });
 
+const OWNER = 'FIX-FUL-009';
+const SECTION = 'fulfillment_matching';
+
 /**
- * Whether `fixora-worker` holds the real adapters of cross-domain eligibility (decision D-11). It does
- * not: the single-assembly guard `fulfillment-eligibility-assembly.test.ts` keeps that assembly in
- * `apps/api/src/composition/fulfillment.ts` alone, so the worker composes the fail-closed placeholders
- * and the two matching jobs (`MatchServiceRequest`, `DispatchRetry`) log `deferred` and move nothing.
- * The consumers and `ExpireJobOffers` need no outside port and run for real. Wiring the real
- * adapters needs the lead to widen that guard (hand-off H-2); until then no request is silently
- * escalated or assigned by a worker that cannot decide.
+ * The `fulfillment_matching` configuration category (FIX-FUL-009 decision D-2): whether this worker
+ * runs automatic matching (`MatchServiceRequest` and `DispatchRetry`) or leaves it to staff (the
+ * OD-W4-01 commands, which stay the fallback either way). Off unless set to `true` (absent or `false`:
+ * the two jobs log `deferred` with `MATCHING_SWITCHED_OFF` and move nothing, as before); the offer
+ * expiry and the consumers run either way. It is a switch of this deployment, not a business value:
+ * what matching does is decided by the active policy versions (OD-W4-02, OD-W4-03, OD-W4-14), and with
+ * none active the domain routes a request to a person, never to an offer. **Production refuses `true`**
+ * at start-up: switching matching on there is a later decision of the lead and the owner, never a copied
+ * variable (the requirement's scope excludes production).
  */
-export const FULFILLMENT_MATCHING_WIRED = false;
+export const fulfillmentMatchingSection = defineSection('fulfillment_matching', {
+  FULFILLMENT_MATCHING_ENABLED: field
+    .boolean({
+      description:
+        'Whether the worker matches booked requests and offers them by itself (true) or leaves matching to staff (false, the default); refused as true in production',
+      owner: OWNER,
+    })
+    .withDefault(false),
+});
+
+export type FulfillmentMatchingConfig = SectionValues<typeof fulfillmentMatchingSection.fields>;
+
+/** The reason the matching jobs log while the switch is off (the domain's own constant). */
+export { MATCHING_SWITCHED_OFF };
+
+/** The matching mode of the worker; `true` in production is a configuration error, before anything opens. */
+export function fulfillmentMatchingModeFrom(
+  config: FulfillmentMatchingConfig,
+  environment: AppEnvironment,
+): { readonly wired: boolean; readonly deferredReason: string } {
+  const enabled = config.FULFILLMENT_MATCHING_ENABLED;
+  if (enabled && environment === 'production') {
+    throw new ConfigError([
+      {
+        code: 'CONFIG_INVALID',
+        section: SECTION,
+        key: 'FULFILLMENT_MATCHING_ENABLED',
+        message:
+          'automatic matching is not switched on in production by a variable (FIX-FUL-009 D-2); leave it unset or false',
+        owner: OWNER,
+      },
+    ]);
+  }
+  return Object.freeze({ wired: enabled, deferredReason: MATCHING_SWITCHED_OFF });
+}

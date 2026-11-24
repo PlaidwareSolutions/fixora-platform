@@ -156,6 +156,22 @@ export type {
   PoolRequest,
 } from '../application/ports/candidate-pool.js';
 export { UNAVAILABLE_CANDIDATE_POOL } from '../application/ports/candidate-pool.js';
+// FIX-FUL-009 D-1: the one assembly of cross-domain eligibility, composed by both deployables
+export {
+  type CandidatePoolOptions,
+  ELIGIBILITY_REASON_BLOCKS,
+  blockOfReason,
+  createCandidatePool,
+} from '../application/commands/candidate-assembly.js';
+export type {
+  BlockState,
+  EligibilitySourcesPort,
+  MatchingArea,
+  OutsideEligibilityInputs,
+  RequirementSet,
+  TechnicianMatchingFacts,
+  TradeCandidateList,
+} from '../application/ports/eligibility-sources.js';
 export type {
   FulfillmentPolicyPort,
   PolicyDecision,
@@ -183,7 +199,7 @@ export {
 } from '../application/commands/consumers.js';
 export {
   DISPATCH_RETRY_JOB_NAME,
-  ELIGIBILITY_NOT_WIRED,
+  MATCHING_SWITCHED_OFF,
   EXPIRE_JOB_OFFERS_JOB_NAME,
   JOB_FAILED_REASON,
   MATCH_SERVICE_REQUEST_JOB_NAME,
@@ -699,9 +715,9 @@ export interface FulfillmentWorkerOptions {
   readonly pool?: CandidatePoolPort;
   readonly technicians?: TechnicianIdentityPort;
   /**
-   * Whether the outside ports of cross-domain eligibility are the real adapters (decision D-11).
-   * `fixora-worker` passes `{ wired: false }` until the guard that allows one assembly point is widened;
-   * the matching jobs then log `deferred` and move nothing.
+   * Whether the worker runs automatic matching (FIX-FUL-004 D-11; FIX-FUL-009 D-2). `fixora-worker`
+   * passes its per-environment switch (`FULFILLMENT_MATCHING_ENABLED`) with the real ports of the one
+   * assembly; not `wired`, the matching jobs log `deferred` with `deferredReason` and move nothing.
    */
   readonly matching: MatchingMode;
   readonly jobs: FulfillmentJobSettings;

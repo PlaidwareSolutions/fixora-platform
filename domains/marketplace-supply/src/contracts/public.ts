@@ -26,9 +26,17 @@ export type { ContractorDto, CredentialDto, TechnicianDto } from '../domain/aggr
 export { createMarketplaceSupplyFacade } from '../application/queries/facade.js';
 export type {
   MarketplaceSupplyFacade,
+  OutsideEligibilityInputs,
   TechnicianEligibilityFacts,
+  TechnicianMatchingFacts,
   TradeCandidates,
 } from '../application/queries/facade.js';
+/** FIX-FUL-009 review M3: Supply's own coverage rule, answered through `technicianMatchingFacts`. */
+export {
+  type AreaCoverage,
+  type CoverageArea,
+  coverageOfArea,
+} from '../domain/state-machines/service-area-coverage.js';
 /**
  * The pure eligibility check and its reason vocabulary (FIX-FUL-002): Fulfillment's composition-root
  * adapter evaluates Supply's own rule over inputs it assembles itself, so the rule has one definition.

@@ -50,11 +50,10 @@ import { composeCustomerIdentity } from './composition/customer-identity.js';
 import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   composeFulfillmentApplication,
-  createCandidatePoolAdapter,
-  createFulfillmentPolicyAdapter,
   activeTechnicianIdsOf,
+  composeFulfillmentPorts,
   createRegionTimeZoneAdapter,
-  createTechnicianIdentityAdapter,
+  createServiceRegionCheck,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import {
@@ -80,7 +79,6 @@ import {
   createDeciderScopeAdapter,
   interimAgreementVersion,
   createRequirementsAdapter,
-  createRegionExists,
   createServiceAreaAdapter,
   createStepGateAdapter,
 } from './composition/supply.js';
@@ -127,9 +125,6 @@ export interface ApiBootstrapOptions {
    */
   readonly repositoryRoot?: string;
 }
-
-/** Input hygiene for the candidate list of one trade (not a business value). */
-const FULFILLMENT_CANDIDATE_LIST_LIMIT = 200;
 
 /** The checkout this module runs from: Railway runs the API from the repository checkout. */
 function defaultRepositoryRoot(): string {
@@ -397,10 +392,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       evidenceLimits: settings.evidenceLimits,
     });
-    // FIX-FUL-002 Part A (ADR-0011 S2, S4, P1; lead ruling 2026-11-10): the one assembly point of the
-    // cross-domain eligibility Fulfillment needs. Supply's plain facts, Trust & Risk's requirement set
-    // and block state, and Home Intelligence's region check are each read at depth 1 on the decision
-    // pool; the policy port is Trust & Risk's own facade.
+    // FIX-FUL-002 Part A (ADR-0011 S2, S4, P1; lead ruling 2026-11-10); FIX-FUL-009 D-1: the cross-domain
+    // eligibility Fulfillment needs is assembled once, by Fulfillment's own `createCandidatePool`, over
+    // the sources the shared composition module forwards (the worker composes the identical module).
+    // Supply's plain facts, Trust & Risk's requirement set and block state, and Home Intelligence's
+    // region check are each read at depth 1 on the decision pool; the policy port is Trust & Risk's own
+    // facade.
     // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
     const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
     const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
@@ -409,22 +406,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
-      policy: createFulfillmentPolicyAdapter(trustRiskFacade),
-      technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
-      // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
+      // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only;
+      // API-only wiring, not a port of the shared spread)
       regionTimeZones: createRegionTimeZoneAdapter(homeIntelligence.queries),
-      pool: createCandidatePoolAdapter({
-        supply: fulfillmentSupply,
-        requirements: createComplianceRequirementsReader({
-          database: decisionDatabase,
-          declared: declaredPolicies,
-          logger,
-          telemetry,
-          serviceVersion: identity.service_version,
-        }),
-        blocks: createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
-        regionKnown: createRegionExists(homeGeography),
-        listLimit: FULFILLMENT_CANDIDATE_LIST_LIMIT,
+      // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
+      // composition module's, the same call the worker makes
+      ...composeFulfillmentPorts({
+        decisionDatabase,
+        declared: declaredPolicies,
+        logger,
+        telemetry,
+        serviceVersion: identity.service_version,
       }),
     });
     // FIX-SVC-002 (ADR-0011 S2, P1; plan D-12, D-13): the Service Execution application. Its
@@ -466,7 +458,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         {
           supply: {
             application: supply,
-            regionExists: createRegionExists(homeGeography),
+            regionExists: createServiceRegionCheck(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
           },
           customerIdentity: customerIdentity.application,

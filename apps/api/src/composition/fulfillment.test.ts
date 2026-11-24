@@ -1,11 +1,30 @@
+import {
+  ELIGIBILITY_REASON_BLOCKS,
+  blockOfReason,
+  createCandidatePool,
+} from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  ELIGIBILITY_REASONS,
+  coverageOfArea,
+  evaluateEligibility,
+} from '@fixora/domain-marketplace-supply';
 import { describe, expect, test } from 'vitest';
 
 import {
+  type CandidatePoolDeps,
   createCandidatePoolAdapter,
+  createEligibilitySources,
   createFulfillmentPolicyAdapter,
   createRegionTimeZoneAdapter,
 } from './fulfillment.js';
 
+/**
+ * The shared composition module over FAKE providers (FIX-FUL-002; FIX-FUL-009 D-1 and review M3). The
+ * fake Supply facade answers with Supply's OWN rules (`coverageOfArea`, `evaluateEligibility`) over
+ * fixture rows, as the real facade does over its tables, so these cases exercise the one assembly and
+ * the forwarding, not a copy of a rule. The real providers on PostgreSQL are the port contract suites
+ * (`apps/worker/src/fulfillment-ports.integration.test.ts` for the composition both deployables share).
+ */
 const T = '00000000-0000-4000-8000-000000000001';
 const C = '00000000-0000-4000-8000-0000000000c1';
 const REQUEST = '11111111-1111-4111-8111-111111111111';
@@ -21,9 +40,14 @@ const REQ = {
   postalCode: '77406',
 };
 
-const facts = (over: Record<string, unknown> = {}) => ({
-  technicianId: T,
-  contractorId: C,
+interface Rows {
+  status: string;
+  skillIds: string[];
+  credentials: { credentialCode: string; status: string; expiresAt: Date | null }[];
+  zones: { tradeId: string | null; serviceRegionId: string | null; postalCode: string | null }[];
+  availability: { startsAt: Date; endsAt: Date }[];
+}
+const rows = (over: Partial<Rows> = {}): Rows => ({
   status: 'ACTIVE',
   skillIds: [SKILL],
   credentials: [{ credentialCode: 'LICENSE_X', status: 'VERIFIED', expiresAt: FUTURE }],
@@ -33,6 +57,43 @@ const facts = (over: Record<string, unknown> = {}) => ({
   ],
   ...over,
 });
+
+/** A fake Supply facade answering with Supply's own rules over the given rows (`null`: unknown technician). */
+function supplyOver(
+  get: () => Rows | null,
+  extra: Partial<CandidatePoolDeps['supply']> = {},
+): CandidatePoolDeps['supply'] {
+  return {
+    techniciansForTrade: () =>
+      Promise.resolve({ tradeId: TRADE_ID, skillIds: [SKILL], technicianIds: [T] }),
+    technicianMatchingFacts: (technicianId, area) => {
+      const r = get();
+      return Promise.resolve(
+        r === null
+          ? null
+          : {
+              technicianId,
+              contractorId: C,
+              skillIds: r.skillIds,
+              availability: r.availability,
+              coverage: coverageOfArea(r.zones, area),
+            },
+      );
+    },
+    evaluateTechnicianEligibility: (_technicianId, outside) => {
+      const r = get();
+      if (r === null) return Promise.resolve(null);
+      const result = evaluateEligibility(r.status as Parameters<typeof evaluateEligibility>[0], {
+        credentials: r.credentials as Parameters<typeof evaluateEligibility>[1]['credentials'],
+        skillIds: r.skillIds,
+        ...outside,
+      });
+      return Promise.resolve({ eligible: result.eligible, reasons: result.reasons });
+    },
+    ...extra,
+  };
+}
+
 const requirementSet = {
   kind: 'REQUIREMENT_SET' as const,
   policyName: 'trust-risk.technician-compliance',
@@ -45,7 +106,7 @@ const requirementSet = {
 
 function adapter(
   over: {
-    facts?: unknown;
+    rows?: Rows | null;
     requirements?: unknown;
     block?: 'CLEAR' | 'BLOCKED' | 'UNKNOWN' | Error;
     regionKnown?: boolean | Error;
@@ -54,21 +115,19 @@ function adapter(
 ) {
   const clock = over.clock ?? (() => NOW);
   return createCandidatePoolAdapter({
-    supply: {
-      techniciansForTrade: () =>
-        Promise.resolve({ tradeId: TRADE_ID, skillIds: [SKILL], technicianIds: [T] }),
-      technicianEligibilityFacts: () =>
-        Promise.resolve(('facts' in over ? over.facts : facts()) as never),
-    },
+    supply: supplyOver(() => ('rows' in over ? (over.rows ?? null) : rows())),
     requirements: {
-      requirementsFor: () => Promise.resolve((over.requirements ?? requirementSet) as never),
+      requirementsFor: () =>
+        over.requirements instanceof Error
+          ? Promise.reject(over.requirements)
+          : Promise.resolve((over.requirements ?? requirementSet) as never),
     },
     blocks: {
       stateOf: () => {
         const block = over.block ?? 'CLEAR';
         return block instanceof Error
           ? Promise.reject(block)
-          : Promise.resolve({ state: block } as never);
+          : Promise.resolve({ state: block, reasonCodes: [] });
       },
     },
     regionKnown: () => {
@@ -80,7 +139,7 @@ function adapter(
   });
 }
 
-describe('the Fulfillment candidate-pool adapter (the single assembly point)', () => {
+describe('the Fulfillment candidate pool through the shared composition (the single assembly)', () => {
   test('an eligible technician: bound to the request, stamped at compute time, with its availability', async () => {
     const [one] = await adapter().assess(REQ);
     expect(one?.finding).toMatchObject({
@@ -120,8 +179,8 @@ describe('the Fulfillment candidate-pool adapter (the single assembly point)', (
     ],
     ['no skill of the trade', { skillIds: [TRADE_ID] }, 'TRADE'],
     ['no availability set', { availability: [] }, 'AVAILABILITY'],
-  ])('%s is a hard block, whatever the other answers say', async (_name, over, block) => {
-    const [one] = await adapter({ facts: facts(over) }).assess(REQ);
+  ] as const)('%s is a hard block, whatever the other answers say', async (_name, over, block) => {
+    const [one] = await adapter({ rows: rows(over as Partial<Rows>) }).assess(REQ);
     expect(one?.finding.outcome).toBe('INELIGIBLE');
     expect(one?.finding.blocks).toContain(block);
   });
@@ -132,7 +191,7 @@ describe('the Fulfillment candidate-pool adapter (the single assembly point)', (
       { block: 'UNKNOWN' as const },
       { block: new Error('down') },
       { requirements: { kind: 'NO_REQUIREMENT_SET', reason: 'NO_ACTIVE_POLICY' } },
-      { requirements: Promise.reject(new Error('x')).catch(() => null) },
+      { requirements: new Error('down') },
     ]) {
       const [one] = await adapter(over).assess(REQ);
       expect(one?.finding.outcome, JSON.stringify(Object.keys(over))).toBe('INELIGIBLE');
@@ -140,19 +199,22 @@ describe('the Fulfillment candidate-pool adapter (the single assembly point)', (
     }
   });
 
-  test('a ZIP-only zone with the request ZIP covers it; a region the source cannot confirm does not', async () => {
-    const zip = facts({ zones: [{ tradeId: null, serviceRegionId: null, postalCode: '77406' }] });
+  test('a ZIP zone with the request ZIP covers it; a region Home Intelligence cannot confirm does not', async () => {
+    const zip = rows({ zones: [{ tradeId: null, serviceRegionId: null, postalCode: '77406' }] });
     expect(
-      (await adapter({ facts: zip, regionKnown: new Error('down') }).assess(REQ))[0]?.finding
+      (await adapter({ rows: zip, regionKnown: new Error('down') }).assess(REQ))[0]?.finding
         .outcome,
     ).toBe('ELIGIBLE');
     const region = await adapter({ regionKnown: new Error('down') }).assess(REQ);
     expect(region[0]?.finding.blocks).toContain('ZONE');
+    expect((await adapter({ regionKnown: false }).assess(REQ))[0]?.finding.blocks).toContain(
+      'ZONE',
+    );
   });
 
   test('a technician Supply does not know is null for assessOne and absent from assess', async () => {
-    expect(await adapter({ facts: null }).assessOne(REQ, T)).toBeNull();
-    expect(await adapter({ facts: null }).assess(REQ)).toEqual([]);
+    expect(await adapter({ rows: null }).assessOne(REQ, T)).toBeNull();
+    expect(await adapter({ rows: null }).assess(REQ)).toEqual([]);
   });
 
   test('evaluatedAt is read after the reads: the clock is asked after Supply answers', async () => {
@@ -163,22 +225,143 @@ describe('the Fulfillment candidate-pool adapter (the single assembly point)', (
         return new Date(NOW.getTime() + calls * 1000);
       },
     }).assess(REQ);
-    // one clock read feeds the rule, a later one stamps the finding
     expect(one?.finding.evaluatedAt.getTime()).toBeGreaterThan(NOW.getTime() + 1000);
   });
 
   test('a failing Supply read rejects (the command treats it as unavailable)', async () => {
     const failing = createCandidatePoolAdapter({
-      supply: {
+      supply: supplyOver(() => rows(), {
         techniciansForTrade: () => Promise.reject(new Error('down')),
-        technicianEligibilityFacts: () => Promise.resolve(null),
-      },
+      }),
       requirements: { requirementsFor: () => Promise.resolve({} as never) },
-      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR' } as never) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
       regionKnown: () => Promise.resolve(true),
       listLimit: 10,
     });
     await expect(failing.assess(REQ)).rejects.toThrow('down');
+    const evaluating = createCandidatePoolAdapter({
+      supply: supplyOver(() => rows(), {
+        evaluateTechnicianEligibility: () => Promise.reject(new Error('down')),
+      }),
+      requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
+      regionKnown: () => Promise.resolve(true),
+      listLimit: 10,
+    });
+    await expect(evaluating.assessOne(REQ, T)).rejects.toThrow('down');
+  });
+
+  test('assessOne reads the technician live at the decision: a skill removed since is a TRADE block', async () => {
+    let current = rows();
+    const pool = createCandidatePoolAdapter({
+      supply: supplyOver(() => current),
+      requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
+      regionKnown: () => Promise.resolve(true),
+      clock: () => NOW,
+      listLimit: 10,
+    });
+    expect((await pool.assessOne(REQ, T))?.finding.outcome).toBe('ELIGIBLE');
+    current = rows({ skillIds: [] });
+    expect((await pool.assessOne(REQ, T))?.finding.blocks).toContain('TRADE');
+  });
+
+  test('a list limit that is not a positive integer is a programming error', () => {
+    expect(() =>
+      createCandidatePoolAdapter({
+        supply: supplyOver(() => null),
+        requirements: { requirementsFor: () => Promise.resolve(null as never) },
+        blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
+        regionKnown: () => Promise.resolve(true),
+        listLimit: 0,
+      }),
+    ).toThrow(TypeError);
+  });
+});
+
+describe("second review item 2: an unreadable Trust & Risk or Home Intelligence source in the job's mode", () => {
+  const strict = { ...REQ, rejectUnavailable: true };
+  const unavailableSet = { kind: 'NO_REQUIREMENT_SET', reason: 'POLICY_UNAVAILABLE' };
+
+  test.each([
+    ['the requirement set cannot be read', { requirements: unavailableSet }],
+    ['the requirement reader rejects', { requirements: new Error('down') }],
+    ['the block state is unknown', { block: 'UNKNOWN' as const }],
+    ['the block reader rejects', { block: new Error('down') }],
+    ['the region check rejects', { regionKnown: new Error('down') }],
+  ])(
+    "%s: the job's assessment rejects (a retry); every other caller reads a refusal, never eligible",
+    async (_name, over) => {
+      await expect(adapter(over).assess(strict)).rejects.toThrow('eligibility source unavailable');
+      await expect(adapter(over).assessOne(strict, T)).rejects.toThrow(
+        'eligibility source unavailable',
+      );
+      const [one] = await adapter(over).assess(REQ);
+      expect(one?.finding.outcome).toBe('INELIGIBLE');
+      expect(one?.finding.blocks.some((b) => b === 'POLICY' || b === 'ZONE')).toBe(true);
+    },
+  );
+
+  test('a definite answer is not an outage: no active policy and a block refuse in both modes', async () => {
+    for (const over of [
+      { requirements: { kind: 'NO_REQUIREMENT_SET', reason: 'NO_ACTIVE_POLICY' } },
+      { block: 'BLOCKED' as const },
+    ]) {
+      const [one] = await adapter(over).assess(strict);
+      expect(one?.finding).toMatchObject({ outcome: 'INELIGIBLE', blocks: ['POLICY'] });
+    }
+    expect((await adapter().assess(strict))[0]?.finding.outcome).toBe('ELIGIBLE');
+  });
+});
+
+/**
+ * FIX-FUL-009 review M3: the one table Fulfillment holds of Supply's vocabulary. This suite is in
+ * `@fixora/api`, which depends on both domains, so it runs again whenever either side changes.
+ */
+describe("the reason table: Supply's reasons onto Fulfillment's blocks", () => {
+  test("every reason Supply's rule can answer is mapped, and nothing else is", () => {
+    expect(Object.keys(ELIGIBILITY_REASON_BLOCKS).sort()).toEqual([...ELIGIBILITY_REASONS].sort());
+    for (const reason of ELIGIBILITY_REASONS) {
+      expect(Object.hasOwn(ELIGIBILITY_REASON_BLOCKS, reason), reason).toBe(true);
+    }
+  });
+
+  test('a reason outside the table is a POLICY refusal, never eligible', async () => {
+    expect(blockOfReason('A_NEW_REASON')).toBe('POLICY');
+    expect(blockOfReason('toString')).toBe('POLICY');
+    const sources = createEligibilitySources({
+      supply: supplyOver(() => rows()),
+      requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
+      regionKnown: () => Promise.resolve(true),
+    });
+    const pool = createCandidatePool(
+      { ...sources, evaluate: () => Promise.resolve({ reasons: ['A_NEW_REASON'] }) },
+      { clock: () => NOW, listLimit: 10 },
+    );
+    const [one] = await pool.assess(REQ);
+    expect(one?.finding).toMatchObject({ outcome: 'INELIGIBLE', blocks: ['POLICY'] });
+  });
+
+  test("the forwarding passes Supply's own answer through: a coverage outside the vocabulary is unknown (ZONE)", async () => {
+    const odd = supplyOver(() => rows(), {
+      technicianMatchingFacts: (technicianId) =>
+        Promise.resolve({
+          technicianId,
+          contractorId: C,
+          skillIds: [SKILL],
+          availability: rows().availability,
+          coverage: 'MAYBE' as never,
+        }),
+    });
+    const pool = createCandidatePoolAdapter({
+      supply: odd,
+      requirements: { requirementsFor: () => Promise.resolve(requirementSet as never) },
+      blocks: { stateOf: () => Promise.resolve({ state: 'CLEAR', reasonCodes: [] }) },
+      regionKnown: () => Promise.resolve(true),
+      listLimit: 10,
+    });
+    expect((await pool.assess(REQ))[0]?.finding.blocks).toContain('ZONE');
   });
 });
 

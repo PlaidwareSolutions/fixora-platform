@@ -16,6 +16,7 @@ import { domainForeignSchemaReferenceRule } from './domain-foreign-schema-refere
 import { domainInternalImportRule } from './domain-internal-import.js';
 import { facadeRoleKeyRule, facadeTransactionRule } from './facade.js';
 import { foundationDomainImportRule } from './foundation-domain-import.js';
+import { fulfillmentEligibilityAssemblyRule } from './fulfillment-eligibility-assembly.js';
 import { moneyColumnTypeRule } from './money-column-type.js';
 import { moneyFloatArithmeticRule, moneyNumberFieldRule } from './money-typescript.js';
 import { deployableTestingImportRule } from './deployable-testing-import.js';
@@ -89,6 +90,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_CLIENT_BUILD_TIME_ENV',
     title: 'no web client relies on build-time environment substitution',
     run: clientBuildTimeEnvRule,
+  },
+  {
+    code: 'ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY',
+    title:
+      "Fulfillment's cross-domain eligibility is assembled once and both deployables compose the same, byte-identical wiring",
+    run: (scan) => fulfillmentEligibilityAssemblyRule(scan),
   },
   {
     code: 'ARCH_VENDOR_SDK_SINGLE_MODULE',

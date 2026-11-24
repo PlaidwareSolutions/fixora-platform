@@ -137,6 +137,29 @@ A new edge that would close a cycle uses route composition instead (S4).
 | --- | --- | --- |
 | Marketplace Fulfillment | Home Intelligence | `ListMarkets`, through `RegionTimeZonePort` (display only; a failed read is an unknown zone) |
 
+### Wave 4 port graph (FIX-FUL-002, FIX-FUL-009; recorded by engineering, no decision changes)
+
+*Amendment, 2026-11-24.* Marketplace Fulfillment declares its ports under `src/application/ports/` (S2) and, for the first time, in its manifest (`domains/marketplace-fulfillment/manifest.yaml`, `ports`), so `ARCH_DOMAIN_CYCLE` sees every edge. The ports of FIX-FUL-002 (the policy port, the candidate pool, the technician identity) were built in Wave 4 but left undeclared; FIX-FUL-009 splits the candidate pool into its eligibility sources and declares all of them. They are implemented by ONE composition module that both deployables compose (`apps/api/src/composition/fulfillment.ts`, byte-identical to `apps/worker/src/fulfillment-composition.ts`, rule `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`), every provider built over the caller's decision pool (P1); each source is one read at depth 1 (P2), and every failure or unknown answer fails closed (S6).
+
+| Caller | Port | Provider | Operation | Kind | What crosses |
+| --- | --- | --- | --- | --- | --- |
+| Marketplace Fulfillment | `TradeCandidates` | Marketplace Supply | `ListEligibleTechnicians` | query | the trade's id, its skill ids and the active technicians holding one (`techniciansForTrade`), a superset list |
+| Marketplace Fulfillment | `TechnicianMatchingFacts` | Marketplace Supply | `GetTechnicianEligibility` | query | a technician's ids, skill ids, declared availability and Supply's own coverage answer for the request's area (`technicianMatchingFacts`) |
+| Marketplace Fulfillment | `TechnicianEligibility` | Marketplace Supply | `GetTechnicianEligibility` | query | Supply's own eligibility rule over its own rows and the outside inputs Fulfillment read (`evaluateTechnicianEligibility`); the reasons in Supply's vocabulary |
+| Marketplace Fulfillment | `ComplianceRequirements` | Trust & Risk | `GetComplianceRequirements` | query | the active technician-compliance requirement set, or none |
+| Marketplace Fulfillment | `EligibilityBlockState` | Trust & Risk | `GetEligibilityBlockState` | query | `CLEAR`, `BLOCKED` or `UNKNOWN` for the technician and their contractor together |
+| Marketplace Fulfillment | `ServiceRegion` | Home Intelligence | `GetGeographyPath` | query | whether a service region named by a zone exists |
+| Marketplace Fulfillment | `FulfillmentPolicy` | Trust & Risk | `EvaluatePolicy` | command (S3 allowlist) | the decisions of `fulfillment.matching`, `fulfillment.scheduling`, `fulfillment.eligibility-freshness` |
+| Marketplace Fulfillment | `FulfillmentPolicyPreview` | Trust & Risk | `PreviewPolicy` | query | the visit allowance's non-recording evaluation (FIX-FUL-007) |
+| Marketplace Fulfillment | `DecidedPolicyValues` | Trust & Risk | `GetPolicyVersion` | query | the values of the exact version a decision named (`readDecidedPolicyValues`, allowlisted policies only) |
+| Marketplace Fulfillment | `TechnicianIdentity` | Marketplace Supply | `GetMyTechnician` | query | the working technician rows of a user (`techniciansOfUser`) |
+| Marketplace Fulfillment | `TechnicianAffiliation` | Marketplace Supply | `GetTechnician` | query | the user a technician row belongs to (`technicianAffiliation`) |
+| Marketplace Fulfillment | `RegionTimeZone` | Home Intelligence | `ListMarkets` | query | the zone of a service region, display only (FIX-TECH-020, the note above; composed by `fixora-api` only, with that note's recorded P1 deviation) |
+
+**No cycle** (re-checked with FIX-DIAG-010's and FIX-TECH-020's edges merged: twelve Fulfillment edges, Diagnosis -> Supply). Each provider was checked for a port back to Fulfillment: Trust & Risk declares no port at all (S4); Home Intelligence's only port is `WaitlistConsent` to Customer & Identity; Marketplace Supply's ports (the Wave 3 graph above: Customer & Identity, Trust & Risk, Home Intelligence) name no Fulfillment operation, and Supply imports nothing from Fulfillment. Service Execution reads Fulfillment through its own port and Fulfillment calls no Service Execution operation. Supply now provides to both Diagnosis (`TradeCatalog`) and Fulfillment and reads neither; Home Intelligence provides to Fulfillment (`ServiceRegion`, `RegionTimeZone`) and reads neither; no domain reaches Diagnosis or Fulfillment by a port that one of them also reaches. `ARCH_DOMAIN_CYCLE` passes over the declared graph.
+
+**What Fulfillment mirrors of Supply, and what holds it equal.** Supply's coverage rule (which zones cover an area for a trade) and its eligibility rule stay in Supply and are answered through the facade (`coverageOfArea`, `evaluateEligibility`); Fulfillment reads the answers, never re-states the rules. Fulfillment holds exactly one table of Supply's vocabulary, the mapping of Supply's eligibility reason codes onto its six blocks of invariant 4 (`ELIGIBILITY_REASON_BLOCKS`): a test in `@fixora/api` (which depends on both domains, so it runs again when either changes) holds the table's keys equal to Supply's `ELIGIBILITY_REASONS`, and a reason not in the table is a `POLICY` refusal, never a pass. The coverage answer is a closed word (`POSTAL_CODE`, `SERVICE_REGION`, `NONE`); anything else is unknown. A `SERVICE_REGION` answer is confirmed with Home Intelligence by Fulfillment's assembly at depth 1, because Supply reads no other domain for it (P2).
+
 ### Wave 1 interactions
 
 | Interaction | Requirements | How it is done |

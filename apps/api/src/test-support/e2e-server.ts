@@ -78,11 +78,10 @@ import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   composeFulfillmentApplication,
-  createCandidatePoolAdapter,
-  createFulfillmentPolicyAdapter,
   activeTechnicianIdsOf,
+  composeFulfillmentPorts,
   createRegionTimeZoneAdapter,
-  createTechnicianIdentityAdapter,
+  createServiceRegionCheck,
 } from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
@@ -90,7 +89,6 @@ import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
   createEligibilityBlockAdapter,
-  createRegionExists,
   createRequirementsAdapter,
   createServiceAreaAdapter,
   createStepGateAdapter,
@@ -644,22 +642,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
-    policy: createFulfillmentPolicyAdapter(trustRiskFacade),
-    technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
-    // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
+    // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only;
+    // API-only wiring, not a port of the shared spread)
     regionTimeZones: createRegionTimeZoneAdapter(home.queries),
-    pool: createCandidatePoolAdapter({
-      supply: fulfillmentSupply,
-      requirements: createComplianceRequirementsReader({
-        database: decisionDatabase,
-        declared: declaredPolicies,
-        logger,
-        telemetry: NOOP_TELEMETRY,
-        serviceVersion: IDENTITY.service_version,
-      }),
-      blocks: createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
-      regionKnown: createRegionExists(homeGeography),
-      listLimit: 200,
+    // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
+    ...composeFulfillmentPorts({
+      decisionDatabase,
+      declared: declaredPolicies,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      serviceVersion: IDENTITY.service_version,
     }),
   });
   const overrideScope = composeOverrideScope({
@@ -762,7 +754,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         {
           supply: {
             application: supplyApplication,
-            regionExists: createRegionExists(homeGeography),
+            regionExists: createServiceRegionCheck(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
           },
           // FIX-SVC-002: the Service Execution routes over the real application; nothing configured
