@@ -136,12 +136,87 @@ Nothing is invented.
 
 ## 8. Break-by-hand record
 
-Filled at completion.
+Each rule was broken once by hand (a scripted one-edit mutation of the named file), the named suite was run on local PostgreSQL 16 against `fixora_test_eng001`, it failed, and the file was restored (the tree matched the committed content afterwards). **49 of 49 caught.** The first full round caught 48: row 15 (the result guard no longer covering `outcome_code`) was missed because the only test rewrote the code and the instant together, and the instant's clause still fired; the suite now rewrites each result column on its own, and row 15 was rerun and caught. A first attempt at the round was discarded: two copies of the script ran at once and edited the same files, so its results were not counted. Row 33 is refused one gate earlier, by `db:validate` (the owner rule), as FIX-SVC-001 row 31 was.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | Template key-and-channel unique key removed | `template-repository.integration` |
+| 2 | SMS allowed on message_templates.channel | `template-repository.integration` |
+| 3 | Template key no longer fixed by the template guard | `template-repository.integration` |
+| 4 | Template_versions UPDATE allowed (append-only guard on DELETE only) | `template-repository.integration` |
+| 5 | Version channel no longer held to its template channel | `template-repository.integration` |
+| 6 | Body bound widened to 5000 | `template-repository.integration` |
+| 7 | Whitespace-only body allowed (no ~ \S) | `template-repository.integration` |
+| 8 | Multi-line subject allowed | `template-repository.integration` |
+| 9 | Notification may name a version of another channel | `notification-repository.integration` |
+| 10 | Source-event key made non-unique | `notification-repository.integration` |
+| 11 | Recipient no longer fixed by the notification guard | `notification-repository.integration` |
+| 12 | READ added to the notification states | `notification-repository.integration` |
+| 13 | Related record both-or-neither CHECK removed | `notification-repository.integration` |
+| 14 | Attempt number key removed | `notification-repository.integration` |
+| 15 | Attempt outcome rewritable (result guard misses outcome_code) | `notification-repository.integration` |
+| 16 | Outcome before the attempt allowed | `notification-repository.integration` |
+| 17 | Provider reference made a unique key (invariant 5) | `notification-repository.integration` |
+| 18 | Projection update at the same source time allowed | `suppression-and-preference.integration` |
+| 19 | Projection topic no longer fixed | `suppression-and-preference.integration` |
+| 20 | Topic length bound removed | `suppression-and-preference.integration` |
+| 21 | Suppression UPDATE allowed (a lift) | `suppression-and-preference.integration` |
+| 22 | One review per work order key removed (OD-W7-06) | `review-repository.integration` |
+| 23 | Submission before the request allowed | `review-repository.integration` |
+| 24 | Submission rewritable (guard removed) | `review-repository.integration` |
+| 25 | PUBLISHED added to the review states (OD-W7-06) | `review-repository.integration` |
+| 26 | Review DELETE guard removed | `review-repository.integration` |
+| 27 | Notification DELETE guard removed | `notification-repository.integration` |
+| 28 | An email_address column on notifications (G-5) | `schema.integration` |
+| 29 | A rating column on reviews (OD-W7-06) | `schema.integration` |
+| 30 | Provider reference classification comment removed | `schema.integration` |
+| 31 | A version column on suppressions | `schema.integration` |
+| 32 | Conversation added to the operation aggregates (OD-W7-11) | `suppression-and-preference.integration` |
+| 33 | A foreign key into service.work_orders | `db:validate` (the owner rule: 1 finding) |
+| 34 | Template version appended without the template compare-and-set | `template-repository.integration` |
+| 35 | Delivery attempt appended without the notification compare-and-set | `notification-repository.integration` |
+| 36 | Notification save ignores the version | `notification-repository.integration` |
+| 37 | Projection upsert applies an equal or older change | `suppression-and-preference.integration` |
+| 38 | Typed review conflict mapping removed | `sql` |
+| 39 | READ added to NOTIFICATION_STATES | `vocabulary` |
+| 40 | SMS added to DELIVERY_CHANNELS (OD-W7-03) | `vocabulary` |
+| 41 | PUBLISHED added to REVIEW_STATES (OD-W7-06) | `vocabulary` |
+| 42 | A repository exported from public.ts | `public.contract` |
+| 43 | Transaction check dropped from listSuppressions | `transaction-required` |
+| 44 | A repository statement reads another schema | `boundary` |
+| 45 | Retention class of engagement.reviews pointed elsewhere | `retention` |
+| 46 | Notification retention class lowered to INTERNAL | `retention` |
+| 47 | Whitespace-only text allowed by isText | `checks` |
+| 48 | Review TRUNCATE guard removed | `schema.integration` |
+| 49 | Delivery result recorded without the notification compare-and-set | `notification-repository.integration` |
+
+Not broken by hand: the log-needle test (it passes only while no repository logs row content, which it asserts); the D-25 upgrade case (an end-to-end proof, not a single rule).
 
 ## 9. Validation (real numbers)
 
-Filled at completion.
+On the branch head, local PostgreSQL 16 (`fixora_test_eng001`) and Redis database 15. **Numbering stand-ins:** `0055` and `0056` are reserved for two parallel lanes and do not exist on this branch, and `db:validate` refuses a gap (`MIGRATION_VERSION_GAP`), so every check that reads the migration set ran with two local, uncommitted stand-ins (`0055_local-stand-in.sql`, `0056_local-stand-in.sql`, owner `service-execution`, each re-stating an existing table comment word for word: a no-op). They were deleted afterwards. On the branch alone `db:validate` fails until the two reserved migrations merge first.
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | lockfile up to date (the domain importer edited by hand, mirroring Service Execution's) |
+| `pnpm build` | 53 of 53 tasks successful |
+| `pnpm lint` (workspace validator, secrets scan, root lint, every package) | 86 of 86 tasks successful |
+| `pnpm format:check` | all files pass |
+| `pnpm typecheck` | 84 of 84 tasks successful |
+| `pnpm test:architecture` | 27 tests passed |
+| `pnpm run db:validate` | OK, 57 migrations (0001..0057), with the stand-ins |
+| `pnpm run contracts:validate` | OK, 171 operations, unchanged |
+| `pnpm run events:validate` | OK, 180 catalogued event types, 88 registered contracts, unchanged |
+| `check-planning-docs.mjs` | OK (135 files) |
+| `pnpm run workspace:test` | 1396 passed, 0 failed |
+| Domain unit / contract | 9 files, 53 tests / 1 file, 5 tests passed |
+| Domain integration (real PostgreSQL) | 5 files, 50 tests passed |
+| `platform/retention` unit / contract | 7 files, 61 tests / 1 file, 4 tests passed |
+| `platform/database` unit | 24 files, 402 tests passed |
+| `platform/database` integration | First run (the whole suite): 53 of 56 passed; the D-25 case failed on its own fixture (an Identity user inserted `ACTIVE`, which `users_status_guard` refuses at insert) and two later cases of the same file failed only because it left the gate's database half set up. After the fix, `migrations-gate.integration.test.ts` alone: D-25 passed, with 6 of 9 passing; the three failures (FIX-HOME-001 D12 and FIX-HOME-003 D12 timing out at 5 s, FIX-SVC-001 D-26 a serialization failure) are cases this branch does not touch, run under a load average near 20 from the other lanes; they passed in the first run. Not rerun again, as instructed |
+| `apps/worker` unit / `bootstrap.integration` | 12 files, 86 tests / 1 file, 4 tests passed (the eight deferred engagement classes listed at start-up) |
+| Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (CI runs them); the rest of `apps/worker` integration; PostgreSQL 18 (CI runs it) |
 
 ## 10. Completion
 
-Filled at completion.
+Built under the founder's early start of the messaging foundation (round 19, OD-W7-02). Review tier HIGH and a security review are next; the reviewer reads section 4 (D-2, D-4, D-8, D-10, D-11 and D-13 are the judgment calls) and section 7. DONE only by the reconciliation after merge to `main`, which must follow the two lanes holding `0055` and `0056`. After merge: migration `0057` applies on Development and Staging before the workers start, so the smoke ledger moves to 0057; the worker logs eight more deferred classes at start-up. No route, no Railway variable, no permission, no event, no provider.
