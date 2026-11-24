@@ -114,6 +114,8 @@ Break-by-hand: each rule in section 8 is broken once by a one-edit mutation, the
 | OD-W5-05, 08 (decided in round 17; values open) | Who approves; completion conditions | Shaped only: no column holds a rule (D-9, D-11, D-15) |
 | **OD-SVC-001-01 (new)** | Which file types and what maximum size a technician may upload as work-order evidence (before, after, scope-change, completion) | No upload path exists in FIX-SVC-001; the table stores only a positive size and a well-formed type. FIX-TECH-010 (and FIX-SVC-002's `AttachCompletionEvidence`) must refuse to issue an upload link with a stable code until the founder names the limits. Registered in `docs/execution/wave-5/founder-decisions-needed.md` |
 
+**OD-SVC-001-01 was decided on 2026-11-23, after this plan was written** (founder, adopting the lead's recommendation; register entry in `docs/execution/wave-5/founder-decisions-needed.md`): JPEG, PNG and HEIC images, 20 MB each, no video or PDF in Wave 5, set per environment as configuration. FIX-SVC-001 is unchanged by it; FIX-SVC-002 and FIX-TECH-010 read the values and still refuse while they are unset.
+
 Nothing is invented.
 
 ## 7. Plan critique and hand-offs
