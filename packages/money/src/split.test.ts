@@ -17,40 +17,49 @@ const RATES = [0n, 1n, 1250n, 3333n, 9999n, 10_000n] as const;
 const EXHAUSTIVE_TIMEOUT_MS = 120_000;
 
 describe('the two-part fee split (M-12): fee rounded down, the payee receives the rest', () => {
-  test('every price from 0 to 100,000 at every named rate: the parts sum exactly and the fee never exceeds the rate', () => {
-    let checked = 0;
-    for (const bps of RATES) {
-      const rate = basisPoints(bps);
-      for (let minor = 0n; minor <= 100_000n; minor += 1n) {
-        const { platformFee, payeeAmount } = splitFee(money(minor, 'USD'), rate);
-        const fee = platformFee.amountMinor;
-        // the parts sum to the price, to the minor unit
-        if (fee + payeeAmount.amountMinor !== minor)
-          throw new Error(`sum ${String(minor)}@${String(bps)}`);
-        // never above the stated percentage, and below it by less than one minor unit
-        if (fee * 10_000n > minor * bps || (fee + 1n) * 10_000n <= minor * bps) {
-          throw new Error(`fee ${String(minor)}@${String(bps)}`);
+  test(
+    'every price from 0 to 100,000 at every named rate: the parts sum exactly and the fee never exceeds the rate',
+    () => {
+      let checked = 0;
+      for (const bps of RATES) {
+        const rate = basisPoints(bps);
+        for (let minor = 0n; minor <= 100_000n; minor += 1n) {
+          const { platformFee, payeeAmount } = splitFee(money(minor, 'USD'), rate);
+          const fee = platformFee.amountMinor;
+          // the parts sum to the price, to the minor unit
+          if (fee + payeeAmount.amountMinor !== minor)
+            throw new Error(`sum ${String(minor)}@${String(bps)}`);
+          // never above the stated percentage, and below it by less than one minor unit
+          if (fee * 10_000n > minor * bps || (fee + 1n) * 10_000n <= minor * bps) {
+            throw new Error(`fee ${String(minor)}@${String(bps)}`);
+          }
+          if (payeeAmount.amountMinor < 0n)
+            throw new Error(`payee ${String(minor)}@${String(bps)}`);
+          checked += 1;
         }
-        if (payeeAmount.amountMinor < 0n) throw new Error(`payee ${String(minor)}@${String(bps)}`);
-        checked += 1;
       }
-    }
-    expect(checked).toBe(6 * 100_001);
-  }, EXHAUSTIVE_TIMEOUT_MS);
+      expect(checked).toBe(6 * 100_001);
+    },
+    EXHAUSTIVE_TIMEOUT_MS,
+  );
 
-  test('the extremes of M-6, and random prices across the whole range', () => {
-    const next = seededRandom(20261124);
-    const prices = [MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR - 1n, 1n, 0n];
-    for (let i = 0; i < 2000; i += 1) prices.push(randomBigInt(next, MAX_AMOUNT_MINOR));
-    for (const bps of RATES) {
-      for (const minor of prices) {
-        const { platformFee, payeeAmount } = splitFee(money(minor, 'USD'), basisPoints(bps));
-        expect(platformFee.amountMinor + payeeAmount.amountMinor).toBe(minor);
-        expect(platformFee.amountMinor * 10_000n <= minor * bps).toBe(true);
-        expect((platformFee.amountMinor + 1n) * 10_000n > minor * bps).toBe(true);
+  test(
+    'the extremes of M-6, and random prices across the whole range',
+    () => {
+      const next = seededRandom(20261124);
+      const prices = [MAX_AMOUNT_MINOR, MAX_AMOUNT_MINOR - 1n, 1n, 0n];
+      for (let i = 0; i < 2000; i += 1) prices.push(randomBigInt(next, MAX_AMOUNT_MINOR));
+      for (const bps of RATES) {
+        for (const minor of prices) {
+          const { platformFee, payeeAmount } = splitFee(money(minor, 'USD'), basisPoints(bps));
+          expect(platformFee.amountMinor + payeeAmount.amountMinor).toBe(minor);
+          expect(platformFee.amountMinor * 10_000n <= minor * bps).toBe(true);
+          expect((platformFee.amountMinor + 1n) * 10_000n > minor * bps).toBe(true);
+        }
       }
-    }
-  }, EXHAUSTIVE_TIMEOUT_MS);
+    },
+    EXHAUSTIVE_TIMEOUT_MS,
+  );
 
   test('worked examples: 12.5 percent of $125.50 is $15.68 (15.6875 rounded down), the payee keeps $109.82', () => {
     const { platformFee, payeeAmount } = splitFee(money(12_550n, 'USD'), basisPoints(1250));
