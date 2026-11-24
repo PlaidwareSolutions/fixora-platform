@@ -368,6 +368,8 @@ export interface IdentityApi {
   readonly diagnosis: ReturnType<typeof diagnosisRoutesForTests>;
   /** FIX-SUP-002: the Marketplace Supply routes' application, port controls and object store. */
   readonly supply: ReturnType<typeof supplyRoutesForTests>;
+  /** FIX-FUL-006 review M1: the zone source of the booking fails while set (`undefined`: the real one). */
+  readonly zones: { fail(error: Error | undefined): void };
   /** FIX-VS-004: the real Fulfillment ports (policy, candidate pool) when `fulfillmentReal` was set. */
   readonly fulfillmentPorts:
     | {
@@ -843,6 +845,14 @@ export async function startIdentityApi(
     identity: identityFacade,
     outbox,
   });
+  // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap; a test
+  // can make the source fail (review M1)
+  const realZones = createRegionTimeZoneAdapter(homeOnDecisionPool.queries);
+  let zoneFailure: Error | undefined;
+  const zonePort = {
+    timeZonesOf: (ids: readonly string[]) =>
+      zoneFailure === undefined ? realZones.timeZonesOf(ids) : Promise.reject(zoneFailure),
+  };
   // FIX-VS-004 part 1: the real Fulfillment ports, as the bootstrap composes them, when asked for
   const fulfillmentPorts =
     options.fulfillmentReal === undefined
@@ -945,7 +955,7 @@ export async function startIdentityApi(
             telemetry: riskTelemetry,
             outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
             // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
-            regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+            regionTimeZones: zonePort,
             ...(fulfillmentPorts ?? {}),
 
             // FIX-FUL-002 Part B: the signed-in user's own technician, through the real Supply facade
@@ -1056,6 +1066,11 @@ export async function startIdentityApi(
     diagnosis,
     declared,
     supply,
+    zones: {
+      fail(error: Error | undefined) {
+        zoneFailure = error;
+      },
+    },
     fulfillmentPorts,
     geography,
     soleHolder,

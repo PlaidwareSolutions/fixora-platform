@@ -20,6 +20,8 @@ const BY_CODE: Readonly<Record<string, Refusal>> = Object.freeze({
   FULFILLMENT_URGENCY_NOT_SUPPORTED: { kind: 'urgency', alternative: 'none' },
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE: { kind: 'unavailable', alternative: 'retry' },
   FULFILLMENT_POLICY_UNAVAILABLE: { kind: 'unavailable', alternative: 'retry' },
+  // FIX-FUL-006 review M1: the region's zone source failed; nothing was created, a retry may pass
+  FULFILLMENT_PORT_UNAVAILABLE: { kind: 'unavailable', alternative: 'retry' },
   // an aggregate-state check, not a geographic one: neutral copy, the waitlist only as a conditional option
   FULFILLMENT_PRECONDITION_NOT_MET: { kind: 'precondition', alternative: 'waitlist' },
 });

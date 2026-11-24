@@ -523,6 +523,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         error('FULFILLMENT_URGENCY_NOT_SUPPORTED'),
         error('FULFILLMENT_WINDOWS_INVALID'),
         error('FULFILLMENT_POLICY_UNAVAILABLE'),
+        // FIX-FUL-006 review M1: the region's zone source failed (retryable; nothing written)
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
       ],
       handle: async (request) => {
         const body = readBody(request.body, [

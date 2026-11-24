@@ -104,6 +104,11 @@ describe('the refusal table (FIX-HO-008 D6)', () => {
     expect(refusalOf(api('FULFILLMENT_TRADE_NOT_BOOKABLE'))?.kind).toBe('trade');
     expect(refusalOf(api('FULFILLMENT_URGENCY_NOT_SUPPORTED'))?.kind).toBe('urgency');
     expect(refusalOf(api('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE'))?.alternative).toBe('retry');
+    // FIX-FUL-006 review M1: a failing zone source is a retryable unavailability, nothing created
+    expect(refusalOf(api('FULFILLMENT_PORT_UNAVAILABLE'))).toEqual({
+      kind: 'unavailable',
+      alternative: 'retry',
+    });
     // the waitlist is offered only as a conditional option, never as a claim about the area
     expect(refusalOf(api('FULFILLMENT_PRECONDITION_NOT_MET'))).toEqual({
       kind: 'precondition',

@@ -262,6 +262,22 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
     ]).toEqual([422, 'FULFILLMENT_WINDOWS_INVALID', 'WINDOW_NOT_OFFERED']);
   });
 
+  test('review M1: a failing zone source is no offer and a published, retryable refusal of the booking; nothing is written', async () => {
+    const o = offered((await offer(tradeCase, principal('owner'))).data);
+    const block = o?.allowed_windows[2];
+    if (block === undefined) throw new Error('no block');
+    const before = (await requestsOf(tradeCase, principal('owner'))).data;
+    a().zones.fail(new Error('home intelligence down'));
+    try {
+      expect((await offer(tradeCase, principal('owner'))).data).toEqual({ booking_offer: null });
+      const refused = await book(tradeCase, { starts_at: block.starts_at, ends_at: block.ends_at });
+      expect([refused.status, refused.code]).toEqual([503, 'FULFILLMENT_PORT_UNAVAILABLE']);
+    } finally {
+      a().zones.fail(undefined);
+    }
+    expect((await requestsOf(tradeCase, principal('owner'))).data).toEqual(before);
+  });
+
   test('a result whose reviewer named no trade offers nothing', async () => {
     const answer = await offer(noTradeCase, principal('owner'));
     expect([answer.status, answer.data]).toEqual([200, { booking_offer: null }]);
