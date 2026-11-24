@@ -19,7 +19,9 @@ owns:
     - PaymentAuthorization
     - PaymentCapture
     - PlatformFee
-    - TechnicianAmount
+    # TechnicianAmount in the section 3 text: the payee is the contractor company (FD-11), so the
+    # entity is PayeeAmount (dated amendment 2026-11-24 of the specification; FIX-COM-001 D-6).
+    - PayeeAmount
     - Refund
     - Dispute
     - Payout

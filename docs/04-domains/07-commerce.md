@@ -362,3 +362,11 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-24: FIX-COM-001 (FD-11: the payee is the contractor company)
+
+Recorded under founder round 18 (`docs/01-business/founder-decisions/founder-round-18.md`): OD-W6-02 decided at option level as FD-11 (`FD-11-merchant-of-record.md`), and OD-W6-01 option A (correction W6-C8: the specification amendments land as dated notes with wording closed at planning). The text above is unchanged and reads together with this note. It records what the FIX-COM-001 plan built for section 3 (`docs/implementation/FIX-COM-001-plan.md`, decisions D-6, D-9 and D-11).
+
+- **The payee.** The contractor sells the repair and Fixora takes a platform fee through the payment provider; the payee is the **contractor company**, not the individual technician (FD-11). The payee's share is therefore not a technician's amount.
+- **Section 3, `TechnicianAmount` reads `PayeeAmount`.** The entity is the contractor company's share of one capture: exactly the captured amount less the `PlatformFee` of that capture, with the fee rounded down to the minor unit (ADR-0018 M-12). It is persisted as `commerce.payee_amounts` and names the payee organization, held equal to the payment's. Day-4 section 24.1's "Technician amount" record is this entity. `Payout` pays one payee share to the contractor company.
+- **Unchanged.** No other entity, command, query, event or state is renamed or added by this note. The query `GetTechnicianEarnings` keeps its name; what a technician may see through it is OD-W6-20 (lead-adopted option A: a technician sees their own jobs' payout status, not amounts, while the payee is the contractor company). Who carries chargeback and refund losses stays open (FD-11 follow-up F-6).
