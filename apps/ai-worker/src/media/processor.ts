@@ -1,6 +1,7 @@
 import type { EventEnvelope } from '@fixora/event-types';
 import {
   AI_WORKER_KEY,
+  DIAGNOSIS_APPLICATION_ERRORS,
   type DiagnosisApplication,
   MEDIA_UPLOADED_CONSUMER,
 } from '@fixora/domain-diagnosis-ai/application';
@@ -44,6 +45,22 @@ export const MEDIA_JOB_WAIT = defineHistogram({
     'Time from the event being recorded to the first attempt of its media job starting (queue wait)',
   labels: [],
 });
+
+/**
+ * FIX-DIAG-006 review m3, fixed by FIX-DIAG-009 (plan D-1): refusals that say the **process** is not
+ * configured, not that the asset is bad. When one exhausts a job, the failure row is recorded and the
+ * asset is left as it is (`UPLOADED`: the admission never ran), so a later delivery of the same event
+ * admits and processes it once the configuration is fixed, and its success resolves the row. Read
+ * from the domain's catalogue, so a renamed code fails at load, not silently.
+ */
+export const MEDIA_CONFIGURATION_REFUSALS: readonly string[] = Object.freeze(
+  ['DIAGNOSIS_MEDIA_LIMITS_NOT_SET'].map((code) => {
+    if (!DIAGNOSIS_APPLICATION_ERRORS.some((error) => error.code === code)) {
+      throw new TypeError(`media processor: ${code} is not a Diagnosis error`);
+    }
+    return code;
+  }),
+);
 
 /** The `job_type` of a job failure of one step: `ai-media:ValidateMedia` and so on. */
 export const mediaJobType = (step: MediaJobStep): string => `ai-media:${step}`;
@@ -258,6 +275,19 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
             correlationId: event.correlation_id,
           }),
         );
+        // m3: a configuration refusal leaves the asset retryable; the row above is the record
+        if (MEDIA_CONFIGURATION_REFUSALS.includes(code)) {
+          logger.warn(
+            'media job exhausted on a configuration refusal, the asset is left retryable',
+            {
+              event_id: event.event_id,
+              step,
+              outcome: 'failed',
+              error_code: code,
+            },
+          );
+          return;
+        }
         if (stored !== undefined) {
           try {
             await database.transaction((tx) =>

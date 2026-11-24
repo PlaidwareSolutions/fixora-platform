@@ -278,3 +278,206 @@ describe('FIX-DIAG-007 Part 2: the provider is chosen by configuration (plan P2-
     expect(JSON.stringify((error as ConfigError).findings)).not.toContain('test-key-not-real');
   });
 });
+
+describe('FIX-DIAG-009: processing is switched on by configuration only, and composes no provider', () => {
+  const BASE = {
+    APP_ENV: 'staging',
+    NODE_ENV: 'test',
+    SERVICE_NAME: 'fixora-ai-worker',
+    SERVICE_VERSION: 'test',
+    DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@127.0.0.1:1/fixture_db'].join(':'),
+    REDIS_URL: 'redis://127.0.0.1:1/0',
+  };
+  const LIMITS = {
+    DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'video/mp4',
+    DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '524288000',
+    DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '13',
+    DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
+  };
+  const STORAGE = {
+    R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+    R2_BUCKET: 'fixora-staging-private',
+    R2_ACCESS_KEY: 'fixture-access-value',
+    R2_SECRET_KEY: 'fixture-secret-value',
+    STORAGE_SIGNED_URL_TTL_SECONDS: '900',
+  };
+  const SETTINGS = {
+    DIAGNOSIS_PROCESSING_CONCURRENCY: '1',
+    DIAGNOSIS_PROCESSING_MAX_ATTEMPTS: '10',
+    DIAGNOSIS_PROCESSING_BACKOFF_BASE_MS: '5000',
+    DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS: '120000',
+    DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS: '900000',
+    DIAGNOSIS_PROCESSING_JOB_RETENTION_MS: '86400000',
+    DIAGNOSIS_PROCESSING_STEP_TIMEOUT_MS: '180000',
+    DIAGNOSIS_PROCESSING_READ_LINK_SECONDS: '600',
+    DIAGNOSIS_PROCESSING_FRAME_COUNT: '8',
+    DIAGNOSIS_PROCESSING_FRAME_MAX_EDGE_PIXELS: '1280',
+    DIAGNOSIS_PROCESSING_MAX_VIDEO_PIXELS: '2073600',
+    DIAGNOSIS_PROCESSING_VIDEO_CODECS: 'h264,hevc',
+    DIAGNOSIS_PROCESSING_MAX_DERIVED_BYTES: '8388608',
+  };
+
+  /** A database that opens, passes the gate and closes: nothing connects. */
+  function openingDatabase() {
+    const calls: string[] = [];
+    const database = {
+      assertSchemas: () => {
+        calls.push('assertSchemas');
+        return Promise.resolve();
+      },
+      awaitMigrations: () => {
+        calls.push('awaitMigrations');
+        return Promise.resolve();
+      },
+      close: () => {
+        calls.push('close');
+        return Promise.resolve();
+      },
+    } as unknown as Database;
+    return { calls, create: (() => database) as typeof createDatabase };
+  }
+
+  /** Runs a start-up to its start line, then stops it; the composer is a spy. */
+  async function startAndStop(source: Record<string, string>) {
+    const controller = new AbortController();
+    const sink = createMemorySink();
+    const db = openingDatabase();
+    let composed = 0;
+    const running = startAiWorker({
+      source,
+      signal: controller.signal,
+      sink,
+      createDatabase: db.create,
+      createStore: (() => createMemoryRedisStore()) as never,
+      composeMedia: () => {
+        composed += 1;
+        return Promise.reject(new Error('the composer must not be called with the switch off'));
+      },
+      onStarted: () => {
+        controller.abort();
+      },
+    });
+    await running;
+    return { sink, composed, calls: db.calls };
+  }
+
+  test.each([
+    ['unset', {}],
+    ['off', { DIAGNOSIS_PROCESSING: 'off' }],
+    [
+      'off, with storage, settings and limits applied',
+      { DIAGNOSIS_PROCESSING: 'off', ...STORAGE, ...SETTINGS, ...LIMITS },
+    ],
+  ])(
+    'switch %s: the composer is never called and the process is the placeholder, line for line',
+    async (_label, extra) => {
+      const baseline = await startAndStop(BASE);
+      const run = await startAndStop({ ...BASE, ...extra });
+      expect(run.composed).toBe(0);
+      const lines = (records: typeof run.sink.records) => records.map((r) => [r.level, r.message]);
+      expect(lines(run.sink.records)).toEqual(lines(baseline.sink.records));
+      expect(lines(run.sink.records)).toEqual([
+        ['info', 'fixora-ai-worker started (placeholder: no AI or media processing)'],
+        ['info', 'fixora-ai-worker stopped'],
+      ]);
+      expect(run.calls).toEqual(['assertSchemas', 'awaitMigrations', 'close']);
+    },
+  );
+
+  test('switch on: a composer refusal (FFmpeg absent) stops the start before the database or Redis opens', async () => {
+    const controller = new AbortController();
+    const db = openingDatabase();
+    let stores = 0;
+    const refusal = new ConfigError([
+      {
+        code: 'CONFIG_INVALID',
+        section: 'diagnosisProcessing',
+        key: 'DIAGNOSIS_PROCESSING',
+        message: 'is on, but the media tool of the image cannot run it: missing ffmpeg',
+        owner: 'FIX-DIAG-009',
+      },
+    ]);
+    const error = await startAiWorker({
+      source: { ...BASE, DIAGNOSIS_PROCESSING: 'on', ...STORAGE, ...SETTINGS, ...LIMITS },
+      signal: controller.signal,
+      sink: createMemorySink(),
+      createDatabase: db.create,
+      createStore: (() => {
+        stores += 1;
+        return createMemoryRedisStore();
+      }) as never,
+      composeMedia: () => Promise.reject(refusal),
+    }).catch((e: unknown) => e);
+    expect(error).toBe(refusal);
+    expect(db.calls).toEqual([]);
+    expect(stores).toBe(0);
+  });
+
+  test('switch on with a provider selected: refused by key before anything opens (D-5)', async () => {
+    const sink = createMemorySink();
+    const error = await startAiWorker({
+      source: {
+        ...BASE,
+        DIAGNOSIS_PROCESSING: 'on',
+        ...STORAGE,
+        ...SETTINGS,
+        ...LIMITS,
+        APP_ENV: 'development',
+        DIAGNOSIS_AI_PROVIDER: 'anthropic',
+        DIAGNOSIS_ANTHROPIC_API_KEY: 'test-key-not-real-0000',
+        DIAGNOSIS_AI_MODEL_VERSION_ID: '11111111-1111-4111-8111-111111111111',
+        DIAGNOSIS_AI_PROMPT_VERSION_ID: '22222222-2222-4222-8222-222222222222',
+        DIAGNOSIS_AI_RULE_VERSION_ID: '33333333-3333-4333-8333-333333333333',
+      },
+      signal: new AbortController().signal,
+      sink,
+      composeMedia: () => Promise.reject(new Error('never composed')),
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).findings.map((f) => f.key)).toEqual(['DIAGNOSIS_AI_PROVIDER']);
+    expect(JSON.stringify((error as ConfigError).findings)).not.toContain('test-key-not-real');
+    expect(sink.records).toEqual([]);
+  });
+
+  test('switch on without a composer, or with a test composition as well, is refused as ambiguous', async () => {
+    const source = { ...BASE, DIAGNOSIS_PROCESSING: 'on', ...STORAGE, ...SETTINGS, ...LIMITS };
+    await expect(
+      startAiWorker({ source, signal: new AbortController().signal, sink: createMemorySink() }),
+    ).rejects.toThrow(/no media composer/);
+    await expect(
+      startAiWorker({
+        source,
+        signal: new AbortController().signal,
+        sink: createMemorySink(),
+        composeMedia: () => Promise.reject(new Error('never')),
+        media: {} as never,
+      }),
+    ).rejects.toThrow(/ambiguous/);
+  });
+
+  test('resolveAnalysis: route-only only while the provider is none, in any environment; never with a provider', () => {
+    const context = {
+      redis: createMemoryRedisStore(),
+      environment: 'production' as const,
+      jobTimeoutMs: 5_000,
+    };
+    expect(resolveAnalysis({ mode: 'route-only' }, { provider: 'none' }, context)).toEqual({
+      mode: 'route-only',
+    });
+    expect(() =>
+      resolveAnalysis(
+        { mode: 'route-only' },
+        {
+          provider: 'anthropic',
+          apiKey: new SecretValue('test-key-not-real-0000'),
+          versions: {
+            modelVersionId: '11111111-1111-4111-8111-111111111111',
+            promptVersionId: '22222222-2222-4222-8222-222222222222',
+            ruleVersionId: '33333333-3333-4333-8333-333333333333',
+          },
+        },
+        context,
+      ),
+    ).toThrow(/route-only orchestration composes no provider/);
+  });
+});

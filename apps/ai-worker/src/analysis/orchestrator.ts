@@ -242,8 +242,7 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
       // telemetry never fails the work it observes
     }
   };
-  const commit = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-    database.transaction(work);
+  const commit: Commit = (work) => database.transaction(work);
   const readPlan = (caseId: string): Promise<OrchestrationPlan> =>
     diagnosis.queries.getOrchestrationPlan({ actor, caseId });
 
@@ -424,6 +423,43 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     noted('RecordAIAnalysis', recorded.data.accepted ? 'recorded' : 'rejected');
   }
 
+  return driveCases({
+    diagnosis,
+    actor,
+    commit,
+    readPlan,
+    noted,
+    analyse: async (eventId, plan, onStep) => {
+      await analyse(eventId, plan, onStep);
+      return 'analysed';
+    },
+  });
+}
+
+type Commit = <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
+
+/** What the drive loop shares between the two modes (FIX-DIAG-009 plan D-2). */
+interface DriverParts {
+  readonly diagnosis: DiagnosisApplication;
+  readonly actor: { readonly type: 'system'; readonly id: string };
+  readonly commit: Commit;
+  readonly readPlan: (caseId: string) => Promise<OrchestrationPlan>;
+  readonly noted: (step: OrchestratorStep, outcome: string) => void;
+  /** What a case in `ANALYZING` gets: the provider's analysis, or the route-only fail-safe. */
+  readonly analyse: (
+    eventId: string,
+    plan: OrchestrationPlan,
+    onStep: (step: OrchestratorStep) => void,
+  ) => Promise<OrchestratorOutcome>;
+}
+
+/**
+ * The one drive loop of both modes: the stored state decides the step, each command carries an
+ * operation id that is a function of the delivery's event id and the step, a replayed step that
+ * changed nothing ends the delivery as stale, and a held case waits for its media unless refused.
+ */
+function driveCases(parts: DriverParts): Orchestrator {
+  const { diagnosis, actor, commit, readPlan, noted, analyse } = parts;
   const orchestrator: Orchestrator = {
     async run({ eventId, caseId, onStep }): Promise<OrchestratorOutcome> {
       const begin = (step: OrchestratorStep): void => {
@@ -489,10 +525,7 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
           noted('StartAnalysis', 'done');
           continue;
         }
-        if (plan.status === 'ANALYZING') {
-          await analyse(eventId, plan, begin);
-          return 'analysed';
-        }
+        if (plan.status === 'ANALYZING') return await analyse(eventId, plan, begin);
         noted('StartMediaProcessing', 'skipped');
         return 'skipped';
       }
@@ -516,4 +549,67 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     },
   };
   return Object.freeze(orchestrator);
+}
+
+/** The parts of a route-only orchestrator: no provider, no settings, no store, no consent port. */
+export interface RouteOnlyOrchestratorOptions {
+  readonly database: { transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> };
+  readonly diagnosis: DiagnosisApplication;
+  readonly logger: Logger;
+  readonly telemetry: Telemetry;
+}
+
+/**
+ * The route-only orchestrator (FIX-DIAG-009 plan D-2, D-3), composed while `DIAGNOSIS_AI_PROVIDER` is
+ * `none`: it drives a submitted case to a person and never to an AI provider, for it holds none.
+ * `SUBMITTED -> MEDIA_PROCESSING`; a refused case is routed to review at once; a case held for a
+ * person (or whose media failed) is routed once no upload is pending. A case whose check allows
+ * (impossible while no safety policy is active) takes the existing failure route: `StartAnalysis`,
+ * then `RecordAIAnalysis` with `PROVIDER_ERROR` and **no call**, so it reaches `REVIEW_REQUIRED`;
+ * `diagnosis.ai_sends_blocked{reason=no_provider}` names the truth (the FIX-DIAG-007 P2-4
+ * precedent). It is never analysed and never left waiting in `ANALYZING`.
+ */
+export function createRouteOnlyOrchestrator(options: RouteOnlyOrchestratorOptions): Orchestrator {
+  const { database, diagnosis } = options;
+  const logger = options.logger.child({ component: 'orchestrator', mode: 'route-only' });
+  const steps = options.telemetry.counter(ORCHESTRATOR_STEPS_COUNTER);
+  const blockedCounter = options.telemetry.counter(AI_SENDS_BLOCKED_COUNTER);
+  const actor = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
+  const noted = (step: OrchestratorStep, outcome: string): void => {
+    try {
+      steps.add(1, { step, outcome });
+      logger.info('orchestrator step', { step, outcome });
+    } catch {
+      // telemetry never fails the work it observes
+    }
+  };
+  const commit: Commit = (work) => database.transaction(work);
+  const readPlan = (caseId: string): Promise<OrchestrationPlan> =>
+    diagnosis.queries.getOrchestrationPlan({ actor, caseId });
+  return driveCases({
+    diagnosis,
+    actor,
+    commit,
+    readPlan,
+    noted,
+    analyse: async (eventId, plan, onStep) => {
+      onStep('RecordAIAnalysis');
+      try {
+        blockedCounter.add(1, { reason: 'no_provider' });
+      } catch {
+        // telemetry never fails the work it observes
+      }
+      await commit((tx) =>
+        diagnosis.commands.recordAIAnalysis(tx, {
+          actor,
+          operationId: stepOperationId(eventId, 'record-analysis'),
+          caseId: plan.diagnostic_case_id,
+          expectedVersion: plan.version,
+          analysis: { kind: 'failure', reason: 'PROVIDER_ERROR' },
+        }),
+      );
+      noted('RecordAIAnalysis', 'no_provider');
+      return 'routed';
+    },
+  });
 }

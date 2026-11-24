@@ -23,6 +23,7 @@ import {
   type OrchestratorSettings,
   assertJobTimeoutCoversAnalysis,
   createOrchestrator,
+  createRouteOnlyOrchestrator,
 } from '../analysis/orchestrator.js';
 import type { MultimodalReasoningProvider, SendConsentPort } from '../analysis/ports.js';
 import { createCaseJobProcessor, isCaseSubmittedJob } from '../analysis/processor.js';
@@ -52,6 +53,18 @@ export interface AnalysisJobsOptions {
   readonly lease?: Lock;
 }
 
+/**
+ * FIX-DIAG-009 (plan D-2): the route-only orchestration, composed while `DIAGNOSIS_AI_PROVIDER` is
+ * `none`. It holds no provider and no provider settings; every case is driven to a person.
+ */
+export interface RouteOnlyJobsOptions {
+  readonly mode: 'route-only';
+}
+
+export const isRouteOnly = (
+  analysis: AnalysisJobsOptions | RouteOnlyJobsOptions,
+): analysis is RouteOnlyJobsOptions => 'mode' in analysis && analysis.mode === 'route-only';
+
 export interface MediaWorkerOptions {
   readonly database: Database;
   readonly logger: Logger;
@@ -66,8 +79,8 @@ export interface MediaWorkerOptions {
   readonly writer: DerivedObjectWriter;
   readonly transcription?: TranscriptionProvider;
   readonly pipeline: MediaPipelineSettings;
-  /** Turns the orchestrator on; absent, nothing but the media jobs runs. */
-  readonly analysis?: AnalysisJobsOptions;
+  /** Turns the orchestrator on (with a provider, or route-only); absent, nothing but the media jobs runs. */
+  readonly analysis?: AnalysisJobsOptions | RouteOnlyJobsOptions;
   /** Concurrency, attempts, back-off, the job bound and retention of the event-job worker. */
   readonly worker: EventJobWorkerSettings;
   /** `ai-media` unless a test names another. */
@@ -105,22 +118,29 @@ export function createMediaWorker(options: MediaWorkerOptions): EventJobWorker {
     telemetry: options.telemetry,
     statementTimeoutMs: options.worker.jobTimeoutMs,
   });
-  const orchestrator =
-    options.analysis === undefined
-      ? undefined
-      : createOrchestrator({
-          database: options.database,
-          diagnosis: options.diagnosis,
-          store: options.store,
-          provider: options.analysis.provider,
-          settings: options.analysis.settings,
-          ...(options.analysis.consent === undefined ? {} : { consent: options.analysis.consent }),
-          ...(options.analysis.lease === undefined ? {} : { lease: options.analysis.lease }),
-          logger: options.logger,
-          telemetry: options.telemetry,
-        });
-  if (options.analysis !== undefined) {
-    assertJobTimeoutCoversAnalysis(options.analysis.settings, options.worker.jobTimeoutMs);
+  const analysis = options.analysis;
+  let orchestrator;
+  if (analysis === undefined) orchestrator = undefined;
+  else if (isRouteOnly(analysis)) {
+    orchestrator = createRouteOnlyOrchestrator({
+      database: options.database,
+      diagnosis: options.diagnosis,
+      logger: options.logger,
+      telemetry: options.telemetry,
+    });
+  } else {
+    orchestrator = createOrchestrator({
+      database: options.database,
+      diagnosis: options.diagnosis,
+      store: options.store,
+      provider: analysis.provider,
+      settings: analysis.settings,
+      ...(analysis.consent === undefined ? {} : { consent: analysis.consent }),
+      ...(analysis.lease === undefined ? {} : { lease: analysis.lease }),
+      logger: options.logger,
+      telemetry: options.telemetry,
+    });
+    assertJobTimeoutCoversAnalysis(analysis.settings, options.worker.jobTimeoutMs);
   }
   const caseJobs =
     orchestrator === undefined

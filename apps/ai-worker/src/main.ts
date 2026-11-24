@@ -8,12 +8,15 @@
  * await (a database connect to an unreachable host) could otherwise hold the process. A
  * configuration problem is reported as the standard findings on standard error and exits 1; no
  * value is ever printed. `pnpm --filter @fixora/ai-worker start` runs the built `dist/main.js`.
- * AI and media processing arrive with the Diagnosis requirements (Wave 2) behind the provider
- * adapters of FIX-PLAT-008; the AI-worker process beyond this placeholder is still a recorded gap.
+ * FIX-DIAG-009 (plan D-4): with `DIAGNOSIS_PROCESSING=on` the bootstrap calls the composer below,
+ * which builds the media jobs and the route-only orchestration from the configuration (the private
+ * store, FFmpeg from the image, no AI provider); with the switch unset or `off` it is never called
+ * and the process is the placeholder above, unchanged.
  */
 import { ConfigError, formatFinding } from '@fixora/platform-config';
 
 import { startAiWorker } from './bootstrap.js';
+import { composeMediaFromConfiguration } from './processing.js';
 
 const controller = new AbortController();
 let started = false;
@@ -30,6 +33,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 startAiWorker({
   source: process.env,
   signal: controller.signal,
+  composeMedia: (processing, { logger }) =>
+    composeMediaFromConfiguration(processing, { logger, pathValue: process.env.PATH }),
   onStarted: () => {
     started = true;
   },
