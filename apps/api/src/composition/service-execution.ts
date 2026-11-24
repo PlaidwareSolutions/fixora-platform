@@ -1,9 +1,12 @@
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
+  COMPLETION_EVIDENCE_POLICY_NAME,
   type ServiceFulfillmentPort,
+  type ServicePolicyPort,
   type ServiceTechnicianPort,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
+import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
 
 /**
  * The Service Execution composition of `fixora-api` (FIX-SVC-002 plan D-12, D-13; ADR-0011 S2, P1).
@@ -24,7 +27,9 @@ export interface FulfillmentContextLookups {
         readonly assignmentId: string;
         readonly serviceRequestId: string;
         readonly technicianId: string;
+        readonly assignedAt: Date;
         readonly endedAt: Date | null;
+        readonly serviceRequestState: string;
         readonly liveAppointment: { readonly appointmentId: string; readonly state: string } | null;
       }
     | undefined
@@ -49,7 +54,9 @@ export function createServiceFulfillmentAdapter(
             assignmentId: found.assignmentId,
             serviceRequestId: found.serviceRequestId,
             technicianId: found.technicianId,
+            assignedAt: found.assignedAt,
             endedAt: found.endedAt,
+            serviceRequestState: found.serviceRequestState,
             liveAppointment: found.liveAppointment,
           });
     },
@@ -73,9 +80,46 @@ export function createServiceTechnicianAdapter(
   return Object.freeze({
     techniciansOfUser: async (userId: string) =>
       (await supply.techniciansOfUser(userId)).map((row) =>
-        Object.freeze({ technicianId: row.technicianId, status: row.status }),
+        Object.freeze({
+          technicianId: row.technicianId,
+          contractorId: row.contractorId,
+          status: row.status,
+        }),
       ),
   });
 }
 
 export { composeServiceApplication };
+
+/**
+ * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the
+ * one synchronous command, `readDecidedPolicyValues` reads the values of the version a decision
+ * named (allowlisted: `SERVICE_DECIDED_VALUE_POLICIES`). The FIX-FUL-002 adapter's shape.
+ */
+export function createServicePolicyAdapter(
+  facade: Pick<TrustRiskFacade, 'evaluatePolicy' | 'readDecidedPolicyValues'>,
+): ServicePolicyPort {
+  return Object.freeze({
+    evaluate: (request: Parameters<ServicePolicyPort['evaluate']>[0]) =>
+      facade.evaluatePolicy({
+        policyName: request.policyName,
+        subject: request.subject,
+        scope: request.scope,
+        context: request.context,
+        operationId: request.operationId,
+        actor: request.actor,
+      }),
+    valuesOf: async (decision: Parameters<ServicePolicyPort['valuesOf']>[0]) =>
+      (
+        await facade.readDecidedPolicyValues({
+          policyName: decision.policyName,
+          policyVersion: decision.policyVersion,
+        })
+      ).values,
+  });
+}
+
+/** The policies whose decided values Service Execution may read through Trust & Risk. */
+export const SERVICE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze([
+  COMPLETION_EVIDENCE_POLICY_NAME,
+]);

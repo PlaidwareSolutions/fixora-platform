@@ -190,6 +190,31 @@
         "staffAttestationAccepted": "boolean"
       },
       "reasons": ["STAFF_ATTESTATION_ACCEPTED", "STAFF_ATTESTATION_NOT_ACCEPTED"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/service-execution/src/policies/completion-evidence.ts",
+          "sha256": "70df48194aabcbde15bd18570d5d25a75bbab5f83b4903db71ecd653b5de8fd4"
+        }
+      ],
+      "name": "service.completion-evidence",
+      "owner": "service-execution",
+      "parameters": {
+        "minimumAfterCount": "integer",
+        "minimumBeforeCount": "integer",
+        "minimumCompletionCount": "integer",
+        "minimumScopeChangeCount": "integer"
+      },
+      "reasons": [
+        "CONDITIONS_MET",
+        "BEFORE_EVIDENCE_SHORT",
+        "AFTER_EVIDENCE_SHORT",
+        "SCOPE_CHANGE_EVIDENCE_SHORT",
+        "COMPLETION_EVIDENCE_SHORT",
+        "CONDITIONS_EMPTY",
+        "VALUES_INVALID"
+      ]
     }
   ]
 }

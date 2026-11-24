@@ -103,6 +103,7 @@ import { fulfillmentRows, seedFulfillmentWorld } from './e2e-fulfillment.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
+import { SERVICE_POLICY_DEFINITIONS } from '../service-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from '../supply-policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
@@ -524,6 +525,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     ...POLICY_DEFINITIONS,
     ...FULFILLMENT_POLICY_DEFINITIONS,
     ...SUPPLY_POLICY_DEFINITIONS,
+    ...SERVICE_POLICY_DEFINITIONS,
   ]);
   const trustRisk = composeTrustRisk({
     database,
@@ -726,8 +728,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
-            contractorsOfUser: async (userId) =>
-              (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
           },
           fulfillment: {
             application: fulfillment,

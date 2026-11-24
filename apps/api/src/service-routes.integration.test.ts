@@ -17,11 +17,11 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-SVC-002 through the real pipeline, PostgreSQL and the composed Customer & Identity
  * `Authorizer` (plan section 8, the allow and refuse basics of every route; the full matrix is
  * FIX-SVC-005's): staff create the work order of a live assignment; technician routes are authorised
- * in the contractor of the work order's technician and the command re-checks the assignee; homeowner
- * routes are property-typed and the decision needs the request's creator and a recent sign-in;
- * anonymous is 401, every other caller 403 with the one non-participant body. The Fulfillment rows
- * are seeded (no booking route runs here); the governed completion list and outcome codes stay
- * unconfigured, so completion and outcomes refuse exactly as in production.
+ * in the contractor of the work order's technician and the command re-checks the ACTIVE assignee and
+ * the live assignment (review M1); homeowner routes are property-typed and the decision needs the
+ * request's creator and a recent sign-in; every non-participant answers EXACTLY like the
+ * Authorizer's deny (review m1). The Fulfillment rows are seeded (no booking route runs here); the
+ * completion policy is not composed here (its own suite), so completion refuses.
  */
 const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 const SESSIONS = {
@@ -40,6 +40,13 @@ const SESSIONS = {
   },
 } as const;
 
+interface Seeded {
+  readonly requestId: string;
+  readonly assignmentId: string;
+}
+
+type Change = { id: string; version: number; proposed_scope_version_id: string };
+
 describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
@@ -50,18 +57,56 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
   let company: Company;
   let other: Company;
   let technician: Person;
+  let colleague: Person;
   let rival: Person;
   let technicianId = '';
+  let colleagueTechnicianId = '';
   let owner: { principal: Principal; userId: string; householdId: string };
+  let coOwner: Person;
   let member: Person;
+  let otherHousehold: { principal: Principal; userId: string; householdId: string };
   let stranger: Principal;
   let staff: Person;
-  let requestId = '';
-  let assignmentId = '';
+  let propertyId = '';
+  let main: Seeded;
   let workOrderId = '';
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
 
   const sql = (text: string, params: readonly (string | null)[] = []) => world.sql(text, params);
+
+  let seedDay = 0;
+  /** A service request of the owner's property, assigned to a technician, with an ARRIVED visit. */
+  async function seedAssigned(technicianRow: string): Promise<Seeded> {
+    const requestId = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
+      [requestId, owner.userId, propertyId, randomUUID()],
+    );
+    const candidateId = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidateId, requestId, technicianRow],
+    );
+    const assignmentId = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [assignmentId, candidateId, requestId, technicianRow],
+    );
+    // the technician is already on site: the work order catches up after its scope is confirmed
+    await sql(
+      `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now() + make_interval(days => $5::int),
+               now() + make_interval(days => $5::int, hours => 2), now(), now())`,
+      // a technician's live visits never overlap (migration 0047): each seed takes its own day
+      [randomUUID(), requestId, assignmentId, technicianRow, String((seedDay += 1))],
+    );
+    return { requestId, assignmentId };
+  }
 
   beforeAll(async () => {
     api = await startIdentityApi({
@@ -80,10 +125,13 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     company = await world.company();
     other = await world.company();
     technician = company.tech;
+    colleague = await world.member(company.id, 'technician');
     rival = other.tech;
     technicianId = randomUUID();
+    colleagueTechnicianId = randomUUID();
     for (const [id, who, org] of [
       [technicianId, technician, company.id],
+      [colleagueTechnicianId, colleague, company.id],
       [randomUUID(), rival, other.id],
     ] as const) {
       await sql(
@@ -93,40 +141,22 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     }
     owner = await homeowner(a());
     member = await world.user();
-    await sql(
-      "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'member')",
-      [owner.householdId, member.userId],
-    );
+    coOwner = await world.user();
+    for (const [who, role] of [
+      [member, 'member'],
+      [coOwner, 'owner'],
+    ] as const) {
+      await sql(
+        'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+        [owner.householdId, who.userId, role],
+      );
+    }
+    otherHousehold = await homeowner(a());
     stranger = (await activeUser(a())).principal;
     const property = await createPropertyCall(a(), owner.principal, owner.householdId);
-    const propertyId = String(property.data.property_id);
+    propertyId = String(property.data.property_id);
     await grantHousehold(a(), propertyId, owner.householdId);
-    requestId = randomUUID();
-    await sql(
-      `INSERT INTO fulfillment.service_requests
-         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
-       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
-      [requestId, owner.userId, propertyId, randomUUID()],
-    );
-    const candidateId = randomUUID();
-    await sql(
-      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
-       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
-      [candidateId, requestId, technicianId],
-    );
-    assignmentId = randomUUID();
-    await sql(
-      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
-       VALUES ($1, $2, $3, $4, now())`,
-      [assignmentId, candidateId, requestId, technicianId],
-    );
-    // the technician is already on site: the work order catches up after its scope is confirmed
-    await sql(
-      `INSERT INTO fulfillment.appointments
-         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
-       VALUES ($1, $2, $3, $4, 'ARRIVED', now(), now() + interval '2 hours', now(), now())`,
-      [randomUUID(), requestId, assignmentId, technicianId],
-    );
+    main = await seedAssigned(technicianId);
   }, 180_000);
   afterAll(async () => {
     await api?.close();
@@ -148,8 +178,21 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     });
   const codeOf = (response: { body: unknown }): unknown =>
     (response.body as { error?: { code?: unknown } }).error?.code;
+  /** Status and the error block, without the request ids of `meta`: what a caller can compare. */
+  const answer = (response: { status: number; body: unknown }) => ({
+    status: response.status,
+    error: (response.body as { error?: unknown }).error,
+  });
   const workOrder = (response: { body: unknown }) =>
-    (response.body as { data: { work_order: { state: string; version: number } } }).data.work_order;
+    (response.body as { data: { work_order: { id: string; state: string; version: number } } }).data
+      .work_order;
+  const create = async (assignmentId: string): Promise<{ id: string; version: number }> => {
+    const made = await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
+      assignment_id: assignmentId,
+    });
+    expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+    return workOrder(made);
+  };
   let version = 0;
   const step = async (
     operationId: string,
@@ -169,7 +212,7 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
   test('createWorkOrder: staff only (201, then the same work order 200); everyone else 403, anonymous 401', async () => {
     for (const who of [owner.principal, technician.principal, stranger]) {
       const refused = await call('createWorkOrder', 'POST', '/manage/work-orders', who, {
-        assignment_id: assignmentId,
+        assignment_id: main.assignmentId,
       });
       expect(refused.status, JSON.stringify(refused.body)).toBe(403);
     }
@@ -178,7 +221,7 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       'POST',
       '/manage/work-orders',
       sessionAs(staff.principal, 'one-factor'),
-      { assignment_id: assignmentId },
+      { assignment_id: main.assignmentId },
     );
     // the staff rules refuse a one-factor session before authorisation (ADR-0014 decision 3)
     expect(oneFactor.status).toBe(401);
@@ -187,13 +230,13 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       (await call('createWorkOrder', 'POST', '/manage/work-orders', undefined, {})).status,
     ).toBe(401);
     const made = await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
-      assignment_id: assignmentId,
+      assignment_id: main.assignmentId,
     });
     expect(made.status).toBe(201);
-    workOrderId = (made.body as { data: { work_order: { id: string } } }).data.work_order.id;
+    workOrderId = workOrder(made).id;
     version = workOrder(made).version;
     const again = await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
-      assignment_id: assignmentId,
+      assignment_id: main.assignmentId,
     });
     expect(again.status).toBe(200);
     const unknown = await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
@@ -203,36 +246,122 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(codeOf(unknown)).toBe('SERVICE_ASSIGNMENT_NOT_FOUND');
   });
 
-  test('technician routes: the assignee is allowed; another company, a homeowner, staff and a stranger are refused alike; an unknown work order too', async () => {
-    const path = `/technician/work-orders/${workOrderId}`;
-    expect((await call('getWorkOrderAsTechnician', 'GET', path, technician.principal)).status).toBe(
-      200,
+  test('review m1: every non-participant of a technician route answers exactly like the Authorizer deny (unknown id, another company, a same-company colleague, a non-ACTIVE assignee, an ended assignment)', async () => {
+    const path = (id: string) => `/technician/work-orders/${id}`;
+    const deny = answer(
+      await call('getWorkOrderAsTechnician', 'GET', path(workOrderId), rival.principal),
     );
-    const refusals = [];
-    for (const who of [rival.principal, owner.principal, staff.principal, stranger]) {
-      const refused = await call('getWorkOrderAsTechnician', 'GET', path, who);
-      refusals.push(refused.status);
-    }
-    expect(refusals).toEqual([403, 403, 403, 403]);
-    const unknown = await call(
-      'acceptWorkOrder',
-      'POST',
-      `/technician/work-orders/${randomUUID()}/accept`,
-      technician.principal,
-      { expected_version: 1 },
+    expect(deny.status).toBe(403);
+    expect((deny.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
+    const answers = [
+      answer(
+        await call('getWorkOrderAsTechnician', 'GET', path(randomUUID()), technician.principal),
+      ),
+      answer(await call('getWorkOrderAsTechnician', 'GET', path(workOrderId), colleague.principal)),
+      answer(
+        await call('acceptWorkOrder', 'POST', `${path(workOrderId)}/accept`, colleague.principal, {
+          expected_version: version,
+        }),
+      ),
+    ];
+    // a suspended assignee, then an ended assignment, on work orders of their own
+    const suspendedRow = randomUUID();
+    const suspendedUser = await world.member(company.id, 'technician');
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'SUSPENDED')",
+      [suspendedRow, company.id, suspendedUser.userId],
     );
-    expect(unknown.status).toBe(403);
-    expect((await call('getWorkOrderAsTechnician', 'GET', path, undefined)).status).toBe(401);
+    const suspended = await create((await seedAssigned(suspendedRow)).assignmentId);
+    answers.push(
+      answer(
+        await call('getWorkOrderAsTechnician', 'GET', path(suspended.id), suspendedUser.principal),
+      ),
+    );
+    const ended = await seedAssigned(colleagueTechnicianId);
+    const endedWorkOrder = await create(ended.assignmentId);
+    await sql('UPDATE fulfillment.assignments SET ended_at = now() WHERE id = $1', [
+      ended.assignmentId,
+    ]);
+    answers.push(
+      answer(
+        await call(
+          'acceptWorkOrder',
+          'POST',
+          `${path(endedWorkOrder.id)}/accept`,
+          colleague.principal,
+          { expected_version: endedWorkOrder.version },
+        ),
+      ),
+      // the participant check comes before the input and configuration checks (review m1)
+      answer(
+        await call(
+          'requestCompletionEvidenceUpload',
+          'POST',
+          `${path(endedWorkOrder.id)}/evidence`,
+          colleague.principal,
+          { evidence_kind: 'NOT_A_KIND' },
+        ),
+      ),
+    );
+    for (const one of answers) expect(one).toEqual(deny);
+    expect(
+      (await call('getWorkOrderAsTechnician', 'GET', path(workOrderId), undefined)).status,
+    ).toBe(401);
+  });
+
+  test('review m2: the list is authorised in the contractor its path names and returns only work orders of that contractor', async () => {
     const mine = await call(
       'listMyWorkOrders',
       'GET',
-      '/technician/work-orders',
+      `/technician/contractors/${company.id}/work-orders`,
       technician.principal,
     );
     expect(mine.status).toBe(200);
     expect(
       (mine.body as { data: { work_orders: { id: string }[] } }).data.work_orders.map((w) => w.id),
     ).toEqual([workOrderId]);
+    // a technician of two companies: each list holds its own company's work orders only
+    const both = await world.member(company.id, 'technician');
+    await world.enroll(both, other.id, 'technician');
+    const inCompany = randomUUID();
+    const inOther = randomUUID();
+    for (const [id, org] of [
+      [inCompany, company.id],
+      [inOther, other.id],
+    ] as const) {
+      await sql(
+        "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+        [id, org, both.userId],
+      );
+    }
+    const first = await create((await seedAssigned(inCompany)).assignmentId);
+    const second = await create((await seedAssigned(inOther)).assignmentId);
+    const listOf = async (contractor: string) =>
+      (
+        (
+          await call(
+            'listMyWorkOrders',
+            'GET',
+            `/technician/contractors/${contractor}/work-orders`,
+            both.principal,
+          )
+        ).body as { data: { work_orders: { id: string }[] } }
+      ).data.work_orders.map((w) => w.id);
+    expect(await listOf(company.id)).toEqual([first.id]);
+    expect(await listOf(other.id)).toEqual([second.id]);
+    // not a member of that contractor, or an unknown one: the Authorizer denies
+    for (const contractor of [other.id, randomUUID()]) {
+      expect(
+        (
+          await call(
+            'listMyWorkOrders',
+            'GET',
+            `/technician/contractors/${contractor}/work-orders`,
+            technician.principal,
+          )
+        ).status,
+      ).toBe(403);
+    }
   });
 
   test('the technician path through the routes: accept, finding, confirm (caught up to ARRIVED), start, scope change; a stale version is 409', async () => {
@@ -242,10 +371,6 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     });
     expect(stale.status).toBe(409);
     expect(codeOf(stale)).toBe('VERSION_CONFLICT');
-    const rivalAccept = await call('acceptWorkOrder', 'POST', `${base}/accept`, rival.principal, {
-      expected_version: version,
-    });
-    expect(rivalAccept.status).toBe(403);
     expect(workOrder(await step('acceptWorkOrder', `${base}/accept`)).state).toBe('TECH_REVIEW');
     await step('recordTechnicianFinding', `${base}/findings`, {
       description: 'Blocked condensate line.',
@@ -263,7 +388,6 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       work_description: 'Clear the line and replace the trap.',
     });
     expect(changed.status).toBe(201);
-    // a body that names an actor is refused before anything runs
     const named = await call('startWork', 'POST', `${base}/start`, technician.principal, {
       expected_version: version,
       actor: technician.userId,
@@ -271,22 +395,23 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(named.status).toBe(400);
   });
 
-  test('homeowner routes: owner and member read; a stranger and another company are refused; only the creator decides, after a recent sign-in', async () => {
+  test('homeowner routes: owner, co-owner and member read; only the creator decides, after a recent sign-in; every other caller answers exactly like the Authorizer deny', async () => {
     const path = `/work-orders/${workOrderId}`;
-    expect((await call('getWorkOrder', 'GET', path, owner.principal)).status).toBe(200);
-    expect((await call('getWorkOrder', 'GET', path, member.principal)).status).toBe(200);
-    expect((await call('getWorkOrder', 'GET', path, stranger)).status).toBe(403);
-    expect((await call('getWorkOrder', 'GET', path, technician.principal)).status).toBe(403);
+    for (const who of [owner.principal, coOwner.principal, member.principal]) {
+      expect((await call('getWorkOrder', 'GET', path, who)).status).toBe(200);
+    }
+    const deny = answer(await call('getWorkOrder', 'GET', path, stranger));
+    expect(deny).toMatchObject({ status: 403, error: { code: 'AUTH_FORBIDDEN' } });
+    expect(answer(await call('getWorkOrder', 'GET', path, otherHousehold.principal))).toEqual(deny);
     expect(
-      (await call('getWorkOrder', 'GET', `/work-orders/${randomUUID()}`, owner.principal)).status,
-    ).toBe(403);
+      answer(await call('getWorkOrder', 'GET', `/work-orders/${randomUUID()}`, owner.principal)),
+    ).toEqual(deny);
     const status = await call(
       'getCustomerApprovalStatus',
       'GET',
       `${path}/approval-status`,
       owner.principal,
     );
-    expect(status.status).toBe(200);
     const pending = (
       status.body as {
         data: {
@@ -298,40 +423,47 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       expected_version: pending.version,
       proposed_scope_version_id: pending.proposed_scope_version_id,
     };
-    const approve = (who: Principal) =>
+    const approve = (who: Principal, changeId = pending.scope_change_id) =>
       call(
         'approveScopeChange',
         'POST',
-        `${path}/scope-changes/${pending.scope_change_id}/approve`,
+        `${path}/scope-changes/${changeId}/approve`,
         who,
         decision,
       );
-    // a member holds no decision key; the owner with an old sign-in is asked to sign in again
-    expect((await approve(member.principal)).status).toBe(403);
+    // the member holds no decision key (Authorizer); the co-owner holds it but did not make the
+    // request (command); the technician and another household hold neither: one answer
+    for (const who of [
+      member.principal,
+      coOwner.principal,
+      technician.principal,
+      otherHousehold.principal,
+    ]) {
+      expect(answer(await approve(who))).toEqual(deny);
+    }
     const old = await approve(sessionAs(owner.principal, 'stale'));
     expect(old.status).toBe(401);
     expect(codeOf(old)).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
-    expect((await approve(technician.principal)).status).toBe(403);
+    // an unknown change id is the creator's own 404 (a participant learns nothing new)
+    expect(answer(await approve(owner.principal, randomUUID()))).toMatchObject({
+      status: 404,
+      error: { code: 'SERVICE_SCOPE_CHANGE_NOT_FOUND' },
+    });
     const approved = await approve(owner.principal);
     expect(approved.status).toBe(200);
     expect(workOrder(approved).state).toBe('IN_PROGRESS');
     version = workOrder(approved).version;
-    const again = await approve(owner.principal);
-    expect(again.status).toBe(409);
+    expect((await approve(owner.principal)).status).toBe(409);
   });
 
-  test('evidence through the storage contract: a link within the decided limits, verified before it is attached; completion refuses with no governed list', async () => {
+  test('evidence through the storage contract; a foreign evidence id answers like an unknown one; completion refuses with no policy composed', async () => {
     const base = `/technician/work-orders/${workOrderId}`;
     const tooBig = await call(
       'requestCompletionEvidenceUpload',
       'POST',
       `${base}/evidence`,
       technician.principal,
-      {
-        evidence_kind: 'AFTER',
-        content_type: 'image/jpeg',
-        size_bytes: 20_971_521,
-      },
+      { evidence_kind: 'AFTER', content_type: 'image/jpeg', size_bytes: 20_971_521 },
     );
     expect(codeOf(tooBig)).toBe('SERVICE_EVIDENCE_LIMIT_EXCEEDED');
     const asked = await call(
@@ -339,85 +471,172 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       'POST',
       `${base}/evidence`,
       technician.principal,
-      {
-        evidence_kind: 'AFTER',
-        content_type: 'image/heic',
-        size_bytes: 1234,
-      },
+      { evidence_kind: 'AFTER', content_type: 'image/heic', size_bytes: 1234 },
     );
     expect(asked.status).toBe(201);
     const evidenceId = (asked.body as { data: { evidence: { id: string } } }).data.evidence.id;
-    const notYet = await call(
-      'attachCompletionEvidence',
-      'POST',
-      `${base}/evidence/${evidenceId}/attach`,
-      technician.principal,
+    const attach = (id: string, onWorkOrder = workOrderId) =>
+      call(
+        'attachCompletionEvidence',
+        'POST',
+        `/technician/work-orders/${onWorkOrder}/evidence/${id}/attach`,
+        technician.principal,
+      );
+    expect(codeOf(await attach(evidenceId))).toBe('SERVICE_EVIDENCE_NOT_UPLOADED');
+    // this work order's evidence id named on another work order of the same technician: like an unknown id
+    const elsewhere = await create((await seedAssigned(technicianId)).assignmentId);
+    expect(answer(await attach(evidenceId, elsewhere.id))).toEqual(
+      answer(await attach(randomUUID(), elsewhere.id)),
     );
-    expect(codeOf(notYet)).toBe('SERVICE_EVIDENCE_NOT_UPLOADED');
     store.put(`work-orders/${workOrderId}/after/${evidenceId}`, {
       contentType: 'image/heic',
       sizeBytes: 1234,
     });
-    const attached = await call(
-      'attachCompletionEvidence',
-      'POST',
-      `${base}/evidence/${evidenceId}/attach`,
-      technician.principal,
-    );
-    expect(attached.status).toBe(200);
+    expect((await attach(evidenceId)).status).toBe(200);
     const complete = await call('completeWork', 'POST', `${base}/complete`, technician.principal, {
       expected_version: version,
     });
-    expect(complete.status, JSON.stringify(complete.body)).toBe(422);
-    expect(codeOf(complete)).toBe('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED');
-    // the homeowner reads no evidence
+    expect([complete.status, codeOf(complete)]).toEqual([
+      422,
+      'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED',
+    ]);
     expect(
       (await call('getCompletionEvidence', 'GET', `${base}/evidence`, owner.principal)).status,
     ).toBe(403);
   });
 
-  test('the homeowner-instruction routes are staff only; with the work order not complete the sign-off is refused, not forced', async () => {
-    const path = `/manage/work-orders/${workOrderId}`;
-    for (const who of [owner.principal, technician.principal]) {
+  test('review M3: after a rejection the technician records the path and staff confirm it; review M5: the sign-off is a cited power action', async () => {
+    const seeded = await seedAssigned(technicianId);
+    const made = await create(seeded.assignmentId);
+    version = made.version;
+    const base = `/technician/work-orders/${made.id}`;
+    await step('acceptWorkOrder', `${base}/accept`);
+    await step('confirmScope', `${base}/scope/confirm`, { work_description: 'Clear the line.' });
+    await step('startWork', `${base}/start`);
+    const changed = await step('requestScopeChange', `${base}/scope-changes`, {
+      work_description: 'And the trap.',
+    });
+    const change = (changed.body as { data: { scope_change: Change } }).data.scope_change;
+    const rejected = await call(
+      'rejectScopeChange',
+      'POST',
+      `/work-orders/${made.id}/scope-changes/${change.id}/reject`,
+      owner.principal,
+      {
+        expected_version: change.version,
+        proposed_scope_version_id: change.proposed_scope_version_id,
+      },
+    );
+    expect(workOrder(rejected).state).toBe('CUSTOMER_REJECTED');
+    version = workOrder(rejected).version;
+    // the homeowner and staff cannot record the technician's choice
+    for (const who of [owner.principal, staff.principal]) {
       expect(
         (
-          await call('recordCustomerSignoff', 'POST', `${path}/customer-signoff`, who, {
+          await call('recordRejectionPathChoice', 'POST', `${base}/rejection-path`, who, {
             expected_version: version,
+            choice: 'RESUME',
           })
         ).status,
       ).toBe(403);
     }
-    const refused = await call(
+    const recorded = await step('recordRejectionPathChoice', `${base}/rejection-path`, {
+      choice: 'RESUME',
+    });
+    expect(recorded.status).toBe(201);
+    const read = await call(
+      'getRejectionPath',
+      'GET',
+      `/manage/work-orders/${made.id}/rejection-path`,
+      staff.principal,
+    );
+    expect(
+      (read.body as { data: { rejection_path: { choice: string } } }).data.rejection_path.choice,
+    ).toBe('RESUME');
+    for (const who of [technician.principal, owner.principal]) {
+      expect(
+        (
+          await call(
+            'confirmRejectionPath',
+            'POST',
+            `/manage/work-orders/${made.id}/rejection-path/confirm`,
+            who,
+            { expected_version: version },
+          )
+        ).status,
+      ).toBe(403);
+    }
+    const confirmed = await step(
+      'confirmRejectionPath',
+      `/manage/work-orders/${made.id}/rejection-path/confirm`,
+      {},
+      staff.principal,
+    );
+    expect(workOrder(confirmed).state).toBe('IN_PROGRESS');
+
+    // the sign-off: staff only, a power action (a sign-in within 15 minutes), a cited instruction
+    const signoffPath = `/manage/work-orders/${workOrderId}/customer-signoff`;
+    const current = (
+      (
+        await call(
+          'getWorkOrderAsStaff',
+          'GET',
+          `/manage/work-orders/${workOrderId}`,
+          staff.principal,
+        )
+      ).body as { data: { version: number } }
+    ).data.version;
+    const body = {
+      expected_version: current,
+      instruction_reference: 'Homeowner phoned on 2026-11-24 and asked us to sign off.',
+      instruction_received_at: new Date().toISOString(),
+    };
+    for (const who of [owner.principal, technician.principal]) {
+      expect((await call('recordCustomerSignoff', 'POST', signoffPath, who, body)).status).toBe(
+        403,
+      );
+    }
+    const old = await call(
       'recordCustomerSignoff',
       'POST',
-      `${path}/customer-signoff`,
-      staff.principal,
-      {
-        expected_version: version,
-      },
+      signoffPath,
+      sessionAs(staff.principal, 'stale'),
+      body,
     );
-    expect(refused.status).toBe(409);
-    expect(codeOf(refused)).toBe('SERVICE_INVALID_STATE_TRANSITION');
-    const outcome = await call('recordServiceOutcome', 'POST', `${path}/outcome`, staff.principal, {
-      expected_version: version,
-      outcome_code: 'ANY_CODE',
+    expect([old.status, codeOf(old)]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+    const uncited = await call('recordCustomerSignoff', 'POST', signoffPath, staff.principal, {
+      expected_version: current,
+      instruction_received_at: new Date().toISOString(),
     });
-    expect(codeOf(outcome)).toBe('SERVICE_OUTCOME_CODES_UNCONFIGURED');
-    expect((await call('getWorkOrderAsStaff', 'GET', path, staff.principal)).status).toBe(200);
-    expect((await call('getWorkOrderAsStaff', 'GET', path, owner.principal)).status).toBe(403);
-    const listed = await call(
-      'listWorkOrdersForServiceRequestAsStaff',
-      'GET',
-      `/manage/service-requests/${requestId}/work-orders`,
+    expect(uncited.status).toBe(400);
+    // the work order is not complete: refused, not forced
+    const notComplete = await call(
+      'recordCustomerSignoff',
+      'POST',
+      signoffPath,
       staff.principal,
+      body,
     );
-    expect(listed.status).toBe(200);
+    expect([notComplete.status, codeOf(notComplete)]).toEqual([
+      409,
+      'SERVICE_INVALID_STATE_TRANSITION',
+    ]);
+    expect(
+      (
+        await call(
+          'listWorkOrdersForServiceRequestAsStaff',
+          'GET',
+          `/manage/service-requests/${main.requestId}/work-orders`,
+          staff.principal,
+        )
+      ).status,
+    ).toBe(200);
     expect(
       (
         await call(
           'listWorkOrdersForServiceRequest',
           'GET',
-          `/service-requests/${requestId}/work-orders`,
+          `/service-requests/${main.requestId}/work-orders`,
           owner.principal,
         )
       ).status,
@@ -427,10 +646,46 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
         await call(
           'listWorkOrdersForServiceRequest',
           'GET',
-          `/service-requests/${requestId}/work-orders`,
+          `/service-requests/${main.requestId}/work-orders`,
           stranger,
         )
       ).status,
     ).toBe(403);
+  });
+
+  test('review M2 against the REAL Fulfillment lookup: superseded only by a reassignment made after the end', async () => {
+    const reassign = async (madeBefore: boolean) => {
+      const first = await seedAssigned(colleagueTechnicianId);
+      const old = await create(first.assignmentId);
+      const candidateId = randomUUID();
+      await sql(
+        `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+         VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+        [candidateId, first.requestId, technicianId],
+      );
+      await sql('UPDATE fulfillment.assignments SET ended_at = now() WHERE id = $1', [
+        first.assignmentId,
+      ]);
+      const next = randomUUID();
+      await sql(
+        `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+         VALUES ($1, $2, $3, $4, ${madeBefore ? "now() - interval '1 hour'" : "now() + interval '1 second'"})`,
+        [next, candidateId, first.requestId, technicianId],
+      );
+      const made = await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
+        assignment_id: next,
+      });
+      const state = (
+        (await call('getWorkOrderAsStaff', 'GET', `/manage/work-orders/${old.id}`, staff.principal))
+          .body as { data: { state: string } }
+      ).data.state;
+      return { status: made.status, code: codeOf(made), oldState: state };
+    };
+    expect(await reassign(false)).toEqual({ status: 201, code: undefined, oldState: 'CANCELLED' });
+    expect(await reassign(true)).toEqual({
+      status: 409,
+      code: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
+      oldState: 'CREATED',
+    });
   });
 });

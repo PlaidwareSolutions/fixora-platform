@@ -99,7 +99,9 @@ import {
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import {
+  SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
+  createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
@@ -471,15 +473,13 @@ export interface StartIdentityApiOptions {
   readonly fulfillmentReal?: { readonly clock?: () => Date };
   /**
    * FIX-SVC-002: what a Service Execution suite injects into the real application (the object
-   * store, the evidence limits, the governed configuration); absent, each fails closed as in
-   * production with nothing configured.
+   * store, the evidence limits, the policy port, the outcome codes); absent, each fails closed as
+   * in production with nothing configured. `policy: 'real'` composes the production adapter over a
+   * Trust & Risk facade with the suite's `declared` policies.
    */
   readonly serviceExecution?: Partial<
-    Pick<
-      ServiceApplicationDeps,
-      'objectStore' | 'evidenceLimits' | 'completionConditions' | 'outcomeCodes'
-    >
-  >;
+    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes'>
+  > & { readonly policy?: 'real' };
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -879,14 +879,36 @@ export async function startIdentityApi(
       telemetry: riskTelemetry,
       fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
       technicians: createServiceTechnicianAdapter(serviceSupply),
-      ...(options.serviceExecution ?? {}),
+      ...(options.serviceExecution?.objectStore === undefined
+        ? {}
+        : { objectStore: options.serviceExecution.objectStore }),
+      ...(options.serviceExecution?.evidenceLimits === undefined
+        ? {}
+        : { evidenceLimits: options.serviceExecution.evidenceLimits }),
+      ...(options.serviceExecution?.outcomeCodes === undefined
+        ? {}
+        : { outcomeCodes: options.serviceExecution.outcomeCodes }),
+      // review M4: the production policy adapter over a real Trust & Risk facade, when asked for
+      ...(options.serviceExecution?.policy === 'real'
+        ? {
+            policy: createServicePolicyAdapter(
+              createTrustRiskFacade({
+                database: decision,
+                declared,
+                logger,
+                telemetry: riskTelemetry,
+                serviceVersion: 'test',
+                decidedValuesPolicies: SERVICE_DECIDED_VALUE_POLICIES,
+              }),
+            ),
+          }
+        : {}),
     }),
     requestProperty: async (serviceRequestId: string) =>
       (await serviceFulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
     contractorOfTechnician: async (technicianId: string) =>
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
-    contractorsOfUser: async (userId: string) =>
-      (await serviceSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
+    contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
   };
   const server: ApiServer = createApiServer({
     router: createRouter(

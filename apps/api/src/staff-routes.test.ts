@@ -48,6 +48,10 @@ const POWER_ACTIONS = [
   'closeUserAccount',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
+  // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
+  // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
+  'recordCustomerSignoff',
   'reinstateUser',
   'releaseRetentionHold',
   'retirePolicyVersion',
@@ -72,7 +76,8 @@ describe('the staff-route declaration (AC-01)', () => {
 
   test('the staff routes are the 60 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
-    // recordCustomerSignoff, recordServiceOutcome, closeWorkOrder
+    // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
+    // outcome and close routes, review M5)
     expect(staff).toHaveLength(60);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });

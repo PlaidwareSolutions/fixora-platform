@@ -13219,13 +13219,21 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
-  /api/v1/technician/work-orders:
+  /api/v1/technician/contractors/{contractorId}/work-orders:
     get:
       operationId: listMyWorkOrders
       summary: 'List my work orders'
-      description: "ListMyWorkOrders (outline A-3): the work orders of the caller's ACTIVE technician rows, newest first, at most 50. Permission technician.work-order.read."
+      description: "ListMyWorkOrders (outline A-3): the work orders of the caller's ACTIVE technician rows in the contractor the path names (the organization the route is authorised in), newest first, at most 50. Permission technician.work-order.read."
       security:
         - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor the caller works for (the organization the route is authorised in).'
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: 'OK.'
@@ -13268,21 +13276,20 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/technician/work-orders/{workOrderId}:
     get:
       operationId: getWorkOrderAsTechnician
       summary: 'Get an assigned work order'
-      description: 'GetWorkOrder for the assigned technician (an ACTIVE row; anyone else answers SERVICE_ACTOR_NOT_PERMITTED). Permission technician.work-order.read.'
+      description: 'GetWorkOrder for the assigned technician while the assignment is live. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13328,21 +13335,20 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/technician/work-orders/{workOrderId}/scope:
     get:
       operationId: getCurrentScopeAsTechnician
       summary: 'Get the current scope (technician)'
-      description: 'GetCurrentScope: the current authorised scope version and the pending proposal, if any. Permission technician.work-order.read.'
+      description: 'GetCurrentScope: the current authorised scope version and the pending proposal, if any. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13388,21 +13394,20 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/technician/work-orders/{workOrderId}/scope-history:
     get:
       operationId: getScopeHistoryAsTechnician
       summary: 'Get the scope history (technician)'
-      description: 'GetScopeHistory: every scope version and change, oldest first. Permission technician.work-order.read.'
+      description: 'GetScopeHistory: every scope version and change, oldest first. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13448,21 +13453,20 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/technician/work-orders/{workOrderId}/findings:
     get:
       operationId: getTechnicianFindings
       summary: 'Get the technician findings'
-      description: "GetTechnicianFindings: the technician's own findings (invariant 1), superseded ones included. Permission technician.work-order.read."
+      description: "GetTechnicianFindings: the technician's own findings (invariant 1), superseded ones included. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read."
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13508,20 +13512,19 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
     post:
       operationId: recordTechnicianFinding
       summary: 'Record a technician finding'
-      description: 'RecordTechnicianFinding (invariant 1): the technician-confirmed finding, distinct from the AI preliminary diagnosis. Permission technician.work-order.record.'
+      description: 'RecordTechnicianFinding (invariant 1): the technician-confirmed finding, distinct from the AI preliminary diagnosis. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.record.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13592,7 +13595,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -13607,14 +13609,14 @@ paths:
     get:
       operationId: getCompletionEvidence
       summary: 'Get the completion evidence'
-      description: 'GetCompletionEvidence: evidence metadata only; never the object key or the bucket. Permission technician.work-order.read.'
+      description: 'GetCompletionEvidence: evidence metadata only; never the object key or the bucket. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13660,20 +13662,19 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
     post:
       operationId: requestCompletionEvidenceUpload
       summary: 'Request an evidence upload'
-      description: 'AttachCompletionEvidence, step 1 (FIX-DATA-004): a private slot and a short signed upload link. Types and size are the configured limits (OD-SVC-001-01: JPEG, PNG, HEIC, 20 MB each); with none configured, or no store, nothing is issued. A new request abandons an earlier unconfirmed upload. Permission technician.work-order.record.'
+      description: 'AttachCompletionEvidence, step 1 (FIX-DATA-004): a private slot and a short signed upload link (the link is stored with the idempotent answer, like the other upload routes; it expires within 900 seconds). Types and size are the configured limits (OD-SVC-001-01: JPEG, PNG, HEIC, 20 MB each); with none configured nothing is issued. The content type is the client declaration bound into the signature; nothing sniffs content. A new request abandons an earlier unconfirmed upload. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.record.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13744,7 +13745,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_COMPLETION_EVIDENCE_NOT_FOUND
         - SERVICE_EVIDENCE_LIMITS_NOT_SET
         - SERVICE_EVIDENCE_LIMIT_EXCEEDED
@@ -13766,14 +13766,14 @@ paths:
     post:
       operationId: acceptWorkOrder
       summary: 'Accept a work order'
-      description: 'AcceptWorkOrder, then ACCEPTED -> TECH_REVIEW in the same transaction (FIX-SVC-002 D-5). expected_version is the work-order version read. Permission technician.work-order.progress.'
+      description: 'AcceptWorkOrder, then ACCEPTED -> TECH_REVIEW in the same transaction. expected_version is the work-order version read. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.progress.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13844,7 +13844,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -13859,14 +13858,14 @@ paths:
     post:
       operationId: confirmScope
       summary: 'Confirm the scope'
-      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. No amount (OD-W5-04). Permission technician.work-order.scope."
+      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. No amount (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -13937,7 +13936,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -13956,14 +13954,14 @@ paths:
     post:
       operationId: requestScopeChange
       summary: 'Request a scope change'
-      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. No amount (OD-W5-04). Permission technician.work-order.scope."
+      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. No amount (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14034,7 +14032,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -14053,14 +14050,14 @@ paths:
     post:
       operationId: startWork
       summary: 'Start work'
-      description: 'StartWork: ARRIVED -> IN_PROGRESS. Permission technician.work-order.progress.'
+      description: 'StartWork: ARRIVED -> IN_PROGRESS. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.progress.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14131,7 +14128,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -14146,14 +14142,14 @@ paths:
     post:
       operationId: recordWorkTask
       summary: 'Record a work task'
-      description: 'RecordWorkTask (invariant 3): only under the current customer-approved scope version, only while work is in progress. Permission technician.work-order.record.'
+      description: 'RecordWorkTask (invariant 3): only under the current customer-approved scope version, only while work is in progress. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.record.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14224,7 +14220,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -14243,14 +14238,14 @@ paths:
     post:
       operationId: recordInstalledPart
       summary: 'Record an installed part'
-      description: 'RecordInstalledPart (invariants 3 and 6): a named task must be under the current authorised scope; a task is optional; a correction supersedes an existing part. No price (OD-W5-04). Permission technician.work-order.record.'
+      description: 'RecordInstalledPart (invariants 3 and 6): a named task must be under the current authorised scope; a task is optional; a correction supersedes an existing part. No price (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.record.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14321,7 +14316,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -14340,21 +14334,21 @@ paths:
     post:
       operationId: attachCompletionEvidence
       summary: 'Attach uploaded evidence'
-      description: 'AttachCompletionEvidence, step 2: the server verifies the stored object (size and type) before attaching it; a missing or different object is refused. Permission technician.work-order.record.'
+      description: 'AttachCompletionEvidence, step 2: the server verifies the stored object (size and type) before attaching it; a missing or different object is refused. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.record.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
         - name: evidenceId
           in: path
           required: true
-          description: The evidence id.
+          description: 'The evidence id.'
           schema:
             type: string
             format: uuid
@@ -14425,7 +14419,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_COMPLETION_EVIDENCE_NOT_FOUND
         - SERVICE_EVIDENCE_LIMITS_NOT_SET
         - SERVICE_EVIDENCE_LIMIT_EXCEEDED
@@ -14447,14 +14440,14 @@ paths:
     post:
       operationId: completeWork
       summary: 'Complete the work'
-      description: 'CompleteWork (invariant 5, OD-W5-08): refused unless the governed completion conditions are configured and met; with none configured it is SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED and a person resolves it. Permission technician.work-order.progress.'
+      description: 'CompleteWork (invariant 5, OD-W5-08): the policy service.completion-evidence is evaluated through Trust & Risk with the verified evidence counts; with no active version it is SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED and a person resolves it; a shortfall is SERVICE_COMPLETION_CONDITIONS_NOT_MET; the decision id is kept with the completion. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.progress.'
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14527,7 +14520,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_COMPLETION_CONDITIONS_NOT_MET
         - SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED
         - SERVICE_IDEMPOTENCY_MISMATCH
@@ -14544,14 +14536,14 @@ paths:
     get:
       operationId: listWorkOrdersForServiceRequest
       summary: 'List the work orders of a request'
-      description: 'ListWorkOrdersForServiceRequest (outline A-3): the work orders of a service request of a property the caller may view, oldest first. Permission work-order.read.'
+      description: 'ListWorkOrdersForServiceRequest (outline A-3): the work orders of a service request of a property the caller may view, oldest first, at most 50. Permission work-order.read.'
       security:
         - bearerAuth: []
       parameters:
         - name: requestId
           in: path
           required: true
-          description: The service request id.
+          description: 'The service request id.'
           schema:
             type: string
             format: uuid
@@ -14609,7 +14601,7 @@ paths:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14655,7 +14647,6 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/work-orders/{workOrderId}/scope:
@@ -14669,7 +14660,7 @@ paths:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14715,7 +14706,6 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/work-orders/{workOrderId}/scope-history:
@@ -14729,7 +14719,7 @@ paths:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14775,7 +14765,6 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/work-orders/{workOrderId}/approval-status:
@@ -14789,7 +14778,7 @@ paths:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14835,7 +14824,6 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/work-orders/{workOrderId}/outcome:
@@ -14849,7 +14837,7 @@ paths:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -14895,28 +14883,27 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
   /api/v1/work-orders/{workOrderId}/scope-changes/{scopeChangeId}/approve:
     post:
       operationId: approveScopeChange
       summary: 'Approve a scope change'
-      description: "ApproveScopeChange (OD-W5-05, invariant 4): only the request's creator, after a recent sign-in; expected_version is the scope-change version and proposed_scope_version_id the proposal the homeowner saw; a stale one is SERVICE_SCOPE_VERSION_STALE and writes nothing. Work resumes under the approved scope in the same transaction. Permission scope-change.decide."
+      description: "ApproveScopeChange (OD-W5-05, invariant 4): only the request's creator, after a recent sign-in, while the assignment is live; expected_version is the scope-change version and proposed_scope_version_id the proposal the homeowner saw; a stale one is SERVICE_SCOPE_VERSION_STALE and writes nothing. Work resumes under the approved scope in the same transaction. Anyone else answers 403 AUTH_FORBIDDEN. Permission scope-change.decide."
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
         - name: scopeChangeId
           in: path
           required: true
-          description: The scope change id.
+          description: 'The scope change id.'
           schema:
             type: string
             format: uuid
@@ -14988,7 +14975,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -15007,21 +14993,21 @@ paths:
     post:
       operationId: rejectScopeChange
       summary: 'Reject a scope change'
-      description: "RejectScopeChange (OD-W5-05, invariant 4): only the request's creator, after a recent sign-in; the work order waits in CUSTOMER_REJECTED. Permission scope-change.decide."
+      description: "RejectScopeChange (OD-W5-05, invariant 4): only the request's creator, after a recent sign-in, while the assignment is live; the work order waits in CUSTOMER_REJECTED. Anyone else answers 403 AUTH_FORBIDDEN. Permission scope-change.decide."
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
         - name: scopeChangeId
           in: path
           required: true
-          description: The scope change id.
+          description: 'The scope change id.'
           schema:
             type: string
             format: uuid
@@ -15093,7 +15079,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
@@ -15112,7 +15097,7 @@ paths:
     post:
       operationId: createWorkOrder
       summary: 'Create a work order'
-      description: 'CreateWorkOrder for a live Fulfillment assignment (staff; the audited script of OD-W5-02 and the backfill of assignments made before Wave 5). An existing work order of the assignment is returned unchanged (200). An open work order of the same request whose assignment Fulfillment has ended is superseded first, only before IN_PROGRESS (OD-SVC-003-01 option N). Permission work-order.create.'
+      description: 'CreateWorkOrder for a live Fulfillment assignment (staff; the audited script of OD-W5-02 and the backfill of assignments made before Wave 5). An existing work order of the assignment is returned unchanged (200). An open work order of the same request is superseded first, only before IN_PROGRESS, when its assignment ended and this assignment was made at or after that end (OD-SVC-003-01 option N; the interim predicate until Fulfillment exposes the takeover as the end reason). Permission work-order.create.'
       security:
         - bearerAuth: []
       parameters:
@@ -15196,7 +15181,6 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_ASSIGNMENT_ENDED
         - SERVICE_ASSIGNMENT_NOT_FOUND
         - SERVICE_IDEMPOTENCY_MISMATCH
@@ -15221,7 +15205,7 @@ paths:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -15282,7 +15266,7 @@ paths:
         - name: requestId
           in: path
           required: true
-          description: The service request id.
+          description: 'The service request id.'
           schema:
             type: string
             format: uuid
@@ -15333,14 +15317,264 @@ paths:
     post:
       operationId: recordCustomerSignoff
       summary: "Record the homeowner's sign-off"
-      description: "RecordCustomerSignoff recorded by a person solely at the homeowner's explicit instruction (OD-W5-09): opens the customer review, then records the sign-off of the request's creator with the person as recorder; audited. Permission work-order.homeowner-instruction."
+      description: "RecordCustomerSignoff recorded by a person solely at the homeowner's explicit instruction (OD-W5-09): the person cites the instruction (who, how, any reference; audited) and when it was given; the customer review is opened, then the sign-off of the request's creator is recorded with the person as recorder. A staff power action (a sign-in within 15 minutes). Permission work-order.homeowner-instruction."
       security:
         - bearerAuth: []
       parameters:
         - name: workOrderId
           in: path
           required: true
-          description: The work order id.
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerSignoffRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/technician/work-orders/{workOrderId}/rejection-path:
+    post:
+      operationId: recordRejectionPathChoice
+      summary: 'Record the path after a rejection'
+      description: 'RecordRejectionPathChoice (OD-W5-06 option A): after the homeowner rejected a scope change, the work order technician records the path, RESUME (continue under the last authorised scope) or CANCEL; nothing moves until a person confirms it. Once per rejected change. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.progress.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectionPathRequest'
+      responses:
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_SCOPE_APPROVAL_REQUIRED
+        - SERVICE_SCOPE_CHANGE_NOT_FOUND
+        - SERVICE_SCOPE_CHANGE_PENDING
+        - SERVICE_SCOPE_VERSION_STALE
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/work-orders/{workOrderId}/rejection-path:
+    get:
+      operationId: getRejectionPath
+      summary: 'Get the recorded path after a rejection'
+      description: 'The work order and the path its technician recorded after the latest rejection, if any, so a person confirms what they read (OD-W5-06). Permission work-order.staff-read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RejectionPathViewResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_WORK_ORDER_NOT_FOUND
+  /api/v1/manage/work-orders/{workOrderId}/rejection-path/confirm:
+    post:
+      operationId: confirmRejectionPath
+      summary: 'Confirm the path after a rejection'
+      description: 'ConfirmRejectionPath (OD-W5-06 option A): a person confirms the path the technician recorded and the work order moves in the same transaction, CUSTOMER_REJECTED -> IN_PROGRESS (RESUME, the assignment must be live) or -> CANCELLED (CANCEL). Permission work-order.rejection-path.confirm.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
           schema:
             type: string
             format: uuid
@@ -15411,201 +15645,15 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
         - SERVICE_IDEMPOTENCY_MISMATCH
         - SERVICE_INVALID_STATE_TRANSITION
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_PRECONDITION_NOT_MET
         - SERVICE_REQUEST_INVALID
-        - SERVICE_WORK_ORDER_NOT_FOUND
-        - SERVICE_WRITE_CONFLICT
-        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
-        - SERVICE_WRITE_REJECTED
-        - VERSION_CONFLICT
-  /api/v1/manage/work-orders/{workOrderId}/outcome:
-    post:
-      operationId: recordServiceOutcome
-      summary: 'Record the service outcome'
-      description: "RecordServiceOutcome at the homeowner's explicit instruction (OD-W5-09): the code must be on the governed list (OD-SVC-002-02); with none configured it is refused. Permission work-order.homeowner-instruction."
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: workOrderId
-          in: path
-          required: true
-          description: The work order id.
-          schema:
-            type: string
-            format: uuid
-        - name: Idempotency-Key
-          in: header
-          required: true
-          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ServiceOutcomeRequest'
-      responses:
-        '200':
-          description: 'OK.'
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                  - meta
-                additionalProperties: false
-                properties:
-                  data:
-                    $ref: '#/components/schemas/WorkOrderCommandResponse'
-                  meta:
-                    $ref: '#/components/schemas/ResponseMeta'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-      x-fixora-error-codes:
-        - API_ACTOR_NOT_REGISTERED
-        - API_BODY_INVALID_JSON
-        - API_BODY_TOO_LARGE
-        - API_REQUEST_TIMEOUT
-        - API_UNSUPPORTED_MEDIA_TYPE
-        - AUTH_AUTHORIZER_UNAVAILABLE
-        - AUTH_CREDENTIAL_EXPIRED
-        - AUTH_CREDENTIAL_INVALID
-        - AUTH_FORBIDDEN
-        - AUTH_MULTI_FACTOR_REQUIRED
-        - AUTH_PROVIDER_UNAVAILABLE
-        - AUTH_REQUIRED
-        - AUTH_SESSION_TOO_OLD
-        - DATABASE_COMMIT_UNKNOWN
-        - DATABASE_SERIALIZATION_FAILURE
-        - DATABASE_STATEMENT_FAILED
-        - DATABASE_UNAVAILABLE
-        - EXPECTED_VERSION_INVALID
-        - EXPECTED_VERSION_REQUIRED
-        - IDEMPOTENCY_KEY_INVALID
-        - IDEMPOTENCY_KEY_REQUIRED
-        - IDEMPOTENCY_KEY_REUSED
-        - IDEMPOTENCY_REQUEST_IN_PROGRESS
-        - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
-        - SERVICE_IDEMPOTENCY_MISMATCH
-        - SERVICE_INVALID_STATE_TRANSITION
-        - SERVICE_OUTCOME_CODES_UNCONFIGURED
-        - SERVICE_PORT_UNAVAILABLE
-        - SERVICE_PRECONDITION_NOT_MET
-        - SERVICE_REQUEST_INVALID
-        - SERVICE_WORK_ORDER_NOT_FOUND
-        - SERVICE_WRITE_CONFLICT
-        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
-        - SERVICE_WRITE_REJECTED
-        - VERSION_CONFLICT
-  /api/v1/manage/work-orders/{workOrderId}/close:
-    post:
-      operationId: closeWorkOrder
-      summary: 'Close a work order'
-      description: "CloseWorkOrder at the homeowner's explicit instruction (OD-W5-09): needs the recorded sign-off. Permission work-order.homeowner-instruction."
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: workOrderId
-          in: path
-          required: true
-          description: The work order id.
-          schema:
-            type: string
-            format: uuid
-        - name: Idempotency-Key
-          in: header
-          required: true
-          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/WorkOrderVersionRequest'
-      responses:
-        '200':
-          description: 'OK.'
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                  - meta
-                additionalProperties: false
-                properties:
-                  data:
-                    $ref: '#/components/schemas/WorkOrderCommandResponse'
-                  meta:
-                    $ref: '#/components/schemas/ResponseMeta'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-      x-fixora-error-codes:
-        - API_ACTOR_NOT_REGISTERED
-        - API_BODY_INVALID_JSON
-        - API_BODY_TOO_LARGE
-        - API_REQUEST_TIMEOUT
-        - API_UNSUPPORTED_MEDIA_TYPE
-        - AUTH_AUTHORIZER_UNAVAILABLE
-        - AUTH_CREDENTIAL_EXPIRED
-        - AUTH_CREDENTIAL_INVALID
-        - AUTH_FORBIDDEN
-        - AUTH_MULTI_FACTOR_REQUIRED
-        - AUTH_PROVIDER_UNAVAILABLE
-        - AUTH_REQUIRED
-        - AUTH_SESSION_TOO_OLD
-        - DATABASE_COMMIT_UNKNOWN
-        - DATABASE_SERIALIZATION_FAILURE
-        - DATABASE_STATEMENT_FAILED
-        - DATABASE_UNAVAILABLE
-        - EXPECTED_VERSION_INVALID
-        - EXPECTED_VERSION_REQUIRED
-        - IDEMPOTENCY_KEY_INVALID
-        - IDEMPOTENCY_KEY_REQUIRED
-        - IDEMPOTENCY_KEY_REUSED
-        - IDEMPOTENCY_REQUEST_IN_PROGRESS
-        - INTERNAL_UNEXPECTED
-        - SERVICE_ACTOR_NOT_PERMITTED
-        - SERVICE_IDEMPOTENCY_MISMATCH
-        - SERVICE_INVALID_STATE_TRANSITION
-        - SERVICE_PORT_UNAVAILABLE
-        - SERVICE_PRECONDITION_NOT_MET
-        - SERVICE_REQUEST_INVALID
+        - SERVICE_SCOPE_APPROVAL_REQUIRED
+        - SERVICE_SCOPE_CHANGE_NOT_FOUND
+        - SERVICE_SCOPE_CHANGE_PENDING
+        - SERVICE_SCOPE_VERSION_STALE
         - SERVICE_WORK_ORDER_NOT_FOUND
         - SERVICE_WRITE_CONFLICT
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
@@ -20666,16 +20714,54 @@ components:
       additionalProperties: false
       properties:
         assignment_id: { type: string, format: uuid }
-    ServiceOutcomeRequest:
-      description: 'An outcome code from the governed list (OD-SVC-002-02), an optional summary and the outcome it corrects, if any.'
+    CustomerSignoffRequest:
+      description: "A sign-off a person records solely at the homeowner's explicit instruction (OD-W5-09): what they cite for it (who instructed, how, any reference) and when the homeowner gave it."
       type: object
-      required: [expected_version, outcome_code]
+      required: [expected_version, instruction_reference, instruction_received_at]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
-        outcome_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
-        summary: { type: [string, 'null'], minLength: 1, maxLength: 4000 }
-        supersedes_outcome_id: { type: [string, 'null'], format: uuid }
+        instruction_reference: { type: string, minLength: 1, maxLength: 1000 }
+        instruction_received_at: { type: string, format: date-time }
+    RejectionPathRequest:
+      description: 'The path after a rejected scope change the technician records (OD-W5-06): continue under the last authorised scope, or stop.'
+      type: object
+      required: [expected_version, choice]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        choice: { type: string, enum: [RESUME, CANCEL] }
+    RejectionPathChoiceResponse:
+      description: 'The path recorded after a rejected scope change and whether a person confirmed it.'
+      type: object
+      required: [id, work_order_id, scope_change_id, choice, chosen_at, confirmed_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        scope_change_id: { type: string, format: uuid }
+        choice: { type: string }
+        chosen_at: { type: string, format: date-time }
+        confirmed_at: { type: [string, 'null'], format: date-time }
+    RejectionPathViewResponse:
+      description: 'A work order and the path recorded after its latest rejection, if any (staff).'
+      type: object
+      required: [work_order_id, work_order_state, rejection_path]
+      additionalProperties: false
+      properties:
+        work_order_id: { type: string, format: uuid }
+        work_order_state: { type: string }
+        rejection_path:
+          type: [object, 'null']
+          required: [id, work_order_id, scope_change_id, choice, chosen_at, confirmed_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            work_order_id: { type: string, format: uuid }
+            scope_change_id: { type: string, format: uuid }
+            choice: { type: string }
+            chosen_at: { type: string, format: date-time }
+            confirmed_at: { type: [string, 'null'], format: date-time }
     WorkOrderResponse:
       description: 'A work order: its request, its server-confirmed state and version. No technician, assignment, user or price.'
       type: object
@@ -20868,6 +20954,8 @@ components:
           $ref: '#/components/schemas/EvidenceUploadLinkResponse'
         outcome:
           $ref: '#/components/schemas/ServiceOutcomeResponse'
+        rejection_path:
+          $ref: '#/components/schemas/RejectionPathChoiceResponse'
     CurrentScopeResponse:
       description: 'The current authorised scope version and the pending proposal, if any.'
       type: object

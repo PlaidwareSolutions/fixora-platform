@@ -12,10 +12,12 @@ import {
   WORK_ORDER_CREATE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
+  WORK_ORDER_REJECTION_PATH_CONFIRM,
   WORK_ORDER_STAFF_READ,
 } from '@fixora/domain-service-execution/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
-import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
+import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 import type { JsonValue } from '@fixora/shared-types';
 
 import {
@@ -46,8 +48,12 @@ export interface ServiceExecutionRoutesOptions {
   readonly requestProperty: (serviceRequestId: string) => Promise<string | undefined>;
   /** Built by the bootstrap over Marketplace Supply (S4): the contractor a technician row belongs to. */
   readonly contractorOfTechnician: (technicianId: string) => Promise<string | undefined>;
-  /** The contractors of the user's working technician rows, for the routes with no single resource. */
-  readonly contractorsOfUser: (userId: string) => Promise<readonly string[]>;
+  /**
+   * Built by the bootstrap over Marketplace Supply (S4): whether a contractor exists, for the one
+   * technician route that names its contractor in the path (review m2: a list is authorised in the
+   * organization its data comes from).
+   */
+  readonly contractorExists: (contractorId: string) => Promise<boolean>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -70,7 +76,6 @@ const PORT = error('SERVICE_PORT_UNAVAILABLE');
 /** What every work-order mutation can answer: the rules, the repositories and the identity checks. */
 const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   REQUEST_INVALID,
-  NOT_PERMITTED,
   PORT,
   VERSION_CONFLICT,
   error('SERVICE_IDEMPOTENCY_MISMATCH'),
@@ -96,11 +101,8 @@ const EVIDENCE_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   error('SERVICE_EVIDENCE_MISMATCH'),
   error('SERVICE_COMPLETION_EVIDENCE_NOT_FOUND'),
 ]);
-const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([
-  REQUEST_INVALID,
-  NOT_PERMITTED,
-  PORT,
-]);
+// SERVICE_ACTOR_NOT_PERMITTED never leaves a route: it answers as AUTH_FORBIDDEN (review m1)
+const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([REQUEST_INVALID, PORT]);
 
 function requestInvalid(fields: readonly string[]): AppError {
   return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
@@ -147,7 +149,7 @@ const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonVal
 const created = (data: unknown): ApiResponse => ({ status: 201, data: data as JsonValue });
 
 export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): RouteDefinition[] {
-  const { application, requestProperty, contractorOfTechnician, contractorsOfUser } = options;
+  const { application, requestProperty, contractorOfTechnician, contractorExists } = options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -157,9 +159,11 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
     readonly permission: ServicePermission;
     /** Who the route is for: it decides the resource or organization the permission is checked in. */
     readonly audience:
-      'technician' | 'technician-self' | 'homeowner' | 'homeowner-request' | 'staff';
+      'technician' | 'technician-contractor' | 'homeowner' | 'homeowner-request' | 'staff';
     readonly versioned?: boolean;
     readonly recent?: boolean;
+    /** A staff power action (ADR-0014 decision 2: a sign-in within 15 minutes). */
+    readonly powerAction?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
   }): RouteDefinition {
@@ -167,8 +171,8 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       permission: input.permission.permission,
       ...(input.audience === 'technician'
         ? { organization: organizationOfWorkOrder }
-        : input.audience === 'technician-self'
-          ? { organization: organizationOfSelf }
+        : input.audience === 'technician-contractor'
+          ? { organization: organizationOfPath }
           : input.audience === 'homeowner'
             ? { resource: propertyOfWorkOrder }
             : input.audience === 'homeowner-request'
@@ -189,9 +193,24 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
             ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
           }
         : {}),
-      access: input.audience === 'staff' ? staffAccess(declared) : declared,
+      access:
+        input.audience === 'staff'
+          ? staffAccess(declared, { powerAction: input.powerAction === true })
+          : declared,
       errors: input.errors,
-      handle: async (request) => input.handle(request),
+      handle: async (request) => {
+        try {
+          return await input.handle(request);
+        } catch (failure) {
+          // review m1: a command-level non-participant refusal answers EXACTLY like the Authorizer's
+          // deny (status, code, body), so a same-company colleague, a non-creator household owner
+          // or a displaced technician learns no more than a stranger
+          if (isAppError(failure) && failure.code === NOT_PERMITTED.code) {
+            throw new AppError(AUTH_FORBIDDEN);
+          }
+          throw failure;
+        }
+      },
     });
   }
 
@@ -201,10 +220,10 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
     return facts === undefined ? undefined : contractorOfTechnician(facts.technicianId);
   }
 
-  async function organizationOfSelf(request: ApiRequest): Promise<string | undefined> {
-    const actor = request.actor;
-    if (actor?.kind !== 'user') return undefined;
-    return (await contractorsOfUser(actor.id))[0];
+  /** The contractor the path names, when it exists (the list route, review m2). */
+  async function organizationOfPath(request: ApiRequest): Promise<string | undefined> {
+    const id = pathId(request, 'contractorId', 'contractor_id');
+    return (await contractorExists(id)) ? id : undefined;
   }
 
   /** `property:<id>` of the work order's request; an unknown work order exists for nobody (403). */
@@ -259,12 +278,18 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
     // ---- technician reads (organization-typed: the assignee's contractor) ----------------------
     route({
       method: 'GET',
-      path: '/technician/work-orders',
+      path: '/technician/contractors/:contractorId/work-orders',
       operationId: 'listMyWorkOrders',
       permission: TECHNICIAN_WORK_ORDER_READ,
-      audience: 'technician-self',
+      audience: 'technician-contractor',
       errors: READ_ERRORS,
-      handle: async (request) => ok(await queries.listMyWorkOrders(actingUser(request).userId)),
+      handle: async (request) =>
+        ok(
+          await queries.listMyWorkOrders(
+            actingUser(request).userId,
+            pathId(request, 'contractorId', 'contractor_id'),
+          ),
+        ),
     }),
     ...(
       [
@@ -456,6 +481,8 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
           operationId: crypto.randomUUID(),
           workOrderId: pathId(request, 'workOrderId', 'work_order_id'),
           evidenceId: pathId(request, 'evidenceId', 'evidence_id'),
+          // review m4: the store is inspected inside the transaction, bounded by the request deadline
+          cancellation: request.signal,
         });
         return ok(result.data);
       },
@@ -596,51 +623,70 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       operationId: 'recordCustomerSignoff',
       permission: WORK_ORDER_HOMEOWNER_INSTRUCTION,
       audience: 'staff',
+      // review M5: the founder's power-action list does not name it; the lead applied the stricter
+      // rule (a sign-in within 15 minutes, fail closed) pending the owner's word
+      powerAction: true,
       versioned: true,
       errors: COMMAND_ERRORS,
       handle: async (request) => {
-        readBody(request.body, ['expected_version']);
-        return ok(
-          (await commands.recordCustomerSignoff(transactionOf(request), onWorkOrder(request))).data,
-        );
-      },
-    }),
-    route({
-      method: 'POST',
-      path: '/manage/work-orders/:workOrderId/outcome',
-      operationId: 'recordServiceOutcome',
-      permission: WORK_ORDER_HOMEOWNER_INSTRUCTION,
-      audience: 'staff',
-      versioned: true,
-      errors: [...COMMAND_ERRORS, error('SERVICE_OUTCOME_CODES_UNCONFIGURED')],
-      handle: async (request) => {
         const body = readBody(request.body, [
           'expected_version',
-          'outcome_code',
-          'summary',
-          'supersedes_outcome_id',
+          'instruction_reference',
+          'instruction_received_at',
         ]);
-        const result = await commands.recordServiceOutcome(transactionOf(request), {
+        const result = await commands.recordCustomerSignoff(transactionOf(request), {
           ...onWorkOrder(request),
-          outcomeCode: body.outcome_code,
-          summary: body.summary,
-          supersedesOutcomeId: body.supersedes_outcome_id,
+          instructionReference: body.instruction_reference,
+          instructionReceivedAt: instant(body.instruction_received_at, 'instruction_received_at'),
         });
         return ok(result.data);
       },
     }),
+    // ---- the path after a rejected scope change (OD-W5-06 option A; review M3) ------------------
     route({
       method: 'POST',
-      path: '/manage/work-orders/:workOrderId/close',
-      operationId: 'closeWorkOrder',
-      permission: WORK_ORDER_HOMEOWNER_INSTRUCTION,
+      path: '/technician/work-orders/:workOrderId/rejection-path',
+      operationId: 'recordRejectionPathChoice',
+      permission: TECHNICIAN_WORK_ORDER_PROGRESS,
+      audience: 'technician',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'choice']);
+        const result = await commands.recordRejectionPathChoice(transactionOf(request), {
+          ...onWorkOrder(request),
+          choice: body.choice,
+        });
+        return created(result.data);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/work-orders/:workOrderId/rejection-path',
+      operationId: 'getRejectionPath',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID, error('SERVICE_WORK_ORDER_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await queries.getRejectionPath(
+            staff(actingUser(request).userId),
+            pathId(request, 'workOrderId', 'work_order_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/work-orders/:workOrderId/rejection-path/confirm',
+      operationId: 'confirmRejectionPath',
+      permission: WORK_ORDER_REJECTION_PATH_CONFIRM,
       audience: 'staff',
       versioned: true,
-      errors: COMMAND_ERRORS,
+      errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
       handle: async (request) => {
         readBody(request.body, ['expected_version']);
         return ok(
-          (await commands.closeWorkOrder(transactionOf(request), onWorkOrder(request))).data,
+          (await commands.confirmRejectionPath(transactionOf(request), onWorkOrder(request))).data,
         );
       },
     }),

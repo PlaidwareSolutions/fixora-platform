@@ -7,10 +7,12 @@
 --
 -- 1. identity.permissions: four technician keys bound to an organization (the assignee's contractor,
 --    ADR-0012 R9); two homeowner keys bound to a property (a work order belongs to the property its
---    service request is about); three platform keys for staff (the audited script of OD-W5-02 and the
---    homeowner-instruction path of OD-W5-09). No key carries the R18 recovery mark.
+--    service request is about); four platform keys for staff (the audited script of OD-W5-02, the
+--    sign-off a person records at the homeowner's explicit instruction under OD-W5-09, and the
+--    confirmation of the path a technician recorded after a rejected scope change under OD-W5-06).
+--    No key carries the R18 recovery mark.
 -- 2. identity.role_permissions: the `technician` role holds the four technician keys; platform_admin
---    holds the three staff keys. Staff hold no technician key: a staff member never acts as a
+--    holds the four staff keys. Staff hold no technician key: a staff member never acts as a
 --    technician, and no staff key reaches a homeowner decision.
 -- 3. identity.household_role_permissions: the household owner and member read work orders; only the
 --    owner holds scope-change.decide, and the command narrows it to the request's creator (OD-W5-05).
@@ -25,6 +27,7 @@ VALUES
   ('scope-change.decide', 'property', false),
   ('work-order.create', NULL, false),
   ('work-order.homeowner-instruction', NULL, false),
+  ('work-order.rejection-path.confirm', NULL, false),
   ('work-order.staff-read', NULL, false)
 ON CONFLICT (key) DO NOTHING;
 
@@ -33,7 +36,12 @@ SELECT r.id, p.id
 FROM identity.roles r
 CROSS JOIN identity.permissions p
 WHERE (r.key = 'platform_admin'
-    AND p.key IN ('work-order.create', 'work-order.homeowner-instruction', 'work-order.staff-read'))
+    AND p.key IN (
+      'work-order.create',
+      'work-order.homeowner-instruction',
+      'work-order.rejection-path.confirm',
+      'work-order.staff-read'
+    ))
   OR (r.key = 'technician'
     AND p.key IN (
       'technician.work-order.read',

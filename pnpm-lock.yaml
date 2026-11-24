@@ -665,6 +665,9 @@ importers:
       '@fixora/domain-marketplace-supply':
         specifier: workspace:*
         version: link:../../domains/marketplace-supply
+      '@fixora/domain-service-execution':
+        specifier: workspace:*
+        version: link:../../domains/service-execution
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk

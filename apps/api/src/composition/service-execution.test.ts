@@ -27,7 +27,9 @@ describe('the Service Execution composition', () => {
                 assignmentId: ID(1),
                 serviceRequestId: ID(2),
                 technicianId: ID(3),
+                assignedAt: endedAt,
                 endedAt,
+                serviceRequestState: 'ASSIGNED',
                 liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
               }
             : undefined,
@@ -50,7 +52,9 @@ describe('the Service Execution composition', () => {
       assignmentId: ID(1),
       serviceRequestId: ID(2),
       technicianId: ID(3),
+      assignedAt: endedAt,
       endedAt,
+      serviceRequestState: 'ASSIGNED',
       liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
     });
     expect(await port.assignment(ID(9))).toBeNull();
@@ -63,7 +67,7 @@ describe('the Service Execution composition', () => {
     expect(await port.request(ID(9))).toBeNull();
   });
 
-  test('the technician adapter keeps id and status only; a failure propagates', async () => {
+  test('the technician adapter keeps id, contractor and status only; a failure propagates', async () => {
     const port = createServiceTechnicianAdapter({
       techniciansOfUser: (userId) =>
         userId === ID(1)
@@ -73,7 +77,7 @@ describe('the Service Execution composition', () => {
           : Promise.reject(new Error('supply down')),
     });
     expect(await port.techniciansOfUser(ID(1))).toEqual([
-      { technicianId: ID(2), status: 'SUSPENDED' },
+      { technicianId: ID(2), contractorId: ID(3), status: 'SUSPENDED' },
     ]);
     await expect(port.techniciansOfUser(ID(9))).rejects.toThrow('supply down');
   });

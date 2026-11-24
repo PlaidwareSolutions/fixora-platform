@@ -3764,7 +3764,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_ASSIGNMENT_ENDED",
         "SERVICE_ASSIGNMENT_NOT_FOUND",
         "SERVICE_IDEMPOTENCY_MISMATCH",
@@ -3811,54 +3810,6 @@
       ]
     },
     {
-      "operationId": "closeWorkOrder",
-      "method": "POST",
-      "path": "/api/v1/manage/work-orders/{workOrderId}/close",
-      "security": [
-        "bearerAuth"
-      ],
-      "idempotent": true,
-      "versioned": true,
-      "stream": false,
-      "errorCodes": [
-        "API_ACTOR_NOT_REGISTERED",
-        "API_BODY_INVALID_JSON",
-        "API_BODY_TOO_LARGE",
-        "API_REQUEST_TIMEOUT",
-        "API_UNSUPPORTED_MEDIA_TYPE",
-        "AUTH_AUTHORIZER_UNAVAILABLE",
-        "AUTH_CREDENTIAL_EXPIRED",
-        "AUTH_CREDENTIAL_INVALID",
-        "AUTH_FORBIDDEN",
-        "AUTH_MULTI_FACTOR_REQUIRED",
-        "AUTH_PROVIDER_UNAVAILABLE",
-        "AUTH_REQUIRED",
-        "AUTH_SESSION_TOO_OLD",
-        "DATABASE_COMMIT_UNKNOWN",
-        "DATABASE_SERIALIZATION_FAILURE",
-        "DATABASE_STATEMENT_FAILED",
-        "DATABASE_UNAVAILABLE",
-        "EXPECTED_VERSION_INVALID",
-        "EXPECTED_VERSION_REQUIRED",
-        "IDEMPOTENCY_KEY_INVALID",
-        "IDEMPOTENCY_KEY_REQUIRED",
-        "IDEMPOTENCY_KEY_REUSED",
-        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
-        "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
-        "SERVICE_IDEMPOTENCY_MISMATCH",
-        "SERVICE_INVALID_STATE_TRANSITION",
-        "SERVICE_PORT_UNAVAILABLE",
-        "SERVICE_PRECONDITION_NOT_MET",
-        "SERVICE_REQUEST_INVALID",
-        "SERVICE_WORK_ORDER_NOT_FOUND",
-        "SERVICE_WRITE_CONFLICT",
-        "SERVICE_WRITE_NOT_ALLOWED_IN_STATE",
-        "SERVICE_WRITE_REJECTED",
-        "VERSION_CONFLICT"
-      ]
-    },
-    {
       "operationId": "recordCustomerSignoff",
       "method": "POST",
       "path": "/api/v1/manage/work-orders/{workOrderId}/customer-signoff",
@@ -3880,6 +3831,7 @@
         "AUTH_FORBIDDEN",
         "AUTH_MULTI_FACTOR_REQUIRED",
         "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
         "AUTH_REQUIRED",
         "AUTH_SESSION_TOO_OLD",
         "DATABASE_COMMIT_UNKNOWN",
@@ -3893,7 +3845,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -3907,9 +3858,39 @@
       ]
     },
     {
-      "operationId": "recordServiceOutcome",
+      "operationId": "getRejectionPath",
+      "method": "GET",
+      "path": "/api/v1/manage/work-orders/{workOrderId}/rejection-path",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SERVICE_REQUEST_INVALID",
+        "SERVICE_WORK_ORDER_NOT_FOUND"
+      ]
+    },
+    {
+      "operationId": "confirmRejectionPath",
       "method": "POST",
-      "path": "/api/v1/manage/work-orders/{workOrderId}/outcome",
+      "path": "/api/v1/manage/work-orders/{workOrderId}/rejection-path/confirm",
       "security": [
         "bearerAuth"
       ],
@@ -3941,13 +3922,15 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
-        "SERVICE_OUTCOME_CODES_UNCONFIGURED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_PRECONDITION_NOT_MET",
         "SERVICE_REQUEST_INVALID",
+        "SERVICE_SCOPE_APPROVAL_REQUIRED",
+        "SERVICE_SCOPE_CHANGE_NOT_FOUND",
+        "SERVICE_SCOPE_CHANGE_PENDING",
+        "SERVICE_SCOPE_VERSION_STALE",
         "SERVICE_WORK_ORDER_NOT_FOUND",
         "SERVICE_WRITE_CONFLICT",
         "SERVICE_WRITE_NOT_ALLOWED_IN_STATE",
@@ -5973,6 +5956,36 @@
       ]
     },
     {
+      "operationId": "listMyWorkOrders",
+      "method": "GET",
+      "path": "/api/v1/technician/contractors/{contractorId}/work-orders",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SERVICE_PORT_UNAVAILABLE",
+        "SERVICE_REQUEST_INVALID"
+      ]
+    },
+    {
       "operationId": "listMyJobOffers",
       "method": "GET",
       "path": "/api/v1/technician/job-offers",
@@ -6302,37 +6315,6 @@
       ]
     },
     {
-      "operationId": "listMyWorkOrders",
-      "method": "GET",
-      "path": "/api/v1/technician/work-orders",
-      "security": [
-        "bearerAuth"
-      ],
-      "idempotent": false,
-      "versioned": false,
-      "stream": false,
-      "errorCodes": [
-        "API_ACTOR_NOT_REGISTERED",
-        "API_REQUEST_TIMEOUT",
-        "AUTH_AUTHORIZER_UNAVAILABLE",
-        "AUTH_CREDENTIAL_EXPIRED",
-        "AUTH_CREDENTIAL_INVALID",
-        "AUTH_FORBIDDEN",
-        "AUTH_MULTI_FACTOR_REQUIRED",
-        "AUTH_PROVIDER_UNAVAILABLE",
-        "AUTH_REQUIRED",
-        "AUTH_SESSION_TOO_OLD",
-        "DATABASE_COMMIT_UNKNOWN",
-        "DATABASE_SERIALIZATION_FAILURE",
-        "DATABASE_STATEMENT_FAILED",
-        "DATABASE_UNAVAILABLE",
-        "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
-        "SERVICE_PORT_UNAVAILABLE",
-        "SERVICE_REQUEST_INVALID"
-      ]
-    },
-    {
       "operationId": "getWorkOrderAsTechnician",
       "method": "GET",
       "path": "/api/v1/technician/work-orders/{workOrderId}",
@@ -6358,7 +6340,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -6398,7 +6379,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -6446,7 +6426,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_COMPLETION_CONDITIONS_NOT_MET",
         "SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
@@ -6487,7 +6466,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -6525,7 +6503,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_COMPLETION_EVIDENCE_NOT_FOUND",
         "SERVICE_EVIDENCE_LIMITS_NOT_SET",
         "SERVICE_EVIDENCE_LIMIT_EXCEEDED",
@@ -6578,7 +6555,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_COMPLETION_EVIDENCE_NOT_FOUND",
         "SERVICE_EVIDENCE_LIMITS_NOT_SET",
         "SERVICE_EVIDENCE_LIMIT_EXCEEDED",
@@ -6624,7 +6600,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -6664,7 +6639,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -6712,7 +6686,57 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
+        "SERVICE_IDEMPOTENCY_MISMATCH",
+        "SERVICE_INVALID_STATE_TRANSITION",
+        "SERVICE_PORT_UNAVAILABLE",
+        "SERVICE_PRECONDITION_NOT_MET",
+        "SERVICE_REQUEST_INVALID",
+        "SERVICE_SCOPE_APPROVAL_REQUIRED",
+        "SERVICE_SCOPE_CHANGE_NOT_FOUND",
+        "SERVICE_SCOPE_CHANGE_PENDING",
+        "SERVICE_SCOPE_VERSION_STALE",
+        "SERVICE_WORK_ORDER_NOT_FOUND",
+        "SERVICE_WRITE_CONFLICT",
+        "SERVICE_WRITE_NOT_ALLOWED_IN_STATE",
+        "SERVICE_WRITE_REJECTED",
+        "VERSION_CONFLICT"
+      ]
+    },
+    {
+      "operationId": "recordRejectionPathChoice",
+      "method": "POST",
+      "path": "/api/v1/technician/work-orders/{workOrderId}/rejection-path",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": true,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "EXPECTED_VERSION_INVALID",
+        "EXPECTED_VERSION_REQUIRED",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -6755,7 +6779,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -6795,7 +6818,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -6838,7 +6860,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -6878,7 +6899,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -6930,7 +6950,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -6978,7 +6997,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -7613,7 +7631,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -7644,7 +7661,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -7675,7 +7691,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -7706,7 +7721,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]
@@ -7747,7 +7761,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -7800,7 +7813,6 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_IDEMPOTENCY_MISMATCH",
         "SERVICE_INVALID_STATE_TRANSITION",
         "SERVICE_PORT_UNAVAILABLE",
@@ -7843,7 +7855,6 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
-        "SERVICE_ACTOR_NOT_PERMITTED",
         "SERVICE_PORT_UNAVAILABLE",
         "SERVICE_REQUEST_INVALID"
       ]

@@ -162,6 +162,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-SVC-002 (0055): the audited script (OD-W5-02) and the homeowner-instruction path (OD-W5-09)
     'work-order.create',
     'work-order.homeowner-instruction',
+    'work-order.rejection-path.confirm',
     'work-order.staff-read',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',

@@ -56,8 +56,10 @@ import {
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import {
+  SERVICE_DECIDED_VALUE_POLICIES,
   composeServiceApplication,
   createServiceFulfillmentAdapter,
+  createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from './composition/service-execution.js';
 import {
@@ -87,6 +89,7 @@ import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
+import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
 import { apiRoutes } from './routes/index.js';
 
@@ -211,6 +214,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...POLICY_DEFINITIONS,
       ...FULFILLMENT_POLICY_DEFINITIONS,
       ...SUPPLY_POLICY_DEFINITIONS,
+      // FIX-SVC-002 review M4: the completion evidence conditions of OD-W5-08
+      ...SERVICE_POLICY_DEFINITIONS,
     ],
   );
   // FIX-HOME-004 D6: the one outbox of the process, over the event contracts loaded and validated
@@ -327,7 +332,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       serviceVersion: identity.service_version,
       // FIX-FUL-002: the values of a decided Fulfillment policy version may be read, these three only
-      decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
+      // FIX-SVC-002 review M4: and the completion evidence policy of Service Execution
+      decidedValuesPolicies: [
+        ...FULFILLMENT_DECIDED_VALUE_POLICIES,
+        ...SERVICE_DECIDED_VALUE_POLICIES,
+      ],
     });
     const diagnosis = composeDiagnosis({
       database,
@@ -408,8 +417,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // Fulfillment port reads a Fulfillment instance composed on the DECISION pool (a command reads it
     // while its request transaction is open); its technician port reads the Supply facade on the
     // decision pool. The object store and the work-order evidence limits (OD-SVC-001-01) are composed
-    // when the environment sets them; the completion conditions (OD-W5-08) and the outcome codes
-    // (OD-SVC-002-02) are not supplied, so completion and outcomes refuse. Events: the pending sink
+    // when the environment sets them; the completion conditions (OD-W5-08) are the declared policy
+    // service.completion-evidence (no active version: completion refuses) and the outcome codes
+    // (OD-SVC-002-02) are not supplied. Events: the pending sink
     // until FIX-SVC-004 (D-20).
     const fulfillmentForService = composeFulfillmentApplication({
       database: decisionDatabase,
@@ -423,6 +433,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       fulfillment: createServiceFulfillmentAdapter(fulfillmentForService.lookups),
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+      // review M4: CompleteWork evaluates service.completion-evidence through Trust & Risk
+      policy: createServicePolicyAdapter(trustRiskFacade),
       ...(objectStore === undefined ? {} : { objectStore }),
       evidenceLimits: settings.workOrderEvidenceLimits,
     });
@@ -472,8 +484,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
-            contractorsOfUser: async (userId) =>
-              (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
           },
           fulfillment: {
             application: fulfillment,

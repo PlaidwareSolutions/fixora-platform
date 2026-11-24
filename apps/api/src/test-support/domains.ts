@@ -104,7 +104,7 @@ export function stubServiceExecutionRoutes(): ApiDomains['serviceExecution'] {
     application: composeServiceApplication({ logger, database: NO_DATABASE }),
     requestProperty: refuse('request'),
     contractorOfTechnician: refuse('technician'),
-    contractorsOfUser: refuse('technician'),
+    contractorExists: refuse('contractor'),
   });
 }
 

@@ -18,8 +18,7 @@ const KINDS = Object.freeze([
   ['completion_count', 'minimumCompletionCount', 'COMPLETION_EVIDENCE_SHORT'],
 ] as const);
 
-const count = { type: 'integer', minimum: 0, maximum: 100000 } as const;
-
+/** The counts are of verified evidence objects; the upper bound is input hygiene, not a rule. */
 export const contextSchema = {
   type: 'object',
   additionalProperties: false,
@@ -32,10 +31,10 @@ export const contextSchema = {
   ],
   properties: {
     work_order_id: { type: 'string', format: 'uuid' },
-    before_count: count,
-    after_count: count,
-    scope_change_count: count,
-    completion_count: count,
+    before_count: { type: 'integer', minimum: 0, maximum: 100000 },
+    after_count: { type: 'integer', minimum: 0, maximum: 100000 },
+    scope_change_count: { type: 'integer', minimum: 0, maximum: 100000 },
+    completion_count: { type: 'integer', minimum: 0, maximum: 100000 },
   },
 };
 

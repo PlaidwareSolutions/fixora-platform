@@ -1833,12 +1833,41 @@ export type CreateWorkOrderRequest = {
   readonly assignment_id: string;
 };
 
-/** An outcome code from the governed list (OD-SVC-002-02), an optional summary and the outcome it corrects, if any. */
-export type ServiceOutcomeRequest = {
+/** A sign-off a person records solely at the homeowner's explicit instruction (OD-W5-09): what they cite for it (who instructed, how, any reference) and when the homeowner gave it. */
+export type CustomerSignoffRequest = {
   readonly expected_version: number;
-  readonly outcome_code: string;
-  readonly summary?: string | null;
-  readonly supersedes_outcome_id?: string | null;
+  readonly instruction_reference: string;
+  readonly instruction_received_at: string;
+};
+
+/** The path after a rejected scope change the technician records (OD-W5-06): continue under the last authorised scope, or stop. */
+export type RejectionPathRequest = {
+  readonly expected_version: number;
+  readonly choice: "RESUME" | "CANCEL";
+};
+
+/** The path recorded after a rejected scope change and whether a person confirmed it. */
+export type RejectionPathChoiceResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly scope_change_id: string;
+  readonly choice: string;
+  readonly chosen_at: string;
+  readonly confirmed_at: string | null;
+};
+
+/** A work order and the path recorded after its latest rejection, if any (staff). */
+export type RejectionPathViewResponse = {
+  readonly work_order_id: string;
+  readonly work_order_state: string;
+  readonly rejection_path: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly scope_change_id: string;
+    readonly choice: string;
+    readonly chosen_at: string;
+    readonly confirmed_at: string | null;
+  } | null;
 };
 
 /** A work order: its request, its server-confirmed state and version. No technician, assignment, user or price. */
@@ -1952,6 +1981,7 @@ export type WorkOrderCommandResponse = {
   readonly evidence?: CompletionEvidenceResponse;
   readonly upload?: EvidenceUploadLinkResponse;
   readonly outcome?: ServiceOutcomeResponse;
+  readonly rejection_path?: RejectionPathChoiceResponse;
 };
 
 /** The current authorised scope version and the pending proposal, if any. */
@@ -2609,22 +2639,22 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: WorkOrderResponse;
   };
-  readonly closeWorkOrder: {
-    readonly params: { readonly workOrderId: string; };
-    readonly query: undefined;
-    readonly body: WorkOrderVersionRequest;
-    readonly data: WorkOrderCommandResponse;
-  };
   readonly recordCustomerSignoff: {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
-    readonly body: WorkOrderVersionRequest;
+    readonly body: CustomerSignoffRequest;
     readonly data: WorkOrderCommandResponse;
   };
-  readonly recordServiceOutcome: {
+  readonly getRejectionPath: {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
-    readonly body: ServiceOutcomeRequest;
+    readonly body: undefined;
+    readonly data: RejectionPathViewResponse;
+  };
+  readonly confirmRejectionPath: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getCurrentUserContext: {
@@ -2945,6 +2975,12 @@ export interface OperationTypes {
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
   };
+  readonly listMyWorkOrders: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WorkOrderListResponse;
+  };
   readonly listMyJobOffers: {
     readonly params: undefined;
     readonly query: undefined;
@@ -2992,12 +3028,6 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianDiagnosticBriefResponse;
-  };
-  readonly listMyWorkOrders: {
-    readonly params: undefined;
-    readonly query: undefined;
-    readonly body: undefined;
-    readonly data: WorkOrderListResponse;
   };
   readonly getWorkOrderAsTechnician: {
     readonly params: { readonly workOrderId: string; };
@@ -3051,6 +3081,12 @@ export interface OperationTypes {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
     readonly body: InstalledPartRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly recordRejectionPathChoice: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: RejectionPathRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getCurrentScopeAsTechnician: {

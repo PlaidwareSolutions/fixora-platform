@@ -48,14 +48,18 @@ const EXPECTED: Record<string, string> = {
   getWorkOrderAsStaff: 'work-order.staff-read',
   listWorkOrdersForServiceRequestAsStaff: 'work-order.staff-read',
   recordCustomerSignoff: 'work-order.homeowner-instruction',
-  recordServiceOutcome: 'work-order.homeowner-instruction',
-  closeWorkOrder: 'work-order.homeowner-instruction',
+  // review M3 (OD-W5-06 option A)
+  recordRejectionPathChoice: 'technician.work-order.progress',
+  getRejectionPath: 'work-order.staff-read',
+  confirmRejectionPath: 'work-order.rejection-path.confirm',
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the thirty operations, each authenticated with the permission the plan names', () => {
+  test('the thirty-one operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
-    expect(ROUTES).toHaveLength(30);
+    expect(ROUTES).toHaveLength(31);
+    expect(byId.has('recordServiceOutcome')).toBe(false);
+    expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
       expect(route.auth, route.operationId).toBe('authenticated');
       expect(route.access?.permission.key, route.operationId).toBe(EXPECTED[route.operationId]);
@@ -95,15 +99,30 @@ describe('serviceExecutionRoutes', () => {
         expect(route.access?.organization, route.operationId).toBeUndefined();
       }
     }
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(16);
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(17);
     expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(6);
   });
 
-  test('exactly the creator decision routes need a recent sign-in (OD-W5-05, ADR-0014 decision 2); no staff route is a power action', () => {
+  test('the creator decision routes need a recent sign-in (OD-W5-05, ADR-0014 decision 2), and so does the staff-recorded sign-off (review M5, the stricter rule)', () => {
     const recent = ROUTES.filter((route) => route.access?.recentAuthentication === true)
       .map((route) => route.operationId)
       .sort();
-    expect(recent).toEqual(['approveScopeChange', 'rejectScopeChange']);
+    expect(recent).toEqual(['approveScopeChange', 'recordCustomerSignoff', 'rejectScopeChange']);
+  });
+
+  test('review m2: the list route is authorised in the contractor its path names, never in "the first of the user\'s"', () => {
+    const list = byId.get('listMyWorkOrders');
+    expect(list?.path).toBe('/api/v1/technician/contractors/:contractorId/work-orders');
+    expect(list?.access?.organization).toBeDefined();
+  });
+
+  test("review m1: no route publishes SERVICE_ACTOR_NOT_PERMITTED; the non-participant answer is the Authorizer's", () => {
+    for (const route of ROUTES) {
+      expect(
+        route.errors.map((e) => e.code),
+        route.operationId,
+      ).not.toContain('SERVICE_ACTOR_NOT_PERMITTED');
+    }
   });
 
   test('no route reads an actor, user, technician or requester id from a body; no price field exists (OD-W5-04)', () => {
