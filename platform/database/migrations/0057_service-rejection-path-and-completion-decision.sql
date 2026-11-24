@@ -1,4 +1,4 @@
--- 0058_service-rejection-path-and-completion-decision.sql (FIX-SVC-002 review M3 and M4)
+-- 0057_service-rejection-path-and-completion-decision.sql (FIX-SVC-002 review M3 and M4)
 -- owner: service-execution
 --
 -- Expand only, in the service schema; nothing is dropped or rewritten. Only SQL valid on

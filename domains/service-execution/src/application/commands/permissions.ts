@@ -4,7 +4,7 @@ import { DOMAIN } from './runtime.js';
 
 /**
  * The permissions of the Service Execution routes (FIX-SVC-002 plan section 6). The rows equal to
- * these are seeded by Customer & Identity's migration `0055` (ADR-0012 R11); a route authorises one
+ * these are seeded by Customer & Identity's migration `0056` (ADR-0012 R11); a route authorises one
  * of them, never a role name (R16). Technician keys are organization-typed (the assignee's
  * contractor, R9) and the command re-checks the assignee; homeowner keys are property-typed and the
  * decision command narrows to the request's creator (OD-W5-05); staff keys are platform-typed and

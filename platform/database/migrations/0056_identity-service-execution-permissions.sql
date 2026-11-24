@@ -1,4 +1,4 @@
--- 0055_identity-service-execution-permissions.sql (FIX-SVC-002)
+-- 0056_identity-service-execution-permissions.sql (FIX-SVC-002)
 -- owner: customer-identity
 --
 -- The permissions Service Execution declares for its routes (FIX-SVC-002 plan section 6; ADR-0012

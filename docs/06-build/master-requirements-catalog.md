@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 233  
+**Total catalog items:** 241  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -101,16 +101,23 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-DIAG-006` | Diagnosis & AI: media processing jobs | Domain | 2 | diagnosis-ai | - | FIX-DIAG-002,FIX-DIAG-004,FIX-ID-004,FIX-EVT-004,FIX-DATA-004,FIX-DEP-005,FIX-PLAT-008 | P0 |
 | `FIX-DIAG-007` | Diagnosis & AI: AI provider adapters and orchestrator | Domain | 2 | diagnosis-ai | - | FIX-DIAG-006,FIX-DIAG-004,FIX-PLAT-008,FIX-RISK-002 | P0 |
 | `FIX-DIAG-008` | Diagnosis & AI: raw-media retention and deletion | Domain | 2 | diagnosis-ai | - | FIX-DIAG-004,FIX-DIAG-006,FIX-ID-004,FIX-DATA-007,FIX-DATA-004,FIX-RISK-002 | P0 |
+| `FIX-DIAG-009` | Diagnosis & AI: case processing on Staging without an AI provider | Domain | 4 | diagnosis-ai | - | FIX-DIAG-006, FIX-DIAG-007, FIX-VS-002, FIX-EVT-003, FIX-DATA-004, FIX-DEP-007 | P0 |
+| `FIX-DIAG-010` | Diagnosis & AI: the reviewer names the bookable trade on a published result | Domain | 4 | diagnosis-ai | - | FIX-DIAG-005, FIX-DIAG-007, FIX-SUP-006 | P0 |
 | `FIX-SUP-001` | Marketplace Supply: schema, aggregate and repository foundation | Domain | 3 | marketplace-supply | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-SEC-003, FIX-ID-001, ADR-0012 | P0 |
 | `FIX-SUP-002` | Marketplace Supply: command/query application layer | Domain | 3 | marketplace-supply | - | FIX-SUP-001, FIX-SUP-003, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-HOME-006, FIX-API-003, FIX-API-004, ADR-0011, ADR-0012 | P0 |
 | `FIX-SUP-003` | Marketplace Supply: state-machine and invariant enforcement | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
 | `FIX-SUP-004` | Marketplace Supply: canonical events and consumers | Domain | 3 | marketplace-supply | - | FIX-SUP-002, FIX-ID-004, FIX-RISK-004, FIX-DATA-007, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004 | P0 |
 | `FIX-SUP-005` | Marketplace Supply: authorization, policy, audit and failure tests | Domain | 3 | marketplace-supply | - | FIX-SUP-002, FIX-SUP-004, FIX-ID-005, FIX-RISK-010, FIX-RISK-013 | P0 |
+| `FIX-SUP-006` | Marketplace Supply: operability for dispatch (trades and skills, staff skill change, the technician's own availability) | Domain | 4 | marketplace-supply | - | FIX-SUP-002, FIX-SUP-004, FIX-SUP-005, FIX-ID-005, FIX-TECH-004 | P0 |
 | `FIX-FUL-001` | Marketplace Fulfillment: schema, aggregate and repository foundation | Domain | 4 | marketplace-fulfillment | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012, FIX-SUP-001, FIX-SUP-002, FIX-SUP-003, FIX-SUP-004, FIX-SUP-005 | P0 |
 | `FIX-FUL-002` | Marketplace Fulfillment: command/query application layer | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001, FIX-FUL-003, FIX-SUP-005, FIX-RISK-002, FIX-RISK-010, FIX-HOME-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012 | P0 |
 | `FIX-FUL-003` | Marketplace Fulfillment: state-machine and invariant enforcement | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001 | P0 |
 | `FIX-FUL-004` | Marketplace Fulfillment: canonical events and consumers | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-DIAG-004, FIX-SUP-004, FIX-RISK-004 | P0 |
 | `FIX-FUL-005` | Marketplace Fulfillment: authorization, policy, audit and failure tests | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-002, FIX-FUL-004, FIX-SUP-005, FIX-RISK-010, FIX-ID-005 | P0 |
+| `FIX-FUL-006` | Marketplace Fulfillment: booking from a published result (the booking offer) | Domain | 4 | marketplace-fulfillment | Homeowner | FIX-FUL-002, FIX-FUL-005, FIX-HO-008, FIX-HOME-006, FIX-DIAG-010, FIX-SUP-006 | P0 |
+| `FIX-FUL-007` | Marketplace Fulfillment: the visit read model (allowed actions, the request's appointment, the technician's jobs) | Domain | 4 | marketplace-fulfillment | Homeowner | FIX-FUL-002, FIX-FUL-003, FIX-FUL-005, FIX-HO-009, FIX-HO-010, FIX-TECH-004, FIX-TECH-005 | P0 |
+| `FIX-FUL-008` | Marketplace Fulfillment: the suspended-assignee rule and the staff takeover (GAP-1, GAP-2) | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-005, FIX-FUL-007, FIX-TECH-006 | P0 |
+| `FIX-FUL-009` | Marketplace Fulfillment: automatic matching in the worker | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-004, FIX-FUL-005, FIX-SUP-006 | P0 |
 | `FIX-SVC-001` | Service Execution: schema, aggregate and repository foundation | Domain | 5 | service-execution | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012 | P0 |
 | `FIX-SVC-002` | Service Execution: command/query application layer | Domain | 5 | service-execution | - | FIX-SVC-001, FIX-SVC-003, FIX-FUL-002, FIX-RISK-002, FIX-ID-005, FIX-API-003, FIX-API-004, FIX-DATA-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014 | P0 |
 | `FIX-SVC-003` | Service Execution: state-machine and invariant enforcement | Domain | 5 | service-execution | - | FIX-SVC-001 | P0 |
@@ -165,7 +172,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-VS-001` | Account + Property end-to-end | Vertical Slice | 1 | customer-identity/home-intelligence | Homeowner | FIX-ID-001,FIX-HOME-001 | P0 |
 | `FIX-VS-002` | Video-first Diagnose end-to-end | Vertical Slice | 2 | diagnosis-ai | Homeowner/Ops | FIX-DIAG-001,FIX-DIAG-002,FIX-DIAG-003,FIX-DIAG-004,FIX-DIAG-005,FIX-DIAG-006,FIX-DIAG-007,FIX-DIAG-008,FIX-RISK-006,FIX-HO-004,FIX-HO-005,FIX-HO-006,FIX-HO-007,FIX-ID-006,FIX-HOME-007,FIX-EVT-003B,FIX-VS-001,FIX-DATA-004 | P0 |
 | `FIX-VS-003` | Technician onboarding end-to-end | Vertical Slice | 3 | marketplace-supply | Technician/Contractor/Ops | FIX-SUP-001, FIX-SUP-002, FIX-SUP-003, FIX-SUP-004, FIX-SUP-005, FIX-RISK-010, FIX-RISK-012, FIX-RISK-013, FIX-CON-001, FIX-CON-002, FIX-CON-003, FIX-CON-004, FIX-CON-005, FIX-CON-006, FIX-CON-007, FIX-TECH-001, FIX-ID-007 | P0 |
-| `FIX-VS-004` | Book + Match + Dispatch end-to-end | Vertical Slice | 4 | marketplace-fulfillment | Homeowner/Technician/Ops | FIX-FUL-001, FIX-FUL-002, FIX-FUL-003, FIX-FUL-004, FIX-FUL-005, FIX-HO-008, FIX-HO-009, FIX-HO-010, FIX-TECH-002, FIX-TECH-003, FIX-TECH-004, FIX-TECH-005, FIX-TECH-006, FIX-VS-003, FIX-VS-002 | P0 |
+| `FIX-VS-004` | Book + Match + Dispatch end-to-end | Vertical Slice | 4 | marketplace-fulfillment | Homeowner/Technician/Ops | FIX-FUL-001, FIX-FUL-002, FIX-FUL-003, FIX-FUL-004, FIX-FUL-005, FIX-HO-008, FIX-HO-009, FIX-HO-010, FIX-TECH-002, FIX-TECH-003, FIX-TECH-004, FIX-TECH-005, FIX-TECH-006, FIX-VS-003, FIX-VS-002, FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-FUL-008, FIX-FUL-009, FIX-TECH-020 | P0 |
 | `FIX-VS-005` | Service execution end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-HO-011, FIX-VS-004 | P0 |
 | `FIX-VS-006` | Scope change approval end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-VS-005, FIX-TECH-009, FIX-HO-012 | P0 |
 | `FIX-VS-007` | Payment + payout foundation end-to-end | Vertical Slice | 6 | commerce | Homeowner/Technician/Ops | FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-CON-010, FIX-VS-006 | P0 |
@@ -214,6 +221,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-TECH-017` | Reconnect/conflict Sync Center | Client | 5 | platform | Technician | FIX-TECH-016 | P1 |
 | `FIX-TECH-018` | Location/ETA permission behavior | Client | 5 | platform | Technician | FIX-TECH-005, FIX-TECH-016 | P1 |
 | `FIX-TECH-019` | Accessibility and field observability | Client | 5 | platform | Technician | FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-014, FIX-TECH-015, FIX-TECH-016, FIX-TECH-017, FIX-TECH-018, FIX-OBS-002 | P1 |
+| `FIX-TECH-020` | Technician: my jobs and setting the visit time | Client | 4 | platform | Technician | FIX-FUL-007, FIX-TECH-003, FIX-TECH-004 | P0 |
 | `FIX-OPSW-001` | Authentication/role-gated shell | Client | 2 | platform | Operations | FIX-HO-001,FIX-ID-005,FIX-SEC-002 | P0 |
 | `FIX-OPSW-002` | Queue dashboard | Client | 8 | platform | Operations | - | P0 |
 | `FIX-OPSW-003` | Unified operational search | Client | 8 | platform | Operations | - | P0 |
@@ -276,6 +284,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-11-07 (owner-approved, founder decision round 7, item 1): 2 rows added (FIX-SEC-004, Wave 2, staff sign-in hardening; FIX-ID-007, Wave 3, the Identity organization row W3-C1; 225 to 227). Wave totals are now `0=41,1=21,2=21,3=26,4=11,5=22,6=11,7=14,8=30,9=15,10=6,11=9`. No other row changed; W3-C2 to W3-C5 remain proposals. No ID was reused or renumbered.
 - 2026-11-23 (owner-approved, founder round 18, OD-W6-01): 2 Wave 6 rows added (FIX-COM-006, the payments provider port, W6-C3; FIX-SVC-006, the price on the technician-confirmed scope version, W6-C4; 227 to 229, Wave 6 from 12 to 14); the Wave 6 dependency columns now carry the real dependencies (W6-C1) and the claims cycle is reversed (W6-C2).
 - 2026-11-23 (owner-approved, founder round 19, OD-W7-01): 4 Wave 7 rows added (FIX-ID-008, FIX-HOME-008, FIX-HOME-009, FIX-ENG-006; corrections W7-C5 to W7-C8; 229 to 233, Wave 7 from 14 to 18); the Wave 7 dependency columns now carry the real dependencies (W7-C1 to W7-C4) and FIX-VS-010's clients read Homeowner (W7-C4). No ID was reused or renumbered.
+- 2026-11-24 (owner-approved, founder round 20, D-1 of `docs/execution/wave-4/exit-readiness-plan.md`): 8 Wave 4 rows added to close the Wave 4 exit through the real screens (FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-FUL-008, FIX-FUL-009, FIX-TECH-020; 233 to 241, Wave 4 from 14 to 22); FIX-VS-004's dependency column gains the eight rows and its Part 2a (the local two-browser journey) is recorded in its requirement file. No ID was reused or renumbered.
 
 # 5. Implementation Order
 

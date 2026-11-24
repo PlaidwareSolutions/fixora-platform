@@ -92,7 +92,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.location.update',
     // FIX-TECH-006 (0052): the technician diagnostic brief
     'technician.diagnostic-brief.read',
-    // FIX-SVC-002 (0055): the four work-order keys of the technician routes
+    // FIX-SVC-002 (0056): the four work-order keys of the technician routes
     'technician.work-order.read',
     'technician.work-order.progress',
     'technician.work-order.record',
@@ -159,7 +159,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'dispatch.exception.read',
     // FIX-FUL-002 Part B (0048): manual dispatch, platform_admin only
     'dispatch.assign',
-    // FIX-SVC-002 (0055): the audited script (OD-W5-02) and the homeowner-instruction path (OD-W5-09)
+    // FIX-SVC-002 (0056): the audited script (OD-W5-02) and the homeowner-instruction path (OD-W5-09)
     'work-order.create',
     'work-order.homeowner-instruction',
     'work-order.rejection-path.confirm',
@@ -224,7 +224,7 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     // FIX-FUL-002 Part B (0048): an owner reschedules and cancels an appointment
     'appointment.reschedule',
     'appointment.cancel',
-    // FIX-SVC-002 (0055): an owner reads work orders and decides scope changes (the creator only)
+    // FIX-SVC-002 (0056): an owner reads work orders and decides scope changes (the creator only)
     'work-order.read',
     'scope-change.decide',
   ],
@@ -243,7 +243,7 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     'diagnostic.media.upload',
     // FIX-FUL-002 (0043): a member reads
     'service-request.read',
-    // FIX-SVC-002 (0055): a member reads work orders and decides nothing
+    // FIX-SVC-002 (0056): a member reads work orders and decides nothing
     'work-order.read',
   ],
 });
