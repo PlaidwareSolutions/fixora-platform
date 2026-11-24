@@ -63,6 +63,7 @@ describe('the DTOs (FIX-FUL-001; specification section 8)', () => {
           jobOfferId: id,
           assignedAt: at,
           endedAt: null,
+          endReason: null,
           version: 1,
           createdAt: at,
           updatedAt: at,

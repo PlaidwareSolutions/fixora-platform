@@ -1,6 +1,7 @@
 import type { EventEnvelope } from '@fixora/event-types';
 import {
   AI_WORKER_KEY,
+  DIAGNOSIS_APPLICATION_ERRORS,
   type DiagnosisApplication,
   MEDIA_UPLOADED_CONSUMER,
 } from '@fixora/domain-diagnosis-ai/application';
@@ -44,6 +45,27 @@ export const MEDIA_JOB_WAIT = defineHistogram({
     'Time from the event being recorded to the first attempt of its media job starting (queue wait)',
   labels: [],
 });
+
+/**
+ * FIX-DIAG-006 review m3, settled by FIX-DIAG-009 (plan D-1; security review m10). In a composition
+ * built from configuration this path is **unreachable**: the worker refuses to start with processing
+ * on and the media limits unset, so the admission never meets `DIAGNOSIS_MEDIA_LIMITS_NOT_SET`. It is
+ * kept only as a guarded fail-safe for a composition passed by hand: the failure row is recorded and
+ * the asset is left `UPLOADED` (never admitted, so nothing about it is final) instead of being failed
+ * for good. It is **not** retried by itself: the job id is the event id, so re-adding the event is a
+ * no-op while BullMQ keeps the failed job, and the redispatch sweep does not know this consumer (plan
+ * H-2). A later delivery of the same event (an operator's re-publish once the failed job is gone)
+ * admits it, and the first success resolves the row. Read from the domain's catalogue, so a renamed
+ * code fails at load, not silently.
+ */
+export const MEDIA_CONFIGURATION_REFUSALS: readonly string[] = Object.freeze(
+  ['DIAGNOSIS_MEDIA_LIMITS_NOT_SET'].map((code) => {
+    if (!DIAGNOSIS_APPLICATION_ERRORS.some((error) => error.code === code)) {
+      throw new TypeError(`media processor: ${code} is not a Diagnosis error`);
+    }
+    return code;
+  }),
+);
 
 /** The `job_type` of a job failure of one step: `ai-media:ValidateMedia` and so on. */
 export const mediaJobType = (step: MediaJobStep): string => `ai-media:${step}`;
@@ -258,6 +280,19 @@ export function createMediaJobProcessor(options: MediaJobProcessorOptions): Medi
             correlationId: event.correlation_id,
           }),
         );
+        // m3 fail-safe: a configuration refusal is not the asset's fault; the row above is the record
+        if (MEDIA_CONFIGURATION_REFUSALS.includes(code)) {
+          logger.warn(
+            'media job exhausted on a configuration refusal, the asset is left retryable',
+            {
+              event_id: event.event_id,
+              step,
+              outcome: 'failed',
+              error_code: code,
+            },
+          );
+          return;
+        }
         if (stored !== undefined) {
           try {
             await database.transaction((tx) =>

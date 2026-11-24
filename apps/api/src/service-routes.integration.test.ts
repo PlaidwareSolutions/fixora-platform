@@ -283,9 +283,10 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     );
     const ended = await seedAssigned(colleagueTechnicianId);
     const endedWorkOrder = await create(ended.assignmentId);
-    await sql('UPDATE fulfillment.assignments SET ended_at = now() WHERE id = $1', [
-      ended.assignmentId,
-    ]);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
+      [ended.assignmentId],
+    );
     answers.push(
       answer(
         await call(
@@ -657,8 +658,11 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     ).toBe(403);
   });
 
-  test('review M2 against the REAL Fulfillment lookup: superseded only by a reassignment made after the end', async () => {
-    const reassign = async (madeBefore: boolean) => {
+  test('FIX-FUL-008 D-11 against the REAL Fulfillment lookup: superseded only after the staff takeover and a reassignment made after the end', async () => {
+    const reassign = async (
+      madeBefore: boolean,
+      reason: 'STAFF_TAKEOVER' | 'REQUEST_CANCELLED' | 'UNRECORDED' = 'STAFF_TAKEOVER',
+    ) => {
       const first = await seedAssigned(colleagueTechnicianId);
       const old = await create(first.assignmentId);
       const candidateId = randomUUID();
@@ -667,9 +671,10 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
          VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
         [candidateId, first.requestId, technicianId],
       );
-      await sql('UPDATE fulfillment.assignments SET ended_at = now() WHERE id = $1', [
-        first.assignmentId,
-      ]);
+      await sql(
+        'UPDATE fulfillment.assignments SET ended_at = now(), end_reason = $2 WHERE id = $1',
+        [first.assignmentId, reason],
+      );
       const next = randomUUID();
       await sql(
         `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
@@ -691,5 +696,13 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       code: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
       oldState: 'CREATED',
     });
+    // an end that is not the takeover never supersedes, even when a later assignment exists
+    for (const reason of ['REQUEST_CANCELLED', 'UNRECORDED'] as const) {
+      expect(await reassign(false, reason), reason).toEqual({
+        status: 409,
+        code: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
+        oldState: 'CREATED',
+      });
+    }
   });
 });

@@ -168,9 +168,12 @@ export async function getOrchestrationPlan(
 /**
  * The most `MEDIA_PROCESSING` cases one read looks at, oldest first, **before** the hold filter.
  * Held cases are filtered after the read, so more than this many unheld cases ahead of a held one
- * would hide it. The state is transient and nothing runs the orchestrator in any environment, so it
- * cannot happen today; filtering in SQL (or paging by an offset) is a hand-off before the pipeline is
- * switched on (plan H-Scale).
+ * would hide it. Since FIX-DIAG-009 the orchestrator runs wherever diagnosis case processing is
+ * switched on; while no safety policy is active every case in `MEDIA_PROCESSING` is held, so nothing
+ * unheld can crowd the scan. Once a policy is active, unheld cases (allowed cases a route-only worker
+ * leaves in `MEDIA_PROCESSING`, FIX-DIAG-009 review m9) could; filtering on the hold in SQL needs the
+ * latest safety check and the media states in the query, more than a small change, and is registered
+ * (plan H-Scale, FIX-DIAG-009 review m-H) for before a safety policy is activated.
  */
 const HELD_SCAN = 200;
 

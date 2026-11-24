@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
   APPOINTMENT_STATES,
+  ASSIGNMENT_END_REASONS,
   DISPATCH_MODES,
   ELIGIBILITY_RESULTS,
   JOB_OFFER_STATES,
@@ -119,6 +120,7 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
       ['dispatch_attempts_mode_check', DISPATCH_MODES],
       ['technician_operational_locations_retention_class_check', LOCATION_RETENTION_CLASSES],
       ['aggregate_operations_aggregate_type_check', OPERATION_AGGREGATES],
+      ['assignments_end_reason_check', ASSIGNMENT_END_REASONS],
     ];
     for (const [constraint, values] of pairs) {
       expect(await literalsOf(constraint), constraint).toEqual([...values].sort());
@@ -208,6 +210,8 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // FIX-FUL-008 (the end-reason migration): why an ended assignment ended, a closed code
+        'end_reason',
       ],
       appointments: [
         'id',

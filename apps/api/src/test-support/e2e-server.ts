@@ -68,12 +68,19 @@ import { consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
-import { createMediaConsentAdapter } from '../composition/diagnosis.js';
+import {
+  createDiagnosisBookingReader,
+  createMediaConsentAdapter,
+  createTradeCatalogAdapter,
+} from '../composition/diagnosis.js';
+import { readBookingCase } from '../composition/diagnosis-booking.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   composeFulfillmentApplication,
+  activeTechnicianIdsOf,
   composeFulfillmentPorts,
+  createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
@@ -417,6 +424,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     telemetry: NOOP_TELEMETRY,
     outbox,
     consent: createMediaConsentAdapter(identityFacade),
+    // FIX-DIAG-010: the production trade-catalog adapter over Supply's facade on the decision pool
+    tradeCatalog: createTradeCatalogAdapter(
+      createMarketplaceSupplyFacade({ database: decisionDatabase }),
+    ),
     store: storage.store,
     mediaLimits: {
       allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
@@ -623,12 +634,17 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // facade, real candidate pool over the Supply facade and the Trust & Risk readers). Only the
   // INPUTS no route creates yet (a service request, its offers, the technician's eligibility facts)
   // are seeded by the control server below; every read and write under test is the real route.
+  // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
+  const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
   const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
   const fulfillment = composeFulfillmentApplication({
     database,
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
+    // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only;
+    // API-only wiring, not a port of the shared spread)
+    regionTimeZones: createRegionTimeZoneAdapter(home.queries),
     // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
     ...composeFulfillmentPorts({
       decisionDatabase,
@@ -765,22 +781,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
-            activeTechnicianIdsOfUser: async (userId) =>
-              (await fulfillmentSupply.techniciansOfUser(userId))
-                .filter((row) => row.status === 'ACTIVE')
-                .map((row) => row.technicianId),
+            activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
-            // booking is not driven from this composition: a request is seeded, never created by a route
-            diagnosisCase: async (caseId) => {
-              try {
-                const found = await diagnosis.application.queries.getDiagnosticCase(caseId);
-                return { propertyId: found.property_id, status: found.status };
-              } catch (error) {
-                if (isAppError(error) && error.code === 'DIAGNOSIS_CASE_NOT_FOUND')
-                  return undefined;
-                throw error;
-              }
-            },
+            // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
+            diagnosisCase: (caseId, propertyId) =>
+              readBookingCase(diagnosisBooking, caseId, propertyId),
             propertyArea: async (propertyId) => {
               let property;
               try {
@@ -1090,6 +1095,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             credential_code?: unknown;
             requester_token?: unknown;
             property_id?: unknown;
+            with_region?: unknown;
           };
           const tokens = Array.isArray(body.tokens)
             ? body.tokens.filter((t): t is string => typeof t === 'string')
@@ -1124,6 +1130,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 typeof body.expires_in_seconds === 'number' ? body.expires_in_seconds : 7200,
               ...(requesterSubject === undefined ? {} : { requesterSubject }),
               ...(typeof body.property_id === 'string' ? { propertyId: body.property_id } : {}),
+              ...(body.with_region === true ? { withRegion: true } : {}),
             }),
           );
           return;

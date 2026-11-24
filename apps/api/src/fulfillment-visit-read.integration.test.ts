@@ -179,8 +179,12 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
           'version',
           'window_ends_at',
           'window_starts_at',
+          // FIX-TECH-020: the single read alone states the zone; this harness composes no zone
+          // source, so it is null (the domain suite and the browser proof read real values)
+          'time_zone',
         ].sort(),
       );
+      expect(got.data.time_zone).toBeNull();
       // the list carries the same words for the same row
       const list = await get('listMyAppointments', '/technician/appointments', companyA.tech);
       const row = (list.data.appointments as { id: string; allowed_actions: string[] }[]).find(
@@ -194,7 +198,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     const mine = await seed();
     const ended = await seed();
     await sql(
-      "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute' WHERE id = $1",
+      "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute', end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
       [ended.assignmentId],
     );
     const answers = new Set<string>();
@@ -354,7 +358,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       });
       const ended = await seed({ tech: listerTech });
       await sql(
-        "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute' WHERE id = $1",
+        "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute', end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
         [ended.assignmentId],
       );
       await seed({ tech: colleagueTechnicianId });
@@ -367,6 +371,11 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       expect(items.map((i) => i.service_request_id)).toEqual([offered.requestId, staff.requestId]);
       expect(items[0]?.current_appointment_id).toBe(offered.appointmentId);
       expect(items[1]?.current_appointment_id).toBeNull();
+      // FIX-TECH-020: every item states the arrival length and the zone (null here: no scheduling
+      // version and no zone source are composed in this harness, so nothing is invented)
+      for (const item of got.data.assignments as Record<string, unknown>[]) {
+        expect([item.arrival_window_minutes, item.time_zone]).toEqual([null, null]);
+      }
       expect(got.data.next_after).toBeNull();
       const text = JSON.stringify(got.body);
       for (const secret of [

@@ -174,6 +174,14 @@ export const RAILWAY_INJECTED_KEYS = Object.freeze(['PORT']);
 export const PORT_KEY = 'PORT';
 
 /**
+ * FIX-DIAG-009 (plan D-7): the Railpack variable that installs system packages into a service's
+ * deploy image, and the one value the AI worker may give it. FFmpeg is a system binary, never an npm
+ * dependency; no other service installs anything this way.
+ */
+export const RAILPACK_APT_KEY = 'RAILPACK_DEPLOY_APT_PACKAGES';
+export const AI_WORKER_APT_PACKAGES = 'ffmpeg';
+
+/**
  * Keys a service may carry although no configuration section of its own declares them: the worker's
  * `PORT`, the port Railway's health check calls, equal to `WORKER_HEALTH_PORT` (D9); Next.js's own
  * telemetry switch on the web clients (D7). `PORT` on a service with a custom domain (FIX-DEP-004 D8)
@@ -182,6 +190,9 @@ export const PORT_KEY = 'PORT';
 export const PLATFORM_KEYS = Object.freeze({
   web: Object.freeze(['NEXT_TELEMETRY_DISABLED']),
   'fixora-worker': Object.freeze(['PORT']),
+  // FIX-DIAG-009 (plan D-7): Railpack's deploy-image apt list, read at build, never by the process;
+  // the AI worker's image carries FFmpeg through it, and only that value is accepted (`checkImage`)
+  'fixora-ai-worker': Object.freeze([RAILPACK_APT_KEY]),
 });
 
 /**
@@ -205,6 +216,8 @@ export const SECTION_SOURCES = Object.freeze({
   stytchSection: 'platform/auth-stytch/src/config.ts',
   diagnosisAiSection: 'apps/ai-worker/src/analysis/real-provider/config.ts',
   diagnosisMediaSection: 'apps/ai-worker/src/media/limits-config.ts',
+  diagnosisProcessingSection: 'apps/ai-worker/src/media/processing-config.ts',
+  diagnosisProcessingSwitchSection: 'apps/ai-worker/src/media/processing-config.ts',
   eventConsumerSection: 'apps/worker/src/event-consumer-config.ts',
   supplyExpirySection: 'apps/worker/src/supply-config.ts',
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
@@ -223,8 +236,58 @@ export const SECTION_SOURCES = Object.freeze({
 export const SEALED_SELECTORS = Object.freeze([
   Object.freeze({ key: 'AUTH_PROVIDER', value: 'stytch' }),
   Object.freeze({ key: 'PUBLIC_AUTH_PROVIDER', value: 'stytch' }),
-  Object.freeze({ key: 'DIAGNOSIS_AI_PROVIDER', value: 'anthropic' }),
+  // FIX-DIAG-009 review m-E: only the provider's key, never the storage credentials
+  Object.freeze({
+    key: 'DIAGNOSIS_AI_PROVIDER',
+    value: 'anthropic',
+    names: Object.freeze(['DIAGNOSIS_ANTHROPIC_API_KEY']),
+  }),
+  // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
+  // worker read storage, so only then are the two R2 credentials required live, and only those two
+  Object.freeze({
+    key: 'DIAGNOSIS_PROCESSING',
+    value: 'on',
+    names: Object.freeze(['R2_ACCESS_KEY', 'R2_SECRET_KEY']),
+  }),
 ]);
+
+/** The two R2 credentials a service with storage seals (FIX-VS-002 Part 2, FIX-DIAG-009 D-15). */
+export const STORAGE_SEALED_NAMES = Object.freeze(['R2_ACCESS_KEY', 'R2_SECRET_KEY']);
+/** The non-secret storage keys a manifest carries, set together or not at all. */
+export const STORAGE_MANIFEST_KEYS = Object.freeze([
+  'R2_ACCOUNT_ID',
+  'R2_BUCKET',
+  'STORAGE_SIGNED_URL_TTL_SECONDS',
+]);
+/** The AI worker's processing settings (FIX-DIAG-009 D-4), set together or not at all. */
+export const PROCESSING_SETTING_KEYS = Object.freeze([
+  'DIAGNOSIS_PROCESSING_CONCURRENCY',
+  'DIAGNOSIS_PROCESSING_MAX_ATTEMPTS',
+  'DIAGNOSIS_PROCESSING_BACKOFF_BASE_MS',
+  'DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS',
+  'DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS',
+  'DIAGNOSIS_PROCESSING_JOB_RETENTION_MS',
+  'DIAGNOSIS_PROCESSING_STEP_TIMEOUT_MS',
+  'DIAGNOSIS_PROCESSING_READ_LINK_SECONDS',
+  'DIAGNOSIS_PROCESSING_FRAME_COUNT',
+  'DIAGNOSIS_PROCESSING_FRAME_MAX_EDGE_PIXELS',
+  'DIAGNOSIS_PROCESSING_MAX_VIDEO_LONG_EDGE',
+  'DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE',
+  'DIAGNOSIS_PROCESSING_VIDEO_CODECS',
+  'DIAGNOSIS_PROCESSING_AUDIO_CODECS',
+  'DIAGNOSIS_PROCESSING_MAX_IMAGE_PIXELS',
+  'DIAGNOSIS_PROCESSING_MAX_DERIVED_BYTES',
+]);
+/** The media tool's run of steps a job bound must cover (MIRROR: `MEDIA_PIPELINE_MAX_STEPS`). */
+const MEDIA_PIPELINE_MAX_STEPS = 5;
+
+/** Whether `selector` holds in a variables object: its value, or any value for `*`. */
+export function selectorHolds(selector, variables) {
+  const value = variables?.[selector.key];
+  return selector.value === '*'
+    ? typeof value === 'string' && value !== ''
+    : value === selector.value;
+}
 
 /** The deploy and build settings of D5, in the order `apply` writes them. */
 export const SETTING_PATHS = Object.freeze([
@@ -351,12 +414,17 @@ export function parseSectionFields(text) {
 
 /** The section identifiers of `sections: [...]` in a bootstrap source. */
 export function composedSections(text) {
-  const match = /\bsections:\s*\[([^\]]*)\]/.exec(text);
-  if (match === null) return null;
-  return match[1]
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
+  // every `sections: [...]` of the bootstrap: a section loaded only in one state of a switch
+  // (FIX-DIAG-009 M5) is still one whose keys the service may carry
+  const matches = [...text.matchAll(/\bsections:\s*\[([^\]]*)\]/g)];
+  if (matches.length === 0) return null;
+  const names = matches.flatMap((match) =>
+    match[1]
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean),
+  );
+  return [...new Set(names)];
 }
 
 function readRepo(root, rel) {
@@ -391,11 +459,14 @@ function serviceKeys(root, deployable) {
   const identifiers = composedSections(readRepo(root, bootstrap));
   if (identifiers === null) throw new Error(`${bootstrap} composes no sections: [...] list`);
   const fields = [];
+  const read = new Set();
   for (const identifier of ['runtimeSection', ...identifiers]) {
     const source = SECTION_SOURCES[identifier];
     if (source === undefined) {
       throw new Error(`${bootstrap} composes ${identifier}, which SECTION_SOURCES does not list`);
     }
+    if (read.has(source)) continue;
+    read.add(source);
     const parsed = parseSectionFields(readRepo(root, source));
     if (parsed.length === 0) throw new Error(`${source} declares no configuration field`);
     fields.push(...parsed);
@@ -745,6 +816,73 @@ function checkCrossField(service, variables) {
       fail('SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES must not repeat a type');
     }
   }
+  // FIX-DIAG-009 (plan D-4, D-15): storage and the AI worker's processing settings, as the process
+  // refuses them at start-up (MIRROR: `mediaProcessingFrom` and `optionalStorageSettingsFrom`)
+  together(STORAGE_MANIFEST_KEYS);
+  if (variables.R2_BUCKET !== undefined) {
+    const sealed = sealedNamesOf(service);
+    if (!STORAGE_SEALED_NAMES.every((name) => sealed.includes(name))) {
+      fail('a service with R2_BUCKET seals R2_ACCESS_KEY and R2_SECRET_KEY (seal, then apply)');
+    }
+  }
+  together(PROCESSING_SETTING_KEYS);
+  const pBase = int('DIAGNOSIS_PROCESSING_BACKOFF_BASE_MS');
+  const pMax = int('DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS');
+  if (pBase !== undefined && pMax !== undefined && pMax < pBase) {
+    fail(
+      'DIAGNOSIS_PROCESSING_BACKOFF_MAX_MS must not be below DIAGNOSIS_PROCESSING_BACKOFF_BASE_MS',
+    );
+  }
+  const pStep = int('DIAGNOSIS_PROCESSING_STEP_TIMEOUT_MS');
+  const pJob = int('DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS');
+  if (pStep !== undefined && pJob !== undefined && pJob < pStep * MEDIA_PIPELINE_MAX_STEPS) {
+    fail(
+      'DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS must cover five DIAGNOSIS_PROCESSING_STEP_TIMEOUT_MS',
+    );
+  }
+  const pLink = int('DIAGNOSIS_PROCESSING_READ_LINK_SECONDS');
+  const ttl = int('STORAGE_SIGNED_URL_TTL_SECONDS');
+  if (pLink !== undefined && ttl !== undefined && pLink > ttl) {
+    fail('DIAGNOSIS_PROCESSING_READ_LINK_SECONDS must not be above STORAGE_SIGNED_URL_TTL_SECONDS');
+  }
+  for (const key of ['DIAGNOSIS_PROCESSING_VIDEO_CODECS', 'DIAGNOSIS_PROCESSING_AUDIO_CODECS']) {
+    const codecs = variables[key];
+    if (codecs === undefined) continue;
+    const list = codecs.split(',').map((codec) => codec.trim());
+    if (
+      !list.every((codec) => /^[a-z0-9_]{1,32}$/.test(codec)) ||
+      new Set(list).size !== list.length
+    ) {
+      fail(`${key} must be distinct lower-case FFmpeg codec names`);
+    }
+  }
+  const longEdge = int('DIAGNOSIS_PROCESSING_MAX_VIDEO_LONG_EDGE');
+  const shortEdge = int('DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE');
+  if (longEdge !== undefined && shortEdge !== undefined && shortEdge > longEdge) {
+    fail('DIAGNOSIS_PROCESSING_MAX_VIDEO_SHORT_EDGE must not be above the long edge');
+  }
+  if (variables.DIAGNOSIS_PROCESSING_TOOL_DIR !== undefined) {
+    fail('DIAGNOSIS_PROCESSING_TOOL_DIR is for local development only, never a deployed value');
+  }
+  const processingSwitch = variables.DIAGNOSIS_PROCESSING;
+  if (processingSwitch !== undefined && processingSwitch !== 'off' && processingSwitch !== 'on') {
+    fail('DIAGNOSIS_PROCESSING must be off or on');
+  }
+  if (processingSwitch === 'on') {
+    const absent = [
+      ...STORAGE_MANIFEST_KEYS,
+      ...PROCESSING_SETTING_KEYS,
+      ...MEDIA_LIMIT_KEYS,
+    ].filter((key) => variables[key] === undefined);
+    if (absent.length > 0) {
+      fail(
+        `DIAGNOSIS_PROCESSING is on without ${absent.join(', ')} (the process refuses to start)`,
+      );
+    }
+    if ((variables.DIAGNOSIS_AI_PROVIDER ?? 'none') !== 'none') {
+      fail('DIAGNOSIS_PROCESSING is on with an AI provider selected (FIX-DIAG-009 D-5)');
+    }
+  }
   // FIX-SVC-002 (OD-SVC-001-01): the two work-order evidence keys are set together or not at all,
   // with the same type-list rules. MIRROR: `limitPairFrom` in apps/api/src/config.ts.
   together(WORK_ORDER_EVIDENCE_LIMIT_KEYS);
@@ -872,6 +1010,13 @@ function checkCodeService(service, context) {
     const set = (value) => value !== null && value !== undefined;
     if (set(deploy.healthcheckPath) || set(deploy.healthcheckTimeout)) {
       fail('RAILWAY_HEALTH', 'the AI worker placeholder has no HTTP health check (D10)');
+    }
+    // FIX-DIAG-009 D-7: the image carries FFmpeg, a system package, through Railpack's apt list
+    if (service.variables?.[RAILPACK_APT_KEY] !== AI_WORKER_APT_PACKAGES) {
+      fail(
+        'RAILWAY_BUILD',
+        `${RAILPACK_APT_KEY} is not ${AI_WORKER_APT_PACKAGES}: the AI worker image carries FFmpeg (FIX-DIAG-009 D-7)`,
+      );
     }
   } else {
     if (!context.servesPath(service.name, deploy.healthcheckPath)) {

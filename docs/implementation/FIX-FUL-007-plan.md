@@ -221,3 +221,7 @@ Rows B1 to B15 of section 8.2 were re-run on the new code (targets moved where t
 | B21 | The job item names a terminal appointment as current (m3) | integration "review m3: the item names the appointment OF THIS ASSIGNMENT ..." |
 | B22 | A mocked technician read without `allowed_actions` (m4 guard) | browser tech-004: 6 tests failed on the contract guard |
 
+
+## 10. Note of 2026-11-24 (added by FIX-TECH-020)
+
+Under the lead's ruling after the FIX-TECH-020 review, FIX-TECH-020 added two read fields to what this requirement built: `arrival_window_minutes` and `time_zone` on every `listMyAssignments` item and on `getTechnicianAppointment` (not on `listMyAppointments` rows, not on the household's reads). The allowance (`visitAllowance`) and every command are unchanged. Effect on the bounds of section 9.1: the job page keeps its 4 statements in one transaction and now asks, after it closes, one preview per distinct geography scope, one decided-values read per version and one zone read; the single read keeps its 7-statement bound and now asks one more preview and one more values read (the arrival length is asked as the schedule command asks, without the reschedule count) and one zone read. Details: `docs/implementation/FIX-TECH-020-plan.md` section 8.

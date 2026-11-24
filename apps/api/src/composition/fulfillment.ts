@@ -23,6 +23,7 @@ import type {
   CandidatePoolPort,
   EligibilitySourcesPort,
   FulfillmentPolicyPort,
+  RegionTimeZonePort,
   TechnicianIdentityPort,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -227,6 +228,20 @@ export function createFulfillmentPolicyAdapter(
 }
 
 /**
+ * The user's technician rows whose Supply status is exactly `ACTIVE` (FIX-TECH-006 M1, the brief's
+ * proof). FIX-FUL-008 (founder round 17, GAP-1): the same proof refuses a suspended assignee on the
+ * five progress commands, so the brief route and the identity port share this one function.
+ */
+export function activeTechnicianIdsOf(
+  supply: Pick<MarketplaceSupplyFacade, 'techniciansOfUser'>,
+): (userId: string) => Promise<readonly string[]> {
+  return async (userId: string) =>
+    (await supply.techniciansOfUser(userId))
+      .filter((row) => row.status === 'ACTIVE')
+      .map((row) => row.technicianId);
+}
+
+/**
  * Who a signed-in user is as a technician (FIX-FUL-002 Part B; ADR-0011 S2, S6; lead ruling of the fix
  * round): identity resolves PER RESOURCE, so the port returns EVERY working row of the user and the
  * user a technician row belongs to. Two Supply facade reads on the decision pool, ids only. A
@@ -238,8 +253,42 @@ export function createTechnicianIdentityAdapter(
   return Object.freeze({
     techniciansOfUser: async (userId: string) =>
       (await supply.techniciansOfUser(userId)).map((row) => row.technicianId),
+    // FIX-FUL-008 GAP-1: the brief's proof, composed once (the brief route reads the same function)
+    activeTechniciansOfUser: activeTechnicianIdsOf(supply),
     userOfTechnician: async (technicianId: string) =>
       (await supply.technicianAffiliation(technicianId))?.userId ?? null,
+  });
+}
+
+/**
+ * FIX-TECH-020 (lead ruling; gap G-TECH-020-1; ADR-0011 S4): the zone of a service region, read from
+ * Home Intelligence's own query (`ListMarkets`: each market's IANA `time_zone` and its regions), ONE
+ * read per call whatever the number of regions asked. Fulfillment never reads Home Intelligence's
+ * tables. A region the answer does not list is absent; a failure propagates and the query reads it
+ * as "unknown" (UTC is shown), never a default zone. Wired by `fixora-api` only (a display read of the
+ * technician's screens; no job reads it), kept here so the composition stays one module.
+ */
+export function createRegionTimeZoneAdapter(home: {
+  readonly listMarkets: () => Promise<{
+    readonly markets: readonly {
+      readonly time_zone: string;
+      readonly service_regions: readonly { readonly service_region_id: string }[];
+    }[];
+  }>;
+}): RegionTimeZonePort {
+  return Object.freeze({
+    timeZonesOf: async (serviceRegionIds: readonly string[]) => {
+      const wanted = new Set(serviceRegionIds);
+      const zones = new Map<string, string>();
+      for (const market of (await home.listMarkets()).markets) {
+        for (const region of market.service_regions) {
+          if (wanted.has(region.service_region_id)) {
+            zones.set(region.service_region_id, market.time_zone);
+          }
+        }
+      }
+      return zones;
+    },
   });
 }
 

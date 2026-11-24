@@ -98,6 +98,13 @@ export interface MarketplaceSupplyFacade {
     technicianId: string,
     outside: OutsideEligibilityInputs,
   ): Promise<{ readonly eligible: boolean; readonly reasons: readonly EligibilityReason[] } | null>;
+  /**
+   * `ListTrades` for another domain's port (FIX-DIAG-010: Diagnosis checks a reviewer's bookable
+   * trade): every trade code Supply holds, in code order, codes only. Trades have no status (no
+   * retire, FIX-SUP-006 gap G-SUP-006-1); a retire flag must make this answer active codes only. A
+   * failed read rejects and is never read as "no trades" (ADR-0011 S6).
+   */
+  listTradeCodes(): Promise<readonly string[]>;
   /** The candidate list for a trade code: `null` for a trade Supply does not hold. A superset source. */
   techniciansForTrade(tradeCode: string, limit: number): Promise<TradeCandidates | null>;
   /** The eligibility facts of one technician; `null` for an unknown technician or a malformed id. */
@@ -196,6 +203,11 @@ export function createMarketplaceSupplyFacade(options: {
         });
         return Object.freeze({ eligible: result.eligible, reasons: result.reasons });
       });
+    },
+    async listTradeCodes() {
+      return database.transaction(async (tx) =>
+        Object.freeze((await referenceRepository.listTrades(tx)).map((trade) => trade.tradeCode)),
+      );
     },
     async techniciansForTrade(tradeCode: string, limit: number) {
       return database.transaction(async (tx) => {

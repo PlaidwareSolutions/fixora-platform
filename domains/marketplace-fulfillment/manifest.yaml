@@ -42,6 +42,8 @@ operations:
     - UpdateOperationalLocation
     - MarkTechnicianArrived
     - EscalateManualDispatch
+    # Amendment 2026-11-24 (FIX-FUL-008)
+    - TakeOverServiceRequest
   # Section 8
   queries:
     - GetServiceRequest
@@ -96,6 +98,7 @@ sync_dependencies:
 # fulfillment.ts and its identical twin in apps/worker) implements over the provider's facade or reader
 # on the decision pool. Declared here for the first time: the ports of FIX-FUL-002 (policy, candidate
 # pool, technician identity) were undeclared until now; the candidate pool's sources are one port each.
+# FIX-TECH-020's RegionTimeZone (section 11, amendment of 2026-11-24) is composed by fixora-api only.
 ports:
   - port: TradeCandidates
     provider: marketplace-supply
@@ -140,6 +143,10 @@ ports:
   - port: TechnicianAffiliation
     provider: marketplace-supply
     operation: GetTechnician
+    kind: query
+  - port: RegionTimeZone
+    provider: home-intelligence
+    operation: ListMarkets
     kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.

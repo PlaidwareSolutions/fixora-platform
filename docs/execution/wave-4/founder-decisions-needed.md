@@ -104,7 +104,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 
-**Decided in part 2026-11-16 (founder, round 17): the suspended-but-assigned halves (FIX-VS-004 GAP-1 and GAP-2) and decline reasons.** GAP-1: every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a non-ACTIVE assignee with the proof the diagnostic-brief route already uses; the frozen visit surfaces to a person through the OD-W5-02 exception path. GAP-2: one audited staff transition from ASSIGNED or SCHEDULED to MANUAL_DISPATCH (actor and reason recorded; the assignment and open offers withdrawn), after which the proven person-resolves path (`assignTechnician`) takes over; a Marketplace Fulfillment specification amendment with wording closed at the consuming plan. The two `test.fails` pins in the FIX-VS-004 suite become matrix rows when built. Decline reasons stay absent for the pilot (FIX-TECH-003 hand-off H-1): a decline carries no reason until matching data needs one. Cancellation, no-show and unfulfilled-request rules remain open with counsel.
+**Decided in part 2026-11-16 (founder, round 17): the suspended-but-assigned halves (FIX-VS-004 GAP-1 and GAP-2) and decline reasons.** GAP-1: every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a non-ACTIVE assignee with the proof the diagnostic-brief route already uses; the frozen visit surfaces to a person through the OD-W5-02 exception path. GAP-2: one audited staff transition from ASSIGNED or SCHEDULED to MANUAL_DISPATCH (actor and reason recorded; the assignment and open offers withdrawn), after which the proven person-resolves path (`assignTechnician`) takes over; a Marketplace Fulfillment specification amendment with wording closed at the consuming plan. The two `test.fails` pins in the FIX-VS-004 suite become matrix rows when built (built by FIX-FUL-008, `docs/implementation/FIX-FUL-008-plan.md`; its open items are OD-FUL-008-01 and 02). Decline reasons stay absent for the pilot (FIX-TECH-003 hand-off H-1): a decline carries no reason until matching data needs one. Cancellation, no-show and unfulfilled-request rules remain open with counsel.
 
 - **Question.** Who may cancel a request or appointment and until when, what is recorded when a technician or homeowner does not show, when a request is declared unfulfilled, and what follows? Fees are Commerce (Wave 6); penalties and suspension thresholds are FD-09.
 - **Blocks.** FIX-FUL-002, 003, 004, FIX-HO-008, 009, FIX-TECH-003, 004; ambiguity A-1.
@@ -191,6 +191,35 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) The homeowner's reschedule becomes a request for new blocks (the OD-W4-17 shape, offered from the active scheduling version), and the technician places the new arrival window: a command change, owned by FIX-FUL-006 or FIX-FUL-008. (B) The server offers exact arrival windows derived from the technician's declared availability on a grain the founder names (a value). (C) No homeowner reschedule: the homeowner cancels and books again.
 - **Recommendation.** A (one model for booking and rebooking, no new value). Round 20's blocks decision covers booking only; option A needs a command change, owned by FIX-FUL-006 or a later row.
 - **Placeholder until decided (fails closed).** `allowed_actions.reschedule.windows` on the homeowner's appointment is always empty, so the screen shows no reschedule; the command is unchanged and the technician's reschedule is offered as the server allows.
+### OD-FUL-008-01 A staff takeover while the technician is on the way or has arrived (founder, with OD-W4-10; raised by the FIX-FUL-008 plan, D-5; restated by its review, M2)
+
+**Open (fails closed). A founder item:** the refusal narrows round 17's "from `ASSIGNED`/`SCHEDULED`", and the answer depends on OD-W4-10 (no-show and cancellation).
+
+- **Question.** Round 17 decided the staff takeover from `ASSIGNED` or `SCHEDULED`. A `SCHEDULED` request can hold a visit that is already `EN_ROUTE` or `ARRIVED`, and the appointment machine has no cancel move from those states (FIX-FUL-003 D-5). What happens to a takeover then?
+- **What happens today, plainly.** A technician suspended after marking en route leaves the request **stuck**: the technician cannot mark arrived (GAP-1), the takeover refuses `VISIT_UNDER_WAY`, no `markNoShow` command exists and the en-route visit has no cancel move. The request is listed for a person (`ListOpenDispatchExceptions`), but **no operation resolves it**.
+- **Blocks.** Resolving any request whose visit is under way when its technician must be replaced; nothing on the exit journey.
+- **Options.** (A) Keep refusing until OD-W4-10 decides how a visit under way ends (a no-show command), then take over. (B) A person first records the visit's outcome (a no-show command, which does not exist yet), then takes over. (C) Allow the takeover and leave the visit to be closed by Wave 5.
+- **Recommendation.** A, deciding the no-show command under OD-W4-10.
+- **Placeholder until decided (fails closed).** `TakeOverServiceRequest` answers `409 FULFILLMENT_PRECONDITION_NOT_MET` (`VISIT_UNDER_WAY`) and writes nothing.
+
+### OD-FUL-008-02 The staff takeover joins the 15-minute recent sign-in list (founder ratification; raised by the FIX-FUL-008 plan, D-4)
+
+**Not blocking. The stricter rule applies until the founder says otherwise.** ADR-0014 decision 2 says the routes that need a sign-in within 15 minutes are the founder's list. The FIX-FUL-008 requirement (approved in round 20) says the takeover "needs a dispatch staff permission and a recent sign-in", so `takeOverServiceRequest` is declared a power action (the FIX-RISK-012 and FIX-SUP-006 precedent: the requirement declares, the founder sees the list grown).
+
+- **Question.** Keep the takeover on the 15-minute list?
+- **Options.** (A) Keep it (it ends a technician's assignment and cancels a homeowner's visit). (B) Staff rules only (two factors, an 8-hour session), like `assignTechnician`.
+- **Recommendation.** A.
+- **Placeholder until decided (fails closed).** The takeover refuses a sign-in older than 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`).
+
+### OD-FUL-008-03 A deactivated assignee's request never reaches a person (lead item; raised by the FIX-FUL-008 review, M1)
+
+**Open (gap recorded; nothing invented).** `deactivateTechnician` moves a technician `ACTIVE|SUSPENDED -> INACTIVE` and publishes no event; the canonical event catalog names no technician-deactivated event. Fulfillment flags an assigned request only from the suspension and eligibility-block consumers. A deactivated assignee is refused on every visit route (it is no longer a working row), but the request is **not** listed in `ListOpenDispatchExceptions`, so round 17's "the frozen visit surfaces to a person" does not hold for deactivation.
+
+- **Question.** Add the event in a follow-up requirement?
+- **Options.** (A) A follow-up requirement adds `TECHNICIAN_DEACTIVATED` to the catalog, publishes it from Supply through the outbox and consumes it in Fulfillment exactly as the suspension is consumed (idempotent, its own exception reason). (B) Fulfillment's exception list reads Supply's status at query time (a cross-domain read on a polled list).
+- **Recommendation.** A (lead item; a catalog addition is a specification amendment, not a founder value).
+- **Placeholder until decided.** Staff learn of a deactivated assignee out of band; the takeover then resolves the request as for a suspension.
+
 ### OD-SUP-006-01 Three Supply staff mutations join the 15-minute recent sign-in list (founder ratification; raised by the FIX-SUP-006 plan, D-4)
 
 **Not blocking. The stricter rule applies until the founder says otherwise.** ADR-0014 decision 2 says the routes that need a sign-in within 15 minutes are "the founder's list" (OD-HO-001-04 item 6: assigning roles, reinstating users, approving or activating policies, legal holds; round 8 added three; FIX-RISK-012 added the eligibility-block override). The exit-readiness plan approved in round 20 asks of FIX-SUP-006's staff commands a "recent second factor", and the lead asked that the post-review skill change be a power action. FIX-SUP-006 therefore declares `createTrade`, `createSkill` and `reviseTechnicianSkills` as power actions (the FIX-RISK-012 precedent: the requirement declares, the founder sees the list grown).
@@ -203,6 +232,14 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 ### G-SUP-006-1 A mistyped trade or skill code cannot be corrected (lead item; raised by the FIX-SUP-006 review, m5)
 
 **Not a founder decision; recorded so it is not forgotten.** Trades and skills have no update and no delete by design (a renamed trade is a new code, and matching, zones and skills point at the rows). A code typed wrong on Staging or Production therefore stays and is shown in the contractor's trade options. **Now:** the staff-script and run-sheet runbooks say to read `listTradesWithSkills` first, use `--dry-run`, and type `HVAC`, `PLUMBING`, `ELECTRICAL` (and the `_SERVICE` skills) exactly. **Remedy:** a retire flag (hidden from new choices, kept for history) with the Wave 8 trade screen, FIX-MGMT-003.
+
+### G-TECH-020-1 Technician times are shown in UTC only (lead item, contract; raised by the FIX-TECH-020 plan, D-11)
+
+**Closed 2026-11-24 by FIX-TECH-020 (lead ruling after its review).** The job list items and the technician's own appointment read now state `time_zone` (the region's market zone, read from Home Intelligence through a declared Fulfillment port composed in the API), and the technician app shows those screens in that zone, named; the schedule list rows, the availability editor and the technician-side reschedule entry still read UTC with the label (FIX-TECH-004 H1 for those, owner: the Fulfillment contract owners). The original record follows. No technician-facing response (the job list, the appointment, the availability) carried a time zone; the market's IANA zone exists only on the homeowner's property geography and on `checkServiceability`, a homeowner permission keyed by today's ZIP mapping. The exit plan (section 6) assigned "local time beside UTC" to FIX-TECH-020 if small; it is not small, because it needs a server field. **Now:** every technician time is shown in UTC with the label and typed times are read as UTC (FIX-TECH-004 H1). **Remedy:** a `time_zone` on `TechnicianAssignmentListItem` and `TechnicianAppointmentResponse`, resolved from the request's market by Fulfillment through its declared port; the technician app's `lib/time.ts` is then the one place to change.
+
+### G-TECH-020-2 The technician is not told the arrival-window length (lead item, contract; raised by the FIX-TECH-020 plan, D-6)
+
+**Closed 2026-11-24 by FIX-TECH-020 (lead ruling after its review).** The job list items now state `arrival_window_minutes` (the applying version's value, asked as the schedule command asks; null when that version refuses the job); the visit-time form offers one start and computes the end from it. The original record follows. Not a founder decision (the length is decided: OD-W4-04, held as the scheduling version's `arrivalWindowMinutes`). No response a technician could read stated the length, so the visit-time form asks for both ends and the server refuses a wrong length (`FULFILLMENT_APPOINTMENT_WINDOW_INVALID`, reason `LENGTH`, shown as such). The client does not copy the value (it is a per-version policy value). **Remedy:** `arrival_window_minutes` on the job list item (from the active version, read as the visit allowance reads it), so the form offers a start and computes the end; owned by FIX-FUL-008 or the lead.
 
 ## 3. Ambiguities in the sources the founder may wish to clarify
 

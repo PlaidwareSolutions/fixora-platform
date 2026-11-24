@@ -1,0 +1,391 @@
+import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import * as testing from '@fixora/platform-database/testing';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/fulfillment.test-support.js';
+import { EVERY_ROW, at } from './application.test-support.js';
+import { createWorld } from './part-b.test-support.js';
+
+/**
+ * FIX-FUL-008 (founder round 17, GAP-2) against a real PostgreSQL and the REAL outbox: the staff
+ * takeover `ASSIGNED|SCHEDULED -> MANUAL_DISPATCH` withdraws the open offers, ends the assignment with
+ * the end reason `STAFF_TAKEOVER`, cancels the visits not under way, records one decision, one
+ * attempt and one audit row, publishes its events in its own transaction, and is then resolved by
+ * `assignTechnician`; every refusal writes nothing.
+ */
+const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+if (root === undefined) throw new Error('no repository root');
+const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
+const A_START = at('2026-11-12T10:00:00Z');
+const A_END = at('2026-11-12T12:00:00Z');
+
+describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
+  const { db, inTx: bare } = useTestDatabase(testing, { beforeAll, afterAll });
+  const world = createWorld({ db, bare, outbox, readOutbox: readOutboxEvents });
+  const { inTx, user } = world;
+  let app = undefined as unknown as ReturnType<typeof world.build>['app'];
+  beforeAll(() => {
+    app = world.build().app;
+  });
+  const STAFF = randomUUID();
+
+  const sql = async <R extends Record<string, unknown>>(text: string, params: unknown[] = []) =>
+    (await db().transaction((tx) => tx.query(text, params as never[]))).rows as unknown as R[];
+
+  /** Everything a takeover could write on the request (equal before and after = nothing written). */
+  const fingerprint = async (requestId: string): Promise<string> =>
+    JSON.stringify({
+      request: await sql('SELECT state, version FROM fulfillment.service_requests WHERE id = $1', [
+        requestId,
+      ]),
+      offers: await sql(
+        'SELECT id, state FROM fulfillment.job_offers WHERE service_request_id = $1 ORDER BY id',
+        [requestId],
+      ),
+      assignments: await sql(
+        'SELECT id, ended_at, end_reason FROM fulfillment.assignments WHERE service_request_id = $1 ORDER BY id',
+        [requestId],
+      ),
+      appointments: await sql(
+        'SELECT id, state FROM fulfillment.appointments WHERE service_request_id = $1 ORDER BY id',
+        [requestId],
+      ),
+      decisions: await sql(
+        'SELECT count(*) AS n FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1',
+        [requestId],
+      ),
+      attempts: await sql(
+        'SELECT count(*) AS n FROM fulfillment.dispatch_attempts WHERE service_request_id = $1',
+        [requestId],
+      ),
+      events: (await world.eventsOfRequest(requestId)).length,
+    });
+
+  const versionOf = async (requestId: string): Promise<number> =>
+    (await world.loadRequest(requestId)).version;
+
+  const takeOver = async (
+    requestId: string,
+    overrides: { readonly expectedVersion?: unknown; readonly reasonCode?: string } = {},
+  ) =>
+    inTx(async (tx) =>
+      app.commands.takeOverServiceRequest(tx, {
+        actor: user(STAFF),
+        operationId: randomUUID(),
+        requestId,
+        expectedVersion:
+          'expectedVersion' in overrides ? overrides.expectedVersion : await versionOf(requestId),
+        reasonCode: overrides.reasonCode ?? 'ASSIGNEE_SUSPENDED',
+      }),
+    );
+
+  /** An assigned request (through the offer), scheduled into window A (CONFIRMED). */
+  async function scheduled() {
+    const t = world.technician();
+    const assigned = await world.seedAssigned(t.technicianId);
+    const visit = await inTx((tx) =>
+      app.commands.scheduleAppointment(tx, {
+        actor: user(t.userId),
+        operationId: randomUUID(),
+        requestId: assigned.requestId,
+        windowStartsAt: A_START,
+        windowEndsAt: A_END,
+      }),
+    );
+    return { ...assigned, ...t, appointmentId: visit.data.appointment.id };
+  }
+
+  test('SCHEDULED: the request returns to a person, the assignment ends STAFF_TAKEOVER, the visit is cancelled; one decision, attempt, audit row and the events', async () => {
+    const visit = await scheduled();
+    const before = await world.loadRequest(visit.requestId);
+    expect(before.state).toBe('SCHEDULED');
+    const done = await takeOver(visit.requestId);
+    expect(done.outcome).toBe('changed');
+    expect(done.data.request).toMatchObject({ id: visit.requestId, state: 'MANUAL_DISPATCH' });
+    expect(done.data.ended_assignment).toMatchObject({
+      service_request_id: visit.requestId,
+      end_reason: 'STAFF_TAKEOVER',
+    });
+    expect(done.data.ended_assignment.ended_at).not.toBeNull();
+    expect(done.data.cancelled_appointment_ids).toEqual([visit.appointmentId]);
+    expect(
+      await sql<{ state: string }>('SELECT state FROM fulfillment.appointments WHERE id = $1', [
+        visit.appointmentId,
+      ]),
+    ).toEqual([{ state: 'CANCELLED' }]);
+    // the port Service Execution reads states why the assignment ended
+    const context = await app.lookups.assignmentContext(done.data.ended_assignment.id);
+    expect(context).toMatchObject({
+      endReason: 'STAFF_TAKEOVER',
+      serviceRequestState: 'MANUAL_DISPATCH',
+    });
+    expect(context?.endedAt).toBeInstanceOf(Date);
+
+    const decisions = await sql<{ decision_code: string; reason_codes: string }>(
+      `SELECT decision_code, reason_codes::text AS reason_codes FROM fulfillment.fulfillment_decisions
+        WHERE service_request_id = $1 AND decision_code = 'MANUAL_DISPATCH'`,
+      [visit.requestId],
+    );
+    expect(decisions).toEqual([
+      { decision_code: 'MANUAL_DISPATCH', reason_codes: '{STAFF_TAKEOVER,ASSIGNEE_SUSPENDED}' },
+    ]);
+    expect(
+      await sql(
+        `SELECT mode, outcome_code FROM fulfillment.dispatch_attempts
+          WHERE service_request_id = $1 AND outcome_code = 'ESCALATED_STAFF_TAKEOVER'`,
+        [visit.requestId],
+      ),
+    ).toEqual([{ mode: 'MANUAL', outcome_code: 'ESCALATED_STAFF_TAKEOVER' }]);
+
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) => row.resource_id === visit.requestId && row.action === 'service_request.take_over',
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      actor_type: 'user',
+      reason: 'ASSIGNEE_SUSPENDED',
+      before_summary: {
+        state: 'SCHEDULED',
+        version: before.version,
+        assignment_id: done.data.ended_assignment.id,
+        technician_id: visit.technicianId,
+      },
+      after_summary: {
+        state: 'MANUAL_DISPATCH',
+        ended_assignment_id: done.data.ended_assignment.id,
+        end_reason: 'STAFF_TAKEOVER',
+        cancelled_appointment_ids: [visit.appointmentId],
+        authority: 'dispatch.assign',
+      },
+    });
+
+    const events = await world.eventsOfRequest(visit.requestId);
+    const manual = events.filter((e) => e.event_type.endsWith('.manual_dispatch_required'));
+    expect(manual).toHaveLength(1);
+    expect(manual[0]).toMatchObject({ actor_type: 'user', actor_id: STAFF });
+    expect(manual[0]?.payload_json).toMatchObject({
+      service_request_id: visit.requestId,
+      state: 'MANUAL_DISPATCH',
+      reason_code: 'STAFF_TAKEOVER',
+      ended_assignment_id: done.data.ended_assignment.id,
+      assignment_end_reason: 'STAFF_TAKEOVER',
+    });
+    const cancelled = events.filter((e) => e.event_type.endsWith('.appointment_cancelled'));
+    expect(cancelled.map((e) => e.aggregate_id)).toEqual([visit.appointmentId]);
+
+    // the request is listed for a person, with why
+    const listed = (await app.queries.listOpenDispatchExceptions()).find(
+      (e) => e.service_request_id === visit.requestId,
+    );
+    expect(listed).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'STAFF_TAKEOVER' });
+  });
+
+  test('then assignTechnician assigns another eligible technician; the displaced technician reads and does nothing, the new one schedules', async () => {
+    const visit = await scheduled();
+    await takeOver(visit.requestId);
+    const next = world.technician();
+    const assigned = await inTx((tx) =>
+      app.commands.assignTechnician(tx, {
+        actor: user(STAFF),
+        operationId: randomUUID(),
+        requestId: visit.requestId,
+        assigneeTechnicianId: next.technicianId,
+      }),
+    );
+    expect(assigned.data.request.state).toBe('ASSIGNED');
+    expect(assigned.data.assignment.end_reason).toBeNull();
+    // the displaced technician: no list item, no single read, no command
+    expect(
+      (await app.queries.listMyAssignments(visit.userId, EVERY_ROW, { limit: 50 })).assignments,
+    ).toEqual([]);
+    expect(
+      (
+        await appRejection(
+          app.queries.getTechnicianAppointment(visit.userId, visit.appointmentId, new Set()),
+        )
+      ).code,
+    ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+    expect(
+      (
+        await appRejection(
+          inTx((tx) =>
+            app.commands.cancelAppointment(tx, {
+              actor: user(visit.userId),
+              operationId: randomUUID(),
+              appointmentId: visit.appointmentId,
+              side: 'TECHNICIAN',
+              reasonCode: 'OTHER',
+            }),
+          ),
+        )
+      ).code,
+    ).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+    // the new technician sets a visit time through the same command
+    const job = (
+      await app.queries.listMyAssignments(next.userId, EVERY_ROW, { limit: 50 })
+    ).assignments.find((a) => a.service_request_id === visit.requestId);
+    expect(job?.can_schedule).toBe(true);
+    const rescheduled = await inTx((tx) =>
+      app.commands.scheduleAppointment(tx, {
+        actor: user(next.userId),
+        operationId: randomUUID(),
+        requestId: visit.requestId,
+        windowStartsAt: A_START,
+        windowEndsAt: A_END,
+      }),
+    );
+    expect(rescheduled.outcome).toBe('created');
+    expect((await world.loadRequest(visit.requestId)).state).toBe('SCHEDULED');
+    // the old assignment still says why it ended; the new one is live
+    expect(
+      await sql<{ technician_id: string; end_reason: string | null }>(
+        'SELECT technician_id, end_reason FROM fulfillment.assignments WHERE service_request_id = $1 ORDER BY assigned_at',
+        [visit.requestId],
+      ),
+    ).toEqual([
+      { technician_id: visit.technicianId, end_reason: 'STAFF_TAKEOVER' },
+      { technician_id: next.technicianId, end_reason: null },
+    ]);
+  });
+
+  test('ASSIGNED with no visit yet: taken over, nothing to cancel', async () => {
+    const t = world.technician();
+    const assigned = await world.seedAssigned(t.technicianId);
+    const done = await takeOver(assigned.requestId);
+    expect(done.data.request.state).toBe('MANUAL_DISPATCH');
+    expect(done.data.cancelled_appointment_ids).toEqual([]);
+    expect(done.data.ended_assignment.end_reason).toBe('STAFF_TAKEOVER');
+  });
+
+  test('every open offer of the request is withdrawn (round 17: "the assignment and open offers withdrawn")', async () => {
+    const a = world.technician();
+    const b = world.technician();
+    const seeded = await world.seedOffering([a.technicianId, b.technicianId]);
+    const first = seeded.offers.find((o) => o.technicianId === a.technicianId);
+    const second = seeded.offers.find((o) => o.technicianId === b.technicianId);
+    if (first === undefined || second === undefined) throw new Error('offers');
+    await inTx((tx) =>
+      app.commands.acceptJobOffer(tx, {
+        actor: user(a.userId),
+        operationId: randomUUID(),
+        offerId: first.id,
+      }),
+    );
+    // the accept withdrew the other offer; an offer still open on an assigned request is a state no
+    // command path leaves today, so it is written as data to prove the takeover's own withdrawal
+    expect((await world.loadRequest(seeded.requestId)).state).toBe('ASSIGNED');
+    const open = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.job_offers (id, match_candidate_id, service_request_id, technician_id, state, offered_at, expires_at)
+       SELECT $1, o.match_candidate_id, o.service_request_id, o.technician_id, 'OFFERED', now(), now() + interval '2 hours'
+         FROM fulfillment.job_offers o WHERE o.id = $2`,
+      [open, second.id],
+    );
+    await takeOver(seeded.requestId);
+    const offers = await world.offersOf(seeded.requestId);
+    expect(offers.find((o) => o.id === first.id)?.state).toBe('ACCEPTED');
+    expect(offers.find((o) => o.id === open)?.state).toBe('WITHDRAWN');
+  });
+
+  test('a cancellation ends the assignment with REQUEST_CANCELLED, and the port says so', async () => {
+    const visit = await scheduled();
+    await inTx((tx) =>
+      app.commands.cancelServiceRequest(tx, {
+        actor: user(visit.requester),
+        operationId: randomUUID(),
+        requestId: visit.requestId,
+        reasonCode: 'NO_LONGER_NEEDED',
+      }),
+    );
+    const [row] = await sql<{ id: string; end_reason: string }>(
+      'SELECT id, end_reason FROM fulfillment.assignments WHERE service_request_id = $1',
+      [visit.requestId],
+    );
+    expect(row?.end_reason).toBe('REQUEST_CANCELLED');
+    expect((await app.lookups.assignmentContext(row?.id ?? ''))?.endReason).toBe(
+      'REQUEST_CANCELLED',
+    );
+  });
+
+  test('refusals write nothing: a stale version, a wrong state, a visit under way, an unknown request, a bad reason or version', async () => {
+    const visit = await scheduled();
+    const before = await fingerprint(visit.requestId);
+    const version = await versionOf(visit.requestId);
+    expect(
+      (await appRejection(takeOver(visit.requestId, { expectedVersion: version - 1 }))).code,
+    ).toBe('VERSION_CONFLICT');
+    expect((await appRejection(takeOver(visit.requestId, { reasonCode: 'free text' }))).code).toBe(
+      'FULFILLMENT_REQUEST_INVALID',
+    );
+    for (const expectedVersion of [0, 1.5, '3', null]) {
+      expect(
+        (await appRejection(takeOver(visit.requestId, { expectedVersion }))).code,
+        String(expectedVersion),
+      ).toBe('FULFILLMENT_REQUEST_INVALID');
+    }
+    expect((await appRejection(takeOver(randomUUID(), { expectedVersion: 1 }))).code).toBe(
+      'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND',
+    );
+    expect(await fingerprint(visit.requestId)).toBe(before);
+
+    // OD-FUL-008-01: a visit under way is refused, whatever the request state
+    await inTx((tx) =>
+      app.commands.markTechnicianEnRoute(tx, {
+        actor: user(visit.userId),
+        operationId: randomUUID(),
+        appointmentId: visit.appointmentId,
+      }),
+    );
+    const underWay = await fingerprint(visit.requestId);
+    const refused = await appRejection(takeOver(visit.requestId));
+    expect([refused.code, refused.details]).toEqual([
+      'FULFILLMENT_PRECONDITION_NOT_MET',
+      { precondition: 'VISIT_UNDER_WAY' },
+    ]);
+    expect(await fingerprint(visit.requestId)).toBe(underWay);
+
+    // a request still being matched, or already back with a person, has no takeover edge
+    const t = world.technician();
+    const offering = await world.seedOffering([t.technicianId]);
+    const offeringPrint = await fingerprint(offering.requestId);
+    expect((await appRejection(takeOver(offering.requestId))).code).toBe(
+      'FULFILLMENT_INVALID_STATE_TRANSITION',
+    );
+    expect(await fingerprint(offering.requestId)).toBe(offeringPrint);
+  });
+
+  test('a second takeover with a new key is refused (no edge out of MANUAL_DISPATCH); a replay of the same operation answers the same and writes nothing', async () => {
+    const visit = await scheduled();
+    const operationId = randomUUID();
+    const version = await versionOf(visit.requestId);
+    const run = () =>
+      inTx((tx) =>
+        app.commands.takeOverServiceRequest(tx, {
+          actor: user(STAFF),
+          operationId,
+          requestId: visit.requestId,
+          expectedVersion: version,
+          reasonCode: 'ASSIGNEE_SUSPENDED',
+        }),
+      );
+    const first = await run();
+    const after = await fingerprint(visit.requestId);
+    const replay = await run();
+    expect(replay.outcome).toBe('unchanged');
+    expect(replay.data).toEqual(first.data);
+    expect(await fingerprint(visit.requestId)).toBe(after);
+    const again = await appRejection(takeOver(visit.requestId));
+    expect(again.code).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
+    expect(await fingerprint(visit.requestId)).toBe(after);
+  });
+});

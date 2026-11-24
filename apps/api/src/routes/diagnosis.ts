@@ -575,6 +575,9 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         error('DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED'),
         error('DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED'),
         error('DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT'),
+        // A-52 (FIX-DIAG-010): the reviewer's bookable trade, checked against Supply's trades
+        error('DIAGNOSIS_TRADE_UNKNOWN'),
+        error('DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE'),
       ],
       handle: async (request) =>
         respond(

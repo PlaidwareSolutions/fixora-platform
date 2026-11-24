@@ -586,12 +586,19 @@ export const cancelAfterRejection = (workOrder: WorkOrder, input: AfterRejection
 // supersession on reassignment (OD-SVC-003-01 option N) --------------------------------------------
 
 /**
+ * The end reason Fulfillment records for the GAP-2 staff takeover (FIX-FUL-008; founder round 17). It
+ * is a fact of this domain's Fulfillment port, compared as a value: nothing of Fulfillment is imported.
+ */
+export const ASSIGNMENT_ENDED_BY_TAKEOVER = 'STAFF_TAKEOVER';
+
+/**
  * The Fulfillment fact a supersession needs, read through the Fulfillment port: the work order's own
- * assignment and the instant Fulfillment ended it (`null` while it is live).
+ * assignment, the instant Fulfillment ended it (`null` while it is live) and why (FIX-FUL-008).
  */
 export interface AssignmentEndFact {
   readonly assignmentId: string;
   readonly endedAt: Date | null;
+  readonly endReason: string | null;
 }
 
 /** The request's current live assignment, the one the new work order is created for. */
@@ -607,13 +614,12 @@ export interface SupersedeWorkOrderResult extends WorkOrderResult {
 }
 
 /**
- * OD-SVC-003-01 option N (founder, 2026-11-24; FIX-SVC-002 D-3 as narrowed by review M2): a work
+ * OD-SVC-003-01 option N (founder, 2026-11-24; FIX-SVC-002 D-3, narrowed by FIX-FUL-008 D-11): a work
  * order is closed as `CANCELLED` only as a consequence of Fulfillment having already ended its
- * assignment through the staff takeover, after which a new assignment exists, and only before
- * `IN_PROGRESS`. Fulfillment stores no end reason yet, so the INTERIM predicate is: the work order's
- * assignment has ended AND the request's current live assignment is a different one of the same
- * request made at or after that end (a reassignment happened). A cancelled request has no live
- * assignment, so a cancellation alone never supersedes. It takes no actor: nobody chooses it.
+ * assignment through the staff takeover (the end reason `STAFF_TAKEOVER`; any other end, a
+ * cancellation or an unrecorded one, is `ASSIGNMENT_NOT_TAKEN_OVER`), after which `assignTechnician`
+ * made a new assignment of the same request at or after that end (`NOT_REASSIGNED` otherwise), and
+ * only before `IN_PROGRESS`. It takes no actor: nobody chooses it.
  */
 export function supersedeWorkOrder(
   workOrder: WorkOrder,
@@ -631,6 +637,8 @@ export function supersedeWorkOrder(
   const endedAt = a.endedAt ?? null;
   if (endedAt === null) throw precondition('ASSIGNMENT_NOT_ENDED');
   assertInstant(endedAt, operation, 'assignment.endedAt');
+  // FIX-FUL-008 D-11: the founder's words, "ended its assignment through the staff takeover"
+  if (a.endReason !== ASSIGNMENT_ENDED_BY_TAKEOVER) throw precondition('ASSIGNMENT_NOT_TAKEN_OVER');
   const next = inputField(input, 'reassignment');
   assertThat(isRecord(next), operation, 'reassignment', 'a reassignment fact');
   const r = next as Record<string, unknown>;

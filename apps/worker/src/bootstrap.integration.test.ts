@@ -352,6 +352,15 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-event',
         'commerce-customer-payment-profile-reference',
         'commerce-aggregate-operation',
+        // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14; the key class until FIX-ENG-004)
+        'engagement-message-template',
+        'engagement-template-version',
+        'engagement-notification',
+        'engagement-delivery-attempt',
+        'engagement-preference-projection',
+        'engagement-suppression',
+        'engagement-review',
+        'engagement-aggregate-operation',
       ],
     });
     const finished = sink.records.find(

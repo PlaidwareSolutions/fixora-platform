@@ -20,6 +20,7 @@ import { jobOfferRepository } from '../../infrastructure/repositories/job-offer-
 import { makeOffer, toOffering } from '../../infrastructure/repositories/rules.test-support.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
 import type { CandidateAssessment, CandidatePoolPort, TimeSpan } from '../ports/candidate-pool.js';
+import type { RegionTimeZonePort } from '../ports/region-time-zone.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 import {
   ALL,
@@ -80,6 +81,8 @@ export interface WorldOptions {
   readonly clock?: () => Date;
   /** FIX-FUL-007 review M3: a database wrapper (a test counts the statements of a read). */
   readonly database?: Pick<Database, 'transaction'>;
+  /** FIX-TECH-020: the zone port of this app (absent: every zone is unknown). */
+  readonly regionTimeZones?: RegionTimeZonePort;
 }
 
 export function createWorld(env: {
@@ -115,17 +118,23 @@ export function createWorld(env: {
   // technician identity: both directions, scripted by the test
   const userOfTech = new Map<string, string>();
   const techOfUser = new Map<string, string[]>();
+  /** FIX-FUL-008 GAP-1: technician rows whose Supply status is not ACTIVE (still working rows). */
+  const suspended = new Set<string>();
+  const activeOf = (userId: string): string[] =>
+    (techOfUser.get(userId) ?? []).filter((id) => !suspended.has(id));
   const availability = new Map<string, readonly TimeSpan[]>();
   const findingOverride = new Map<
     string,
     (request: { serviceRequestId: string }) => EligibilityFinding | Error | null
   >();
-  const calls = { assessOne: 0 };
+  const calls = { assessOne: 0, standing: 0 };
   /** Awaited at the start of every technician identity lookup: a test holds a command before its first read. */
   const hooks: {
     identity: ((userId: string) => Promise<void>) | undefined;
     owner: ((technicianId: string) => Promise<void>) | undefined;
-  } = { identity: undefined, owner: undefined };
+    /** FIX-FUL-008 review m5c: called at every standing read (a test records what is open then). */
+    standing: (() => void) | undefined;
+  } = { identity: undefined, owner: undefined, standing: undefined };
 
   function technician(technicianId: string = randomUUID()): {
     technicianId: string;
@@ -186,12 +195,20 @@ export function createWorld(env: {
           await hooks.identity?.(userId);
           return techOfUser.get(userId) ?? [];
         },
+        activeTechniciansOfUser: async (userId) => {
+          calls.standing += 1;
+          hooks.standing?.();
+          return Promise.resolve(activeOf(userId));
+        },
         userOfTechnician: async (technicianId) => {
           await hooks.owner?.(technicianId);
           return userOfTech.get(technicianId) ?? null;
         },
       },
       ...(env.outbox === undefined ? { transitions: sink } : { outbox: env.outbox }),
+      ...(options.regionTimeZones === undefined
+        ? {}
+        : { regionTimeZones: options.regionTimeZones }),
       clock: options.clock ?? (() => clockNow),
     });
     return { app, policy: port };
@@ -209,6 +226,7 @@ export function createWorld(env: {
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool }),
       technicians: {
         techniciansOfUser: (userId) => Promise.resolve(techOfUser.get(userId) ?? []),
+        activeTechniciansOfUser: (userId) => Promise.resolve(activeOf(userId)),
         userOfTechnician: (technicianId) => Promise.resolve(userOfTech.get(technicianId) ?? null),
       },
       matching: {
@@ -248,6 +266,10 @@ export function createWorld(env: {
       readonly windows?: readonly TimeSpan[];
       /** `false`: admit the technicians but make no offer (a request ready for OfferJob). */
       readonly offers?: boolean;
+      /** FIX-TECH-020: the service region stored with the request; none by default. */
+      readonly serviceRegionId?: string;
+      /** FIX-TECH-020: the stored geography scope; `SCOPE` by default, `null` for none. */
+      readonly scope?: Readonly<Record<string, unknown>> | null;
     } = {},
   ): Promise<{
     readonly requestId: string;
@@ -263,7 +285,10 @@ export function createWorld(env: {
         diagnosticCaseId: randomUUID(),
         tradeCode: 'PLUMBING',
         postalCode: '77406',
-        geographyScope: SCOPE,
+        geographyScope: options.scope === undefined ? SCOPE : options.scope,
+        ...(options.serviceRegionId === undefined
+          ? {}
+          : { serviceRegionId: options.serviceRegionId }),
       });
       await requestAvailabilityRepository.addWindows(
         tx,
@@ -302,7 +327,12 @@ export function createWorld(env: {
   /** An ASSIGNED request: one technician, accepted through the command. */
   async function seedAssigned(
     technicianId: string,
-    options: { readonly requester?: string; readonly windows?: readonly TimeSpan[] } = {},
+    options: {
+      readonly requester?: string;
+      readonly windows?: readonly TimeSpan[];
+      readonly serviceRegionId?: string;
+      readonly scope?: Readonly<Record<string, unknown>> | null;
+    } = {},
   ) {
     const t = userOfTech.get(technicianId) === undefined ? technician(technicianId) : undefined;
     const userId = t?.userId ?? userOfTech.get(technicianId) ?? '';
@@ -375,6 +405,7 @@ export function createWorld(env: {
     findingOverride,
     userOfTech,
     techOfUser,
+    suspended,
     setNow: (date: Date) => {
       clockNow = date;
     },

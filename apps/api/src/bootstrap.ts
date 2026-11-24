@@ -50,7 +50,9 @@ import { composeCustomerIdentity } from './composition/customer-identity.js';
 import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   composeFulfillmentApplication,
+  activeTechnicianIdsOf,
   composeFulfillmentPorts,
+  createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
@@ -64,6 +66,8 @@ import {
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
+  createDiagnosisBookingReader,
+  createTradeCatalogAdapter,
   createRetentionHoldAdapter,
   createSafetyPolicyAdapter,
 } from './composition/diagnosis.js';
@@ -89,6 +93,7 @@ import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
+import { readBookingCase } from './composition/diagnosis-booking.js';
 import { apiRoutes } from './routes/index.js';
 
 export interface ApiBootstrapOptions {
@@ -340,6 +345,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       consent: createMediaConsentAdapter(identityFacade),
       safety: createSafetyPolicyAdapter(trustRiskFacade),
       retentionHold: createRetentionHoldAdapter(trustRiskFacade),
+      // FIX-DIAG-010 (A-52): the reviewer's bookable trade, checked against Supply's trades through
+      // Supply's facade on the decision pool (ADR-0011 S2, P1)
+      tradeCatalog: createTradeCatalogAdapter(
+        createMarketplaceSupplyFacade({ database: decisionDatabase }),
+      ),
       environment: config.runtime.APP_ENV,
       outbox,
       ...(objectStore === undefined ? {} : { objectStore }),
@@ -388,12 +398,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // Supply's plain facts, Trust & Risk's requirement set and block state, and Home Intelligence's
     // region check are each read at depth 1 on the decision pool; the policy port is Trust & Risk's own
     // facade.
+    // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
+    const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
     const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
     const fulfillment = composeFulfillmentApplication({
       database,
       logger,
       telemetry,
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
+      // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only;
+      // API-only wiring, not a port of the shared spread)
+      regionTimeZones: createRegionTimeZoneAdapter(homeIntelligence.queries),
       // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
       // composition module's, the same call the worker makes
       ...composeFulfillmentPorts({
@@ -486,23 +501,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             // FIX-TECH-006 M1: the brief refuses a technician whose Supply row is not ACTIVE
-            activeTechnicianIdsOfUser: async (userId) =>
-              (await fulfillmentSupply.techniciansOfUser(userId))
-                .filter((row) => row.status === 'ACTIVE')
-                .map((row) => row.technicianId),
+            activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
             // FIX-TECH-006 (R1, S4): the technician brief, composed over Diagnosis and Home Intelligence
             technicianBrief: composeTechnicianBrief({ diagnosis, home: homeIntelligence }),
             // S4: the case a booking is made from; `undefined` when unknown
-            diagnosisCase: async (caseId) => {
-              try {
-                const found = await diagnosis.queries.getDiagnosticCase(caseId);
-                return { propertyId: found.property_id, status: found.status };
-              } catch (error) {
-                if (isAppError(error) && error.code === 'DIAGNOSIS_CASE_NOT_FOUND')
-                  return undefined;
-                throw error;
-              }
-            },
+            // FIX-DIAG-010 (D-9): the case and the trade its reviewer gave the published result
+            diagnosisCase: (caseId, propertyId) =>
+              readBookingCase(diagnosisBooking, caseId, propertyId),
             // S4: the property's area and the geography scope of its policy subject
             propertyArea: async (propertyId) => {
               let property;

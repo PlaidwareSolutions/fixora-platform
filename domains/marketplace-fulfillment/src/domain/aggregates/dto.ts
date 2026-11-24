@@ -7,6 +7,7 @@ import type {
 } from './model.js';
 import type {
   AppointmentState,
+  AssignmentEndReason,
   JobOfferState,
   ServiceRequestState,
 } from '../value-objects/vocabulary.js';
@@ -44,6 +45,8 @@ export interface AssignmentDto {
   readonly service_request_id: string;
   readonly assigned_at: string;
   readonly ended_at: string | null;
+  /** FIX-FUL-008: why it ended (a closed code); null while live. Staff answers only. */
+  readonly end_reason: AssignmentEndReason | null;
   readonly version: number;
 }
 
@@ -86,6 +89,7 @@ export const toAssignmentDto = (value: Assignment): AssignmentDto =>
     service_request_id: value.serviceRequestId,
     assigned_at: value.assignedAt.toISOString(),
     ended_at: iso(value.endedAt),
+    end_reason: value.endReason,
     version: value.version,
   });
 
@@ -135,6 +139,19 @@ export const toHomeownerAppointmentDto = (
 /** What the assigned technician may do now (FIX-TECH-004 D3, FIX-TECH-005 D2): the server's words. */
 export interface TechnicianAppointmentDto extends AppointmentDto {
   readonly allowed_actions: readonly VisitAction[];
+  /** FIX-TECH-020: on the technician's single read only; display only. */
+  readonly time_zone?: string | null;
+}
+
+/**
+ * FIX-TECH-020 (lead ruling; gaps G-TECH-020-1 and 2): what a technician needs to place an arrival
+ * window, read after the transaction (`technician-schedule-facts.ts`).
+ */
+export interface TechnicianScheduleFactsDto {
+  /** The decided arrival length of the version that applies to the request; null when none is readable. */
+  readonly arrival_window_minutes: number | null;
+  /** The IANA zone of the request's service region; null when unknown. Display only. */
+  readonly time_zone: string | null;
 }
 
 export const toTechnicianAppointmentDto = (
@@ -211,7 +228,8 @@ export const toTechnicianOfferDto = (
  * One job of the technician's list (FIX-FUL-007 D-7, review m3): the assignment as `GetAssignment`
  * shows it, its current appointment and whether a visit time may be set. Area level only.
  */
-export interface TechnicianAssignmentListItemDto extends TechnicianAssignmentDto {
+export interface TechnicianAssignmentListItemDto
+  extends TechnicianAssignmentDto, TechnicianScheduleFactsDto {
   /** The latest appointment of THIS assignment that is not in a terminal state; null when none. */
   readonly current_appointment_id: string | null;
   /**

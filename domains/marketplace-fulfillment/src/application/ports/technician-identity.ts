@@ -10,6 +10,12 @@
 export interface TechnicianIdentityPort {
   /** The ids of the user's working technician rows (`ACTIVE` or `SUSPENDED`), possibly several. */
   techniciansOfUser(userId: string): Promise<readonly string[]>;
+  /**
+   * FIX-FUL-008 (founder round 17, GAP-1): the ids of the user's technician rows whose Supply status
+   * is exactly `ACTIVE`, the proof the diagnostic-brief route uses. A suspended assignee is in the
+   * list above and not in this one.
+   */
+  activeTechniciansOfUser(userId: string): Promise<readonly string[]>;
   /** The user a technician row belongs to, `null` while it has none or the technician is unknown. */
   userOfTechnician(technicianId: string): Promise<string | null>;
 }
@@ -17,5 +23,7 @@ export interface TechnicianIdentityPort {
 /** The fail-closed composition until an adapter exists: every call rejects (S6). */
 export const UNAVAILABLE_TECHNICIAN_IDENTITY: TechnicianIdentityPort = Object.freeze({
   techniciansOfUser: () => Promise.reject(new Error('no technician identity source is composed')),
+  activeTechniciansOfUser: () =>
+    Promise.reject(new Error('no technician identity source is composed')),
   userOfTechnician: () => Promise.reject(new Error('no technician identity source is composed')),
 });

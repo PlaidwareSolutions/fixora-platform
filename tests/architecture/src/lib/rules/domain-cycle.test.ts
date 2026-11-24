@@ -136,14 +136,17 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       .flatMap((pkg) =>
         pkg.declaredPorts.map((port) => `${pkg.dir} ${port.port} ${port.provider}`),
       );
-    // FIX-ID-004 D11 adds Customer & Identity's RetentionHolds query port on Trust & Risk
+    // FIX-ID-004 D11 adds Customer & Identity's RetentionHolds query port on Trust & Risk;
+    // FIX-DIAG-010 adds Diagnosis's TradeCatalog query port on Marketplace Supply;
+    // FIX-TECH-020 adds Fulfillment's RegionTimeZone query port on Home Intelligence
     expect(declared).toEqual([
       'domains/customer-identity RetentionHolds trust-risk',
       'domains/diagnosis-ai MediaConsent customer-identity',
       'domains/diagnosis-ai SafetyPolicy trust-risk',
       'domains/diagnosis-ai RetentionHold trust-risk',
+      'domains/diagnosis-ai TradeCatalog marketplace-supply',
       'domains/home-intelligence WaitlistConsent customer-identity',
-      // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), first declared
+      // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), in manifest order
       'domains/marketplace-fulfillment TradeCandidates marketplace-supply',
       'domains/marketplace-fulfillment TechnicianMatchingFacts marketplace-supply',
       'domains/marketplace-fulfillment TechnicianEligibility marketplace-supply',
@@ -155,6 +158,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment DecidedPolicyValues trust-risk',
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
+      'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
     ]);
     expect(domainCycleRule(workspace)).toEqual([]);
   });

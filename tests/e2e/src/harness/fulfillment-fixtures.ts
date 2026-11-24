@@ -51,6 +51,8 @@ export async function seedOffers(
     /** FIX-FUL-007: the registered homeowner who makes the request, and their property. */
     readonly requester?: TestPrincipal;
     readonly propertyId?: string;
+    /** FIX-TECH-020: the request carries the fixture zone's service region (call `ensureFixtureZone` first). */
+    readonly withRegion?: boolean;
   } = {},
 ): Promise<SeededRequest> {
   const staff = await mintPlatformAdmin();
@@ -74,6 +76,7 @@ export async function seedOffers(
       : { expires_in_seconds: options.expiresInSeconds }),
     ...(options.requester === undefined ? {} : { requester_token: options.requester.token }),
     ...(options.propertyId === undefined ? {} : { property_id: options.propertyId }),
+    ...(options.withRegion === true ? { with_region: true } : {}),
   });
   const world = (await response.json()) as {
     request_id: string;
@@ -119,6 +122,8 @@ export interface SeededVisit {
   readonly requestId: string;
   readonly appointmentId: string;
   readonly technician: TestPrincipal;
+  /** FIX-FUL-008: the assignee's technician row, for a staff decision on it (suspend). */
+  readonly technicianId: string;
 }
 
 /**
@@ -158,5 +163,32 @@ export async function seedVisit(
     201,
     'scheduleAppointment',
   );
-  return { requestId: world.requestId, appointmentId: scheduled.appointment.id, technician };
+  return {
+    requestId: world.requestId,
+    appointmentId: scheduled.appointment.id,
+    technician,
+    technicianId: seeded.technicianId,
+  };
+}
+
+/**
+ * FIX-TECH-020: a staff-assigned job made through the REAL staff routes (no SQL): staff move the
+ * seeded request to manual dispatch and assign the technician, so the assignment has no offer.
+ */
+export async function staffAssign(requestId: string, technicianId: string): Promise<void> {
+  const staff = await mintPlatformAdmin();
+  data(
+    await api(staff, 'POST', `/manage/service-requests/${requestId}/escalate`, {
+      reason_code: 'TEST_ESCALATION',
+    }),
+    200,
+    'escalateManualDispatch',
+  );
+  data(
+    await api(staff, 'POST', `/manage/service-requests/${requestId}/assign`, {
+      assignee_technician_id: technicianId,
+    }),
+    200,
+    'assignTechnician',
+  );
 }

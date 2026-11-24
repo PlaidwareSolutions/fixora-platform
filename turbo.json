@@ -35,6 +35,14 @@
         "$TURBO_ROOT$/docs/implementation/FIX-DIAG-*-plan.md"
       ]
     },
+    "@fixora/ai-worker#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/deploy/railway/**",
+        "$TURBO_ROOT$/domains/diagnosis-ai/src/**"
+      ]
+    },
     "@fixora/domain-marketplace-supply#test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/implementation/FIX-SUP-*-plan.md"]
@@ -65,6 +73,15 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/docs/04-domains/07-commerce.md",
         "$TURBO_ROOT$/docs/05-platform/data-architecture.md",
+        "$TURBO_ROOT$/platform/database/migrations/**"
+      ]
+    },
+    "@fixora/domain-engagement#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/04-domains/09-engagement.md",
+        "$TURBO_ROOT$/docs/01-business/founder-decisions/founder-round-19.md",
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },

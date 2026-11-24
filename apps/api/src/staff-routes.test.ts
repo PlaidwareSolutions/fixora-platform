@@ -63,6 +63,9 @@ const POWER_ACTIONS = [
   'reviseTechnicianSkills',
   'revokeRole',
   'suspendUser',
+  // FIX-FUL-008 D-4: the staff takeover ends a technician's assignment; the requirement asks for a
+  // recent sign-in, and the founder sees the list grown by one (OD-FUL-008-02)
+  'takeOverServiceRequest',
 ];
 
 /**
@@ -83,13 +86,13 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 65 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 66 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
     // FIX-SUP-006 adds five: listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills,
     // and overrideTechnicianAvailability (the staff fallback write of review m2)
-    expect(staff).toHaveLength(65);
+    expect(staff).toHaveLength(66);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

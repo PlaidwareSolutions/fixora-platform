@@ -13,6 +13,7 @@ const row = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   requestId: 'REQUEST-ID-NEVER-SHOWN',
   allowed: [],
   disclosure: { address: '12 Elm St', contactName: 'Pat', contactPhone: '555-0100' },
+  timeZone: null,
   ...over,
 });
 

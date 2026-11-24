@@ -9,6 +9,7 @@ import {
   type TechnicianAssignmentDto,
   type TechnicianAssignmentListItemDto,
   type TechnicianOfferDto,
+  type TechnicianScheduleFactsDto,
   toHomeownerAppointmentDto,
   toHomeownerServiceRequestDto,
   toServiceRequestDto,
@@ -22,7 +23,11 @@ import {
   isLiveAppointment,
   openAppointment,
 } from '../../domain/state-machines/appointment-operations.js';
-import type { VisitAction } from '../../domain/state-machines/visit-allowance.js';
+import {
+  type AssigneeStanding,
+  type VisitAction,
+  assigneeMayAct,
+} from '../../domain/state-machines/visit-allowance.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
@@ -35,6 +40,12 @@ import {
   requireOwnTechnician,
   technicianIdsOf,
 } from '../commands/runtime.js';
+import type { RegionTimeZonePort } from '../ports/region-time-zone.js';
+import {
+  type ScheduleFactsInput,
+  arrivalMinutesByRequest,
+  timeZonesByRegion,
+} from './technician-schedule-facts.js';
 import { type LocatedVisit, type RescheduleFacts, visitAllowance } from './visit-allowance.js';
 
 /**
@@ -446,14 +457,25 @@ export async function technicianAppointmentView(
   runtime: FulfillmentRuntime,
   gathered: TechnicianVisit,
   permitted: ReadonlySet<VisitAction>,
+  standing: AssigneeStanding,
+  zones?: RegionTimeZonePort,
 ): Promise<TechnicianAppointmentDto> {
   const allowed = await visitAllowance(
     runtime,
     gathered.visit,
-    { side: 'TECHNICIAN', isParty: true, permitted },
+    { side: 'TECHNICIAN', isParty: true, permitted, standing },
     gathered.reschedule,
   );
-  return toTechnicianAppointmentDto(gathered.visit.appointment, allowed);
+  // FIX-TECH-020: the zone, after the transaction closed (review M3). The arrival length is not
+  // stated here (review m1): no screen reads it from this read, and asking it would need a second
+  // preview beside the allowance's
+  const { request } = gathered.visit;
+  const zone = await timeZonesByRegion(zones, [request.serviceRegionId]);
+  return Object.freeze({
+    ...toTechnicianAppointmentDto(gathered.visit.appointment, allowed),
+    time_zone:
+      request.serviceRegionId === null ? null : (zone.get(request.serviceRegionId) ?? null),
+  });
 }
 
 /**
@@ -467,6 +489,8 @@ export async function listMyAppointments(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   rows: TechnicianRows,
+  /** FIX-FUL-008 GAP-1: the caller's rows in good standing, read before the transaction opened. */
+  active: ReadonlySet<string>,
 ): Promise<readonly TechnicianAppointmentDto[]> {
   if (rows.size === 0) return Object.freeze([]);
   const list = await runtime.appointments.listAppointmentsForTechnician(
@@ -492,6 +516,7 @@ export async function listMyAppointments(
         side: 'TECHNICIAN',
         isParty: true,
         permitted: rows.get(assignment.technicianId) ?? NO_ACTIONS,
+        standing: active.has(assignment.technicianId) ? 'ACTIVE' : 'NOT_ACTIVE',
       },
     );
     views.push(toTechnicianAppointmentDto(appointment, allowed));
@@ -532,17 +557,60 @@ function accepts(rule: () => unknown): boolean {
  * no live appointment of the assignment) accepts; eligibility, freshness, policy and the window stay
  * the command's to judge. Five statements per page, whatever its length.
  */
+/** One page of jobs as gathered in the read transaction, before the outside reads (FIX-TECH-020). */
+export interface GatheredAssignments {
+  readonly items: readonly Omit<
+    TechnicianAssignmentListItemDto,
+    keyof TechnicianScheduleFactsDto
+  >[];
+  readonly facts: readonly ScheduleFactsInput[];
+  readonly next_after: string | null;
+}
+
+/**
+ * `ListMyAssignments`, second half (FIX-TECH-020): the arrival length and the zone of every job, asked
+ * AFTER the read transaction closed: one preview per distinct scope, one values read per version and
+ * one zone read per page, whatever the page length.
+ */
 export async function listMyAssignments(
+  runtime: FulfillmentRuntime,
+  gathered: GatheredAssignments,
+  zones?: RegionTimeZonePort,
+): Promise<TechnicianAssignmentListDto> {
+  const arrivals = await arrivalMinutesByRequest(runtime, gathered.facts);
+  const byRegion = await timeZonesByRegion(
+    zones,
+    gathered.facts.map((f) => f.request.serviceRegionId),
+  );
+  const regionOf = new Map(gathered.facts.map((f) => [f.request.id, f.request.serviceRegionId]));
+  return Object.freeze({
+    assignments: Object.freeze(
+      gathered.items.map((item) => {
+        const region = regionOf.get(item.service_request_id) ?? null;
+        return Object.freeze({
+          ...item,
+          arrival_window_minutes: arrivals.get(item.service_request_id) ?? null,
+          time_zone: region === null ? null : (byRegion.get(region) ?? null),
+        });
+      }),
+    ),
+    next_after: gathered.next_after,
+  });
+}
+
+export async function gatherMyAssignments(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   rows: TechnicianRows,
   page: AssignmentPage,
-): Promise<TechnicianAssignmentListDto> {
+  /** FIX-FUL-008 GAP-1: the caller's rows in good standing, read before the transaction opened. */
+  active: ReadonlySet<string>,
+): Promise<GatheredAssignments> {
   if (!Number.isSafeInteger(page.limit) || page.limit < 1 || page.limit > LIST_LIMIT) {
     throw requestInvalid(['limit']);
   }
   const after = page.after === undefined ? undefined : readId(page.after, 'after');
-  if (rows.size === 0) return Object.freeze({ assignments: Object.freeze([]), next_after: null });
+  if (rows.size === 0) return Object.freeze({ items: [], facts: [], next_after: null });
   const list = await runtime.assignments.listLiveAssignmentsForTechnicians(
     tx,
     [...rows.keys()],
@@ -556,24 +624,28 @@ export async function listMyAssignments(
     tx,
     list.map((a) => a.id),
   );
-  const items: TechnicianAssignmentListItemDto[] = [];
+  const items: GatheredAssignments['items'][number][] = [];
+  const facts: ScheduleFactsInput[] = [];
   for (const assignment of list) {
     const request = requests.get(assignment.serviceRequestId);
     if (request === undefined) continue;
+    facts.push({ request, windows: windows.get(request.id) ?? [] });
     const own = appointments.filter((a) => a.assignmentId === assignment.id);
     const current = own.filter(isLiveAppointment).at(-1);
     items.push(
       Object.freeze({
         ...toTechnicianAssignmentDto(assignment, request, windows.get(request.id) ?? []),
         current_appointment_id: current?.id ?? null,
-        can_schedule: accepts(() =>
-          openAppointment({ request, assignment, otherAppointments: own }),
-        ),
+        // GAP-1: the scheduling command refuses an assignee not in good standing (the same predicate)
+        can_schedule:
+          assigneeMayAct(active.has(assignment.technicianId) ? 'ACTIVE' : 'NOT_ACTIVE') &&
+          accepts(() => openAppointment({ request, assignment, otherAppointments: own })),
       }),
     );
   }
   return Object.freeze({
-    assignments: Object.freeze(items),
+    items: Object.freeze(items),
+    facts: Object.freeze(facts),
     next_after: list.length === page.limit ? (list.at(-1)?.id ?? null) : null,
   });
 }

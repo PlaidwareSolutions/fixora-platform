@@ -25,9 +25,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      // FIX-TECH-001: the technician specs run in their own project against the technician app;
+      // FIX-TECH-001: the technician specs run in their own project against the technician app
+      // (FIX-FUL-008: and the Fulfillment specs whose screens are the technician's);
       // FIX-HO-018: the service worker specs run in their own project (below)
-      testIgnore: [/tech-\d+-.*\.spec\.ts$/, /ho-018-.*\.spec\.ts$/],
+      testIgnore: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-018-.*\.spec\.ts$/],
       use: {
         ...devices['Desktop Chrome'],
         // FIX-HO-018: the homeowner app registers a service worker. These suites mock API answers
@@ -49,7 +50,7 @@ export default defineConfig({
     },
     {
       name: 'technician',
-      testMatch: /tech-\d+-.*\.spec\.ts$/,
+      testMatch: /(tech|ful)-\d+-.*\.spec\.ts$/,
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
       dependencies: ['chromium'],

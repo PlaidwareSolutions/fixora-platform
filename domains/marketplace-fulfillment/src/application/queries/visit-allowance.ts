@@ -5,6 +5,7 @@ import type {
   ServiceRequest,
 } from '../../domain/aggregates/model.js';
 import {
+  type AssigneeStanding,
   type ReschedulePolicy,
   type VisitAction,
   type VisitSide,
@@ -30,8 +31,9 @@ import {
  * availability through the pool, and whether ANY window the command would take exists (review M2).
  * Every failure is "not offered", and no reason is given to the viewer.
  *
- * FIX-FUL-008 (GAP-1) narrows this function for an assignee who may no longer act; the contract does
- * not change (a word simply disappears).
+ * FIX-FUL-008 (GAP-1) narrowed it here: the technician side carries the assignee's standing, and
+ * `allowedVisitActions` lists no word unless `assigneeMayAct` (the predicate the commands call)
+ * accepts it; the contract does not change (a word simply disappears).
  */
 
 export interface VisitViewerInput {
@@ -40,6 +42,8 @@ export interface VisitViewerInput {
   readonly isParty: boolean;
   /** The actions whose route permission the viewer holds on the resource, asked of the authorizer by the route. */
   readonly permitted: ReadonlySet<VisitAction>;
+  /** FIX-FUL-008 GAP-1: the assignee's standing (technician side; absent there is `NOT_ACTIVE`). */
+  readonly standing?: AssigneeStanding;
 }
 
 export interface LocatedVisit {

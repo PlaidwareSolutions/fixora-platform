@@ -555,6 +555,45 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     expect(await stateOf(second.requestId)).toBe('MANUAL_DISPATCH');
   });
 
+  test('stack merge with FIX-FUL-008: after a staff takeover the matching and retry jobs never touch the request', async () => {
+    const t = world.technician();
+    const other = world.technician();
+    world.poolCandidates.splice(0, world.poolCandidates.length, other.technicianId);
+    const assigned = await world.seedAssigned(t.technicianId);
+    const { app } = world.build();
+    const before = await world.loadRequest(assigned.requestId);
+    await inTx((tx) =>
+      app.commands.takeOverServiceRequest(tx, {
+        actor: user(randomUUID()),
+        operationId: randomUUID(),
+        requestId: assigned.requestId,
+        expectedVersion: before.version,
+        reasonCode: 'ASSIGNED_TECHNICIAN_SUSPENDED',
+      }),
+    );
+    const taken = await world.loadRequest(assigned.requestId);
+    expect(taken.state).toBe('MANUAL_DISPATCH');
+    const events = await eventNames(assigned.requestId);
+    const attempts = await attemptsOf(assigned.requestId);
+    const offers = await world.offersOf(assigned.requestId);
+    const worker = world.buildWorker();
+    for (const job of [
+      worker.matchServiceRequest,
+      worker.dispatchRetry,
+      worker.expireJobOffers,
+      worker.matchServiceRequest,
+      worker.dispatchRetry,
+    ]) {
+      await run(job);
+    }
+    const after = await world.loadRequest(assigned.requestId);
+    expect([after.state, after.version]).toEqual(['MANUAL_DISPATCH', taken.version]);
+    expect(await eventNames(assigned.requestId)).toEqual(events);
+    expect(await attemptsOf(assigned.requestId)).toEqual(attempts);
+    expect(await world.offersOf(assigned.requestId)).toEqual(offers);
+    world.poolCandidates.length = 0;
+  });
+
   test('FIX-FUL-009: a request in MANUAL_DISPATCH is left alone by every job', async () => {
     const a = world.technician();
     world.poolCandidates.splice(0, world.poolCandidates.length, a.technicianId);

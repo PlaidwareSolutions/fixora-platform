@@ -528,6 +528,27 @@ export const DIAGNOSIS_PROPERTY_ARCHIVED = refusal(
   'The property is archived.',
 );
 
+/**
+ * FIX-DIAG-010 (A-52): the trade a reviewer named is not one of Marketplace Supply's trades. Nothing
+ * is written. Diagnosis keeps no trade list, so the message names no code.
+ */
+export const DIAGNOSIS_TRADE_UNKNOWN = refusal(
+  'DIAGNOSIS_TRADE_UNKNOWN',
+  'VALIDATION',
+  422,
+  false,
+  'This trade is not known.',
+);
+
+/** FIX-DIAG-010 (A-52): Supply's trades could not be read: fail closed (ADR-0011 S6). */
+export const DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE = refusal(
+  'DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE',
+  'INTERNAL',
+  503,
+  true,
+  'The trade could not be checked. Try again.',
+);
+
 /** The evidence of a case is read only while it is waiting for or under human review. */
 export const DIAGNOSIS_CASE_NOT_UNDER_REVIEW = refusal(
   'DIAGNOSIS_CASE_NOT_UNDER_REVIEW',
@@ -558,6 +579,8 @@ export const DIAGNOSIS_APPLICATION_ERRORS = Object.freeze([
   DIAGNOSIS_SAFETY_CHECK_DENIED,
   DIAGNOSIS_PROPERTY_ARCHIVED,
   DIAGNOSIS_CASE_NOT_UNDER_REVIEW,
+  DIAGNOSIS_TRADE_UNKNOWN,
+  DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE,
 ]);
 
 const MEDIA_JOB_OWNER = 'FIX-DIAG-006';

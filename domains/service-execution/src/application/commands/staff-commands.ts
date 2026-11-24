@@ -2,7 +2,10 @@ import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import { toRejectionPathChoiceDto, toServiceOutcomeDto } from '../../domain/aggregates/dto.js';
-import { SERVICE_INVALID_STATE_TRANSITION } from '../../domain/errors/service-rule-errors.js';
+import {
+  SERVICE_INVALID_STATE_TRANSITION,
+  SERVICE_PRECONDITION_NOT_MET,
+} from '../../domain/errors/service-rule-errors.js';
 import type { WorkOrder } from '../../domain/aggregates/model.js';
 import {
   SERVICE_ASSIGNMENT_ENDED,
@@ -26,6 +29,7 @@ import {
   openCustomerReview,
   resumeAfterRejection,
   prepareWorkOrder,
+  type SupersedeWorkOrderResult,
   supersedeWorkOrder,
 } from '../../domain/state-machines/work-order-operations.js';
 import { isCode } from '../../domain/value-objects/checks.js';
@@ -77,16 +81,35 @@ export interface CreateWorkOrderInput {
 /**
  * `CreateWorkOrder` for a live Fulfillment assignment (D-3, D-4, D-6). One work order per assignment:
  * an existing one is returned unchanged. Every open work order of the same request whose assignment
- * Fulfillment has already ended, and that is still before `IN_PROGRESS`, is superseded first, in
- * this transaction (OD-SVC-003-01 option N), when THIS assignment is the reassignment that followed
- * the end (the interim predicate of review M2 until Fulfillment exposes the takeover as the end
- * reason). Anything else still open (a work
+ * Fulfillment has already ended THROUGH THE STAFF TAKEOVER (end reason `STAFF_TAKEOVER`, FIX-FUL-008
+ * D-11), and that is still before `IN_PROGRESS`, is superseded first, in this transaction
+ * (OD-SVC-003-01 option N), when THIS assignment is the reassignment that followed the end; the pure
+ * `supersedeWorkOrder` decides it. Anything else still open (a work
  * order in progress, or one whose assignment is live) makes `prepareWorkOrder` refuse with
  * `SERVICE_OPEN_WORK_ORDER_EXISTS`, which reaches a person (OD-W5-02); the index of migration
  * `0054` decides a race.
  */
 /** The Fulfillment request states in which a request is over (no reassignment can follow). */
 const CLOSED_REQUEST_STATES = Object.freeze(['CANCELLED', 'UNFULFILLED'] as const);
+
+/**
+ * Option N through the pure rule: the supersession of `workOrder`, or `undefined` when the rule's
+ * precondition refuses (not ended, not ended through the takeover, not reassigned). Any other error
+ * is a defect and propagates.
+ */
+function supersessionOf(
+  workOrder: WorkOrder,
+  input: Parameters<typeof supersedeWorkOrder>[1],
+): SupersedeWorkOrderResult | undefined {
+  try {
+    return supersedeWorkOrder(workOrder, input);
+  } catch (error) {
+    if (error instanceof AppError && error.code === SERVICE_PRECONDITION_NOT_MET.code) {
+      return undefined;
+    }
+    throw error;
+  }
+}
 
 export async function createWorkOrderCommand(
   runtime: ServiceRuntime,
@@ -113,40 +136,38 @@ export async function createWorkOrderCommand(
       tx,
       assignment.serviceRequestId,
     );
-    const supersedable: { workOrder: WorkOrder; endedAt: Date }[] = [];
+    const reassignment = {
+      assignmentId,
+      serviceRequestId: assignment.serviceRequestId,
+      assignedAt: assignment.assignedAt,
+    };
+    const supersedable: { workOrder: WorkOrder; superseded: SupersedeWorkOrderResult }[] = [];
     for (const open of ofRequest) {
       if (isTerminalWorkOrderState(open.state)) continue;
       if (!(SUPERSEDABLE_STATES as readonly string[]).includes(open.state)) continue;
       const previous = await assignmentContext(runtime, open.assignmentId);
       if (previous === null) throw portUnavailable();
-      // review M2, the interim predicate (no end reason exists yet): the old assignment ended and
-      // THIS live assignment of the same request was made at or after that end; the pure rule holds
-      // the same predicate
-      if (
-        previous.endedAt !== null &&
-        open.assignmentId !== assignmentId &&
-        assignment.assignedAt.getTime() >= previous.endedAt.getTime()
-      ) {
-        supersedable.push({ workOrder: open, endedAt: previous.endedAt });
-      }
+      // FIX-FUL-008 D-11: the pure rule decides (ended through the takeover, then reassigned); its
+      // precondition refusal means "not superseded", so no copy of the predicate lives here
+      const superseded = supersessionOf(open, {
+        assignment: {
+          assignmentId: open.assignmentId,
+          endedAt: previous.endedAt,
+          endReason: previous.endReason,
+        },
+        reassignment,
+      });
+      if (superseded !== undefined) supersedable.push({ workOrder: open, superseded });
     }
 
     const records: TransitionRecord[] = [];
-    for (const { workOrder, endedAt } of supersedable) {
-      const superseded = supersedeWorkOrder(workOrder, {
-        assignment: { assignmentId: workOrder.assignmentId, endedAt },
-        reassignment: {
-          assignmentId,
-          serviceRequestId: assignment.serviceRequestId,
-          assignedAt: assignment.assignedAt,
-        },
-      });
+    for (const { workOrder, superseded } of supersedable) {
       const cancelled = await save(runtime, tx, superseded.change);
       records.push(superseded.transition);
       await auditWorkOrder(runtime, tx, {
         actor,
         action: 'work-order.supersede',
-        reason: 'ASSIGNMENT_ENDED_REASSIGNED',
+        reason: 'ASSIGNMENT_TAKEN_OVER_REASSIGNED',
         before: workOrder,
         after: cancelled,
         extra: { new_assignment_id: assignmentId },

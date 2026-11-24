@@ -5,10 +5,13 @@ import {
   type MediaConsentPort,
   type RetentionHoldPort,
   type SafetyPolicyPort,
+  type TradeCatalogPort,
   createDiagnosisApplication,
+  createDiagnosisBookingReader,
   type MediaLimits,
   governanceWithEvidenceReturns,
 } from '@fixora/domain-diagnosis-ai/application';
+import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
 import type { AppEnvironment } from '@fixora/platform-config';
 import type { Database } from '@fixora/platform-database';
@@ -75,6 +78,30 @@ export function createRetentionHoldAdapter(
   });
 }
 
+/**
+ * FIX-DIAG-010 review items 2, 3: the booking's Diagnosis read, built by each composition on its
+ * decision pool (ADR-0011 P1) and handed to `readBookingCase`.
+ */
+export { createDiagnosisBookingReader };
+
+/**
+ * FIX-DIAG-010 (A-52, plan D-3): over Supply's `listTradeCodes` (`ListTrades`) on the decision pool.
+ * An answer that is not a list of strings rejects, so the command fails closed (ADR-0011 S6).
+ */
+export function createTradeCatalogAdapter(
+  facade: Pick<MarketplaceSupplyFacade, 'listTradeCodes'>,
+): TradeCatalogPort {
+  return Object.freeze({
+    async isKnownTrade(tradeCode: string) {
+      const codes: unknown = await facade.listTradeCodes();
+      if (!Array.isArray(codes) || !codes.every((code) => typeof code === 'string')) {
+        throw new Error('the trade list is not a list of codes');
+      }
+      return codes.includes(tradeCode);
+    },
+  });
+}
+
 export interface DiagnosisCompositionDependencies {
   readonly database: Database;
   readonly logger: Logger;
@@ -82,6 +109,8 @@ export interface DiagnosisCompositionDependencies {
   readonly consent: MediaConsentPort;
   readonly safety: SafetyPolicyPort;
   readonly retentionHold: RetentionHoldPort;
+  /** FIX-DIAG-010: Supply's trades for the reviewer's bookable trade (A-52). */
+  readonly tradeCatalog: TradeCatalogPort;
   readonly environment: AppEnvironment;
   /** The process outbox of the bootstrap (FIX-DIAG-004 D-8; one per process, FIX-HOME-004 H-2). */
   readonly outbox: Outbox;
@@ -118,6 +147,7 @@ export function diagnosisApplicationOptions(
     consent: deps.consent,
     safety: deps.safety,
     retentionHold: deps.retentionHold,
+    tradeCatalog: deps.tradeCatalog,
     governance: Object.freeze({
       ...governanceWithEvidenceReturns(GOVERNED_EVIDENCE_RETURNS),
       mediaLimits: deps.mediaLimits ?? null,

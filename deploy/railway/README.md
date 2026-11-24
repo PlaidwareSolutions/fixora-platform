@@ -67,7 +67,7 @@ hostnames; `customDomains` repeats it and the rules refuse any difference. Every
   the API domain already bound in the environment (`https://fixora-api.nawazcoded.me` here,
   `https://fixora-staging-api.nawazcoded.me` on Staging), and `PUBLIC_AUTH_PROVIDER=stytch`
   (FIX-HO-001 D7, D8). The Stytch keys are sealed variables, never manifest values (below).
-- R2 on `fixora-api` only (FIX-VS-002 Part 2): `R2_ACCOUNT_ID`, `R2_BUCKET` and `STORAGE_SIGNED_URL_TTL_SECONDS` are manifest variables (account and bucket from `deploy/cloudflare/r2/<environment>.json`, the lifetime cap equal to the Diagnosis upload-link lifetime, 900 s), `R2_ACCESS_KEY` and `R2_SECRET_KEY` are sealed variables the owner sets. All five are set together or none: with none the API composes no store (Diagnosis uploads keep refusing `DIAGNOSIS_STORAGE_UNAVAILABLE`); with only some the API refuses to start. **The owner seals the two credentials before `apply` writes the other three.** No Turnstile variable. The AI worker carries `DIAGNOSIS_AI_PROVIDER=none` (FIX-DIAG-007 Part 2), below.
+- R2 on `fixora-api` (FIX-VS-002 Part 2), `fixora-worker` (FIX-ID-006 Part C) and `fixora-ai-worker` (FIX-DIAG-009, below): `R2_ACCOUNT_ID`, `R2_BUCKET` and `STORAGE_SIGNED_URL_TTL_SECONDS` are manifest variables (account and bucket from `deploy/cloudflare/r2/<environment>.json`, the lifetime cap equal to the Diagnosis upload-link lifetime, 900 s), `R2_ACCESS_KEY` and `R2_SECRET_KEY` are sealed variables the owner sets. All five are set together or none: with none the API composes no store (Diagnosis uploads keep refusing `DIAGNOSIS_STORAGE_UNAVAILABLE`); with only some the API refuses to start. On `fixora-api` and `fixora-worker`, which read storage whenever the keys are present, **the owner seals the two credentials before `apply` writes the other three**; on `fixora-ai-worker`, which reads storage only with `DIAGNOSIS_PROCESSING=on`, the owner may seal at any time and `apply` refuses only to switch processing on before the seal (below). No Turnstile variable. The AI worker carries `DIAGNOSIS_AI_PROVIDER=none` (FIX-DIAG-007 Part 2), below.
 
 ### Sealed variables and the identity provider (FIX-HO-001 D8)
 
@@ -75,13 +75,14 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 (`RAILWAY_ISOLATION`), so a variable the owner sets by hand has a declared place: a service's
 `sealedVariables` lists its **names**. On Development and Staging:
 
-| Service            | `sealedVariables`                                  | Selected by                           |
-| ------------------ | -------------------------------------------------- | ------------------------------------- |
-| `fixora-api`       | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)            |
-| `homeowner-web`    | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
-| `technician-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
-| `contractor-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)     |
-| `fixora-ai-worker` | `DIAGNOSIS_ANTHROPIC_API_KEY`                      | `DIAGNOSIS_AI_PROVIDER` (`anthropic`) |
+| Service            | `sealedVariables`                                  | Selected by                                 |
+| ------------------ | -------------------------------------------------- | ------------------------------------------- |
+| `fixora-api`       | `STYTCH_PROJECT_ID`, `STYTCH_SECRET`, `STYTCH_ENV` | `AUTH_PROVIDER` (`stytch`)                  |
+| `homeowner-web`    | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)           |
+| `technician-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)           |
+| `contractor-web`   | `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`                | `PUBLIC_AUTH_PROVIDER` (`stytch`)           |
+| `fixora-ai-worker` | `DIAGNOSIS_ANTHROPIC_API_KEY`                      | `DIAGNOSIS_AI_PROVIDER` (`anthropic`)       |
+| `fixora-ai-worker` | `R2_ACCESS_KEY`, `R2_SECRET_KEY`                   | `DIAGNOSIS_PROCESSING` (`on`; FIX-DIAG-009) |
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
@@ -116,6 +117,37 @@ for the server render is deployed** (the browser provider read `window` during s
 every page answered 500 with `stytch`). The fix is on the FIX-HO-001 branch; flip only after it has
 merged and released.
 
+### Diagnosis case processing on the AI worker (FIX-DIAG-009)
+
+`fixora-ai-worker` checks and prepares uploaded videos and routes every case to a person when
+`DIAGNOSIS_PROCESSING` is `on`; with it `off` (both manifests at merge) or unset, the process is the
+placeholder and reads **none** of the storage or processing keys. No AI provider is composed: `on`
+with `DIAGNOSIS_AI_PROVIDER` other than `none` is refused by the rules and by the process, and the
+process refuses `on` in production.
+
+- **Storage:** `R2_ACCOUNT_ID`, `R2_BUCKET` (the environment's private bucket) and
+  `STORAGE_SIGNED_URL_TTL_SECONDS` (`900`) are manifest variables; `R2_ACCESS_KEY` and `R2_SECRET_KEY`
+  are sealed, from the AI worker's **own** R2 token (FIX-DEP-005 D10: Object Read & Write, the
+  environment's bucket only), never the API's pair. **Seal any time:** `apply` writes every value with
+  the switch `off` whether or not the names are sealed, and refuses (exit 1, `seal first: ...`) only to
+  switch `DIAGNOSIS_PROCESSING` on while either sealed name is absent live; `verify` reports them as
+  `RAILWAY_DRIFT` only while the switch is `on`.
+- **Worker settings** (engineering values unless named; the rules mirror the start-up checks):
+  `DIAGNOSIS_PROCESSING_CONCURRENCY` `1` (the only value allowed on 512 MiB), `_MAX_ATTEMPTS` `10`,
+  `_BACKOFF_BASE_MS` `5000`, `_BACKOFF_MAX_MS` `120000`, `_JOB_TIMEOUT_MS` `900000` (at least five
+  steps), `_JOB_RETENTION_MS` `86400000`, `_STEP_TIMEOUT_MS` `180000`, `_READ_LINK_SECONDS` `600` (at
+  most the store's link lifetime), `_FRAME_COUNT` `8`, `_FRAME_MAX_EDGE_PIXELS` `1280`,
+  `_AUDIO_CODECS` `aac,opus`, `_MAX_IMAGE_PIXELS` `100000000`, `_MAX_DERIVED_BYTES` `8388608`, and the
+  decided OD-W2-02 values `_VIDEO_CODECS` `h264,hevc` and 1080p as `_MAX_VIDEO_LONG_EDGE` `1920` and
+  `_MAX_VIDEO_SHORT_EDGE` `1080`. `DIAGNOSIS_PROCESSING_TOOL_DIR` is for local development and refused
+  in a manifest.
+- **The image:** `RAILPACK_DEPLOY_APT_PACKAGES=ffmpeg` (Railpack's deploy-image apt list), on this
+  service only and with this value only (`RAILWAY_BUILD`). FFmpeg is a system package, never an npm
+  dependency; the process finds it in `/usr/bin` or `/usr/local/bin` only, checks its components and
+  runs a self-test on an embedded clip (FFmpeg 5.1 or later), and refuses to start naming what failed.
+- The activation steps and the residual risk of the token are in `docs/runbooks/diagnosis-slice.md`
+  (Activation record) and `docs/implementation/FIX-DIAG-009-plan.md` sections 3a and 7.
+
 ### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
 
 `fixora-ai-worker` selects its AI provider with `DIAGNOSIS_AI_PROVIDER`, **`none` in both manifests**
@@ -126,8 +158,9 @@ and ships off with the key unset. The process refuses to start with `anthropic` 
 or any of the three registered version ids (`DIAGNOSIS_AI_MODEL_VERSION_ID`,
 `DIAGNOSIS_AI_PROMPT_VERSION_ID`, `DIAGNOSIS_AI_RULE_VERSION_ID`, non-secret variables set at
 activation), missing; and it refuses `anthropic` in `production` until the signed vendor terms are
-recorded (OD-W2-09). Nothing routes the case-submitted event to the worker yet (H-Activation), so
-selecting the provider alone starts no analysis. The owner's steps are in the FIX-DIAG-007 plan,
+recorded (OD-W2-09). Since FIX-DIAG-009 the case-submitted event is routed to `ai-media`, but the
+only orchestration a deployment composes is route-only, and processing refuses a selected provider,
+so selecting the provider starts no analysis. The owner's steps are in the FIX-DIAG-007 plan,
 section 13.
 
 ### Development values

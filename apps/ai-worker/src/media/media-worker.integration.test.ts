@@ -49,8 +49,9 @@ import { createFakeToolkit, createFakeWriter } from '../test-support/media-fakes
  * FIX-DIAG-006 through a real BullMQ queue and the real bootstrap (the AC-11 shape for the media
  * jobs): the AI worker starts with the media jobs composed, takes a dispatched `MEDIA_UPLOADED` job
  * off the queue, retries it with back-off after a toolkit failure, finishes the asset, and stops
- * cleanly on the signal. Fakes only: no FFmpeg, no provider. The queue is `core-jobs` under a
- * run-specific prefix, because the event route to `ai-media` is not switched on (plan D-14).
+ * cleanly on the signal. Fakes only: no FFmpeg, no provider. The queue is `ai-media` under a
+ * run-specific prefix: since FIX-DIAG-009 (plan D-6) the publisher routes both Diagnosis events
+ * there, which also proves the `ai-media` queue end to end (FIX-DIAG-006 "unproven until the route").
  */
 function required(name: 'DATABASE_URL' | 'REDIS_URL'): string {
   const raw = process.env[name];
@@ -271,7 +272,7 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
           jobTimeoutMs: 5_000,
           jobRetentionMs: 60_000,
         },
-        queue: 'core-jobs',
+        queue: 'ai-media',
         queuePrefix: must(harness).prefix,
       },
     });
@@ -313,7 +314,7 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
       media_asset_id: assetId,
       processing_status: 'PROCESSED',
     });
-    expect((await must(harness).counts('core-jobs')).completed).toBe(1);
+    expect((await must(harness).counts('ai-media')).completed).toBe(1);
   }, 60_000);
 
   /** A case submitted with no active safety policy (the fake answers as the real system does) and its dispatched job. */
@@ -431,7 +432,7 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
           jobTimeoutMs: 5_000,
           jobRetentionMs: 60_000,
         },
-        queue: 'core-jobs',
+        queue: 'ai-media',
         queuePrefix: must(harness).prefix,
       },
     });

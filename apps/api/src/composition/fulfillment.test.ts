@@ -15,6 +15,7 @@ import {
   createCandidatePoolAdapter,
   createEligibilitySources,
   createFulfillmentPolicyAdapter,
+  createRegionTimeZoneAdapter,
 } from './fulfillment.js';
 
 /**
@@ -421,5 +422,40 @@ describe('the Fulfillment policy adapter', () => {
         context: {},
       },
     });
+  });
+});
+
+describe('the region time-zone adapter (FIX-TECH-020, gap G-TECH-020-1)', () => {
+  const markets = {
+    markets: [
+      {
+        time_zone: 'America/Chicago',
+        service_regions: [{ service_region_id: 'r1' }, { service_region_id: 'r2' }],
+      },
+      { time_zone: 'America/Denver', service_regions: [{ service_region_id: 'r3' }] },
+    ],
+  };
+
+  test("one Home Intelligence read; each region asked gets its market's zone; an unknown region is absent", async () => {
+    let reads = 0;
+    const adapter = createRegionTimeZoneAdapter({
+      listMarkets: () => {
+        reads += 1;
+        return Promise.resolve(markets);
+      },
+    });
+    const zones = await adapter.timeZonesOf(['r1', 'r3', 'unknown']);
+    expect([...zones.entries()]).toEqual([
+      ['r1', 'America/Chicago'],
+      ['r3', 'America/Denver'],
+    ]);
+    expect(reads).toBe(1);
+  });
+
+  test('a failed read propagates (the query reads it as unknown, never a default zone)', async () => {
+    const adapter = createRegionTimeZoneAdapter({
+      listMarkets: () => Promise.reject(new Error('home down')),
+    });
+    await expect(adapter.timeZonesOf(['r1'])).rejects.toThrow('home down');
   });
 });
