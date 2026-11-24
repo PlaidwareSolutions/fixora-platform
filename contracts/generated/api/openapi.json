@@ -29446,6 +29446,22 @@
           },
           "allowed_actions": {
             "$ref": "#/components/schemas/TechnicianAppointmentActions"
+          },
+          "arrival_window_minutes": {
+            "description": "FIX-TECH-020, on getTechnicianAppointment only (never on a list row): the decided arrival-window length (minutes) of the scheduling version that applies to this request's stored scope, asked as the scheduling command asks it (its own context builder, a preview that records nothing, the decided values of the version named). A window the technician sends must be exactly this long. Null when no version is active or the value cannot be read: the command would refuse then too.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "time_zone": {
+            "description": "FIX-TECH-020, on getTechnicianAppointment only: the IANA time zone of the request's service region (its market's zone, read from Home Intelligence), for display only: every instant stays UTC on the wire and every rule compares instants. Null when unknown.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
           }
         }
       },
@@ -30039,7 +30055,9 @@
           "availability_windows",
           "version",
           "current_appointment_id",
-          "can_schedule"
+          "can_schedule",
+          "arrival_window_minutes",
+          "time_zone"
         ],
         "additionalProperties": false,
         "properties": {
@@ -30113,6 +30131,22 @@
           "can_schedule": {
             "description": "True exactly when the scheduling command's state rule accepts (request ASSIGNED or SCHEDULED, assignment live, no live appointment of it). Eligibility, freshness, policy and the window stay the command's to judge: a true value is not a promise that a time will be accepted.",
             "type": "boolean"
+          },
+          "arrival_window_minutes": {
+            "description": "FIX-TECH-020: the decided arrival-window length (minutes) of the scheduling version that applies to this request's stored scope, asked as the scheduling command asks it (its own context builder, a preview that records nothing, the decided values of the version named). A window the technician sends must be exactly this long. Null when no version is active or the value cannot be read: the command would refuse then too.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "time_zone": {
+            "description": "FIX-TECH-020: the IANA time zone of the request's service region (its market's zone, read from Home Intelligence), for display only: every instant stays UTC on the wire and every rule compares instants. Null when unknown.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
           }
         }
       },

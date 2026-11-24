@@ -106,6 +106,8 @@ export interface PolicyPortOptions {
   readonly onEvaluate?: (request: PolicyRequest) => Promise<void> | void;
   /** FIX-FUL-007: compose a port without `preview` (an older adapter): the allowance must fail closed. */
   readonly noPreview?: boolean;
+  /** FIX-TECH-020: called on every decided-values read (a test counts them). */
+  readonly onValuesOf?: () => void;
 }
 
 export function policyPort(
@@ -156,10 +158,12 @@ export function policyPort(
       return { decisionId: randomUUID(), ...decide(request) };
     },
     ...(options.noPreview === true ? {} : { preview }),
-    valuesOf: (decision) =>
-      options.valuesFail === true
+    valuesOf: (decision) => {
+      options.onValuesOf?.();
+      return options.valuesFail === true
         ? Promise.reject(new Error('values unreadable'))
-        : Promise.resolve(active[decision.policyName as keyof typeof FIXTURE] as PolicyValues),
+        : Promise.resolve(active[decision.policyName as keyof typeof FIXTURE] as PolicyValues);
+    },
   };
 }
 

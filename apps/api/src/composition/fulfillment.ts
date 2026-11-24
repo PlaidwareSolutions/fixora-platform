@@ -9,6 +9,7 @@ import type {
   CandidatePoolPort,
   FulfillmentPolicyPort,
   PoolRequest,
+  RegionTimeZonePort,
   TechnicianIdentityPort,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -226,6 +227,37 @@ export function createTechnicianIdentityAdapter(
       (await supply.techniciansOfUser(userId)).map((row) => row.technicianId),
     userOfTechnician: async (technicianId: string) =>
       (await supply.technicianAffiliation(technicianId))?.userId ?? null,
+  });
+}
+
+/**
+ * FIX-TECH-020 (lead ruling; gap G-TECH-020-1; ADR-0011 S4): the zone of a service region, read from
+ * Home Intelligence's own query (`ListMarkets`: each market's IANA `time_zone` and its regions), ONE
+ * read per call whatever the number of regions asked. Fulfillment never reads Home Intelligence's
+ * tables. A region the answer does not list is absent; a failure propagates and the query reads it
+ * as "unknown" (UTC is shown), never a default zone.
+ */
+export function createRegionTimeZoneAdapter(home: {
+  readonly listMarkets: () => Promise<{
+    readonly markets: readonly {
+      readonly time_zone: string;
+      readonly service_regions: readonly { readonly service_region_id: string }[];
+    }[];
+  }>;
+}): RegionTimeZonePort {
+  return Object.freeze({
+    timeZonesOf: async (serviceRegionIds: readonly string[]) => {
+      const wanted = new Set(serviceRegionIds);
+      const zones = new Map<string, string>();
+      for (const market of (await home.listMarkets()).markets) {
+        for (const region of market.service_regions) {
+          if (wanted.has(region.service_region_id)) {
+            zones.set(region.service_region_id, market.time_zone);
+          }
+        }
+      }
+      return zones;
+    },
   });
 }
 

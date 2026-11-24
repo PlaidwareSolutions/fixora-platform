@@ -1712,6 +1712,8 @@ export type TechnicianAppointmentResponse = {
   readonly window_ends_at: string | null;
   readonly version: number;
   readonly allowed_actions: TechnicianAppointmentActions;
+  readonly arrival_window_minutes?: number | null;
+  readonly time_zone?: string | null;
 };
 
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
@@ -1855,6 +1857,8 @@ export type TechnicianAssignmentListItem = {
   readonly version: number;
   readonly current_appointment_id: string | null;
   readonly can_schedule: boolean;
+  readonly arrival_window_minutes: number | null;
+  readonly time_zone: string | null;
 };
 
 /** The accepted offer and the assignment it created. */

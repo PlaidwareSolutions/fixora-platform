@@ -179,8 +179,13 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
           'version',
           'window_ends_at',
           'window_starts_at',
+          // FIX-TECH-020: the single read alone; this harness composes no scheduling version and no
+          // zone source, so both are null (the domain suite and the browser proof read real values)
+          'arrival_window_minutes',
+          'time_zone',
         ].sort(),
       );
+      expect([got.data.arrival_window_minutes, got.data.time_zone]).toEqual([null, null]);
       // the list carries the same words for the same row
       const list = await get('listMyAppointments', '/technician/appointments', companyA.tech);
       const row = (list.data.appointments as { id: string; allowed_actions: string[] }[]).find(
@@ -367,6 +372,11 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       expect(items.map((i) => i.service_request_id)).toEqual([offered.requestId, staff.requestId]);
       expect(items[0]?.current_appointment_id).toBe(offered.appointmentId);
       expect(items[1]?.current_appointment_id).toBeNull();
+      // FIX-TECH-020: every item states the arrival length and the zone (null here: no scheduling
+      // version and no zone source are composed in this harness, so nothing is invented)
+      for (const item of got.data.assignments as Record<string, unknown>[]) {
+        expect([item.arrival_window_minutes, item.time_zone]).toEqual([null, null]);
+      }
       expect(got.data.next_after).toBeNull();
       const text = JSON.stringify(got.body);
       for (const secret of [

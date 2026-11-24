@@ -315,11 +315,19 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
     expect(built.policy.requests.length).toBe(evaluations);
     expect(built.policy.previews.length).toBeGreaterThan(previews);
     // the preview asks exactly what the technician reschedule asks: no identifier, no window of its own
-    expect(built.policy.previews.at(-1)).toMatchObject({
+    expect(built.policy.previews.at(-2)).toMatchObject({
       policyName: 'fulfillment.scheduling',
       subject: { type: 'service_request', id: visit.requestId },
       context: { urgency: 'STANDARD', windowCount: 1, rescheduleCountBySide: 0 },
     });
+    // FIX-TECH-020: the arrival length is asked as the SCHEDULE command asks (no reschedule count)
+    const arrivalAsk = built.policy.previews.at(-1) as { context: Record<string, unknown> };
+    expect(arrivalAsk).toMatchObject({
+      policyName: 'fulfillment.scheduling',
+      subject: { type: 'service_request', id: visit.requestId },
+      context: { urgency: 'STANDARD', windowCount: 1 },
+    });
+    expect(Object.hasOwn(arrivalAsk.context, 'rescheduleCountBySide')).toBe(false);
   });
 
   test('the words need the permission the route asked for: none held, none listed; the household member and a co-owner are no party', async () => {
@@ -368,19 +376,20 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
     expect(Array.isArray(homeowner.allowed_actions)).toBe(false);
     expect(Object.keys(homeowner.allowed_actions).sort()).toEqual(['cancel', 'reschedule']);
     expect(Array.isArray(technician.allowed_actions)).toBe(true);
-    for (const dto of [homeowner, technician]) {
-      expect(Object.keys(dto).sort()).toEqual(
-        [
-          'allowed_actions',
-          'id',
-          'service_request_id',
-          'state',
-          'version',
-          'window_ends_at',
-          'window_starts_at',
-        ].sort(),
-      );
-    }
+    const shared = [
+      'allowed_actions',
+      'id',
+      'service_request_id',
+      'state',
+      'version',
+      'window_ends_at',
+      'window_starts_at',
+    ];
+    expect(Object.keys(homeowner).sort()).toEqual([...shared].sort());
+    // FIX-TECH-020: the technician's single read alone carries the arrival length and the zone
+    expect(Object.keys(technician).sort()).toEqual(
+      [...shared, 'arrival_window_minutes', 'time_zone'].sort(),
+    );
   });
 
   test('the current appointment of a request: none before a visit time, the replacement after a reschedule, the cancelled one after a cancel', async () => {
@@ -617,7 +626,8 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       }
       expect(seen.transactions).toBe(1);
       expect(seen.statements).toBeLessThanOrEqual(7);
-      expect(counted.policy.previews.length - previews).toBe(1);
+      // FIX-TECH-020: one more preview (the arrival length, asked as the schedule command asks)
+      expect(counted.policy.previews.length - previews).toBe(2);
       expect(world.calls.assessOne - pool).toBe(1);
       expect(openAtPool).toBe(0);
       // and with the proof the route already made, the identity read is not repeated
@@ -686,6 +696,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
         [
           'assigned_at',
           'availability_windows',
+          'arrival_window_minutes',
           'can_schedule',
           'current_appointment_id',
           'ended_at',
@@ -693,6 +704,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
           'postal_code',
           'service_region_id',
           'service_request_id',
+          'time_zone',
           'trade_code',
           'version',
         ].sort(),

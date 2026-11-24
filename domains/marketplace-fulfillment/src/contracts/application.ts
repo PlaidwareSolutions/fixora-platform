@@ -16,6 +16,7 @@ import { isRecord } from '@fixora/shared-types';
 import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
+import type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
 import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 import type { TransitionSink } from '../application/ports/transition-sink.js';
@@ -101,6 +102,7 @@ import {
   technicianAppointmentView,
   getTechnicianEta,
   listMyAppointments,
+  gatherMyAssignments,
   listMyAssignments,
   listMyJobOffers,
   listMyServiceRequests,
@@ -204,6 +206,7 @@ export {
   type VisitSide,
 } from '../domain/state-machines/visit-allowance.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
+export type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
 export type {
   AppointmentDto,
@@ -276,6 +279,8 @@ export interface FulfillmentApplicationDeps {
   readonly pool?: CandidatePoolPort;
   /** Absent: every technician command fails closed (the retryable port error, ADR-0011 S6). */
   readonly technicians?: TechnicianIdentityPort;
+  /** FIX-TECH-020: the zone of a service region (display only). Absent: every zone is unknown (UTC shown). */
+  readonly regionTimeZones?: RegionTimeZonePort;
   /**
    * The transactional outbox the commands append their canonical events through
    * (`createOutbox({ contracts: loadEventContracts(...) })`). Required unless a test passes its own
@@ -550,6 +555,7 @@ export function composeFulfillmentApplication(
         runtime,
         await read((tx) => gatherTechnicianVisit(runtime, tx, userId, appointmentId, proven)),
         permitted,
+        deps.regionTimeZones,
       ),
     // the organizations are resolved BEFORE the read transaction opens (no authorizer call inside it)
     listMyAppointments: async (userId, scope) => {
@@ -558,7 +564,9 @@ export function composeFulfillmentApplication(
     },
     listMyAssignments: async (userId, scope, page) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
-      return read((tx) => listMyAssignments(runtime, tx, rows, page));
+      // FIX-TECH-020: the arrival length and the zone after the read transaction closed
+      const gathered = await read((tx) => gatherMyAssignments(runtime, tx, rows, page));
+      return listMyAssignments(runtime, gathered, deps.regionTimeZones);
     },
     getTechnicianEta: (requestId) => read((tx) => getTechnicianEta(runtime, tx, requestId)),
   });

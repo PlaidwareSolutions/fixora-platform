@@ -75,6 +75,7 @@ import {
   composeFulfillmentApplication,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
@@ -633,6 +634,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     outbox,
     policy: createFulfillmentPolicyAdapter(trustRiskFacade),
     technicians: createTechnicianIdentityAdapter(fulfillmentSupply),
+    // FIX-TECH-020: the zone of a service region, from Home Intelligence's own query (display only)
+    regionTimeZones: createRegionTimeZoneAdapter(home.queries),
     pool: createCandidatePoolAdapter({
       supply: fulfillmentSupply,
       requirements: createComplianceRequirementsReader({
