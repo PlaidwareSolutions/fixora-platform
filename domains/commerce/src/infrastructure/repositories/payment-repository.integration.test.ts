@@ -391,7 +391,7 @@ describe('FIX-COM-001: the Payment repository', () => {
           ...FEE_POLICY,
           computedAt: later(1),
           ...overrides,
-        } as never),
+        }),
       );
 
     test('12.5 percent of $125.50: fee $15.68 rounded down, the contractor company receives $109.82, recorded with the scope version and the policy version', async () => {
