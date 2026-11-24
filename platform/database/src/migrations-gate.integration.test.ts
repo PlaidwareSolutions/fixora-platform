@@ -412,6 +412,10 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         assignment: randomUUID(),
         appointment: randomUUID(),
         technician: randomUUID(),
+        // FIX-FUL-008: an assignment that ended before the end reason was stored
+        endedCandidate: randomUUID(),
+        endedAssignment: randomUUID(),
+        endedTechnician: randomUUID(),
       };
       const statements: readonly (readonly [string, readonly (string | null)[]])[] = [
         [
@@ -437,6 +441,17 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           [ids.assignment, ids.candidate, ids.request, ids.technician, ids.offer],
         ],
         [
+          `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id,
+             eligibility_result, eligibility_evaluated_at) VALUES ($1, $2, $3, 'ELIGIBLE', now())`,
+          [ids.endedCandidate, ids.request, ids.endedTechnician],
+        ],
+        [
+          `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id,
+             technician_id, assigned_at, ended_at)
+           VALUES ($1, $2, $3, $4, now() - interval '2 hours', now() - interval '1 hour')`,
+          [ids.endedAssignment, ids.endedCandidate, ids.request, ids.endedTechnician],
+        ],
+        [
           `INSERT INTO fulfillment.appointments (id, service_request_id, assignment_id,
              technician_id, state, window_starts_at, window_ends_at)
            VALUES ($1, $2, $3, $4, 'SCHEDULED', now() + interval '1 day',
@@ -455,8 +470,10 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
           'appointments',
         ]) {
           const key = table === 'service_requests' ? 'id' : 'service_request_id';
+          // FIX-FUL-008 (the end-reason migration) adds `end_reason`; the rest must not change
+          const row = table === 'assignments' ? "to_jsonb(t) - 'end_reason'" : 'to_jsonb(t)';
           result[table] = await ta().rows(
-            `SELECT to_jsonb(t) AS row FROM fulfillment.${table} t WHERE ${key} = $1`,
+            `SELECT ${row} AS row FROM fulfillment.${table} t WHERE ${key} = $1 ORDER BY t.id`,
             [ids.request],
           );
         }
@@ -473,6 +490,19 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      // FIX-FUL-008: the new column is null on the live assignment and UNRECORDED on the one that had
+      // already ended (the reason is not guessed)
+      expect(
+        await ta().rows(
+          'SELECT id, end_reason FROM fulfillment.assignments WHERE service_request_id = $1 ORDER BY id',
+          [ids.request],
+        ),
+      ).toEqual(
+        [
+          { id: ids.assignment, end_reason: null },
+          { id: ids.endedAssignment, end_reason: 'UNRECORDED' },
+        ].sort((a, b) => a.id.localeCompare(b.id)),
+      );
       // the service schema is created empty: nothing is backfilled from Fulfillment
       expect(
         await ta().rows<{ tables: string; rows: string }>(
