@@ -53,6 +53,25 @@ export const LOCATION_RETENTION_CLASSES = Object.freeze([
 ] as const);
 export type LocationRetentionClass = (typeof LOCATION_RETENTION_CLASSES)[number];
 
+/**
+ * FIX-FUL-008 D-9: why an assignment ended, held equal to `assignments_end_reason_check` of the
+ * end-reason migration. `REQUEST_CANCELLED` (the homeowner cancelled the request) and
+ * `STAFF_TAKEOVER` (GAP-2, founder round 17) are written by the two commands that end an assignment;
+ * `UNRECORDED` marks the rows ended before the reason was stored and is never written by a command.
+ */
+export const ASSIGNMENT_END_REASONS = Object.freeze([
+  'REQUEST_CANCELLED',
+  'STAFF_TAKEOVER',
+  'UNRECORDED',
+] as const);
+export type AssignmentEndReason = (typeof ASSIGNMENT_END_REASONS)[number];
+/** The reasons a command may record (never `UNRECORDED`). */
+export const RECORDABLE_END_REASONS = Object.freeze([
+  'REQUEST_CANCELLED',
+  'STAFF_TAKEOVER',
+] as const);
+export type RecordableEndReason = (typeof RECORDABLE_END_REASONS)[number];
+
 /** The aggregates an operation id is recorded against (decision D-17). */
 export const OPERATION_AGGREGATES = Object.freeze([
   'ServiceRequest',
@@ -74,3 +93,4 @@ export const isEligibilityResult = member(ELIGIBILITY_RESULTS);
 export const isDispatchMode = member(DISPATCH_MODES);
 export const isLocationRetentionClass = member(LOCATION_RETENTION_CLASSES);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);
+export const isAssignmentEndReason = member(ASSIGNMENT_END_REASONS);

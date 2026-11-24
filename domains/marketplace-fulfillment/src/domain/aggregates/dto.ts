@@ -7,6 +7,7 @@ import type {
 } from './model.js';
 import type {
   AppointmentState,
+  AssignmentEndReason,
   JobOfferState,
   ServiceRequestState,
 } from '../value-objects/vocabulary.js';
@@ -44,6 +45,8 @@ export interface AssignmentDto {
   readonly service_request_id: string;
   readonly assigned_at: string;
   readonly ended_at: string | null;
+  /** FIX-FUL-008: why it ended (a closed code); null while live. Staff answers only. */
+  readonly end_reason: AssignmentEndReason | null;
   readonly version: number;
 }
 
@@ -86,6 +89,7 @@ export const toAssignmentDto = (value: Assignment): AssignmentDto =>
     service_request_id: value.serviceRequestId,
     assigned_at: value.assignedAt.toISOString(),
     ended_at: iso(value.endedAt),
+    end_reason: value.endReason,
     version: value.version,
   });
 

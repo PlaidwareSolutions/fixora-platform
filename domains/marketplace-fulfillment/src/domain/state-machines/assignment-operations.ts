@@ -14,6 +14,7 @@ import {
   FULFILLMENT_OFFER_NOT_ACCEPTED,
 } from '../errors/fulfillment-rule-errors.js';
 import { assertThat, isDate, isRecord, isUuid } from '../value-objects/checks.js';
+import { RECORDABLE_END_REASONS, type RecordableEndReason } from '../value-objects/vocabulary.js';
 import {
   type TransitionRecord,
   assertAggregate,
@@ -168,30 +169,61 @@ export interface AssignmentEnd {
   readonly id: string;
   readonly endedAt: Date;
   readonly version: number;
+  readonly reason: RecordableEndReason;
 }
 
 /**
- * `ACTIVE -> ENDED`. No command and no trigger yet (OD-W4-10 decides what ends one): the move is
- * legal only once the request itself is `CANCELLED`, because the request machine has no way back from
- * `ASSIGNED` or `SCHEDULED` to matching. Fail closed: a re-assignment path needs a source.
+ * The request state each recordable end reason requires, read AFTER the request's own move was
+ * saved: a cancellation ends the assignment of a `CANCELLED` request; the staff takeover (FIX-FUL-008,
+ * founder round 17 GAP-2) the assignment of a request it moved to `MANUAL_DISPATCH`.
+ */
+const REQUEST_STATE_OF_END: Readonly<Record<RecordableEndReason, ServiceRequest['state']>> =
+  Object.freeze({ REQUEST_CANCELLED: 'CANCELLED', STAFF_TAKEOVER: 'MANUAL_DISPATCH' });
+
+/**
+ * `ACTIVE -> ENDED`, with the reason (FIX-FUL-008 D-8, D-9). Two paths end an assignment: the
+ * homeowner's cancellation (`REQUEST_CANCELLED`, the request is `CANCELLED`) and the staff takeover
+ * (`STAFF_TAKEOVER`, the request is back in `MANUAL_DISPATCH`). Any other reason or request state is
+ * refused: an end needs a source.
  */
 export function endAssignment(
   assignment: Assignment,
-  input: { readonly request: ServiceRequest; readonly endedAt: Date },
+  input: {
+    readonly request: ServiceRequest;
+    readonly endedAt: Date;
+    readonly reason: RecordableEndReason;
+  },
 ): { readonly end: AssignmentEnd; readonly transition: TransitionRecord } {
   assertAggregate(assignment, 'endAssignment', 'assignment');
   assertThat(isDate(input.endedAt), 'endAssignment', 'endedAt', 'a valid date');
+  assertThat(
+    (RECORDABLE_END_REASONS as readonly unknown[]).includes(input.reason),
+    'endAssignment',
+    'reason',
+    'a recordable end reason',
+  );
   const phase = assignment.endedAt === null ? 'ACTIVE' : 'ENDED';
   const to = moveTarget(ASSIGNMENT_MACHINE, phase, 'endAssignment');
   if (input.request.id !== assignment.serviceRequestId) {
     throw precondition('ASSIGNMENT_OF_ANOTHER_REQUEST');
   }
-  if (input.request.state !== 'CANCELLED') throw precondition('REQUEST_NOT_CANCELLED');
+  if (input.request.state !== REQUEST_STATE_OF_END[input.reason]) {
+    throw precondition(
+      input.reason === 'REQUEST_CANCELLED'
+        ? 'REQUEST_NOT_CANCELLED'
+        : 'REQUEST_NOT_MANUAL_DISPATCH',
+    );
+  }
   if (input.endedAt.getTime() < assignment.assignedAt.getTime()) {
     throw precondition('END_BEFORE_ASSIGNMENT');
   }
   return Object.freeze({
-    end: Object.freeze({ id: assignment.id, endedAt: input.endedAt, version: assignment.version }),
+    end: Object.freeze({
+      id: assignment.id,
+      endedAt: input.endedAt,
+      version: assignment.version,
+      reason: input.reason,
+    }),
     transition: record(ASSIGNMENT_MACHINE, 'endAssignment', assignment, phase, to),
   });
 }

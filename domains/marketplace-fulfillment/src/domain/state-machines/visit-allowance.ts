@@ -18,9 +18,24 @@ import {
  * none of them refuses. The input of an action (the proposed window, the reason code) is not part of
  * the answer: whether a particular window fits is the command's answer to that input.
  *
- * FIX-FUL-008 (GAP-1) narrows the answer for a suspended assignee in `visitAllowance` (the one caller);
- * the words simply disappear, so the contract does not change.
+ * FIX-FUL-008 (GAP-1) narrows the answer for an assignee who is not in good standing: the technician
+ * side carries the assignee's standing and `assigneeMayAct`, the predicate the five technician
+ * commands call, decides it; the words simply disappear, so the contract does not change.
  */
+
+/**
+ * FIX-FUL-008 (founder round 17, GAP-1): the standing of the assignee's technician row, read through
+ * the diagnostic brief's proof (Supply status exactly `ACTIVE`).
+ */
+export type AssigneeStanding = 'ACTIVE' | 'NOT_ACTIVE';
+
+/**
+ * GAP-1: "every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a
+ * non-`ACTIVE` assignee". The one predicate the commands and the visit words ask.
+ */
+export function assigneeMayAct(standing: AssigneeStanding): boolean {
+  return standing === 'ACTIVE';
+}
 
 /** The wire words of the technician's allowance (FIX-TECH-004 D3, FIX-TECH-005 D2). */
 export const VISIT_ACTIONS = Object.freeze([
@@ -58,6 +73,11 @@ export interface VisitViewer {
   readonly isParty: boolean;
   /** The actions whose route permission the viewer holds on the resource, asked of the authorizer. */
   readonly permitted: ReadonlySet<VisitAction>;
+  /**
+   * The technician side's standing (FIX-FUL-008, GAP-1); ignored on the homeowner side, whose
+   * commands do not ask it. Absent on the technician side is `NOT_ACTIVE` (fail closed).
+   */
+  readonly standing?: AssigneeStanding;
 }
 
 /**
@@ -84,6 +104,14 @@ export function allowedVisitActions(
   reschedulePolicy: ReschedulePolicy,
 ): readonly VisitAction[] {
   if (!viewer.isParty) return Object.freeze([]);
+  // the technician side's `locate`: a displaced technician (FIX-FUL-007 H-7) and an assignee not in
+  // good standing (FIX-FUL-008 GAP-1, through the commands' own predicate) may do nothing
+  if (
+    viewer.side === 'TECHNICIAN' &&
+    (facts.assignment.endedAt !== null || !assigneeMayAct(viewer.standing ?? 'NOT_ACTIVE'))
+  ) {
+    return Object.freeze([]);
+  }
   const { appointment, request, assignment, now } = facts;
   // the progress taps are made as the assignment's technician, exactly as `progress` builds its actor
   const actor = { kind: 'TECHNICIAN' as const, technicianId: assignment.technicianId };

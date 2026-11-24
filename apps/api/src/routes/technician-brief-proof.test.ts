@@ -18,7 +18,10 @@ const USER = randomUUID();
 const REQUEST = randomUUID();
 const TECHNICIAN = randomUUID();
 
-function build(options: { getAssignment: () => Promise<unknown>; active: readonly string[] }) {
+function build(options: {
+  getAssignment: () => Promise<unknown>;
+  active: readonly string[] | Error;
+}) {
   const calls = { getAssignment: 0, brief: 0, propertyContext: 0, media: 0, requestFacts: 0 };
   const base = stubFulfillmentRoutes();
   const routes = fulfillmentRoutes({
@@ -49,7 +52,10 @@ function build(options: { getAssignment: () => Promise<unknown>; active: readonl
       },
     },
     contractorOfTechnician: () => Promise.resolve(randomUUID()),
-    activeTechnicianIdsOfUser: () => Promise.resolve(options.active),
+    activeTechnicianIdsOfUser: () =>
+      options.active instanceof Error
+        ? Promise.reject(options.active)
+        : Promise.resolve(options.active),
     technicianBrief: {
       ...base.technicianBrief,
       brief: () => {
@@ -125,5 +131,16 @@ describe('the technician brief proves the assignment twice, each proof on its ow
       propertyContext: 0,
       media: 0,
     });
+  });
+
+  test('FIX-FUL-008 review m1: Supply unreadable during the standing proof is the typed retryable port error, with zero reads', async () => {
+    const { calls, request, organization } = build({
+      active: new Error('supply down'),
+      getAssignment: () => Promise.resolve({}),
+    });
+    await expect(organization(request)).rejects.toMatchObject({
+      code: 'FULFILLMENT_PORT_UNAVAILABLE',
+    });
+    expect(calls).toMatchObject({ requestFacts: 0, brief: 0, propertyContext: 0, media: 0 });
   });
 });

@@ -53,6 +53,7 @@ import {
   observed,
   readId,
   requestInvalid,
+  requireAssigneeInStanding,
   requireOwnTechnician,
   technicianIdsOf,
   userActor,
@@ -114,6 +115,11 @@ async function locate(
   }
   // per-resource identity: the assignment's technician must be one of the caller's own rows
   const technicianId = await requireOwnTechnician(runtime, user.userId, assignment.technicianId);
+  // FIX-FUL-007 H-7: a displaced technician (the assignment ended) acts on nothing of it; and
+  // FIX-FUL-008 GAP-1: an assignee not in good standing progresses nothing. Both meet the stranger's
+  // refusal, byte for byte
+  if (assignment.endedAt !== null) throw actorNotPermitted();
+  await requireAssigneeInStanding(runtime, user.userId, technicianId);
   return { appointment, request, assignment, technicianId };
 }
 
@@ -285,6 +291,8 @@ export async function scheduleAppointment(
     const assignment = await runtime.assignments.loadActiveAssignment(tx, requestId);
     const technicianId = await requireOwnTechnician(runtime, user.userId, assignment?.technicianId);
     if (assignment === undefined) throw actorNotPermitted();
+    // FIX-FUL-008 GAP-1: a suspended assignee sets no visit time (the stranger's refusal)
+    await requireAssigneeInStanding(runtime, user.userId, technicianId);
     if (
       !(await claimOperation(
         runtime,

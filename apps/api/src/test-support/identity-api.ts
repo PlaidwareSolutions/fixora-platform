@@ -126,6 +126,7 @@ import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
   createCandidatePoolAdapter,
   createFulfillmentPolicyAdapter,
+  activeTechnicianIdsOf,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
@@ -950,10 +951,9 @@ export async function startIdentityApi(
             (
               await createMarketplaceSupplyFacade({ database: faults }).techniciansOfUser(userId)
             ).map((row) => row.contractorId),
-          activeTechnicianIdsOfUser: async (userId) =>
-            (await createMarketplaceSupplyFacade({ database: faults }).techniciansOfUser(userId))
-              .filter((row) => row.status === 'ACTIVE')
-              .map((row) => row.technicianId),
+          activeTechnicianIdsOfUser: activeTechnicianIdsOf(
+            createMarketplaceSupplyFacade({ database: faults }),
+          ),
           technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
           // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
           diagnosisCase: (caseId, propertyId) =>

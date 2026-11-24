@@ -29,6 +29,7 @@ describe('the Service Execution composition', () => {
                 technicianId: ID(3),
                 assignedAt: endedAt,
                 endedAt,
+                endReason: 'STAFF_TAKEOVER',
                 serviceRequestState: 'ASSIGNED',
                 liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
               }
@@ -54,6 +55,8 @@ describe('the Service Execution composition', () => {
       technicianId: ID(3),
       assignedAt: endedAt,
       endedAt,
+      // FIX-FUL-008: the end reason crosses as Fulfillment states it
+      endReason: 'STAFF_TAKEOVER',
       serviceRequestState: 'ASSIGNED',
       liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
     });

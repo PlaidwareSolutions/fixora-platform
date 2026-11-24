@@ -262,7 +262,7 @@ const driveWorkOrder: Record<WorkOrderOperation, (s: WorkOrderState) => { state:
   cancelAfterRejection: (s) => cancelAfterRejection(workOrder(s), afterRejection).change,
   supersedeWorkOrder: (s) =>
     supersedeWorkOrder(workOrder(s), {
-      assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 },
+      assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1, endReason: 'STAFF_TAKEOVER' },
       reassignment: { assignmentId: APPOINTMENT_ID, serviceRequestId: REQUEST_ID, assignedAt: T2 },
     }).change,
 };

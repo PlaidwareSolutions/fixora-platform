@@ -151,7 +151,11 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       const ended = seedAssignment(world);
       const fact = world.assignments.get(ended.assignmentId);
       if (fact === undefined) throw new Error('seed');
-      world.assignments.set(ended.assignmentId, { ...fact, endedAt: new Date() });
+      world.assignments.set(ended.assignmentId, {
+        ...fact,
+        endedAt: new Date(),
+        endReason: 'STAFF_TAKEOVER',
+      });
       expect(await codeOf(create(ended))).toBe('SERVICE_ASSIGNMENT_ENDED');
       const down = seedAssignment(world);
       world.failFulfillment = true;
@@ -177,11 +181,17 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       const next = world.assignments.get(second.assignmentId);
       if (fact === undefined || next === undefined) throw new Error('seed');
       const endedAt = new Date();
-      world.assignments.set(first.assignmentId, { ...fact, endedAt });
+      // FIX-FUL-008 D-11: an end that is not the takeover (a cancellation, an unrecorded end) never
+      // supersedes, even when a later assignment exists: the new work order is refused
       world.assignments.set(second.assignmentId, {
         ...next,
         assignedAt: new Date(endedAt.getTime() + 1),
       });
+      for (const endReason of ['REQUEST_CANCELLED', 'UNRECORDED']) {
+        world.assignments.set(first.assignmentId, { ...fact, endedAt, endReason });
+        expect(await codeOf(create(second)), endReason).toBe('SERVICE_OPEN_WORK_ORDER_EXISTS');
+      }
+      world.assignments.set(first.assignmentId, { ...fact, endedAt, endReason: 'STAFF_TAKEOVER' });
       const created = await create(second);
       expect(created.outcome).toBe('created');
       const all = await inTx((tx) =>
@@ -202,7 +212,11 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       const oldId = await inProgress(first);
       const fact = world.assignments.get(first.assignmentId);
       if (fact === undefined) throw new Error('seed');
-      world.assignments.set(first.assignmentId, { ...fact, endedAt: new Date() });
+      world.assignments.set(first.assignmentId, {
+        ...fact,
+        endedAt: new Date(),
+        endReason: 'STAFF_TAKEOVER',
+      });
       const second = seedAssignment(world, { requestId: first.requestId });
       expect(await codeOf(create(second))).toBe('SERVICE_OPEN_WORK_ORDER_EXISTS');
       const old = await inTx((tx) => workOrderRepository.loadWorkOrder(tx, oldId));

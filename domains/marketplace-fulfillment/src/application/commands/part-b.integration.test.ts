@@ -820,6 +820,8 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
         technicianId: t.technicianId,
         assignedAt: assignment.assignedAt,
         endedAt: null,
+        // FIX-FUL-008: null while live
+        endReason: null,
         serviceRequestState: 'ASSIGNED',
         liveAppointment: null,
       });

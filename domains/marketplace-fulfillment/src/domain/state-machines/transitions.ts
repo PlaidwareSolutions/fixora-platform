@@ -15,7 +15,8 @@ import {
  *
  * Gaps the specification leaves open are NOT filled with a guess (plan section 5): no way back from
  * `ASSIGNED`/`SCHEDULED` to matching, none out of the terminal states, no `SCHEDULED -> EN_ROUTE`
- * shortcut past `CONFIRMED`. A later requirement adds a row with its source.
+ * shortcut past `CONFIRMED`. A later requirement adds a row with its source: FIX-FUL-008 added the
+ * staff takeover `ASSIGNED|SCHEDULED -> MANUAL_DISPATCH` (founder round 17, GAP-2).
  */
 
 export interface Transition<State extends string, Operation extends string> {
@@ -32,6 +33,7 @@ export const SERVICE_REQUEST_OPERATIONS = Object.freeze([
   'escalateToManualDispatch',
   'cancelRequest',
   'markUnfulfilled',
+  'takeOverAssignment',
 ] as const);
 export type ServiceRequestOperation = (typeof SERVICE_REQUEST_OPERATIONS)[number];
 
@@ -99,6 +101,8 @@ export const SERVICE_REQUEST_TRANSITIONS: readonly Transition<
   row('OFFERING', 'escalateToManualDispatch', 'MANUAL_DISPATCH'),
   ...fromEach(CANCELLABLE_REQUEST, 'cancelRequest', 'CANCELLED'),
   ...fromEach(['MATCHING', 'OFFERING', 'MANUAL_DISPATCH'], 'markUnfulfilled', 'UNFULFILLED'),
+  // FIX-FUL-008 (founder round 17, GAP-2): the staff takeover, one audited edge back to a person
+  ...fromEach(['ASSIGNED', 'SCHEDULED'], 'takeOverAssignment', 'MANUAL_DISPATCH'),
 ]);
 
 export const JOB_OFFER_TRANSITIONS: readonly Transition<JobOfferState, JobOfferOperation>[] =

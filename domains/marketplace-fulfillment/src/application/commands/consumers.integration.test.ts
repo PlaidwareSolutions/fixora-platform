@@ -237,7 +237,7 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
     // a reassignment clears it: the old assignment ends, so the flag no longer names the active technician
     await inTx((tx) =>
       tx.query(
-        'UPDATE fulfillment.assignments SET ended_at = now() WHERE service_request_id = $1 AND ended_at IS NULL',
+        "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'STAFF_TAKEOVER' WHERE service_request_id = $1 AND ended_at IS NULL",
         [seeded.requestId],
       ),
     );

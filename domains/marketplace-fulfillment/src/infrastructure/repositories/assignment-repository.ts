@@ -20,6 +20,10 @@ import {
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
 import { FULFILLMENT_ADMISSION_WITHDRAWN } from '../../domain/errors/fulfillment-rule-errors.js';
+import {
+  RECORDABLE_END_REASONS,
+  isAssignmentEndReason,
+} from '../../domain/value-objects/vocabulary.js';
 import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
@@ -31,7 +35,7 @@ import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
  */
 
 const COLUMNS = `id, match_candidate_id, service_request_id, technician_id, job_offer_id, assigned_at, ended_at, version,
-  created_at, updated_at`;
+  created_at, updated_at, end_reason`;
 
 interface AssignmentRow extends QueryRow {
   readonly id: string;
@@ -41,6 +45,7 @@ interface AssignmentRow extends QueryRow {
   readonly job_offer_id: string | null;
   readonly assigned_at: Date;
   readonly ended_at: Date | null;
+  readonly end_reason: string | null;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -55,13 +60,14 @@ const toAssignment = (row: AssignmentRow): Assignment =>
     jobOfferId: row.job_offer_id,
     assignedAt: row.assigned_at,
     endedAt: row.ended_at,
+    endReason: isAssignmentEndReason(row.end_reason) ? row.end_reason : null,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
 
 const SELECT_SQL = `SELECT ${COLUMNS} FROM fulfillment.assignments WHERE id = $1`;
-const UPDATE_SQL = `UPDATE fulfillment.assignments SET ended_at = $2, updated_at = now(),
+const UPDATE_SQL = `UPDATE fulfillment.assignments SET ended_at = $2, end_reason = $4, updated_at = now(),
   version = version + 1 WHERE id = $1 AND version = $3 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM fulfillment.assignments WHERE id = $1';
 
@@ -179,6 +185,21 @@ export function createAssignmentRepository(): AssignmentRepository {
       return Object.freeze(rows.map(toAssignment));
     },
 
+    async loadLastEndedAssignment(tx: Transaction, serviceRequestId) {
+      const operation = 'loadLastEndedAssignment';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
+      const row = (
+        await tx.query<AssignmentRow>(
+          `SELECT ${COLUMNS} FROM fulfillment.assignments
+           WHERE service_request_id = $1 AND ended_at IS NOT NULL
+           ORDER BY ended_at DESC, id DESC LIMIT 1`,
+          [serviceRequestId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toAssignment(row);
+    },
+
     async endAssignment(tx: Transaction, next) {
       const operation = 'endAssignment';
       assertTransaction(tx, operation);
@@ -186,10 +207,16 @@ export function createAssignmentRepository(): AssignmentRepository {
       assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
       assertThat(isDate(next.endedAt), operation, 'endedAt', 'a valid Date');
       assertThat(isVersionNumber(next.version), operation, 'version', 'a positive integer');
+      assertThat(
+        (RECORDABLE_END_REASONS as readonly unknown[]).includes(next.reason),
+        operation,
+        'reason',
+        'a recordable end reason',
+      );
       await saveVersioned(tx, {
         id: next.id,
         updateSql: UPDATE_SQL,
-        updateParams: [next.id, next.endedAt, next.version],
+        updateParams: [next.id, next.endedAt, next.version, next.reason],
         currentVersionSql: SELECT_VERSION_SQL,
         notFound: FULFILLMENT_ASSIGNMENT_NOT_FOUND,
       });
