@@ -1,0 +1,205 @@
+import { describe, expect, test } from 'vitest';
+
+import { WORK_ORDER_STATES, type WorkOrderState } from '../value-objects/vocabulary.js';
+import {
+  prepareCustomerSignoff,
+  prepareEvidence,
+  prepareFinding,
+  prepareInstalledPart,
+  prepareScopeVersion,
+  prepareServiceOutcome,
+  prepareWorkTask,
+} from './child-writes.js';
+import {
+  HOMEOWNER_ID,
+  OTHER_WORK_ORDER_ID,
+  STAFF_ID,
+  T1,
+  T2,
+  TECH,
+  TECH_ID,
+  V1,
+  WORK_ORDER_ID,
+  codeOf,
+  completion,
+  confirmedScope,
+  draftScope,
+  signoff,
+  task,
+  workOrder,
+} from './fixtures.test-support.js';
+import { CHILD_WRITE_STATES, type ChildRecord } from './transitions.js';
+
+/**
+ * Decision D-12: every child record against every work-order state, through the real rule, with
+ * context that satisfies every other check: allowed exactly in its row of `CHILD_WRITE_STATES`.
+ */
+
+const scopeFor = (state: WorkOrderState) =>
+  state === 'TECH_REVIEW' ? draftScope() : confirmedScope();
+
+const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
+  finding: (s) =>
+    prepareFinding(workOrder(s), { actor: TECH, description: 'x', observedAt: T1, findings: [] }),
+  scopeVersion: (s) =>
+    prepareScopeVersion(workOrder(s), {
+      actor: TECH,
+      basedOnScopeVersionId: V1,
+      workDescription: 'x',
+      scope: scopeFor(s),
+    }),
+  workTask: (s) =>
+    prepareWorkTask(workOrder(s), {
+      actor: TECH,
+      scopeVersionId: V1,
+      description: 'x',
+      completedAt: T1,
+      scope: confirmedScope(),
+    }),
+  installedPart: (s) =>
+    prepareInstalledPart(workOrder(s), {
+      actor: TECH,
+      description: 'x',
+      quantity: 1,
+      installedAt: T1,
+      parts: [],
+      tasks: [],
+    }),
+  serviceOutcome: (s) =>
+    prepareServiceOutcome(workOrder(s), {
+      outcomeCode: 'RESOLVED',
+      recordedByActorId: STAFF_ID,
+      recordedAt: T2,
+      outcomes: [],
+    }),
+  customerSignoff: (s) =>
+    prepareCustomerSignoff(workOrder(s), {
+      completion: completion(),
+      existing: undefined,
+      signedOffByUserId: HOMEOWNER_ID,
+      signedOffAt: T2,
+    }),
+  evidence: (s) =>
+    prepareEvidence(workOrder(s), {
+      evidenceKind: 'BEFORE',
+      bucket: 'fixora-test',
+      objectKey: `work-orders/${WORK_ORDER_ID}/before/a.jpg`,
+      contentType: 'image/jpeg',
+      sizeBytes: 10,
+      uploadedBy: TECH_ID,
+    }),
+};
+
+describe('each child record is written only in its listed states', () => {
+  test.each(Object.keys(drivers) as ChildRecord[])('%s', (recordKind) => {
+    const allowed: readonly string[] = CHILD_WRITE_STATES[recordKind];
+    let accepted = 0;
+    for (const state of WORK_ORDER_STATES) {
+      if (allowed.includes(state)) {
+        drivers[recordKind](state);
+        accepted += 1;
+      } else {
+        expect(
+          codeOf(() => drivers[recordKind](state)),
+          `${recordKind} in ${state}`,
+        ).toEqual({
+          code: 'SERVICE_WRITE_NOT_ALLOWED_IN_STATE',
+          details: { record: recordKind, state },
+        });
+      }
+    }
+    expect(accepted).toBe(allowed.length);
+  });
+
+  test('the table is as planned (D-12)', () => {
+    expect(CHILD_WRITE_STATES).toEqual({
+      finding: ['TECH_REVIEW', 'IN_PROGRESS'],
+      scopeVersion: ['TECH_REVIEW', 'IN_PROGRESS'],
+      workTask: ['IN_PROGRESS'],
+      installedPart: ['IN_PROGRESS'],
+      serviceOutcome: ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'],
+      customerSignoff: ['CUSTOMER_REVIEW'],
+      evidence: [
+        'ARRIVED',
+        'IN_PROGRESS',
+        'SCOPE_CHANGE_PENDING',
+        'CUSTOMER_APPROVED',
+        'CUSTOMER_REJECTED',
+      ],
+    });
+  });
+
+  test('every prepared write carries the version read as its expected version', () => {
+    const prepared = prepareFinding(workOrder('TECH_REVIEW', { version: 12 }), {
+      actor: TECH,
+      description: 'x',
+      observedAt: T1,
+      findings: [],
+    });
+    expect(prepared.expectedVersion).toBe(12);
+  });
+});
+
+describe('the sign-off (OD-W5-09)', () => {
+  const base = {
+    completion: completion(),
+    existing: undefined,
+    signedOffByUserId: HOMEOWNER_ID,
+    signedOffAt: T2,
+  };
+
+  test('a person may record it at the homeowner instruction, never as the signer', () => {
+    expect(
+      prepareCustomerSignoff(workOrder('CUSTOMER_REVIEW'), { ...base, recordedByUserId: STAFF_ID })
+        .input.recordedByUserId,
+    ).toBe(STAFF_ID);
+    expect(
+      codeOf(() =>
+        prepareCustomerSignoff(workOrder('CUSTOMER_REVIEW'), {
+          ...base,
+          recordedByUserId: HOMEOWNER_ID,
+        }),
+      ).details,
+    ).toEqual({ precondition: 'RECORDER_IS_SIGNER' });
+  });
+
+  test('it needs the technician completion and is recorded once', () => {
+    expect(
+      codeOf(() =>
+        prepareCustomerSignoff(workOrder('CUSTOMER_REVIEW'), { ...base, completion: undefined }),
+      ).details,
+    ).toEqual({ precondition: 'NO_TECHNICIAN_COMPLETION' });
+    expect(
+      codeOf(() =>
+        prepareCustomerSignoff(workOrder('CUSTOMER_REVIEW'), { ...base, existing: signoff() }),
+      ).code,
+    ).toBe('SERVICE_WRITE_CONFLICT');
+  });
+});
+
+describe('parts name a task of the same work order', () => {
+  test("an unknown task is the caller's error; a known one is kept", () => {
+    const t = task(1);
+    const input = {
+      actor: TECH,
+      description: 'x',
+      quantity: 1,
+      installedAt: T1,
+      parts: [],
+      tasks: [t],
+    };
+    expect(
+      prepareInstalledPart(workOrder('IN_PROGRESS'), { ...input, workTaskId: t.id }).input
+        .workTaskId,
+    ).toBe(t.id);
+    expect(() =>
+      prepareInstalledPart(workOrder('IN_PROGRESS'), { ...input, workTaskId: V1 }),
+    ).toThrow(TypeError);
+    expect(() =>
+      prepareInstalledPart(workOrder('IN_PROGRESS'), {
+        ...input,
+        tasks: [{ ...t, workOrderId: OTHER_WORK_ORDER_ID }],
+      }),
+    ).toThrow(TypeError);
+  });
+});

@@ -16,6 +16,7 @@ import {
   SERVICE_WRITE_CONFLICT,
   SERVICE_WRITE_REJECTED,
 } from '../../domain/errors/service-errors.js';
+import { SERVICE_OPEN_WORK_ORDER_EXISTS } from '../../domain/errors/service-rule-errors.js';
 
 /**
  * What the Service Execution repositories share (the `sql.ts` pattern of FIX-SUP-001 and
@@ -68,6 +69,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
 /** Constraints whose violation has its own typed conflict rather than the generic one. */
 const TYPED_CONFLICTS: ReadonlyMap<string, ErrorDefinition> = new Map([
   ['scope_changes_one_pending_per_work_order_key', SERVICE_SCOPE_CHANGE_PENDING],
+  // FIX-SVC-003 D-6, migration 0054: one open work order per service request
+  ['work_orders_one_open_per_service_request_key', SERVICE_OPEN_WORK_ORDER_EXISTS],
 ]);
 
 /** The constraint PostgreSQL named, read from the cause chain. */
@@ -90,7 +93,8 @@ export function assertTransaction(tx: unknown, operation: string): asserts tx is
 /**
  * A violation of one of the constraints a caller can meet by writing a record that already exists
  * becomes `SERVICE_WRITE_CONFLICT` (409), or its typed conflict (a second pending scope change is
- * `SERVICE_SCOPE_CHANGE_PENDING`); any other constraint violation or refused statement (a
+ * `SERVICE_SCOPE_CHANGE_PENDING`, a second open work order of a request
+ * `SERVICE_OPEN_WORK_ORDER_EXISTS`); any other constraint violation or refused statement (a
  * guard trigger included) becomes `SERVICE_WRITE_REJECTED` (500). The FIX-DATA-003 error stays as
  * `cause`; availability and serialization failures keep their own codes; anything else is
  * returned unchanged.

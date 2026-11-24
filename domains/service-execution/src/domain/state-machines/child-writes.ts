@@ -1,0 +1,290 @@
+import { AppError } from '@fixora/platform-errors';
+
+import type {
+  CustomerSignoff,
+  InstalledPart,
+  NewCompletionEvidence,
+  NewCustomerSignoff,
+  NewInstalledPart,
+  NewScopeVersion,
+  NewServiceOutcome,
+  NewTechnicianFinding,
+  NewWorkTask,
+  ServiceOutcome,
+  TechnicianCompletion,
+  TechnicianFinding,
+  WorkOrder,
+  WorkTask,
+} from '../aggregates/model.js';
+import {
+  SERVICE_SCOPE_APPROVAL_REQUIRED,
+  SERVICE_SCOPE_VERSION_STALE,
+} from '../errors/service-rule-errors.js';
+import { SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
+import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
+import {
+  type ServiceActor,
+  assertOwnRows,
+  assertWorkOrder,
+  precondition,
+  requireChildWriteState,
+  requireOwnTechnician,
+} from './common.js';
+import {
+  type ScopeHistory,
+  assertScopeHistory,
+  authorisedScopeVersion,
+  latestScopeVersion,
+} from './scope.js';
+
+/**
+ * The child-record rules of FIX-SVC-003 (decision D-12; invariants 1, 2, 3 and 6). Each `prepare*`
+ * returns the repository input and `expectedVersion`, the work-order version the caller read, which
+ * FIX-SVC-002 passes to the child write (FIX-SVC-001 D-7: compared and bumped in the same
+ * transaction). Each refuses outside the work-order states of `CHILD_WRITE_STATES`. Content checks
+ * (text bounds, quantities) stay with the repository and the database; these rules decide only
+ * whether the record may exist now and what it must point at.
+ */
+
+export interface ChildWrite<T> {
+  readonly expectedVersion: number;
+  readonly input: T;
+}
+
+const childWrite = <T>(workOrder: WorkOrder, input: T): ChildWrite<T> =>
+  Object.freeze({ expectedVersion: workOrder.version, input: Object.freeze(input) });
+
+/**
+ * Invariant 6 (and the finding history): a correction names an existing row of the same work order
+ * that nothing supersedes yet; the history stays linear. `supersedes` of `null` is a first record.
+ */
+function requireSupersedable<Row extends { readonly id: string }>(
+  rows: readonly Row[],
+  supersedes: string | null,
+  supersededBy: (row: Row) => string | null,
+): void {
+  if (supersedes === null) return;
+  if (!rows.some((r) => r.id === supersedes)) throw precondition('SUPERSEDED_ROW_UNKNOWN');
+  if (rows.some((r) => supersededBy(r) === supersedes))
+    throw precondition('ROW_ALREADY_SUPERSEDED');
+}
+
+const supersedesOf = (value: unknown, operation: string, field: string): string | null => {
+  const v = value ?? null;
+  assertThat(v === null || isUuid(v), operation, field, 'a uuid or null');
+  return v as string | null;
+};
+
+/**
+ * Invariant 1: a finding is the technician's own record, distinct from the AI preliminary diagnosis.
+ * Only the work order's technician may record one (a person, an operator or any other actor is
+ * refused); the input has no source or diagnosis field and the source type is fixed by the schema.
+ */
+export function prepareFinding(
+  workOrder: WorkOrder,
+  input: {
+    readonly actor: ServiceActor;
+    readonly description: string;
+    readonly observedAt: Date;
+    readonly supersedesFindingId?: string | null;
+    readonly findings: readonly TechnicianFinding[];
+  },
+): ChildWrite<NewTechnicianFinding> {
+  const operation = 'prepareFinding';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'finding');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  assertOwnRows(input.findings, workOrder.id, operation, 'findings');
+  const supersedes = supersedesOf(input.supersedesFindingId, operation, 'supersedesFindingId');
+  requireSupersedable(input.findings, supersedes, (f) => f.supersedesFindingId);
+  return childWrite(workOrder, {
+    technicianId,
+    description: input.description,
+    observedAt: input.observedAt,
+    supersedesFindingId: supersedes,
+  });
+}
+
+/**
+ * Decision D-8: a draft in `TECH_REVIEW` is based on the latest version (null for the first); a
+ * proposal in `IN_PROGRESS` is based on the current authorised version. Anything else would branch
+ * the history: `SERVICE_SCOPE_VERSION_STALE`. OD-W5-04: the input carries the work authorised only.
+ */
+export function prepareScopeVersion(
+  workOrder: WorkOrder,
+  input: {
+    readonly actor: ServiceActor;
+    readonly basedOnScopeVersionId: string | null;
+    readonly workDescription: string;
+    readonly scope: ScopeHistory;
+  },
+): ChildWrite<NewScopeVersion> {
+  const operation = 'prepareScopeVersion';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'scopeVersion');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  const basedOn = supersedesOf(input.basedOnScopeVersionId, operation, 'basedOnScopeVersionId');
+  const required =
+    workOrder.state === 'TECH_REVIEW'
+      ? (latestScopeVersion(input.scope.versions)?.id ?? null)
+      : authorisedScopeVersion(input.scope)?.id;
+  if (required === undefined) throw precondition('NO_AUTHORISED_SCOPE');
+  if (basedOn !== required) throw new AppError(SERVICE_SCOPE_VERSION_STALE);
+  return childWrite(workOrder, {
+    basedOnScopeVersionId: basedOn,
+    workDescription: input.workDescription,
+    authoredByTechnicianId: technicianId,
+  });
+}
+
+/**
+ * Invariant 3: a task is performed only while work is in progress and only under the current
+ * customer-approved scope version. Work under a proposal still pending, a rejected proposal or a
+ * superseded version is `SERVICE_SCOPE_APPROVAL_REQUIRED`.
+ */
+export function prepareWorkTask(
+  workOrder: WorkOrder,
+  input: {
+    readonly actor: ServiceActor;
+    readonly scopeVersionId: string;
+    readonly description: string;
+    readonly completedAt: Date;
+    readonly scope: ScopeHistory;
+  },
+): ChildWrite<NewWorkTask> {
+  const operation = 'prepareWorkTask';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'workTask');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
+  const authorised = authorisedScopeVersion(input.scope);
+  if (authorised?.id !== input.scopeVersionId) throw new AppError(SERVICE_SCOPE_APPROVAL_REQUIRED);
+  return childWrite(workOrder, {
+    scopeVersionId: input.scopeVersionId,
+    description: input.description,
+    performedByTechnicianId: technicianId,
+    completedAt: input.completedAt,
+  });
+}
+
+/**
+ * Invariants 3 and 6: a part is installed only while work is in progress; a task it names is a task
+ * of this work order; a correction supersedes an existing, not yet superseded part.
+ */
+export function prepareInstalledPart(
+  workOrder: WorkOrder,
+  input: Omit<NewInstalledPart, 'installedByTechnicianId'> & {
+    readonly actor: ServiceActor;
+    readonly parts: readonly InstalledPart[];
+    readonly tasks: readonly WorkTask[];
+  },
+): ChildWrite<NewInstalledPart> {
+  const operation = 'prepareInstalledPart';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'installedPart');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  assertOwnRows(input.parts, workOrder.id, operation, 'parts');
+  assertOwnRows(input.tasks, workOrder.id, operation, 'tasks');
+  const workTaskId = supersedesOf(input.workTaskId, operation, 'workTaskId');
+  if (workTaskId !== null && !input.tasks.some((t) => t.id === workTaskId)) {
+    throw new TypeError(`${operation}: workTaskId must name a task of this work order`);
+  }
+  const supersedes = supersedesOf(
+    input.supersedesInstalledPartId,
+    operation,
+    'supersedesInstalledPartId',
+  );
+  requireSupersedable(input.parts, supersedes, (p) => p.supersedesInstalledPartId);
+  return childWrite(workOrder, {
+    workTaskId,
+    description: input.description,
+    manufacturer: input.manufacturer ?? null,
+    modelNumber: input.modelNumber ?? null,
+    serialNumber: input.serialNumber ?? null,
+    quantity: input.quantity,
+    installedByTechnicianId: technicianId,
+    installedAt: input.installedAt,
+    supersedesInstalledPartId: supersedes,
+  });
+}
+
+/**
+ * Invariant 6: the final outcome is recorded once the work is complete and is corrected only by a
+ * new row superseding an existing, not yet superseded one. Who records it is A-9 (FIX-SVC-002).
+ */
+export function prepareServiceOutcome(
+  workOrder: WorkOrder,
+  input: NewServiceOutcome & { readonly outcomes: readonly ServiceOutcome[] },
+): ChildWrite<NewServiceOutcome> {
+  const operation = 'prepareServiceOutcome';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'serviceOutcome');
+  assertOwnRows(input.outcomes, workOrder.id, operation, 'outcomes');
+  const supersedes = supersedesOf(input.supersedesOutcomeId, operation, 'supersedesOutcomeId');
+  requireSupersedable(input.outcomes, supersedes, (o) => o.supersedesOutcomeId);
+  return childWrite(workOrder, {
+    outcomeCode: input.outcomeCode,
+    summary: input.summary ?? null,
+    recordedByActorId: input.recordedByActorId,
+    recordedAt: input.recordedAt,
+    supersedesOutcomeId: supersedes,
+  });
+}
+
+/**
+ * The homeowner's sign-off (OD-W5-09): in `CUSTOMER_REVIEW` only, of this work order's technician
+ * completion, at most once (a second is `SERVICE_WRITE_CONFLICT`, as the database's unique key). A person recording it at the homeowner's instruction is named as the
+ * recorder and is never the signer.
+ */
+export function prepareCustomerSignoff(
+  workOrder: WorkOrder,
+  input: Omit<NewCustomerSignoff, 'technicianCompletionId'> & {
+    readonly completion: TechnicianCompletion | undefined;
+    readonly existing: CustomerSignoff | undefined;
+  },
+): ChildWrite<NewCustomerSignoff> {
+  const operation = 'prepareCustomerSignoff';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'customerSignoff');
+  const completion = input.completion;
+  if (completion === undefined) throw precondition('NO_TECHNICIAN_COMPLETION');
+  assertOwnRows([completion], workOrder.id, operation, 'completion');
+  if (input.existing !== undefined) {
+    assertOwnRows([input.existing], workOrder.id, operation, 'existing');
+    throw new AppError(SERVICE_WRITE_CONFLICT);
+  }
+  assertThat(isUuid(input.signedOffByUserId), operation, 'signedOffByUserId', 'a lowercase uuid');
+  const recordedBy = supersedesOf(input.recordedByUserId, operation, 'recordedByUserId');
+  if (recordedBy !== null && recordedBy === input.signedOffByUserId) {
+    throw precondition('RECORDER_IS_SIGNER');
+  }
+  return childWrite(workOrder, {
+    technicianCompletionId: completion.id,
+    signedOffByUserId: input.signedOffByUserId,
+    recordedByUserId: recordedBy,
+    signedOffAt: input.signedOffAt,
+  });
+}
+
+/**
+ * The metadata row of a work-order evidence object (decision D-10): only while the technician is on
+ * site and the work is not complete. Size and type limits are OD-SVC-001-01's and FIX-SVC-002's.
+ */
+export function prepareEvidence(
+  workOrder: WorkOrder,
+  input: Omit<NewCompletionEvidence, 'workOrderId'>,
+): NewCompletionEvidence {
+  const operation = 'prepareEvidence';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'evidence');
+  return Object.freeze({ ...input, workOrderId: workOrder.id });
+}

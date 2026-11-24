@@ -1,0 +1,494 @@
+import { AppError } from '@fixora/platform-errors';
+
+import type {
+  CompletionEvidence,
+  CustomerSignoff,
+  NewScopeChange,
+  NewScopeConfirmation,
+  NewTechnicianCompletion,
+  NewWorkOrder,
+  ScopeChange,
+  ScopeChangeDecisionInput,
+  TechnicianCompletion,
+  WorkOrder,
+  WorkOrderChange,
+} from '../aggregates/model.js';
+import {
+  SERVICE_OPEN_WORK_ORDER_EXISTS,
+  SERVICE_SCOPE_VERSION_STALE,
+} from '../errors/service-rule-errors.js';
+import { SERVICE_SCOPE_CHANGE_PENDING } from '../errors/service-errors.js';
+import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
+import type { ScopeChangeDecision, WorkOrderState } from '../value-objects/vocabulary.js';
+import {
+  type ServiceActor,
+  type TransitionRecord,
+  assertAggregate,
+  assertInstant,
+  assertWorkOrder,
+  inputField,
+  moveTarget,
+  precondition,
+  record,
+  requireOwnTechnician,
+  requirePerson,
+} from './common.js';
+import { type CompletionConditions, requireCompletionConditions } from './completion.js';
+import {
+  type ScopeHistory,
+  assertScopeHistory,
+  authorisedScopeVersion,
+  latestScopeVersion,
+  pendingScopeChange,
+} from './scope.js';
+import {
+  SCOPE_CHANGE_MACHINE,
+  VISIT_REACHED,
+  type VisitOperation,
+  WORK_ORDER_MACHINE,
+  type WorkOrderOperation,
+  isTerminalWorkOrderState,
+} from './transitions.js';
+
+/**
+ * SERVICE-ONLY. The `WorkOrder` operations of FIX-SVC-003 (plan section 3), the scope-change branch
+ * included. Each is a pure function of the loaded work order and explicit inputs: it returns the
+ * change to save under the version it read (the FIX-SVC-001 compare-and-set) and a transition record
+ * per aggregate moved, or throws and has written nothing. No controller, job or consumer sets a
+ * work-order state: this is the only code that picks a target.
+ *
+ * Operations that also write a child record (`confirmScope`, `completeWork`) return it beside the
+ * change: the caller saves the change first, then writes the child under the work-order version the
+ * save returned, in the same transaction. Moves with no command (plan D-4) are legal operations whose
+ * triggers FIX-SVC-002 and FIX-SVC-004 decide. `CANCELLED` is entered only after a rejected scope
+ * change (OD-SVC-003-01).
+ */
+
+export interface WorkOrderResult {
+  readonly change: WorkOrderChange;
+  readonly transition: TransitionRecord;
+}
+
+function move(workOrder: WorkOrder, operation: WorkOrderOperation): WorkOrderResult {
+  assertWorkOrder(workOrder, operation);
+  const to: WorkOrderState = moveTarget(WORK_ORDER_MACHINE, workOrder.state, operation);
+  return Object.freeze({
+    change: Object.freeze({ id: workOrder.id, state: to, version: workOrder.version }),
+    transition: record(WORK_ORDER_MACHINE, operation, workOrder, workOrder.state, to),
+  });
+}
+
+// creation (decision D-6) -------------------------------------------------------------------------
+
+/**
+ * The input of `CreateWorkOrder`: refused with `SERVICE_OPEN_WORK_ORDER_EXISTS` while the request
+ * has a work order that is not `CLOSED` or `CANCELLED`. `existing` is every work order of the
+ * request; the partial unique index of migration `0054` decides a race the list cannot see.
+ */
+export function prepareWorkOrder(
+  input: NewWorkOrder,
+  existing: readonly WorkOrder[],
+): NewWorkOrder {
+  const operation = 'prepareWorkOrder';
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(isUuid(input.serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
+  assertThat(isUuid(input.assignmentId), operation, 'assignmentId', 'a lowercase uuid');
+  assertThat(isUuid(input.technicianId), operation, 'technicianId', 'a lowercase uuid');
+  assertThat(input.id === undefined || isUuid(input.id), operation, 'id', 'a lowercase uuid');
+  if (!Array.isArray(existing)) throw new TypeError(`${operation}: existing must be an array`);
+  for (const w of Array.from(existing as unknown[])) {
+    assertWorkOrder(w, operation);
+    if (w.serviceRequestId !== input.serviceRequestId) {
+      throw new TypeError(`${operation}: existing must be work orders of the same request`);
+    }
+    if (!isTerminalWorkOrderState(w.state)) throw new AppError(SERVICE_OPEN_WORK_ORDER_EXISTS);
+  }
+  return Object.freeze({
+    ...(input.id === undefined ? {} : { id: input.id }),
+    serviceRequestId: input.serviceRequestId,
+    assignmentId: input.assignmentId,
+    technicianId: input.technicianId,
+  });
+}
+
+// the chain of specification section 5 ------------------------------------------------------------
+
+/** `AcceptWorkOrder`: the work order's own technician accepts it. */
+export function acceptWorkOrder(
+  workOrder: WorkOrder,
+  input: { readonly actor: ServiceActor },
+): WorkOrderResult {
+  const result = move(workOrder, 'acceptWorkOrder');
+  requireOwnTechnician(workOrder, inputField(input, 'actor'), 'acceptWorkOrder');
+  return result;
+}
+
+/** No command (A-2): the technician begins reviewing the brief. Trigger: FIX-SVC-002. */
+export const beginTechnicianReview = (workOrder: WorkOrder): WorkOrderResult =>
+  move(workOrder, 'beginTechnicianReview');
+
+export interface ConfirmScopeInput {
+  readonly actor: ServiceActor;
+  /** The version the technician confirms: must be the latest (decision D-8). */
+  readonly scopeVersionId: string;
+  readonly scope: ScopeHistory;
+  readonly confirmedAt: Date;
+}
+
+export interface ConfirmScopeResult extends WorkOrderResult {
+  /** Written after the change is saved, under the version the save returned. */
+  readonly confirmation: NewScopeConfirmation;
+}
+
+/**
+ * `ConfirmScope` (invariant 2, OD-W5-03): the work order's own technician confirms the latest scope
+ * version. An older version is `SERVICE_SCOPE_VERSION_STALE`; no version is `NO_SCOPE_VERSION`.
+ */
+export function confirmScope(workOrder: WorkOrder, input: ConfirmScopeInput): ConfirmScopeResult {
+  const operation = 'confirmScope';
+  const result = move(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  assertThat(isUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a lowercase uuid');
+  assertInstant(input.confirmedAt, operation, 'confirmedAt');
+  const latest = latestScopeVersion(input.scope.versions);
+  if (latest === undefined) throw precondition('NO_SCOPE_VERSION');
+  if (latest.id !== input.scopeVersionId) throw new AppError(SERVICE_SCOPE_VERSION_STALE);
+  return Object.freeze({
+    ...result,
+    confirmation: Object.freeze({
+      scopeVersionId: latest.id,
+      confirmedByTechnicianId: technicianId,
+      confirmedAt: input.confirmedAt,
+    }),
+  });
+}
+
+/**
+ * Decision D-3 (outline G-8): the Fulfillment appointment fact the caller read through the port.
+ * Fulfillment owns the visit; the work order follows it.
+ */
+export interface VisitFact {
+  readonly assignmentId: string;
+  /** The Fulfillment appointment state, as read. Anything not listed in `VISIT_REACHED` refuses. */
+  readonly appointmentState: string;
+}
+
+function visitMove(
+  workOrder: WorkOrder,
+  operation: VisitOperation,
+  visit: unknown,
+): WorkOrderResult {
+  const result = move(workOrder, operation);
+  assertThat(isRecord(visit), operation, 'visit', 'a visit fact');
+  const fact = visit as Record<string, unknown>;
+  if (fact.assignmentId !== workOrder.assignmentId) {
+    throw new TypeError(`${operation}: visit must be the work order's own assignment`);
+  }
+  const reached: readonly string[] = VISIT_REACHED[operation];
+  if (typeof fact.appointmentState !== 'string' || !reached.includes(fact.appointmentState)) {
+    throw precondition('VISIT_NOT_REACHED');
+  }
+  return result;
+}
+
+/** No command: the appointment is scheduled (or further). Trigger: FIX-SVC-002 after `confirmScope`. */
+export const recordVisitScheduled = (workOrder: WorkOrder, input: { readonly visit: VisitFact }) =>
+  visitMove(workOrder, 'recordVisitScheduled', inputField(input, 'visit'));
+
+/** No command: the technician is on the way (or has arrived). Trigger: the FIX-SVC-004 consumer. */
+export const recordTechnicianEnRoute = (
+  workOrder: WorkOrder,
+  input: { readonly visit: VisitFact },
+) => visitMove(workOrder, 'recordTechnicianEnRoute', inputField(input, 'visit'));
+
+/** Section 10 `TECHNICIAN_ARRIVED`: the technician has arrived. Trigger: the FIX-SVC-004 consumer. */
+export const recordTechnicianArrived = (
+  workOrder: WorkOrder,
+  input: { readonly visit: VisitFact },
+) => visitMove(workOrder, 'recordTechnicianArrived', inputField(input, 'visit'));
+
+/** `StartWork`: the work order's own technician starts the confirmed work. */
+export function startWork(
+  workOrder: WorkOrder,
+  input: { readonly actor: ServiceActor },
+): WorkOrderResult {
+  const result = move(workOrder, 'startWork');
+  requireOwnTechnician(workOrder, inputField(input, 'actor'), 'startWork');
+  return result;
+}
+
+export interface CompleteWorkInput {
+  readonly actor: ServiceActor;
+  /** The governed configuration (OD-W5-08), or null while none is supplied: then refused. */
+  readonly conditions: CompletionConditions | null;
+  /** Every evidence object of the work order. */
+  readonly evidence: readonly CompletionEvidence[];
+  readonly completedAt: Date;
+}
+
+export interface CompleteWorkResult extends WorkOrderResult {
+  /** Written after the change is saved, under the version the save returned. */
+  readonly completion: NewTechnicianCompletion;
+  /** The configuration applied, for the caller's audit. */
+  readonly conditionsApplied: CompletionConditions;
+}
+
+/** `CompleteWork` (invariant 5): the configured evidence conditions must hold (decision D-7). */
+export function completeWork(workOrder: WorkOrder, input: CompleteWorkInput): CompleteWorkResult {
+  const operation = 'completeWork';
+  const result = move(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  assertInstant(input.completedAt, operation, 'completedAt');
+  const conditionsApplied = requireCompletionConditions(
+    input.conditions,
+    input.evidence,
+    workOrder.id,
+    operation,
+  );
+  return Object.freeze({
+    ...result,
+    completion: Object.freeze({
+      completedByTechnicianId: technicianId,
+      completedAt: input.completedAt,
+    }),
+    conditionsApplied,
+  });
+}
+
+/** No command (OD-W5-09: no trigger in the alpha; the work order stays COMPLETED). */
+export function openCustomerReview(
+  workOrder: WorkOrder,
+  input: { readonly completion: TechnicianCompletion | undefined },
+): WorkOrderResult {
+  const operation = 'openCustomerReview';
+  const result = move(workOrder, operation);
+  const completion = inputField(input, 'completion') as TechnicianCompletion | undefined;
+  if (completion === undefined) throw precondition('NO_TECHNICIAN_COMPLETION');
+  assertThat(
+    isRecord(completion) && completion.workOrderId === workOrder.id,
+    operation,
+    'completion',
+    "the work order's own completion",
+  );
+  return result;
+}
+
+/**
+ * `CloseWorkOrder`: needs a recorded sign-off of this work order. Closing a work order nobody signed
+ * off is OD-W5-09's open part and is not offered (fail closed).
+ */
+export function closeWorkOrder(
+  workOrder: WorkOrder,
+  input: { readonly signoff: CustomerSignoff | undefined },
+): WorkOrderResult {
+  const operation = 'closeWorkOrder';
+  const result = move(workOrder, operation);
+  const signoff = inputField(input, 'signoff') as CustomerSignoff | undefined;
+  if (signoff === undefined) throw precondition('NO_CUSTOMER_SIGNOFF');
+  assertThat(
+    isRecord(signoff) && signoff.workOrderId === workOrder.id,
+    operation,
+    'signoff',
+    "the work order's own sign-off",
+  );
+  return result;
+}
+
+// the scope-change branch ---------------------------------------------------------------------------
+
+export interface RequestScopeChangeInput {
+  readonly actor: ServiceActor;
+  /** The proposal, already appended (decision D-8): the latest version, based on the authorised one. */
+  readonly proposedScopeVersionId: string;
+  readonly scope: ScopeHistory;
+  readonly requestedAt: Date;
+  readonly id?: string;
+}
+
+export interface RequestScopeChangeResult extends WorkOrderResult {
+  readonly scopeChange: NewScopeChange;
+}
+
+/**
+ * `RequestScopeChange` (OD-W5-03, OD-W5-06): the work order's own technician proposes the latest
+ * scope version, based on the current authorised one. The change is created `PENDING`; nothing
+ * auto-approves it. A second pending change is `SERVICE_SCOPE_CHANGE_PENDING`.
+ */
+export function requestScopeChange(
+  workOrder: WorkOrder,
+  input: RequestScopeChangeInput,
+): RequestScopeChangeResult {
+  const operation = 'requestScopeChange';
+  const result = move(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  assertThat(isUuid(input.proposedScopeVersionId), operation, 'proposedScopeVersionId', 'a uuid');
+  assertThat(input.id === undefined || isUuid(input.id), operation, 'id', 'a lowercase uuid');
+  assertInstant(input.requestedAt, operation, 'requestedAt');
+  if (pendingScopeChange(input.scope) !== undefined)
+    throw new AppError(SERVICE_SCOPE_CHANGE_PENDING);
+  const base = authorisedScopeVersion(input.scope);
+  if (base === undefined) throw precondition('NO_AUTHORISED_SCOPE');
+  const proposed = latestScopeVersion(input.scope.versions);
+  if (
+    proposed?.id !== input.proposedScopeVersionId ||
+    proposed.id === base.id ||
+    proposed.basedOnScopeVersionId !== base.id
+  ) {
+    throw new AppError(SERVICE_SCOPE_VERSION_STALE);
+  }
+  if (input.scope.changes.some((c) => c.proposedScopeVersionId === proposed.id)) {
+    throw precondition('SCOPE_VERSION_ALREADY_PROPOSED');
+  }
+  return Object.freeze({
+    ...result,
+    scopeChange: Object.freeze({
+      ...(input.id === undefined ? {} : { id: input.id }),
+      workOrderId: workOrder.id,
+      baseScopeVersionId: base.id,
+      proposedScopeVersionId: proposed.id,
+      requestedByTechnicianId: technicianId,
+      requestedAt: input.requestedAt,
+    }),
+  });
+}
+
+export interface DecideScopeChangeInput {
+  /** The deciding person, authenticated; who may decide (OD-W5-05) is FIX-SVC-002's authorization. */
+  readonly actor: ServiceActor;
+  /** The change version the person saw (decision D-14). */
+  readonly expectedChangeVersion: number;
+  /** The proposed scope version the person saw (decision D-14). */
+  readonly proposedScopeVersionId: string;
+  readonly scope: ScopeHistory;
+  readonly decidedAt: Date;
+}
+
+export interface DecideScopeChangeResult {
+  readonly change: WorkOrderChange;
+  readonly decision: ScopeChangeDecisionInput;
+  /** The work-order record first, then the scope-change record. */
+  readonly transitions: readonly [TransitionRecord, TransitionRecord];
+}
+
+function decide(
+  workOrder: WorkOrder,
+  scopeChange: ScopeChange,
+  input: DecideScopeChangeInput,
+  operation: 'approveScopeChange' | 'rejectScopeChange',
+  status: ScopeChangeDecision,
+): DecideScopeChangeResult {
+  const woResult = move(workOrder, operation);
+  assertAggregate(scopeChange, operation, 'scopeChange');
+  if (scopeChange.workOrderId !== workOrder.id) {
+    throw new TypeError(`${operation}: scopeChange must be the work order's own`);
+  }
+  const changeTo = moveTarget(SCOPE_CHANGE_MACHINE, scopeChange.status, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const userId = requirePerson(input.actor, operation);
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  assertThat(
+    Number.isSafeInteger(input.expectedChangeVersion),
+    operation,
+    'expectedChangeVersion',
+    'an integer',
+  );
+  assertThat(isUuid(input.proposedScopeVersionId), operation, 'proposedScopeVersionId', 'a uuid');
+  assertInstant(input.decidedAt, operation, 'decidedAt');
+  assertInstant(scopeChange.requestedAt, operation, 'scopeChange.requestedAt');
+  // invariant 4: the person decides exactly the change and the version they saw, on the current scope
+  if (
+    input.expectedChangeVersion !== scopeChange.version ||
+    input.proposedScopeVersionId !== scopeChange.proposedScopeVersionId ||
+    authorisedScopeVersion(input.scope)?.id !== scopeChange.baseScopeVersionId
+  ) {
+    throw new AppError(SERVICE_SCOPE_VERSION_STALE);
+  }
+  if (input.decidedAt.getTime() < scopeChange.requestedAt.getTime()) {
+    throw precondition('DECISION_BEFORE_REQUEST');
+  }
+  const transitions: readonly [TransitionRecord, TransitionRecord] = [
+    woResult.transition,
+    record(SCOPE_CHANGE_MACHINE, operation, scopeChange, scopeChange.status, changeTo),
+  ];
+  return Object.freeze({
+    change: woResult.change,
+    decision: Object.freeze({
+      id: scopeChange.id,
+      status,
+      decidedByUserId: userId,
+      decidedAt: input.decidedAt,
+      version: input.expectedChangeVersion,
+    }),
+    transitions: Object.freeze(transitions),
+  });
+}
+
+/** `ApproveScopeChange` (invariants 2 and 4): the change and the work order move together. */
+export const approveScopeChange = (
+  workOrder: WorkOrder,
+  scopeChange: ScopeChange,
+  input: DecideScopeChangeInput,
+): DecideScopeChangeResult =>
+  decide(workOrder, scopeChange, input, 'approveScopeChange', 'APPROVED');
+
+/** `RejectScopeChange`: the change and the work order move together; the work stays unauthorised. */
+export const rejectScopeChange = (
+  workOrder: WorkOrder,
+  scopeChange: ScopeChange,
+  input: DecideScopeChangeInput,
+): DecideScopeChangeResult =>
+  decide(workOrder, scopeChange, input, 'rejectScopeChange', 'REJECTED');
+
+/** No command: work resumes under the newly approved scope. Trigger: FIX-SVC-002. */
+export function resumeApprovedWork(
+  workOrder: WorkOrder,
+  input: { readonly scope: ScopeHistory },
+): WorkOrderResult {
+  const operation = 'resumeApprovedWork';
+  const result = move(workOrder, operation);
+  const scope = inputField(input, 'scope');
+  assertScopeHistory(scope, workOrder.id, operation);
+  if (pendingScopeChange(scope) !== undefined) throw precondition('SCOPE_CHANGE_STILL_PENDING');
+  return result;
+}
+
+export interface AfterRejectionInput {
+  /** The technician who recorded the choice: the work order's own (OD-W5-06). */
+  readonly chosenBy: ServiceActor;
+  /** The person who confirmed it (OD-W5-06). */
+  readonly confirmedBy: ServiceActor;
+  readonly scope: ScopeHistory;
+}
+
+export interface AfterRejectionResult extends WorkOrderResult {
+  readonly chosenByTechnicianId: string;
+  readonly confirmedByUserId: string;
+}
+
+function afterRejection(
+  workOrder: WorkOrder,
+  input: AfterRejectionInput,
+  operation: 'resumeAfterRejection' | 'cancelAfterRejection',
+): AfterRejectionResult {
+  const result = move(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const chosenByTechnicianId = requireOwnTechnician(workOrder, input.chosenBy, operation);
+  const confirmedByUserId = requirePerson(input.confirmedBy, operation, 'confirmedBy');
+  assertScopeHistory(input.scope, workOrder.id, operation);
+  if (pendingScopeChange(input.scope) !== undefined)
+    throw precondition('SCOPE_CHANGE_STILL_PENDING');
+  return Object.freeze({ ...result, chosenByTechnicianId, confirmedByUserId });
+}
+
+/** OD-W5-06: after a rejection, work resumes on the last approved scope (technician records, a person confirms). */
+export const resumeAfterRejection = (workOrder: WorkOrder, input: AfterRejectionInput) =>
+  afterRejection(workOrder, input, 'resumeAfterRejection');
+
+/** OD-W5-06: after a rejection, the work order is cancelled (technician records, a person confirms). */
+export const cancelAfterRejection = (workOrder: WorkOrder, input: AfterRejectionInput) =>
+  afterRejection(workOrder, input, 'cancelAfterRejection');
