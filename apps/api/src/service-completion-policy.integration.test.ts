@@ -1,0 +1,226 @@
+import { randomUUID } from 'node:crypto';
+
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import type { Transaction } from '@fixora/platform-database';
+import { runWithContext } from '@fixora/platform-observability';
+import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
+import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
+import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
+import { type Person, SupplyWorld } from './test-support/supply-world.js';
+
+/**
+ * FIX-SVC-002 review M4 (ADR-0010 PE-22; OD-W5-08): `CompleteWork` evaluates the declared policy
+ * `service.completion-evidence` through the REAL Trust & Risk machinery, as the deployables declare
+ * it. Declaring opens nothing: with no active version completion is refused and reaches a person;
+ * a version authored, approved by a second person and activated through Trust & Risk's own commands
+ * (the values here are test values: OD-W5-08's list is not supplied) gates it, and the recorded
+ * decision's id is kept with the completion.
+ */
+const REASON = 'Reviewed at the policy board';
+const creator = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1f' };
+const approver = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e30' };
+
+describe('FIX-SVC-002 review M4: completion behind the real completion evidence policy', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let world: SupplyWorld;
+  let technician: Person;
+  let technicianId = '';
+  let staff: Person;
+  let owner: { principal: Principal; userId: string; householdId: string };
+  let propertyId = '';
+  const store = createMemoryObjectStore({ ttlSeconds: 900 });
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      a().database.transaction(work),
+    );
+
+  async function activate(values: Record<string, number>): Promise<void> {
+    const risk = a().risk.commands;
+    const created = await inTx((tx) =>
+      risk.createPolicyVersion(tx, {
+        policyName: 'service.completion-evidence',
+        scope: {},
+        values,
+        effectiveFrom: null,
+        effectiveTo: null,
+        actor: creator,
+      }),
+    );
+    const validated = await inTx((tx) =>
+      risk.validatePolicyVersion(tx, {
+        versionId: created.policy_version_id,
+        expectedVersion: created.version,
+        actor: creator,
+      }),
+    );
+    const approved = await inTx((tx) =>
+      risk.approvePolicyVersion(tx, {
+        versionId: created.policy_version_id,
+        expectedVersion: validated.version,
+        reason: REASON,
+        environment: 'staging',
+        approverIsSoleHolder: false,
+        actor: approver,
+      }),
+    );
+    const active = await inTx((tx) =>
+      risk.activatePolicyVersion(tx, {
+        versionId: approved.policy_version_id,
+        expectedVersion: approved.version,
+        reason: REASON,
+        actor: approver,
+      }),
+    );
+    expect(active.state).toBe('ACTIVE');
+  }
+
+  beforeAll(async () => {
+    api = await startIdentityApi({
+      declared: createDeclaredPolicies([...SERVICE_POLICY_DEFINITIONS]),
+      serviceExecution: {
+        policy: 'real',
+        objectStore: store,
+        evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
+      },
+    });
+    world = new SupplyWorld(a());
+    await world.start();
+    staff = world.reviewer;
+    const company = await world.company();
+    technician = company.tech;
+    technicianId = randomUUID();
+    await world.sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [technicianId, company.id, technician.userId],
+    );
+    owner = await homeowner(a());
+    const property = await createPropertyCall(a(), owner.principal, owner.householdId);
+    propertyId = String(property.data.property_id);
+    await grantHousehold(a(), propertyId, owner.householdId);
+  }, 180_000);
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  const call = (operationId: string, path: string, principal: Principal, body: unknown = {}) =>
+    a().call({
+      operationId,
+      method: 'POST',
+      path: `/api/v1${path}`,
+      principal,
+      key: randomUUID(),
+      body,
+    });
+  const data = (response: { body: unknown }) =>
+    (response.body as { data: Record<string, { id: string; version: number; state: string }> })
+      .data;
+
+  test('no active version refuses for a person; an active version allows once its evidence is met and the decision id is kept', async () => {
+    const requestId = randomUUID();
+    await world.sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
+      [requestId, owner.userId, propertyId, randomUUID()],
+    );
+    const candidateId = randomUUID();
+    await world.sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidateId, requestId, technicianId],
+    );
+    const assignmentId = randomUUID();
+    await world.sql(
+      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [assignmentId, candidateId, requestId, technicianId],
+    );
+    await world.sql(
+      `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now(), now() + interval '2 hours', now(), now())`,
+      [randomUUID(), requestId, assignmentId, technicianId],
+    );
+    const made = data(
+      await call('createWorkOrder', '/manage/work-orders', staff.principal, {
+        assignment_id: assignmentId,
+      }),
+    ).work_order;
+    const id = made?.id ?? '';
+    let version = made?.version ?? 0;
+    const step = async (
+      operationId: string,
+      suffix: string,
+      body: Record<string, unknown> = {},
+    ) => {
+      const response = await call(
+        operationId,
+        `/technician/work-orders/${id}${suffix}`,
+        technician.principal,
+        { expected_version: version, ...body },
+      );
+      expect(response.status, JSON.stringify(response.body)).toBeLessThan(300);
+      version = data(response).work_order?.version ?? version;
+      return response;
+    };
+    await step('acceptWorkOrder', '/accept');
+    await step('confirmScope', '/scope/confirm', { work_description: 'Clear the line.' });
+    await step('startWork', '/start');
+    const complete = () =>
+      call('completeWork', `/technician/work-orders/${id}/complete`, technician.principal, {
+        expected_version: version,
+      });
+    const refusedNone = await complete();
+    expect([
+      refusedNone.status,
+      (refusedNone.body as { error: { code: string } }).error.code,
+    ]).toEqual([422, 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED']);
+    await activate({
+      minimumBeforeCount: 0,
+      minimumAfterCount: 1,
+      minimumScopeChangeCount: 0,
+      minimumCompletionCount: 0,
+    });
+    const short = await complete();
+    expect(short.body).toMatchObject({
+      error: {
+        code: 'SERVICE_COMPLETION_CONDITIONS_NOT_MET',
+        details: { missing_kinds: ['AFTER'] },
+      },
+    });
+    const asked = await call(
+      'requestCompletionEvidenceUpload',
+      `/technician/work-orders/${id}/evidence`,
+      technician.principal,
+      { evidence_kind: 'AFTER', content_type: 'image/jpeg', size_bytes: 10 },
+    );
+    const evidenceId = data(asked).evidence?.id ?? '';
+    store.put(`work-orders/${id}/after/${evidenceId}`, {
+      contentType: 'image/jpeg',
+      sizeBytes: 10,
+    });
+    await call(
+      'attachCompletionEvidence',
+      `/technician/work-orders/${id}/evidence/${evidenceId}/attach`,
+      technician.principal,
+    );
+    const done = await complete();
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(data(done).work_order?.state).toBe('COMPLETED');
+    const rows = await world.sql(
+      `SELECT c.policy_decision_id::text AS stored, d.id::text AS decided
+         FROM service.technician_completions c
+         JOIN risk.policy_decisions d ON d.id = c.policy_decision_id
+        WHERE c.work_order_id = $1`,
+      [id],
+    );
+    expect(rows).toHaveLength(1);
+  });
+});

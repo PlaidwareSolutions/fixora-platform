@@ -209,6 +209,31 @@ export interface RequestFacts {
   readonly postalCode: string | null;
 }
 
+/**
+ * What Service Execution reads about an assignment (FIX-SVC-002 plan D-12; specification section 11
+ * of Service Execution: "Fulfillment for assignment/appointment context"), through the port it
+ * declares and the composition root implements over this lookup. Ids, an instant and a state only.
+ */
+export interface AssignmentContextFacts {
+  readonly assignmentId: string;
+  readonly serviceRequestId: string;
+  readonly technicianId: string;
+  /** When the assignment was made: a reassignment is an assignment made after another ended. */
+  readonly assignedAt: Date;
+  /**
+   * When the assignment ended; `null` while live. Fulfillment stores no end REASON (migration 0041:
+   * nothing defined one): a cancellation and, once built, the GAP-2 takeover both only set it.
+   */
+  readonly endedAt: Date | null;
+  /** The state of the assignment's service request, as stored. */
+  readonly serviceRequestState: string;
+  /**
+   * The assignment's live appointment: its newest appointment that a reschedule has not retired
+   * (`RESCHEDULED`), with its state as stored; `null` when it has none.
+   */
+  readonly liveAppointment: { readonly appointmentId: string; readonly state: string } | null;
+}
+
 /** What a route needs about an appointment BEFORE its transaction opens; never returned to a client. */
 export interface AppointmentFacts {
   readonly id: string;
@@ -349,6 +374,10 @@ export interface FulfillmentApplication {
     readonly technicianOfOffer: (id: string) => Promise<string | undefined>;
     readonly technicianOfAppointment: (id: string) => Promise<string | undefined>;
     readonly technicianOfRequest: (requestId: string) => Promise<string | undefined>;
+    /** FIX-SVC-002: an assignment, its end and its live appointment; `undefined` when unknown. */
+    readonly assignmentContext: (
+      assignmentId: string,
+    ) => Promise<AssignmentContextFacts | undefined>;
   };
   /** The transition sink in use, so a composition test can pin it (guard G-2). */
   readonly transitionSink: TransitionSink;
@@ -472,6 +501,35 @@ export function composeFulfillmentApplication(
       return deps.database.transaction(
         async (tx) => (await runtime.assignments.loadActiveAssignment(tx, requestId))?.technicianId,
       );
+    },
+    assignmentContext: async (assignmentId: string) => {
+      if (deps.database === undefined || !isUuid(assignmentId)) return undefined;
+      return deps.database.transaction(async (tx) => {
+        const assignment = await runtime.assignments.loadAssignment(tx, assignmentId);
+        if (assignment === undefined) return undefined;
+        const request = await runtime.requests.loadServiceRequest(tx, assignment.serviceRequestId);
+        if (request === undefined) return undefined;
+        const appointments = await runtime.appointments.listAppointmentsForRequest(
+          tx,
+          assignment.serviceRequestId,
+        );
+        const live = appointments
+          .filter((a) => a.assignmentId === assignment.id && a.state !== 'RESCHEDULED')
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+          .at(-1);
+        return Object.freeze({
+          assignmentId: assignment.id,
+          serviceRequestId: assignment.serviceRequestId,
+          technicianId: assignment.technicianId,
+          assignedAt: assignment.assignedAt,
+          endedAt: assignment.endedAt,
+          serviceRequestState: request.state,
+          liveAppointment:
+            live === undefined
+              ? null
+              : Object.freeze({ appointmentId: live.id, state: live.state }),
+        });
+      });
     },
     requestFacts: async (id: string) => {
       if (deps.database === undefined || !isUuid(id)) return undefined;

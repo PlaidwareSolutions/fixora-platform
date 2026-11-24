@@ -14,6 +14,7 @@ import {
   STAFF_ID,
   T0,
   T1,
+  T2,
   TECH,
   TECH_ID,
   V1,
@@ -48,7 +49,9 @@ import {
   resumeAfterRejection,
   resumeApprovedWork,
   startWork,
+  supersedeWorkOrder,
 } from './work-order-operations.js';
+import { SUPERSEDABLE_STATES } from './transitions.js';
 
 /** The guards of each work-order operation beyond the table (plan sections 3 and 4). */
 
@@ -416,5 +419,107 @@ describe('prepareWorkOrder (D-6)', () => {
         [workOrder('CLOSED', { serviceRequestId: ASSIGNMENT_ID })],
       ),
     ).toThrow(TypeError);
+  });
+});
+
+describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
+  const NEW_ASSIGNMENT = '00000000-0000-4000-8000-000000000022';
+  const reassignment = {
+    assignmentId: NEW_ASSIGNMENT,
+    serviceRequestId: REQUEST_ID,
+    assignedAt: T1,
+  };
+  const ended = { assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 }, reassignment };
+
+  test.each([...SUPERSEDABLE_STATES])(
+    'from %s, an ended assignment closes the work order as CANCELLED',
+    (state) => {
+      const result = supersedeWorkOrder(workOrder(state), ended);
+      expect(result).toEqual({
+        change: { id: WORK_ORDER_ID, state: 'CANCELLED', version: 7 },
+        transition: {
+          aggregate: 'WorkOrder',
+          operation: 'supersedeWorkOrder',
+          aggregateId: WORK_ORDER_ID,
+          versionRead: 7,
+          from: state,
+          to: 'CANCELLED',
+        },
+        assignmentEndedAt: T1,
+      });
+    },
+  );
+
+  test('a live assignment is no reason: ASSIGNMENT_NOT_ENDED, whatever the state', () => {
+    for (const endedAt of [null, undefined]) {
+      expect(
+        codeOf(() =>
+          supersedeWorkOrder(workOrder('ARRIVED'), {
+            assignment: { assignmentId: ASSIGNMENT_ID, endedAt: endedAt as unknown as null },
+            reassignment,
+          }),
+        ),
+      ).toEqual({
+        code: 'SERVICE_PRECONDITION_NOT_MET',
+        details: { precondition: 'ASSIGNMENT_NOT_ENDED' },
+      });
+    }
+  });
+
+  test('IN_PROGRESS and every later state stay refused even with an ended assignment', () => {
+    const later = WORK_ORDER_STATES.filter(
+      (s) => !(SUPERSEDABLE_STATES as readonly string[]).includes(s),
+    );
+    expect(later).toContain('IN_PROGRESS');
+    for (const state of later) {
+      expect(codeOf(() => supersedeWorkOrder(workOrder(state), ended)).code, state).toBe(
+        'SERVICE_INVALID_STATE_TRANSITION',
+      );
+    }
+  });
+
+  test("the fact must be the work order's own assignment and a valid instant", () => {
+    expect(() =>
+      supersedeWorkOrder(workOrder('CREATED'), {
+        assignment: { assignmentId: APPOINTMENT_ID, endedAt: T1 },
+        reassignment,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      supersedeWorkOrder(workOrder('CREATED'), {
+        assignment: { assignmentId: ASSIGNMENT_ID, endedAt: new Date('x') },
+        reassignment,
+      }),
+    ).toThrow(TypeError);
+    expect(() => supersedeWorkOrder(workOrder('CREATED'), {} as unknown as typeof ended)).toThrow(
+      TypeError,
+    );
+  });
+
+  test('review M2, the interim predicate: an ended assignment alone is no reason; the request must have been reassigned after the end', () => {
+    const refusal = (next: typeof reassignment) =>
+      codeOf(() =>
+        supersedeWorkOrder(workOrder('ARRIVED'), {
+          assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 },
+          reassignment: next,
+        }),
+      );
+    const notReassigned = {
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'NOT_REASSIGNED' },
+    };
+    // the same assignment, another request, or an assignment made before the end
+    expect(refusal({ ...reassignment, assignmentId: ASSIGNMENT_ID })).toEqual(notReassigned);
+    expect(refusal({ ...reassignment, serviceRequestId: OTHER_WORK_ORDER_ID })).toEqual(
+      notReassigned,
+    );
+    expect(refusal({ ...reassignment, assignedAt: T0 })).toEqual(notReassigned);
+    // made at or after the end: superseded
+    expect(
+      supersedeWorkOrder(workOrder('ARRIVED'), {
+        assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 },
+        reassignment: { ...reassignment, assignedAt: T2 },
+      }).change.state,
+    ).toBe('CANCELLED');
   });
 });

@@ -763,6 +763,11 @@ export const EVIDENCE_LIMIT_KEYS = Object.freeze([
   'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES',
   'SUPPLY_EVIDENCE_MAX_SIZE_BYTES',
 ]);
+/** The two work-order evidence keys of OD-SVC-001-01 (FIX-SVC-002), carried by `fixora-api` only. */
+export const WORK_ORDER_EVIDENCE_LIMIT_KEYS = Object.freeze([
+  'SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES',
+  'SERVICE_EVIDENCE_MAX_SIZE_BYTES',
+]);
 /** Mirror of `CONTENT_TYPE_VALUE` in settings.ts (the source of truth). */
 const CONTENT_TYPE_VALUE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 
@@ -871,6 +876,20 @@ function checkCrossField(service, variables) {
     }
     if ((variables.DIAGNOSIS_AI_PROVIDER ?? 'none') !== 'none') {
       fail('DIAGNOSIS_PROCESSING is on with an AI provider selected (FIX-DIAG-009 D-5)');
+    }
+  }
+  // FIX-SVC-002 (OD-SVC-001-01): the two work-order evidence keys are set together or not at all,
+  // with the same type-list rules. MIRROR: `limitPairFrom` in apps/api/src/config.ts.
+  together(WORK_ORDER_EVIDENCE_LIMIT_KEYS);
+  const workOrderTypes = variables.SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES;
+  if (workOrderTypes !== undefined) {
+    const types = workOrderTypes.split(',').map((type) => type.trim());
+    if (!types.every((type) => CONTENT_TYPE_VALUE.test(type))) {
+      fail(
+        'SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES must be a comma-separated list of lower-case type/subtype values',
+      );
+    } else if (new Set(types).size !== types.length) {
+      fail('SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES must not repeat a type');
     }
   }
   const health = int('API_HEALTH_CHECK_TIMEOUT_MS');

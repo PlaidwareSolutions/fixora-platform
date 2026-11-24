@@ -21,13 +21,14 @@ describe('FIX-SVC-001 D-21: the source touches only the service schema', () => {
     expect(sources.some((s) => s.name.startsWith('domain/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('infrastructure/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('contracts/'))).toBe(true);
+    expect(sources.some((s) => s.name.startsWith('application/'))).toBe(true);
   });
 
   test('no source names another schema, changes the search_path or touches a table outside service', () => {
     for (const { name, text } of sources) expect(boundaryFindings(text), name).toEqual([]);
   });
 
-  test('the sources import only own modules, the platform and node:crypto', () => {
+  test('the sources import only own modules, the allowed platform packages and node:crypto', () => {
     for (const { name, text } of sources) expect(importFindings(text), name).toEqual([]);
   });
 

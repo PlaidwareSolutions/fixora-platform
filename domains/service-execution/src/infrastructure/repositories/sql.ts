@@ -60,6 +60,11 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'completion_evidence_deleted_fixed',
   'technician_completions_pkey',
   'technician_completions_work_order_key',
+  // the rejection-path migration (FIX-SVC-002 review M3): one choice per rejected change; a choice is fixed, a confirmation once
+  'rejection_path_choices_pkey',
+  'rejection_path_choices_scope_change_key',
+  'rejection_path_choices_fixed',
+  'rejection_path_choices_confirmation_fixed',
   'customer_signoffs_pkey',
   'customer_signoffs_work_order_key',
   'service_outcomes_pkey',

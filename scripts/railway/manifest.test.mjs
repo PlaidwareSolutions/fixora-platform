@@ -464,6 +464,34 @@ describe('deploy/railway/development.json', () => {
     }
   });
 
+  test('the decided OD-SVC-001-01 work-order evidence limits are identical in both manifests and carried by fixora-api only (FIX-SVC-002)', () => {
+    const decided = {
+      SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: 'image/jpeg,image/png,image/heic',
+      SERVICE_EVIDENCE_MAX_SIZE_BYTES: '20971520',
+    };
+    for (const file of ['development.json', 'staging.json']) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      const evidence = (name) =>
+        Object.fromEntries(
+          Object.entries(byName(manifest, name).variables).filter(([key]) =>
+            key.startsWith('SERVICE_EVIDENCE_'),
+          ),
+        );
+      assert.deepEqual(evidence('fixora-api'), decided, `${file} fixora-api`);
+      assert.deepEqual(evidence('fixora-ai-worker'), {}, `${file} fixora-ai-worker`);
+    }
+  });
+
+  test('refuses a partial set of the work-order evidence limits, and a repeated type', () => {
+    const partial = copy();
+    delete byName(partial, 'fixora-api').variables.SERVICE_EVIDENCE_MAX_SIZE_BYTES;
+    assert.deepEqual(findingsOf(partial), ['RAILWAY_VARIABLE_INVALID fixora-api']);
+    const repeated = copy();
+    byName(repeated, 'fixora-api').variables.SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES =
+      'image/png,image/png';
+    assert.deepEqual(findingsOf(repeated), ['RAILWAY_VARIABLE_INVALID fixora-api']);
+  });
+
   test('refuses a partial set of the credential document limits', () => {
     const manifest = copy();
     delete byName(manifest, 'fixora-api').variables.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;

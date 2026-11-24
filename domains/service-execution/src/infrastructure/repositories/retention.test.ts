@@ -15,14 +15,18 @@ import { describe, expect, test } from 'vitest';
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-const file = readdirSync(migrations).find((name) => name.endsWith('_service-foundation.sql'));
-const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+// every migration this domain owns (FIX-SVC-001's foundation, FIX-SVC-002's rejection path, ...)
+const sql = readdirSync(migrations)
+  .filter((name) => name.endsWith('.sql'))
+  .map((name) => readFileSync(`${migrations}${name}`, 'utf8'))
+  .filter((text) => /^-- owner: service-execution$/m.test(text))
+  .join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (service\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const service = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('service.'));
 
 describe('FIX-SVC-001 D-14: one deferred retention class per service table', () => {
-  test('the migration creates the twelve tables', () => {
-    expect(tables).toHaveLength(12);
+  test('the migrations create the thirteen tables (the rejection-path migration adds the choices)', () => {
+    expect(tables).toHaveLength(13);
   });
 
   test('every table has exactly one class, and every service class names a table of the migration', () => {
