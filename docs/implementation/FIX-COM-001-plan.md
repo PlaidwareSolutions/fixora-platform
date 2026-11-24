@@ -281,3 +281,6 @@ No Blocker; four Majors and ten minors. The reviewer confirmed the arithmetic an
 | m8 | D-28 pattern differed from the code | Aligned with the migration and `checks.ts` |
 | m9 | `JSON.stringify(Money)` threw | A non-enumerable `toJSON` writes the wire shape; README states how log context carries amounts; row 61 |
 | m10 | This record | Added |
+
+**Renumbered at merge (lead, 2026-11-24).** This lane was ready before the lane first given `0055`, so its migration merged as `0055_commerce-foundation.sql`: the file was renamed, and its header and every reference in the domain, the test support and the data architecture note changed with it. Lines above that say `0056`, and the stand-in `0055` used for local validation, describe the branch before that rename. `db:validate` passes on the branch without a stand-in.
+

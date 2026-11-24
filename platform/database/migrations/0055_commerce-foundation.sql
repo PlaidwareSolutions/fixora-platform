@@ -1,4 +1,4 @@
--- 0056_commerce-foundation.sql (FIX-COM-001)
+-- 0055_commerce-foundation.sql (FIX-COM-001)
 -- owner: commerce
 --
 -- Twelve entities of Commerce, and the processing-fee record of decision D-29, in the commerce

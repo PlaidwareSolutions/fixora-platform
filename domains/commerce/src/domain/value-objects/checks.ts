@@ -6,7 +6,7 @@ import { isRecord } from '@fixora/shared-types';
  * FIX-COM-001 decisions D-8, D-13, D-28). A malformed value is the caller's `TypeError` before any
  * statement; the message names the operation and the field, never the value, so an identifier, an
  * amount or a provider reference cannot reach an error or a log. The same shapes are named CHECKs
- * of migration `0056`.
+ * of migration `0055`.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

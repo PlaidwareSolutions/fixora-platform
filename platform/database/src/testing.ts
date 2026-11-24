@@ -41,7 +41,7 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0056_commerce-foundation.sql (FIX-COM-001), referencing tables before the tables they reference
+  // 0055_commerce-foundation.sql (FIX-COM-001), referencing tables before the tables they reference
   'commerce.aggregate_operations',
   'commerce.customer_payment_profile_references',
   'commerce.reconciliation_items',
@@ -208,7 +208,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
-  // 0056 (FIX-COM-001)
+  // 0055 (FIX-COM-001)
   'commerce.reconciliation_items_guard()',
   'commerce.payouts_guard()',
   'commerce.disputes_guard()',

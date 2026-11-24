@@ -12,7 +12,7 @@ import {
 import { useTestDatabase } from './commerce.test-support.js';
 
 /**
- * AC-1 to AC-4 and AC-6 of FIX-COM-001 against a real PostgreSQL: migration `0056` creates the
+ * AC-1 to AC-4 and AC-6 of FIX-COM-001 against a real PostgreSQL: migration `0055` creates the
  * twelve entities and the idempotency table, every amount column follows ADR-0018 (M-4 to M-6), no
  * column could hold card, bank or tax data, no foreign key crosses a schema, every table has exactly
  * the columns the plan names, and every vocabulary equals its named CHECK.

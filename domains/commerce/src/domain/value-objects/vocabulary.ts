@@ -1,6 +1,6 @@
 /**
  * The closed vocabularies of the `commerce` schema (FIX-COM-001 decisions D-4, D-10, D-16). Each
- * list is held equal to its named CHECK constraint of migration `0056` by the schema suite. The
+ * list is held equal to its named CHECK constraint of migration `0055` by the schema suite. The
  * payment and payout states are those of Commerce specification section 5, exactly: where the
  * business plan (sections 9.5, 9.6) lists other states, the specification wins (its status line;
  * outline A-1); the moves between them are FIX-COM-003's. Refund and dispute statuses are the

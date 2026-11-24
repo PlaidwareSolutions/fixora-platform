@@ -8,7 +8,7 @@ Commerce domain module. Owning PostgreSQL schema: `commerce`. Specification:
 ## Status
 
 **FIX-COM-001: the schema, aggregate and repository foundation** (implementation record
-`docs/implementation/FIX-COM-001-plan.md`). Migration `0056_commerce-foundation.sql` creates the
+`docs/implementation/FIX-COM-001-plan.md`). Migration `0055_commerce-foundation.sql` creates the
 twelve Wave 6 entities of specification section 3, the processing-fee record of the founder's
 round-18 rule and the idempotency-key table; the repositories
 inside this package are the only code that writes them. `Subscription`, `Membership` and
