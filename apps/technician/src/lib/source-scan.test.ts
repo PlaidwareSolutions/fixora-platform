@@ -9,6 +9,7 @@ import { BRIEF_OPERATIONS } from './brief';
 import { CONTEXT_OPERATIONS } from './context';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
+import { PROFILE_ACTION_OPERATIONS } from './profile-onboarding';
 
 /**
  * FIX-TECH-001 source scans: the app calls only the three self-scoped operations, decides from no
@@ -52,7 +53,7 @@ describe('FIX-TECH-001 source scans', () => {
     expect(files.length).toBeGreaterThanOrEqual(15);
   });
 
-  it('calls no operation outside the three self-scoped reads, the invitation acceptance and its registration', () => {
+  it('calls no operation outside the self-scoped reads, the invitation acceptance and its registration, and the declared writes', () => {
     const named = new Set<string>();
     for (const file of files) {
       for (const match of code(file).matchAll(/\.call\(\s*'([A-Za-z]+)'/g))
@@ -69,6 +70,7 @@ describe('FIX-TECH-001 source scans', () => {
         ...APPOINTMENT_ACTION_OPERATIONS,
         ...AVAILABILITY_OPERATIONS,
         ...BRIEF_OPERATIONS,
+        ...PROFILE_ACTION_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),

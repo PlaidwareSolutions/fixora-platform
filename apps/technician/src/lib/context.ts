@@ -8,7 +8,7 @@ import {
 
 /**
  * The technician context (FIX-TECH-001 D4): who the signed-in person is as a technician, derived
- * from the server and nothing else. The only operations used are the three below; the client never
+ * from the server and nothing else. The only operations used are the four below; the client never
  * calls an administrator route (the technician role does not hold those keys, and a refusal would
  * be noise), and it never decides from a role key which organization is a technician one
  * (ADR-0012 R10): it asks the server's self read in each organization and the server answers.
@@ -17,6 +17,8 @@ export const CONTEXT_OPERATIONS = Object.freeze([
   'getOrganizationMemberships',
   'getMyTechnician',
   'getContractor',
+  // FIX-VS-003 section 7.5: the open slots of a company where the person has no record yet
+  'listClaimableTechnicians',
 ] as const);
 
 export interface TechnicianProfile {
@@ -25,10 +27,33 @@ export interface TechnicianProfile {
   readonly contractorName: string | undefined;
 }
 
+/**
+ * A company where the person has no technician record but the server lists an open slot they could
+ * claim (FIX-SUP-002 D8). Only the oldest slot is kept: it is the one the screen claims.
+ */
+export interface ClaimableProfile {
+  readonly contractorId: string;
+  readonly contractorName: string | undefined;
+  readonly slot: { readonly id: string; readonly version: number };
+}
+
 export type TechnicianContext =
-  | { readonly kind: 'profiles'; readonly profiles: readonly TechnicianProfile[] }
+  | {
+      readonly kind: 'profiles';
+      readonly profiles: readonly TechnicianProfile[];
+      /** Present only when the caller asked for claimable slots. */
+      readonly claimable?: readonly ClaimableProfile[];
+    }
   /** The person is signed in and registered but no technician record is theirs in any organization. */
-  | { readonly kind: 'none' };
+  | { readonly kind: 'none'; readonly claimable?: readonly ClaimableProfile[] };
+
+export interface ContextOptions {
+  /**
+   * Also ask, in each organization that answered "no record" (404), which open slots the person
+   * could claim. Only the home screen asks; the other screens keep their three reads.
+   */
+  readonly claimable?: boolean;
+}
 
 type Reader = Pick<ApiClient, 'call'>;
 
@@ -42,31 +67,52 @@ function isNoProfile(answer: ApiResult<unknown>): boolean {
 export async function loadTechnicianContext(
   api: Reader,
   correlationId: string,
+  options: ContextOptions = {},
 ): Promise<ApiResult<TechnicianContext>> {
   const memberships = await api.call('getOrganizationMemberships', { correlationId });
   if (!memberships.ok) return memberships;
   const profiles: TechnicianProfile[] = [];
-  for (const membership of memberships.data.memberships) {
-    const contractorId = membership.organization_id;
-    const mine = await api.call('getMyTechnician', { params: { contractorId }, correlationId });
-    if (!mine.ok) {
-      if (isNoProfile(mine)) continue;
-      return mine; // an outage, a timeout or an expired session is never "no profile"
-    }
+  const claimable: ClaimableProfile[] = [];
+  const nameOf = async (contractorId: string): Promise<string | undefined> => {
     const company: ApiResult<ContractorResponse> = await api.call('getContractor', {
       params: { contractorId },
       correlationId,
     });
-    profiles.push({
-      technician: mine.data,
-      contractorName: company.ok ? company.data.legal_name : undefined,
-    });
+    return company.ok ? company.data.legal_name : undefined;
+  };
+  for (const membership of memberships.data.memberships) {
+    const contractorId = membership.organization_id;
+    const mine = await api.call('getMyTechnician', { params: { contractorId }, correlationId });
+    if (!mine.ok) {
+      if (!isNoProfile(mine)) return mine; // an outage, a timeout or an expired session is never "no profile"
+      // only a 404 (a technician there with no record) can have a slot to claim; a 403 cannot
+      if (options.claimable !== true || classifyFailure(mine.failure) !== 'not_found') continue;
+      const open = await api.call('listClaimableTechnicians', {
+        params: { contractorId },
+        correlationId,
+      });
+      if (!open.ok) {
+        if (isNoProfile(open)) continue;
+        return open;
+      }
+      const oldest = open.data.technicians[0];
+      if (oldest === undefined) continue;
+      claimable.push({
+        contractorId,
+        contractorName: await nameOf(contractorId),
+        slot: { id: oldest.id, version: oldest.version },
+      });
+      continue;
+    }
+    profiles.push({ technician: mine.data, contractorName: await nameOf(contractorId) });
   }
+  const extra = options.claimable === true ? { claimable } : {};
   return {
     ok: true,
     status: 200,
     replayed: false,
     correlationId,
-    data: profiles.length === 0 ? { kind: 'none' } : { kind: 'profiles', profiles },
+    data:
+      profiles.length === 0 ? { kind: 'none', ...extra } : { kind: 'profiles', profiles, ...extra },
   };
 }

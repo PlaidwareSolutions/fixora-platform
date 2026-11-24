@@ -52,6 +52,7 @@ function scripted(answers: {
   memberships: ApiResult<unknown>;
   self?: Record<string, ApiResult<unknown>>;
   company?: Record<string, ApiResult<unknown>>;
+  claimable?: Record<string, ApiResult<unknown>>;
 }) {
   const calls: string[] = [];
   return {
@@ -63,6 +64,8 @@ function scripted(answers: {
         if (operation === 'getOrganizationMemberships') return Promise.resolve(answers.memberships);
         if (operation === 'getMyTechnician') return Promise.resolve(answers.self?.[id]);
         if (operation === 'getContractor') return Promise.resolve(answers.company?.[id]);
+        if (operation === 'listClaimableTechnicians')
+          return Promise.resolve(answers.claimable?.[id]);
         return Promise.reject(new Error(`unexpected operation ${operation}`));
       },
     } as never,
@@ -161,11 +164,98 @@ describe('failures are never "no profile" (AC-4)', () => {
 });
 
 describe('only self-scoped operations (AC-5)', () => {
-  it('the derivation names exactly three operations', () => {
+  it('the derivation names exactly four operations (the claimable read since FIX-VS-003 7.5)', () => {
     expect([...CONTEXT_OPERATIONS]).toEqual([
       'getOrganizationMemberships',
       'getMyTechnician',
       'getContractor',
+      'listClaimableTechnicians',
+    ]);
+  });
+});
+
+const slots = (contractorId: string, ...items: { id: string; version: number }[]) =>
+  ok({
+    contractor_id: contractorId,
+    technicians: items.map((item) => ({ ...item, created_at: '2026-11-01T00:00:00Z' })),
+  });
+
+describe('the claimable slots (FIX-VS-003 section 7.5)', () => {
+  it('asks only when asked to, so the other screens keep their three reads', async () => {
+    const s = scripted({
+      memberships: memberships(ORG_A),
+      self: { [ORG_A]: api(404, 'SUPPLY_TECHNICIAN_NOT_FOUND') },
+    });
+    const result = await loadTechnicianContext(s.api, 'c');
+    expect(result.ok && result.data).toEqual({ kind: 'none' });
+    expect(s.calls).toEqual(['getOrganizationMemberships', 'getMyTechnician']);
+  });
+
+  it('a 404 lists the open slots; the oldest (first) is kept with the company name', async () => {
+    const s = scripted({
+      memberships: memberships(ORG_A),
+      self: { [ORG_A]: api(404, 'SUPPLY_TECHNICIAN_NOT_FOUND') },
+      claimable: {
+        [ORG_A]: slots(ORG_A, { id: 's-old', version: 3 }, { id: 's-new', version: 1 }),
+      },
+      company: { [ORG_A]: ok({ id: ORG_A, legal_name: 'Acme Heating LLC', version: 1 }) },
+    });
+    const result = await loadTechnicianContext(s.api, 'c', { claimable: true });
+    expect(result.ok && result.data).toEqual({
+      kind: 'none',
+      claimable: [
+        {
+          contractorId: ORG_A,
+          contractorName: 'Acme Heating LLC',
+          slot: { id: 's-old', version: 3 },
+        },
+      ],
+    });
+    expect(s.calls).toEqual([
+      'getOrganizationMemberships',
+      'getMyTechnician',
+      'listClaimableTechnicians',
+      'getContractor',
+    ]);
+  });
+
+  it('an empty list, or a refused one, leaves "no profile"; a 403 on the self read is not asked again', async () => {
+    const s = scripted({
+      memberships: memberships(ORG_A, ORG_B),
+      self: {
+        [ORG_A]: api(404, 'SUPPLY_TECHNICIAN_NOT_FOUND'),
+        [ORG_B]: api(403, 'AUTH_FORBIDDEN'),
+      },
+      claimable: { [ORG_A]: slots(ORG_A) },
+    });
+    const result = await loadTechnicianContext(s.api, 'c', { claimable: true });
+    expect(result.ok && result.data).toEqual({ kind: 'none', claimable: [] });
+    expect(s.calls.filter((call) => call === 'listClaimableTechnicians')).toHaveLength(1);
+  });
+
+  it('an outage on the claimable read is an error, never "nothing to claim"', async () => {
+    const s = scripted({
+      memberships: memberships(ORG_A),
+      self: { [ORG_A]: api(404, 'SUPPLY_TECHNICIAN_NOT_FOUND') },
+      claimable: { [ORG_A]: network },
+    });
+    expect((await loadTechnicianContext(s.api, 'c', { claimable: true })).ok).toBe(false);
+  });
+
+  it('a profile in one company and an open slot in another are both kept', async () => {
+    const s = scripted({
+      memberships: memberships(ORG_A, ORG_B),
+      self: { [ORG_A]: technician(ORG_A), [ORG_B]: api(404, 'SUPPLY_TECHNICIAN_NOT_FOUND') },
+      claimable: { [ORG_B]: slots(ORG_B, { id: 's-b', version: 1 }) },
+      company: {
+        [ORG_A]: ok({ id: ORG_A, legal_name: 'A Co', version: 1 }),
+        [ORG_B]: api(503, 'DATABASE_UNAVAILABLE'),
+      },
+    });
+    const result = await loadTechnicianContext(s.api, 'c', { claimable: true });
+    expect(result.ok && result.data.kind).toBe('profiles');
+    expect(result.ok && result.data.claimable).toEqual([
+      { contractorId: ORG_B, contractorName: undefined, slot: { id: 's-b', version: 1 } },
     ]);
   });
 });
