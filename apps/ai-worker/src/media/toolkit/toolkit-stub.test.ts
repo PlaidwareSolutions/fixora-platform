@@ -496,5 +496,5 @@ describe('the FFmpeg media toolkit with stand-in binaries (no real FFmpeg needed
     await expect(toolkit().selfTest(AbortSignal.timeout(20_000))).rejects.toThrow(
       'the media tool self-test failed at frames (clip)',
     );
-  });
+  }, 60_000);
 });

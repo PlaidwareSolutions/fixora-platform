@@ -227,3 +227,8 @@ An unaccepted audio track is never a reason to refuse the video. `audioIndex` na
 - Packet probe (ffprobe): `-v error -hide_banner IN -select_streams V:0 -show_entries packet=pts_time,duration_time -print_format csv=p=0 -i <in>`
 - Frames (ffmpeg): `-nostdin -hide_banner -loglevel error -xerror IN -filter_threads 1 -skip_frame nokey -t 60 -i <in> -map 0:V:0 -an -sn -dn -map_metadata -1 -map_chapters -1 -fflags +bitexact -flags:v +bitexact -vf select='isnan(prev_selected_t)+gte(t-prev_selected_t,<gap>)',scale=w='min(iw,1280)':h='min(ih,1280)':force_original_aspect_ratio=decrease -fps_mode vfr -frames:v 8 -fs 67108864 -c:v mjpeg -q:v 4 -f image2 frame-%03d.jpg`
 - Audio (ffmpeg): `-nostdin -hide_banner -loglevel error -xerror IN -t 60 -i <in> -map 0:<accepted audio index> -vn -sn -dn -map_metadata -1 -map_chapters -1 -fflags +bitexact -flags:a +bitexact -ac 1 -ar 16000 -fs 8388608 -c:a pcm_s16le -f wav audio.wav`
+
+### Evidence, round 2 (exact head)
+
+`origin/main` merged again (FIX-SVC-002; one conflict in `scripts/railway/rules.mjs`, both rule blocks kept). Checks: install 0 (lockfile unchanged), build 54 of 54, lint, format:check, typecheck, test:architecture, contracts:validate, events:validate, bundles:check all 0; `workspace:test` 1420 of 1420 (Railway manifest 283); `check-ci-workflow` OK; planning docs 137. Unit: `@fixora/ai-worker` 189 (22 files; the stand-in suite 13), `@fixora/platform-queues` 41, `@fixora/platform-storage` 44, `@fixora/domain-diagnosis-ai` 390. Integration: `@fixora/ai-worker` 82 passed, 2 skipped (the "FFmpeg absent" stand-ins), with the real-binary suites 18 of 18 on FFmpeg 8.1.2. Broken by hand: 8 of 8 (M-A two, M-B two, m-C, m-G, m-E, m-F).
+

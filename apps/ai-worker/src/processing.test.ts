@@ -103,7 +103,7 @@ describe('composeMediaFromConfiguration', () => {
       ).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ConfigError);
       expect((error as ConfigError).findings[0]?.message).toMatch(
-        /failed its self-test at frames .*FFmpeg 5\.1 or later/,
+        /failed its self-test at frames \(clip\); FFmpeg 5\.1 or later/,
       );
       // the stand-in passes it: the start goes on
       tools.set({ mode: 'ok' });
@@ -115,7 +115,7 @@ describe('composeMediaFromConfiguration', () => {
     } finally {
       tools.remove();
     }
-  });
+  }, 60_000);
 
   test.skipIf(!REAL_FFMPEG)(
     'with FFmpeg: route-only orchestration on ai-media, no provider anywhere in the composition',

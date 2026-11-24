@@ -90,9 +90,11 @@ export async function composeMediaFromConfiguration(
   try {
     await toolkit.selfTest(AbortSignal.timeout(processing.pipeline.stepTimeoutMs));
   } catch (error) {
-    const step = error instanceof Error ? /at (\w+)$/.exec(error.message)?.[1] : undefined;
+    // the self-test's own closed words: the step and the clip, never a path or the tool's text
+    const step = error instanceof Error ? /at (\w+) \(([\w-]+)\)$/.exec(error.message) : null;
+    const where = step === null ? 'setup' : `${step[1] ?? 'setup'} (${step[2] ?? 'clip'})`;
     throw refusal(
-      `is on, but the media tool of the image failed its self-test at ${step ?? 'setup'} (FFmpeg ${MINIMUM_FFMPEG} or later is required)`,
+      `is on, but the media tool of the image failed its self-test at ${where}; FFmpeg ${MINIMUM_FFMPEG} or later is required`,
     );
   }
   options.logger.info('fixora-ai-worker media toolkit', {
