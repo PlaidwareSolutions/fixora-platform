@@ -32,7 +32,12 @@ import {
   withChange,
   workOrder,
 } from './fixtures.test-support.js';
-import { fulfillmentStates, specificationEdges } from './spec-states.test-support.js';
+import {
+  amendedSpecificationEdges,
+  amendmentEdges,
+  fulfillmentStates,
+  specificationEdges,
+} from './spec-states.test-support.js';
 import {
   EVIDENCE_MACHINE,
   EVIDENCE_OPERATIONS,
@@ -45,6 +50,7 @@ import {
   VISIT_REACHED,
   WORK_ORDER_MACHINE,
   WORK_ORDER_OPERATIONS,
+  SUPERSEDABLE_STATES,
   type WorkOrderOperation,
   isLegalMove,
 } from './transitions.js';
@@ -65,6 +71,7 @@ import {
   resumeAfterRejection,
   resumeApprovedWork,
   startWork,
+  supersedeWorkOrder,
 } from './work-order-operations.js';
 
 /**
@@ -77,14 +84,26 @@ import {
  *  - every (from, to) state pair is asserted legal or refused.
  */
 
-const SPEC_EDGES = specificationEdges();
+const SECTION_5_EDGES = specificationEdges();
+/** Section 5 with its dated amendments (FIX-SVC-002: the supersession of OD-SVC-003-01 option N). */
+const SPEC_EDGES = amendedSpecificationEdges();
 
-describe('the work-order machine is exactly specification section 5', () => {
+describe('the work-order machine is exactly specification section 5 as amended', () => {
   test('the section 5 arrows are parsed: 16 edges, the branch from SCOPE_CHANGE_PENDING included', () => {
-    expect(SPEC_EDGES).toHaveLength(16);
-    expect(SPEC_EDGES).toContain('SCOPE_CHANGE_PENDING>CUSTOMER_REJECTED');
-    expect(SPEC_EDGES).toContain('CUSTOMER_REJECTED>CANCELLED');
-    expect(SPEC_EDGES).toContain('SCHEDULED>EN_ROUTE');
+    expect(SECTION_5_EDGES).toHaveLength(16);
+    expect(SECTION_5_EDGES).toContain('SCOPE_CHANGE_PENDING>CUSTOMER_REJECTED');
+    expect(SECTION_5_EDGES).toContain('CUSTOMER_REJECTED>CANCELLED');
+    expect(SECTION_5_EDGES).toContain('SCHEDULED>EN_ROUTE');
+  });
+
+  test('the 2026-11-24 amendment adds exactly the seven supersession arrows, all into CANCELLED from before IN_PROGRESS (OD-SVC-003-01 option N)', () => {
+    expect([...amendmentEdges()].sort()).toEqual(
+      SUPERSEDABLE_STATES.map((from) => `${from}>CANCELLED`).sort(),
+    );
+    expect(SPEC_EDGES).toHaveLength(23);
+    for (const later of ['IN_PROGRESS', 'SCOPE_CHANGE_PENDING', 'CUSTOMER_APPROVED', 'COMPLETED']) {
+      expect(SPEC_EDGES).not.toContain(`${later}>CANCELLED`);
+    }
   });
 
   test('the table moves along exactly the specification arrows, one operation per arrow', () => {
@@ -93,11 +112,16 @@ describe('the work-order machine is exactly specification section 5', () => {
     expect([...table].sort()).toEqual([...SPEC_EDGES].sort());
   });
 
-  test('the states are the specification states; CANCELLED is entered only after a rejection (OD-SVC-003-01)', () => {
+  test('the states are the specification states; CANCELLED is entered only after a rejection or by supersession before IN_PROGRESS (OD-SVC-003-01 option N)', () => {
     const states = new Set(SPEC_EDGES.flatMap((e) => e.split('>')));
     expect([...WORK_ORDER_MACHINE.states].sort()).toEqual([...states].sort());
     expect(WORK_ORDER_MACHINE.transitions.filter((t) => t.to === 'CANCELLED')).toEqual([
       { from: 'CUSTOMER_REJECTED', operation: 'cancelAfterRejection', to: 'CANCELLED' },
+      ...SUPERSEDABLE_STATES.map((from) => ({
+        from,
+        operation: 'supersedeWorkOrder',
+        to: 'CANCELLED',
+      })),
     ]);
   });
 
@@ -235,6 +259,9 @@ const driveWorkOrder: Record<WorkOrderOperation, (s: WorkOrderState) => { state:
     resumeApprovedWork(workOrder(s), { scope: withChange('APPROVED') }).change,
   resumeAfterRejection: (s) => resumeAfterRejection(workOrder(s), afterRejection).change,
   cancelAfterRejection: (s) => cancelAfterRejection(workOrder(s), afterRejection).change,
+  supersedeWorkOrder: (s) =>
+    supersedeWorkOrder(workOrder(s), { assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 } })
+      .change,
 };
 
 const driveScopeChange: Record<ScopeChangeOperation, (s: ScopeChangeStatus) => string> = {
@@ -291,7 +318,7 @@ function driveAll<State extends string, Operation extends string>(
 }
 
 describe('every (state, operation) pair is driven through the real operation', () => {
-  test('WorkOrder: 15 states x 16 operations, 16 legal, 224 refused', () => {
+  test('WorkOrder: 15 states x 17 operations, 23 legal, 232 refused', () => {
     const drivers = Object.fromEntries(
       Object.entries(driveWorkOrder).map(([op, drive]) => [
         op,
@@ -299,8 +326,8 @@ describe('every (state, operation) pair is driven through the real operation', (
       ]),
     ) as Record<WorkOrderOperation, (s: WorkOrderState) => string>;
     expect(driveAll(WORK_ORDER_MACHINE, WORK_ORDER_OPERATIONS, drivers)).toEqual({
-      legal: 16,
-      refused: 224,
+      legal: 23,
+      refused: 232,
     });
   });
 
@@ -319,7 +346,8 @@ describe('every (state, operation) pair is driven through the real operation', (
   });
 
   test('every state pair of every machine is legal exactly where an independent source says (review m7)', () => {
-    // WorkOrder: the arrows of specification section 5, parsed from the specification itself;
+    // WorkOrder: the arrows of specification section 5 and its dated amendments, parsed from the
+    // specification itself;
     // ScopeChange and CompletionEvidence: the pairs written out here from plan section 3
     const expected: Record<string, ReadonlySet<string>> = {
       WorkOrder: new Set(SPEC_EDGES),
@@ -343,7 +371,7 @@ describe('every (state, operation) pair is driven through the real operation', (
       }
     }
     expect(seen).toBe(15 ** 2 + 3 ** 2 + 3 ** 2);
-    expect(legal).toBe(16 + 2 + 2);
+    expect(legal).toBe(23 + 2 + 2);
   });
 
   test('a refusal names the machine, the state and the operation, and nothing else', () => {

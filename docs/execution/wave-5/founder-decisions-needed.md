@@ -15,7 +15,8 @@
 
 3. **OD-W5-03**, what needs technician confirmation and customer approval, and **OD-W5-08**, the completion evidence conditions: needed before FIX-SVC-002 is planned for build, because the commands validate against them.
 4. **OD-W5-02**, the interim fallback for service exceptions: needed before FIX-SVC-005 (sequence 05) and for FIX-VS-005 and FIX-VS-006's forced-failure evidence.
-5. **OD-SVC-003-01**, cancelling a work order outside the rejected-scope path: needed before the FIX-SVC-002 and FIX-SVC-004 plans settle work-order creation, because without it the decided GAP-2 takeover (round 17) cannot get a work order for the new assignment. Founder with counsel.
+5. **OD-SVC-003-01**, cancelling a work order outside the rejected-scope path: **decided 2026-11-24, option N** (no general cancel; a superseded work order is closed only after Fulfillment has ended its assignment through the GAP-2 takeover, and only before `IN_PROGRESS`). Built by FIX-SVC-002.
+6. **OD-SVC-002-01** (how many evidence files a work order may hold) and **OD-SVC-002-02** (the closed list of service outcome codes), raised by the FIX-SVC-002 plan: block no build; each fails closed (section 2).
 
 **Everything else (OD-W5-04 to 07 and 09 to 16) blocks no build.** Each has a fail-closed placeholder; the value is needed before the behaviour is switched on for real people, and nothing is switched on until the founder answers. Suggested rounds: (i) OD-W5-01 and the sequence; (ii) OD-W5-02, 03, 05, 06, 08 before FIX-SVC-002 is planned (product mechanics, auto-adoptable under the owner's standing rule where the recommendation is clear); (iii) OD-W5-04, 07, 09 to 11, 14 before the invited beta, with counsel for 04, 09, 11 and 14.
 
@@ -193,7 +194,9 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Placeholder until decided (fails closed).** No upload link is issued: the upload command refuses with a stable code while the limits are unset, so no work-order evidence can be attached and completion that needs evidence reaches a person (OD-W5-08). No size or type is proposed here.
 - **Decided 2026-11-23 (founder, adopting the lead's recommendation): photos only, 20 MB each.** A technician may upload JPEG, PNG and HEIC images (`image/jpeg`, `image/png`, `image/heic`) as work-order evidence, each at most 20 MB (20,971,520 bytes). No video and no PDF in Wave 5. Reasoning: evidence of work is a photo taken on a phone; 20 MB is the limit already decided for credential documents (OD-SUP-002-01), and video would add storage cost and review time nobody has asked for. The values are set per environment as configuration, never in code; with them unset the upload command still refuses. How many files a work order may hold is not decided here: FIX-SVC-002 plans it and asks if a number is needed. Revisit video when a real job shows photos are not enough.
 
-### OD-SVC-003-01 Cancelling a work order outside the rejected-scope path (founder with counsel; raised by the FIX-SVC-003 plan)
+### OD-SVC-003-01 Cancelling a work order outside the rejected-scope path (founder with counsel; raised by the FIX-SVC-003 plan; DECIDED 2026-11-24)
+
+**Decided 2026-11-24 (founder): option N.** No general cancel. A superseded work order is closed (`CANCELLED`) only as a consequence of Fulfillment having already ended its assignment through the decided GAP-2 staff takeover edge (after which `assignTechnician` creates a new assignment), and only before `IN_PROGRESS` (from `CREATED` to `ARRIVED`). A work order in `IN_PROGRESS` or later stays as it is and reaches a person through the OD-W5-02 path. Built by FIX-SVC-002 (`supersedeWorkOrder`, run by `CreateWorkOrder` for the new assignment; specification amendment of 2026-11-24, `docs/implementation/FIX-SVC-002-plan.md` D-3). Fees and consequences stay Commerce (Wave 6) and FD-09.
 
 - **Question.** Specification section 5 gives `CANCELLED` one entering edge: after the homeowner rejects a scope change (decided by OD-W5-06: the technician records the choice and a person confirms it). Who may cancel a work order from any other state, from which states and until when? And when a request is taken over and reassigned, is the superseded work order closed through `CANCELLED`? OD-W5-06 asked "who may cancel a work order and until when" and its option A did not answer it; outline A-2 and OD-W5-06 reserve the cancel rule to the founder, with counsel for cancellation.
 - **Why it matters now: a decided path dead-ends.** Round 17 decided GAP-2 (a staff edge from `ASSIGNED`/`SCHEDULED` to `MANUAL_DISPATCH` that withdraws the assignment, after which `assignTechnician` creates a new assignment) and GAP-1 (a suspended assignee's frozen visit reaches a person, whose tool for it is that takeover). FIX-SVC-003 holds at most one open work order per service request, by rule and by a partial unique index, and refuses every cancel but the rejected-scope one. So the new assignment's work order is refused (`SERVICE_OPEN_WORK_ORDER_EXISTS`) while the first is open, and no operation lets a person close the first one: the decided takeover cannot complete until this is answered.
@@ -203,7 +206,25 @@ Carried from earlier waves and relevant here (references only, section 3): the s
   - **(B)** As A, and also during work (`IN_PROGRESS`, `SCOPE_CHANGE_PENDING`, `CUSTOMER_APPROVED`), by a person with a recorded reason.
   - **(N)** Narrow: no general cancel. The superseded work order is closed (`CANCELLED`) only as a consequence of Fulfillment having already ended its assignment through the decided GAP-2 edge, and only before `IN_PROGRESS`.
 - **Recommendation (lead).** N as the minimum that un-dead-ends the decided takeover without creating a general cancel; A if the founder wants a general pre-work cancel. B only after counsel has reviewed what a cancellation mid-work means for the homeowner. Fees and consequences stay Commerce (Wave 6) and FD-09; none is proposed.
-- **Placeholder until decided (fails closed).** No other cancel edge exists: the operation is refused with `SERVICE_INVALID_STATE_TRANSITION`; a second work order for the request is refused with `SERVICE_OPEN_WORK_ORDER_EXISTS` (non-retryable): the `TECHNICIAN_ASSIGNED` consumer records it for a person through the OD-W5-02 path and never loops on it or drops it silently; the old work order waits in its state and reaches a person.
+- **Placeholder until decided (fails closed; superseded by the decision above).** No other cancel edge exists: the operation is refused with `SERVICE_INVALID_STATE_TRANSITION`; a second work order for the request is refused with `SERVICE_OPEN_WORK_ORDER_EXISTS` (non-retryable): the `TECHNICIAN_ASSIGNED` consumer records it for a person through the OD-W5-02 path and never loops on it or drops it silently; the old work order waits in its state and reaches a person.
+
+### OD-SVC-002-01 How many evidence files a work order may hold (founder; raised by the FIX-SVC-002 plan)
+
+- **Question.** OD-SVC-001-01 decided what a work-order evidence file may be (JPEG, PNG or HEIC, at most 20 MB each) and left how many a work order may hold to the FIX-SVC-002 plan, asking whether a number is needed. Is there a maximum number of evidence photos per work order, in total or per kind (before, after, scope change, completion)?
+- **Why.** Storage cost and review time grow with the count; OD-W5-08's completion list sets minimums, not maximums.
+- **Blocks.** Nothing: no number is needed to build or to run the alpha.
+- **Options.** (A) No maximum for the alpha; revisit with pilot data. (B) A founder-named total per work order. (C) A founder-named maximum per kind.
+- **Recommendation (lead).** A: photos are capped in size and type already, and the alpha's volume is small. No number is proposed.
+- **Placeholder until decided (fails closed).** No total is applied and none is invented. The one structural guard is that a work order holds at most one unconfirmed upload at a time: requesting a new link abandons the earlier unconfirmed one, so unused object slots cannot pile up (`docs/implementation/FIX-SVC-002-plan.md` D-17).
+
+### OD-SVC-002-02 The service outcome codes a person may record (founder; raised by the FIX-SVC-002 plan)
+
+- **Question.** `RecordServiceOutcome` stores an outcome code (FIX-SVC-001 left the code opaque, with no list seeded; outline A-9). OD-W5-09 lets a person record it only at the homeowner's explicit instruction. Which codes exist (for example resolved, partly resolved, not resolved, referred) and what does each mean to the homeowner and to Home Intelligence?
+- **Why.** An outcome feeds the home record (invariant 6) and later Commerce and claims; a free code would be an invented vocabulary.
+- **Blocks.** Recording an outcome (FIX-SVC-002 builds the command; it refuses until the list exists). It does not block closure: `CloseWorkOrder` needs the sign-off, not an outcome.
+- **Options.** (A) A short founder-approved list held as governed configuration. (B) Defer outcomes to Wave 7 with the homeowner completion screen.
+- **Recommendation (lead).** A when the first real job closes; until then nothing is lost because closure does not need it. No list is proposed.
+- **Placeholder until decided (fails closed).** `RecordServiceOutcome` refuses with `SERVICE_OUTCOME_CODES_UNCONFIGURED` (`details.ops_review` true) and writes nothing.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

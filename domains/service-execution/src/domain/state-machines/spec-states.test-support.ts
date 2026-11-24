@@ -23,6 +23,37 @@ const STATE = /[A-Z][A-Z_]+/g;
 export function specificationEdges(): string[] {
   const section = section5('docs/04-domains/06-service-execution.md', '# 6. Non-Negotiable');
   const block = section.slice(section.indexOf('```text') + 7, section.lastIndexOf('```'));
+  return [...edgesOf(block)];
+}
+
+/**
+ * The arrows the dated amendments add to section 5 (FIX-SVC-002: OD-SVC-003-01 option N): every
+ * `text` block inside a `# Amendment YYYY-MM-DD: ...` section, parsed like section 5's own block.
+ * The machine tests read the union, so an amendment arrow is held equal to the table as well.
+ */
+export function amendmentEdges(): string[] {
+  const text = read('docs/04-domains/06-service-execution.md');
+  const edges = new Set<string>();
+  for (const part of text.split(/^(?=# )/m)) {
+    if (!/^# Amendment \d{4}-\d{2}-\d{2}: /.test(part)) continue;
+    for (const match of part.matchAll(/```text\n([\s\S]*?)```/g)) {
+      for (const edge of edgesOf(match[1] ?? '')) edges.add(edge);
+    }
+  }
+  return [...edges];
+}
+
+/** Section 5's arrows and the amendments' arrows together: the work-order machine's source. */
+export function amendedSpecificationEdges(): string[] {
+  return [...new Set([...specificationEdges(), ...amendmentEdges()])];
+}
+
+/**
+ * The arrows of one `text` block, as `FROM>TO`. A line starting with `->` continues the chain above;
+ * a line starting with `\->` branches from the state of the line above whose text covers the
+ * backslash's column; `A/B` is a choice of states on either side of an arrow.
+ */
+function edgesOf(block: string): Set<string> {
   const edges = new Set<string>();
   let previous = '';
   let tail: string[] = [];
@@ -54,7 +85,7 @@ export function specificationEdges(): string[] {
     tail = from;
     previous = line;
   }
-  return [...edges];
+  return edges;
 }
 
 /** The state names of one Fulfillment machine (decision D-3 reads the appointment states). */

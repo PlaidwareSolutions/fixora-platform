@@ -60,8 +60,8 @@ import {
  * Operations that also write a child record (`confirmScope`, `completeWork`) return it beside the
  * change: the caller saves the change first, then writes the child under the work-order version the
  * save returned, in the same transaction. Moves with no command (plan D-4) are legal operations whose
- * triggers FIX-SVC-002 and FIX-SVC-004 decide. `CANCELLED` is entered only after a rejected scope
- * change (OD-SVC-003-01).
+ * triggers FIX-SVC-002 and FIX-SVC-004 decide. `CANCELLED` is entered after a rejected scope change
+ * or by supersession once Fulfillment has ended the assignment (OD-SVC-003-01 option N).
  */
 
 export interface WorkOrderResult {
@@ -582,3 +582,45 @@ export const resumeAfterRejection = (workOrder: WorkOrder, input: AfterRejection
 /** OD-W5-06: after a rejection, the work order is cancelled (technician records, a person confirms). */
 export const cancelAfterRejection = (workOrder: WorkOrder, input: AfterRejectionInput) =>
   afterRejection(workOrder, input, 'cancelAfterRejection');
+
+// supersession on reassignment (OD-SVC-003-01 option N) --------------------------------------------
+
+/**
+ * The Fulfillment fact a supersession needs, read through the Fulfillment port: the work order's own
+ * assignment and the instant Fulfillment ended it (`null` while it is live).
+ */
+export interface AssignmentEndFact {
+  readonly assignmentId: string;
+  readonly endedAt: Date | null;
+}
+
+export interface SupersedeWorkOrderResult extends WorkOrderResult {
+  /** The instant Fulfillment ended the assignment, for the caller's audit. */
+  readonly assignmentEndedAt: Date;
+}
+
+/**
+ * OD-SVC-003-01 option N (founder, 2026-11-24; FIX-SVC-002 D-3): a work order is closed as
+ * `CANCELLED` only as a consequence of Fulfillment having already ended its assignment (the GAP-2
+ * staff takeover, after which a new assignment exists), and only before `IN_PROGRESS`. It takes no
+ * actor: nobody chooses it; the command that runs it (creating the new assignment's work order) is
+ * audited. A live assignment refuses with `ASSIGNMENT_NOT_ENDED`; there is no general cancel.
+ */
+export function supersedeWorkOrder(
+  workOrder: WorkOrder,
+  input: { readonly assignment: AssignmentEndFact },
+): SupersedeWorkOrderResult {
+  const operation = 'supersedeWorkOrder';
+  assertWorkOrder(workOrder, operation);
+  const result = move(workOrder, operation);
+  const fact = inputField(input, 'assignment');
+  assertThat(isRecord(fact), operation, 'assignment', 'an assignment fact');
+  const a = fact as Record<string, unknown>;
+  if (a.assignmentId !== workOrder.assignmentId) {
+    throw new TypeError(`${operation}: assignment must be the work order's own`);
+  }
+  const endedAt = a.endedAt ?? null;
+  if (endedAt === null) throw precondition('ASSIGNMENT_NOT_ENDED');
+  assertInstant(endedAt, operation, 'assignment.endedAt');
+  return Object.freeze({ ...result, assignmentEndedAt: endedAt });
+}

@@ -60,3 +60,7 @@ OD-W4-05 and 06 (location and ETA), OD-W4-08 (booking terms), OD-W4-09 (customer
 ## Addendum 2026-11-23 (owner)
 
 The owner approved the early start of lane A, FIX-SVC-001 onward, before FIX-VS-004 Part 2. FIX-VS-005 still cannot start before FIX-VS-004 is DONE (entry gate 1 of `docs/execution/wave-5/execution-sequence.md`). This changes only the start of lane A: the sequence, the other entry gates and every decision above stand.
+
+## Addendum 2026-11-24 (founder): OD-SVC-003-01, option N
+
+The founder decided OD-SVC-003-01 (raised by the FIX-SVC-003 plan after round 17; `docs/execution/wave-5/founder-decisions-needed.md`) on the lead's recommendation, option N. There is no general cancel of a work order. A superseded work order is closed (`CANCELLED`) only as a consequence of Fulfillment having already ended its assignment through the GAP-2 staff takeover decided above (after which `assignTechnician` creates a new assignment), and only before `IN_PROGRESS`. A work order in `IN_PROGRESS` or later is never closed this way and reaches a person through the OD-W5-02 path. This un-dead-ends the decided takeover without creating a general cancel; options A and B stay available for a later round with counsel. The specification edge is the dated amendment of 2026-11-24 in `docs/04-domains/06-service-execution.md` (FIX-SVC-002). This changes no other decision above.

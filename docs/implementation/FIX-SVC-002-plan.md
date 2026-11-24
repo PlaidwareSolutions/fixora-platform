@@ -1,0 +1,206 @@
+# FIX-SVC-002 - Implementation Record
+
+**Requirement:** `docs/requirements/wave-5/FIX-SVC-002.md` (READY; IN PROGRESS on this branch). Wave 5, sequence 03 of 23, P0, owner `service-execution`. Review tier HIGH: authorization of homeowner approval and staff-recorded sign-off, invariants 3 to 5 at the command layer, an upload path for RESTRICTED evidence, a permission migration and a new specification edge (OD-SVC-003-01).
+**Branch:** `req/FIX-SVC-002-service-application`, worktree `/Users/nawaz/projects/fixora-svc002`, from `origin/main` at `04f36b36` (FIX-SVC-001 and FIX-SVC-003 merged). Not pushed; no pull request.
+**Plan gate:** the owner removed the plan-approval gate (2026-10-31); every recommended option below is adopted and built at once. The lead may overturn any decision in review.
+**Decisions that bind (not reopened):** ADR-0010 to ADR-0012 and ADR-0014 Accepted; OD-W5-03 option A (every change to a confirmed scope needs the homeowner's approval; technician confirmation always required; nothing auto-approved); OD-W5-04 option A (no amount, price or payment field; Wave 6's FIX-SVC-006 is not built here); OD-W5-05 option A (only the request's creator approves or rejects, with a recent sign-in under ADR-0014; every other actor gets the non-participant answer); OD-W5-06 option A (one pending change, no expiry, no automatic outcome; after a rejection the technician records the path and a person confirms it); OD-W5-08 option B (one governed list, content not supplied: completion refuses until it is); OD-W5-09 option C with A's server side (sign-off, outcome and closure server-side only, recordable by a person solely at the homeowner's explicit instruction through an audited path; no window, no auto-close); OD-W5-11 option A (records kept; the assignment ends at technician completion through Fulfillment, never a Fulfillment table write); OD-SVC-001-01 (decided 2026-11-23: JPEG, PNG, HEIC, 20,971,520 bytes each, per environment as configuration); **OD-SVC-003-01 option N (decided 2026-11-24, this branch records it)**.
+
+## 1. Check before building (facts read on `origin/main` at `04f36b36`)
+
+| Step | Finding |
+| --- | --- |
+| Dependencies | FIX-SVC-001 (migration `0053`, four repositories, every child write under the work-order version, the one-pending-change index) and FIX-SVC-003 (pure operations, transition tables, `dueVisitMoves`, migration `0054`'s one-open-work-order index) are merged. FIX-FUL-002 (Fulfillment application, `lookups`, technician identity through Supply), FIX-API-003 (idempotency keys), FIX-API-004 (`expected_version`), FIX-DATA-004 (`ObjectStore`, `verifyUpload`, scoped keys), FIX-ID-005 / ADR-0014 (`recentAuthentication`, staff session rules) are DONE |
+| Application layer | `domains/service-execution/src/application/` is empty (`.gitkeep`); `contracts/public.ts` exports vocabularies only; `contracts/events.ts` is empty; no route, permission, port or audit exists for the domain |
+| Fulfillment boundary | Fulfillment exposes `lookups.requestFacts` (property, requester) and technician lookups, each in its own transaction on the request pool. Nothing reads an assignment by id with its end and live appointment: one additive lookup is needed (D-12) |
+| GAP-2 | Decided in round 17 but not built: no Fulfillment edge ends an assignment by staff takeover yet. Today only `CancelServiceRequest` ends one (and then no new assignment can follow). The supersession built here keys on the fact "the old assignment has ended and a new one exists for the same request", which is exactly GAP-2 followed by `assignTechnician` and nothing else |
+| Storage | The Diagnosis object store is composed when the five storage keys are set (FIX-VS-002); Supply reuses it (#386) with its own two limit keys. Work-order evidence follows #386 exactly (D-17) |
+| Claude prompt | None for Wave 5; the requirement, the specification (with its 2026-11-24 amendment), the two earlier plans and the FIX-FUL-002 and FIX-SUP-002 precedents are the inputs |
+| Split (W5-C8) | Not split: the rules (FIX-SVC-003) and repositories (FIX-SVC-001) already exist, so the two halves share one runtime, one route module and one permission migration; a split would land the same files twice |
+
+Nothing stops the work. No ADR: no technology, no new deployable, no change to ADR-0011's port rules (the ports below are depth 1 and acyclic: Service Execution reads Fulfillment and Supply; neither reads Service Execution).
+
+## 2. Specification section 24 decision list
+
+| Item | For FIX-SVC-002 |
+| --- | --- |
+| aggregate | `WorkOrder` (with its children), `ScopeChange`, `CompletionEvidence` (FIX-SVC-001 D-1) |
+| command/query | Section 3 (15 commands of section 7 plus the evidence upload request) and section 4 (7 queries of section 8 plus the A-3 list queries) |
+| state transition | Through the FIX-SVC-003 operations only, plus the new `supersedeWorkOrder` (D-3, OD-SVC-003-01 option N) |
+| invariants | 1 to 6 by the FIX-SVC-003 rules, called with loaded state; 4 also by the version the homeowner saw (D-9); 5 by the governed configuration port (D-14) |
+| authorization | Route `access` before any transaction (ADR-0011 S5), then the command's identity check (section 6) |
+| policy | No `EvaluatePolicy` call: OD-W5-03 needs no threshold, and OD-W5-08's list arrives as governed configuration through a port (D-14) |
+| persistence owner | `service-execution`; the only migration is `0055` (Customer & Identity's permission rows, ADR-0012 R11) |
+| sync dependencies | Fulfillment (assignment, live appointment, requester; D-12) and Supply (technician rows and status; D-13), on the decision pool; Storage (D-17) |
+| published events | None (FIX-SVC-004). Every state-changing command hands its `TransitionRecord`s to the pending sink (D-20) |
+| consumed events | None (FIX-SVC-004); `CreateWorkOrder` is the command its `TECHNICIAN_ASSIGNED` consumer will call (hand-off H-1) |
+| idempotency | `Idempotency-Key` on every POST (FIX-API-003); a fresh `operationId` per handler run recorded in `service.aggregate_operations`; natural idempotency where a key exists (D-6) |
+| audit | One `platform.audit_events` row per state-changing command, ids and closed codes only (D-19) |
+| failure behavior | Stable codes (section 5); every port failure is the retryable `SERVICE_PORT_UNAVAILABLE`, never a pass (ADR-0011 S6); missing configuration refuses (D-14, D-15, D-17) |
+| tests | Section 8 |
+
+## 3. Commands
+
+Every command: authenticated actor from the route (never a body field), the route's permission already checked; load the aggregate; compare `expected_version` (FIX-API-004) where the route declares it; claim the operation id; call the FIX-SVC-003 operation; save the root, then each child under the version the save returned; hand the transition records to the sink; write one audit row; return a purpose-built result. Every refusal propagates and rolls the request transaction back.
+
+| Command (spec section 7) | Actor | Route | What it runs, in one transaction |
+| --- | --- | --- | --- |
+| `CreateWorkOrder` | staff (`work-order.create`) now; the FIX-SVC-004 consumer later (H-1) | `POST /manage/work-orders` | Reads the assignment through the Fulfillment port (must exist and be live), lists every work order of the request (new repository read, hand-off from FIX-SVC-003), **supersedes** each open one whose assignment has ended and that is before `IN_PROGRESS` (D-3), then `prepareWorkOrder` and insert. An existing work order for the assignment is returned unchanged (D-6). Also the backfill path for Wave 4 requests already assigned (D-4) |
+| `AcceptWorkOrder` | the assigned technician | `POST /technician/work-orders/{id}/accept` | `acceptWorkOrder` then `beginTechnicianReview` (D-5) |
+| `RecordTechnicianFinding` | the assigned technician | `POST .../findings` | `prepareFinding`, `appendFinding` |
+| `ConfirmScope` | the assigned technician | `POST .../scope/confirm` | Appends the scope version (based on the latest, computed server-side, D-7), `confirmScope`, the confirmation, then the visit moves `dueVisitMoves` returns for the live appointment read through the Fulfillment port, each under the version the previous save returned (FIX-SVC-003 hand-off) |
+| `RequestScopeChange` | the assigned technician | `POST .../scope-changes` | Appends the proposal (based on the authorised version, computed server-side), then `requestScopeChange` with the work order at its bumped version, then the change row (FIX-SVC-003 hand-off) |
+| `ApproveScopeChange` | the request's creator, recent sign-in (OD-W5-05) | `POST /work-orders/{id}/scope-changes/{changeId}/approve` | `approveScopeChange` with the change version and proposed version the homeowner saw; the decision and the work-order move in one transaction; then `resumeApprovedWork` (D-8) |
+| `RejectScopeChange` | as approve | `.../reject` | `rejectScopeChange`; the work order waits in `CUSTOMER_REJECTED` (H-3) |
+| `StartWork` | the assigned technician | `POST .../start` | `startWork` |
+| `RecordWorkTask` | the assigned technician | `POST .../tasks` | `prepareWorkTask` under the current authorised version the client names |
+| `RecordInstalledPart` | the assigned technician | `POST .../parts` | `prepareInstalledPart`; a task is optional (D-10) |
+| `AttachCompletionEvidence` (two steps, D-17) | the assigned technician | `POST .../evidence` (request a signed link) and `POST .../evidence/{evidenceId}/attach` (the server verifies the stored object, then `confirmEvidenceUpload`) | Limits from configuration (OD-SVC-001-01); no limits, no store: refused |
+| `CompleteWork` | the assigned technician | `POST .../complete` | Reads the governed completion conditions (null today, D-14), `completeWork`, the technician completion |
+| `RecordCustomerSignoff` | a person at the homeowner's explicit instruction (`work-order.homeowner-instruction`) | `POST /manage/work-orders/{id}/customer-signoff` | `openCustomerReview` first (the FIX-SVC-003 hand-off m1), then `prepareCustomerSignoff` with the creator (read through Fulfillment) as signer and the staff user as recorder (D-11) |
+| `RecordServiceOutcome` | as sign-off | `POST /manage/work-orders/{id}/outcome` | `prepareServiceOutcome`; the code must be on the governed list, which does not exist yet: refused (D-15, OD-SVC-002-02) |
+| `CloseWorkOrder` | as sign-off | `POST /manage/work-orders/{id}/close` | `closeWorkOrder` (needs the recorded sign-off) |
+
+The internal moves with no command of their own (specification amendment of 2026-11-24) are triggered as follows: `beginTechnicianReview` inside `AcceptWorkOrder`; the three visit moves inside `ConfirmScope` (and by FIX-SVC-004's `TECHNICIAN_ARRIVED` consumer); `openCustomerReview` inside the audited sign-off path only; `resumeApprovedWork` inside `ApproveScopeChange`; `resumeAfterRejection` and `cancelAfterRejection` are not triggered here (H-3); `supersedeWorkOrder` inside `CreateWorkOrder`.
+
+## 4. Queries (purpose-built DTOs; each read in its own transaction)
+
+| Query (spec section 8) | Technician (assignee) | Homeowner (property grant; creator or household) | Staff |
+| --- | --- | --- | --- |
+| `GetWorkOrder` | `GET /technician/work-orders/{id}` | `GET /work-orders/{id}` | `GET /manage/work-orders/{id}` |
+| `GetCurrentScope` | `GET /technician/work-orders/{id}/scope` | `GET /work-orders/{id}/scope` | - |
+| `GetScopeHistory` | `GET /technician/work-orders/{id}/scope-history` | `GET /work-orders/{id}/scope-history` | - |
+| `GetTechnicianFindings` | `GET /technician/work-orders/{id}/findings` | - (OD-W5-10: the homeowner sees a status, not the technician's notes) | - |
+| `GetCompletionEvidence` | `GET /technician/work-orders/{id}/evidence` | - (OD-W5-10: homeowner-visible evidence is a separate privacy decision) | - |
+| `GetServiceOutcome` | - | `GET /work-orders/{id}/outcome` | - |
+| `GetCustomerApprovalStatus` | - (the technician reads `GetScopeHistory`) | `GET /work-orders/{id}/approval-status` | - |
+| A-3 `ListMyWorkOrders` | `GET /technician/work-orders` | - | - |
+| A-3 `ListWorkOrdersForServiceRequest` | - | `GET /service-requests/{requestId}/work-orders` | `GET /manage/service-requests/{requestId}/work-orders` |
+
+DTOs carry no assignment, technician, user, actor id, bucket or object key, no price (OD-W5-04) and no free text a viewer should not see; each has a key-allowlist test. The two list queries are added to specification section 8 by the dated amendment (wording in section 10 of this record; worded so the workspace validator does not read them as manifest names, as FIX-FUL-002 did with its list queries).
+
+## 5. Error codes (stable, new, owner `FIX-SVC-002`)
+
+FIX-SVC-001's six and FIX-SVC-003's nine stay. New: `SERVICE_REQUEST_INVALID` (400, `details.fields`), `SERVICE_IDEMPOTENCY_MISMATCH` (409), `SERVICE_PORT_UNAVAILABLE` (503, retryable), `SERVICE_ASSIGNMENT_NOT_FOUND` (404), `SERVICE_ASSIGNMENT_ENDED` (409), `SERVICE_STORAGE_UNAVAILABLE` (503, retryable), `SERVICE_EVIDENCE_LIMITS_NOT_SET` (422), `SERVICE_EVIDENCE_LIMIT_EXCEEDED` (422), `SERVICE_EVIDENCE_NOT_PENDING` (409), `SERVICE_EVIDENCE_NOT_UPLOADED` (409), `SERVICE_EVIDENCE_MISMATCH` (422, `details.fields`), `SERVICE_OUTCOME_CODES_UNCONFIGURED` (422, `details.ops_review`). `VERSION_CONFLICT` (409) is the platform's. Mapping: `SERVICE_ACTOR_NOT_PERMITTED` and an unknown or foreign work order answer one byte-identical non-participant refusal (D-18).
+
+## 6. Authorization: permission keys and who holds them (migration `0055`, owner `customer-identity`)
+
+| Key | Resource type | Held by | Routes |
+| --- | --- | --- | --- |
+| `technician.work-order.read` | organization (the assignee's contractor, resolved from the work order) | role `technician` | the six technician reads |
+| `technician.work-order.progress` | organization | `technician` | accept, start, complete |
+| `technician.work-order.record` | organization | `technician` | findings, tasks, parts, evidence request and attach |
+| `technician.work-order.scope` | organization | `technician` | confirm scope, request scope change |
+| `work-order.read` | property (the request's property) | household `owner` and `member` | the homeowner reads |
+| `scope-change.decide` | property | household `owner`; the command narrows it to the request's creator (OD-W5-05) | approve, reject (`recentAuthentication`, ADR-0014 decision 2) |
+| `work-order.create` | platform | `platform_admin` | `POST /manage/work-orders` |
+| `work-order.homeowner-instruction` | platform | `platform_admin` | sign-off, outcome, close |
+| `work-order.staff-read` | platform | `platform_admin` | the two staff reads |
+
+Staff routes are under `/api/v1/manage` with the staff session rules (H-S1 wrapper). None is added to the founder's power-action list (`staff-routes.test.ts`: that list is the founder's). The technician routes declare no session age, as FIX-FUL-002 Part B's (the 12-hour rule is the `technician.self.*` surface's). After the route's grant, every technician command re-checks that the work order's technician is one of the caller's **ACTIVE** Supply rows (D-13); every homeowner decision re-checks that the caller is the request's creator. Census after `0055`: 128 permission keys; `platform_admin` 76 links, `technician` 17, `homeowner` 18 (unchanged; property keys are household-linked).
+
+## 7. Decision list
+
+| ID | Decision | Adopted | Rejected alternative |
+| --- | --- | --- | --- |
+| D-1 | Shape | The FIX-FUL-002 shape: `application/commands` (runtime, one module per family), `application/queries`, `application/ports`, `contracts/application.ts` (the `./application` entry, importable from `apps/` only), a composition in `apps/api`, one route module | A transition service in the domain |
+| D-2 | No split (W5-C8) | One branch; see section 1 | Two parts |
+| D-3 | OD-SVC-003-01 option N | `supersedeWorkOrder(workOrder, { assignment })` in `work-order-operations.ts`: legal from `CREATED`, `ACCEPTED`, `TECH_REVIEW`, `SCOPE_CONFIRMED`, `SCHEDULED`, `EN_ROUTE`, `ARRIVED` to `CANCELLED` (seven rows); the fact must be the work order's own assignment (`TypeError` otherwise) and must carry an end instant (`SERVICE_PRECONDITION_NOT_MET`, `ASSIGNMENT_NOT_ENDED` otherwise); no actor (it is a consequence of a Fulfillment fact, not anyone's choice; the command's caller is audited). `CreateWorkOrder` runs it only for an open work order of the **same request** whose assignment ended, while creating the work order of the request's **new live assignment**: so it fires exactly after GAP-2 plus `assignTechnician`. `IN_PROGRESS` and later stay refused: `SERVICE_OPEN_WORK_ORDER_EXISTS` reaches a person through OD-W5-02. Specification amendment (section 10 of this record) with a parseable `text` block; the arrow test reads it | An actor-chosen cancel (option A, not decided); cancelling when the old assignment ended without a new one (not the decided trigger) |
+| D-4 | Already-assigned Wave 4 requests (FIX-SVC-001 hand-off 1) | The staff `CreateWorkOrder` route is the backfill: the audited script (OD-W5-02) calls it per live assignment. FIX-SVC-004's consumer catch-up is H-1 | A migration backfill (cross-schema read) |
+| D-5 | `beginTechnicianReview` trigger | Inside `AcceptWorkOrder`, same transaction, two records | A brief-opened trigger (the brief is Fulfillment's route) |
+| D-6 | Idempotency | HTTP: `Idempotency-Key` on every POST. Domain: a fresh `operationId` per handler run claimed in `service.aggregate_operations` (`SERVICE_IDEMPOTENCY_MISMATCH` for another command); a replayed run returns the aggregate unchanged. `CreateWorkOrder` is also idempotent by `UNIQUE (assignment_id)`. Evidence upload: the operation id is the evidence id (Supply precedent) | One key table per command |
+| D-7 | Scope versions | The client sends only the work description; the server computes `basedOn` (the latest in `TECH_REVIEW`; the authorised one in `IN_PROGRESS`) and passes it to `prepareScopeVersion`. This closes the FIX-SVC-001 item 6 cases: a first version with a `basedOn`, or a change naming another work order's versions, cannot be expressed by a client, and `assertScopeHistory` refuses foreign rows | A draft-scope command (no specification source) |
+| D-8 | `resumeApprovedWork` trigger | Inside `ApproveScopeChange` (the hand-off's option); `CUSTOMER_APPROVED` is passed through in one transaction with three records | Waiting for a technician action (an extra command no source names) |
+| D-9 | Stale approval (invariant 4) | The body carries `expected_version` (the change version seen) and `proposed_scope_version_id`; `SERVICE_SCOPE_VERSION_STALE` and a racing `VERSION_CONFLICT` both answer 409 and write nothing; two concurrent approvals commit one | Comparing only the loaded row |
+| D-10 | Must a part name a task? | No: optional, as FIX-SVC-003 D-12 allows (a task-less part is only possible in `IN_PROGRESS`) | Mandatory task (no source) |
+| D-11 | Audited sign-off path (OD-W5-09) | Staff route; the body is `{ expected_version }` only (no free-text instruction reference: none is decided); the signer is the request's creator read through Fulfillment, the recorder the staff user (`RECORDER_IS_SIGNER` if equal); `openCustomerReview` then the sign-off, one transaction; audit row `work-order.signoff.recorded-for-homeowner`. No homeowner sign-off route in Wave 5 (FIX-HO-014 is Wave 7) | A homeowner route that no state can reach |
+| D-12 | Fulfillment port | `ServiceFulfillmentPort`: `assignment(assignmentId)` -> `{ assignmentId, serviceRequestId, technicianId, endedAt, liveAppointment: { appointmentId, state } | null }` and `request(serviceRequestId)` -> `{ propertyId, requesterUserId }`. Composed in `apps/api` over one additive Fulfillment lookup (`assignmentContext`) and the existing `requestFacts`, each in its own transaction on the decision pool (ADR-0011 P1). Live appointment: the newest appointment of the assignment not `RESCHEDULED` | A Fulfillment table read (forbidden) |
+| D-13 | Technician identity and OD-W4-10 / GAP-1 | `ServiceTechnicianPort.techniciansOfUser(userId)` -> rows with status, over the Supply facade. A technician command acts only when the work order's technician is one of the caller's rows **and** that row is `ACTIVE`: a suspended or removed assignee is refused with the non-participant answer (OD-W4-10 open: fail closed; GAP-1's rule for the visit) | ACTIVE-or-SUSPENDED (Fulfillment's shared rule) |
+| D-14 | Completion conditions (OD-W5-08) | `CompletionConditionsPort.current()`; the production composition returns `null` (no governed list yet), so `CompleteWork` refuses `SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED` with `ops_review`. Tests pass a fixture list. The waiver is not built (H-5) | A constant list |
+| D-15 | Outcome codes | `ServiceOutcomeCodesPort.current()` returns `null` in production; `RecordServiceOutcome` refuses `SERVICE_OUTCOME_CODES_UNCONFIGURED` until the founder names the list (OD-SVC-002-02). The repository's grammar check stays | Any grammar-valid code (an invented open vocabulary) |
+| D-16 | Assignment end at completion (OD-W5-11, G-9) | Not done here: ADR-0011 T1 forbids writing two schemas in one transaction and Fulfillment exposes no command for it; FIX-SVC-004 ends it from `WORK_COMPLETED` (H-1) | A Fulfillment table write |
+| D-17 | Evidence upload (OD-SVC-001-01) | Config `SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES` and `SERVICE_EVIDENCE_MAX_SIZE_BYTES` in `apps/api` (both or neither, the #386 rules mirrored in `scripts/railway/rules.mjs`), manifests carry `image/jpeg,image/png,image/heic` and `20971520` on `fixora-api` in Development and Staging. The store is the Diagnosis one (composed when the five storage keys are set). Key `work-orders/{id}/{kind}/{evidenceId}`. The link lives 900 seconds (the Supply constant). **File count (OD-SVC-002-01, open):** no total is applied; the one structural guard is that a work order holds at most one unconfirmed upload: a new request abandons the earlier unconfirmed one (`rejectEvidenceUpload`, the FIX-SVC-003 row for an abandoned upload). Confirmation verifies the stored object (size and type) before `confirmEvidenceUpload` | A number of open slots (an invented value) |
+| D-18 | Non-participant answer | A technician route on a work order that is unknown, another technician's, or held by a non-ACTIVE row; a homeowner decision by anyone but the creator; and `SERVICE_ACTOR_NOT_PERMITTED` from a rule all answer `SERVICE_ACTOR_NOT_PERMITTED` (403) with no details. A state refusal is only reachable after the participant check passed, so it never leaks to a non-participant (FIX-SVC-003 m5b) | 404 for unknown (existence oracle) |
+| D-19 | Audit | Every state-changing command writes one row: actor, action (`work-order.<verb>`), resource `work_order:<id>`, before/after state and version, closed codes; no text, no object key | Audit only privileged commands (the homeowner decision is an approval: specification section 15) |
+| D-20 | Events seam | `TransitionSink` port; the composition uses `PENDING_TRANSITION_SINK` (writes nothing, counts `service.transitions_unpublished`); a test pins it; FIX-SVC-004 replaces it with the outbox writer (FIX-FUL-002 G-1/G-2) | Routes held back until FIX-SVC-004 |
+| D-21 | Serialization | Every POST opts in to the pipeline's bounded `serializationRetries: 2` (FIX-FUL-002 ruling 4) | Client retry only |
+| D-22 | Boundary scan | The domain's import allowlist grows by the platform packages the application needs (`platform-audit`, `platform-auth`, `platform-observability`, `platform-storage`, `platform-adapters` type); the SQL scan is unchanged and now also scans `application/` | |
+
+## 8. Acceptance criteria mapped to tests
+
+| Criterion | Test |
+| --- | --- |
+| Each command and query exists with an explicit DTO and a stable error code | `application/commands/application.integration.test.ts` (every command on real PostgreSQL), `application/queries/dto.test.ts` (key allowlists), `contracts/application.contract.test.ts` (the exported command, query and error lists), `apps/api` `api.contract.test.ts` |
+| Stale approval returns a conflict and writes nothing | `application.integration` (stale change version, stale proposed version, moved base) |
+| Extra work needing approval cannot start without a current approval | `application.integration` (task under a pending proposal refused; after approval accepted) |
+| Completion with conditions unmet or none configured is refused | `application.integration` (null port: `UNCONFIGURED`; fixture list short: `NOT_MET`; met: `COMPLETED`) |
+| Same idempotency key returns the prior result; two concurrent approvals produce one | `application.integration` (replayed operation id; operation id of another command), `concurrency.integration.test.ts` (two approvals, approve racing reject, five rounds) |
+| OpenAPI updated and drift check passes | `pnpm contracts:validate`, `apps/api` `api.contract.test.ts` |
+| OD-SVC-003-01 option N | `machines.test.ts` (spec arrows including the amendment block), `plan-table.test.ts`, `work-order-operations.test.ts`, `application.integration` (supersede on reassignment; `IN_PROGRESS` stays refused) |
+| Every route's allow and refuse basics | `apps/api/src/service-routes.integration.test.ts` (real pipeline, fake authorizer grants: each route allowed for its holder and refused without the key; non-participant identical bodies; recent sign-in on approve) |
+
+## 9. Open decisions
+
+| Id | Decision | Fails closed meanwhile |
+| --- | --- | --- |
+| **OD-SVC-002-01 (new)** | How many evidence files a work order may hold (OD-SVC-001-01 left it to this plan) | No total is applied and none is invented; the one structural guard is one unconfirmed upload per work order (D-17). Registered |
+| **OD-SVC-002-02 (new)** | The closed list of service outcome codes a person may record (A-9, OD-W5-09) | `RecordServiceOutcome` refuses `SERVICE_OUTCOME_CODES_UNCONFIGURED`; closure does not need an outcome. Registered |
+| OD-W5-08 (decided B; content open) | The governed completion list | `CompleteWork` refuses `UNCONFIGURED` (D-14) |
+| OD-W4-10 (carried, open in part) | Suspended assignee | ACTIVE only (D-13) |
+| OD-W5-02 (decided) | The person's tool is the audited script calling these commands | Staff routes only call commands |
+| OD-SVC-003-01 (**decided 2026-11-24, option N**) | Supersession on reassignment | Built (D-3) |
+
+Nothing is invented.
+
+## 10. Specification amendment wording (added to `docs/04-domains/06-service-execution.md`)
+
+See the "Amendment 2026-11-24: FIX-SVC-002" section of the specification: the supersession edge (OD-SVC-003-01 option N) with its `text` block, the triggers of the moves with no command, and the two list queries.
+
+### WorkOrder supersession (OD-SVC-003-01 option N)
+
+The rows `plan-table.test.ts` holds equal to the code, beside the FIX-SVC-003 plan's sixteen.
+
+| From | Operation | To | Source |
+| --- | --- | --- | --- |
+| `CREATED` | `supersedeWorkOrder` | `CANCELLED` | OD-SVC-003-01 option N |
+| `ACCEPTED` | `supersedeWorkOrder` | `CANCELLED` | OD-SVC-003-01 option N |
+| `TECH_REVIEW` | `supersedeWorkOrder` | `CANCELLED` | OD-SVC-003-01 option N |
+| `SCOPE_CONFIRMED` | `supersedeWorkOrder` | `CANCELLED` | OD-SVC-003-01 option N |
+| `SCHEDULED` | `supersedeWorkOrder` | `CANCELLED` | OD-SVC-003-01 option N |
+| `EN_ROUTE` | `supersedeWorkOrder` | `CANCELLED` | OD-SVC-003-01 option N |
+| `ARRIVED` | `supersedeWorkOrder` | `CANCELLED` | OD-SVC-003-01 option N |
+
+## 11. Hand-offs
+
+### From the FIX-SVC-001 and FIX-SVC-003 plans (each implemented or re-handed off)
+
+| Hand-off | Outcome |
+| --- | --- |
+| Repository read of every work order of a request, fed to `prepareWorkOrder` | Built: `listWorkOrdersForServiceRequest` |
+| Decision and work-order change in one transaction (approve, reject) | Built |
+| Proposal version, then the request, in one transaction | Built |
+| Each child write's expected version | Built: every `prepare*` result's `expectedVersion` |
+| After `confirmScope`, the due visit moves with the live appointment through the Fulfillment port, same transaction | Built |
+| Triggers for moves with no command | Built (section 3), except the after-rejection pair (next row) |
+| Store the technician's after-rejection choice until a person confirms; call `resumeAfterRejection` / `cancelAfterRejection` with both actors | **Re-handed off (H-3):** it needs a place to hold the choice (an expand migration of the `service` schema) and the lead allotted this lane one migration number, used by the permissions. Until then the work order waits in `CUSTOMER_REJECTED`, unauthorised work cannot be recorded (invariant 3 holds) and it reaches a person through OD-W5-02: the OD-W5-06 placeholder behaviour |
+| Pass the OD-W5-08 configuration to `completeWork` (null until it exists) | Built (D-14) |
+| Audited staff sign-off running `openCustomerReview` first | Built (D-11) |
+| Map `SERVICE_ACTOR_NOT_PERMITTED` and state refusals to the non-participant answer | Built (D-18) |
+| Validate a first scope version with a `basedOn`, and a scope change pointing at another work order's versions | Built by construction (D-7) |
+| Whether a part must name a task | Decided: no (D-10) |
+| Creation for already-assigned Wave 4 requests | Built for the script (D-4); the consumer catch-up is H-1 |
+| Publish the DTOs | Built: the query DTO types join `contracts/public.ts` |
+| Who records outcomes (A-9) | A person at the homeowner's instruction; list open (D-15) |
+| Evidence upload refused until OD-SVC-001-01 is decided | Decided; wired as configuration (D-17) |
+
+### To later requirements
+
+- **H-1 FIX-SVC-004:** the `TECHNICIAN_ASSIGNED` consumer calls `createWorkOrder` (needs a registered system actor admitted by the command; today only a user actor is accepted) and treats `SERVICE_OPEN_WORK_ORDER_EXISTS` as "record for a person, acknowledge" (OD-W5-02); its catch-up creates work orders for live Wave 4 assignments; the outbox writer replaces `PENDING_TRANSITION_SINK` (flip the pin); end the assignment from `WORK_COMPLETED` (OD-W5-11, D-16); the `TECHNICIAN_ARRIVED` consumer runs `dueVisitMoves` as the FIX-SVC-003 hand-off says; activate `service-aggregate-operation` retention.
+- **H-2 FIX-SVC-005:** the full authorization and failure matrix over these 30 routes; the "approver is not the technician's own user" independence row.
+- **H-3 the after-rejection path:** an expand migration holding the technician's recorded choice and two commands (the technician records, a person confirms), then `resumeAfterRejection` / `cancelAfterRejection`. Needs a migration number from the lead.
+- **H-4 the GAP-2 Fulfillment edge:** when built, `CreateWorkOrder`'s supersession works with no change here (it keys on `endedAt` and the new live assignment).
+- **H-5 OD-W5-08 content and waiver:** the governed list arrives as configuration behind `CompletionConditionsPort`; the waiver (a person's recorded manual action) is built with it.
+- **Client requirements:** FIX-TECH-007 to 012 use the technician routes; FIX-HO-011 and FIX-HO-012 the homeowner routes (approve and reject need a recent sign-in, ADR-0014); FIX-HO-014 (Wave 7) adds the homeowner's own sign-off route.
+
+## 12. Completion record
+
+Filled in at the end of the build (section 13).

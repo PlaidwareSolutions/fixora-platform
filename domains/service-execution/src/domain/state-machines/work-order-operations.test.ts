@@ -48,7 +48,9 @@ import {
   resumeAfterRejection,
   resumeApprovedWork,
   startWork,
+  supersedeWorkOrder,
 } from './work-order-operations.js';
+import { SUPERSEDABLE_STATES } from './transitions.js';
 
 /** The guards of each work-order operation beyond the table (plan sections 3 and 4). */
 
@@ -415,6 +417,72 @@ describe('prepareWorkOrder (D-6)', () => {
         { serviceRequestId: REQUEST_ID, assignmentId: ASSIGNMENT_ID, technicianId: TECH_ID },
         [workOrder('CLOSED', { serviceRequestId: ASSIGNMENT_ID })],
       ),
+    ).toThrow(TypeError);
+  });
+});
+
+describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
+  const ended = { assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 } };
+
+  test.each([...SUPERSEDABLE_STATES])(
+    'from %s, an ended assignment closes the work order as CANCELLED',
+    (state) => {
+      const result = supersedeWorkOrder(workOrder(state), ended);
+      expect(result).toEqual({
+        change: { id: WORK_ORDER_ID, state: 'CANCELLED', version: 7 },
+        transition: {
+          aggregate: 'WorkOrder',
+          operation: 'supersedeWorkOrder',
+          aggregateId: WORK_ORDER_ID,
+          versionRead: 7,
+          from: state,
+          to: 'CANCELLED',
+        },
+        assignmentEndedAt: T1,
+      });
+    },
+  );
+
+  test('a live assignment is no reason: ASSIGNMENT_NOT_ENDED, whatever the state', () => {
+    for (const endedAt of [null, undefined]) {
+      expect(
+        codeOf(() =>
+          supersedeWorkOrder(workOrder('ARRIVED'), {
+            assignment: { assignmentId: ASSIGNMENT_ID, endedAt: endedAt as unknown as null },
+          }),
+        ),
+      ).toEqual({
+        code: 'SERVICE_PRECONDITION_NOT_MET',
+        details: { precondition: 'ASSIGNMENT_NOT_ENDED' },
+      });
+    }
+  });
+
+  test('IN_PROGRESS and every later state stay refused even with an ended assignment', () => {
+    const later = WORK_ORDER_STATES.filter(
+      (s) => !(SUPERSEDABLE_STATES as readonly string[]).includes(s),
+    );
+    expect(later).toContain('IN_PROGRESS');
+    for (const state of later) {
+      expect(codeOf(() => supersedeWorkOrder(workOrder(state), ended)).code, state).toBe(
+        'SERVICE_INVALID_STATE_TRANSITION',
+      );
+    }
+  });
+
+  test("the fact must be the work order's own assignment and a valid instant", () => {
+    expect(() =>
+      supersedeWorkOrder(workOrder('CREATED'), {
+        assignment: { assignmentId: APPOINTMENT_ID, endedAt: T1 },
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      supersedeWorkOrder(workOrder('CREATED'), {
+        assignment: { assignmentId: ASSIGNMENT_ID, endedAt: new Date('x') },
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      supersedeWorkOrder(workOrder('CREATED'), {} as unknown as typeof ended),
     ).toThrow(TypeError);
   });
 });
