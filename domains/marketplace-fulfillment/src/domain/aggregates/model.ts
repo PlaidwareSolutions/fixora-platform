@@ -65,6 +65,11 @@ export interface ServiceRequestChange {
 export interface ServiceRequestRepository {
   createServiceRequest(tx: Transaction, input: NewServiceRequest): Promise<ServiceRequest>;
   loadServiceRequest(tx: Transaction, id: string): Promise<ServiceRequest | undefined>;
+  /** FIX-FUL-007 M3: several requests in one statement, by id (an unknown id is absent). */
+  loadServiceRequests(
+    tx: Transaction,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, ServiceRequest>>;
   saveServiceRequest(tx: Transaction, next: ServiceRequestChange): Promise<ServiceRequest>;
   /** The requester's own requests, newest first (FIX-FUL-002 `ListMyServiceRequests`). */
   listServiceRequestsForRequester(
@@ -104,6 +109,11 @@ export interface RequestAvailabilityRepository {
     tx: Transaction,
     serviceRequestId: string,
   ): Promise<readonly AvailabilityWindowRecord[]>;
+  /** FIX-FUL-007 M3: the windows of several requests in one statement, by request id. */
+  listWindowsForRequests(
+    tx: Transaction,
+    serviceRequestIds: readonly string[],
+  ): Promise<ReadonlyMap<string, readonly AvailabilityWindowRecord[]>>;
 }
 
 export interface MatchCandidate {
@@ -294,6 +304,11 @@ export interface AssignmentRepository {
   createAssignment(tx: Transaction, input: NewAssignment): Promise<Assignment>;
   loadAssignment(tx: Transaction, id: string): Promise<Assignment | undefined>;
   loadActiveAssignment(tx: Transaction, serviceRequestId: string): Promise<Assignment | undefined>;
+  /** FIX-FUL-007 M3: several assignments in one statement, by id. */
+  loadAssignments(
+    tx: Transaction,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, Assignment>>;
   /**
    * The LIVE assignments of the given technician rows, oldest first by (`assigned_at`, `id`), one
    * keyset page (FIX-FUL-007 `ListMyAssignments`): offer-born and staff-assigned alike. `afterId` is
@@ -386,6 +401,11 @@ export interface AppointmentRepository {
    * replaced by a reschedule, `null` when the request has none.
    */
   currentAppointmentIdOfRequest(tx: Transaction, serviceRequestId: string): Promise<string | null>;
+  /** FIX-FUL-007 m3: every appointment of the given assignments, oldest first per assignment. */
+  listAppointmentsForAssignments(
+    tx: Transaction,
+    assignmentIds: readonly string[],
+  ): Promise<readonly Appointment[]>;
   /**
    * Takes the technician-calendar advisory lock for the rest of the transaction (plan section 5.2:
    * after the request row, before any offer, admission, assignment or appointment). Two commands that

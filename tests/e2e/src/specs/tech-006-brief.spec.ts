@@ -1,6 +1,13 @@
 import type { Page, Route } from '@playwright/test';
 
-import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  expect,
+  test,
+  checkMockedAnswer,
+  takeContractViolations,
+} from '../harness/index.js';
 import { registerFor } from '../harness/home-fixtures.js';
 
 /**
@@ -23,7 +30,18 @@ const CORS = {
   'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
 };
 
+/**
+ * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
+ * the client's allowlist); everything else a mock serves is held to the contract.
+ */
+const DELIBERATE: readonly string[] = [];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
   await route.fulfill({
     status,
     contentType: 'application/json',

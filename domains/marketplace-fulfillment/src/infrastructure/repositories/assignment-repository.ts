@@ -133,6 +133,18 @@ export function createAssignmentRepository(): AssignmentRepository {
       return row === undefined ? undefined : toAssignment(row);
     },
 
+    async loadAssignments(tx: Transaction, ids) {
+      const operation = 'loadAssignments';
+      assertTransaction(tx, operation);
+      assertThat(Array.isArray(ids) && ids.every(isUuid), operation, 'ids', 'an array of uuids');
+      if (ids.length === 0) return new Map();
+      const { rows } = await tx.query<AssignmentRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.assignments WHERE id = ANY($1::uuid[])`,
+        [[...ids]],
+      );
+      return new Map(rows.map((row) => [row.id, toAssignment(row)]));
+    },
+
     async listLiveAssignmentsForTechnicians(tx: Transaction, technicianIds, limit, afterId) {
       const operation = 'listLiveAssignmentsForTechnicians';
       assertTransaction(tx, operation);

@@ -1,6 +1,13 @@
 import type { Page, Request, Route } from '@playwright/test';
 
-import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  expect,
+  test,
+  checkMockedAnswer,
+  takeContractViolations,
+} from '../harness/index.js';
 
 /**
  * FIX-TECH-004 in the browser: the schedule, the appointment detail, the technician-side
@@ -17,6 +24,7 @@ import { API_ORIGIN, TECHNICIAN_WEB_ORIGIN, expect, test } from '../harness/inde
 const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
 const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
 const APPT = '77777777-7777-4777-8777-777777777777';
+const APPT2 = '78787878-7878-4878-8878-787878787878';
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const CORS = {
   'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
@@ -31,7 +39,18 @@ const INTENTS_KEY = 'fixora.technician.action-intents.v1';
  */
 let afterCommand: unknown;
 
+/**
+ * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
+ * the client's allowlist); everything else a mock serves is held to the contract.
+ */
+const DELIBERATE: readonly string[] = ['street_address', 'phone', 'price', 'customer_disclosure'];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
   const data = (body as { data?: { appointment?: unknown } } | null)?.data;
   if (route.request().method() === 'POST' && status === 200 && data?.appointment !== undefined) {
     afterCommand = data.appointment;
@@ -59,6 +78,25 @@ const appointment = (
   version: 2,
   ...extra,
 });
+
+/**
+ * FIX-FUL-007 review m4: a technician READ always carries the server's words (`allowed_actions`, empty
+ * when none); a command's answer (`appointment(...)`) never does.
+ */
+const read = (...args: Parameters<typeof appointment>) => ({
+  allowed_actions: [] as string[],
+  ...appointment(...args),
+});
+
+/**
+ * The words this mocked server states on the read after a confirmed command, by the state the command
+ * produced (the mock plays the server's allowance for a technician holding every permission).
+ */
+const WORDS_AFTER: Readonly<Record<string, readonly string[]>> = {
+  SCHEDULED: ['RESCHEDULE', 'CANCEL'],
+  CONFIRMED: ['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE'],
+  EN_ROUTE: ['MARK_ARRIVED'],
+};
 const assignment = (extra: Record<string, unknown> = {}) => ({
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   service_request_id: REQUEST,
@@ -153,9 +191,25 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
     if (path === '/technician/appointments' && method === 'GET') {
       return (mocks.list ?? ((r) => answer(r, 200, { data: { appointments: [] } })))(route);
     }
+    // the read of the replacement a reschedule answered (the page reads it after the command)
+    if (
+      path === `/technician/appointments/${APPT2}` &&
+      method === 'GET' &&
+      afterCommand !== undefined
+    ) {
+      const after = afterCommand as { state: string };
+      return answer(route, 200, {
+        data: { ...after, allowed_actions: WORDS_AFTER[after.state] ?? [] },
+      });
+    }
     if (path === `/technician/appointments/${APPT}` && method === 'GET') {
-      if (afterCommand !== undefined) return answer(route, 200, { data: afterCommand });
-      return (mocks.one ?? ((r) => answer(r, 200, { data: appointment() })))(route);
+      if (afterCommand !== undefined) {
+        const after = afterCommand as { state: string };
+        return answer(route, 200, {
+          data: { ...after, allowed_actions: WORDS_AFTER[after.state] ?? [] },
+        });
+      }
+      return (mocks.one ?? ((r) => answer(r, 200, { data: read() })))(route);
     }
     if (/^\/technician\/service-requests\/[^/]+\/assignment$/.test(path)) {
       return (mocks.assignment ?? ((r) => answer(r, 200, { data: assignment() })))(route);
@@ -208,25 +262,15 @@ test.describe('the schedule', () => {
         answer(route, 200, {
           data: {
             appointments: [
-              appointment('SCHEDULED', hostile),
-              appointment(
+              read('SCHEDULED', hostile),
+              read(
                 'RESCHEDULED',
                 {},
                 'b0000000-0000-4000-8000-000000000001',
                 '2030-01-06T15:00:00Z',
               ),
-              appointment(
-                'CANCELLED',
-                {},
-                'b0000000-0000-4000-8000-000000000002',
-                '2030-01-07T15:00:00Z',
-              ),
-              appointment(
-                '__proto__',
-                {},
-                'b0000000-0000-4000-8000-000000000003',
-                '2030-01-08T15:00:00Z',
-              ),
+              read('CANCELLED', {}, 'b0000000-0000-4000-8000-000000000002', '2030-01-07T15:00:00Z'),
+              read('__proto__', {}, 'b0000000-0000-4000-8000-000000000003', '2030-01-08T15:00:00Z'),
             ],
           },
         }),
@@ -265,7 +309,7 @@ test.describe('the schedule', () => {
         calls += 1;
         if (calls === 2) return answer(route, 503, error('DATABASE_UNAVAILABLE'));
         return answer(route, 200, {
-          data: { appointments: [appointment(calls === 1 ? 'SCHEDULED' : 'CONFIRMED')] },
+          data: { appointments: [read(calls === 1 ? 'SCHEDULED' : 'CONFIRMED')] },
         });
       },
     });
@@ -332,7 +376,7 @@ test.describe('the appointment detail: address and contact only when the respons
       customer: { address: '3 Hostile Lane' },
     };
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('CONFIRMED', hostile) }),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', hostile) }),
       assignment: (route) =>
         answer(route, 200, { data: assignment({ street_address: '4 Hostile Way' }) }),
     });
@@ -368,7 +412,7 @@ test.describe('the appointment detail: address and contact only when the respons
     await mock(page, {
       one: (route) =>
         answer(route, 200, {
-          data: appointment('CONFIRMED', {
+          data: read('CONFIRMED', {
             customer_disclosure: {
               address: '12 <b>Elm</b> St, Richmond',
               contact_name: 'Pat Doe',
@@ -401,7 +445,7 @@ test.describe('the appointment detail: address and contact only when the respons
     await signInAs('homeowner');
     const seen = await mock(page, {
       one: (route) => answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED')),
-      list: (route) => answer(route, 200, { data: { appointments: [appointment('SCHEDULED')] } }),
+      list: (route) => answer(route, 200, { data: { appointments: [read('SCHEDULED')] } }),
     });
     await page.goto(`/schedule/${APPT}`);
     await expect(page.locator('[data-state="forbidden"]')).toContainText('not available to you');
@@ -430,7 +474,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     for (const state of ['UNSCHEDULED', 'SCHEDULED', 'CONFIRMED', 'EN_ROUTE']) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await mock(page, {
-        one: (route) => answer(route, 200, { data: appointment(state, { allowed_actions: [] }) }),
+        one: (route) => answer(route, 200, { data: read(state, { allowed_actions: [] }) }),
       });
       await page.goto(`/schedule/${APPT}`);
       await expect(page.getByTestId('no-actions')).toBeVisible();
@@ -444,7 +488,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await mock(page, {
       one: (route) =>
         answer(route, 200, {
-          data: appointment('SCHEDULED', { allowed_actions: ['CANCEL', 'DELETE'] }),
+          data: read('SCHEDULED', { allowed_actions: ['CANCEL', 'DELETE'] }),
         }),
     });
     await page.goto(`/schedule/${APPT}`);
@@ -464,11 +508,14 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       release = resolve;
     });
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
       reschedule: async (route) => {
         await gate;
         await answer(route, 200, {
-          data: { appointment: appointment('RESCHEDULED', {}, APPT, '2030-02-01T16:00:00Z') },
+          // the server answers the REPLACEMENT (a new id), never the retired one
+          data: {
+            appointment: appointment('CONFIRMED', {}, APPT2, '2030-02-01T16:00:00Z'),
+          },
         });
       },
     });
@@ -517,7 +564,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     const posts = recordPosts(page);
     let calls = 0;
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
       cancel: async (route) => {
         calls += 1;
         // the first three sends (the runner's own retries) never get an answer
@@ -555,7 +602,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     await signInAs('homeowner');
     const posts = recordPosts(page);
     await mock(page, {
-      one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
       cancel: (route) => route.abort('failed'),
     });
     await page.goto(`/schedule/${APPT}`);
@@ -590,7 +637,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     for (const [status, code, kind, words] of cases) {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await mock(page, {
-        one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
         reschedule: (route) =>
           answer(route, status, {
             error: {
@@ -624,7 +671,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       one: (route) => {
         reads += 1;
         return answer(route, 200, {
-          data: reads === 1 ? appointment('SCHEDULED', ALLOW_BOTH) : appointment('CANCELLED'),
+          data: reads === 1 ? read('SCHEDULED', ALLOW_BOTH) : read('CANCELLED'),
         });
       },
       cancel: (route) => answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION')),
@@ -837,8 +884,8 @@ test('responsive: a narrow screen has no horizontal scroll on the three screens'
   await signInAs('homeowner');
   await mock(page, {
     list: (route) =>
-      answer(route, 200, { data: { appointments: [appointment('SCHEDULED', ALLOW_BOTH)] } }),
-    one: (route) => answer(route, 200, { data: appointment('SCHEDULED', ALLOW_BOTH) }),
+      answer(route, 200, { data: { appointments: [read('SCHEDULED', ALLOW_BOTH)] } }),
+    one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
   });
   await page.setViewportSize({ width: 320, height: 640 });
   for (const path of ['/schedule', `/schedule/${APPT}`, '/availability']) {

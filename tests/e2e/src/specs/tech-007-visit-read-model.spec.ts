@@ -7,6 +7,7 @@ import {
   WEB_ORIGIN,
   activateFulfillmentPolicies,
   activateSchedulingFixture,
+  retireSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -76,6 +77,11 @@ test.describe
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
     await activateSchedulingFixture();
+  });
+
+  // review m7: no later spec inherits the fixture scheduling version
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('the technician page shows exactly the server-allowed buttons: confirmed, on the way, arrived', async ({

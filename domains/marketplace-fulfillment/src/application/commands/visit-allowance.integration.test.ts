@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -81,7 +82,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
   async function force(
     visit: Visit,
     state: AppointmentState,
-    options: { readonly ended: boolean; readonly closed: boolean },
+    options: { readonly ended: boolean; readonly closed: 'CANCELLED' | 'UNFULFILLED' | null },
   ): Promise<void> {
     await sql(
       `UPDATE fulfillment.appointments
@@ -99,9 +100,10 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
         [visit.requestId],
       );
     }
-    if (options.closed) {
-      await sql("UPDATE fulfillment.service_requests SET state = 'CANCELLED' WHERE id = $1", [
+    if (options.closed !== null) {
+      await sql('UPDATE fulfillment.service_requests SET state = $2 WHERE id = $1', [
         visit.requestId,
+        options.closed,
       ]);
     }
   }
@@ -140,8 +142,9 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
 
   for (const state of APPOINTMENT_STATES) {
     for (const ended of [false, true]) {
-      for (const closed of [false, true]) {
-        const label = `${state}, assignment ${ended ? 'ended' : 'live'}, request ${closed ? 'cancelled' : 'open'}`;
+      // review m6: the two closed request states, CANCELLED and UNFULFILLED
+      for (const closed of [null, 'CANCELLED', 'UNFULFILLED'] as const) {
+        const label = `${state}, assignment ${ended ? 'ended' : 'live'}, request ${closed ?? 'open'}`;
 
         test(`technician: ${label}`, async () => {
           const seeded = await scheduledVisit();
@@ -162,6 +165,19 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
             expect(
               (await app().queries.listMyAppointments(seeded.userId, EVERY_ROW)).map((a) => a.id),
             ).not.toContain(seeded.appointmentId);
+            // review m6: the commands are still compared. Every move refuses the displaced technician
+            // except CANCEL, which neither `locate` nor the rule checks for a live assignment: the
+            // read gives no word, the command would take it in a cancellable state (hand-off H-7 to
+            // FIX-FUL-008; unreachable today: only a request cancel ends an assignment, and it
+            // cancels every cancellable appointment in the same transaction)
+            const cancellable = ['UNSCHEDULED', 'SCHEDULED', 'CONFIRMED'].includes(state);
+            const outcomes: string[] = [];
+            for (const action of ALL_WORDS) {
+              const fresh = await scheduledVisit();
+              await force(fresh, state, { ended, closed });
+              if (await accepted(fresh, 'TECHNICIAN', action)) outcomes.push(action);
+            }
+            expect(outcomes).toEqual(cancellable ? ['CANCEL'] : []);
             return;
           }
           const read = await app().queries.getTechnicianAppointment(
@@ -172,8 +188,10 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
           const listed = (await app().queries.listMyAppointments(seeded.userId, EVERY_ROW)).find(
             (a) => a.id === seeded.appointmentId,
           );
-          // the list and the single read agree
-          expect(listed?.allowed_actions ?? []).toEqual(read.allowed_actions);
+          // the list carries the single read's words except RESCHEDULE (review M3: the single read is its authority)
+          expect(listed?.allowed_actions ?? []).toEqual(
+            read.allowed_actions.filter((word) => word !== 'RESCHEDULE'),
+          );
           const mismatches: string[] = [];
           for (const action of ALL_WORDS) {
             const fresh = await scheduledVisit();
@@ -422,6 +440,209 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
     );
   });
 
+  describe('review M2: RESCHEDULE only when some window the command would take exists', () => {
+    const words = (visit: Visit, instance = app()) =>
+      instance.queries
+        .getTechnicianAppointment(visit.userId, visit.appointmentId, ALL_WORDS)
+        .then((r) => r.allowed_actions);
+    const reschedule = (visit: Visit, start: Date, end: Date, instance = app()) =>
+      appRejection(
+        inTx((tx) =>
+          instance.commands.rescheduleAppointment(tx, {
+            actor: user(visit.userId),
+            operationId: randomUUID(),
+            appointmentId: visit.appointmentId,
+            side: 'TECHNICIAN',
+            windowStartsAt: start,
+            windowEndsAt: end,
+          }),
+        ),
+      );
+
+    test('the homeowner windows are all in the past: not offered, and the command refuses', async () => {
+      const visit = await scheduledVisit();
+      world.setNow(at('2026-11-13T09:00:00Z'));
+      try {
+        expect(await words(visit)).toEqual(['CANCEL', 'MARK_EN_ROUTE']);
+        expect((await reschedule(visit, B_START, B_END)).code).toBe(
+          'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
+        );
+      } finally {
+        world.resetClock();
+      }
+    });
+
+    test('the technician has declared no availability: not offered, and the command refuses', async () => {
+      const visit = await scheduledVisit();
+      world.availability.set(visit.technicianId, []);
+      expect(await words(visit)).toEqual(['CANCEL', 'MARK_EN_ROUTE']);
+      expect((await reschedule(visit, B_START, B_END)).code).toBe(
+        'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
+      );
+    });
+
+    test('the pool cannot be read: not offered (no reason given), and the command refuses PORT_UNAVAILABLE', async () => {
+      const visit = await scheduledVisit();
+      const noPool = world.build({ noPool: true });
+      const read = await noPool.app.queries.getTechnicianAppointment(
+        visit.userId,
+        visit.appointmentId,
+        ALL_WORDS,
+      );
+      expect(read.allowed_actions).toEqual(['CANCEL', 'MARK_EN_ROUTE']);
+      expect(JSON.stringify(read)).not.toMatch(/PORT|POOL|reason/i);
+      expect((await reschedule(visit, B_START, B_END, noPool.app)).code).toBe(
+        'FULFILLMENT_PORT_UNAVAILABLE',
+      );
+      // a pool that answers "unknown" (null) or fails is the same
+      world.findingOverride.set(visit.technicianId, () => new Error('down'));
+      try {
+        expect(await words(visit)).toEqual(['CANCEL', 'MARK_EN_ROUTE']);
+      } finally {
+        world.findingOverride.delete(visit.technicianId);
+      }
+    });
+
+    test('a window that exists only within the next minute: offered at that instant and taken by the command at the same instant; a minute later neither', async () => {
+      // the homeowner window ends at 17:00 and the arrival window is 120 minutes: at 14:59:30 the only
+      // starts are 14:59:30 to 15:00:00; the read and the command read the same clock (runtime.clock)
+      const visit = await scheduledVisit();
+      const late = await scheduledVisit();
+      world.setNow(at('2026-11-12T14:59:30Z'));
+      try {
+        expect(await words(visit)).toContain('RESCHEDULE');
+        const done = await inTx((tx) =>
+          app().commands.rescheduleAppointment(tx, {
+            actor: user(visit.userId),
+            operationId: randomUUID(),
+            appointmentId: visit.appointmentId,
+            side: 'TECHNICIAN',
+            windowStartsAt: at('2026-11-12T14:59:30Z'),
+            windowEndsAt: at('2026-11-12T16:59:30Z'),
+          }),
+        );
+        expect(done.outcome).toBe('changed');
+        world.setNow(at('2026-11-12T15:00:30Z'));
+        expect(await words(late)).not.toContain('RESCHEDULE');
+        expect(
+          (await reschedule(late, at('2026-11-12T15:00:30Z'), at('2026-11-12T17:00:30Z'))).code,
+        ).toBe('FULFILLMENT_APPOINTMENT_WINDOW_INVALID');
+      } finally {
+        world.resetClock();
+      }
+    });
+  });
+
+  describe('review M3: the reads are bounded and keep outside calls out of the read transaction', () => {
+    /** Counts the statements and transactions of the Fulfillment database a read uses. */
+    function counting() {
+      const seen = { transactions: 0, statements: 0, open: 0 };
+      const database: Pick<Database, 'transaction'> = {
+        transaction: (work) =>
+          db().transaction(async (tx) => {
+            seen.transactions += 1;
+            seen.open += 1;
+            // a plain wrapper (the transaction object is frozen): every statement is counted
+            const counted: Transaction = {
+              ...tx,
+              query: (...args: Parameters<Transaction['query']>) => {
+                seen.statements += 1;
+                return tx.query(...args);
+              },
+            };
+            try {
+              return await work(counted);
+            } finally {
+              seen.open -= 1;
+            }
+          }),
+      };
+      return { seen, database };
+    }
+
+    test('a 50-row page of appointments: three statements and no policy, pool or identity call beyond one identity read, whatever the length', async () => {
+      const t = world.technician();
+      const visits: string[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        const assigned = await world.seedAssigned(t.technicianId);
+        const start = new Date(at('2026-11-12T09:00:00Z').getTime() + i * 2 * 3_600_000);
+        visits.push(
+          (
+            await inTx((tx) =>
+              app().commands.scheduleAppointment(tx, {
+                actor: user(t.userId),
+                operationId: randomUUID(),
+                requestId: assigned.requestId,
+                windowStartsAt: start,
+                windowEndsAt: new Date(start.getTime() + 120 * 60_000),
+              }),
+            )
+          ).data.appointment.id,
+        );
+      }
+      const { seen, database } = counting();
+      const counted = world.build({ database });
+      const pool = world.calls.assessOne;
+      const previews = counted.policy.previews.length;
+      const listed = await counted.app.queries.listMyAppointments(t.userId, EVERY_ROW);
+      expect(listed.map((a) => a.id).sort()).toEqual([...visits].sort());
+      expect(seen).toMatchObject({ transactions: 1, statements: 3 });
+      expect(counted.policy.previews.length).toBe(previews);
+      expect(world.calls.assessOne).toBe(pool);
+      expect(listed.every((a) => !a.allowed_actions.includes('RESCHEDULE'))).toBe(true);
+    });
+
+    test('the single read: one transaction of at most seven statements, then one preview, one values read and one pool read, none while the transaction is open', async () => {
+      const visit = await scheduledVisit();
+      const { seen, database } = counting();
+      const counted = world.build({ database });
+      const pool = world.calls.assessOne;
+      const previews = counted.policy.previews.length;
+      // the pool is asked after the read transaction closed
+      const original = world.pool.assessOne.bind(world.pool);
+      let openAtPool = -1;
+      (world.pool as { assessOne: typeof original }).assessOne = (request, technicianId) => {
+        openAtPool = seen.open;
+        return original(request, technicianId);
+      };
+      try {
+        const read = await counted.app.queries.getTechnicianAppointment(
+          visit.userId,
+          visit.appointmentId,
+          ALL_WORDS,
+        );
+        expect(read.allowed_actions).toContain('RESCHEDULE');
+      } finally {
+        (world.pool as { assessOne: typeof original }).assessOne = original;
+      }
+      expect(seen.transactions).toBe(1);
+      expect(seen.statements).toBeLessThanOrEqual(7);
+      expect(counted.policy.previews.length - previews).toBe(1);
+      expect(world.calls.assessOne - pool).toBe(1);
+      expect(openAtPool).toBe(0);
+      // and with the proof the route already made, the identity read is not repeated
+      const again = counting();
+      const proven = world.build({ database: again.database });
+      await proven.app.queries.getTechnicianAppointment(
+        visit.userId,
+        visit.appointmentId,
+        ALL_WORDS,
+        visit.technicianId,
+      );
+      expect(again.seen.statements).toBeLessThanOrEqual(seen.statements);
+    });
+
+    test('a page of jobs: four statements whatever its length', async () => {
+      const t = world.technician();
+      for (let i = 0; i < 4; i += 1) await world.seedAssigned(t.technicianId);
+      const { seen, database } = counting();
+      const counted = world.build({ database });
+      const page = await counted.app.queries.listMyAssignments(t.userId, EVERY_ROW, { limit: 50 });
+      expect(page.assignments).toHaveLength(4);
+      expect(seen).toMatchObject({ transactions: 1, statements: 4 });
+    });
+  });
+
   describe('ListMyAssignments (D-7)', () => {
     test('offer-born and staff-assigned jobs of the assignee, oldest first, area level only; not a colleague, not an ended one', async () => {
       const t = world.technician();
@@ -465,6 +686,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
         [
           'assigned_at',
           'availability_windows',
+          'can_schedule',
           'current_appointment_id',
           'ended_at',
           'id',
@@ -493,6 +715,92 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
       expect(
         (await app().queries.listMyAssignments(randomUUID(), EVERY_ROW, { limit: 50 })).assignments,
       ).toEqual([]);
+    });
+
+    test('review m3: the item names the appointment OF THIS ASSIGNMENT and whether the scheduling state rule accepts; a cancel reopens it; a reassignment does not inherit the displaced one', async () => {
+      const t = world.technician();
+      const other = world.technician();
+      const assigned = await world.seedAssigned(t.technicianId);
+      const item = async (userId: string) =>
+        (await app().queries.listMyAssignments(userId, EVERY_ROW, { limit: 50 })).assignments.find(
+          (a) => a.service_request_id === assigned.requestId,
+        );
+      expect(await item(t.userId)).toMatchObject({
+        current_appointment_id: null,
+        can_schedule: true,
+      });
+      const scheduled = await inTx((tx) =>
+        app().commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId: assigned.requestId,
+          windowStartsAt: A_START,
+          windowEndsAt: A_END,
+        }),
+      );
+      expect(await item(t.userId)).toMatchObject({
+        current_appointment_id: scheduled.data.appointment.id,
+        can_schedule: false,
+      });
+      // the scheduling command agrees: a second visit on a live one is refused
+      expect(
+        (
+          await appRejection(
+            inTx((tx) =>
+              app().commands.scheduleAppointment(tx, {
+                actor: user(t.userId),
+                operationId: randomUUID(),
+                requestId: assigned.requestId,
+                windowStartsAt: B_START,
+                windowEndsAt: B_END,
+              }),
+            ),
+          )
+        ).code,
+      ).toBe('FULFILLMENT_PRECONDITION_NOT_MET');
+      await inTx((tx) =>
+        app().commands.cancelAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          appointmentId: scheduled.data.appointment.id,
+          side: 'TECHNICIAN',
+          reasonCode: 'OTHER',
+        }),
+      );
+      expect(await item(t.userId)).toMatchObject({
+        current_appointment_id: null,
+        can_schedule: true,
+      });
+      // and the command takes a new visit time, as the list said
+      const again = await inTx((tx) =>
+        app().commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId: assigned.requestId,
+          windowStartsAt: B_START,
+          windowEndsAt: B_END,
+        }),
+      );
+      expect(again.outcome).toBe('created');
+      // reassignment (data: no command reassigns yet, FIX-FUL-008): the new assignee's item names none
+      await sql(
+        `UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute'
+          WHERE service_request_id = $1`,
+        [assigned.requestId],
+      );
+      const candidate = randomUUID();
+      await sql(
+        `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+         VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+        [candidate, assigned.requestId, other.technicianId],
+      );
+      await sql(
+        `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+         VALUES ($1, $2, $3, $4, now())`,
+        [randomUUID(), candidate, assigned.requestId, other.technicianId],
+      );
+      expect(await item(other.userId)).toMatchObject({ current_appointment_id: null });
+      expect(await item(t.userId)).toBeUndefined();
     });
 
     test('keyset pages bounded in SQL; a foreign cursor is an empty page; a row of an organization the caller is not authorised in is left out', async () => {

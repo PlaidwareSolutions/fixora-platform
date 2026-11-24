@@ -213,6 +213,24 @@ export function createAppointmentRepository(): AppointmentRepository {
       return Object.freeze(rows.map(toAppointment));
     },
 
+    async listAppointmentsForAssignments(tx: Transaction, assignmentIds) {
+      const operation = 'listAppointmentsForAssignments';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(assignmentIds) && assignmentIds.every(isUuid),
+        operation,
+        'assignmentIds',
+        'an array of uuids',
+      );
+      if (assignmentIds.length === 0) return Object.freeze([]);
+      const { rows } = await tx.query<AppointmentRow>(
+        `SELECT ${COLUMNS} FROM fulfillment.appointments WHERE assignment_id = ANY($1::uuid[])
+         ORDER BY assignment_id, created_at, id`,
+        [[...assignmentIds]],
+      );
+      return Object.freeze(rows.map(toAppointment));
+    },
+
     async currentAppointmentIdOfRequest(tx: Transaction, serviceRequestId) {
       const operation = 'currentAppointmentIdOfRequest';
       assertTransaction(tx, operation);

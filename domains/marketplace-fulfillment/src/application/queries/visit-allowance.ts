@@ -1,25 +1,34 @@
-import type { Transaction } from '@fixora/platform-database';
-
-import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
+import type {
+  Appointment,
+  Assignment,
+  AvailabilityWindowRecord,
+  ServiceRequest,
+} from '../../domain/aggregates/model.js';
 import {
   type ReschedulePolicy,
   type VisitAction,
   type VisitSide,
   allowedVisitActions,
 } from '../../domain/state-machines/visit-allowance.js';
-import {
-  MAX_WINDOWS_PER_REQUEST,
-  isOrdered,
-  windowStats,
-} from '../../domain/state-machines/windows.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
+import { availabilityOf } from '../commands/appointment-commands.js';
 import { type FulfillmentRuntime, previewPolicy } from '../commands/runtime.js';
+import {
+  type SchedulingAsk,
+  arrivalMinutesOf,
+  schedulingAsk,
+  technicianWindowExists,
+} from '../commands/scheduling-context.js';
 
 /**
  * The ONE place that decides what a viewer may do with a visit now (FIX-FUL-007 plan section 2). It
- * gathers the facts each command would gather, in the command's own way, and asks the pure
- * `allowedVisitActions`, which asks the commands' own rules. Reads only: the policy is PREVIEWED
- * (nothing is recorded in Trust & Risk) and nothing is written here.
+ * receives the facts the commands would gather (read by the caller in Fulfillment's own read
+ * transaction, which is CLOSED before this runs: review M3), and asks the pure `allowedVisitActions`,
+ * which asks the commands' own rules. For a technician reschedule it then asks, outside any
+ * Fulfillment transaction, what the reschedule command asks: the scheduling policy (PREVIEWED, nothing
+ * recorded) with the command's own context, the decided arrival length, the assignee's declared
+ * availability through the pool, and whether ANY window the command would take exists (review M2).
+ * Every failure is "not offered", and no reason is given to the viewer.
  *
  * FIX-FUL-008 (GAP-1) narrows this function for an assignee who may no longer act; the contract does
  * not change (a word simply disappears).
@@ -40,62 +49,89 @@ export interface LocatedVisit {
 }
 
 /**
- * The scheduling policy's answer to a TECHNICIAN reschedule, exactly as `rescheduleAppointment` asks
- * it: the stored scope, urgency `STANDARD`, the homeowner's stored windows measured from the request's
- * submission time and the side's reschedule count; `allow` and readable values, or nothing. A failure
- * of any kind is `REFUSE` and is never explained to the viewer.
+ * What a TECHNICIAN reschedule reads from Fulfillment before it decides, gathered in the read
+ * transaction: the homeowner's stored windows, the technician side's reschedule count and the
+ * technician's live appointments (the calendar). Absent on the list reads, which never carry
+ * RESCHEDULE (review M3: the single read is the authority for it).
  */
-async function technicianReschedulePolicy(
+export interface RescheduleFacts {
+  readonly homeownerWindows: readonly AvailabilityWindowRecord[];
+  readonly rescheduleCount: number;
+  readonly live: readonly Appointment[];
+}
+
+/** The reschedule command's own policy, availability and window questions, read only. */
+async function technicianReschedule(
   runtime: FulfillmentRuntime,
-  tx: Transaction,
-  request: ServiceRequest,
+  visit: LocatedVisit,
+  facts: RescheduleFacts,
+  now: Date,
 ): Promise<ReschedulePolicy> {
-  if (request.geographyScope === null) return 'REFUSE';
-  const windows = await runtime.availability.listWindows(tx, request.id);
-  // `windowStats` refuses an empty, oversized or disordered set: the command could not evaluate either
-  if (
-    windows.length === 0 ||
-    windows.length > MAX_WINDOWS_PER_REQUEST ||
-    !windows.every((w) => isOrdered(w))
-  ) {
-    return 'REFUSE';
+  let ask: SchedulingAsk | null;
+  try {
+    ask = schedulingAsk(
+      visit.request,
+      facts.homeownerWindows,
+      visit.request.requestedAt,
+      facts.rescheduleCount,
+    );
+  } catch {
+    return 'REFUSE'; // `windowStats` refuses the set: the command could not evaluate either
   }
-  const count = await runtime.reschedules.countBySide(tx, request.id, 'TECHNICIAN');
+  if (ask === null) return 'REFUSE';
   const answer = await previewPolicy(runtime, {
     policyName: SCHEDULING_POLICY_NAME,
-    request,
-    scope: request.geographyScope,
-    context: {
-      urgency: 'STANDARD',
-      ...windowStats(request.requestedAt, windows),
-      rescheduleCountBySide: count,
-    },
+    request: visit.request,
+    scope: ask.scope,
+    context: ask.context,
   });
   if (answer.kind !== 'DECIDED' || answer.decision.outcome !== 'allow') return 'REFUSE';
   if (runtime.policy === undefined) return 'REFUSE';
+  let arrival: number | undefined;
   try {
-    const values = await runtime.policy.valuesOf(answer.decision);
-    return typeof values.arrivalWindowMinutes === 'number' ? 'ALLOW' : 'REFUSE';
+    arrival = arrivalMinutesOf(await runtime.policy.valuesOf(answer.decision));
   } catch {
     return 'REFUSE';
   }
+  if (arrival === undefined) return 'REFUSE';
+  let technician;
+  try {
+    technician = await availabilityOf(runtime, visit.request, visit.assignment.technicianId);
+  } catch {
+    return 'REFUSE'; // no pool, an unknown answer or a failed read: the command refuses PORT_UNAVAILABLE
+  }
+  return technicianWindowExists({
+    appointmentId: visit.appointment.id,
+    arrivalMinutes: arrival,
+    now,
+    homeowner: facts.homeownerWindows,
+    technician,
+    live: facts.live,
+  })
+    ? 'ALLOW'
+    : 'REFUSE';
 }
 
+/**
+ * The words for one visit. `now` is read once from the runtime's clock, the source the commands read
+ * (`runtime.clock()`), so a read and a command at the same instant judge the same windows.
+ */
 export async function visitAllowance(
   runtime: FulfillmentRuntime,
-  tx: Transaction,
   visit: LocatedVisit,
   viewer: VisitViewerInput,
+  reschedule?: RescheduleFacts,
 ): Promise<readonly VisitAction[]> {
-  const facts = { ...visit, now: runtime.clock() };
-  // first without the policy: the preview is asked only when it is the last thing that could refuse
+  const now = runtime.clock();
+  const facts = { ...visit, now };
+  // first without the policy: the outside reads are made only when they are the last thing that could refuse
   const provisional = allowedVisitActions(facts, viewer, 'ALLOW');
   if (!provisional.includes('RESCHEDULE')) return provisional;
-  // OD-FUL-007-01: the homeowner's reschedule is evaluated on the window the homeowner proposes, and
-  // no window is offered until that decision; the homeowner side is never previewed
+  // OD-FUL-007-01: the homeowner's reschedule is judged on a window the homeowner proposes, and no
+  // window is offered until that decision; a list read carries no reschedule facts
   const policy =
-    viewer.side === 'TECHNICIAN'
-      ? await technicianReschedulePolicy(runtime, tx, visit.request)
+    viewer.side === 'TECHNICIAN' && reschedule !== undefined
+      ? await technicianReschedule(runtime, visit, reschedule, now)
       : 'REFUSE';
   return allowedVisitActions(facts, viewer, policy);
 }

@@ -217,7 +217,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       input.technician !== undefined
         ? Object.freeze({
             ...access(input.permission, input.resource),
-            organization: organizationOf(input.technician),
+            organization: organizationOf(input.technician, input.permission),
           })
         : access(input.permission, input.resource);
     return defineRoute({
@@ -256,9 +256,43 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
    * another company's.
    */
   /**
+   * FIX-FUL-007 review M3: one authorizer answer per (permission, target) per HTTP request. The
+   * progress taps share one permission, and the list scope, the `self` gate and the action words ask
+   * the same organization: each is asked once. A deny is `false`; an outage propagates.
+   */
+  const answered = new WeakMap<ApiRequest, Map<string, Promise<boolean>>>();
+  function holds(
+    request: ApiRequest,
+    permission: FulfillmentPermission,
+    target: { readonly resource: AuthorizationResource } | { readonly organizationId: string },
+  ): Promise<boolean> {
+    let cache = answered.get(request);
+    if (cache === undefined) {
+      cache = new Map();
+      answered.set(request, cache);
+    }
+    const key = `${permission.permission.key}|${JSON.stringify(target)}`;
+    let answer = cache.get(key);
+    if (answer === undefined) {
+      answer = authorize(
+        { principal: request.principal, permission: permission.permission, ...target },
+        { authorizer: request.authorizer },
+      ).then(
+        () => true,
+        (failure: unknown) => {
+          if (isAppError(failure) && failure.code === AUTH_FORBIDDEN.code) return false;
+          throw failure;
+        },
+      );
+      cache.set(key, answer);
+    }
+    return answer;
+  }
+
+  /**
    * FIX-FUL-007 (plan section 2): the visit actions whose route permission the caller holds on the
    * resource, asked of the authorizer now, so the allowance never lists a word the action's route
-   * would refuse. A deny is "not held"; an outage propagates (the read fails rather than guessing).
+   * would refuse.
    */
   async function heldActions(
     request: ApiRequest,
@@ -267,58 +301,40 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
   ): Promise<ReadonlySet<VisitAction>> {
     const held = new Set<VisitAction>();
     for (const [action, holder] of Object.entries(VISIT_ACTION_PERMISSIONS[side])) {
-      try {
-        await authorize(
-          { principal: request.principal, permission: holder.permission, ...target },
-          { authorizer: request.authorizer },
-        );
-        held.add(action as VisitAction);
-      } catch (failure) {
-        if (isAppError(failure) && failure.code === AUTH_FORBIDDEN.code) continue;
-        throw failure;
-      }
+      if (await holds(request, holder, target)) held.add(action as VisitAction);
     }
     return held;
   }
 
   /**
-   * FIX-FUL-007 D-8: the organizations of a technician list. For each of the caller's technician rows,
-   * the row's contractor (Supply confirms it) must authorise `technician.appointment.read` for the
-   * caller, else the row is left out; the action permissions held there come with it. One authorizer
-   * round per contractor, all before the read transaction opens.
+   * FIX-FUL-007 D-8 and review M1: the organizations of a technician list. For each of the caller's
+   * technician rows, the row's contractor (Supply confirms it) must authorise the list's own read
+   * permission for the caller, else the row is left out; with `actions`, the visit-action permissions
+   * held there come with it. One authorizer round per contractor, all before the read transaction.
    */
-  function technicianRowScope(request: ApiRequest): TechnicianRowScope {
-    const byContractor = new Map<string, Promise<ReadonlySet<VisitAction> | undefined>>();
-    const decide = async (organizationId: string) => {
-      try {
-        await authorize(
-          {
-            principal: request.principal,
-            permission: TECHNICIAN_APPOINTMENT_READ.permission,
-            organizationId,
-          },
-          { authorizer: request.authorizer },
-        );
-      } catch (failure) {
-        if (isAppError(failure) && failure.code === AUTH_FORBIDDEN.code) return undefined;
-        throw failure;
-      }
-      return heldActions(request, 'TECHNICIAN', { organizationId });
-    };
+  function technicianRowScope(
+    request: ApiRequest,
+    read: FulfillmentPermission,
+    actions: boolean,
+  ): TechnicianRowScope {
+    const none: ReadonlySet<VisitAction> = new Set<VisitAction>();
     return async (technicianId) => {
-      const contractorId = await contractorOfTechnician(technicianId);
-      if (contractorId === undefined) return undefined;
-      let answer = byContractor.get(contractorId);
-      if (answer === undefined) {
-        answer = decide(contractorId);
-        byContractor.set(contractorId, answer);
-      }
-      return answer;
+      const organizationId = await contractorOfTechnician(technicianId);
+      if (organizationId === undefined) return undefined;
+      if (!(await holds(request, read, { organizationId }))) return undefined;
+      return actions ? heldActions(request, 'TECHNICIAN', { organizationId }) : none;
     };
   }
 
+  /** FIX-FUL-007 review M3: the assignee the `own-appointment` gate proved, so the handler does not prove again. */
+  const provedAssignee = new WeakMap<
+    ApiRequest,
+    { readonly technicianId: string; readonly organizationId: string | undefined }
+  >();
+
   function organizationOf(
     kind: 'offer' | 'appointment' | 'request' | 'assigned' | 'own-appointment' | 'self',
+    permission: FulfillmentPermission,
   ): (request: ApiRequest) => Promise<string | undefined> {
     return async (request) => {
       if (kind === 'own-appointment') {
@@ -332,7 +348,9 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           actor.id,
           pathId(request, 'appointmentId', 'appointment_id'),
         );
-        return contractorOfTechnician(technicianId);
+        const organizationId = await contractorOfTechnician(technicianId);
+        provedAssignee.set(request, { technicianId, organizationId });
+        return organizationId;
       }
       if (kind === 'assigned') {
         // FIX-TECH-006: the live assignment is proved BEFORE the organization is named, with the one
@@ -346,9 +364,16 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         return contractorOfTechnician(technicianId);
       }
       if (kind === 'self') {
+        // FIX-FUL-007 review M1: the first of the caller's organizations that authorises THIS route's
+        // permission (not merely the first working row), so a company that withdrew the permission
+        // does not refuse the caller a list another company still allows; none: the standard refusal.
+        // The handler then reads only the rows of authorised organizations (`technicianRowScope`).
         const actor = request.actor;
         if (actor?.kind !== 'user') return undefined;
-        return (await contractorsOfUser(actor.id))[0];
+        for (const organizationId of new Set(await contractorsOfUser(actor.id))) {
+          if (await holds(request, permission, { organizationId })) return organizationId;
+        }
+        return undefined;
       }
       const technicianId =
         kind === 'offer'
@@ -703,8 +728,14 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       permission: JOB_OFFER_READ,
       technician: 'self',
       errors: [REQUEST_INVALID, error('FULFILLMENT_ACTOR_NOT_PERMITTED')],
+      // FIX-FUL-007 review M1: only the offers of organizations that authorise the caller to read them
       handle: async (request) =>
-        ok({ offers: await queries.listMyJobOffers(actingUser(request).userId) }),
+        ok({
+          offers: await queries.listMyJobOffers(
+            actingUser(request).userId,
+            technicianRowScope(request, JOB_OFFER_READ, false),
+          ),
+        }),
     }),
     route({
       method: 'GET',
@@ -768,7 +799,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         ok({
           appointments: await queries.listMyAppointments(
             actingUser(request).userId,
-            technicianRowScope(request),
+            technicianRowScope(request, TECHNICIAN_APPOINTMENT_READ, true),
           ),
         }),
     }),
@@ -786,15 +817,26 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       handle: async (request) => {
         const userId = actingUser(request).userId;
         const appointmentId = pathId(request, 'appointmentId', 'appointment_id');
-        // proved again at read time (the organization resolver proved it before authorising), and the
-        // read itself proves it once more inside its transaction
-        const technicianId = await queries.appointmentAssignee(userId, appointmentId);
-        const organizationId = await contractorOfTechnician(technicianId);
+        // proved once, by the organization gate; the read holds that technician row against the live
+        // assignment in its own transaction, so an assignment that ended since still refuses
+        const proved = provedAssignee.get(request) ?? {
+          technicianId: await queries.appointmentAssignee(userId, appointmentId),
+          organizationId: undefined,
+        };
+        const organizationId =
+          proved.organizationId ?? (await contractorOfTechnician(proved.technicianId));
         const permitted =
           organizationId === undefined
             ? new Set<VisitAction>()
             : await heldActions(request, 'TECHNICIAN', { organizationId });
-        return ok(await queries.getTechnicianAppointment(userId, appointmentId, permitted));
+        return ok(
+          await queries.getTechnicianAppointment(
+            userId,
+            appointmentId,
+            permitted,
+            proved.technicianId,
+          ),
+        );
       },
     }),
     route({
@@ -815,10 +857,14 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         const after = request.query.get('after') ?? undefined;
         if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
         return ok(
-          await queries.listMyAssignments(actingUser(request).userId, technicianRowScope(request), {
-            limit,
-            ...(after === undefined ? {} : { after }),
-          }),
+          await queries.listMyAssignments(
+            actingUser(request).userId,
+            technicianRowScope(request, TECHNICIAN_APPOINTMENT_READ, false),
+            {
+              limit,
+              ...(after === undefined ? {} : { after }),
+            },
+          ),
         );
       },
     }),

@@ -44,6 +44,8 @@ export const SCHEMA_KEYWORDS: ReadonlySet<string> = new Set([
   'maximum',
   'minItems',
   'maxItems',
+  // FIX-FUL-007 review m5: a validation keyword with no bearing on the generated type
+  'uniqueItems',
   'minLength',
   'maxLength',
   'title',

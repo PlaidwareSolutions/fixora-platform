@@ -823,8 +823,10 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       expect((await appRejection(app.queries.getJobOffer(t.userId, randomUUID()))).code).toBe(
         'FULFILLMENT_ACTOR_NOT_PERMITTED',
       );
-      expect((await app.queries.listMyJobOffers(t.userId)).map((o) => o.id)).toContain(offer.id);
-      expect(await app.queries.listMyJobOffers(stranger.userId)).toEqual([]);
+      expect((await app.queries.listMyJobOffers(t.userId, EVERY_ROW)).map((o) => o.id)).toContain(
+        offer.id,
+      );
+      expect(await app.queries.listMyJobOffers(stranger.userId, EVERY_ROW)).toEqual([]);
     });
 
     test('GetAssignment, GetAppointment and ListMyAppointments answer the assigned technician; the ETA says there is no source', async () => {
@@ -1036,13 +1038,15 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
       const seeded = await world.seedOffering([t.technicianId]);
       const offer = seeded.offers[0];
       if (offer === undefined) throw new Error('offer');
-      expect((await app.queries.listMyJobOffers(t.userId)).map((o) => o.id)).toContain(offer.id);
+      expect((await app.queries.listMyJobOffers(t.userId, EVERY_ROW)).map((o) => o.id)).toContain(
+        offer.id,
+      );
       world.setNow(new Date(NOW.getTime() + 7_200_001));
       try {
         const later = world.build().app;
-        expect((await later.queries.listMyJobOffers(t.userId)).map((o) => o.id)).not.toContain(
-          offer.id,
-        );
+        expect(
+          (await later.queries.listMyJobOffers(t.userId, EVERY_ROW)).map((o) => o.id),
+        ).not.toContain(offer.id);
       } finally {
         world.resetClock();
       }

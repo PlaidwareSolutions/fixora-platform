@@ -69,6 +69,7 @@ export {
   FULFILLMENT_CREDENTIAL,
   activateFulfillmentPolicies,
   activateSchedulingFixture,
+  retireSchedulingFixture,
   fulfillmentRows,
   seedOffers,
   seedVisit,
@@ -79,3 +80,4 @@ export type {
   SeededRequest,
   SeededVisit,
 } from './fulfillment-fixtures.js';
+export { checkMockedAnswer, takeContractViolations } from './contract-mocks.js';

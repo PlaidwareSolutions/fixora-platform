@@ -750,9 +750,9 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
     const offerOne = one.offers[0];
     const offerTwo = two.offers[0];
     if (offerOne === undefined || offerTwo === undefined) throw new Error('offers');
-    expect((await app.queries.listMyJobOffers(t.userId)).map((o) => o.id).sort()).toEqual(
-      [offerOne.id, offerTwo.id].sort(),
-    );
+    expect(
+      (await app.queries.listMyJobOffers(t.userId, EVERY_ROW)).map((o) => o.id).sort(),
+    ).toEqual([offerOne.id, offerTwo.id].sort());
     await accept(t.userId, offerOne.id);
     await accept(t.userId, offerTwo.id);
     const window = (h: number) => ({

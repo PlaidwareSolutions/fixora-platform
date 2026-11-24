@@ -1,6 +1,12 @@
 import type { Page, Route } from '@playwright/test';
 
-import { API_ORIGIN, expect, test } from '../harness/index.js';
+import {
+  API_ORIGIN,
+  expect,
+  test,
+  checkMockedAnswer,
+  takeContractViolations,
+} from '../harness/index.js';
 
 /**
  * FIX-HO-009 against a STUBBED API origin for the service-request and appointment routes (the real
@@ -28,6 +34,14 @@ const CORS = {
 };
 const PRICE =
   /\$|\bprice|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|\bdeposit|\bfree\b|\bbill|\binvoice|\brefund/i;
+/**
+ * FIX-FUL-007 review m4: a homeowner read always carries `allowed_actions` in the contract's shape.
+ * `ALLOWED` lists replacement windows the contract permits but the real server does not send today
+ * (OD-FUL-007-01: always empty, proven unmocked by tech-007): this spec keeps them to cover the
+ * client's reschedule form for the day the server lists windows. `NONE` is what is sent with nothing
+ * allowed.
+ */
+const NONE = { reschedule: { windows: [] }, cancel: { reason_codes: [] } };
 const ALLOWED = {
   reschedule: { windows: [W[1], W[2]] },
   cancel: { reason_codes: ['NO_LONGER_NEEDED', 'SCHEDULING_CONFLICT'] },
@@ -63,10 +77,29 @@ const appointment = (over: Record<string, unknown> = {}) => ({
   window_starts_at: W[0]?.starts_at,
   window_ends_at: W[0]?.ends_at,
   version: 1,
+  allowed_actions: NONE,
   ...over,
 });
 
+/**
+ * FIX-FUL-007 review m4: the fields this spec serves on purpose although no route sends them (to prove
+ * the client's allowlist); everything else a mock serves is held to the contract.
+ */
+const DELIBERATE: readonly string[] = [
+  'technician_name',
+  'technician',
+  'eta',
+  'position',
+  'price',
+  'html',
+];
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body, DELIBERATE);
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -139,14 +172,18 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
           id: APPT2,
           window_starts_at: body.starts_at,
           window_ends_at: body.ends_at,
-          allowed_actions: { cancel: ALLOWED.cancel },
+          allowed_actions: { reschedule: { windows: [] }, cancel: ALLOWED.cancel },
         });
       } else {
         stub.appointments[APPT] = appointment({ state: 'CANCELLED' });
       }
     }
     const id = path === 'reschedule' ? APPT2 : APPT;
-    return answer(route, 200, { data: { appointment: stub.appointments[id] } });
+    // a command's answer is the plain appointment: no allowance (the page reads it again)
+    const answered = Object.fromEntries(
+      Object.entries(stub.appointments[id] ?? {}).filter(([key]) => key !== 'allowed_actions'),
+    );
+    return answer(route, 200, { data: { appointment: answered } });
   });
   return stub;
 }
@@ -254,7 +291,9 @@ test('reschedule and cancel are hidden unless the server lists them and the appo
   await expect(page.getByTestId('cancel-open')).toHaveCount(0);
   await checkAccessibility();
   // one action alone
-  stub.appointments[APPT] = appointment({ allowed_actions: { cancel: ALLOWED.cancel } });
+  stub.appointments[APPT] = appointment({
+    allowed_actions: { reschedule: { windows: [] }, cancel: ALLOWED.cancel },
+  });
   await open(page);
   await expect(page.getByTestId('cancel-open')).toBeVisible();
   await expect(page.getByTestId('reschedule-open')).toHaveCount(0);

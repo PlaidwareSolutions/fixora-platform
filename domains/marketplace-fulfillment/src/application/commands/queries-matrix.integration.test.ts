@@ -107,10 +107,10 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   test("the three lists name only the caller's own rows; a user with no technician row and a stranger see none", async () => {
     const offerCtx = await fx.offering();
     const apptCtx = await fx.scheduled();
-    const mine = await app.queries.listMyJobOffers(offerCtx.offeredTech.userId);
+    const mine = await app.queries.listMyJobOffers(offerCtx.offeredTech.userId, EVERY_ROW);
     expect(mine.map((o) => o.id)).toEqual([offerCtx.offerId]);
-    expect(await app.queries.listMyJobOffers(offerCtx.otherTech.userId)).toEqual([]);
-    expect(await app.queries.listMyJobOffers(randomUUID())).toEqual([]);
+    expect(await app.queries.listMyJobOffers(offerCtx.otherTech.userId, EVERY_ROW)).toEqual([]);
+    expect(await app.queries.listMyJobOffers(randomUUID(), EVERY_ROW)).toEqual([]);
 
     const appointments = await app.queries.listMyAppointments(
       apptCtx.offeredTech.userId,
@@ -132,7 +132,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
     const forbidden = [request.requesterUserId, request.propertyId, request.diagnosticCaseId];
     const answers: unknown[] = [];
     answers.push(await app.queries.getJobOffer(open.offeredTech.userId, open.offerId ?? ''));
-    answers.push(await app.queries.listMyJobOffers(open.offeredTech.userId));
+    answers.push(await app.queries.listMyJobOffers(open.offeredTech.userId, EVERY_ROW));
     // accept it, then every technician view of the same request
     await world.inTx((tx) =>
       app.commands.acceptJobOffer(tx, {

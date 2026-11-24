@@ -12039,7 +12039,7 @@ paths:
     get:
       operationId: listMyJobOffers
       summary: 'My job offers'
-      description: "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only. Permission job-offer.read."
+      description: "ListMyJobOffers: the signed-in technician's own open offers, soonest expiry first, area level only, only of the organizations that authorise the caller to read offers (FIX-FUL-007 review M1). Permission job-offer.read."
       security:
         - bearerAuth: []
       responses:
@@ -12355,7 +12355,7 @@ paths:
     get:
       operationId: listMyAppointments
       summary: 'My appointments'
-      description: "ListMyAppointments: the signed-in technician's own appointments of live assignments, soonest first, in the organizations the caller is authorised in (FIX-FUL-007 D-8), each with the server's words for what the caller may do now. Permission technician.appointment.read."
+      description: "ListMyAppointments: the signed-in technician's own appointments of live assignments, soonest first, in the organizations the caller is authorised in (FIX-FUL-007 D-8), each with the server's cheap words (CANCEL and the progress marks; RESCHEDULE only on getTechnicianAppointment). Permission technician.appointment.read."
       security:
         - bearerAuth: []
       responses:
@@ -18127,9 +18127,10 @@ components:
       description: 'The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered.'
       type: array
       maxItems: 4
+      uniqueItems: true
       items: { type: string, enum: [RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED] }
     AppointmentListResponse:
-      description: "The technician's own appointments of live assignments, soonest first, each with the server's words."
+      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority."
       type: object
       required: [appointments]
       additionalProperties: false
@@ -18374,7 +18375,7 @@ components:
           type: [string, 'null']
           format: uuid
     TechnicianAssignmentListItem:
-      description: 'A job as its technician sees it: the assignment as getAssignment answers it plus the current appointment id of the request (null while no visit time is set). Area level only.'
+      description: 'A job as its technician sees it: the assignment as getAssignment answers it, its current appointment and whether a visit time may be set. Area level only.'
       type: object
       required:
         [
@@ -18388,6 +18389,7 @@ components:
           availability_windows,
           version,
           current_appointment_id,
+          can_schedule,
         ]
       additionalProperties: false
       properties:
@@ -18408,7 +18410,13 @@ components:
               starts_at: { type: string, format: date-time }
               ends_at: { type: string, format: date-time }
         version: { type: integer }
-        current_appointment_id: { type: [string, 'null'], format: uuid }
+        current_appointment_id:
+          description: 'The latest appointment of THIS assignment that is not in a terminal state; null when none.'
+          type: [string, 'null']
+          format: uuid
+        can_schedule:
+          description: "True exactly when the scheduling command's state rule accepts (request ASSIGNED or SCHEDULED, assignment live, no live appointment of it). Eligibility, freshness, policy and the window stay the command's to judge: a true value is not a promise that a time will be accepted."
+          type: boolean
     AcceptJobOfferResponse:
       description: 'The accepted offer and the assignment it created.'
       type: object

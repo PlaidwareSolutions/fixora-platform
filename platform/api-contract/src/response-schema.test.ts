@@ -46,7 +46,7 @@ const OBJECT = {
     kind: { type: 'string', const: 'k' },
     code: { type: 'string', pattern: '^[A-Z]+$', minLength: 2, maxLength: 4 },
     note: { type: ['string', 'null'] },
-    tags: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 2 },
+    tags: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 2, uniqueItems: true },
   },
 };
 const VALID = {
@@ -86,6 +86,7 @@ describe('assertResponseMatchesSchema', () => {
     ['items', { ...VALID, tags: [1] }, '/data/tags/0'],
     ['minItems', { ...VALID, tags: [] }, '/data/tags'],
     ['maxItems', { ...VALID, tags: ['a', 'b', 'c'] }, '/data/tags'],
+    ['uniqueItems', { ...VALID, tags: ['a', 'a'] }, '/data/tags'],
     ['required', { id: VALID.id }, '/data/count'],
     ['additionalProperties', { ...VALID, extra: true }, '/data/extra'],
   ])('fails %s with the pointer at fault', (_keyword, data, at) => {

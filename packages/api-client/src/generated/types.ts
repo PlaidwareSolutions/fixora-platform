@@ -1677,7 +1677,7 @@ export type TechnicianAppointmentResponse = {
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
 export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
 
-/** The technician's own appointments of live assignments, soonest first, each with the server's words. */
+/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
 export type AppointmentListResponse = {
   readonly appointments: readonly TechnicianAppointmentResponse[];
 };
@@ -1799,7 +1799,7 @@ export type TechnicianAssignmentListResponse = {
   readonly next_after: string | null;
 };
 
-/** A job as its technician sees it: the assignment as getAssignment answers it plus the current appointment id of the request (null while no visit time is set). Area level only. */
+/** A job as its technician sees it: the assignment as getAssignment answers it, its current appointment and whether a visit time may be set. Area level only. */
 export type TechnicianAssignmentListItem = {
   readonly id: string;
   readonly service_request_id: string;
@@ -1814,6 +1814,7 @@ export type TechnicianAssignmentListItem = {
   }>;
   readonly version: number;
   readonly current_appointment_id: string | null;
+  readonly can_schedule: boolean;
 };
 
 /** The accepted offer and the assignment it created. */

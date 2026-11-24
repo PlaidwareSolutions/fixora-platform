@@ -453,4 +453,117 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
     });
   });
+
+  describe('review M1: every technician list is organization-correct, and the gate refuses only when no organization authorises', () => {
+    /** A person with a working technician row in A and in B (A's row sorts first), one job, visit and open offer in each. */
+    async function twoCompanies() {
+      const person = await world.member(companyA.id, 'technician');
+      await world.enroll(person, companyB.id, 'technician');
+      const [rowA, rowB] = [randomUUID(), randomUUID()].sort() as [string, string];
+      for (const [id, org] of [
+        [rowA, companyA.id],
+        [rowB, companyB.id],
+      ] as const) {
+        await sql(
+          "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+          [id, org, person.userId],
+        );
+      }
+      const offerIn = async (tech: string) => {
+        const requestId = randomUUID();
+        const candidateId = randomUUID();
+        const offerId = randomUUID();
+        await sql(
+          `INSERT INTO fulfillment.service_requests
+             (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+           VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'OFFERING')`,
+          [requestId, owner.userId, propertyId, randomUUID()],
+        );
+        await sql(
+          `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+           VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+          [candidateId, requestId, tech],
+        );
+        await sql(
+          `INSERT INTO fulfillment.job_offers (id, match_candidate_id, service_request_id, technician_id, state, offered_at, expires_at)
+           VALUES ($1, $2, $3, $4, 'OFFERED', now(), now() + interval '2 hours')`,
+          [offerId, candidateId, requestId, tech],
+        );
+        return offerId;
+      };
+      return {
+        person,
+        a: { ...(await seed({ tech: rowA })), offerId: await offerIn(rowA) },
+        b: { ...(await seed({ tech: rowB })), offerId: await offerIn(rowB) },
+      };
+    }
+    const withdraw = async (person: Person, organizationId: string) => {
+      await sql(
+        'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND scope_id = $2',
+        [person.userId, organizationId],
+      );
+      await world.endMembership(organizationId, person.userId);
+    };
+    const lists = async (person: Person) => {
+      const jobs = await get('listMyAssignments', '/technician/assignments', person);
+      const visits = await get('listMyAppointments', '/technician/appointments', person);
+      const offers = await get('listMyJobOffers', '/technician/job-offers', person);
+      return {
+        statuses: [jobs.status, visits.status, offers.status],
+        jobs: ((jobs.data.assignments ?? []) as { service_request_id: string }[])
+          .map((i) => i.service_request_id)
+          .sort(),
+        visits: ((visits.data.appointments ?? []) as { id: string }[]).map((i) => i.id).sort(),
+        offers: ((offers.data.offers ?? []) as { id: string }[]).map((i) => i.id).sort(),
+        refusals: [jobs, visits, offers].filter((r) => r.status === 403).map(refusalBytes),
+      };
+    };
+
+    test('both companies authorise: both companies rows, in all three lists', async () => {
+      const { person, a, b } = await twoCompanies();
+      expect(await lists(person)).toMatchObject({
+        statuses: [200, 200, 200],
+        jobs: [a.requestId, b.requestId].sort(),
+        visits: [a.appointmentId, b.appointmentId].sort(),
+        offers: [a.offerId, b.offerId].sort(),
+      });
+    });
+
+    test('the FIRST company withdrew: the lists still answer, with the second company rows only', async () => {
+      const { person, a, b } = await twoCompanies();
+      await withdraw(person, companyA.id);
+      const got = await lists(person);
+      expect(got).toMatchObject({
+        statuses: [200, 200, 200],
+        jobs: [b.requestId],
+        visits: [b.appointmentId],
+        offers: [b.offerId],
+      });
+      expect(JSON.stringify(got)).not.toContain(a.requestId);
+    });
+
+    test('the SECOND company withdrew: the first company rows only', async () => {
+      const { person, a, b } = await twoCompanies();
+      await withdraw(person, companyB.id);
+      const got = await lists(person);
+      expect(got).toMatchObject({
+        statuses: [200, 200, 200],
+        jobs: [a.requestId],
+        visits: [a.appointmentId],
+        offers: [a.offerId],
+      });
+      expect(JSON.stringify(got)).not.toContain(b.requestId);
+    });
+
+    test('both withdrew: the standard refusal on every list, the same bytes as a user with no technician row', async () => {
+      const { person } = await twoCompanies();
+      await withdraw(person, companyA.id);
+      await withdraw(person, companyB.id);
+      const got = await lists(person);
+      expect(got.statuses).toEqual([403, 403, 403]);
+      const stranger = await lists(world.reviewer);
+      expect(stranger.statuses).toEqual([403, 403, 403]);
+      expect(got.refusals).toEqual(stranger.refusals);
+    });
+  });
 });

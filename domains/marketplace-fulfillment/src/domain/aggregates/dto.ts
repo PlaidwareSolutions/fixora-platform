@@ -208,11 +208,17 @@ export const toTechnicianOfferDto = (
   });
 
 /**
- * One job of the technician's list (FIX-FUL-007 D-7): the assignment as `GetAssignment` shows it plus
- * the request's current appointment id (`null` while no visit time is set). Area level only.
+ * One job of the technician's list (FIX-FUL-007 D-7, review m3): the assignment as `GetAssignment`
+ * shows it, its current appointment and whether a visit time may be set. Area level only.
  */
 export interface TechnicianAssignmentListItemDto extends TechnicianAssignmentDto {
+  /** The latest appointment of THIS assignment that is not in a terminal state; null when none. */
   readonly current_appointment_id: string | null;
+  /**
+   * The scheduling command's state rule accepts (request ASSIGNED or SCHEDULED, assignment live, no
+   * live appointment); eligibility, freshness, policy and the window stay the command's to judge.
+   */
+  readonly can_schedule: boolean;
 }
 
 export const toTechnicianAssignmentDto = (

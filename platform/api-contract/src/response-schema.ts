@@ -14,7 +14,7 @@ import { parseRef } from './rules.js';
  * Implemented assertions: `type` (a name or a list of names; `integer` is a whole number), `enum`,
  * `const`, `required`, `properties`, `additionalProperties` (`false`, `true` or a schema), `items`,
  * `$ref` (local `#/components/schemas/...`), `format` (`uuid`, `date-time`), `pattern`,
- * `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`. Annotations that assert
+ * `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `uniqueItems`. Annotations that assert
  * nothing are accepted: `description`, `title`, `examples`, `deprecated`.
  */
 
@@ -41,6 +41,7 @@ const ASSERTIONS: ReadonlySet<string> = new Set([
   'maxLength',
   'minItems',
   'maxItems',
+  'uniqueItems',
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** RFC 3339 `date-time`: a full date, `T`, a time with optional fraction, and an offset or `Z`. */
@@ -184,6 +185,13 @@ function checkArray(
   }
   if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) {
     throw new ResponseSchemaMismatch(at, `has more than ${String(schema.maxItems)} items`);
+  }
+  // FIX-FUL-007 review m5: items compared as their JSON (the contract's items are scalars or plain data)
+  if (
+    schema.uniqueItems === true &&
+    new Set(value.map((item) => JSON.stringify(item))).size !== value.length
+  ) {
+    throw new ResponseSchemaMismatch(at, 'repeats an item');
   }
   if (schema.items !== undefined) {
     value.forEach((item, index) => {

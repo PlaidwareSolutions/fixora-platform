@@ -76,6 +76,8 @@ export interface WorldOptions {
   readonly pool?: CandidatePoolPort;
   /** A clock of this app's own (a command that must see a different time than the rest). */
   readonly clock?: () => Date;
+  /** FIX-FUL-007 review M3: a database wrapper (a test counts the statements of a read). */
+  readonly database?: Pick<Database, 'transaction'>;
 }
 
 export function createWorld(env: {
@@ -174,7 +176,7 @@ export function createWorld(env: {
     const port = policyPort(options.active ?? ALL, options.policyOptions);
     const app = composeFulfillmentApplication({
       logger,
-      database: env.db(),
+      database: options.database ?? env.db(),
       policy: port,
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool }),
       technicians: {

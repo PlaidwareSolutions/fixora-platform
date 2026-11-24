@@ -110,6 +110,11 @@ export async function activateSchedulingFixture(): Promise<void> {
   await post('/fulfillment/scheduling-policy');
 }
 
+/** FIX-FUL-007 review m7: retires that version (idempotent), for a spec's teardown. */
+export async function retireSchedulingFixture(): Promise<void> {
+  await post('/fulfillment/scheduling-policy/retire');
+}
+
 export interface SeededVisit {
   readonly requestId: string;
   readonly appointmentId: string;
