@@ -76,6 +76,25 @@ On Staging as shipped the fail-closed answers are the expected ones: `SUPPLY_STE
 
 **Open for the Staging run, not solved by this script:** no API operation places a staff block (the local journey uses its test control server), so the manual fallback leg needs either a block the system creates itself or a decision on how a fixture block is placed; and the fixture policy bodies for the step gates and the compliance version are written with the run sheet, from the policies' own schemas.
 
+**Trades, skills and a reviewed technician's skills (FIX-SUP-006; exit-readiness plan D-5, founder round 20).** Trades and skills are data that staff enter in each environment (Development and Staging now, Production at its own time); no migration seeds them and nobody writes them by SQL. A code is opaque and upper case (`^[A-Z][A-Z0-9_]{0,63}$`), is never renamed (a renamed trade is a new code) and is never deleted. The three create and revise calls are **power actions**: sign in again within the last 15 minutes before them, or the API answers `AUTH_RECENT_SIGN_IN_REQUIRED`.
+
+| Step | Operation | Parameters and body | Answer |
+| --- | --- | --- | --- |
+| See what exists | `listTradesWithSkills` | none | every trade in code order, each with its skills (`id`, code) |
+| Create a trade | `createTrade` | body `{"trade_code": "HVAC"}` | 201 with the trade's `id`. A code that exists already is `409 SUPPLY_WRITE_CONFLICT` and writes nothing: read `listTradesWithSkills` instead of creating again. After no answer, repeat with the printed `--idempotency-key` (a new key for the same code is the conflict) |
+| Create the trade's skill | `createSkill` | `tradeId` (the trade's `id`); body `{"skill_code": "HVAC_SERVICE"}` | 201 with the skill's `id`. An unknown trade is `422 SUPPLY_REFERENCE_UNKNOWN`; a code the trade holds already is `409 SUPPLY_WRITE_CONFLICT` |
+| Give a technician in review or later its skills | `reviseTechnicianSkills` | `technicianId`; body `{"expected_version": n, "skill_ids": ["<skill id>", ...], "reason_code": "PILOT_TRADE_ONBOARDING"}`. `skill_ids` is the **complete** set (it replaces the set); read the current set and version first with `getTechnicianSkills` (`technicianId`) | 200 with the technician at the next version. Refused `SUPPLY_SELF_APPROVAL_REFUSED` when you belong to the technician's company or are the technician (invariant 4, as for an approval: ask a staff member independent of the company), `SUPPLY_DECIDER_SCOPE_UNKNOWN` when Identity cannot read your memberships, `SUPPLY_INVALID_STATE_TRANSITION` before review (the company's administrator sets skills then) or after rejection or deactivation, `VERSION_CONFLICT` on a stale version. The reason code is a short upper-case token naming why; no free text |
+
+The pilot trades are HVAC, plumbing and electrical (founder round 20, D-2a). The values staff enter, the same in every environment:
+
+| Trade | `trade_code` | First skill, `skill_code` |
+| --- | --- | --- |
+| HVAC | `HVAC` | `HVAC_SERVICE` |
+| Plumbing | `PLUMBING` | `PLUMBING_SERVICE` |
+| Electrical | `ELECTRICAL` | `ELECTRICAL_SERVICE` |
+
+Per-trade licence, credential and insurance requirements are counsel's (OD-W3-02, OD-W3-03) and are not entered here. A technician's own **availability** is set by the technician on the Availability page of the technician application (`getMyAvailability` and `setMyAvailability`, the technician's own routes, OD-W4-11); the script does not send `setMyAvailability`. Staff read it with `getTechnicianAvailability` (`technicianId`).
+
 **Dispatch (FIX-VS-004 Part 2, plan section 8; OD-W4-01 option A).** `startMatching`, `generateMatchCandidates`, `getMatchCandidates`, `offerJob`, `listOpenDispatchExceptions`, `escalateManualDispatch` and `assignTechnician` (body `{"assignee_technician_id": "..."}`), each with `requestId`. The session's order, bodies and the steps this script cannot send (booking, scheduling, en route and arrived) are in [Dispatch run on Staging](dispatch-staging-run.md).
 
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

@@ -30,12 +30,16 @@ import {
   TECHNICIAN_PAYMENT_READINESS_CONFIRM,
   TECHNICIAN_READ,
   TECHNICIAN_REJECT,
+  TECHNICIAN_SELF_AVAILABILITY_READ,
+  TECHNICIAN_SELF_AVAILABILITY_SET,
   TECHNICIAN_SELF_PROFILE_CREATE,
   TECHNICIAN_SELF_PROFILE_SUBMIT,
   TECHNICIAN_SELF_READ,
+  TECHNICIAN_SKILLS_REVISE,
   TECHNICIAN_SKILLS_SET,
   TECHNICIAN_STEP_CONFIRM,
   TECHNICIAN_SUSPEND,
+  TRADE_MANAGE,
   type UserActor,
 } from '@fixora/domain-marketplace-supply/application';
 
@@ -194,6 +198,11 @@ interface RouteSpec {
   readonly organization?: (request: ApiRequest) => Promise<string | undefined>;
   /** A staff decision: mounted under `/manage`, with the staff session rules. */
   readonly staff?: boolean;
+  /**
+   * A staff power action (ADR-0014 decision 2): a sign-in within 15 minutes beside the staff rules.
+   * FIX-SUP-006 declares its three staff mutations so (plan D-4; OD-SUP-006-01).
+   */
+  readonly powerAction?: boolean;
   readonly versioned?: boolean;
   /** A command with no input beyond its path: no body is read. */
   readonly bodyless?: boolean;
@@ -210,6 +219,19 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
     queries.contractorOfTechnician(pathId(request, 'technicianId', 'technician_id'));
   const ofCredential = (request: ApiRequest): Promise<string | undefined> =>
     queries.contractorOfCredential(pathId(request, 'credentialId', 'credential_id'));
+  /**
+   * FIX-SUP-006: the organization of the technician named in the path, **only when that record is
+   * the caller's own**. A colleague's record, another company's, an invited slot and an unknown id all
+   * resolve to nothing, so the authoriser refuses each of them with the one `AUTH_FORBIDDEN`, and the
+   * organization the caller is authorised in is always the one that holds the record that is read or
+   * changed (a person may be a technician of two companies).
+   */
+  const ofOwnTechnician = (request: ApiRequest): Promise<string | undefined> => {
+    const technicianId = pathId(request, 'technicianId', 'technician_id');
+    const actor = request.actor;
+    if (actor?.kind !== 'user') return Promise.resolve(undefined);
+    return queries.contractorOfOwnTechnician(technicianId, actor.id);
+  };
 
   function route(spec: RouteSpec): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
@@ -234,7 +256,10 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
           }
         : {}),
       ...(spec.versioned === true ? { concurrency: 'expected-version' as const } : {}),
-      access: spec.staff === true ? staffAccess(declared) : declared,
+      access:
+        spec.staff === true
+          ? staffAccess(declared, { powerAction: spec.powerAction === true })
+          : declared,
       errors: spec.errors,
       handle: spec.handle,
     });
@@ -765,6 +790,43 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
           ),
         ),
     }),
+    route({
+      // FIX-SUP-006 (OD-W4-11 A): the technician reads their own availability
+      method: 'GET',
+      path: '/technicians/:technicianId/my-availability',
+      operationId: 'getMyAvailability',
+      permission: TECHNICIAN_SELF_AVAILABILITY_READ,
+      organization: ofOwnTechnician,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(
+          await queries.getMyAvailability(
+            pathId(request, 'technicianId', 'technician_id'),
+            actingUser(request).userId,
+          ),
+        ),
+    }),
+    route({
+      // FIX-SUP-006 (OD-W4-11 A): the technician replaces their own availability (supply intent)
+      method: 'POST',
+      path: '/technicians/:technicianId/my-availability',
+      operationId: 'setMyAvailability',
+      permission: TECHNICIAN_SELF_AVAILABILITY_SET,
+      organization: ofOwnTechnician,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_ACTOR_NOT_PERMITTED'),
+        error('SUPPLY_IDEMPOTENCY_MISMATCH'),
+        VERSION_CONFLICT,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.setMyAvailability(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
 
     // credentials: contractor administrators -----------------------------------------------------------
     route({
@@ -817,6 +879,73 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
     }),
 
     // staff decisions (under /manage) ---------------------------------------------------------------------
+    // FIX-SUP-006: the reference data, entered by staff through the audited script (D-5)
+    route({
+      method: 'GET',
+      path: '/trades',
+      operationId: 'listTradesWithSkills',
+      permission: TRADE_MANAGE,
+      staff: true,
+      errors: [],
+      handle: async () => ok(await queries.listTradesWithSkills()),
+    }),
+    route({
+      method: 'POST',
+      path: '/trades',
+      operationId: 'createTrade',
+      permission: TRADE_MANAGE,
+      staff: true,
+      powerAction: true,
+      errors: [REQUEST_INVALID, ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.createTrade(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/trades/:tradeId/skills',
+      operationId: 'createSkill',
+      permission: TRADE_MANAGE,
+      staff: true,
+      powerAction: true,
+      errors: [REQUEST_INVALID, error('SUPPLY_REFERENCE_UNKNOWN'), ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.createSkill(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            tradeId: pathId(request, 'tradeId', 'trade_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      // the post-review skill change: independent staff, a reason (D-5); AssignSkill stays locked
+      method: 'POST',
+      path: '/technicians/:technicianId/skills',
+      operationId: 'reviseTechnicianSkills',
+      permission: TECHNICIAN_SKILLS_REVISE,
+      staff: true,
+      powerAction: true,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.technician,
+        error('SUPPLY_REFERENCE_UNKNOWN'),
+        ...DECIDER,
+        ...TRANSITION,
+        ...WRITE,
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.reviseTechnicianSkills(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
     route({
       method: 'POST',
       path: '/technicians/:technicianId/steps/:step/confirm',

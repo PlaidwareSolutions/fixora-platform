@@ -377,8 +377,14 @@ with no contract change.
 
 ## Marketplace Supply routes (FIX-SUP-002)
 
-`src/routes/supply.ts` mounts 41 routes of Marketplace Supply in total: 30 public-side routes under
-`/api/v1` and 11 staff routes under `/api/v1/manage`. The public side holds the contractor, technician
+`src/routes/supply.ts` mounts 47 routes of Marketplace Supply in total: 32 public-side routes under
+`/api/v1` and 15 staff routes under `/api/v1/manage`. FIX-SUP-006 added the technician's own
+availability (`GET` and `POST /technicians/{technicianId}/my-availability`, `technician.self.availability.*`,
+whose organization is resolved only when the record named is the caller's own, so every other record
+answers the same 403) and four staff routes: `GET` and `POST /manage/trades`,
+`POST /manage/trades/{tradeId}/skills` (`trade.manage`) and `POST /manage/technicians/{technicianId}/skills`
+(`technician.skills.revise`, invariant 4 independence and a reason); the three mutations are staff power
+actions (a sign-in within 15 minutes, OD-SUP-006-01). The public side holds the contractor, technician
 and credential commands and queries (`/contractors/{contractorId}/...`, `/technicians/{technicianId}/...`,
 `/credentials/{credentialId}/...`, `GET /contractors/{contractorId}/technicians/me`, and the
 technician's oldest open slot `GET /contractors/{contractorId}/technicians/claimable`, FIX-VS-003

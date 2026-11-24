@@ -17,7 +17,7 @@ Marketplace Supply permission rows, owner Customer & Identity). Events arrive wi
 
 The composition-root entry `@fixora/domain-marketplace-supply/application` exports
 `createSupplyApplication`: `commands` run in the request transaction and take `(tx, input)`,
-`queries` read on their own transaction, and `permissions` are the 24 declared keys. Each command
+`queries` read on their own transaction, and `permissions` are the declared keys (30 since FIX-SUP-006). Each command
 follows the order of specification section 7 (`commands/runtime.ts`: version and idempotency, then
 policy and ports, then invariants, then the transition service, then the audit row); a refusal
 propagates so the request transaction rolls back. The actor is always the signed-in caller. The
@@ -63,6 +63,21 @@ evidence objects and their metadata are RESTRICTED. `legal_name` and user ids ar
 Trades and skills are INTERNAL. Evidence bytes live in private R2 under
 `contractors/{id}/credentials/`, `contractors/{id}/insurance/` and `technicians/{id}/credentials/`;
 PostgreSQL holds metadata only, and a key is never authorization.
+
+## Reference data, the post-review skill change and the technician's own availability (FIX-SUP-006)
+
+Trades and skills are data staff enter (`CreateTrade`, `CreateSkill` in
+`application/commands/reference-commands.ts`; the pilot codes `HVAC`, `PLUMBING`, `ELECTRICAL` with
+`HVAC_SERVICE`, `PLUMBING_SERVICE`, `ELECTRICAL_SERVICE`, founder round 20): opaque codes, a duplicate
+is `SUPPLY_WRITE_CONFLICT`, no rename, no delete, no seed. `ListTradesWithSkills` is the staff read.
+`ReviseTechnicianSkills` (`technician-commands.ts`) replaces the skills of a technician in `REVIEW`,
+`APPROVED`, `ACTIVE` or `SUSPENDED` for staff independent of the company (the invariant-4 check of the
+approval), with a reason code, audited with the set before and after; `AssignSkill` stays locked for
+the company from review on. `setMyAvailability`, `getMyAvailability` and the resolver
+`contractorOfOwnTechnician` serve the technician's own availability routes (OD-W4-11 A). The four
+permission keys (`trade.manage`, `technician.skills.revise`, `technician.self.availability.read`,
+`technician.self.availability.set`) are seeded by the identity-supply-reference-permissions migration.
+No event is added: section 9 names none for reference data or skills.
 
 ## Events, consumers and jobs (FIX-SUP-004)
 

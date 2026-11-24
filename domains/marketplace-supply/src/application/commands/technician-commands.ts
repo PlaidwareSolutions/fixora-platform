@@ -614,6 +614,98 @@ export function assignTechnicianSkills(
   });
 }
 
+/**
+ * The states in which staff may revise the skills (FIX-SUP-006, D-5 of the exit-readiness plan): from
+ * review on, where `AssignSkill` is locked (decision D14), and not after an account ended
+ * (`REJECTED` and `INACTIVE` are terminal, so nothing could use the skills).
+ */
+export const SKILLS_REVISABLE: readonly TechnicianStatus[] = [
+  'REVIEW',
+  'APPROVED',
+  'ACTIVE',
+  'SUSPENDED',
+];
+
+/**
+ * `ReviseTechnicianSkills` (FIX-SUP-006): staff replace the skills of a technician in review or
+ * later. FIX-SUP-002 D14 keeps the company's own `AssignSkill` locked from review on ("re-review does
+ * not exist yet"); this is the staff-only path the exit needs, and it never bypasses invariant 4: the
+ * caller must be independent of the technician's company exactly as the approval is (an Identity
+ * member of the company, a Supply technician of it, the technician, or an unreadable scope are
+ * refused), and every change carries a reason code. Order: operation record, load, version, state
+ * (a refused state asks Identity nothing), independence, skill ids, write, audit with the set before
+ * and after. No event: section 9 names none for skills, and eligibility reads the skills on every
+ * read (invariants 1 and 3), so nothing downstream holds a stale copy.
+ */
+export function reviseTechnicianSkills(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  const name = 'ReviseTechnicianSkills';
+  const actor = assertUserActor(input.actor, name);
+  return observed(runtime, name, input.technicianId, async () => {
+    const body = readBody(input.body, ['expected_version', 'skill_ids', 'reason_code']);
+    const expectedVersion = expectedVersionOf(body);
+    const skillIds = readUuidList(body.skill_ids, 'skill_ids');
+    const reasonCode = readReasonCode(body);
+    const fresh = await claimOperation(
+      runtime,
+      tx,
+      { type: 'Technician', id: input.technicianId },
+      input.operationId,
+      name,
+    );
+    const aggregate = await runtime.technicians.loadTechnician(tx, input.technicianId);
+    if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+    if (!fresh) {
+      return {
+        outcome: 'unchanged',
+        aggregateId: input.technicianId,
+        data: toTechnicianViewOf(aggregate),
+      };
+    }
+    if (aggregate.technician.version !== expectedVersion) {
+      throw staleVersion(aggregate.technician.version);
+    }
+    if (!SKILLS_REVISABLE.includes(aggregate.technician.status)) {
+      throw new AppError(SUPPLY_INVALID_STATE_TRANSITION, {
+        details: { from: aggregate.technician.status, operation: 'reviseSkills' },
+      });
+    }
+    await requireIndependentCaller(runtime, tx, actor, aggregate, name);
+    const known = await runtime.app.existingSkillIds(tx, skillIds);
+    if (skillIds.some((id) => !known.has(id))) {
+      throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['skill_ids'] } });
+    }
+    const nextVersion = await runtime.technicians.replaceSkills(
+      tx,
+      { technicianId: input.technicianId, version: expectedVersion },
+      skillIds,
+    );
+    await runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'technician.skills-revise',
+      resource: { type: 'technician', id: input.technicianId },
+      reason: reasonCode,
+      before: {
+        skill_ids: [...aggregate.skillIds].sort(),
+        version: expectedVersion,
+      },
+      after: {
+        skill_ids: [...skillIds].sort(),
+        version: nextVersion,
+        status: aggregate.technician.status,
+      },
+    });
+    return {
+      outcome: 'changed',
+      aggregateId: input.technicianId,
+      data: await viewOf(runtime, tx, input.technicianId),
+    };
+  });
+}
+
 /** An ISO-8601 instant from a body field. */
 function readInstant(value: unknown, field: string): Date {
   if (
@@ -632,6 +724,28 @@ export function setTechnicianAvailability(
   runtime: SupplyRuntime,
   tx: Transaction,
   input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return replaceAvailability(runtime, tx, input, false);
+}
+
+/**
+ * `SetAvailability` by the technician themself (FIX-SUP-006; OD-W4-11 A): the same command, refused
+ * unless the technician record is the caller's own. The route already resolved the organization only
+ * for the caller's own record, so this check is the domain's own guard behind it, not the gate.
+ */
+export function setMyAvailability(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+): Promise<CommandResult<TechnicianView>> {
+  return replaceAvailability(runtime, tx, input, true);
+}
+
+function replaceAvailability(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: TechnicianInput,
+  ownOnly: boolean,
 ): Promise<CommandResult<TechnicianView>> {
   const name = 'SetAvailability';
   const actor = assertUserActor(input.actor, name);
@@ -661,6 +775,9 @@ export function setTechnicianAvailability(
     );
     const aggregate = await runtime.technicians.loadTechnician(tx, input.technicianId);
     if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+    if (ownOnly && aggregate.technician.userId !== actor.userId) {
+      throw new AppError(SUPPLY_ACTOR_NOT_PERMITTED);
+    }
     if (!fresh) {
       return {
         outcome: 'unchanged',
@@ -680,7 +797,9 @@ export function setTechnicianAvailability(
       actor: auditActor(actor),
       action: 'technician.availability-set',
       resource: { type: 'technician', id: input.technicianId },
-      after: { window_count: windows.length },
+      // counts and versions only: the windows are supply intent and stay in Supply's own rows
+      before: { window_count: aggregate.availability.length, version: expectedVersion },
+      after: { window_count: windows.length, version: nextVersion },
     });
     await publishEvents(runtime, tx, [
       technicianAvailabilityChangedEvent(

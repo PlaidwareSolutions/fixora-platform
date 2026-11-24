@@ -15,7 +15,9 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-SUP-005 acceptance criterion 1: every Marketplace Supply route has allow and deny cases, over
  * the real pipeline, the real PostgreSQL and the real Customer & Identity `Authorizer` with the
  * migrated seeds (ADR-0012 R9 as amended: the organization is `supply.contractors.id`, resolved from
- * the resource by the route). One row per route (41: 30 public-side, 11 staff). An **allow** is a
+ * the resource by the route). One row per route (47: 32 public-side, 15 staff; FIX-SUP-006 added
+ * the two technician-self availability routes and the four reference-data and skill-revision staff
+ * routes). An **allow** is a
  * success that writes (a read answers 200 with data), never merely "authorised". Every **deny** is
  * run first, and the fingerprint of everything the request could have written (state, versions,
  * operation records, audit rows, outbox rows, confirmations, evidence) must be identical afterwards.
@@ -40,6 +42,14 @@ const SESSIONS = {
     emailVerified: false,
     sessionStartedAt: hours(9),
   },
+  // FIX-SUP-006: two factors and a young session, but the last sign-in is older than the 15-minute
+  // window of a staff power action (ADR-0014 decision 2)
+  'not-recent': {
+    authenticatedAt: minutes(20),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: minutes(20),
+  },
 } as const;
 
 interface Cast {
@@ -47,6 +57,8 @@ interface Cast {
   readonly staff: Person;
   readonly staffOneFactor: Person;
   readonly staffTooOld: Person;
+  /** FIX-SUP-006: staff whose last sign-in is older than the power-action window. */
+  readonly staffNotRecent: Person;
   /** A signed-in user with no role. */
   readonly stranger: Person;
   readonly a: Company;
@@ -91,6 +103,11 @@ interface Case {
   readonly afterAllow?: readonly Attempt[];
   /** True when the allowed call must change what the fingerprint reads. */
   readonly writes: boolean;
+  /**
+   * A count of rows the call could create that the fingerprint's ids cannot name (a new contractor,
+   * trade or skill): unchanged by every deny, changed by an allowed call that writes.
+   */
+  readonly created?: () => Promise<string>;
 }
 
 interface Row {
@@ -132,6 +149,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       staff,
       staffOneFactor: { ...staff, principal: sessionAs(staff.principal, 'one-factor') },
       staffTooOld: { ...staff, principal: sessionAs(staff.principal, 'too-old') },
+      staffNotRecent: { ...staff, principal: sessionAs(staff.principal, 'not-recent') },
       stranger: await world.user(),
       a: companyA,
       colleague: await world.member(companyA.id, 'technician'),
@@ -176,6 +194,27 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     { label: 'wrong organization (administrator of B)', who: c.b.admin, ...FORBIDDEN },
     { label: 'removed member of A (membership ended)', who: c.removed, ...FORBIDDEN },
   ];
+  /** The denials of a staff power action: a staff route's, and a sign-in older than 15 minutes. */
+  const powerDeny = (c: Cast): Attempt[] => [
+    ...staffDeny(c),
+    {
+      label: 'staff whose last sign-in is older than 15 minutes',
+      who: c.staffNotRecent,
+      status: 401,
+      code: 'AUTH_RECENT_SIGN_IN_REQUIRED',
+    },
+  ];
+  /**
+   * FIX-SUP-006: the denials of a technician-self availability route on the record of `owner`. Every
+   * non-owner who could be thought to reach it is refused with the same 403 AUTH_FORBIDDEN: a
+   * colleague of the same company (holds the key, not the record), the company's administrator, a
+   * technician of another company, an unknown or removed person.
+   */
+  const ownAvailabilityDeny = (c: Cast): Attempt[] => [
+    ...selfDeny(c),
+    { label: 'self vs other (another technician of A)', who: c.colleague, ...FORBIDDEN },
+    { label: 'self vs other (the first technician of A)', who: c.a.tech, ...FORBIDDEN },
+  ];
   /** The denials of a staff route. */
   const staffDeny = (c: Cast): Attempt[] => [
     { label: 'anonymous', who: undefined, ...UNAUTHENTICATED },
@@ -202,6 +241,19 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     (await world.sql<{ n: string }>('SELECT count(*)::text AS n FROM supply.contractors'))[0]?.n ??
     '';
   const zoneBody = (version: unknown) => ({ expected_version: version, zones: [] });
+  const tradeCount = async (): Promise<string> =>
+    (await world.sql<{ n: string }>('SELECT count(*)::text AS n FROM supply.trades'))[0]?.n ?? '';
+  const skillCount = async (): Promise<string> =>
+    (await world.sql<{ n: string }>('SELECT count(*)::text AS n FROM supply.skills'))[0]?.n ?? '';
+  let codeSequence = 0;
+  /** A fresh opaque fixture code (the suite shares one database). */
+  const fixtureCode = (prefix: string): string => {
+    codeSequence += 1;
+    return `${prefix}_${String(codeSequence)}_${randomUUID()
+      .slice(0, 6)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, 'X')}`;
+  };
 
   const rows: readonly Row[] = [
     // ---- public side: contractor ------------------------------------------------------------
@@ -674,6 +726,48 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         };
       },
     },
+    // ---- public side: the technician's own availability (FIX-SUP-006) -------------------------
+    {
+      operationId: 'getMyAvailability',
+      permission: 'technician.self.availability.read',
+      kind: 'public',
+      make: async (c, w) => {
+        const person = await w.member(c.a.id, 'technician');
+        const technician = await w.technicianAt(c.a, 'PROFILE_STARTED', { person });
+        return {
+          method: 'GET',
+          path: `/technicians/${technician.id}/my-availability`,
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'the technician (own record)', who: person, status: 200 }],
+          deny: ownAvailabilityDeny(c),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'setMyAvailability',
+      permission: 'technician.self.availability.set',
+      kind: 'public',
+      make: async (c, w) => {
+        const person = await w.member(c.a.id, 'technician');
+        const technician = await w.technicianAt(c.a, 'PROFILE_STARTED', { person });
+        return {
+          method: 'POST',
+          path: `/technicians/${technician.id}/my-availability`,
+          body: {
+            expected_version: technician.version,
+            windows: [{ starts_at: '2026-12-01T14:00:00Z', ends_at: '2026-12-01T18:00:00Z' }],
+          },
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'the technician (own record)', who: person, status: 200 }],
+          deny: [
+            ...ownAvailabilityDeny(c),
+            { label: 'the technician, suspended', who: person, suspended: true, ...FORBIDDEN },
+          ],
+          writes: true,
+        };
+      },
+    },
     // ---- public side: credentials -----------------------------------------------------------
     {
       operationId: 'getCredential',
@@ -729,6 +823,91 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       },
     },
     // ---- staff routes -----------------------------------------------------------------------
+    // FIX-SUP-006: reference data and the post-review skill change
+    {
+      operationId: 'listTradesWithSkills',
+      permission: 'trade.manage',
+      kind: 'staff',
+      make: async (c, w) => {
+        // something to list, created through the real route
+        const made = await w.post(c.staff, 'createTrade', '/manage/trades', {
+          trade_code: fixtureCode('LISTED'),
+        });
+        if (made.status !== 201) throw new Error(`createTrade answered ${String(made.status)}`);
+        return {
+          method: 'GET',
+          path: '/manage/trades',
+          ids: {},
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'createTrade',
+      permission: 'trade.manage',
+      kind: 'staff',
+      make: (c) =>
+        Promise.resolve({
+          method: 'POST',
+          path: '/manage/trades',
+          body: { trade_code: fixtureCode('TRADE') },
+          ids: {},
+          allow: [{ label: 'staff, signed in within 15 minutes', who: c.staff, status: 201 }],
+          deny: powerDeny(c),
+          writes: false,
+          created: tradeCount,
+        }),
+    },
+    {
+      operationId: 'createSkill',
+      permission: 'trade.manage',
+      kind: 'staff',
+      make: async (c, w) => {
+        const trade = await w.post(c.staff, 'createTrade', '/manage/trades', {
+          trade_code: fixtureCode('SKILLED'),
+        });
+        if (trade.status !== 201) throw new Error(`createTrade answered ${String(trade.status)}`);
+        return {
+          method: 'POST',
+          path: `/manage/trades/${String(trade.data.id)}/skills`,
+          body: { skill_code: 'FIXTURE_SERVICE' },
+          ids: {},
+          allow: [{ label: 'staff, signed in within 15 minutes', who: c.staff, status: 201 }],
+          deny: powerDeny(c),
+          writes: false,
+          created: skillCount,
+        };
+      },
+    },
+    {
+      operationId: 'reviseTechnicianSkills',
+      permission: 'technician.skills.revise',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.technicianAt(c.a, 'REVIEW');
+        return {
+          method: 'POST',
+          path: `/manage/technicians/${technician.id}/skills`,
+          body: {
+            expected_version: technician.version,
+            skill_ids: [],
+            reason_code: 'FIXTURE_REASON',
+          },
+          ids: { technicians: [technician.id] },
+          allow: [
+            {
+              label: 'staff independent of A, signed in within 15 minutes',
+              who: c.staff,
+              status: 200,
+            },
+          ],
+          deny: powerDeny(c),
+          writes: true,
+        };
+      },
+    },
     {
       operationId: 'createContractor',
       permission: 'contractor.create',
@@ -930,7 +1109,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (41: 30 public-side, 11 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (47: 32 public-side, 15 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
@@ -941,7 +1120,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    expect(supply).toHaveLength(41);
+    // FIX-SUP-006: 41 to 47
+    expect(supply).toHaveLength(47);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -955,8 +1135,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     for (const route of emitted) {
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
-    expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(11);
-    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(30);
+    expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(15);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(32);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
       expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
@@ -976,7 +1156,10 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       const attempt = (who: Person | undefined, body: unknown = planned.body) =>
         world.call(who, planned.method, row.operationId, planned.path, body);
       const before = await world.fingerprint(planned.ids);
-      const globalBefore = row.operationId === 'createContractor' ? await contractorCount() : '';
+      const globalBefore =
+        row.operationId === 'createContractor'
+          ? await contractorCount()
+          : ((await planned.created?.()) ?? '');
       for (const denied of planned.deny) {
         if (denied.suspended === true && denied.who !== undefined) {
           await world.sql("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [
@@ -1004,6 +1187,11 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       );
       if (row.operationId === 'createContractor')
         expect(await contractorCount()).toBe(globalBefore);
+      if (planned.created !== undefined) {
+        expect(await planned.created(), `${row.operationId}: a denial created a row`).toBe(
+          globalBefore,
+        );
+      }
       for (const allowed of planned.allow) {
         executed.allow += 1;
         const response = await attempt(allowed.who);
@@ -1020,6 +1208,12 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
           `${row.operationId}: the allowed call wrote nothing`,
         ).not.toEqual(before);
       }
+      if (planned.created !== undefined) {
+        expect(
+          await planned.created(),
+          `${row.operationId}: the allowed call created nothing`,
+        ).not.toBe(globalBefore);
+      }
       for (const denied of planned.afterAllow ?? []) {
         executed.deny += 1;
         const response = await attempt(denied.who, denied.body ?? planned.body);
@@ -1033,8 +1227,9 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
   );
 
   test('the size of the matrix is pinned', () => {
-    // 41 routes; the counts change only with a row, a person or a case added or removed on purpose
-    expect(executed).toEqual({ allow: 58, deny: 303 });
+    // 47 routes; the counts change only with a row, a person or a case added or removed on purpose
+    // FIX-SUP-006: 58 to 64 allows, 303 to 355 denials (six rows)
+    expect(executed).toEqual({ allow: 64, deny: 355 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
@@ -1381,8 +1576,13 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     const control = world.api.supply.control;
     const url = `/contractors/${cast.a.id}/service-zone-options`;
     control.regionOptions = [];
+    // the trades are exactly the rows Supply holds: none is seeded, and the ones in this database
+    // were created by staff through createTrade (the FIX-SUP-006 rows of this suite)
+    const held = await world.sql<{ id: string; trade_code: string }>(
+      'SELECT id::text AS id, trade_code FROM supply.trades ORDER BY trade_code',
+    );
     const empty = await world.get(cast.a.admin, 'getServiceZoneOptions', url);
-    expect([empty.status, empty.data.regions, empty.data.trades]).toEqual([200, [], []]);
+    expect([empty.status, empty.data.regions, empty.data.trades]).toEqual([200, [], held]);
     const region = {
       id: randomUUID(),
       display_name: 'Fixture region',
@@ -1392,7 +1592,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     control.regionOptions = [region];
     const listed = await world.get(cast.a.admin, 'getServiceZoneOptions', url);
     expect(listed.data.regions).toEqual([region]);
-    expect(listed.data.trades).toEqual([]);
+    expect(listed.data.trades).toEqual(held);
     // a failing geography read fails the request and answers no partial list
     control.regionLookupFails = true;
     const failed = await world.get(cast.a.admin, 'getServiceZoneOptions', url);

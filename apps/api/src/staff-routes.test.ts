@@ -46,11 +46,17 @@ const POWER_ACTIONS = [
   'approvePolicyVersion',
   'assignRole',
   'closeUserAccount',
+  // FIX-SUP-006 D-4: the reference-data creates and the post-review skill change, as the
+  // exit-readiness plan asks of them ("recent second factor"); the founder sees the list grown by
+  // three (OD-SUP-006-01), as FIX-RISK-012 did for overrideEligibilityBlock
+  'createSkill',
+  'createTrade',
   'overrideEligibilityBlock',
   'placeRetentionHold',
   'reinstateUser',
   'releaseRetentionHold',
   'retirePolicyVersion',
+  'reviseTechnicianSkills',
   'revokeRole',
   'suspendUser',
 ];
@@ -62,16 +68,20 @@ const POWER_ACTIONS = [
  */
 const TECHNICIAN_SELF_ROUTES = [
   'createTechnicianProfile',
+  // FIX-SUP-006: the technician's own availability (technician.self.availability.*)
+  'getMyAvailability',
   'getMyTechnician',
   'listClaimableTechnicians',
+  'setMyAvailability',
   'submitTechnicianProfile',
 ];
 
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 54 routes under /manage, every one authenticated', () => {
-    expect(staff).toHaveLength(54);
+  test('the staff routes are the 58 routes under /manage, every one authenticated', () => {
+    // FIX-SUP-006: 54 to 58 (listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills)
+    expect(staff).toHaveLength(58);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

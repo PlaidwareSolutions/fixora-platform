@@ -163,7 +163,9 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    expect(published).toBe(168);
+    // FIX-SUP-006: 168 to 174 (createTrade, createSkill, listTradesWithSkills, reviseTechnicianSkills,
+    // getMyAvailability, setMyAvailability)
+    expect(published).toBe(174);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {

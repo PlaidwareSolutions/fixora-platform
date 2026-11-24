@@ -28,6 +28,7 @@ import {
   type SkillsResponse,
   type TechniciansResponse,
   type TradesResponse,
+  type TradesWithSkillsResponse,
   type TechnicianView,
   toAgreementResponse,
   toAvailabilityResponse,
@@ -39,6 +40,7 @@ import {
   toSkillsResponse,
   toTechnicianViewOf,
   toTechniciansResponse,
+  toTradeView,
   toTradesResponse,
 } from './dto.js';
 
@@ -73,12 +75,20 @@ export interface SupplyQueries {
   ): Promise<ClaimableTechniciansResponse>;
   getTechnicianSkills(technicianId: string): Promise<SkillsResponse>;
   getAvailability(technicianId: string): Promise<AvailabilityResponse>;
+  /**
+   * The caller's own availability (FIX-SUP-006): `SUPPLY_TECHNICIAN_NOT_FOUND` unless the technician
+   * record is this user's. The route has already proved it (`contractorOfOwnTechnician`); this is the
+   * domain's own guard behind that gate.
+   */
+  getMyAvailability(technicianId: string, userId: string): Promise<AvailabilityResponse>;
   getServiceZones(scope: {
     readonly contractorId?: string;
     readonly technicianId?: string;
   }): Promise<ServiceZonesResponse>;
   /** The trades held as data, in code order; none until the founder's list is loaded (FIX-CON-007). */
   listTrades(): Promise<TradesResponse>;
+  /** Every trade in code order with its skills in code order (FIX-SUP-006, staff). */
+  listTradesWithSkills(): Promise<TradesWithSkillsResponse>;
   getCredentialStatus(credentialId: string): Promise<CredentialDto>;
   listTechnicianCredentials(technicianId: string): Promise<CredentialsResponse>;
   /**
@@ -89,6 +99,14 @@ export interface SupplyQueries {
   listContractorCredentials(contractorId: string): Promise<ContractorCredentialsResponse>;
   getTechnicianEligibility(technicianId: string): Promise<EligibilityResponse>;
   contractorOfTechnician(technicianId: string): Promise<string | undefined>;
+  /**
+   * The contractor of a technician record **only when that record is this user's own** (FIX-SUP-006):
+   * `undefined` for an unknown or malformed id, for another person's record (a colleague's, another
+   * company's) and for an invited slot with no person yet. The technician-self availability routes
+   * resolve their organization with it, so every record that is not the caller's is refused by the
+   * authoriser with one and the same answer.
+   */
+  contractorOfOwnTechnician(technicianId: string, userId: string): Promise<string | undefined>;
   contractorOfCredential(credentialId: string): Promise<string | undefined>;
   contractorExists(contractorId: string): Promise<string | undefined>;
   /** The agreement status of a company: never the wording (FIX-CON-002). */
@@ -169,6 +187,15 @@ export function createSupplyQueries(
     getAvailability: (technicianId) =>
       read(async (tx) => toAvailabilityResponse(await technicianOrThrow(tx, technicianId))),
 
+    getMyAvailability: (technicianId, userId) =>
+      read(async (tx) => {
+        const aggregate = await technicianOrThrow(tx, technicianId);
+        if (aggregate.technician.userId === null || aggregate.technician.userId !== userId) {
+          throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+        }
+        return toAvailabilityResponse(aggregate);
+      }),
+
     getServiceZones: (scope) =>
       read(async (tx) => {
         let contractorId = scope.contractorId;
@@ -192,6 +219,16 @@ export function createSupplyQueries(
       }),
 
     listTrades: () => read(async (tx) => toTradesResponse(await runtime.reference.listTrades(tx))),
+
+    listTradesWithSkills: () =>
+      read(async (tx) => {
+        const trades = await runtime.reference.listTrades(tx);
+        const views = [];
+        for (const trade of trades) {
+          views.push(toTradeView(trade, await runtime.reference.listSkills(tx, trade.id)));
+        }
+        return Object.freeze({ trades: Object.freeze(views) });
+      }),
 
     getCredentialStatus: (credentialId) =>
       read(async (tx) => {
@@ -246,6 +283,14 @@ export function createSupplyQueries(
 
     contractorOfTechnician: (technicianId) =>
       read((tx) => runtime.app.contractorIdOfTechnician(tx, technicianId)),
+
+    contractorOfOwnTechnician: (technicianId, userId) =>
+      read(async (tx) => {
+        if (!isUuid(technicianId) || !isUuid(userId)) return undefined;
+        const aggregate = await runtime.technicians.loadTechnician(tx, technicianId);
+        if (aggregate?.technician.userId !== userId) return undefined;
+        return aggregate.technician.contractorId;
+      }),
 
     contractorOfCredential: (credentialId) =>
       read((tx) => runtime.app.contractorIdOfCredential(tx, credentialId)),

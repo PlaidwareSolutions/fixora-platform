@@ -26,7 +26,8 @@ const COMMANDS: Readonly<Record<string, readonly string[]>> = {
   RecordBackgroundCheck: ['recordBackgroundCheck'],
   AssignSkill: ['assignTechnicianSkills'],
   SetServiceZone: ['setServiceZones'],
-  SetAvailability: ['setTechnicianAvailability'],
+  // FIX-SUP-006: the technician's own route runs the same command behind a self guard
+  SetAvailability: ['setTechnicianAvailability', 'setMyAvailability'],
   ActivateTechnician: ['activateTechnician'],
   SuspendTechnician: ['suspendTechnician'],
   DeactivateTechnician: ['deactivateTechnician'],
@@ -38,6 +39,10 @@ const COMMANDS: Readonly<Record<string, readonly string[]>> = {
   ConfirmCredentialEvidenceUpload: ['confirmCredentialEvidenceUpload'],
   UpdateContractorProfile: ['updateContractorProfile'],
   AcceptContractorAgreement: ['acceptContractorAgreement'],
+  // FIX-SUP-006
+  CreateTrade: ['createTrade'],
+  CreateSkill: ['createSkill'],
+  ReviseTechnicianSkills: ['reviseTechnicianSkills'],
 };
 
 const QUERIES: Readonly<Record<string, string>> = {
@@ -53,6 +58,7 @@ const QUERIES: Readonly<Record<string, string>> = {
   ListTechnicians: 'listTechnicians',
   ListContractorCredentials: 'listContractorCredentials',
   ListTrades: 'listTrades',
+  ListTradesWithSkills: 'listTradesWithSkills',
   GetContractorAgreement: 'getContractorAgreement',
 };
 
@@ -119,10 +125,11 @@ describe('FIX-SUP-002 application contract', () => {
     for (const reason of Object.values(DEFERRED_QUERIES)) expect(reason.length).toBeGreaterThan(20);
   });
 
-  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 26 keys, none repeated', () => {
+  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 30 keys, none repeated', () => {
     const permissions = application.SUPPLY_PERMISSIONS;
-    expect(permissions).toHaveLength(26);
-    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(26);
+    // FIX-SUP-006: 26 to 30 (trade.manage, technician.skills.revise and the two self availability keys)
+    expect(permissions).toHaveLength(30);
+    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(30);
     const platform = permissions
       .filter((p) => p.resourceType === null)
       .map((p) => p.permission.key);
@@ -138,6 +145,8 @@ describe('FIX-SUP-002 application contract', () => {
         'technician.reject',
         'technician.step.confirm',
         'technician.suspend',
+        'technician.skills.revise',
+        'trade.manage',
       ].sort(),
     );
     for (const permission of permissions) {
