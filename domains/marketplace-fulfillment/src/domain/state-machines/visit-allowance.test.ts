@@ -17,12 +17,14 @@ import {
 } from './fixtures.test-support.js';
 import { APPOINTMENT_MACHINE, type AppointmentOperation, targetOf } from './transitions.js';
 import {
+  type AssigneeStanding,
   type ReschedulePolicy,
   SIDE_ACTIONS,
   VISIT_ACTIONS,
   type VisitAction,
   type VisitSide,
   allowedVisitActions,
+  assigneeMayAct,
 } from './visit-allowance.js';
 
 /**
@@ -49,6 +51,8 @@ interface Case {
   readonly isParty: boolean;
   readonly permitted: ReadonlySet<VisitAction>;
   readonly policy: ReschedulePolicy;
+  /** FIX-FUL-008 GAP-1: the assignee's standing (the technician commands ask it; the homeowner's do not). */
+  readonly standing: AssigneeStanding;
 }
 
 /** What the command would accept, from the table and the named preconditions (see the file header). */
@@ -56,6 +60,9 @@ function oracle(action: VisitAction, c: Case): boolean {
   if (!SIDE_ACTIONS[c.side].includes(action)) return false; // no command on this side
   if (!c.isParty) return false; // `locate`: requester / owner of the assignee's row
   if (!c.permitted.has(action)) return false; // the route's permission
+  // the technician side of `locate`: FIX-FUL-007 H-7 (a displaced technician acts on nothing) and
+  // FIX-FUL-008 GAP-1 (a non-ACTIVE assignee progresses nothing), whatever the action
+  if (c.side === 'TECHNICIAN' && (c.ended || c.standing !== 'ACTIVE')) return false;
   const legal = targetOf(APPOINTMENT_MACHINE, c.state, OPERATION[action]) !== undefined;
   const open = !CLOSED.includes(c.requestState);
   switch (action) {
@@ -86,17 +93,19 @@ function* cases(): Generator<Case> {
           for (const side of ['HOMEOWNER', 'TECHNICIAN'] as const)
             for (const isParty of [true, false])
               for (const policy of ['ALLOW', 'REFUSE'] as const)
-                for (const permitted of subsets(VISIT_ACTIONS))
-                  yield {
-                    state,
-                    requestState,
-                    ended,
-                    ownAssignment,
-                    side,
-                    isParty,
-                    permitted,
-                    policy,
-                  };
+                for (const standing of ['ACTIVE', 'NOT_ACTIVE'] as const)
+                  for (const permitted of subsets(VISIT_ACTIONS))
+                    yield {
+                      state,
+                      requestState,
+                      ended,
+                      ownAssignment,
+                      side,
+                      isParty,
+                      permitted,
+                      policy,
+                      standing,
+                    };
 }
 
 const factsOf = (c: Case) => ({
@@ -117,7 +126,7 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
         const want = oracle(action, c);
         if (got.includes(action) !== want) {
           mismatches.push(
-            `${action} ${c.side} ${c.state}/${c.requestState} ended=${String(c.ended)} own=${String(c.ownAssignment)} party=${String(c.isParty)} policy=${c.policy}: got ${String(!want)}`,
+            `${action} ${c.side} ${c.state}/${c.requestState} ended=${String(c.ended)} own=${String(c.ownAssignment)} party=${String(c.isParty)} policy=${c.policy} standing=${c.standing}: got ${String(!want)}`,
           );
         }
         if (want) listed += 1;
@@ -125,8 +134,9 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
       }
     }
     expect(mismatches.slice(0, 10)).toEqual([]);
-    // 8 states x 8 request states x 2 x 2 x 2 sides x 2 x 2 policies x 16 permission sets x 4 actions
-    expect(checked).toBe(8 * 8 * 2 * 2 * 2 * 2 * 2 * 16 * 4);
+    // 8 states x 8 request states x 2 x 2 x 2 sides x 2 x 2 policies x 2 standings (FIX-FUL-008)
+    // x 16 permission sets x 4 actions
+    expect(checked).toBe(8 * 8 * 2 * 2 * 2 * 2 * 2 * 2 * 16 * 4);
     // not vacuous: every action is listed somewhere and refused somewhere
     expect(listed).toBeGreaterThan(0);
   });
@@ -147,8 +157,9 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
                 isParty: true,
                 permitted: new Set(VISIT_ACTIONS),
                 policy: 'ALLOW',
+                standing: 'ACTIVE',
               }),
-              { side, isParty: true, permitted: new Set(VISIT_ACTIONS) },
+              { side, isParty: true, permitted: new Set(VISIT_ACTIONS), standing: 'ACTIVE' },
               'ALLOW',
             ).includes(action),
           ),
@@ -180,8 +191,14 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
         isParty: true,
         permitted: new Set(VISIT_ACTIONS),
         policy: 'ALLOW',
+        standing: 'ACTIVE',
       }),
-      { side: 'TECHNICIAN', isParty: true, permitted: new Set([...VISIT_ACTIONS].reverse()) },
+      {
+        side: 'TECHNICIAN',
+        isParty: true,
+        permitted: new Set([...VISIT_ACTIONS].reverse()),
+        standing: 'ACTIVE',
+      },
       'ALLOW',
     );
     expect(got).toEqual(['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE']);
@@ -197,9 +214,48 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
           assignment: assignment(),
           now: NOW,
         },
-        { side: 'TECHNICIAN', isParty: true, permitted: new Set(VISIT_ACTIONS) },
+        {
+          side: 'TECHNICIAN',
+          isParty: true,
+          permitted: new Set(VISIT_ACTIONS),
+          standing: 'ACTIVE',
+        },
         'ALLOW',
       ),
     ).toThrow(TypeError);
+  });
+
+  test('FIX-FUL-008 GAP-1: a non-ACTIVE assignee (or one whose standing was not read) is offered no word; the homeowner side does not ask', () => {
+    const facts = factsOf({
+      state: 'CONFIRMED',
+      requestState: 'SCHEDULED',
+      ended: false,
+      ownAssignment: true,
+      side: 'TECHNICIAN',
+      isParty: true,
+      permitted: new Set(VISIT_ACTIONS),
+      policy: 'ALLOW',
+      standing: 'NOT_ACTIVE',
+    });
+    const all = new Set(VISIT_ACTIONS);
+    for (const standing of ['NOT_ACTIVE', undefined] as const) {
+      expect(
+        allowedVisitActions(
+          facts,
+          {
+            side: 'TECHNICIAN',
+            isParty: true,
+            permitted: all,
+            ...(standing === undefined ? {} : { standing }),
+          },
+          'ALLOW',
+        ),
+      ).toEqual([]);
+    }
+    expect(
+      allowedVisitActions(facts, { side: 'HOMEOWNER', isParty: true, permitted: all }, 'ALLOW'),
+    ).toEqual(['RESCHEDULE', 'CANCEL']);
+    expect(assigneeMayAct('ACTIVE')).toBe(true);
+    expect(assigneeMayAct('NOT_ACTIVE')).toBe(false);
   });
 });

@@ -91,6 +91,7 @@ export const assignment = (fields: Partial<Assignment> = {}): Assignment => ({
   jobOfferId: OFFER_A,
   assignedAt: EARLIER,
   endedAt: null,
+  endReason: null,
   version: 1,
   createdAt: EARLIER,
   updatedAt: EARLIER,

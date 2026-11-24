@@ -1868,16 +1868,33 @@ export type AssignTechnicianRequest = {
   readonly assignee_technician_id: string;
 };
 
+/** An assignment as staff see it. end_reason (FIX-FUL-008) says why it ended: REQUEST_CANCELLED, STAFF_TAKEOVER, or UNRECORDED for an assignment ended before the reason was stored; null while live. */
+export type StaffAssignmentResponse = {
+  readonly id: string;
+  readonly match_candidate_id: string;
+  readonly service_request_id: string;
+  readonly assigned_at: string;
+  readonly ended_at: string | null;
+  readonly end_reason: "REQUEST_CANCELLED" | "STAFF_TAKEOVER" | "UNRECORDED" | null;
+  readonly version: number;
+};
+
+/** The request version the staff member read (the dispatch exception list carries it) and a closed reason code (never free text). */
+export type TakeOverServiceRequestRequest = {
+  readonly expected_version: number;
+  readonly reason_code: string;
+};
+
+/** The request back in MANUAL_DISPATCH, the assignment the takeover ended (end_reason STAFF_TAKEOVER) and the ids of the visits it cancelled. */
+export type TakeOverServiceRequestResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly ended_assignment: StaffAssignmentResponse;
+  readonly cancelled_appointment_ids: readonly string[];
+};
+
 /** The assignment a manual dispatch created and the request as it now is. */
 export type AssignTechnicianResponse = {
-  readonly assignment: {
-    readonly id: string;
-    readonly match_candidate_id: string;
-    readonly service_request_id: string;
-    readonly assigned_at: string;
-    readonly ended_at: string | null;
-    readonly version: number;
-  };
+  readonly assignment: StaffAssignmentResponse;
   readonly request: {
     readonly id: string;
     readonly state: string;
@@ -2661,6 +2678,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: ServiceRequestCommandResponse;
+  };
+  readonly takeOverServiceRequest: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: TakeOverServiceRequestRequest;
+    readonly data: TakeOverServiceRequestResponse;
   };
   readonly listWorkOrdersForServiceRequestAsStaff: {
     readonly params: { readonly requestId: string; };

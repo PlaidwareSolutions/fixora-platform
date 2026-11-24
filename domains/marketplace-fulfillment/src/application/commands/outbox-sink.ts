@@ -48,7 +48,10 @@ export interface SinkReaders {
   readonly requests: Pick<ServiceRequestRepository, 'loadServiceRequest'>;
   readonly candidates: Pick<MatchCandidateRepository, 'listCandidates'>;
   readonly offers: Pick<JobOfferRepository, 'loadJobOffer'>;
-  readonly assignments: Pick<AssignmentRepository, 'loadActiveAssignment'>;
+  readonly assignments: Pick<
+    AssignmentRepository,
+    'loadActiveAssignment' | 'loadLastEndedAssignment'
+  >;
   readonly appointments: Pick<AppointmentRepository, 'loadAppointment'>;
   readonly decisions: Pick<FulfillmentDecisionRepository, 'listDecisions'>;
   readonly reschedules: Pick<AppointmentRescheduleRepository, 'replacementOf'>;
@@ -66,6 +69,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'ServiceRequest:escalateToManualDispatch': 'MANUAL_DISPATCH_REQUIRED',
   'ServiceRequest:cancelRequest': NO_EVENT,
   'ServiceRequest:markUnfulfilled': NO_EVENT,
+  // FIX-FUL-008 (GAP-2): the takeover is a move into MANUAL_DISPATCH, announced like every other one
+  'ServiceRequest:takeOverAssignment': 'MANUAL_DISPATCH_REQUIRED',
   'JobOffer:sendOffer': 'JOB_OFFERED',
   'JobOffer:acceptOffer': 'JOB_ACCEPTED',
   'JobOffer:declineOffer': 'JOB_DECLINED',
@@ -122,7 +127,13 @@ async function eventOf(
         );
         const reason = decision?.reasonCodes[0];
         if (reason === undefined) throw missing(record, 'manual dispatch decision');
-        return manualDispatchRequiredEvent(context, request, reason);
+        if (record.operation !== 'takeOverAssignment') {
+          return manualDispatchRequiredEvent(context, request, reason);
+        }
+        // FIX-FUL-008 D-10: the takeover names the assignment it ended and why
+        const ended = await readers.assignments.loadLastEndedAssignment(tx, request.id);
+        if (ended === undefined) throw missing(record, 'ended assignment');
+        return manualDispatchRequiredEvent(context, request, reason, ended);
       }
       default:
         throw new TypeError(`${key}: no builder for ${announced}`);

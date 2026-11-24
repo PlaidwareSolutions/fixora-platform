@@ -56,6 +56,8 @@ export const PRECONDITIONS = Object.freeze([
   'WINDOW_NOT_ORDERED',
   'WINDOW_NOT_STARTED',
   'EXPIRY_NOT_AFTER_OFFER',
+  // FIX-FUL-008 (OD-FUL-008-01): a takeover while the visit is under way is refused
+  'VISIT_UNDER_WAY',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

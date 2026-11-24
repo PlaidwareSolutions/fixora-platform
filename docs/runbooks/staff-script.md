@@ -99,4 +99,14 @@ Per-trade licence, credential and insurance requirements are counsel's (OD-W3-02
 
 **Dispatch (FIX-VS-004 Part 2, plan section 8; OD-W4-01 option A).** `startMatching`, `generateMatchCandidates`, `getMatchCandidates`, `offerJob`, `listOpenDispatchExceptions`, `escalateManualDispatch` and `assignTechnician` (body `{"assignee_technician_id": "..."}`), each with `requestId`. The session's order, bodies and the steps this script cannot send (booking, scheduling, en route and arrived) are in [Dispatch run on Staging](dispatch-staging-run.md).
 
+**Taking over a request that has a technician (FIX-FUL-008; founder round 17, GAP-2).** When a request in `ASSIGNED` or `SCHEDULED` must go to another technician (its technician was suspended or blocked and `listOpenDispatchExceptions` lists it, or a person decides so), staff take it over and then assign. The takeover is a **power action**: sign in again within the last 15 minutes.
+
+| Step | Operation | Parameters and body | Answer |
+| --- | --- | --- | --- |
+| Read the version | `listOpenDispatchExceptions` | none | the request's entry with its `state` and `version` |
+| Take over | `takeOverServiceRequest` | `requestId`; body `{"expected_version": n, "reason_code": "ASSIGNED_TECHNICIAN_SUSPENDED"}` (a closed upper-case code, never free text) | 200: the request in `MANUAL_DISPATCH`, the ended assignment (`end_reason` `STAFF_TAKEOVER`) and the ids of the visits it cancelled; the open offers are withdrawn and the technician can no longer see or act on the job. `409 VERSION_CONFLICT`: read again. `409 FULFILLMENT_INVALID_STATE_TRANSITION`: the request is not `ASSIGNED` or `SCHEDULED`. `409 FULFILLMENT_PRECONDITION_NOT_MET` (`VISIT_UNDER_WAY`): the technician is already on the way or has arrived; the takeover is refused and nothing changed (OD-FUL-008-01) |
+| Assign another technician | `assignTechnician` | `requestId`; body `{"assignee_technician_id": "..."}` | 200, `ASSIGNED`; eligibility is checked again, never waived |
+
+Run the takeover with `--dry-run` first and read the printed body: it cannot be undone (the ended assignment stays ended; the request is assigned again, not restored).
+
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

@@ -2,11 +2,13 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type {
   AppointmentState,
+  AssignmentEndReason,
   DispatchMode,
   EligibilityResult,
   JobOfferState,
   LocationRetentionClass,
   OperationAggregate,
+  RecordableEndReason,
   ServiceRequestState,
 } from '../value-objects/vocabulary.js';
 
@@ -285,6 +287,8 @@ export interface Assignment {
   readonly jobOfferId: string | null;
   readonly assignedAt: Date;
   readonly endedAt: Date | null;
+  /** Why it ended (FIX-FUL-008 D-9); `null` while live. */
+  readonly endReason: AssignmentEndReason | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -320,10 +324,20 @@ export interface AssignmentRepository {
     limit: number,
     afterId?: string,
   ): Promise<readonly Assignment[]>;
-  /** Ends the assignment under the version the caller read; an ended one stays ended. */
+  /** FIX-FUL-008: the request's most recently ended assignment, for the takeover's event. */
+  loadLastEndedAssignment(
+    tx: Transaction,
+    serviceRequestId: string,
+  ): Promise<Assignment | undefined>;
+  /** Ends the assignment under the version the caller read, with its reason; an ended one stays ended. */
   endAssignment(
     tx: Transaction,
-    next: { readonly id: string; readonly endedAt: Date; readonly version: number },
+    next: {
+      readonly id: string;
+      readonly endedAt: Date;
+      readonly version: number;
+      readonly reason: RecordableEndReason;
+    },
   ): Promise<Assignment>;
 }
 

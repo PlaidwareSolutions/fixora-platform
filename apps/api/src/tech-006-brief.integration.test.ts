@@ -238,9 +238,10 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
     const mine = await seed();
     const unassigned = await seed({ assignment: false });
     const ended = await seed();
-    await sql('UPDATE fulfillment.assignments SET ended_at = now() WHERE service_request_id = $1', [
-      ended,
-    ]);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE service_request_id = $1",
+      [ended],
+    );
     const unknown = randomUUID();
     // M1: a technician with a LIVE assignment of their own whose Supply row is SUSPENDED or INACTIVE
     // (removed) is refused: the brief is a privacy read and needs an ACTIVE assignee
@@ -333,9 +334,10 @@ describe('FIX-TECH-006 Part A: the technician diagnostic brief over HTTP', () =>
   test('access ends with the assignment: the next read after it ends is the refusal, and no link is minted', async () => {
     const requestId = await seed();
     expect((await brief(requestId, companyA.tech)).status).toBe(200);
-    await sql('UPDATE fulfillment.assignments SET ended_at = now() WHERE service_request_id = $1', [
-      requestId,
-    ]);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE service_request_id = $1",
+      [requestId],
+    );
     const after = await brief(requestId, companyA.tech);
     expect([after.status, after.code]).toEqual([403, 'FULFILLMENT_ACTOR_NOT_PERMITTED']);
     expect(after.data.media).toBeUndefined();

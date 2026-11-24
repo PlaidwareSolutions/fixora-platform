@@ -26,6 +26,10 @@ import type {
   ServiceRequestRepository,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import {
+  type AssigneeStanding,
+  assigneeMayAct,
+} from '../../domain/state-machines/visit-allowance.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { FULFILLMENT_ACTOR_NOT_PERMITTED } from '../../domain/errors/fulfillment-rule-errors.js';
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
@@ -260,6 +264,45 @@ export async function requireOwnTechnician(
     throw actorNotPermitted();
   }
   return resourceTechnicianId;
+}
+
+/**
+ * FIX-FUL-008 (founder round 17, GAP-1): the standing of one of the caller's own technician rows, read
+ * through the brief's proof (Supply status exactly `ACTIVE`). An unreadable source is the retryable
+ * port error, never `ACTIVE` (fail closed).
+ */
+export async function standingOf(
+  runtime: FulfillmentRuntime,
+  userId: string,
+  technicianId: string,
+): Promise<AssigneeStanding> {
+  return (await activeTechnicianIdsOf(runtime, userId)).has(technicianId) ? 'ACTIVE' : 'NOT_ACTIVE';
+}
+
+/** The caller's technician rows in good standing (GAP-1); one port read, fail closed. */
+export async function activeTechnicianIdsOf(
+  runtime: FulfillmentRuntime,
+  userId: string,
+): Promise<ReadonlySet<string>> {
+  if (runtime.technicians === undefined) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+  try {
+    return new Set((await runtime.technicians.activeTechniciansOfUser(userId)).filter(isUuid));
+  } catch {
+    throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
+  }
+}
+
+/**
+ * GAP-1: the technician progress commands (schedule, reschedule, cancel, en route, arrived) act only
+ * for an assignee in good standing. A non-`ACTIVE` assignee meets the same refusal as a stranger (the
+ * brief's proof, byte for byte), through the predicate the visit words also ask (`assigneeMayAct`).
+ */
+export async function requireAssigneeInStanding(
+  runtime: FulfillmentRuntime,
+  userId: string,
+  technicianId: string,
+): Promise<void> {
+  if (!assigneeMayAct(await standingOf(runtime, userId, technicianId))) throw actorNotPermitted();
 }
 
 /** The user a technician row belongs to; a failed read is the retryable port error, never "no user". */

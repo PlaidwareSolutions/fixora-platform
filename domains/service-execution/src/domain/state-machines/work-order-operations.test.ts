@@ -429,7 +429,8 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
     serviceRequestId: REQUEST_ID,
     assignedAt: T1,
   };
-  const ended = { assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 }, reassignment };
+  const takenOver = { assignmentId: ASSIGNMENT_ID, endedAt: T1, endReason: 'STAFF_TAKEOVER' };
+  const ended = { assignment: takenOver, reassignment };
 
   test.each([...SUPERSEDABLE_STATES])(
     'from %s, an ended assignment closes the work order as CANCELLED',
@@ -455,7 +456,11 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
       expect(
         codeOf(() =>
           supersedeWorkOrder(workOrder('ARRIVED'), {
-            assignment: { assignmentId: ASSIGNMENT_ID, endedAt: endedAt as unknown as null },
+            assignment: {
+              assignmentId: ASSIGNMENT_ID,
+              endedAt: endedAt as unknown as null,
+              endReason: null,
+            },
             reassignment,
           }),
         ),
@@ -481,13 +486,13 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
   test("the fact must be the work order's own assignment and a valid instant", () => {
     expect(() =>
       supersedeWorkOrder(workOrder('CREATED'), {
-        assignment: { assignmentId: APPOINTMENT_ID, endedAt: T1 },
+        assignment: { ...takenOver, assignmentId: APPOINTMENT_ID },
         reassignment,
       }),
     ).toThrow(TypeError);
     expect(() =>
       supersedeWorkOrder(workOrder('CREATED'), {
-        assignment: { assignmentId: ASSIGNMENT_ID, endedAt: new Date('x') },
+        assignment: { ...takenOver, endedAt: new Date('x') },
         reassignment,
       }),
     ).toThrow(TypeError);
@@ -496,11 +501,28 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
     );
   });
 
-  test('review M2, the interim predicate: an ended assignment alone is no reason; the request must have been reassigned after the end', () => {
+  test('FIX-FUL-008 D-11: only an end through the staff takeover supersedes; a cancellation, an unrecorded end or no reason never does', () => {
+    for (const endReason of ['REQUEST_CANCELLED', 'UNRECORDED', null, 'staff_takeover']) {
+      expect(
+        codeOf(() =>
+          supersedeWorkOrder(workOrder('ARRIVED'), {
+            assignment: { ...takenOver, endReason },
+            reassignment,
+          }),
+        ),
+        String(endReason),
+      ).toEqual({
+        code: 'SERVICE_PRECONDITION_NOT_MET',
+        details: { precondition: 'ASSIGNMENT_NOT_TAKEN_OVER' },
+      });
+    }
+  });
+
+  test('the takeover must have been followed by a reassignment after the end (round 17: assignTechnician then creates the new assignment)', () => {
     const refusal = (next: typeof reassignment) =>
       codeOf(() =>
         supersedeWorkOrder(workOrder('ARRIVED'), {
-          assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 },
+          assignment: takenOver,
           reassignment: next,
         }),
       );
@@ -517,7 +539,7 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
     // made at or after the end: superseded
     expect(
       supersedeWorkOrder(workOrder('ARRIVED'), {
-        assignment: { assignmentId: ASSIGNMENT_ID, endedAt: T1 },
+        assignment: takenOver,
         reassignment: { ...reassignment, assignedAt: T2 },
       }).change.state,
     ).toBe('CANCELLED');

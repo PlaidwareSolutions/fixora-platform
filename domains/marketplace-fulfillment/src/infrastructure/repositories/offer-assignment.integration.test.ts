@@ -353,9 +353,15 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
           id: first.id,
           endedAt: later,
           version: first.version,
+          reason: 'STAFF_TAKEOVER',
         }),
       );
-      expect(ended).toMatchObject({ endedAt: later, version: 2 });
+      expect(ended).toMatchObject({ endedAt: later, endReason: 'STAFF_TAKEOVER', version: 2 });
+      expect(first.endReason).toBeNull();
+      // FIX-FUL-008 D-9: the last ended assignment of the request is the one the takeover event names
+      expect(
+        (await inTx((tx) => assignmentRepository.loadLastEndedAssignment(tx, request.id)))?.id,
+      ).toBe(first.id);
       expect(
         await inTx((tx) => assignmentRepository.loadActiveAssignment(tx, request.id)),
       ).toBeUndefined();
@@ -363,7 +369,12 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       expect(second.technicianId).toBe(b);
       const stale = await appRejection(
         inTx((tx) =>
-          assignmentRepository.endAssignment(tx, { id: first.id, endedAt: later, version: 1 }),
+          assignmentRepository.endAssignment(tx, {
+            id: first.id,
+            endedAt: later,
+            version: 1,
+            reason: 'REQUEST_CANCELLED',
+          }),
         ),
       );
       expect(stale.code).toBe('VERSION_CONFLICT');
@@ -375,18 +386,76 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
           'assignments_ended_fixed',
         );
       }
+      // FIX-FUL-008 D-9: the reason is fixed once set, closed, and paired with the end
+      expect(
+        constraintOf(
+          await rejection(
+            inTx((tx) =>
+              write(
+                tx,
+                "UPDATE fulfillment.assignments SET end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
+                [first.id],
+              ),
+            ),
+          ),
+        ),
+      ).toBe('assignments_end_reason_fixed');
+      expect(
+        constraintOf(
+          await rejection(
+            inTx((tx) =>
+              write(
+                tx,
+                "UPDATE fulfillment.assignments SET end_reason = 'STAFF_TAKEOVER' WHERE id = $1",
+                [second.id],
+              ),
+            ),
+          ),
+        ),
+      ).toBe('assignments_end_reason_with_end_check');
+      expect(
+        constraintOf(
+          await rejection(
+            inTx((tx) =>
+              write(
+                tx,
+                "UPDATE fulfillment.assignments SET ended_at = $2, end_reason = 'GUESSED' WHERE id = $1",
+                [second.id, later],
+              ),
+            ),
+          ),
+        ),
+      ).toBe('assignments_end_reason_check');
+      expect(
+        constraintOf(
+          await rejection(
+            inTx((tx) =>
+              write(tx, 'UPDATE fulfillment.assignments SET ended_at = $2 WHERE id = $1', [
+                second.id,
+                later,
+              ]),
+            ),
+          ),
+        ),
+      ).toBe('assignments_end_reason_with_end_check');
       const early = await rejection(
         inTx((tx) =>
-          write(tx, 'UPDATE fulfillment.assignments SET ended_at = $2 WHERE id = $1', [
-            second.id,
-            new Date(evaluatedAt.getTime() - 1000),
-          ]),
+          write(
+            tx,
+            "UPDATE fulfillment.assignments SET ended_at = $2, end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
+            [second.id, new Date(evaluatedAt.getTime() - 1000)],
+          ),
         ),
       );
       expect(constraintOf(early)).toBe('assignments_ended_check');
       const missing = await appRejection(
         inTx((tx) =>
-          assignmentRepository.endAssignment(tx, { id: newId(), endedAt: later, version: 1 }),
+          assignmentRepository.endAssignment(tx, {
+            id: newId(),
+            endedAt: later,
+            version: 1,
+            reason: 'REQUEST_CANCELLED',
+          }),
         ),
       );
       expect(missing.code).toBe('FULFILLMENT_ASSIGNMENT_NOT_FOUND');
@@ -405,7 +474,12 @@ describe('FIX-FUL-001: JobOffer and Assignment', () => {
       );
       expect(assignment.jobOfferId).toBe(offer.id);
       await inTx((tx) =>
-        assignmentRepository.endAssignment(tx, { id: assignment.id, endedAt: later, version: 1 }),
+        assignmentRepository.endAssignment(tx, {
+          id: assignment.id,
+          endedAt: later,
+          version: 1,
+          reason: 'REQUEST_CANCELLED',
+        }),
       );
       const retried = await appRejection(
         inTx((tx) =>

@@ -26,7 +26,8 @@ export default defineConfig({
     {
       name: 'chromium',
       // FIX-TECH-001: the technician specs run in their own project against the technician app
-      testIgnore: /tech-\d+-.*\.spec\.ts$/,
+      // (FIX-FUL-008: and the Fulfillment specs whose screens are the technician's)
+      testIgnore: /(tech|ful)-\d+-.*\.spec\.ts$/,
       use: {
         ...devices['Desktop Chrome'],
         // FIX-HO-005: a fake camera and microphone stream, with the permission prompt answered
@@ -37,7 +38,7 @@ export default defineConfig({
     },
     {
       name: 'technician',
-      testMatch: /tech-\d+-.*\.spec\.ts$/,
+      testMatch: /(tech|ful)-\d+-.*\.spec\.ts$/,
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
       dependencies: ['chromium'],

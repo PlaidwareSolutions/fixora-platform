@@ -88,6 +88,7 @@ const assignment: Assignment = {
   jobOfferId: id(6),
   assignedAt: T,
   endedAt: null,
+  endReason: null,
   version: 1,
   createdAt: T,
   updatedAt: T,
@@ -244,6 +245,55 @@ describe('FIX-FUL-004 AC-01: the fourteen Fulfillment events', () => {
     expect(
       technicianAssignedEvent(context, { ...assignment, jobOfferId: null }).payload,
     ).toMatchObject({ assignment_source: 'MANUAL_DISPATCH', job_offer_id: null });
+  });
+});
+
+describe('FIX-FUL-008 D-10: the takeover names the assignment it ended and why (MANUAL_DISPATCH_REQUIRED v1, additive)', () => {
+  const ended: Assignment = { ...assignment, endedAt: T, endReason: 'STAFF_TAKEOVER', version: 2 };
+  const takeover = manualDispatchRequiredEvent(
+    context,
+    request('MANUAL_DISPATCH'),
+    'STAFF_TAKEOVER',
+    ended,
+  );
+
+  test('the payload states why the assignment ended, and validates against v1', () => {
+    expect(takeover.event_version).toBe(1);
+    expect(takeover.payload).toEqual({
+      service_request_id: id(1),
+      state: 'MANUAL_DISPATCH',
+      reason_code: 'STAFF_TAKEOVER',
+      escalated_at: T.toISOString(),
+      ended_assignment_id: id(8),
+      assignment_end_reason: 'STAFF_TAKEOVER',
+    });
+    expect(validateEvent(contracts, envelopeOf(takeover)).ok).toBe(true);
+    // the two fields are optional (every other escalation omits them) and closed
+    expect(
+      validateEvent(contracts, {
+        ...envelopeOf(takeover),
+        payload: { ...takeover.payload, assignment_end_reason: 'REQUEST_CANCELLED' },
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateEvent(contracts, {
+        ...envelopeOf(takeover),
+        payload: { ...takeover.payload, ended_assignment_id: 'not-a-uuid' },
+      }).ok,
+    ).toBe(false);
+  });
+
+  test('the builder refuses an assignment that is not this takeover', () => {
+    const md = request('MANUAL_DISPATCH');
+    for (const wrong of [
+      { ...ended, endReason: 'REQUEST_CANCELLED' as const },
+      { ...ended, endedAt: null, endReason: null },
+      { ...ended, serviceRequestId: id(2) },
+    ]) {
+      expect(() => manualDispatchRequiredEvent(context, md, 'STAFF_TAKEOVER', wrong)).toThrow(
+        TypeError,
+      );
+    }
   });
 });
 

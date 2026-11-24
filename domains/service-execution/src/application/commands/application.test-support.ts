@@ -199,6 +199,7 @@ export function seedAssignment(
     technicianId: party.technicianId,
     assignedAt: new Date(),
     endedAt: null,
+    endReason: null,
     serviceRequestState: 'ASSIGNED',
     liveAppointment: state === null ? null : { appointmentId: randomUUID(), state },
   });
@@ -220,9 +221,18 @@ export function seedAssignment(
 export const user = (userId: string) => ({ type: 'user' as const, userId });
 export const op = (): string => randomUUID();
 
-/** Fulfillment ends an assignment (a cancellation or the GAP-2 takeover: the end carries no reason). */
-export function endAssignment(world: World, assignmentId: string, at: Date = new Date()): void {
+/**
+ * Fulfillment ends an assignment, with the reason it records (FIX-FUL-008): `STAFF_TAKEOVER` for the
+ * GAP-2 takeover, `REQUEST_CANCELLED` for a cancellation, `UNRECORDED` for an end before the reason
+ * was stored.
+ */
+export function endAssignment(
+  world: World,
+  assignmentId: string,
+  at: Date = new Date(),
+  reason: 'STAFF_TAKEOVER' | 'REQUEST_CANCELLED' | 'UNRECORDED' = 'STAFF_TAKEOVER',
+): void {
   const fact = world.assignments.get(assignmentId);
   if (fact === undefined) throw new Error('no such assignment');
-  world.assignments.set(assignmentId, { ...fact, endedAt: at });
+  world.assignments.set(assignmentId, { ...fact, endedAt: at, endReason: reason });
 }
