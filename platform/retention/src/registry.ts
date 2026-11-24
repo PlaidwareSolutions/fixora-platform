@@ -91,6 +91,29 @@ const serviceRecord = (
     blockedBy: SERVICE_RECORD_BLOCKER,
   });
 
+const COMMERCE_OWNER = '@fixora/domain-commerce';
+const COMMERCE_RECORD_REASON =
+  'Founder round 18 sent the retention of payment, refund, payout, dispute and reconciliation records to counsel and a CPA (OD-W6-14; FD-14 follow-up F-3); until they name periods every commerce record is kept, nothing is purged by a job and the schema refuses DELETE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+const COMMERCE_RECORD_BLOCKER = 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)';
+
+/** One Commerce financial-record table under the OD-W6-14 deferral (FIX-COM-001 decision D-14). */
+const commerceRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: COMMERCE_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: COMMERCE_RECORD_REASON,
+    blockedBy: COMMERCE_RECORD_BLOCKER,
+  });
+
 /**
  * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
  * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
@@ -293,6 +316,98 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
     blockedBy:
       'FIX-SVC-004 (the expiry operation and its worker binding; FIX-SVC-001 plan section 7)',
+  }),
+  // FIX-COM-001 (D-14): every table of the commerce schema, deferred
+  commerceRecord(
+    'commerce-payment',
+    'commerce.payments',
+    'CONFIDENTIAL',
+    'Customer payments: payer, payee, provider reference and state (references only).',
+  ),
+  commerceRecord(
+    'commerce-payment-authorization',
+    'commerce.payment_authorizations',
+    'CONFIDENTIAL',
+    'Card holds the provider confirmed, with their amounts (append only).',
+  ),
+  commerceRecord(
+    'commerce-payment-capture',
+    'commerce.payment_captures',
+    'CONFIDENTIAL',
+    'Money the provider captured, with its amount (append only).',
+  ),
+  commerceRecord(
+    'commerce-platform-fee',
+    'commerce.platform_fees',
+    'CONFIDENTIAL',
+    "Fixora's platform fee on a capture, with the policy version and rate it was computed from (append only).",
+  ),
+  commerceRecord(
+    'commerce-payee-amount',
+    'commerce.payee_amounts',
+    'CONFIDENTIAL',
+    "The contractor company's share of a capture, the rest after the fee (append only).",
+  ),
+  commerceRecord(
+    'commerce-processing-fee',
+    'commerce.processing_fees',
+    'CONFIDENTIAL',
+    "The card processing fee the provider charged on a capture, absorbed from the contractor company's share (append only).",
+  ),
+  commerceRecord(
+    'commerce-refund',
+    'commerce.refunds',
+    'CONFIDENTIAL',
+    'Refunds of payments, requested and completed.',
+  ),
+  commerceRecord(
+    'commerce-dispute',
+    'commerce.disputes',
+    'CONFIDENTIAL',
+    'Disputes the provider reported on payments.',
+  ),
+  commerceRecord(
+    'commerce-payout',
+    'commerce.payouts',
+    'CONFIDENTIAL',
+    'Payouts of payee shares to contractor companies.',
+  ),
+  commerceRecord(
+    'commerce-payout-adjustment',
+    'commerce.payout_adjustments',
+    'CONFIDENTIAL',
+    'Signed changes to what a payout pays (append only).',
+  ),
+  commerceRecord(
+    'commerce-reconciliation-item',
+    'commerce.reconciliation_items',
+    'CONFIDENTIAL',
+    "Mismatches between Fixora's records and the provider's, resolved by a person.",
+  ),
+  commerceRecord(
+    'commerce-provider-event',
+    'commerce.provider_events',
+    'CONFIDENTIAL',
+    'Normalised provider events: identifiers, kind and instants, no payload (append only).',
+  ),
+  commerceRecord(
+    'commerce-customer-payment-profile-reference',
+    'commerce.customer_payment_profile_references',
+    'CONFIDENTIAL',
+    "The provider's customer identifier of a payer, no payment method (append only).",
+  ),
+  Object.freeze({
+    id: 'commerce-aggregate-operation',
+    owner: COMMERCE_OWNER,
+    table: 'commerce.aggregate_operations',
+    classification: 'INTERNAL',
+    description:
+      'Stored idempotency keys of the Commerce domain operations (commerce.aggregate_operations: aggregate, operation id, command name).',
+    status: 'deferred',
+    reason:
+      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
+    blockedBy:
+      'FIX-COM-004 (the expiry operation and its worker binding; FIX-COM-001 plan section 7)',
   }),
 ] satisfies readonly RetentionClass[]);
 
