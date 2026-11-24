@@ -41,6 +41,9 @@ export const test = base.extend<HomeownerFixtures>({
   },
   checkAccessibility: async ({ page }, use) => {
     await use(async () => {
+      // a client-side navigation re-renders the head: the scan waits for the title to be back, so a
+      // scan in that gap does not report `document-title` (a page with no title still fails, here)
+      await expect(page).toHaveTitle(/\S/);
       const results = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
         .analyze();
