@@ -104,6 +104,29 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
     expect(Object.keys(homeowner)).not.toContain('time_zone');
   });
 
+  test("the value is the active version's, never a constant: a 90-minute version states 90 and the command takes 90", async () => {
+    const { app } = world.build({
+      active: {
+        ...ALL,
+        'fulfillment.scheduling': { ...ALL['fulfillment.scheduling'], arrivalWindowMinutes: 90 },
+      },
+    });
+    const t = world.technician();
+    const job = await world.seedAssigned(t.technicianId);
+    expect((await jobOf(app, t.userId, job.requestId)).arrival_window_minutes).toBe(90);
+    const start = at('2026-11-12T10:00:00Z');
+    const done = await inTx((tx) =>
+      app.commands.scheduleAppointment(tx, {
+        actor: user(t.userId),
+        operationId: randomUUID(),
+        requestId: job.requestId,
+        windowStartsAt: start,
+        windowEndsAt: new Date(start.getTime() + 90 * 60_000),
+      }),
+    );
+    expect(done.data.appointment.state).toBe('CONFIRMED');
+  });
+
   test('null wherever the command would refuse for the policy: no version, unreadable values, no preview', async () => {
     const t = world.technician();
     const job = await world.seedAssigned(t.technicianId);
