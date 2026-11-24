@@ -477,6 +477,15 @@ requirements:
   deps: FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-SUP-001
   priority: P0
   status: PLANNED
+- id: FIX-ID-008
+  title: 'Customer & Identity: contact addresses for delivery'
+  category: Domain
+  wave: 7
+  owner: customer-identity
+  clients: '-'
+  deps: 'FIX-ID-002, FIX-ID-004, FIX-ID-005, FIX-ID-006'
+  priority: P1
+  status: PLANNED
 - id: FIX-HOME-001
   title: 'Home Intelligence: schema, aggregate and repository foundation'
   category: Domain
@@ -539,6 +548,24 @@ requirements:
   clients: '-'
   deps: FIX-HOME-005,FIX-ID-004,FIX-RISK-002
   priority: P0
+  status: PLANNED
+- id: FIX-HOME-008
+  title: 'Home Intelligence: completed-work learning consumers, service history and installed-part projections'
+  category: Domain
+  wave: 7
+  owner: home-intelligence
+  clients: '-'
+  deps: 'FIX-HOME-002, FIX-HOME-003, FIX-HOME-004, FIX-HOME-005, FIX-EVT-004, FIX-SVC-004'
+  priority: P0
+  status: PLANNED
+- id: FIX-HOME-009
+  title: 'Home Intelligence: warranty and maintenance records'
+  category: Domain
+  wave: 7
+  owner: home-intelligence
+  clients: '-'
+  deps: 'FIX-HOME-002, FIX-HOME-003, FIX-HOME-004, FIX-HOME-005'
+  priority: P1
   status: PLANNED
 - id: FIX-DIAG-001
   title: 'Diagnosis & AI: schema, aggregate and repository foundation'
@@ -933,7 +960,7 @@ requirements:
   wave: 7
   owner: engagement
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012'
   priority: P0
   status: PLANNED
 - id: FIX-ENG-002
@@ -942,7 +969,7 @@ requirements:
   wave: 7
   owner: engagement
   clients: '-'
-  deps: FIX-ENG-001
+  deps: 'FIX-ENG-001, FIX-ENG-003, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012'
   priority: P0
   status: PLANNED
 - id: FIX-ENG-003
@@ -951,7 +978,7 @@ requirements:
   wave: 7
   owner: engagement
   clients: '-'
-  deps: FIX-ENG-001
+  deps: 'FIX-ENG-001'
   priority: P0
   status: PLANNED
 - id: FIX-ENG-004
@@ -960,7 +987,7 @@ requirements:
   wave: 7
   owner: engagement
   clients: '-'
-  deps: FIX-ENG-002,FIX-EVT-002
+  deps: 'FIX-ENG-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-ID-006, FIX-DIAG-004, FIX-FUL-004, FIX-SVC-004'
   priority: P0
   status: PLANNED
 - id: FIX-ENG-005
@@ -969,8 +996,17 @@ requirements:
   wave: 7
   owner: engagement
   clients: '-'
-  deps: FIX-ENG-002
+  deps: 'FIX-ENG-002, FIX-ENG-004, FIX-ID-005, FIX-RISK-002'
   priority: P0
+  status: PLANNED
+- id: FIX-ENG-006
+  title: 'Engagement: delivery channels, provider adapters and delivery webhooks'
+  category: Domain
+  wave: 7
+  owner: engagement
+  clients: '-'
+  deps: 'FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-PLAT-008, FIX-API-005, FIX-SEC-001, FIX-ID-008'
+  priority: P1
   status: PLANNED
 - id: FIX-GROW-001
   title: 'Growth & Demand Orchestration: schema, aggregate and repository foundation'
@@ -1222,7 +1258,7 @@ requirements:
   wave: 7
   owner: home-intelligence/service-execution
   clients: Homeowner/Technician
-  deps: FIX-VS-005,FIX-HOME-004
+  deps: 'FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-HO-015'
   priority: P0
   status: PLANNED
 - id: FIX-VS-009
@@ -1239,8 +1275,8 @@ requirements:
   category: Vertical Slice
   wave: 7
   owner: engagement
-  clients: All
-  deps: FIX-ENG-001
+  clients: Homeowner
+  deps: 'FIX-ENG-001, FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004'
   priority: P0
   status: PLANNED
 - id: FIX-VS-011
@@ -1384,7 +1420,7 @@ requirements:
   wave: 7
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-TECH-012, FIX-HO-011, FIX-ID-005, ADR-0014, FIX-ENG-002, FIX-ENG-005'
   priority: P1
   status: PLANNED
 - id: FIX-HO-015
@@ -1393,7 +1429,7 @@ requirements:
   wave: 7
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-HOME-008, FIX-HO-003, FIX-ID-005'
   priority: P1
   status: PLANNED
 - id: FIX-HO-016
@@ -1402,7 +1438,7 @@ requirements:
   wave: 7
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-HOME-009, FIX-HO-003'
   priority: P1
   status: PLANNED
 - id: FIX-HO-017
@@ -1411,7 +1447,7 @@ requirements:
   wave: 7
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ID-002, FIX-HO-001'
   priority: P1
   status: PLANNED
 - id: FIX-HO-018
@@ -1420,7 +1456,7 @@ requirements:
   wave: 7
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-HO-001'
   priority: P1
   status: PLANNED
 - id: FIX-HO-019
@@ -1429,7 +1465,7 @@ requirements:
   wave: 7
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-HO-018, FIX-HO-003, FIX-HO-015'
   priority: P1
   status: PLANNED
 - id: FIX-HO-020
@@ -1438,7 +1474,7 @@ requirements:
   wave: 7
   owner: platform
   clients: Homeowner
-  deps: '-'
+  deps: 'FIX-HO-014, FIX-HO-015, FIX-HO-016, FIX-HO-017, FIX-HO-018, FIX-HO-019, FIX-OBS-002'
   priority: P1
   status: PLANNED
 - id: FIX-HO-021
