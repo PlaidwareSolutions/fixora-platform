@@ -86,11 +86,14 @@ export function stepOf(
   if (link === 'absent') return 'no_link';
   if (link === 'malformed') return 'malformed_link';
   if (settled !== undefined) return settled;
-  if (status === 'restoring' || status === 'signing_in') return 'loading';
+  if (status === 'restoring') return 'loading';
   if (status === 'signed_in' || status === 'session_expired') {
     return accepting ? 'accepting' : 'ready';
   }
-  return 'sign_in'; // signed out, or the provider is unavailable (the sign-in form says so)
+  // signed out, a sign-in under way, or the provider unavailable (the sign-in form says so). While
+  // a code is being sent the status is `signing_in`: the form stays mounted, because unmounting it
+  // would drop its local "code sent" state and show the email field again instead of the code box
+  return 'sign_in';
 }
 
 /**

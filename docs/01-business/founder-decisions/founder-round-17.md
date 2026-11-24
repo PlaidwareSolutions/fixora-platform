@@ -56,3 +56,7 @@ OD-W4-05 and 06 (location and ETA), OD-W4-08 (booking terms), OD-W4-09 (customer
 
 - The Staging `STYTCH_ENV` sealed value was corrected to the Stytch tier value `test`; the fixora-api Staging deploy succeeded at 18:25 UTC (config validation passed, migration ledger 0052 current, health green), ending the blocker open since 2026-11-14 and putting the diagnostic-brief route and migration 0052 on Staging.
 - The Anthropic finishing set completed: the `fixora-staging` and `fixora-development` API keys re-created inside the Fixora Test (US) workspace (the first pair sat in the Default workspace, outside the workspace's $50 limit and US-only inference geography) and sealed into `DIAGNOSIS_ANTHROPIC_API_KEY` on both environments' fixora-ai-worker services; the organization and workspace $50 monthly limits and US-only inference geography verified; the Default-workspace pair, the legacy mhub key and the personal-organization key disabled. Watch item: the new keys expire 2026-12-16 (the console's one-month default) and must be extended before then.
+
+## Addendum 2026-11-23 (owner)
+
+The owner approved the early start of lane A, FIX-SVC-001 onward, before FIX-VS-004 Part 2. FIX-VS-005 still cannot start before FIX-VS-004 is DONE (entry gate 1 of `docs/execution/wave-5/execution-sequence.md`). This changes only the start of lane A: the sequence, the other entry gates and every decision above stand.

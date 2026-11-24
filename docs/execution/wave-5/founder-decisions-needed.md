@@ -182,6 +182,14 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation.** A now; B with FD-14 F-4. No period is proposed.
 - **Placeholder until decided (fails closed).** Only the A fields are emitted; no period is assumed; no numeric SLO is set.
 
+### OD-SVC-001-01 Work-order evidence file types and size (founder; raised by the FIX-SVC-001 plan; DECIDED 2026-11-23)
+
+- **Question.** Which file types and what maximum size may a technician upload as work-order evidence (the before, after, scope-change and completion objects of Data Architecture section 16)?
+- **Why.** `AttachCompletionEvidence` (FIX-SVC-002) and the evidence screen (FIX-TECH-010) need the limits before they issue a signed upload link. The homeowner media limits of OD-W2-02 and the credential limits of OD-SUP-002-01 cover other uploads, and OD-W5-08 decides which evidence completion requires, not what a file may be.
+- **Blocks.** Issuing any work-order evidence upload link (FIX-SVC-002, FIX-TECH-010). Not FIX-SVC-001: its `service.completion_evidence` table stores only a positive size and a well-formed type, and no upload path exists.
+- **Placeholder until decided (fails closed).** No upload link is issued: the upload command refuses with a stable code while the limits are unset, so no work-order evidence can be attached and completion that needs evidence reaches a person (OD-W5-08). No size or type is proposed here.
+- **Decided 2026-11-23 (founder, adopting the lead's recommendation): photos only, 20 MB each.** A technician may upload JPEG, PNG and HEIC images (`image/jpeg`, `image/png`, `image/heic`) as work-order evidence, each at most 20 MB (20,971,520 bytes). No video and no PDF in Wave 5. Reasoning: evidence of work is a photo taken on a phone; 20 MB is the limit already decided for credential documents (OD-SUP-002-01), and video would add storage cost and review time nobody has asked for. The values are set per environment as configuration, never in code; with them unset the upload command still refuses. How many files a work order may hold is not decided here: FIX-SVC-002 plans it and asks if a number is needed. Revisit video when a real job shows photos are not enough.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **The suspended-but-assigned rule (OD-W4-10; FIX-VS-004 GAP-1 and GAP-2; `docs/implementation/FIX-VS-004-plan.md` section 7).** What a suspended or blocked technician may still do on an assigned request (GAP-1: may the visit still progress) and how a person takes over a flagged `SCHEDULED` request (GAP-2). It reaches every Wave 5 technician route (outline G-12). The FIX-SVC-002 and FIX-SVC-005 plans list it as an unresolved input; the interim today is the brief route's refusal of a non-`ACTIVE` technician and no other.
