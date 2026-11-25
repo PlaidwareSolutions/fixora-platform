@@ -40,6 +40,7 @@ import {
   usd,
   useTestDatabase,
 } from './commerce.test-support.js';
+import { applied } from '../../domain/state-machines/fixtures.test-support.js';
 import { paymentRepository as payments } from './payment-repository.js';
 import { payoutRepository as payouts } from './payout-repository.js';
 
@@ -62,6 +63,9 @@ const fact = (minute: number, amount?: Money, providerReference?: string): Provi
     ...(amount === undefined ? {} : { amount }),
     ...(providerReference === undefined ? {} : { providerReference }),
   });
+
+/** Fixora's clock when the facts are applied (D-26), after every request of the suite. */
+const APPLIED_AT = later(30);
 
 const RULE: PayoutReleaseRule = Object.freeze({
   policyName: 'commerce.test-payout-release',
@@ -93,10 +97,14 @@ describe('FIX-COM-003: the rules with the repositories', () => {
     const { payment, payer } = await newPayment(tx);
     const asked = requestAuthorization(payment, { actor: payer, approvedPrice: price });
     const pending = await payments.savePayment(tx, asked.change);
-    const done = confirmAuthorization(pending, {
-      approvedPrice: price,
-      fact: fact(1, price.amount),
-    });
+    const done = applied(
+      confirmAuthorization(pending, {
+        appliedAt: APPLIED_AT,
+        authorizations: [],
+        approvedPrice: price,
+        fact: fact(1, price.amount),
+      }),
+    );
     const saved = await payments.savePayment(tx, done.change);
     const held = await payments.appendAuthorization(
       tx,
@@ -123,11 +131,14 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       // the hold rises on approved extra work; the payment stays AUTHORIZED (D-7)
       const authorizations = await payments.listAuthorizations(tx, payment.id);
       prepareAuthorizationAdjustment(payment, { actor: payer, authorizations, approvedPrice: v2 });
-      const raise = confirmAuthorizationAdjustment(payment, {
-        authorizations,
-        approvedPrice: v2,
-        fact: fact(2, v2.amount),
-      });
+      const raise = applied(
+        confirmAuthorizationAdjustment(payment, {
+          appliedAt: APPLIED_AT,
+          authorizations,
+          approvedPrice: v2,
+          fact: fact(2, v2.amount),
+        }),
+      );
       // a child-only operation still saves the root first under the version read (review M4)
       const kept = await payments.savePayment(tx, raise.change);
       const raised = await payments.appendAuthorization(
@@ -149,11 +160,14 @@ describe('FIX-COM-003: the rules with the repositories', () => {
         amount: v2.amount,
       });
       current = await payments.savePayment(tx, charge.change);
-      const captured = confirmCapture(current, {
-        authorizations: holds,
-        captures: [],
-        fact: fact(3, v2.amount),
-      });
+      const captured = applied(
+        confirmCapture(current, {
+          appliedAt: APPLIED_AT,
+          authorizations: holds,
+          captures: [],
+          fact: fact(3, v2.amount),
+        }),
+      );
       current = await payments.savePayment(tx, captured.change);
       const recorded = await payments.recordCapture(
         tx,
@@ -191,12 +205,15 @@ describe('FIX-COM-003: the rules with the repositories', () => {
         const root = await payments.savePayment(tx, asked.change);
         const requested = await payments.requestRefund(tx, root.id, root.version, asked.refund);
         current = await reload(tx, current.id);
-        const done = completeRefund(current, {
-          captures,
-          refunds: await payments.listRefunds(tx, current.id),
-          refundId: requested.refund.id,
-          fact: fact(minute, usd(minor)),
-        });
+        const done = applied(
+          completeRefund(current, {
+            appliedAt: APPLIED_AT,
+            captures,
+            refunds: await payments.listRefunds(tx, current.id),
+            refundId: requested.refund.id,
+            fact: fact(minute, usd(minor)),
+          }),
+        );
         current = await payments.savePayment(tx, done.change);
         await payments.completeRefund(tx, current.id, current.version, done.completion);
         current = await reload(tx, current.id);
@@ -222,11 +239,14 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           amount: price.amount,
         }).change,
       );
-      const captured = confirmCapture(payment, {
-        authorizations: holds,
-        captures: [],
-        fact: fact(2, price.amount),
-      });
+      const captured = applied(
+        confirmCapture(payment, {
+          appliedAt: APPLIED_AT,
+          authorizations: holds,
+          captures: [],
+          fact: fact(2, price.amount),
+        }),
+      );
       payment = await payments.savePayment(tx, captured.change);
       const recorded = await payments.recordCapture(
         tx,
@@ -304,11 +324,11 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       );
       payout = await payouts.savePayout(
         tx,
-        confirmPayoutRelease(payout, { fact: fact(6, usd(8_700n), 'po_TEST_1') }).change,
+        applied(confirmPayoutRelease(payout, { fact: fact(6, usd(8_700n), 'po_TEST_1') })).change,
       );
       payout = await payouts.savePayout(
         tx,
-        confirmPayoutPaid(payout, { fact: fact(7, usd(8_700n), 'po_TEST_1') }).change,
+        applied(confirmPayoutPaid(payout, { fact: fact(7, usd(8_700n), 'po_TEST_1') })).change,
       );
       return payout;
     });
@@ -338,11 +358,14 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       const outcomes = await Promise.allSettled(
         [8, 9].map((minute) =>
           db().transaction(async (tx) => {
-            const done = confirmCapture(seen.payment, {
-              authorizations: seen.holds,
-              captures: [],
-              fact: fact(minute, price.amount),
-            });
+            const done = applied(
+              confirmCapture(seen.payment, {
+                appliedAt: APPLIED_AT,
+                authorizations: seen.holds,
+                captures: [],
+                fact: fact(minute, price.amount),
+              }),
+            );
             const saved = await payments.savePayment(tx, done.change);
             return payments.recordCapture(tx, saved.id, saved.version, done.capture);
           }),
@@ -405,11 +428,14 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           amount: price.amount,
         }).change,
       );
-      const done = confirmCapture(pending, {
-        authorizations: holds,
-        captures: [],
-        fact: fact(2, price.amount),
-      });
+      const done = applied(
+        confirmCapture(pending, {
+          appliedAt: APPLIED_AT,
+          authorizations: holds,
+          captures: [],
+          fact: fact(2, price.amount),
+        }),
+      );
       const saved = await payments.savePayment(tx, done.change);
       await payments.recordCapture(tx, saved.id, saved.version, done.capture);
       return saved.id;
@@ -468,12 +494,16 @@ describe('FIX-COM-003: the rules with the repositories', () => {
         return payments.requestRefund(tx, root.id, root.version, asked.refund);
       });
       const disputeRun = db().transaction(async (tx) => {
-        const opened = openDispute(seen.payment, {
-          captures: seen.captures,
-          amount: usd(10_000n),
-          providerReference: `dp_RACE_${newId()}`,
-          fact: fact(4, usd(10_000n)),
-        });
+        const opened = applied(
+          openDispute(seen.payment, {
+            appliedAt: APPLIED_AT,
+            disputes: [],
+            captures: seen.captures,
+            amount: usd(10_000n),
+            providerReference: `dp_RACE_${newId()}`,
+            fact: fact(4, usd(10_000n)),
+          }),
+        );
         const root = await payments.savePayment(tx, opened.change);
         return payments.openDispute(tx, root.id, root.version, opened.dispute);
       });
@@ -509,6 +539,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
     );
     const error = await appRejection(inTx((tx) => payments.savePayment(tx, misread.change)));
     expect(error.code).toBe('COMMERCE_WRITE_CONFLICT');
+    expect(error.details).toEqual({ conflict: 'STATE_CHANGED' });
     const after = await readCaptured(id);
     expect(after.payment.state).toBe('CAPTURED');
     expect(after.payment.version).toBe(seen.payment.version);

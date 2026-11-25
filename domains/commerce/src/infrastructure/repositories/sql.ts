@@ -162,7 +162,10 @@ export async function saveVersioned(
   }
   if (outcome.outcome === 'not-found') throw new AppError(input.notFound);
   if (outcome.outcome === 'not-applied') {
-    if (input.notApplied !== undefined) throw new AppError(input.notApplied);
+    // FIX-COM-003 second review m-3: the from-state no longer holds, told apart from a key conflict
+    if (input.notApplied !== undefined) {
+      throw new AppError(input.notApplied, { details: { conflict: 'STATE_CHANGED' } });
+    }
     // an update that compares only id and version and is unapplied at the same version is a fault
     throw new Error('saveVersioned: the update was not applied');
   }

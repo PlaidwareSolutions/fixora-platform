@@ -87,6 +87,8 @@ Acceptance items added by the FIX-COM-003 review (`docs/implementation/FIX-COM-0
 
 - [ ] Provider facts reach the Commerce rules only from the port (verified webhooks, the port's answers, reconciliation reads), as a branded fact type the rules accept, with a test-only builder for the rule tests; FIX-COM-003 did not brand the type because no production minting path exists yet.
 - [ ] Every confirmation that writes or settles a money row (hold, raised hold, capture, refund, dispute, payout release and payment) carries the provider's amount; an ambiguous answer is `UNKNOWN`.
+- [ ] The provider's own time of each fact is stored durably in its event record (for a webhook `provider_events.occurred_at`; for a synchronous answer the provider-call record): the Commerce rows hold Fixora's applied time and never order by the provider's (FIX-COM-003 D-26).
+- [ ] A fact delivered twice (the synchronous answer, then the webhook) reaches the rules as the same reference and amount, which they answer `ALREADY_APPLIED` (FIX-COM-003 D-27).
 - [ ] The provider-call record of OD-W6-24 persists the amount asked for each hold, raise, capture and refund, so a confirmation is checked against the recorded ask.
 
 ## Tests

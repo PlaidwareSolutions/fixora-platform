@@ -1,5 +1,5 @@
 import { type Money, equals, isMoney, isPositive } from '@fixora/money';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import type { Payment, Payout } from '../aggregates/model.js';
 import {
@@ -75,6 +75,11 @@ export interface EstablishedFact {
 /** What a transition record says about the fact that caused it: closed values and ids only. */
 export interface FactCause {
   readonly source: FactSourceKind;
+  /**
+   * The provider's own time for the fact, as the provider's statement only: it is never compared
+   * with a Fixora time (second review MJ-1). The row times are Fixora's `appliedAt`.
+   */
+  readonly occurredAt: Date;
   readonly providerEventId?: string;
   readonly reconciliationItemId?: string;
 }
@@ -147,9 +152,6 @@ export const PRECONDITIONS = Object.freeze([
   'REFUND_NOT_REQUESTED',
   'FULL_REFUND_FROM_CAPTURED',
   'DISPUTE_UNKNOWN',
-  'DISPUTE_NOT_OPEN',
-  // review m1: the provider reports a completion before the request it completes (clock skew)
-  'PROVIDER_TIME_BEFORE_REQUEST',
   // review m3: the provider names another payout object than the one recorded
   'PROVIDER_REFERENCE_MISMATCH',
 ] as const);
@@ -296,6 +298,15 @@ function factSource(value: unknown, operation: string): FactSource {
  * provider's amount, which is what the row records.
  */
 export function requireFactAmount(fact: EstablishedFact, asked: Money): Money {
+  const reported = reportedAmount(fact);
+  if (reported.currency !== asked.currency || !equals(reported, asked)) {
+    throw amountRefused('PROVIDER_AMOUNT_MISMATCH');
+  }
+  return reported;
+}
+
+/** The amount a money confirmation reports, or not established (review M1). */
+export function reportedAmount(fact: EstablishedFact): Money {
   if (fact.amount === null) {
     throw new AppError(COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED, {
       details: {
@@ -306,10 +317,30 @@ export function requireFactAmount(fact: EstablishedFact, asked: Money): Money {
       },
     });
   }
-  if (fact.amount.currency !== asked.currency || !equals(fact.amount, asked)) {
-    throw amountRefused('PROVIDER_AMOUNT_MISMATCH');
-  }
   return fact.amount;
+}
+
+/**
+ * Second review m-2: a confirmation the domain has already applied (the synchronous answer, then the
+ * webhook, with another event id) is not a mismatch. The operation returns this outcome: no change
+ * is minted and no reconciliation is asked for. A different reference or amount still refuses.
+ */
+export interface AlreadyApplied {
+  readonly outcome: 'ALREADY_APPLIED';
+}
+export const ALREADY_APPLIED: AlreadyApplied = Object.freeze({ outcome: 'ALREADY_APPLIED' });
+
+/** True when a recorded row carries exactly the fact's provider reference and amount. */
+export function sameAsRecorded(
+  row: { readonly providerReference: string | null; readonly amount: Money },
+  fact: EstablishedFact,
+  amount: Money,
+): boolean {
+  return (
+    row.providerReference === fact.providerReference &&
+    row.amount.currency === amount.currency &&
+    equals(row.amount, amount)
+  );
 }
 
 /**
@@ -321,7 +352,7 @@ export function onProviderPath<T>(run: () => T): T {
   try {
     return run();
   } catch (error) {
-    if (error instanceof AppError) {
+    if (isAppError(error)) {
       throw new AppError(error.definition, {
         details: { ...(error.details ?? {}), reconciliation_required: true },
         cause: error,
@@ -334,15 +365,20 @@ export function onProviderPath<T>(run: () => T): T {
 export function factCause(fact: EstablishedFact): FactCause {
   const { source } = fact;
   if (source.kind === 'PROVIDER_EVENT') {
-    return Object.freeze({ source: source.kind, providerEventId: source.providerEventId });
+    return Object.freeze({
+      source: source.kind,
+      occurredAt: fact.occurredAt,
+      providerEventId: source.providerEventId,
+    });
   }
   if (source.kind === 'RECONCILIATION') {
     return Object.freeze({
       source: source.kind,
+      occurredAt: fact.occurredAt,
       reconciliationItemId: source.reconciliationItemId,
     });
   }
-  return Object.freeze({ source: source.kind });
+  return Object.freeze({ source: source.kind, occurredAt: fact.occurredAt });
 }
 
 function assertActor(actor: unknown, operation: string): CommerceActor {

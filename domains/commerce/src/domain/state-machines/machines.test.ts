@@ -10,6 +10,8 @@ import {
 } from '../value-objects/vocabulary.js';
 import type { TransitionRecord } from './common.js';
 import {
+  APPLIED_AT,
+  applied,
   JOB,
   NOW,
   PAYER,
@@ -232,6 +234,8 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
   requestAuthorization: (p) => requestAuthorization(p, { actor: PAYER, approvedPrice: PRICE_1 }),
   confirmAuthorization: (p) =>
     confirmAuthorization(p, {
+      appliedAt: APPLIED_AT,
+      authorizations: [],
       approvedPrice: PRICE_1,
       fact: confirmed({ amount: PRICE_1.amount }),
     }),
@@ -245,6 +249,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
     }),
   confirmCapture: (p) =>
     confirmCapture(p, {
+      appliedAt: APPLIED_AT,
       authorizations: [authorization(1)],
       captures: [],
       fact: confirmed({ amount: usd(10_000n) }),
@@ -253,12 +258,14 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
     p.state === 'PARTIALLY_REFUNDED'
       ? // the refund that brings the completed total to the captured amount
         completeRefund(p, {
+          appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds: [refund(usd(6_000n), 'COMPLETED', REFUND_2), refund(usd(4_000n))],
           refundId: refund(usd(4_000n)).id,
           fact: confirmed({ amount: usd(4_000n) }),
         })
       : completeRefund(p, {
+          appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds: [refund(usd(4_000n))],
           refundId: refund(usd(4_000n)).id,
@@ -266,6 +273,8 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
         }),
   openDispute: (p) =>
     openDispute(p, {
+      appliedAt: APPLIED_AT,
+      disputes: [],
       captures: [capture()],
       amount: usd(5_000n),
       providerReference: 'dp_TEST_1',
@@ -300,13 +309,28 @@ function expectMove(
   expect(r.transitions[0]).toMatchObject({ aggregate: machine.aggregate, operation, from, to });
 }
 
+/**
+ * Second review m-2, written out: the pairs where the run's fact is one the record already shows
+ * (a decline of a failed payment or payout, a release or payment of a payout already there, with
+ * the payout's own reference and amount), which are already applied, not refused.
+ */
+const ALREADY_APPLIED_PAIRS = new Set([
+  'AUTH_FAILED|failAuthorization',
+  'FAILED|failPayoutRelease',
+  'RELEASED|confirmPayoutRelease',
+  'PAID|confirmPayoutRelease',
+  'PAID|confirmPayoutPaid',
+]);
+
 describe('every (state, operation) pair through the real operation (AC-1)', () => {
   test.each(PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const)))(
     'Payment %s x %s',
     (state: PaymentState, operation: PaymentOperation) => {
       const to = targetOf(PAYMENT_MACHINE, state, operation);
       const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
-      if (to === undefined) {
+      if (ALREADY_APPLIED_PAIRS.has(`${state}|${operation}`)) {
+        expect(result).toEqual({ value: { outcome: 'ALREADY_APPLIED' } });
+      } else if (to === undefined) {
         expect(result).toEqual({ code: 'COMMERCE_INVALID_STATE_TRANSITION' });
       } else {
         expect('value' in result, JSON.stringify(result)).toBe(true);
@@ -320,7 +344,9 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
     (state: PayoutState, operation: PayoutOperation) => {
       const to = targetOf(PAYOUT_MACHINE, state, operation);
       const result = outcome(() => PAYOUT_RUNS[operation](payout(state)));
-      if (to === undefined) {
+      if (ALREADY_APPLIED_PAIRS.has(`${state}|${operation}`)) {
+        expect(result).toEqual({ value: { outcome: 'ALREADY_APPLIED' } });
+      } else if (to === undefined) {
         expect(result).toEqual({ code: 'COMMERCE_INVALID_STATE_TRANSITION' });
       } else {
         expect('value' in result, JSON.stringify(result)).toBe(true);
@@ -365,6 +391,7 @@ describe('operations that move no state run only in their states', () => {
       }),
     confirmAuthorizationAdjustment: (p) =>
       confirmAuthorizationAdjustment(p, {
+        appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
         fact: confirmed({ amount: PRICE_2.amount }),
@@ -378,7 +405,12 @@ describe('operations that move no state run only in their states', () => {
         requestedAt: NOW,
       }),
     resolveDispute: (p) =>
-      resolveDispute(p, { disputes: [dispute()], disputeId: dispute().id, fact: confirmed() }),
+      resolveDispute(p, {
+        appliedAt: APPLIED_AT,
+        disputes: [dispute()],
+        disputeId: dispute().id,
+        fact: confirmed(),
+      }),
   };
 
   test.each(Object.keys(RUNS).flatMap((o) => PAYMENT_STATES.map((s) => [o, s] as const)))(
@@ -403,12 +435,15 @@ describe('operations that move no state run only in their states', () => {
   );
 
   test('a refund completion that does not finish the refunds moves nothing from PARTIALLY_REFUNDED', () => {
-    const result = completeRefund(payment('PARTIALLY_REFUNDED'), {
-      captures: [capture()],
-      refunds: [refund(usd(2_000n), 'COMPLETED', REFUND_2), refund(usd(3_000n))],
-      refundId: refund(usd(3_000n)).id,
-      fact: confirmed({ amount: usd(3_000n) }),
-    });
+    const result = applied(
+      completeRefund(payment('PARTIALLY_REFUNDED'), {
+        appliedAt: APPLIED_AT,
+        captures: [capture()],
+        refunds: [refund(usd(2_000n), 'COMPLETED', REFUND_2), refund(usd(3_000n))],
+        refundId: refund(usd(3_000n)).id,
+        fact: confirmed({ amount: usd(3_000n) }),
+      }),
+    );
     expect(result.change).toMatchObject({
       from: 'PARTIALLY_REFUNDED',
       state: 'PARTIALLY_REFUNDED',

@@ -89,8 +89,10 @@ Set by the plan, following the specification, the ADR and the FIX-FUL-002 and FI
 Acceptance items added by the FIX-COM-003 review (`docs/implementation/FIX-COM-003-plan.md`, sections 4 and 8). They add to the criteria above; nothing above is changed.
 
 - [ ] Every route authorizes its actor (the non-participant answer) before calling a FIX-COM-003 rule: the rules check their own actor before the state, but no state may be revealed to an actor the route refuses.
-- [ ] Each command reads the root, then its children, in one transaction; saves the change the rule minted under the root version read (`expectedVersion`); then writes each child under the version the save returned (FIX-COM-003 D-22).
-- [ ] Any refusal on a provider path (`details.reconciliation_required` true) records the provider fact and opens a reconciliation item; it is never retried as if it had succeeded (OD-W6-25, OD-W6-24).
+- [ ] Each command reads the root, then its children, in one transaction; saves the change the rule minted (the save compares the change's own version, the root version read); then writes each child under the version the save returned (FIX-COM-003 D-22).
+- [ ] Any refusal on a provider path (`details.reconciliation_required` true) records the provider fact and opens a reconciliation item; it is never retried as if it had succeeded (OD-W6-25, OD-W6-24). An `ALREADY_APPLIED` outcome (the same fact delivered again) is acknowledged with nothing written and no reconciliation item.
+- [ ] A `VERSION_CONFLICT` or `COMMERCE_WRITE_CONFLICT` on a provider path (the from-state one carries `details.conflict: 'STATE_CHANGED'`) re-reads and re-runs the rule, or opens a reconciliation item; the provider fact is never dropped (second review m-3).
+- [ ] Every confirmation passes Fixora's clock as `appliedAt`; the provider's time is never compared with Fixora's (FIX-COM-003 D-26).
 - [ ] At most one live payment per work order holds under concurrency: migration `0055` has only the non-unique `payments_work_order_idx`, so a partial unique index on `payments (work_order_id) WHERE state <> 'AUTH_FAILED'` or a work-order lock, with a racing-creation test (FIX-COM-003 D-2, D-13).
 - [ ] The payout release rule (OD-W6-07) is read as a versioned governed configuration and passed to the eligibility rule; with none, nothing is eligible; each eligibility fact the command cannot read is passed as unknown (`null`).
 

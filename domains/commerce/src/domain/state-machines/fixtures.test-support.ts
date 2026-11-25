@@ -179,3 +179,14 @@ export const favourable = (): PayoutEligibilityFacts =>
     payeeActive: true,
   });
 export const NOW = T2;
+
+/** Fixora's clock when a fact is applied (D-26): after every fixture instant. */
+export const APPLIED_AT = new Date('2026-11-24T12:00:00.000Z');
+
+/** The applied result of a provider-path operation; fails the test on `ALREADY_APPLIED` (m-2). */
+export function applied<T extends { readonly outcome: string }>(
+  result: T,
+): Exclude<T, { readonly outcome: 'ALREADY_APPLIED' }> {
+  if (result.outcome === 'ALREADY_APPLIED') throw new Error('expected the fact to be applied');
+  return result as Exclude<T, { readonly outcome: 'ALREADY_APPLIED' }>;
+}

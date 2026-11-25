@@ -3,6 +3,8 @@ import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import {
+  APPLIED_AT,
+  applied,
   AUTH_1,
   AUTH_2,
   JOB,
@@ -15,7 +17,6 @@ import {
   REFUND_1,
   REFUND_2,
   STAFF,
-  T1,
   V3,
   WORK_ORDER_ID,
   authorization,
@@ -154,15 +155,19 @@ describe('D-6: the payer asks for the hold of the approved price', () => {
   });
 
   test('the confirmed hold is the first authorization row, from the fact', () => {
-    const result = confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
-      approvedPrice: PRICE_1,
-      fact: confirmed({ providerReference: 'au_TEST_1', amount: PRICE_1.amount }),
-    });
+    const result = applied(
+      confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+        appliedAt: APPLIED_AT,
+        authorizations: [],
+        approvedPrice: PRICE_1,
+        fact: confirmed({ providerReference: 'au_TEST_1', amount: PRICE_1.amount }),
+      }),
+    );
     expect(result.authorization).toEqual({
       scopeVersionId: PRICE_1.scopeVersionId,
       amount: PRICE_1.amount,
       providerReference: 'au_TEST_1',
-      authorizedAt: T1,
+      authorizedAt: APPLIED_AT,
     });
   });
 });
@@ -178,11 +183,14 @@ describe('D-7: the hold rises when extra work is approved (OD-W6-03)', () => {
     expect(prepareAuthorizationAdjustment(payment('AUTHORIZED'), adjust(PRICE_2)).hold).toEqual(
       PRICE_2,
     );
-    const confirmedRaise = confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
-      authorizations: [authorization(1)],
-      approvedPrice: PRICE_2,
-      fact: confirmed({ amount: PRICE_2.amount }),
-    });
+    const confirmedRaise = applied(
+      confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        fact: confirmed({ amount: PRICE_2.amount }),
+      }),
+    );
     expect(confirmedRaise.change).toMatchObject({ from: 'AUTHORIZED', state: 'AUTHORIZED' });
     expect(confirmedRaise.transitions).toEqual([]);
     expect(confirmedRaise.authorization).toMatchObject({
@@ -294,11 +302,14 @@ describe('D-8: a person charges exactly the current held approved price (OD-W6-0
       charge({ authorizations: two, currentApprovedPrice: PRICE_2, amount: PRICE_2.amount }),
     );
     expect(request.capture.paymentAuthorizationId).toBe(AUTH_2);
-    const done = confirmCapture(payment('CAPTURE_PENDING'), {
-      authorizations: two,
-      captures: [],
-      fact: confirmed({ amount: PRICE_2.amount }),
-    });
+    const done = applied(
+      confirmCapture(payment('CAPTURE_PENDING'), {
+        appliedAt: APPLIED_AT,
+        authorizations: two,
+        captures: [],
+        fact: confirmed({ amount: PRICE_2.amount }),
+      }),
+    );
     expect(done.capture.amount).toEqual(PRICE_2.amount);
     expect(done.hold).toEqual({
       paymentAuthorizationId: AUTH_2,
@@ -361,16 +372,19 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     expect(
       ask('PARTIALLY_REFUNDED', 6_000n, [refund(usd(4_000n), 'COMPLETED')]).refund.amount,
     ).toEqual(usd(6_000n));
-    const done = completeRefund(payment('PARTIALLY_REFUNDED'), {
-      captures: [capture()],
-      refunds: [refund(usd(4_000n), 'COMPLETED', REFUND_2), refund(usd(6_000n))],
-      refundId: REFUND_1,
-      fact: confirmed({ providerReference: 're_TEST_1', amount: usd(6_000n) }),
-    });
+    const done = applied(
+      completeRefund(payment('PARTIALLY_REFUNDED'), {
+        appliedAt: APPLIED_AT,
+        captures: [capture()],
+        refunds: [refund(usd(4_000n), 'COMPLETED', REFUND_2), refund(usd(6_000n))],
+        refundId: REFUND_1,
+        fact: confirmed({ providerReference: 're_TEST_1', amount: usd(6_000n) }),
+      }),
+    );
     expect(done.change.state).toBe('REFUNDED');
     expect(done.completion).toEqual({
       refundId: REFUND_1,
-      completedAt: T1,
+      completedAt: APPLIED_AT,
       providerReference: 're_TEST_1',
     });
   });
@@ -379,12 +393,15 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     expect(
       ask('CAPTURED', 5_000n, [refund(usd(5_000n), 'REQUESTED', REFUND_2)]).refund.amount,
     ).toEqual(usd(5_000n));
-    const first = completeRefund(payment('CAPTURED'), {
-      captures: [capture()],
-      refunds: [refund(usd(5_000n), 'REQUESTED', REFUND_2), refund(usd(5_000n))],
-      refundId: REFUND_2,
-      fact: confirmed({ amount: usd(5_000n) }),
-    });
+    const first = applied(
+      completeRefund(payment('CAPTURED'), {
+        appliedAt: APPLIED_AT,
+        captures: [capture()],
+        refunds: [refund(usd(5_000n), 'REQUESTED', REFUND_2), refund(usd(5_000n))],
+        refundId: REFUND_2,
+        fact: confirmed({ amount: usd(5_000n) }),
+      }),
+    );
     expect(first.change.state).toBe('PARTIALLY_REFUNDED');
   });
 
@@ -392,10 +409,11 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     const run = (refunds: ReturnType<typeof refund>[], refundId: string) =>
       refusal(() =>
         completeRefund(payment('CAPTURED'), {
+          appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds,
           refundId,
-          fact: confirmed(),
+          fact: confirmed({ amount: usd(2_000n) }),
         }),
       );
     expect(run([], REFUND_1)).toEqual({
@@ -428,6 +446,8 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
     expect(
       refusal(() =>
         openDispute(payment('CAPTURED'), {
+          appliedAt: APPLIED_AT,
+          disputes: [],
           captures: [capture()],
           amount: usd(10_001n),
           providerReference: 'dp_TEST_1',
@@ -444,38 +464,41 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
     expect(
       refusal(() =>
         openDispute(payment('PARTIALLY_REFUNDED'), {
+          appliedAt: APPLIED_AT,
+          disputes: [],
           captures: [capture()],
           amount: usd(1_000n),
           providerReference: 'dp_TEST_1',
-          fact: confirmed(),
+          fact: confirmed({ amount: usd(1_000n) }),
         }),
       ).code,
     ).toBe('COMMERCE_INVALID_STATE_TRANSITION');
   });
 
-  test('the resolution of an open dispute leaves the payment DISPUTED; a resolved one is refused', () => {
-    const done = resolveDispute(payment('DISPUTED'), {
-      disputes: [dispute()],
-      disputeId: dispute().id,
-      fact: confirmed(),
-    });
+  test('the resolution of an open dispute leaves the payment DISPUTED; a repeated resolution is already applied', () => {
+    const done = applied(
+      resolveDispute(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        disputes: [dispute()],
+        disputeId: dispute().id,
+        fact: confirmed(),
+      }),
+    );
     expect(done.change).toMatchObject({ from: 'DISPUTED', state: 'DISPUTED' });
-    expect(done.resolution).toEqual({ disputeId: dispute().id, resolvedAt: T1 });
+    expect(done.resolution).toEqual({ disputeId: dispute().id, resolvedAt: APPLIED_AT });
+    // a resolution repeated is already applied (second review m-2)
+    expect(
+      resolveDispute(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        disputes: [dispute('RESOLVED')],
+        disputeId: dispute().id,
+        fact: confirmed(),
+      }),
+    ).toEqual({ outcome: 'ALREADY_APPLIED' });
     expect(
       refusal(() =>
         resolveDispute(payment('DISPUTED'), {
-          disputes: [dispute('RESOLVED')],
-          disputeId: dispute().id,
-          fact: confirmed(),
-        }),
-      ),
-    ).toEqual({
-      code: 'COMMERCE_PRECONDITION_NOT_MET',
-      details: { precondition: 'DISPUTE_NOT_OPEN', reconciliation_required: true },
-    });
-    expect(
-      refusal(() =>
-        resolveDispute(payment('DISPUTED'), {
+          appliedAt: APPLIED_AT,
           disputes: [],
           disputeId: dispute().id,
           fact: confirmed(),
@@ -535,7 +558,6 @@ describe('review M4: every operation saves the root under the version it read', 
       amount: usd(1_000n),
       requestedAt: NOW,
     });
-    expect(asked.expectedVersion).toBe(p.version);
     expect(asked.change).toEqual({
       id: p.id,
       version: p.version,
@@ -548,7 +570,7 @@ describe('review M4: every operation saves the root under the version it read', 
       authorizations: [authorization(1)],
       approvedPrice: PRICE_2,
     });
-    expect(raise.expectedVersion).toBe(4);
+    expect(raise.change.version).toBe(4);
     expect(raise.change.state).toBe('AUTHORIZED');
   });
 });

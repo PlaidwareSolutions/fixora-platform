@@ -3,6 +3,8 @@ import { describe, expect, test } from 'vitest';
 
 import { PAYMENT_STATES, PAYOUT_STATES } from '../value-objects/vocabulary.js';
 import {
+  APPLIED_AT,
+  applied,
   EVENT_ID,
   ITEM_ID,
   NOW,
@@ -98,7 +100,12 @@ const PROVIDER_MOVES: readonly (readonly [
     'confirmAuthorization -> AUTHORIZED',
     'CONFIRMED',
     withAmount(usd(10_000n), (fact) =>
-      confirmAuthorization(payment('AUTHORIZATION_PENDING'), { approvedPrice: PRICE_1, fact }),
+      confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+        appliedAt: APPLIED_AT,
+        authorizations: [],
+        approvedPrice: PRICE_1,
+        fact,
+      }),
     ),
   ],
   [
@@ -111,6 +118,7 @@ const PROVIDER_MOVES: readonly (readonly [
     'CONFIRMED',
     withAmount(usd(12_000n), (fact) =>
       confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
+        appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
         fact,
@@ -122,6 +130,7 @@ const PROVIDER_MOVES: readonly (readonly [
     'CONFIRMED',
     withAmount(usd(10_000n), (fact) =>
       confirmCapture(payment('CAPTURE_PENDING'), {
+        appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [],
         fact,
@@ -133,6 +142,7 @@ const PROVIDER_MOVES: readonly (readonly [
     'CONFIRMED',
     withAmount(usd(4_000n), (fact) =>
       completeRefund(payment('CAPTURED'), {
+        appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(4_000n))],
         refundId: refund(usd(4_000n)).id,
@@ -145,6 +155,7 @@ const PROVIDER_MOVES: readonly (readonly [
     'CONFIRMED',
     withAmount(usd(4_000n), (fact) =>
       completeRefund(payment('PARTIALLY_REFUNDED'), {
+        appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(6_000n), 'COMPLETED', REFUND_2), refund(usd(4_000n))],
         refundId: refund(usd(4_000n)).id,
@@ -157,6 +168,8 @@ const PROVIDER_MOVES: readonly (readonly [
     'CONFIRMED',
     withAmount(usd(5_000n), (fact) =>
       openDispute(payment('CAPTURED'), {
+        appliedAt: APPLIED_AT,
+        disputes: [],
         captures: [capture()],
         amount: usd(5_000n),
         providerReference: 'dp_TEST_1',
@@ -168,7 +181,12 @@ const PROVIDER_MOVES: readonly (readonly [
     'resolveDispute (resolution)',
     'CONFIRMED',
     withAmount(null, (fact) =>
-      resolveDispute(payment('DISPUTED'), { disputes: [dispute()], disputeId: dispute().id, fact }),
+      resolveDispute(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        disputes: [dispute()],
+        disputeId: dispute().id,
+        fact,
+      }),
     ),
   ],
   [
@@ -295,25 +313,35 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
   });
 
   test('the transition record names the fact source and its id, never a provider reference', () => {
-    const viaEvent = confirmCapture(payment('CAPTURE_PENDING'), {
-      authorizations: [authorization(1)],
-      captures: [],
-      fact: confirmed({ providerReference: 'ch_SECRET_1', amount: usd(10_000n) }),
-    });
+    const viaEvent = applied(
+      confirmCapture(payment('CAPTURE_PENDING'), {
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        captures: [],
+        fact: confirmed({ providerReference: 'ch_SECRET_1', amount: usd(10_000n) }),
+      }),
+    );
     expect(viaEvent.transitions[0]?.fact).toEqual({
       source: 'PROVIDER_EVENT',
       providerEventId: EVENT_ID,
+      occurredAt: T1,
     });
     expect(JSON.stringify(viaEvent.transitions)).not.toContain('ch_SECRET_1');
-    const viaResponse = confirmCapture(payment('CAPTURE_PENDING'), {
-      authorizations: [authorization(1)],
-      captures: [],
-      fact: confirmed({
-        source: { kind: 'PROVIDER_RESPONSE', providerReference: 'ch_SECRET_2' },
-        amount: usd(10_000n),
+    const viaResponse = applied(
+      confirmCapture(payment('CAPTURE_PENDING'), {
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        captures: [],
+        fact: confirmed({
+          source: { kind: 'PROVIDER_RESPONSE', providerReference: 'ch_SECRET_2' },
+          amount: usd(10_000n),
+        }),
       }),
+    );
+    expect(viaResponse.transitions[0]?.fact).toEqual({
+      source: 'PROVIDER_RESPONSE',
+      occurredAt: T1,
     });
-    expect(viaResponse.transitions[0]?.fact).toEqual({ source: 'PROVIDER_RESPONSE' });
     expect(JSON.stringify(viaResponse.transitions)).not.toContain('ch_SECRET_2');
   });
 });
@@ -323,17 +351,21 @@ describe('invariant 1: the provider is authoritative for its facts', () => {
     const cases: readonly (() => unknown)[] = [
       () =>
         confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+          appliedAt: APPLIED_AT,
+          authorizations: [],
           approvedPrice: PRICE_1,
           fact: confirmed({ amount: usd(9_999n) }),
         }),
       () =>
         confirmCapture(payment('CAPTURE_PENDING'), {
+          appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           captures: [],
           fact: confirmed({ amount: usd(10_001n) }),
         }),
       () =>
         completeRefund(payment('CAPTURED'), {
+          appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds: [refund(usd(4_000n))],
           refundId: refund(usd(4_000n)).id,
@@ -351,13 +383,17 @@ describe('invariant 1: the provider is authoritative for its facts', () => {
   });
 
   test('a fact that reports the recorded amount establishes the move', () => {
-    const result = confirmCapture(payment('CAPTURE_PENDING'), {
-      authorizations: [authorization(1)],
-      captures: [],
-      fact: confirmed({ amount: usd(10_000n) }),
-    });
+    const result = applied(
+      confirmCapture(payment('CAPTURE_PENDING'), {
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        captures: [],
+        fact: confirmed({ amount: usd(10_000n) }),
+      }),
+    );
     expect(result.change.state).toBe('CAPTURED');
-    expect(result.capture.capturedAt).toBe(T1);
+    // D-26: the row time is Fixora's applied time, never the provider's
+    expect(result.capture.capturedAt).toBe(APPLIED_AT);
   });
 });
 
@@ -366,6 +402,7 @@ describe('invariant 2: a replayed confirmation never moves twice', () => {
     expect(
       codeOf(() =>
         confirmCapture(payment('CAPTURED'), {
+          appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           captures: [],
           fact: confirmed({ amount: usd(10_000n) }),
@@ -375,32 +412,46 @@ describe('invariant 2: a replayed confirmation never moves twice', () => {
     expect(
       codeOf(() =>
         confirmCapture(payment('CAPTURE_PENDING'), {
+          appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           captures: [capture()],
-          fact: confirmed({ amount: usd(10_000n) }),
+          fact: confirmed({ amount: usd(10_000n), providerReference: 'ch_OTHER' }),
         }),
       ),
     ).toBe('COMMERCE_PRECONDITION_NOT_MET');
+    // the same capture confirmed again (same reference and amount) is already applied (m-2)
+    expect(
+      confirmCapture(payment('CAPTURED'), {
+        appliedAt: APPLIED_AT,
+        authorizations: [authorization(1)],
+        captures: [capture()],
+        fact: confirmed({ amount: usd(10_000n) }),
+      }),
+    ).toEqual({ outcome: 'ALREADY_APPLIED' });
   });
 
   test('the same inputs give the same change: the operations are pure', () => {
     const run = () =>
       confirmCapture(payment('CAPTURE_PENDING'), {
+        appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [],
         fact: confirmed({ amount: usd(10_000n) }),
       });
     expect(run()).toEqual(run());
-    expect(run().change.version).toBe(payment('CAPTURE_PENDING').version);
+    expect(applied(run()).change.version).toBe(payment('CAPTURE_PENDING').version);
   });
 });
 
 describe('invariant 3: a provider event source names the one recorded event row', () => {
   test('the event id is carried into the record, so a redelivered event (refused by the database) cannot move twice', () => {
-    const result = failAuthorization(payment('AUTHORIZATION_PENDING'), { fact: declined() });
+    const result = applied(
+      failAuthorization(payment('AUTHORIZATION_PENDING'), { fact: declined() }),
+    );
     expect(result.transitions[0]?.fact).toEqual({
       source: 'PROVIDER_EVENT',
       providerEventId: EVENT_ID,
+      occurredAt: T1,
     });
   });
 });
@@ -422,9 +473,10 @@ describe('AC-2: capture before authorization, a second capture and a refund abov
       expect(
         codeOf(() =>
           confirmCapture(payment(state), {
+            appliedAt: APPLIED_AT,
             authorizations: [authorization(1)],
             captures: [],
-            fact: confirmed(),
+            fact: confirmed({ amount: usd(10_000n) }),
           }),
         ),
         state,
@@ -468,9 +520,10 @@ describe('AC-2: capture before authorization, a second capture and a refund abov
     expect(
       detailsOf(() =>
         confirmCapture(payment('CAPTURE_PENDING'), {
+          appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           captures: [capture()],
-          fact: confirmed(),
+          fact: confirmed({ amount: usd(10_000n), providerReference: 'ch_OTHER' }),
         }),
       ),
     ).toEqual({ precondition: 'CAPTURE_ALREADY_RECORDED', reconciliation_required: true });

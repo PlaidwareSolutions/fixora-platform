@@ -10,6 +10,8 @@ import {
   isVersionNumber,
 } from '../value-objects/checks.js';
 import {
+  ALREADY_APPLIED,
+  type AlreadyApplied,
   type EstablishedFact,
   type TransitionRecord,
   assertInstant,
@@ -20,9 +22,11 @@ import {
   onProviderPath,
   precondition,
   record,
+  reportedAmount,
   requireFact,
   requireFactAmount,
   requirePerson,
+  sameAsRecorded,
 } from './common.js';
 import { mintChange } from './changes.js';
 import { PAYOUT_MACHINE, type PayoutOperation } from './transitions.js';
@@ -229,9 +233,8 @@ function requireEligible(
 }
 
 export interface PayoutResult {
+  readonly outcome: 'APPLIED';
   readonly change: PayoutChange;
-  /** The root version the operation read: the save compares it. */
-  readonly expectedVersion: number;
   readonly transitions: readonly TransitionRecord[];
 }
 
@@ -251,7 +254,7 @@ function move(payout: Payout, operation: PayoutOperation, fact?: EstablishedFact
       state: to,
       ...reference,
     }),
-    expectedVersion: payout.version,
+    outcome: 'APPLIED',
     transitions: Object.freeze([record(PAYOUT_MACHINE, operation, payout, payout.state, to, fact)]),
   });
 }
@@ -303,17 +306,40 @@ export function requestPayoutRelease(
   return Object.freeze({ ...move(payout, operation), eligibility });
 }
 
+/**
+ * The payout states in which a repeated fact of each operation is already applied (second review
+ * m-2): a release confirmed again once released or paid, a payment confirmed again once paid, a
+ * decline repeated once failed.
+ */
+const APPLIED_IN: Readonly<
+  Record<'confirmPayoutRelease' | 'failPayoutRelease' | 'confirmPayoutPaid', readonly string[]>
+> = Object.freeze({
+  confirmPayoutRelease: Object.freeze(['RELEASED', 'PAID']),
+  failPayoutRelease: Object.freeze(['FAILED']),
+  confirmPayoutPaid: Object.freeze(['PAID']),
+});
+
 function providerMove(
   payout: Payout,
   operation: 'confirmPayoutRelease' | 'failPayoutRelease' | 'confirmPayoutPaid',
   required: 'CONFIRMED' | 'DECLINED',
   input: { readonly fact: unknown },
-): PayoutResult {
+): PayoutResult | AlreadyApplied {
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
-    moveTarget(PAYOUT_MACHINE, payout.state, operation);
     const fact = requireFact(input.fact, required, operation);
+    if (APPLIED_IN[operation].includes(payout.state)) {
+      const same =
+        required === 'DECLINED' ||
+        sameAsRecorded(
+          { providerReference: payout.providerPayoutReference, amount: payout.amount },
+          fact,
+          reportedAmount(fact),
+        );
+      if (same) return ALREADY_APPLIED;
+    }
+    moveTarget(PAYOUT_MACHINE, payout.state, operation);
     // review M1: a confirmation must report the amount paid out, equal to the payout's
     if (required === 'CONFIRMED') requireFactAmount(fact, payout.amount);
     // review m3: a fact about another payout object than the one recorded is not this payout's
@@ -332,16 +358,17 @@ function providerMove(
 export const confirmPayoutRelease = (
   payout: Payout,
   input: { readonly fact: unknown },
-): PayoutResult => providerMove(payout, 'confirmPayoutRelease', 'CONFIRMED', input);
+): PayoutResult | AlreadyApplied =>
+  providerMove(payout, 'confirmPayoutRelease', 'CONFIRMED', input);
 
 /** A declined provider fact: the release failed. `FAILED` has no exit (OD-COM-003-03). */
 export const failPayoutRelease = (
   payout: Payout,
   input: { readonly fact: unknown },
-): PayoutResult => providerMove(payout, 'failPayoutRelease', 'DECLINED', input);
+): PayoutResult | AlreadyApplied => providerMove(payout, 'failPayoutRelease', 'DECLINED', input);
 
 /** A confirmed provider fact: the payee was paid. */
 export const confirmPayoutPaid = (
   payout: Payout,
   input: { readonly fact: unknown },
-): PayoutResult => providerMove(payout, 'confirmPayoutPaid', 'CONFIRMED', input);
+): PayoutResult | AlreadyApplied => providerMove(payout, 'confirmPayoutPaid', 'CONFIRMED', input);
