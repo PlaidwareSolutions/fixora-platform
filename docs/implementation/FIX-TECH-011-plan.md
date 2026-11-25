@@ -1,69 +1,211 @@
-# FIX-TECH-011 - Phase 1 Plan (technician: parts recording)
+# FIX-TECH-011 - Phase 1 Plan and Implementation Record (technician: parts recording)
 
-**Requirement:** `docs/requirements/wave-5/FIX-TECH-011.md` (Wave 5, sequence 12 of 23, P1; owner platform (client); app `apps/technician`). Review tier **STANDARD** (presentation), with a **HIGH** look at any server read this plan adds.
+**Requirement:** `docs/requirements/wave-5/FIX-TECH-011.md` (Wave 5, sequence 12 of 23, P1; owner platform (client); app `apps/technician`). Review tier **STANDARD** (presentation), with a **HIGH** look at the server read of D-3.
 **Branch / worktree:** `req/FIX-TECH-011-parts-recording`, `/Users/nawaz/projects/fixora-tech011`, stacked on `req/FIX-TECH-009-request-scope-change` at `5822e269` (main `ad99fea4` plus FIX-TECH-009, pull request #432).
 **Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option. No founder, legal or commercial value is set.
-**Status of this plan: STOPPED BEFORE BUILDING (section 6).** The lane brief says: add no route, operation, permission or migration unless the plan proves one unavoidable, and if so stop and report before building it. Section 1 proves that the screen cannot show a server-held list of parts, nor offer a correction of a server-held part, without a new technician read; D-3 recommends one new read route and operation. Nothing below D-3 is built until the lead accepts it (or picks another option of D-3).
+**Lead ruling (2026-11-25).** The first version of this plan stopped before building (commit `28a61852`), because the lane brief says to add no route or operation unless the plan proves one unavoidable, and to stop and report if so. Section 1 proved it: no read of installed parts exists. The lead ruled **D-3 option A**: build the technician parts read, then the screen. The conditions were: the shared technician read table; a technician-only response; options from the command's own rule; a state cross-product; one set query; every pinned inventory moved; dated amendments; gaps G-TECH-011-2 to 4 registered; and no `RecordWorkTask`. No ADR is needed: this is an additive read under an existing permission inside one domain.
+**Server, contract, migration, permission, event:** one new read route and operation (D-3): `GET /api/v1/technician/work-orders/{workOrderId}/parts` (`getInstalledPartsAsTechnician`, query `GetInstalledParts`), under the existing `technician.work-order.read`. No permission, policy, event, migration or state is added or changed.
 
 ## 1. Understanding
 
-The assigned technician records the parts installed on the work order on `/jobs/:id/parts`, sees each part as the server confirmed it in a list, and corrects a part by recording a new entry that supersedes it (invariant 6: installed parts are append-friendly history). The write side exists: `RecordInstalledPart` (`POST /api/v1/technician/work-orders/{workOrderId}/parts`, FIX-SVC-002; proved over HTTP by FIX-SVC-005) and `RecordWorkTask` (`POST .../tasks`). **The read side does not exist** (F4).
+The assigned technician records the parts installed on the work order on `/jobs/:id/parts`. Each part shows in a list as the server confirmed it. A part is corrected by recording a new entry that supersedes it (invariant 6: installed parts are append-friendly history). The write side already existed: `RecordInstalledPart` (`POST /api/v1/technician/work-orders/{workOrderId}/parts`, FIX-SVC-002, proved over HTTP by FIX-SVC-005). The read side did not (F4), and D-3 builds it.
 
 ### 1.1 Facts from the code (base `5822e269`)
 
 | # | Fact | Where | Consequence |
 | --- | --- | --- | --- |
-| F1 | `RecordInstalledPart`: body `{expected_version, description (1..4000), quantity (integer 1..2147483647), installed_at (date-time), work_task_id?, manufacturer?, model_number?, serial_number? (each null or 1..200), supersedes_installed_part_id?}`, `Idempotency-Key` required, permission `technician.work-order.record`, 201 `WorkOrderCommandResponse` with `installed_part` (a replay carries the work order only). Order: actor (unknown, foreign, non-`ACTIVE`, ended: one 403 `AUTH_FORBIDDEN`), live assignment, the operation claim, `expected_version` (409 `VERSION_CONFLICT`), the body (400 `SERVICE_REQUEST_INVALID` with the field), an unknown `work_task_id` (400), then `prepareInstalledPart` | `technician-commands.ts` `recordInstalledPartCommand`; `routes/service-execution.ts`; `InstalledPartRequest` in `openapi.yaml` | The form is built from exactly these fields and bounds; the settle table reads each code |
-| F2 | `prepareInstalledPart`: only in `IN_PROGRESS` (`CHILD_WRITE_STATES.installedPart`; else 409 `SERVICE_WRITE_NOT_ALLOWED_IN_STATE`); a named task must be under the current authorised scope (`SERVICE_SCOPE_APPROVAL_REQUIRED`); a correction must name an existing part of this work order that nothing supersedes yet (409 `SERVICE_PRECONDITION_NOT_MET` `SUPERSEDED_ROW_UNKNOWN` / `ROW_ALREADY_SUPERSEDED`); a task is optional (FIX-SVC-002 D-10) | `child-writes.ts`, `transitions.ts` | What may be recorded and which parts may be corrected are the command's own rule: the read of D-3 computes them with it (lesson 7) |
+| F1 | **`RecordInstalledPart` body:** `{expected_version, description (1..4000), quantity (integer 1..2147483647), installed_at (date-time), work_task_id?, manufacturer?, model_number?, serial_number? (each null or 1..200), supersedes_installed_part_id?}`. `Idempotency-Key` is required; the permission is `technician.work-order.record`. **Answer:** 200 `WorkOrderCommandResponse` with `installed_part` (a replay carries the work order only). **Check order:** the actor (unknown, foreign, non-`ACTIVE`, ended: one 403 `AUTH_FORBIDDEN`), the live assignment, the operation claim, `expected_version` (409 `VERSION_CONFLICT`), the body (400 `SERVICE_REQUEST_INVALID` naming the field), an unknown `work_task_id` (400), then `prepareInstalledPart`. **`installed_at`:** the only bounds on it are `isDate` and the database's `isfinite`. No future or "before the work order" bound exists (lead condition 4) | `technician-commands.ts` `recordInstalledPartCommand`; `routes/service-execution.ts`; `InstalledPartRequest`; migration `0053` | The form is built from exactly these fields and bounds. The device clock is fixed at the tap; a 400 naming `installed_at` says "the time it was recorded" |
+| F2 | `prepareInstalledPart`: only in `IN_PROGRESS` (`CHILD_WRITE_STATES.installedPart`; otherwise 409 `SERVICE_WRITE_NOT_ALLOWED_IN_STATE`). A named task must be under the current authorised scope (`SERVICE_SCOPE_APPROVAL_REQUIRED`). A correction must name an existing part of this work order that nothing supersedes yet (409 `SERVICE_PRECONDITION_NOT_MET` with `SUPERSEDED_ROW_UNKNOWN` or `ROW_ALREADY_SUPERSEDED`). A task is optional (FIX-SVC-002 D-10) | `child-writes.ts`, `transitions.ts` | What may be recorded and which parts may be corrected are the command's own rule, so the read computes them with it (lesson 7) |
 | F3 | No price, cost or amount field exists on the request or on `InstalledPartResponse` ("No price (OD-W5-04)") | `openapi.yaml` | AC-3 holds on the server; the screen sends and shows none |
-| F4 | **No read of installed parts exists, for anyone.** The technician reads are `getWorkOrderAsTechnician` (`WorkOrderResponse`: id, request, state, version), `getCurrentScopeAsTechnician`, `getScopeHistoryAsTechnician`, `getTechnicianFindings`, `getCompletionEvidence`; the household and staff reads carry no parts either. The repository's `listInstalledParts` is called only inside the command. Section 8 of the Service Execution specification names no parts query. FIX-SVC-004 D-3 and its hand-off H-3 already expect one ("Home Intelligence reads them through a Service Execution query when FIX-VS-008 builds the equipment feed") | `apps/api/src/routes/service-execution.ts`, `queries.ts`, `manifest.yaml`, `06-service-execution.md` section 8 | AC-1 ("appears in the list after server confirmation") and AC-2 (a correction names a server-held part and the list shows what it superseded) cannot be met from the server today; see D-3 |
-| F5 | No read of work tasks exists either; `RecordWorkTask` needs `scope_version_id` = the current authorised version (`getCurrentScope.current.id` carries it) and records a task only in `IN_PROGRESS` | `prepareWorkTask` | D-9: tasks are not built on this screen; a part is recorded without a task (allowed, F2) |
-| F6 | No command records "no parts used" and nothing stores a planned (not yet installed) part: `InstalledPart` has `installed_at` (required) and no status | the command list of section 7; `InstalledPartRequest` | Gaps G-TECH-011-2 and G-TECH-011-3 (section 5); the screen does not invent either |
-| F7 | `PART_INSTALLED` (version 1, INTERNAL) is published through the outbox with ids, quantity and instants only; **nothing consumes it in Wave 5** (Home Intelligence's consumer is FIX-VS-008 / FIX-HOME-008, Wave 7) | FIX-SVC-004 plan D-3, section 3 | The copy never says the part reaches the home's record |
+| F4 | **No read of installed parts existed, for anyone.** The technician reads were `getWorkOrderAsTechnician`, `getCurrentScopeAsTechnician`, `getScopeHistoryAsTechnician`, `getTechnicianFindings` and `getCompletionEvidence`; the household and staff reads carry no parts either. `listInstalledParts` was called only inside the command. Section 8 of the specification named no parts query; FIX-SVC-004 D-3 and H-3 expect one later | routes, `queries.ts`, `manifest.yaml`, specification section 8 | D-3 |
+| F5 | No read of work tasks exists. `RecordWorkTask` needs the current authorised version and records only in `IN_PROGRESS` | `prepareWorkTask` | D-9; gap G-TECH-011-4 |
+| F6 | No command records "no parts used". Nothing stores a planned (not yet installed) part: `installed_at` is required and there is no status | the section 7 command list; `InstalledPartRequest` | Gaps G-TECH-011-2 and G-TECH-011-3 |
+| F7 | `PART_INSTALLED` (version 1, INTERNAL) carries ids, quantity and instants only; **nothing consumes it in Wave 5** (Home Intelligence consumes it in Wave 7) | FIX-SVC-004 plan D-3 | The copy never says the part reaches the home's record |
+| F8 | The sibling reads (`getTechnicianFindings`, `getCompletionEvidence`) are not paged. The command itself loads every part of the work order (`listInstalledParts`, one set query ordered by `installed_at, id`) | `work-order-repository.ts` | D-3's list is not paged either, so it never shows fewer parts than the rule sees and never drops the newest |
 
 ### 1.2 Decisions the requirement depends on (Wave 5 register)
 
-- **OD-W5-04 (decided A; amended by round 18 for Wave 6 only):** no price or cost on Wave 5 screens. Built as D-8. A technician may type anything in a free-text field and the client does not filter it (known limit, recorded under OD-W5-04 as FIX-HO-011 did).
-- **OD-W5-12 (decided A):** nothing queued offline; local job data clears at sign-out.
-- **A-7 (outline):** the part fields beyond the specification are set by the plan with Home Intelligence. FIX-SVC-002 already set them on the server (description, quantity, installed time, optional manufacturer, model number and serial number, optional task, the superseded part); round 19's OD-W7-08 (Wave 7) records installed parts as they are. This plan adds no field: the screen offers exactly the server's.
+- **OD-W5-04 (decided A; amended by round 18 for Wave 6 only):** no price or cost on Wave 5 screens (D-8). A technician may type anything in a free-text field, and the client does not filter it (a known limit, recorded under OD-W5-04 as FIX-HO-011 did).
+- **OD-W5-12 (decided A):** nothing is queued offline, and local job data clears at sign-out (D-6, D-7).
+- **A-7 (outline):** the part fields beyond the specification are set by the plan with Home Intelligence. FIX-SVC-002 already set them on the server, and round 19's OD-W7-08 (Wave 7) records installed parts as they are. This plan adds no field: the screen offers exactly the server's fields.
 
 ## 2. Decisions
 
-| ID | Topic | Recommended option | Rejected alternatives |
+| ID | Topic | Adopted option | Rejected alternatives |
 | --- | --- | --- | --- |
-| D-1 | Route and entry | `/jobs/[requestId]/parts`, built only by a UUID-guarded `partsPath`; entry "Parts used on this job" on the scope screen, placed below the scope regions and never drawn while a send or re-read is in flight (FIX-TECH-009 plan item (d): no control moves under a double tap); the parts screen links back to the scope screen and My jobs | A My jobs link (not asked) |
-| D-2 | Finding the work order | FIX-TECH-007's `findWorkOrder` reused unchanged, then the parts read of D-3 | A new route by request id |
-| D-3 | **Server: the parts read (STOP POINT; HIGH look)** | **Option A (recommended): one new technician read**, `GET /api/v1/technician/work-orders/{workOrderId}/parts`, operation `getInstalledPartsAsTechnician`, query `GetInstalledParts` (a `**Section 8, ...**` amendment of the Service Execution specification and one manifest query line), on the existing `TECHNICIAN_WORK_ORDER_READ` permission, audience `technician`, `READ_ERRORS`, through the shared technician read table beside `/findings` (so the actor, live-assignment and identical-refusal rules are the existing ones, lessons 1 to 3). Response `InstalledPartsResponse` (technician-only, required fields): `work_order_id`, `work_order_version`, `parts` (every `InstalledPartResponse`, superseded ones included, in the server's order), `can_record_part`, `correctable_part_ids`, computed by a new pure `installedPartWriteOptions(workOrder, parts, tasks, scope)` beside `findingWriteOptions` that **runs `prepareInstalledPart` itself** (a task-less would-be part; and per part as the superseded id), only the state and precondition refusals answering false, anything else a defect that propagates. False and empty for a staff viewer; a household viewer is the non-participant refusal (as `getTechnicianFindings`). One transaction, no call to another domain beyond the read's existing liveness check, no per-row loads (lesson 8). Moves: published operations 221 -> 222, technician routes +1; no permission, policy, event, migration or state. **Option B:** the same fields added to `TechnicianFindingsResponse` (technician-only, no new operation), rejected: a findings read is not a parts read (section 8: purpose-built DTOs), every findings load would carry the parts, and Home Intelligence's later read (FIX-SVC-004 H-3) would still need its own. **Option C:** fields on `CurrentScopeResponse`, rejected: it is also the household's response and the unmerged FIX-HO-011 branch builds it in fixtures (rule 9). **Option D (no server change):** show only parts recorded in this session from the 201 answers, rejected: not a server-held list (lost on reload, invisible on another device), and a correction could name only a part this device happened to send, so AC-1 and AC-2 would not hold truthfully | B, C, D |
-| D-4 | The form | "Record a part": description (required, 1..4000 code points, `textProblem` through `lib/text-bound.ts`), quantity (required, whole number 1..2147483647, `inputmode="numeric"`), manufacturer, model number, serial number (optional, 1..200 code points each, an empty field sent as absent, never `""`), and the installed time as the device's clock at the tap (the server requires an instant; the screen says "Fixora records the time you record it"). No task field (D-9). Each control labelled, described, `aria-invalid` on the control with a described problem, focus moved to the first problem; nothing pre-filled | A free time picker (a field no source asks for); a task picker (no task read) |
-| D-5 | The list and corrections | "Parts recorded on this job", every part of the read in the server's order, each with its words (class `part-text`, `overflow-wrap: anywhere`), quantity, maker, model, serial and installed time (UTC with the label). A part another part supersedes is marked "Corrected by a later entry" and the correcting entry "Corrects an earlier entry", **only from `supersedes_installed_part_id`**; nothing is hidden or rewritten. "Correct this part" is offered exactly for `correctable_part_ids` and only while the form is empty (it fills nothing: it marks the form as a correction of that part; the person writes the corrected entry) | Editing a row in place (invariant 6); copying the old words over typed ones |
-| D-6 | Idempotency and the persisted intent | A new kind of the generic store `lib/job-intents.ts`: `part-intents.ts` (`fixora.technician.part-intents.v1`; action `record` with the exact body), the FIX-TECH-008 D-6 rules unchanged (one unresolved intent per job, owner-bound, written at the tap before the send, resent unchanged only by "Check with Fixora" / "Try again", resolved only on a definitive answer for its own key, cleared at every sign-out through a cleanup registered once in `app-context.tsx`, the 30-day engineering bound, "Forget it on this device"); a double tap sends one request | Sharing another screen's store |
-| D-7 | Offline, realtime | Not queued (OD-W5-12 A): a tap while offline stores and sends nothing, the words kept. Not polled: only this person's sends change the list; "Read again" by hand (no call bound to pin) | Polling; a queue |
-| D-8 | No money (OD-W5-04) | No price, cost or amount field is read, shown, stored or sent; the money-word source scan covers the new files; free text is not filtered (known limit) | A client word filter |
-| D-9 | `RecordWorkTask` | Not built on this screen: no task read exists (F5), the requirement's flow names parts only, and a part needs no task. Gap G-TECH-011-4 for the lead (which screen records tasks; FIX-TECH-012's checklist is the likely home) | A task form with no list of recorded tasks |
-| D-10 | Copy and completability | Settle table as FIX-TECH-009's: "Nothing was saved" only where proved; "may or may not have been saved" for every unknown outcome, the key kept and never resent by itself; a version or state conflict re-reads and shows what Fixora holds beside the unsent words. States: no work order; not accepted; scope not confirmed; work not started ("Parts can be recorded only while work on the job is in progress", link to the scope screen); in progress (the form); change pending, rejected or other non-`IN_PROGRESS` states (the list read-only, "Fixora does not offer recording a part on this job right now", links to the scope-change and scope screens; the sentence is chosen from `can_record_part` only); completed, assignment ended, suspended, foreign (the one neutral refusal with "Read again" and My jobs). No sentence says the part reaches the home's record or anything happens next | Statements the server does not guarantee |
-| D-11 | Accessibility and selectors | Own polite live region `parts-live` (no `role="status"`, `data-state`, `.state`); the result takes focus on every replaced state; a fieldset with a legend for the optional details; axe on each state of the browser specs | |
+| D-1 | Route and entry | `/jobs/[requestId]/parts`, built only by the UUID-guarded `partsPath`. **Entry:** "Parts used on this job" on the scope screen, drawn after the scope-change link (below the start of work and the history, so it cannot move a control above it). It is not drawn while a send or re-read is in flight (FIX-TECH-009 plan item (d)). **Links out:** the parts screen links to the scope and scope-change screens of the same job and to My jobs, below everything, and only while nothing is in flight | A My jobs link (not asked) |
+| D-2 | Finding the work order | FIX-TECH-007's `findWorkOrder`, reused unchanged, then the parts read of D-3. **Not polled:** only this person's sends change the list, and "Read the parts again" re-reads by hand | A new route by request id; polling |
+| D-3 | **Server: the parts read (HIGH look; lead ruling option A)** | See the D-3 details below the table | Fields on `TechnicianFindingsResponse` (option B: a findings read is not a parts read); fields on `CurrentScopeResponse` (option C: shared with the household and the unmerged FIX-HO-011 fixtures); a client-only list (option D: not a server-held list) |
+| D-4 | The form | **Fields:** "Part used" (required, 1..4000 code points through `textProblem`), "Quantity" (required, digits only, 1..2147483647, `inputMode="numeric"`), and under the "Optional details" fieldset "Maker", "Model number" and "Serial number" (each 1..200 code points). An optional field holding only spaces is sent as `null`, never `""`; otherwise it is sent exactly as typed. **Installed time:** the device clock, fixed at the tap in the stored intent ("Fixora records the part as installed at the time you record it"), as `observed_at` in FIX-TECH-007. **Labels and problems:** every control has a label and a description, `aria-invalid` on the control itself (never on the fieldset), and its own described problem; focus moves to the first problem. No `maxLength` (it counts UTF-16 units) | A free time picker; a task picker (no task read) |
+| D-5 | The list and corrections | "Parts recorded on this job" lists every part of the read in the server's order: words, quantity, maker, model, serial number and installed time (UTC with the label), all server words in `part-text`. A part another part supersedes is marked "Corrected by a later entry", and the correcting part "This corrects an earlier entry", **only from `supersedes_installed_part_id`**; nothing is hidden or rewritten. "Correct this part" is offered exactly for `correctable_part_ids` and **only while every field of the form is empty** (rule 5). It fills the form with the earlier entry's words for the person to change; the correction is recorded as a new entry. A correction whose target the server no longer offers turns back into a new part, and the words are kept. With no parts: "No parts are recorded on this job.", a statement of what the server holds | Editing a row in place (invariant 6); a Correct tap that replaces typed words |
+| D-6 | Idempotency and the persisted intent | A fourth kind of the generic store `lib/job-intents.ts`: `part-intents.ts` (`fixora.technician.part-intents.v1`, action `record`, the exact body). The FIX-TECH-008 D-6 rules are unchanged: one unresolved intent per job; bound to its owner; written at the tap before the send; resent unchanged only by "Check with Fixora" or "Try again"; resolved only on a definitive answer for its own key; cleared at every sign-out through a cleanup registered once in `app-context.tsx`; the 30-day engineering bound; "Forget it on this device". A double tap sends one request (the same body begins the same intent; `sendingRef` holds a second run) | Sharing another screen's store |
+| D-7 | Offline | Not queued (OD-W5-12 A). A tap while the device says it is offline stores and sends nothing ("You are offline, so nothing was sent. Nothing was kept to send later"), and the words stay in the form. A send that fails in flight is "may or may not", with the key kept | A queue |
+| D-8 | No money (OD-W5-04) | No price, cost or amount field is read, shown, stored or sent. The allowlist copies none, and the body is exactly the contract's fields (source scan). Free text is not filtered (known limit) | A client word filter |
+| D-9 | `RecordWorkTask` | Not built (lead condition 3): no task read exists, and a part needs no task. Gap G-TECH-011-4 | A task form with no list |
+| D-10 | Copy and completability (rule 7) | Sections 3 and 4. "Nothing was saved" appears only where the answer proves it. Every unknown outcome says "may or may not have been saved", keeps the key and never resends by itself. After any answer the parts are read again, and no control is offered until that read applies (`lib/read-gate.ts`). **Rule 6:** a failed background re-read keeps the last view with the notice "The latest check with Fixora failed ..." (`parts-reread-failed`); only a refused or unreadable answer replaces the view, since those are real server states. No sentence says the part reaches the home's record or what happens next | Statements the server does not guarantee |
+| D-11 | Accessibility and selectors | Its own polite live region `parts-live` (no `role="status"`, `data-state` or `.state`, lesson 11); the result takes focus on every replaced state; headings per region; the links in a labelled `nav`; server words in `.part-text` (`pre-wrap`, `overflow-wrap: anywhere`; FIX-HO-011's edits to `text-bound.ts`, `blockquote` and `.finding-text` are not repeated); axe on every state of both browser specs | |
 
-## 3. Test matrix mapped to the acceptance criteria (once D-3 is accepted)
+**D-3 details (the adopted option).**
+
+- **Route:** `GET /api/v1/technician/work-orders/{workOrderId}/parts`, operation `getInstalledPartsAsTechnician`, query `GetInstalledParts`, under the existing `TECHNICIAN_WORK_ORDER_READ`.
+- **Shared table:** it sits in the shared technician read table beside `/findings`, so it inherits the actor check, the live-assignment check and the byte-identical non-participant refusal (lessons 1 to 3).
+- **Response:** the technician-only `InstalledPartsResponse`, with these fields, all required:
+  - `work_order_id`;
+  - `parts`: every `InstalledPartResponse`, superseded ones included, in the repository's order;
+  - `work_order_version`;
+  - `can_record_part`;
+  - `correctable_part_ids`.
+- **The options:** a new pure function, `installedPartWriteOptions(workOrder, parts, tasks, scope)`, beside `findingWriteOptions`. It **runs `prepareInstalledPart` itself** on a would-be part with no task, once as a first record and once per part as the part it would correct. Only `SERVICE_WRITE_NOT_ALLOWED_IN_STATE` answers "no part now", and only `ROW_ALREADY_SUPERSEDED` answers "not correctable". Anything else is a defect and propagates.
+- **Loads:** the read loads the parts, the tasks and the scope history with the same set queries the command uses, in the read's own transaction. There are no per-row loads and no call to another domain beyond the technician checks every sibling read makes (lesson 8). The list is not paged, as the siblings are not (F8).
+- **Staff:** no staff route reaches this query (the shared table is `/technician/...`, audience `technician`). Inside the domain, a staff viewer gets the parts with `can_record_part: false` and no correctable part, as the sibling findings read answers (tested).
+- **Household:** a household viewer gets the non-participant refusal (the homeowner's view of completed work is OD-W7-09).
+
+None of D-1 to D-11 is a Constitution section 31 trigger. D-3 is an additive read under an existing permission inside one domain (lead ruling: no ADR), with contract, tests and pins.
+
+## 3. The settle table (`lib/parts.ts`)
+
+| Server answer | State | Copy (gist) |
+| --- | --- | --- |
+| 200 (first answer or replay) | `saved` | "Part recorded. Fixora confirmed it." The form empties and the list is read again |
+| 403, 404 | `forbidden` | "Fixora did not let you record this part." Nothing was saved; no reason is claimed; the words are kept |
+| 409 `SERVICE_WRITE_NOT_ALLOWED_IN_STATE` | `not_now` | "Parts cannot be recorded on this job right now." Nothing was saved; the scope screen shows where the job stands |
+| 409 precondition `ROW_ALREADY_SUPERSEDED` or `SUPERSEDED_ROW_UNKNOWN` | `correction_stale` | "The part you were correcting has already been corrected." Nothing was saved; the history is read again |
+| 409 `VERSION_CONFLICT`, another precondition or conflict (`SERVICE_SCOPE_APPROVAL_REQUIRED` included) | `changed` | "The job changed, so this request saved nothing" |
+| a reused key, `SERVICE_IDEMPOTENCY_MISMATCH` | `key_reused` | "This request saved nothing" |
+| 400 | `invalid` | "Fixora did not accept this part as written", naming the fields in plain words (`installed_at` as "the time it was recorded") |
+| 503, rate limited, session expired, provider unavailable | `not_delivered` | "It was not saved." "Try again" resends the same key and body |
+| timeout, offline in flight, in progress, unreadable, `DATABASE_COMMIT_UNKNOWN` | `unconfirmed` | "It may or may not have been saved." "Check with Fixora" resends the same key and body |
+| `API_ACTOR_NOT_REGISTERED` | `refused` | "Fixora did not take this request." Nothing was saved; the key is resolved |
+| anything else | `failed` | Unknown: the key is kept, "may or may not", with the support reference |
+| (offline at the tap) | `offline` | "You are offline, so nothing was sent." Nothing is stored; the words are kept |
+
+## 4. Completability (rule 7)
+
+| Server state (as the screen reads it) | What the screen shows and offers |
+| --- | --- |
+| No work order of the job in the person's lists | "Fixora lists no work order of this job for you, so no part can be recorded here. My jobs shows the jobs Fixora holds for you." + Read the parts again + links to the scope, the scope change and My jobs |
+| Not accepted, scope not confirmed, work not started, a change pending, a rejection waiting, cancelled (OD-SVC-004-01) | The list (read-only; a pending change and a rejection are not `IN_PROGRESS`) + "Fixora does not offer recording a part on this job right now. Parts are recorded while work on the job is in progress; the scope screen shows where the job stands." + the links; the typed words are kept and shown. The sentence is chosen from `can_record_part` alone |
+| In progress | The form; Correct on the server's correctable parts |
+| Completed, assignment ended, technician suspended, foreign, unknown | The one neutral refusal: "The parts of this job are not available to you. Fixora is not showing the parts of this job to you. My jobs shows the jobs Fixora holds for you." + Read again + links (the read answers 403 alike, lesson 1) |
+| An outage | The error state with the support reference and "Try again", or, on a background re-read, the last view with the notice |
+
+## 5. Test matrix mapped to the acceptance criteria
 
 | Acceptance criterion / rule | Tests |
 | --- | --- |
-| AC-1 A part round-trips and appears in the list after server confirmation | Browser, **unmocked** `tech-011-parts.spec.ts` (no `page.route`): the FIX-TECH-009 setup to work in progress, the parts screen from the scope screen, an empty part refused on the page, a double tap records ONE part (one POST, one key), the list equals the real `getInstalledPartsAsTechnician`; the device keeps nothing |
-| AC-2 A correction appends and never rewrites | Unmocked: "Correct this part", the corrected entry recorded; the real read holds both parts, the first unchanged and superseded; the screen marks both from `supersedes_installed_part_id`; a second correction of the same part is not offered and, sent through the API, is 409 `ROW_ALREADY_SUPERSEDED` |
-| AC-3 No price field | Source scans (money ban over the new files; the body exactly the contract fields); unit; mocked browser (no amount anywhere) |
-| D-3 server read | Domain unit (`installedPartWriteOptions` equals `prepareInstalledPart` over every state and part history; a defect propagates); API integration (the route over HTTP, the identical refusals, staff false and empty, household refused, the ended assignment refused); the contract and route pins |
-| Rules 4 to 8 | Unit settle table, intent store, text bounds; component per state; mocked contract-guarded `tech-011-parts-states.spec.ts` (offline, lost send then check with the same key, refusals, conflicts, a 4000-code-point unbroken description at 360 px with no horizontal scroll); the whole technician browser project |
+| AC-1 A part round-trips and appears in the list after server confirmation | Browser, **unmocked** `tests/e2e/src/specs/tech-011-parts.spec.ts` (no `page.route`), steps in order: <ul><li>the visit arrives through the real Fulfillment routes and the work order is created by the real staff route;</li><li>the scope is confirmed and work started on the scope SCREEN;</li><li>the parts screen is opened from the scope screen;</li><li>an empty part is refused on the page (`aria-invalid` on both required controls, focus on the first, nothing sent);</li><li>a double tap records ONE part (one POST, one key), and the list equals the real `getInstalledPartsAsTechnician`;</li><li>the device keeps nothing.</li></ul> Unit `parts.test.ts`, component `parts.test.tsx` |
+| AC-2 A correction appends and never rewrites a prior entry | Unmocked: Correct fills the form, and Correct is then not offered over the typed words. The correction is recorded. The real read holds both parts with the first byte-for-byte unchanged and `correctable_part_ids` naming only the correction. The screen marks both from the link and offers Correct only on the correction. A second correction of the first part through the API is 409 `ROW_ALREADY_SUPERSEDED`, and a reload shows the same history. Mocked: a correction whose target was corrected meanwhile. Domain integration and API integration (below) |
+| AC-3 No price field | Source scans (no money word in any parts file; the body is exactly the contract fields); unit (a body with a price copies nothing; the contract request has no money field); component (no money word in any state); unmocked (`main` holds no money word); mocked (the sent body's keys are exactly the contract's) |
+| D-3 server read | Domain unit `child-writes.test.ts` (4 new): <ul><li>the state cross-product: every work-order state x four part histories x five scope histories answers without a defect and exactly as `prepareInstalledPart`, only `IN_PROGRESS` open;</li><li>a part is correctable exactly once;</li><li>nothing is correctable when no part may be recorded;</li><li>a defect propagates.</li></ul> Domain integration `application.integration.test.ts`: the list, version, options, correction, staff false and empty, pending change false. Domain `authorization-matrix.integration.test.ts`: the query in every per-viewer row; the household refused; colleague, another company, suspended, displaced and unknown get the one refusal. API integration `service-routes.integration.test.ts`: over HTTP, no money word, the second correction refused, and a **whole-body** comparison of unknown id, other company, same-company colleague, homeowner, stranger, suspended assignee and ended assignment. `service-matrix.integration.test.ts`: the row against 14 actor kinds |
+| Rules 4 to 8 | Unit settle table, intent store, bounds; component per state; mocked contract-guarded `tech-011-parts-states.spec.ts` (signed-out, a lost send then the check with the same key and body, offline, four refusals, a stale correction, a failed background re-read, a closed state, a refused read, a 4000-code-point unbroken description and 200-code-point details at 360 px with no horizontal scroll); the whole technician browser project |
 
-## 4. Open decisions
+## 6. Open decisions and gaps
 
-None blocking a build once D-3 is accepted; nothing is invented. OD-W5-04 and OD-W5-12 decided (section 1.2).
+No founder decision is opened; nothing is invented. OD-W5-04 and OD-W5-12 are decided (section 1.2). Registered in `docs/execution/wave-5/founder-decisions-needed.md` as lead gaps:
 
-## 5. Gaps for the lead
+- **G-TECH-011-2:** no record says that no parts were used. The screen says "No parts are recorded on this job" as a statement of what the server holds.
+- **G-TECH-011-3:** planned parts are not recorded; only installed ones are.
+- **G-TECH-011-4:** no read of work tasks exists and no screen records one (FIX-TECH-012 is the likely home).
+- **G-TECH-007-2 (open):** the part store follows the same interim rules (noted in the register).
+- **G-TECH-011-1** (the missing read) is closed by D-3.
 
-- **G-TECH-011-1 (this stop):** no read of installed parts exists (F4). Recommended remedy D-3 option A.
-- **G-TECH-011-2:** the requirement's "record 'none' explicitly where the plan allows" has no server support (no command or field records that no parts were used). The screen will show "No parts are recorded on this job" when the read holds none and record nothing for "none"; whether completion needs an explicit "no parts" fact is for FIX-TECH-012 / the lead.
-- **G-TECH-011-3:** "parts used or planned" (specification section 5): the server records installed parts only (required `installed_at`, no status). The screen records used parts only.
-- **G-TECH-011-4:** `RecordWorkTask` is in the requirement's API list but has no read and no screen (D-9).
+## 7. Hand-offs
 
-## 6. Stop record
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-1 | FIX-TECH-012 (completion checklist) decides whether completion needs a "no parts used" fact (G-TECH-011-2) and builds the task read and screen (G-TECH-011-4). The pattern is this plan's D-3 | FIX-TECH-012 / the lead |
+| H-2 | FIX-TECH-016 (offline queue) must decide whether a part record may be queued. OD-W5-12 A says nothing is queued now; the specification lists parts among the "allowed mutations" only by that decision | FIX-TECH-016 |
+| H-3 | FIX-VS-005 can drive the screen with the test ids of `tech-011-parts.spec.ts`: `scope-parts-link`, `part-description`, `part-quantity`, `part-manufacturer`, `part-model`, `part-serial`, `record-part`, `part-result`, `part`, `part-text`, `part-item-quantity`, `correct-part`, `part-corrected`, `part-corrects`, `parts-empty`, `parts-closed` | FIX-VS-005 |
+| H-4 | Home Intelligence's equipment feed (FIX-SVC-004 H-3, FIX-VS-008) needs its own facade read of the part details; this technician read is not it (it authorises a technician) | FIX-VS-008 / FIX-HOME-008 |
+| H-5 | **No published response another app builds was changed:** `InstalledPartsResponse` is new and technician-only. Nothing touches `CurrentScopeResponse` or the work-order bodies that the unmerged FIX-HO-011 branch (#430) constructs. FIX-TECH-009's H-5 hazard is unchanged by this branch | the lead at merge |
 
-Stopped after this plan, before any code, by the lane brief's rule 1. Nothing else was changed except the requirement status (IN PROGRESS). The lead decides D-3: option A (new technician read route and operation, 221 -> 222 published operations, a section 8 amendment adding `GetInstalledParts`), option B (fields on the findings read, no new operation), or another; the build then follows sections 2 and 3.
+## 8. Completion record
+
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`.
+
+**Server (D-3; HIGH look).**
+- **Rule:** `installedPartWriteOptions` and `acceptsUnless` in `domains/service-execution/src/domain/state-machines/child-writes.ts`.
+- **Query:** `getInstalledParts` in `application/queries/queries.ts`.
+- **Types and wiring:** `InstalledPartsDto` in `domain/aggregates/dto.ts`, exported from `contracts/public.ts`; the application entry `queries.getInstalledParts` in `contracts/application.ts`; the route row in `apps/api/src/routes/service-execution.ts`.
+- **Contract:** `GET .../parts` and `InstalledPartsResponse` in `contracts/api/openapi.yaml`; regenerated `contracts/generated/api/openapi.json`, `operations.json` and `packages/api-client/src/generated/*`.
+- **Manifest:** the query line `GetInstalledParts` in `domains/service-execution/manifest.yaml`.
+- **Specification amendments of 2026-11-25:** the Service Execution specification (a "**Section 8, Query contract.**" bullet adding `GetInstalledParts`) and the API and Contract Specification (section 14, which lists technician routes).
+- No permission, policy, event, migration or state. **No migration placeholder appears anywhere.**
+
+**Client.**
+- **New:** `lib/parts.ts`, `lib/part-intents.ts`, `components/parts.tsx`, `app/jobs/[requestId]/parts/page.tsx`, and their unit tests (`parts.test.ts`, `part-intents.test.ts`, `parts.test.tsx`).
+- **Changed:**
+  - `components/scope.tsx`: the "Parts used on this job" link, not drawn while busy.
+  - `lib/routes.ts`: `partsPath`.
+  - `lib/app-context.tsx`: the part sends clear at every sign-out.
+  - `app/globals.css`: `.part-text`.
+  - Tests: `lib/source-scan.test.ts`, `lib/routes.test.ts`, `components/scope.test.tsx`.
+- **Browser:** `tests/e2e/src/specs/tech-011-parts.spec.ts` (unmocked) and `tech-011-parts-states.spec.ts` (mocked, contract-guarded).
+- **Docs:** this plan; the Wave 5 register (G-TECH-011-2 to 4; G-TECH-007-2 names the part store); the requirement's note of 2026-11-25 and status IN PROGRESS.
+
+**Pins (measured on this branch; old -> new).**
+
+| Pin | Old | New | Where |
+| --- | --- | --- | --- |
+| API routes | 221 | 222 | `bootstrap.integration.test.ts` |
+| Published operations | 221 | 222 | `contracts:validate` |
+| Routes with access | 218 | 219 | `api.contract.test.ts` |
+| Service Execution routes | 32 | 33 | `routes/service-execution.test.ts` and the FIX-SVC-005 HTTP matrix, both inventories |
+| Service Execution technician routes | 17 | 18 | `routes/service-execution.test.ts` |
+| Domain authorization matrix | 10 queries + 1 | 11 + 1 | `getInstalledParts` in the inventory and the per-viewer rows |
+| Technician app operation allowlist | 34 | 36 named operations | `getInstalledPartsAsTechnician`, `recordInstalledPart` |
+| `localStorage` allowlist | three files | three files | the new store uses `job-intents.ts` |
+| Planning-docs check | 155 | 156 files | this plan |
+
+- **Unchanged:** staff routes, the permission census, declared policies, retention classes and events (182 types, 105 contracts).
+- **Other moves:** the FIX-TECH-004 derived set gains the three parts files as required members; the FIX-TECH-008 scope-screen link scan admits `parts`; the domain contract test lists `getInstalledParts` with the section 8 amendment.
+
+### 8.1 Test evidence
+
+| Suite | Result |
+| --- | --- |
+| Battery: `pnpm install --frozen-lockfile --offline`, `pnpm build` (54 tasks), `pnpm lint` (90 tasks; one pre-existing homeowner warning, no file of this branch), `pnpm format:check`, `pnpm typecheck` (88), `pnpm test:architecture` (31 passed), `contracts:validate` (222 operations, generated artefacts current, baseline compared), `test:contract` (47 tasks), `events:validate` (182 / 105), `bundles:check`, `check-planning-docs` (156 files), `workspace:test` (1446 passed, 0 failed) | all exit 0 |
+| Service Execution unit (whole package) / contract | 24 files, 308 passed (`child-writes.test.ts` 37, 4 new) / 3 files, 56 passed |
+| Service Execution integration (whole package; database `fixora_tech011`, Redis 8) | 17 files, 222 passed |
+| API integration `service-routes`, `service-matrix`, `authorization-matrix`, `bootstrap` | 4 files, 68 passed |
+| API unit (whole package) | 51 files, 1030 passed |
+| `@fixora/api-client` unit | 3 files, 35 passed |
+| Technician app unit (whole package) | 47 files, 875 passed, 1 todo |
+| Browser, **unmocked** `tech-011-parts.spec.ts` (real E2E composition, no `page.route`: the visit arrives through the real Fulfillment routes, the work order is created by the real staff route; in the first test the scope is confirmed and work started on the scope SCREEN, and the part is recorded and corrected on the parts SCREEN; before work starts; a stranger) | 3 passed |
+| Browser, mocked `tech-011-parts-states.spec.ts` (every 2xx held to the contract) | 12 passed |
+| Browser, whole technician project (`--no-deps`, database `fixora_tech011_e2e`, Redis 9, ports 5510 to 5516) | 198 passed, 0 failed (FIX-TECH-009's record: 183; this lane adds 15; FIX-TECH-008's and FIX-TECH-009's double-tap tests pass with the new scope link) |
+
+### 8.2 Break-by-hand (committed tree first; each restored with `git checkout -- <the one file>`; the tree was clean after each)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | `installedPartWriteOptions` always offers a part | unit "the state cross-product ...", "nothing is correctable when no part may be recorded" |
+| S2 | every part correctable (supersession ignored) | unit "the state cross-product ...", "invariant 6: a part is correctable exactly once ..." |
+| S3 | the read passes no parts to the rule | domain integration "FIX-TECH-011 D-3: GetInstalledParts lists every part ..." |
+| S4 | the route row removed | API unit "the thirty-three operations ...", "technician routes are organization-typed ...", contract "declare the same operations ...", "each operation publishes exactly the codes ..." |
+| S5 | the household not refused | domain integration "every per-viewer query: the assignee, the homeowner and staff read; ..." |
+| C1 | a truthy non-boolean opens the form | unit "only the exact boolean true, with a usable version, opens the form ..." |
+| C2 | the body carries a field beyond the contract's | unit "calls recordInstalledPart with exactly the contract fields ..."; source scans "restates no rule ...", "OD-W5-04: ... the body is exactly the contract fields" |
+| C3 | an unknown answer resolves the key | unit "only a definitive answer resolves the key ..." |
+| C4 | Correct offered over typed words | component "rule 5: Correct (which fills the form) is offered only while the form is empty" |
+| C5 | the offline check removed | source scan "the store is fed only the typed words ... nothing is sent while offline ..." |
+| C6 | the sign-out cleanup not registered | source scan "the sign-out clears the part data of this device ..." |
+| C7 | a failed background re-read replaces the view | source scan "the sign-out clears the part data ... latest-read gate" (the rule 6 pin) |
+| C8 | `aria-invalid` removed from the controls | component "a problem is on the control itself (aria-invalid) ..." |
+| C9 | the scope screen's parts link drawn while busy | component "FIX-TECH-011 D-1 ... never while a send or a re-read is in flight" |
+| C10 | an empty optional field sent as `""` | unit "an optional detail is absent when only spaces are typed ..." |
+| C11 | a correction of an unlisted part accepted | unit "a correction of an unlisted part makes the whole answer unreadable" |
+| B1 | a refusal clears the typed words | browser mocked: the four refusal tests and "a correction whose part was corrected meanwhile ..." |
+| B2 | a stored send resent by itself on load | browser mocked "a lost record ... a reload sends nothing by itself ..." |
+
+B1 and B2 were broken in one technician build (different code paths in `components/parts.tsx`): 6 of the 15 parts browser tests failed, each on its own assertion. The unmocked tests drive no refusal and no reload of a stored send, so they pass under both breaks.
+
+### 8.3 Not run
+
+- The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction).
+- The chromium and pwa projects: no homeowner file changed, and the technician project ran with `--no-deps`.
+- `platform/database` integration and `db:validate`: no migration.
+- The other apps/api integration suites: the shared harness is unchanged.
+- Anything deployed. No network use (no fetch, pull or push), no pull request.
+- `apps/api/dist/e2e` was rebuilt by hand (`pnpm run build:e2e`), and the technician app rebuilt after the browser break and again at the end.
+- A break of `acceptsUnless`'s precondition name is not caught: with valid data only `ROW_ALREADY_SUPERSEDED` can arise on a listed part, so no input distinguishes it. It is recorded, not tested.
