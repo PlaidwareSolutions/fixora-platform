@@ -1,0 +1,290 @@
+import type { Money } from '@fixora/money';
+import type { ProviderCallContext } from '@fixora/platform-adapters';
+
+/**
+ * The two payment ports of Initial Deployment Specification section 41 (FIX-COM-006 Part 1, plan
+ * D-2), with the method names that section gives and one addition, `createPaymentEntry`, for the
+ * provider's own card entry (flow step 4, plan D-3). Every input and answer is Fixora-shaped:
+ * amounts are `Money` (ADR-0018), the provider's identifiers are opaque references, and every method
+ * that may change state at the provider carries the Fixora `operationId` the provider receives as its
+ * idempotency key where it offers one (ADR-0019 PC-1). No type here holds a card number, security
+ * code, bank account, tax identifier, credential or secret (Commerce section 18; a scan holds it).
+ *
+ * A concrete adapter (FIX-COM-006 Part 2, after OD-W6-17) implements these interfaces and is the only
+ * module that talks to the vendor. Business code never calls a port method directly: it goes through
+ * the provider-call record of `calls.ts`, which validates every answer and is the only way an answer
+ * becomes a provider fact.
+ */
+
+/** The provider's opaque identifier of an object: 1 to 255 visible ASCII characters. */
+export type ProviderReference = string;
+
+/** What a money call reports (plan D-4): the provider acted, refused the money movement, or will tell later. */
+export type MoneyCallStatus = 'SUCCEEDED' | 'DECLINED' | 'PENDING';
+
+/**
+ * The answer to a call that moves money. `SUCCEEDED` needs the provider's reference and amount;
+ * `PENDING` needs the reference; `occurredAt` is the provider's own time of the answer. Anything else
+ * is `PROVIDER_INVALID_RESPONSE`, so an ambiguous answer is unknown.
+ */
+export interface MoneyCallAnswer {
+  readonly status: MoneyCallStatus;
+  readonly providerReference: ProviderReference | null;
+  readonly amount: Money | null;
+  readonly occurredAt: Date;
+}
+
+/** The provider's customer, for whom a payment method is entered on the provider's own page or fields. */
+export interface CreateCustomerReferenceInput {
+  readonly operationId: string;
+  /** Fixora's id of the paying user (OD-W6-18 option A: the request's creator). No name or address. */
+  readonly customerId: string;
+}
+
+export interface CustomerReferenceAnswer {
+  readonly customerReference: ProviderReference;
+  readonly occurredAt: Date;
+}
+
+export interface CreatePaymentEntryInput {
+  readonly operationId: string;
+  readonly customerReference: ProviderReference;
+  readonly currency: string;
+}
+
+/**
+ * The provider's own card entry (plan D-3; outline G-13): a provider-hosted page the homeowner app
+ * sends the homeowner to, or provider-hosted fields the app embeds with an opaque client token. The
+ * card is entered only there; Fixora receives the provider's payment-method reference afterwards.
+ * Which kind a provider offers is its ADR's (OD-W6-17). The address and token are CONFIDENTIAL,
+ * short-lived and never stored by the provider-call record.
+ */
+export type PaymentEntry =
+  | {
+      readonly kind: 'PROVIDER_HOSTED_PAGE';
+      readonly entryReference: ProviderReference;
+      /** An `https` address on the provider's domain. */
+      readonly url: string;
+      readonly expiresAt: Date;
+    }
+  | {
+      readonly kind: 'PROVIDER_HOSTED_FIELDS';
+      readonly entryReference: ProviderReference;
+      /** An opaque, short-lived token the provider's fields are initialised with; never a secret key. */
+      readonly clientToken: string;
+      readonly expiresAt: Date;
+    };
+
+export interface AuthorizeInput {
+  readonly operationId: string;
+  readonly customerReference: ProviderReference;
+  /** The provider's opaque reference of the method entered on its page or fields. */
+  readonly paymentMethodReference: ProviderReference;
+  readonly amount: Money;
+}
+
+/** Raises (or otherwise changes) an existing hold to a new total (OD-W6-03: the hold rises). */
+export interface AdjustAuthorizationInput {
+  readonly operationId: string;
+  readonly authorizationReference: ProviderReference;
+  /** The new total held, not a difference. */
+  readonly amount: Money;
+}
+
+export interface CaptureInput {
+  readonly operationId: string;
+  readonly authorizationReference: ProviderReference;
+  readonly amount: Money;
+}
+
+export interface RefundInput {
+  readonly operationId: string;
+  readonly captureReference: ProviderReference;
+  readonly amount: Money;
+}
+
+/** What a payment or payout status read is about. */
+export type StatusQuery =
+  { readonly providerReference: ProviderReference } | { readonly operationId: string };
+
+/** The subjects a provider fact can be about (ADR-0019 PC-7). */
+export const PAYMENT_FACT_SUBJECTS = Object.freeze([
+  'AUTHORIZATION',
+  'CAPTURE',
+  'REFUND',
+  'DISPUTE',
+  'PAYOUT_RELEASE',
+  'PAYOUT_PAID',
+] as const);
+export type PaymentFactSubject = (typeof PAYMENT_FACT_SUBJECTS)[number];
+
+export type PaymentStatusQuery = StatusQuery & {
+  readonly subject: 'AUTHORIZATION' | 'CAPTURE' | 'REFUND' | 'DISPUTE';
+};
+
+/**
+ * A status read (ADR-0019 PC-5): the provider's own record of an operation or object. `found: false`
+ * is not proof that nothing happened; the record stays unknown.
+ */
+export type StatusAnswer =
+  | { readonly found: false }
+  | {
+      readonly found: true;
+      readonly subject: PaymentFactSubject;
+      readonly status: MoneyCallStatus;
+      readonly providerReference: ProviderReference;
+      readonly amount: Money | null;
+      readonly occurredAt: Date;
+    };
+
+/** Payment-side port (section 41). */
+export interface PaymentGateway {
+  /** The static label of the provider, a lower-case path segment (`webhookPath`'s grammar). */
+  readonly provider: string;
+  createCustomerReference(
+    input: CreateCustomerReferenceInput,
+    context: ProviderCallContext,
+  ): Promise<CustomerReferenceAnswer>;
+  createPaymentEntry(
+    input: CreatePaymentEntryInput,
+    context: ProviderCallContext,
+  ): Promise<PaymentEntry>;
+  authorize(input: AuthorizeInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
+  adjustAuthorization(
+    input: AdjustAuthorizationInput,
+    context: ProviderCallContext,
+  ): Promise<MoneyCallAnswer>;
+  capture(input: CaptureInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
+  refund(input: RefundInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
+  getPaymentStatus(input: PaymentStatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+}
+
+/** The payee is the contractor company (FD-11); onboarding is the provider's hosted flow (OD-W6-21). */
+export interface OnboardPayeeInput {
+  readonly operationId: string;
+  readonly payeeOrganizationId: string;
+}
+
+export interface PayeeOnboardingAnswer {
+  readonly payeeReference: ProviderReference;
+  /** The provider's hosted onboarding page a person opens (OD-W6-21), if it gave one. */
+  readonly onboarding: { readonly url: string; readonly expiresAt: Date } | null;
+  readonly occurredAt: Date;
+}
+
+export const PAYEE_STATUSES = Object.freeze(['PENDING', 'ACTIVE', 'RESTRICTED'] as const);
+export type PayeeStatus = (typeof PAYEE_STATUSES)[number];
+
+export interface PayeeStatusAnswer {
+  readonly status: PayeeStatus;
+  readonly occurredAt: Date;
+}
+
+export interface CreatePayoutInput {
+  readonly operationId: string;
+  readonly payeeReference: ProviderReference;
+  readonly amount: Money;
+}
+
+/** Payout-side port (section 41). */
+export interface MarketplacePayoutProvider {
+  readonly provider: string;
+  onboardPayee(
+    input: OnboardPayeeInput,
+    context: ProviderCallContext,
+  ): Promise<PayeeOnboardingAnswer>;
+  getPayeeStatus(
+    input: { readonly payeeReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<PayeeStatusAnswer>;
+  createPayout(input: CreatePayoutInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
+  getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+}
+
+/** Every port method, in a fixed order: the gateway's, then the payout provider's. */
+export const PAYMENT_GATEWAY_METHODS = Object.freeze([
+  'createCustomerReference',
+  'createPaymentEntry',
+  'authorize',
+  'adjustAuthorization',
+  'capture',
+  'refund',
+  'getPaymentStatus',
+] as const);
+export const PAYOUT_PROVIDER_METHODS = Object.freeze([
+  'onboardPayee',
+  'getPayeeStatus',
+  'createPayout',
+  'getPayoutStatus',
+] as const);
+export type PaymentGatewayMethod = (typeof PAYMENT_GATEWAY_METHODS)[number];
+export type PayoutProviderMethod = (typeof PAYOUT_PROVIDER_METHODS)[number];
+
+/**
+ * The methods that may change state at the provider: each carries an `operationId` and runs through
+ * the provider-call record (ADR-0019 PC-1 to PC-4). Reads do not.
+ */
+export const MUTATING_OPERATIONS = Object.freeze([
+  'createCustomerReference',
+  'createPaymentEntry',
+  'authorize',
+  'adjustAuthorization',
+  'capture',
+  'refund',
+  'onboardPayee',
+  'createPayout',
+] as const);
+export type MutatingOperation = (typeof MUTATING_OPERATIONS)[number];
+
+/** The mutating operations that move money, with the fact subject their answer is about. */
+export const MONEY_OPERATION_SUBJECT: Readonly<
+  Record<
+    'authorize' | 'adjustAuthorization' | 'capture' | 'refund' | 'createPayout',
+    PaymentFactSubject
+  >
+> = Object.freeze({
+  authorize: 'AUTHORIZATION',
+  adjustAuthorization: 'AUTHORIZATION',
+  capture: 'CAPTURE',
+  refund: 'REFUND',
+  createPayout: 'PAYOUT_RELEASE',
+});
+export type MoneyOperation = keyof typeof MONEY_OPERATION_SUBJECT;
+
+export function isMoneyOperation(value: unknown): value is MoneyOperation {
+  return typeof value === 'string' && Object.hasOwn(MONEY_OPERATION_SUBJECT, value);
+}
+
+export function isMutatingOperation(value: unknown): value is MutatingOperation {
+  return MUTATING_OPERATIONS.some((operation) => operation === value);
+}
+
+/** The input type of each mutating operation. */
+export interface MutatingInputs {
+  readonly createCustomerReference: CreateCustomerReferenceInput;
+  readonly createPaymentEntry: CreatePaymentEntryInput;
+  readonly authorize: AuthorizeInput;
+  readonly adjustAuthorization: AdjustAuthorizationInput;
+  readonly capture: CaptureInput;
+  readonly refund: RefundInput;
+  readonly onboardPayee: OnboardPayeeInput;
+  readonly createPayout: CreatePayoutInput;
+}
+
+/** The answer type of each mutating operation. */
+export interface MutatingAnswers {
+  readonly createCustomerReference: CustomerReferenceAnswer;
+  readonly createPaymentEntry: PaymentEntry;
+  readonly authorize: MoneyCallAnswer;
+  readonly adjustAuthorization: MoneyCallAnswer;
+  readonly capture: MoneyCallAnswer;
+  readonly refund: MoneyCallAnswer;
+  readonly onboardPayee: PayeeOnboardingAnswer;
+  readonly createPayout: MoneyCallAnswer;
+}
+
+/** The two ports a payment flow is composed with. */
+export interface PaymentProviders {
+  readonly gateway: PaymentGateway;
+  readonly payouts: MarketplacePayoutProvider;
+}

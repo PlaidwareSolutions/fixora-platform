@@ -42,9 +42,14 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** Import specifiers that are not an own module, node:crypto, @fixora/money or an allowed platform package. */
+/**
+ * Import specifiers that are not an own module, node:crypto, @fixora/money or an allowed platform
+ * package. FIX-COM-006 (plan D-8) adds `@fixora/platform-payments`, the root entry only: the rules
+ * recognise the provider facts it mints; its `/testing` entry stays test-only.
+ */
 export function importFindings(source: string): string[] {
-  const allowed = /^@fixora\/(money|platform-database|platform-errors|shared-types)$/;
+  const allowed =
+    /^@fixora\/(money|platform-database|platform-errors|platform-payments|shared-types)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

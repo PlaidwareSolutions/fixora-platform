@@ -514,6 +514,34 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     blockedBy:
       'FIX-ENG-004 (the expiry operation and its worker binding; FIX-ENG-001 plan section 7)',
   }),
+  // FIX-COM-006 (plan D-12; ADR-0019 PC-10): the provider-call record is a financial record, deferred
+  // like the Commerce records it backs until OD-W6-14 names a period
+  ...(
+    [
+      [
+        'payment-provider-call',
+        'platform.payment_provider_calls',
+        'The provider-call record of ADR-0019: one row per Fixora operation id sent to the payment provider (operation, state, attempt, lease, failure code, provider reference, the provider time of its answer).',
+      ],
+      [
+        'payment-provider-call-amount',
+        'platform.payment_provider_call_amounts',
+        'The amount asked of and answered by the payment provider for one provider call (ADR-0019 PC-2).',
+      ],
+    ] as const
+  ).map(([id, table, description]) =>
+    Object.freeze({
+      id,
+      owner: '@fixora/platform-payments',
+      table,
+      classification: 'CONFIDENTIAL' as const,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'The provider-call record backs the Commerce financial records and is kept as long as they are: founder round 18 sent their retention to counsel and a CPA (OD-W6-14; FD-14 follow-up F-3), so until a period is named every row is kept and nothing is purged by a job. Activated, with a window, by one reviewed registry change.',
+      blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
+    }),
+  ),
 ] satisfies readonly RetentionClass[]);
 
 /** The active classes of a registry, in run order. */

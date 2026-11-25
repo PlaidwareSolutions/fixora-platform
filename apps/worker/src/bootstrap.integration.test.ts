@@ -372,6 +372,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-suppression',
         'engagement-review',
         'engagement-aggregate-operation',
+        // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
+        'payment-provider-call',
+        'payment-provider-call-amount',
       ],
     });
     const finished = sink.records.find(

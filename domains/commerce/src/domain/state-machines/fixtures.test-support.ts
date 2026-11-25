@@ -1,4 +1,6 @@
 import { type Money, money } from '@fixora/money';
+import type { PaymentFactOrigin, PaymentFactSubject } from '@fixora/platform-payments';
+import { testPaymentFact } from '@fixora/platform-payments/testing';
 
 import type {
   Dispute,
@@ -144,16 +146,52 @@ export const payout = (state: PayoutState, overrides: Partial<Payout> = {}): Pay
     ...overrides,
   });
 
-/** A provider-backed fact (decision D-5). */
-export const confirmed = (overrides: Record<string, unknown> = {}): ProviderFact =>
-  Object.freeze({
-    outcome: 'CONFIRMED',
-    source: Object.freeze({ kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID }),
-    occurredAt: T1,
-    ...overrides,
+/** The evidence origin a Commerce source kind comes with (FIX-COM-006 plan D-8). */
+function originOf(source: unknown): PaymentFactOrigin {
+  const kind = (source as { readonly kind?: unknown } | null)?.kind;
+  if (kind === 'PROVIDER_RESPONSE') {
+    return { kind: 'PROVIDER_RESPONSE', operationId: '00000000-0000-4000-8000-000000000703' };
+  }
+  if (kind === 'RECONCILIATION') return { kind: 'PROVIDER_READ', operationId: null };
+  return { kind: 'PROVIDER_EVENT', source: 'payments.test-provider', eventId: 'evt_TEST_1' };
+}
+
+/**
+ * A provider-backed fact (decision D-5), since FIX-COM-006 (plan D-8) minted evidence from the
+ * payments port's test-only builder with the Commerce source beside it. `subject` names what the
+ * evidence is about and must match the operation; `askedAmount` is the provider-call record's ask.
+ */
+export const confirmed = (
+  overrides: Record<string, unknown> & { readonly subject?: PaymentFactSubject } = {},
+): ProviderFact => {
+  const source =
+    'source' in overrides
+      ? overrides.source
+      : Object.freeze({ kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID });
+  const outcome = (overrides.outcome ?? 'CONFIRMED') as 'CONFIRMED' | 'DECLINED' | 'UNKNOWN';
+  return Object.freeze({
+    evidence: testPaymentFact({
+      subject: overrides.subject ?? 'CAPTURE',
+      outcome,
+      providerReference: (overrides.providerReference as string | null | undefined) ?? null,
+      // the port never mints a confirmation without the provider's amount (ADR-0019 PC-7): a test that
+      // names none gets one minor unit, which no move records, so a money move refuses it
+      amount:
+        'amount' in overrides
+          ? (overrides.amount as Money | null)
+          : outcome === 'CONFIRMED'
+            ? money(1n, 'USD')
+            : null,
+      askedAmount: (overrides.askedAmount as Money | null | undefined) ?? null,
+      occurredAt: outcome === 'UNKNOWN' ? null : ((overrides.occurredAt as Date | undefined) ?? T1),
+      origin: originOf(source),
+    }),
+    source: source as never,
   });
-export const declined = (overrides: Record<string, unknown> = {}): ProviderFact =>
-  confirmed({ outcome: 'DECLINED', ...overrides });
+};
+export const declined = (
+  overrides: Record<string, unknown> & { readonly subject?: PaymentFactSubject } = {},
+): ProviderFact => confirmed({ outcome: 'DECLINED', ...overrides });
 export const UNKNOWN: ProviderFact = Object.freeze({ outcome: 'UNKNOWN' });
 
 /** A test release rule (Development tests only; no rule exists in any environment, OD-W6-07). */

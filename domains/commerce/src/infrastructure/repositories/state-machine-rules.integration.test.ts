@@ -40,6 +40,9 @@ import {
   usd,
   useTestDatabase,
 } from './commerce.test-support.js';
+import type { PaymentFactSubject } from '@fixora/platform-payments';
+import { testPaymentFact } from '@fixora/platform-payments/testing';
+
 import { applied } from '../../domain/state-machines/fixtures.test-support.js';
 import { paymentRepository as payments } from './payment-repository.js';
 import { payoutRepository as payouts } from './payout-repository.js';
@@ -51,17 +54,28 @@ import { payoutRepository as payouts } from './payout-repository.js';
  * version (section 13): of two racing confirmations exactly one commits.
  */
 
-/** A confirmed provider fact reporting `amount` (review M1: a money confirmation names its amount). */
-const fact = (minute: number, amount?: Money, providerReference?: string): ProviderFact =>
+/**
+ * A confirmed provider fact reporting `amount` (review M1: a money confirmation names its amount),
+ * since FIX-COM-006 (plan D-8) minted evidence of the port's answer about `subject`.
+ */
+const fact = (
+  subject: PaymentFactSubject,
+  minute: number,
+  amount?: Money,
+  providerReference?: string,
+): ProviderFact =>
   Object.freeze({
-    outcome: 'CONFIRMED',
+    evidence: testPaymentFact({
+      subject,
+      providerReference: providerReference ?? null,
+      amount: amount ?? null,
+      occurredAt: later(minute),
+      origin: { kind: 'PROVIDER_RESPONSE', operationId: '00000000-0000-4000-8000-000000000703' },
+    }),
     source: Object.freeze({
       kind: 'PROVIDER_RESPONSE',
       providerReference: `pr_TEST_${String(minute)}`,
     }),
-    occurredAt: later(minute),
-    ...(amount === undefined ? {} : { amount }),
-    ...(providerReference === undefined ? {} : { providerReference }),
   });
 
 /** Fixora's clock when the facts are applied (D-26), after every request of the suite. */
@@ -102,7 +116,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
         appliedAt: APPLIED_AT,
         authorizations: [],
         approvedPrice: price,
-        fact: fact(1, price.amount),
+        fact: fact('AUTHORIZATION', 1, price.amount),
       }),
     );
     const saved = await payments.savePayment(tx, done.change);
@@ -136,7 +150,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           appliedAt: APPLIED_AT,
           authorizations,
           approvedPrice: v2,
-          fact: fact(2, v2.amount),
+          fact: fact('AUTHORIZATION', 2, v2.amount),
         }),
       );
       // a child-only operation still saves the root first under the version read (review M4)
@@ -165,7 +179,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           appliedAt: APPLIED_AT,
           authorizations: holds,
           captures: [],
-          fact: fact(3, v2.amount),
+          fact: fact('CAPTURE', 3, v2.amount),
         }),
       );
       current = await payments.savePayment(tx, captured.change);
@@ -211,7 +225,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
             captures,
             refunds: await payments.listRefunds(tx, current.id),
             refundId: requested.refund.id,
-            fact: fact(minute, usd(minor)),
+            fact: fact('REFUND', minute, usd(minor)),
           }),
         );
         current = await payments.savePayment(tx, done.change);
@@ -244,7 +258,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           appliedAt: APPLIED_AT,
           authorizations: holds,
           captures: [],
-          fact: fact(2, price.amount),
+          fact: fact('CAPTURE', 2, price.amount),
         }),
       );
       payment = await payments.savePayment(tx, captured.change);
@@ -324,11 +338,17 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       );
       payout = await payouts.savePayout(
         tx,
-        applied(confirmPayoutRelease(payout, { fact: fact(6, usd(8_700n), 'po_TEST_1') })).change,
+        applied(
+          confirmPayoutRelease(payout, {
+            fact: fact('PAYOUT_RELEASE', 6, usd(8_700n), 'po_TEST_1'),
+          }),
+        ).change,
       );
       payout = await payouts.savePayout(
         tx,
-        applied(confirmPayoutPaid(payout, { fact: fact(7, usd(8_700n), 'po_TEST_1') })).change,
+        applied(
+          confirmPayoutPaid(payout, { fact: fact('PAYOUT_PAID', 7, usd(8_700n), 'po_TEST_1') }),
+        ).change,
       );
       return payout;
     });
@@ -363,7 +383,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
                 appliedAt: APPLIED_AT,
                 authorizations: seen.holds,
                 captures: [],
-                fact: fact(minute, price.amount),
+                fact: fact('CAPTURE', minute, price.amount),
               }),
             );
             const saved = await payments.savePayment(tx, done.change);
@@ -433,7 +453,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           appliedAt: APPLIED_AT,
           authorizations: holds,
           captures: [],
-          fact: fact(2, price.amount),
+          fact: fact('CAPTURE', 2, price.amount),
         }),
       );
       const saved = await payments.savePayment(tx, done.change);
@@ -501,7 +521,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
             captures: seen.captures,
             amount: usd(10_000n),
             providerReference: `dp_RACE_${newId()}`,
-            fact: fact(4, usd(10_000n)),
+            fact: fact('DISPUTE', 4, usd(10_000n)),
           }),
         );
         const root = await payments.savePayment(tx, opened.change);

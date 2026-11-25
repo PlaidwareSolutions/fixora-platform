@@ -240,7 +240,7 @@ export function confirmAuthorization(
     );
     assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION');
     if (heldAlready(input.authorizations, price.scopeVersionId, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -265,7 +265,7 @@ export function failAuthorization(
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
-    const fact = requireFact(input.fact, 'DECLINED', operation);
+    const fact = requireFact(input.fact, 'DECLINED', operation, 'AUTHORIZATION');
     if (payment.state === 'AUTH_FAILED') return ALREADY_APPLIED;
     assertMove(payment, operation);
     return move(payment, operation, fact);
@@ -345,7 +345,7 @@ export function confirmAuthorizationAdjustment(
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION');
     assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     const asked = requireApprovedPrice(
       input.approvedPrice,
@@ -451,7 +451,7 @@ export function confirmCapture(
   return onProviderPath(() => {
     assertOwnRows(input.captures, payment, operation, 'captures');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE');
     const reported = reportedAmount(fact);
     if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
     assertMove(payment, operation);
@@ -534,7 +534,7 @@ export function completeRefund(
     assertOwnRows(input.refunds, payment, operation, 'refunds');
     assertThat(isUuid(input.refundId), operation, 'refundId', 'a uuid');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'REFUND');
     const refund = input.refunds.find((r) => r.id === input.refundId);
     if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
@@ -599,7 +599,7 @@ export function openDispute(
       'an opaque provider reference',
     );
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE');
     const reported = reportedAmount(fact);
     if (
       input.disputes.some(
@@ -650,7 +650,7 @@ export function resolveDispute(
     assertOwnRows(input.disputes, payment, operation, 'disputes');
     assertThat(isUuid(input.disputeId), operation, 'disputeId', 'a uuid');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    requireFact(input.fact, 'CONFIRMED', operation);
+    requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE');
     const dispute = input.disputes.find((d) => d.id === input.disputeId);
     if (dispute?.status === 'RESOLVED') return ALREADY_APPLIED;
     requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.resolveDispute, operation);

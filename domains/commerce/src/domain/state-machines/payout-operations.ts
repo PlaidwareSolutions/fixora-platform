@@ -328,7 +328,12 @@ function providerMove(
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
-    const fact = requireFact(input.fact, required, operation);
+    const fact = requireFact(
+      input.fact,
+      required,
+      operation,
+      operation === 'confirmPayoutPaid' ? 'PAYOUT_PAID' : 'PAYOUT_RELEASE',
+    );
     if (APPLIED_IN[operation].includes(payout.state)) {
       const same =
         required === 'DECLINED' ||

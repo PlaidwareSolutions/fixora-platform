@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 6
 
-**Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. ADR-0018 (OD-W6-23) was accepted by the owner on 2026-11-24. Still open: OD-W6-06, 07, 15, 16 and 24, the provider pick, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
+**Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. ADR-0018 (OD-W6-23) was accepted by the owner on 2026-11-24. Still open: OD-W6-06, 07, 15, 16 and 24 (ADR-0019 drafted as Proposed by FIX-COM-006 on 2026-11-25), the provider pick, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number, rule value, wording and vendor is the founder's (with counsel, a CPA or the broker where named); each decision has options, a recommendation where engineering can responsibly give one, and a fail-closed placeholder. Where engineering gives no recommendation it says so and why. Statements about how payment providers behave are questions to confirm in writing with the provider chosen, not facts asserted here.
 
 ## 1. What the founder must decide (needs-owner summary)
@@ -294,6 +294,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Placeholder until decided (fails closed).** FIX-COM-001 does not start.
 
 ### OD-W6-24 Provider-call idempotency and unknown outcomes (ADR; owner)
+
+**Drafted 2026-11-25 (engineering, option A): `docs/adr/ADR-0019-provider-call-idempotency.md`, Status: Proposed. Not decided: only the owner accepts or rejects it.** FIX-COM-006 Part 1 could not be built correctly without it (its claim-then-complete record, the operation id on every mutating call and the recorded ask are this ADR's content), so the Part 1 branch drafts it and is built to it (`docs/implementation/FIX-COM-006-plan.md`); if the owner changes the record, that branch changes with it. Until acceptance the placeholder below still stands for FIX-COM-002: no Commerce command calls a provider.
 
 - **Question.** May engineering draft an ADR defining the claim-then-complete protocol with a lease for external provider calls (deferred by FIX-EVT-004 decision D4), the use of the Fixora operation id as the provider idempotency key, reconciliation of `PROVIDER_OUTCOME_UNKNOWN` before any retry, and the isolation of Commerce jobs on the `payments` queue?
 - **Options.** (A) Draft now, accept before FIX-COM-002 is planned for build. (B) Decide in FIX-COM-002's plan (not offered: it is a platform protocol other domains will reuse).

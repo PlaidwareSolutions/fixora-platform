@@ -12,6 +12,7 @@ import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.
 import { type ServiceExecutionRoutesOptions, serviceExecutionRoutes } from './service-execution.js';
 import { type SupplyRoutesOptions, supplyRoutes } from './supply.js';
 import { type OrganizationRoutesOptions, organizationRoutes } from './organization.js';
+import { type PaymentWebhookComposition, paymentWebhookRoutes } from './payments-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
 
 /**
@@ -40,6 +41,12 @@ export interface ApiDomains {
   readonly fulfillment: FulfillmentRoutesOptions;
   /** FIX-SVC-002: the Service Execution routes; the Fulfillment and Supply facts they read are composed by the bootstrap. */
   readonly serviceExecution: ServiceExecutionRoutesOptions;
+  /**
+   * FIX-COM-006 (plan D-9): the payments webhook ingress, composed only once a payment provider and
+   * the owning domain's record exist (Part 2 and FIX-COM-004). Absent, there is no payments webhook
+   * route, so every delivery under `/webhooks/payments/` is refused before any statement.
+   */
+  readonly payments?: PaymentWebhookComposition;
 }
 
 /**
@@ -64,5 +71,6 @@ export function apiRoutes(
     ...supplyRoutes(domains.supply),
     ...fulfillmentRoutes(domains.fulfillment),
     ...serviceExecutionRoutes(domains.serviceExecution),
+    ...paymentWebhookRoutes(domains.payments),
   ];
 }

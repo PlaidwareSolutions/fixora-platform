@@ -1,5 +1,11 @@
 import { type Money, equals, isMoney, isPositive } from '@fixora/money';
 import { AppError, isAppError } from '@fixora/platform-errors';
+import {
+  type PaymentFactOriginKind,
+  type PaymentFactSubject,
+  type PaymentProviderFact,
+  isPaymentProviderFact,
+} from '@fixora/platform-payments';
 
 import type { Payment, Payout } from '../aggregates/model.js';
 import {
@@ -49,20 +55,16 @@ export type FactSource =
   | { readonly kind: 'RECONCILIATION'; readonly reconciliationItemId: string };
 
 /**
- * A provider outcome as the caller learned it. `UNKNOWN` (a timeout, an ambiguous answer) carries
- * nothing and never moves a state (specification section 17).
+ * A provider outcome as the caller hands it to a rule (FIX-COM-006 plan D-8). `UNKNOWN` (a timeout,
+ * an ambiguous answer) carries nothing and never moves a state (specification section 17). Otherwise
+ * the `evidence` is the provider's statement, a fact only `@fixora/platform-payments` creates (from
+ * the provider-call record, a verified webhook or a status read; ADR-0019 PC-7), and the `source`
+ * names where Commerce recorded it. Outcome, time, reference and amounts are read from the evidence
+ * only; a hand-built object is never a provider fact.
  */
 export type ProviderFact =
   | { readonly outcome: 'UNKNOWN' }
-  | {
-      readonly outcome: 'CONFIRMED' | 'DECLINED';
-      readonly source: FactSource;
-      readonly occurredAt: Date;
-      /** The provider's reference of the object the fact is about, if it gave one. */
-      readonly providerReference?: string | null;
-      /** The amount the provider reports, if it gave one: it must equal the amount recorded. */
-      readonly amount?: Money | null;
-    };
+  | { readonly evidence: PaymentProviderFact; readonly source: FactSource };
 
 export interface EstablishedFact {
   readonly outcome: 'CONFIRMED' | 'DECLINED';
@@ -70,7 +72,16 @@ export interface EstablishedFact {
   readonly occurredAt: Date;
   readonly providerReference: string | null;
   readonly amount: Money | null;
+  /** The amount Fixora asked the provider for, from the provider-call record; `null` otherwise. */
+  readonly askedAmount: Money | null;
 }
+
+/** The evidence origin each source kind must come with (plan D-8). */
+const ORIGIN_OF_SOURCE: Readonly<Record<FactSourceKind, PaymentFactOriginKind>> = Object.freeze({
+  PROVIDER_EVENT: 'PROVIDER_EVENT',
+  PROVIDER_RESPONSE: 'PROVIDER_RESPONSE',
+  RECONCILIATION: 'PROVIDER_READ',
+});
 
 /** What a transition record says about the fact that caused it: closed values and ids only. */
 export interface FactCause {
@@ -169,6 +180,8 @@ export const AMOUNT_RULES = Object.freeze([
   'REFUND_EXCEEDS_REFUNDABLE',
   'DISPUTE_EXCEEDS_CAPTURED',
   'PROVIDER_AMOUNT_MISMATCH',
+  // FIX-COM-006 plan D-8: the provider-call record's ask is not the amount the move expects
+  'RECORDED_ASK_MISMATCH',
 ] as const);
 export type AmountRule = (typeof AMOUNT_RULES)[number];
 
@@ -204,49 +217,39 @@ export function requireApprovedPrice(
 }
 
 /**
- * Decision D-5 (invariant 6; specification section 17). Returns the fact when its outcome is the one
- * the move records; otherwise refuses and nothing moves. Order: an unknown outcome is never
- * established; a confirmed or declined outcome must name a provider-backed source; then it must be
- * the outcome required.
+ * Decision D-5 (invariant 6; specification section 17), since FIX-COM-006 (plan D-8) on minted
+ * evidence only. Returns the fact when its outcome is the one the move records; otherwise refuses and
+ * nothing moves. Order: an unknown outcome is never established; anything that is not evidence the
+ * payments port minted, a source of another kind, a source that does not match the evidence's origin
+ * or evidence about another subject than the move is `COMMERCE_PROVIDER_FACT_REQUIRED`; then it must
+ * be the outcome required.
  */
 export function requireFact(
   value: unknown,
   required: 'CONFIRMED' | 'DECLINED',
   operation: string,
+  subject: PaymentFactSubject,
 ): EstablishedFact {
   assertThat(isRecord(value), operation, 'fact', 'a provider fact');
   const fact = value as Record<string, unknown>;
-  const outcome = fact.outcome;
-  assertThat(
-    typeof outcome === 'string' && (PROVIDER_OUTCOMES as readonly string[]).includes(outcome),
-    operation,
-    'fact.outcome',
-    'CONFIRMED, DECLINED or UNKNOWN',
-  );
-  if (outcome === 'UNKNOWN') throw notEstablished(required, 'UNKNOWN');
+  if (fact.outcome === 'UNKNOWN') throw notEstablished(required, 'UNKNOWN');
+  const evidence = fact.evidence;
+  if (!isPaymentProviderFact(evidence)) throw new AppError(COMMERCE_PROVIDER_FACT_REQUIRED);
+  if (evidence.outcome === 'UNKNOWN') throw notEstablished(required, 'UNKNOWN');
   const source = factSource(fact.source, operation);
-  assertThat(isDate(fact.occurredAt), operation, 'fact.occurredAt', 'a valid Date');
-  const reference = fact.providerReference;
-  assertThat(
-    reference === undefined || reference === null || isProviderReference(reference),
-    operation,
-    'fact.providerReference',
-    'an opaque provider reference',
-  );
-  const amount = fact.amount;
-  assertThat(
-    amount === undefined || amount === null || isMoney(amount),
-    operation,
-    'fact.amount',
-    'a Money value',
-  );
-  if (outcome !== required) throw notEstablished(required, outcome as ProviderOutcome);
+  if (ORIGIN_OF_SOURCE[source.kind] !== evidence.origin.kind || evidence.subject !== subject) {
+    throw new AppError(COMMERCE_PROVIDER_FACT_REQUIRED);
+  }
+  if (evidence.outcome !== required) throw notEstablished(required, evidence.outcome);
+  const occurredAt = evidence.occurredAt;
+  if (occurredAt === null) throw notEstablished(required, 'UNKNOWN'); // unreachable: minted facts carry it
   return Object.freeze({
-    outcome: outcome as 'CONFIRMED' | 'DECLINED',
+    outcome: evidence.outcome,
     source,
-    occurredAt: fact.occurredAt as Date,
-    providerReference: (reference as string | null | undefined) ?? null,
-    amount: (amount as Money | null | undefined) ?? null,
+    occurredAt,
+    providerReference: evidence.providerReference,
+    amount: evidence.amount,
+    askedAmount: evidence.askedAmount,
   });
 }
 
@@ -299,6 +302,12 @@ function factSource(value: unknown, operation: string): FactSource {
  */
 export function requireFactAmount(fact: EstablishedFact, asked: Money): Money {
   const reported = reportedAmount(fact);
+  // FIX-COM-006 (FIX-COM-003 D-23 hand-off): the ask the provider-call record holds must be the ask
+  // the move expects, so a confirmation is checked against what was really asked, not a re-supplied value
+  const recorded = fact.askedAmount;
+  if (recorded !== null && (recorded.currency !== asked.currency || !equals(recorded, asked))) {
+    throw amountRefused('RECORDED_ASK_MISMATCH');
+  }
   if (reported.currency !== asked.currency || !equals(reported, asked)) {
     throw amountRefused('PROVIDER_AMOUNT_MISMATCH');
   }

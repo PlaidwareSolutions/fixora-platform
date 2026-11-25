@@ -107,17 +107,30 @@ describe('only the operations mint a change, and the saves take only a minted on
 });
 
 describe('the rules stay inside the domain', () => {
-  test('they import only own modules, @fixora/money and @fixora/platform-errors', () => {
+  // FIX-COM-006 (plan D-8): and the payments port's root entry, whose minted facts the rules accept
+  test('they import only own modules, @fixora/money, @fixora/platform-errors and @fixora/platform-payments', () => {
     for (const path of machineSources) {
       for (const match of text(path).matchAll(/from\s+'([^']+)'/g)) {
         const specifier = match[1] ?? '';
         expect(
           specifier.startsWith('.') ||
             specifier === '@fixora/money' ||
-            specifier === '@fixora/platform-errors',
+            specifier === '@fixora/platform-errors' ||
+            specifier === '@fixora/platform-payments',
           `${path}: ${specifier}`,
         ).toBe(true);
       }
+    }
+  });
+
+  test('no production source names the payments test-only entry or its fact builder', () => {
+    const production = [
+      ...sources('domain'),
+      ...sources('contracts'),
+      ...sources('infrastructure'),
+    ];
+    for (const path of production) {
+      expect(code(path), path).not.toMatch(/platform-payments\/testing|\btestPaymentFact\b/);
     }
   });
 

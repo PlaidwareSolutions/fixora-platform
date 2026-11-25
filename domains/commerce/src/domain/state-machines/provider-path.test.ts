@@ -46,85 +46,145 @@ function refusal(run: () => unknown): { readonly code: string; readonly details:
 }
 
 /** Every confirmation that writes or settles a money row, with the amount the provider must report. */
-const MONEY_CONFIRMATIONS: readonly (readonly [string, (amount: unknown) => unknown])[] = [
+const MONEY_CONFIRMATIONS: readonly (readonly [
+  string,
+  (amount: unknown, askedAmount?: unknown, outcome?: 'UNKNOWN') => unknown,
+  ReturnType<typeof usd>,
+])[] = [
   [
     'confirmAuthorization',
-    (amount) =>
+    (amount, askedAmount, outcome) =>
       confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
         appliedAt: APPLIED_AT,
         authorizations: [],
         approvedPrice: PRICE_1,
-        fact: confirmed({ amount }),
+        fact: confirmed({
+          subject: 'AUTHORIZATION',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
       }),
+    usd(10_000n),
   ],
   [
     'confirmAuthorizationAdjustment',
-    (amount) =>
+    (amount, askedAmount, outcome) =>
       confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
-        fact: confirmed({ amount }),
+        fact: confirmed({
+          subject: 'AUTHORIZATION',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
       }),
+    usd(12_000n),
   ],
   [
     'confirmCapture',
-    (amount) =>
+    (amount, askedAmount, outcome) =>
       confirmCapture(payment('CAPTURE_PENDING'), {
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [],
-        fact: confirmed({ amount }),
+        fact: confirmed({
+          subject: 'CAPTURE',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
       }),
+    usd(10_000n),
   ],
   [
     'completeRefund',
-    (amount) =>
+    (amount, askedAmount, outcome) =>
       completeRefund(payment('CAPTURED'), {
         appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(4_000n))],
         refundId: refund(usd(4_000n)).id,
-        fact: confirmed({ amount }),
+        fact: confirmed({
+          subject: 'REFUND',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
       }),
+    usd(4_000n),
   ],
   [
     'openDispute',
-    (amount) =>
+    (amount, askedAmount, outcome) =>
       openDispute(payment('CAPTURED'), {
         appliedAt: APPLIED_AT,
         disputes: [],
         captures: [capture()],
         amount: usd(5_000n),
         providerReference: 'dp_TEST_1',
-        fact: confirmed({ amount }),
+        fact: confirmed({
+          subject: 'DISPUTE',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
       }),
+    usd(5_000n),
   ],
   [
     'confirmPayoutRelease',
-    (amount) => confirmPayoutRelease(payout('RELEASE_PENDING'), { fact: confirmed({ amount }) }),
+    (amount, askedAmount, outcome) =>
+      confirmPayoutRelease(payout('RELEASE_PENDING'), {
+        fact: confirmed({
+          subject: 'PAYOUT_RELEASE',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
+      }),
+    usd(8_700n),
   ],
   [
     'confirmPayoutPaid',
-    (amount) => confirmPayoutPaid(payout('RELEASED'), { fact: confirmed({ amount }) }),
+    (amount, askedAmount, outcome) =>
+      confirmPayoutPaid(payout('RELEASED'), {
+        fact: confirmed({
+          subject: 'PAYOUT_PAID',
+          amount,
+          askedAmount,
+          ...(outcome === undefined ? {} : { outcome }),
+        }),
+      }),
+    usd(8_700n),
   ],
 ];
 
 describe('review M1: a confirmation that writes a money row must report the provider amount', () => {
+  // FIX-COM-006 (ADR-0019 PC-7): the payments port cannot mint a confirmation without the provider's
+  // amount; what it delivers in place of an ambiguous answer is an UNKNOWN fact, never established
   test.each(MONEY_CONFIRMATIONS)(
-    '%s: a fact with no amount is not established, and asks for reconciliation',
+    '%s: no confirmation without an amount can be built; the UNKNOWN fact in its place asks for reconciliation',
     (_name, run) => {
-      for (const amount of [undefined, null]) {
-        expect(refusal(() => run(amount))).toEqual({
-          code: 'COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED',
-          details: {
-            required: 'CONFIRMED',
-            outcome: 'CONFIRMED',
-            missing: 'AMOUNT',
-            reconciliation_required: true,
-          },
-        });
-      }
+      for (const amount of [undefined, null]) expect(() => run(amount)).toThrow(TypeError);
+      expect(refusal(() => run(null, undefined, 'UNKNOWN'))).toEqual({
+        code: 'COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED',
+        details: { required: 'CONFIRMED', outcome: 'UNKNOWN', reconciliation_required: true },
+      });
+    },
+  );
+
+  // FIX-COM-006 (FIX-COM-003 D-23 hand-off): the confirmation is checked against the recorded ask
+  test.each(MONEY_CONFIRMATIONS)(
+    '%s: a recorded ask other than the amount the move expects is RECORDED_ASK_MISMATCH',
+    (_name, run, expected) => {
+      expect(refusal(() => run(expected, usd(2n)))).toEqual({
+        code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
+        details: { rule: 'RECORDED_ASK_MISMATCH', reconciliation_required: true },
+      });
+      expect(() => run(expected, expected)).not.toThrow();
     },
   );
 
@@ -141,7 +201,7 @@ describe('review M1: a confirmation that writes a money row must report the prov
         appliedAt: APPLIED_AT,
         authorizations: [],
         approvedPrice: PRICE_1,
-        fact: confirmed({ amount: usd(10_000n) }),
+        fact: confirmed({ subject: 'AUTHORIZATION', amount: usd(10_000n) }),
       }),
     );
     expect(held.authorization.amount).toEqual(usd(10_000n));
@@ -150,7 +210,7 @@ describe('review M1: a confirmation that writes a money row must report the prov
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [],
-        fact: confirmed({ amount: usd(10_000n) }),
+        fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
       }),
     );
     expect(captured.capture.amount).toEqual(usd(10_000n));
@@ -158,11 +218,18 @@ describe('review M1: a confirmation that writes a money row must report the prov
 
   test('a declined fact needs no amount (nothing is written but the state)', () => {
     expect(
-      applied(failAuthorization(payment('AUTHORIZATION_PENDING'), { fact: declined() })).change
-        .state,
+      applied(
+        failAuthorization(payment('AUTHORIZATION_PENDING'), {
+          fact: declined({ subject: 'AUTHORIZATION' }),
+        }),
+      ).change.state,
     ).toBe('AUTH_FAILED');
     expect(
-      applied(failPayoutRelease(payout('RELEASE_PENDING'), { fact: declined() })).change.state,
+      applied(
+        failPayoutRelease(payout('RELEASE_PENDING'), {
+          fact: declined({ subject: 'PAYOUT_RELEASE' }),
+        }),
+      ).change.state,
     ).toBe('FAILED');
   });
 });
@@ -183,7 +250,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         captures: [capture()],
         amount: usd(10_001n),
         providerReference: 'dp_TEST_1',
-        fact: confirmed({ amount: usd(10_001n) }),
+        fact: confirmed({ subject: 'DISPUTE', amount: usd(10_001n) }),
       }),
   ],
   [
@@ -196,7 +263,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         captures: [capture()],
         amount: usd(1_000n),
         providerReference: 'dp_TEST_1',
-        fact: confirmed({ amount: usd(1_000n) }),
+        fact: confirmed({ subject: 'DISPUTE', amount: usd(1_000n) }),
       }),
   ],
   [
@@ -208,7 +275,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         captures: [capture()],
         refunds: [refund(usd(4_000n))],
         refundId: refund(usd(4_000n)).id,
-        fact: confirmed({ amount: usd(4_000n) }),
+        fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
       }),
   ],
   [
@@ -220,7 +287,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         captures: [capture()],
         refunds: [],
         refundId: REFUND_2,
-        fact: confirmed({ amount: usd(4_000n) }),
+        fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
       }),
   ],
   [
@@ -231,7 +298,11 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [capture()],
-        fact: confirmed({ amount: usd(10_000n), providerReference: 'ch_OTHER' }),
+        fact: confirmed({
+          subject: 'CAPTURE',
+          amount: usd(10_000n),
+          providerReference: 'ch_OTHER',
+        }),
       }),
   ],
   [
@@ -242,7 +313,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [capture()],
-        fact: confirmed({ amount: usd(9_000n) }),
+        fact: confirmed({ subject: 'CAPTURE', amount: usd(9_000n) }),
       }),
   ],
   [
@@ -253,7 +324,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: { scopeVersionId: V2, amount: usd(10_000n) },
-        fact: confirmed({ amount: usd(10_000n) }),
+        fact: confirmed({ subject: 'AUTHORIZATION', amount: usd(10_000n) }),
       }),
   ],
   [
@@ -264,13 +335,13 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         appliedAt: APPLIED_AT,
         authorizations: [],
         approvedPrice: PRICE_1,
-        fact: confirmed({ amount: usd(10_000n) }),
+        fact: confirmed({ subject: 'AUTHORIZATION', amount: usd(10_000n) }),
       }),
   ],
   [
     'failAuthorization: a decline before any authorization was asked',
     'COMMERCE_INVALID_STATE_TRANSITION',
-    () => failAuthorization(payment('CREATED'), { fact: declined() }),
+    () => failAuthorization(payment('CREATED'), { fact: declined({ subject: 'AUTHORIZATION' }) }),
   ],
   [
     'failAuthorization: a decline from no provider source',
@@ -288,7 +359,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         appliedAt: APPLIED_AT,
         disputes: [],
         disputeId: dispute().id,
-        fact: confirmed(),
+        fact: confirmed({ subject: 'DISPUTE' }),
       }),
   ],
   [
@@ -296,24 +367,33 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
     'COMMERCE_PRECONDITION_NOT_MET',
     () =>
       confirmPayoutPaid(payout('RELEASED', { providerPayoutReference: 'po_RECORDED' }), {
-        fact: confirmed({ amount: usd(8_700n), providerReference: 'po_OTHER' }),
+        fact: confirmed({
+          subject: 'PAYOUT_PAID',
+          amount: usd(8_700n),
+          providerReference: 'po_OTHER',
+        }),
       }),
   ],
   [
     'confirmPayoutPaid: a payout paid before it was released',
     'COMMERCE_INVALID_STATE_TRANSITION',
     () =>
-      confirmPayoutPaid(payout('RELEASE_PENDING'), { fact: confirmed({ amount: usd(8_700n) }) }),
+      confirmPayoutPaid(payout('RELEASE_PENDING'), {
+        fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n) }),
+      }),
   ],
   [
     'confirmPayoutRelease: a release confirmed while the payout is held',
     'COMMERCE_INVALID_STATE_TRANSITION',
-    () => confirmPayoutRelease(payout('HOLD'), { fact: confirmed({ amount: usd(8_700n) }) }),
+    () =>
+      confirmPayoutRelease(payout('HOLD'), {
+        fact: confirmed({ subject: 'PAYOUT_RELEASE', amount: usd(8_700n) }),
+      }),
   ],
   [
     'failPayoutRelease: a declined release on a paid payout',
     'COMMERCE_INVALID_STATE_TRANSITION',
-    () => failPayoutRelease(payout('PAID'), { fact: declined() }),
+    () => failPayoutRelease(payout('PAID'), { fact: declined({ subject: 'PAYOUT_RELEASE' }) }),
   ],
 ];
 
@@ -348,7 +428,7 @@ describe('review M2: every refusal on a provider path asks for reconciliation', 
       expect(
         applied(
           confirmPayoutPaid(recorded, {
-            fact: confirmed({ amount: usd(8_700n), providerReference }),
+            fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n), providerReference }),
           }),
         ).change.state,
       ).toBe('PAID');
@@ -371,7 +451,7 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
           appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           approvedPrice: PRICE_1,
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(10_000n) }),
+          fact: confirmed({ subject: 'AUTHORIZATION', source: OTHER_EVENT, amount: usd(10_000n) }),
         }),
     ],
     [
@@ -384,7 +464,7 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
             authorization(2, { scopeVersionId: V2, amount: usd(12_000n) }),
           ],
           approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(12_000n) }),
+          fact: confirmed({ subject: 'AUTHORIZATION', source: OTHER_EVENT, amount: usd(12_000n) }),
         }),
     ],
     [
@@ -394,7 +474,7 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
           appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           captures: [capture()],
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(10_000n) }),
+          fact: confirmed({ subject: 'CAPTURE', source: OTHER_EVENT, amount: usd(10_000n) }),
         }),
     ],
     [
@@ -405,7 +485,7 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
           captures: [capture()],
           refunds: [refund(usd(4_000n), 'COMPLETED')],
           refundId: refund(usd(4_000n)).id,
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(4_000n) }),
+          fact: confirmed({ subject: 'REFUND', source: OTHER_EVENT, amount: usd(4_000n) }),
         }),
     ],
     [
@@ -417,7 +497,7 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
           disputes: [dispute()],
           amount: usd(5_000n),
           providerReference: 'dp_TEST_1',
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(5_000n) }),
+          fact: confirmed({ subject: 'DISPUTE', source: OTHER_EVENT, amount: usd(5_000n) }),
         }),
     ],
     [
@@ -427,32 +507,39 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
           appliedAt: APPLIED_AT,
           disputes: [dispute('RESOLVED')],
           disputeId: dispute().id,
-          fact: confirmed({ source: OTHER_EVENT }),
+          fact: confirmed({ subject: 'DISPUTE', source: OTHER_EVENT }),
         }),
     ],
-    ['failAuthorization', () => failAuthorization(payment('AUTH_FAILED'), { fact: declined() })],
+    [
+      'failAuthorization',
+      () =>
+        failAuthorization(payment('AUTH_FAILED'), { fact: declined({ subject: 'AUTHORIZATION' }) }),
+    ],
     [
       'confirmPayoutRelease (released)',
       () =>
         confirmPayoutRelease(payout('RELEASED'), {
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(8_700n) }),
+          fact: confirmed({ subject: 'PAYOUT_RELEASE', source: OTHER_EVENT, amount: usd(8_700n) }),
         }),
     ],
     [
       'confirmPayoutRelease (already paid)',
       () =>
         confirmPayoutRelease(payout('PAID'), {
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(8_700n) }),
+          fact: confirmed({ subject: 'PAYOUT_RELEASE', source: OTHER_EVENT, amount: usd(8_700n) }),
         }),
     ],
     [
       'confirmPayoutPaid',
       () =>
         confirmPayoutPaid(payout('PAID'), {
-          fact: confirmed({ source: OTHER_EVENT, amount: usd(8_700n) }),
+          fact: confirmed({ subject: 'PAYOUT_PAID', source: OTHER_EVENT, amount: usd(8_700n) }),
         }),
     ],
-    ['failPayoutRelease', () => failPayoutRelease(payout('FAILED'), { fact: declined() })],
+    [
+      'failPayoutRelease',
+      () => failPayoutRelease(payout('FAILED'), { fact: declined({ subject: 'PAYOUT_RELEASE' }) }),
+    ],
   ];
 
   test.each(DUPLICATES)(
@@ -469,7 +556,11 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
           appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           captures: [capture()],
-          fact: confirmed({ amount: usd(10_000n), providerReference: 'ch_OTHER' }),
+          fact: confirmed({
+            subject: 'CAPTURE',
+            amount: usd(10_000n),
+            providerReference: 'ch_OTHER',
+          }),
         }),
       () =>
         completeRefund(payment('PARTIALLY_REFUNDED'), {
@@ -477,13 +568,20 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
           captures: [capture()],
           refunds: [refund(usd(4_000n), 'COMPLETED')],
           refundId: refund(usd(4_000n)).id,
-          fact: confirmed({ amount: usd(3_000n) }),
+          fact: confirmed({ subject: 'REFUND', amount: usd(3_000n) }),
         }),
       () =>
         confirmPayoutPaid(payout('PAID', { providerPayoutReference: 'po_RECORDED' }), {
-          fact: confirmed({ amount: usd(8_700n), providerReference: 'po_OTHER' }),
+          fact: confirmed({
+            subject: 'PAYOUT_PAID',
+            amount: usd(8_700n),
+            providerReference: 'po_OTHER',
+          }),
         }),
-      () => confirmPayoutPaid(payout('PAID'), { fact: confirmed({ amount: usd(8_000n) }) }),
+      () =>
+        confirmPayoutPaid(payout('PAID'), {
+          fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_000n) }),
+        }),
     ]) {
       expect(refusal(run).details).toMatchObject({ reconciliation_required: true });
     }
@@ -500,6 +598,7 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
         refunds: [requested],
         refundId: requested.id,
         fact: confirmed({
+          subject: 'REFUND',
           amount: usd(4_000n),
           occurredAt: new Date(requested.requestedAt.getTime() - 1000),
         }),
@@ -521,7 +620,7 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
           appliedAt: at,
           authorizations: [],
           approvedPrice: PRICE_1,
-          fact: confirmed({ amount: usd(10_000n), occurredAt: T0 }),
+          fact: confirmed({ subject: 'AUTHORIZATION', amount: usd(10_000n), occurredAt: T0 }),
         }),
       ).authorization.authorizedAt,
     ).toBe(at);
@@ -533,7 +632,7 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
           disputes: [],
           amount: usd(5_000n),
           providerReference: 'dp_TEST_1',
-          fact: confirmed({ amount: usd(5_000n), occurredAt: T0 }),
+          fact: confirmed({ subject: 'DISPUTE', amount: usd(5_000n), occurredAt: T0 }),
         }),
       ).dispute.openedAt,
     ).toBe(at);
@@ -547,7 +646,7 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
         captures: [capture()],
         refunds: [requested],
         refundId: requested.id,
-        fact: confirmed({ amount: usd(4_000n) }),
+        fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
       }),
     ).toThrow(TypeError);
     expect(() =>
@@ -555,7 +654,7 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
         appliedAt: new Date(dispute().openedAt.getTime() - 1),
         disputes: [dispute()],
         disputeId: dispute().id,
-        fact: confirmed(),
+        fact: confirmed({ subject: 'DISPUTE' }),
       }),
     ).toThrow(TypeError);
   });

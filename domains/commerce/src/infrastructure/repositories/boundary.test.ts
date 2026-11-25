@@ -27,7 +27,7 @@ describe('FIX-COM-001 D-21: the source touches only the commerce schema', () => 
     for (const { name, text } of sources) expect(boundaryFindings(text), name).toEqual([]);
   });
 
-  test('the sources import only own modules, @fixora/money, the platform and node:crypto', () => {
+  test('the sources import only own modules, @fixora/money, the platform (payments root entry included) and node:crypto', () => {
     for (const { name, text } of sources) expect(importFindings(text), name).toEqual([]);
   });
 
@@ -52,5 +52,12 @@ describe('FIX-COM-001 D-21: the source touches only the commerce schema', () => 
     expect(importFindings("import x from 'pg';")).toEqual(['pg']);
     expect(importFindings("import x from '@fixora/domain-service-execution';")).not.toEqual([]);
     expect(importFindings("import { money } from '@fixora/money';")).toEqual([]);
+    // FIX-COM-006: the payments port's root entry, never its test-only entry
+    expect(
+      importFindings("import { isPaymentProviderFact } from '@fixora/platform-payments';"),
+    ).toEqual([]);
+    expect(
+      importFindings("import { testPaymentFact } from '@fixora/platform-payments/testing';"),
+    ).not.toEqual([]);
   });
 });

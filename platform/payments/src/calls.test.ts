@@ -1,0 +1,255 @@
+import { randomUUID } from 'node:crypto';
+
+import { money } from '@fixora/money';
+import {
+  NEVER_CANCELLED,
+  PROVIDER_INVALID_RESPONSE,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
+import type { Transaction } from '@fixora/platform-database';
+import type { ErrorDefinition } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import {
+  type PaymentCallRequest,
+  claimPaymentCall,
+  completePaymentCall,
+  dispatchPaymentCall,
+  paymentCallFingerprint,
+} from './calls.js';
+import { MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
+import { INSERT_CLAIM_SQL, LOCK_CALL_SQL } from './sql.js';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  fail,
+  scriptedFailure,
+  succeed,
+} from './testing.js';
+
+/**
+ * FIX-COM-006 plan D-4 and D-5 (ADR-0019 PC-3, PC-4) without a database: every mutating method is
+ * dispatched through a claim and each provider outcome is classified. The record's statements are
+ * proven against PostgreSQL in `calls.integration.test.ts`; here a stub transaction answers the two
+ * statements a new claim sends.
+ */
+const AT = new Date('2026-11-25T10:00:00.000Z');
+const USD = (minor: bigint) => money(minor, 'USD');
+const CONTEXT = { correlationId: 'test-correlation', cancellation: NEVER_CANCELLED };
+
+function stubTransaction(): Transaction {
+  let inserted: readonly unknown[] = [];
+  return {
+    query: (sql: string, params: readonly unknown[] = []) => {
+      if (sql === INSERT_CLAIM_SQL) {
+        inserted = params;
+        return Promise.resolve({ rows: [], rowCount: 1 });
+      }
+      if (sql === LOCK_CALL_SQL) {
+        return Promise.resolve({
+          rows: [
+            {
+              operation_id: inserted[0],
+              operation: inserted[1],
+              provider: inserted[2],
+              request_fingerprint: inserted[3],
+              state: 'IN_FLIGHT',
+              attempt: 1,
+              failure_code: null,
+              provider_reference: null,
+              provider_occurred_at: null,
+              settled_by: null,
+              lease_lapsed: false,
+            },
+          ],
+          rowCount: 1,
+        });
+      }
+      return Promise.resolve({ rows: [], rowCount: 1 });
+    },
+  } as unknown as Transaction;
+}
+
+function request(operation: MutatingOperation): PaymentCallRequest {
+  const operationId = randomUUID();
+  switch (operation) {
+    case 'createCustomerReference':
+      return { operation, input: { operationId, customerId: randomUUID() } };
+    case 'createPaymentEntry':
+      return { operation, input: { operationId, customerReference: 'cus_1', currency: 'USD' } };
+    case 'authorize':
+      return {
+        operation,
+        input: {
+          operationId,
+          customerReference: 'cus_1',
+          paymentMethodReference: 'pm_1',
+          amount: USD(100n),
+        },
+      };
+    case 'adjustAuthorization':
+      return {
+        operation,
+        input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
+      };
+    case 'capture':
+      return {
+        operation,
+        input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
+      };
+    case 'refund':
+      return { operation, input: { operationId, captureReference: 'ch_1', amount: USD(50n) } };
+    case 'onboardPayee':
+      return { operation, input: { operationId, payeeOrganizationId: randomUUID() } };
+    case 'createPayout':
+      return { operation, input: { operationId, payeeReference: 'acct_1', amount: USD(90n) } };
+  }
+}
+
+function goodAnswer(operation: MutatingOperation): unknown {
+  switch (operation) {
+    case 'createCustomerReference':
+      return { customerReference: 'cus_1', occurredAt: AT };
+    case 'createPaymentEntry':
+      return {
+        kind: 'PROVIDER_HOSTED_PAGE',
+        entryReference: 'cs_1',
+        url: 'https://pay.provider.example/1',
+        expiresAt: AT,
+      };
+    case 'onboardPayee':
+      return { payeeReference: 'acct_1', onboarding: null, occurredAt: AT };
+    default:
+      return { status: 'SUCCEEDED', providerReference: 'ref_1', amount: USD(100n), occurredAt: AT };
+  }
+}
+
+async function claimed(fake: ScriptedPaymentProvider, operation: MutatingOperation) {
+  const outcome = await claimPaymentCall(stubTransaction(), {
+    provider: fake.gateway.provider,
+    call: request(operation),
+  });
+  if (outcome.kind !== 'DISPATCH') throw new Error('expected a new claim');
+  return outcome.claim;
+}
+
+const FAILURES: readonly [ErrorDefinition, string][] = [
+  [PROVIDER_UNAVAILABLE, 'PROVIDER_UNAVAILABLE'],
+  [PROVIDER_REJECTED, 'PROVIDER_REJECTED'],
+  [PROVIDER_OUTCOME_UNKNOWN, 'PROVIDER_OUTCOME_UNKNOWN'],
+  [PROVIDER_INVALID_RESPONSE, 'PROVIDER_INVALID_RESPONSE'],
+];
+
+describe('dispatch classifies every outcome of every mutating method (PC-4)', () => {
+  for (const operation of MUTATING_OPERATIONS) {
+    test(`${operation}: an answer, the four failure codes, a stray throw and a malformed answer`, async () => {
+      const fake = createScriptedPaymentProvider();
+      fake.scripts[operation].script(
+        succeed(goodAnswer(operation)),
+        ...FAILURES.map(([definition]) => scriptedFailure(definition, operation)),
+        fail(new TypeError('adapter defect after sending')),
+        succeed({ status: 'SUCCEEDED' }),
+      );
+      const first = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+      expect(first.kind).toBe('ANSWER');
+      for (const [, code] of FAILURES) {
+        const next = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+        expect(next).toMatchObject({ kind: 'FAILURE', code });
+      }
+      // a throw that is not a provider failure may have followed the send: unknown, never not-applied
+      const stray = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+      expect(stray).toMatchObject({ kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' });
+      const malformed = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+      expect(malformed).toMatchObject({ kind: 'FAILURE', code: 'PROVIDER_INVALID_RESPONSE' });
+      expect(fake.scripts[operation].remaining).toBe(0);
+      // the operation id reached the provider as sent: its idempotency key (PC-1)
+      expect(fake.sentOperationIds(operation)).toHaveLength(7);
+    });
+  }
+});
+
+describe('a claim is the only way to dispatch, once', () => {
+  test('a hand-built claim, a second dispatch of one claim and another provider are refused', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(succeed(goodAnswer('capture')));
+    const claim = await claimed(fake, 'capture');
+    await expect(dispatchPaymentCall(fake, { ...claim }, CONTEXT)).rejects.toThrow(TypeError);
+    const other = createScriptedPaymentProvider({ provider: 'other' });
+    await expect(dispatchPaymentCall(other, claim, CONTEXT)).rejects.toThrow(TypeError);
+    await dispatchPaymentCall(fake, claim, CONTEXT);
+    await expect(dispatchPaymentCall(fake, claim, CONTEXT)).rejects.toThrow(TypeError);
+    expect(fake.scripts.capture.callCount).toBe(1);
+  });
+
+  test('a cancellation signalled before dispatch sends nothing and is not applied', async () => {
+    const fake = createScriptedPaymentProvider();
+    const claim = await claimed(fake, 'authorize');
+    const outcome = await dispatchPaymentCall(fake, claim, {
+      correlationId: 'c',
+      cancellation: { aborted: true },
+    });
+    expect(outcome).toMatchObject({ kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' });
+    expect(fake.scripts.authorize.callCount).toBe(0);
+  });
+
+  test('completion takes only a dispatched call this module returned', async () => {
+    await expect(
+      completePaymentCall(stubTransaction(), {
+        kind: 'FAILURE',
+        code: 'PROVIDER_UNAVAILABLE',
+      } as never),
+    ).rejects.toThrow(TypeError);
+  });
+});
+
+describe('claim input', () => {
+  test('a malformed request is a TypeError before any statement', async () => {
+    const tx = stubTransaction();
+    const bad: unknown[] = [
+      { provider: 'Scripted', call: request('capture') },
+      { provider: 'scripted', call: { operation: 'getPaymentStatus', input: {} } },
+      {
+        provider: 'scripted',
+        call: { operation: 'capture', input: { operationId: 'not-a-uuid' } },
+      },
+      {
+        provider: 'scripted',
+        call: {
+          operation: 'capture',
+          input: { operationId: randomUUID(), authorizationReference: 'pi_1', amount: 100 },
+        },
+      },
+      {
+        provider: 'scripted',
+        call: {
+          operation: 'refund',
+          input: { operationId: randomUUID(), captureReference: 'ch_1', amount: USD(0n) },
+        },
+      },
+    ];
+    for (const input of bad)
+      await expect(claimPaymentCall(tx, input as never)).rejects.toThrow(TypeError);
+    await expect(
+      claimPaymentCall({} as never, { provider: 'scripted', call: request('capture') }),
+    ).rejects.toThrow(TypeError);
+  });
+
+  test('the fingerprint covers the provider, the operation and every input field', () => {
+    const call = request('capture');
+    const same = paymentCallFingerprint('scripted', call);
+    expect(paymentCallFingerprint('scripted', { ...call })).toBe(same);
+    expect(paymentCallFingerprint('other', call)).not.toBe(same);
+    expect(
+      paymentCallFingerprint('scripted', {
+        operation: 'capture',
+        input: {
+          ...(call.input as { operationId: string; authorizationReference: string }),
+          amount: USD(151n),
+        },
+      }),
+    ).not.toBe(same);
+    expect(same).toMatch(/^[0-9a-f]{64}$/);
+  });
+});

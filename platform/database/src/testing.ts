@@ -41,6 +41,9 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // *_payment-provider-calls.sql (FIX-COM-006; ADR-0019), the amounts before the calls they reference
+  'platform.payment_provider_call_amounts',
+  'platform.payment_provider_calls',
   // 0059_engagement-foundation.sql (FIX-ENG-001), referencing tables before the tables they reference
   'engagement.aggregate_operations',
   'engagement.reviews',
@@ -507,11 +510,15 @@ export function createDatabaseTestAdmin(
 /**
  * The `platform` tables a domain transaction may also write (ADR-0011 T1): the audit, outbox and
  * idempotency rows; processed-event markers live in `platform.idempotency_records` (FIX-EVT-004).
+ * Since FIX-COM-006 the provider-call record of ADR-0019 (PC-2) is idempotency rows too: a domain's
+ * transaction completes its provider call and applies the fact together (PC-4).
  */
 export const T1_PLATFORM_TABLES: readonly string[] = Object.freeze([
   'platform.audit_events',
   'platform.idempotency_records',
   'platform.outbox_events',
+  'platform.payment_provider_call_amounts',
+  'platform.payment_provider_calls',
 ]);
 
 /** What one committed transaction wrote: every table with an inserted, updated or deleted tuple. */
