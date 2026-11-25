@@ -114,7 +114,7 @@ As the Wave 0 platform requirement files and the Wave 3 to Wave 5 domain files: 
 
 ## Note 2026-11-25 (FIX-COM-006 Part 1, deviation recorded)
 
-- **Data Changes.** This file says "None in Part 1". Part 1 adds one migration, `00XX_payment-provider-calls.sql` (the provider-call record of ADR-0019, Proposed: `platform.payment_provider_calls` and `platform.payment_provider_call_amounts`), and two deferred retention classes. The record is the content of the OD-W6-24 ADR this file names as Part 1's precondition and of the FIX-COM-003 hand-off items above, so it could not wait for Part 2. Expand only; nothing deleted. Recorded in `docs/implementation/FIX-COM-006-plan.md` (D-5, section 11).
+- **Data Changes.** This file says "None in Part 1". Part 1 adds one migration, `0065_payment-provider-calls.sql` (the provider-call record of ADR-0019, Proposed: `platform.payment_provider_calls` and `platform.payment_provider_call_amounts`), and two deferred retention classes. The record is the content of the OD-W6-24 ADR this file names as Part 1's precondition and of the FIX-COM-003 hand-off items above, so it could not wait for Part 2. Expand only; nothing deleted. Recorded in `docs/implementation/FIX-COM-006-plan.md` (D-5, section 11).
 - **Order.** Part 1 was built to ADR-0019 while it is Proposed. The ADR asks the owner to accept that order; nothing merges before the decision.
 
 ## Note 2026-11-25 (FIX-COM-006 Part 1, final check)

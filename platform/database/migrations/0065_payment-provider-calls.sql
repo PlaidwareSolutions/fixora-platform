@@ -1,4 +1,4 @@
--- 00XX_payment-provider-calls.sql (FIX-COM-006)
+-- 0065_payment-provider-calls.sql (FIX-COM-006)
 -- owner: platform
 --
 -- The provider-call record of ADR-0019 (Proposed; OD-W6-24), PC-2 to PC-6 and PC-8, written only by
