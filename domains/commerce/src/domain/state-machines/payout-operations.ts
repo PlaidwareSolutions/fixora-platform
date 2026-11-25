@@ -17,11 +17,14 @@ import {
   assertPayment,
   assertPayout,
   moveTarget,
+  onProviderPath,
+  precondition,
   record,
   requireFact,
   requireFactAmount,
   requirePerson,
 } from './common.js';
+import { mintChange } from './changes.js';
 import { PAYOUT_MACHINE, type PayoutOperation } from './transitions.js';
 
 /**
@@ -33,7 +36,9 @@ import { PAYOUT_MACHINE, type PayoutOperation } from './transitions.js';
 /**
  * The payout release rule (OD-W6-07; FD-10): versioned governed configuration (ADR-0010) the caller
  * reads and passes in. None exists today, so nothing is eligible: no window, sign-off requirement or
- * default is assumed. The review period runs from the completion instant.
+ * default is assumed. PROVISIONAL (review m5): OD-W6-07 and FD-10 are undecided, including what the
+ * review period runs from; this reading takes the completion instant, and the shape is replaced when
+ * they are decided.
  */
 export interface PayoutReleaseRule {
   readonly policyName: string;
@@ -225,6 +230,8 @@ function requireEligible(
 
 export interface PayoutResult {
   readonly change: PayoutChange;
+  /** The root version the operation read: the save compares it. */
+  readonly expectedVersion: number;
   readonly transitions: readonly TransitionRecord[];
 }
 
@@ -237,7 +244,14 @@ function move(payout: Payout, operation: PayoutOperation, fact?: EstablishedFact
       ? { providerPayoutReference: fact.providerReference }
       : {};
   return Object.freeze({
-    change: Object.freeze({ id: payout.id, version: payout.version, state: to, ...reference }),
+    change: mintChange({
+      id: payout.id,
+      version: payout.version,
+      from: payout.state,
+      state: to,
+      ...reference,
+    }),
+    expectedVersion: payout.version,
     transitions: Object.freeze([record(PAYOUT_MACHINE, operation, payout, payout.state, to, fact)]),
   });
 }
@@ -297,10 +311,21 @@ function providerMove(
 ): PayoutResult {
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  moveTarget(PAYOUT_MACHINE, payout.state, operation);
-  const fact = requireFact(input.fact, required, operation);
-  if (required === 'CONFIRMED') requireFactAmount(fact, payout.amount);
-  return move(payout, operation, fact);
+  return onProviderPath(() => {
+    moveTarget(PAYOUT_MACHINE, payout.state, operation);
+    const fact = requireFact(input.fact, required, operation);
+    // review M1: a confirmation must report the amount paid out, equal to the payout's
+    if (required === 'CONFIRMED') requireFactAmount(fact, payout.amount);
+    // review m3: a fact about another payout object than the one recorded is not this payout's
+    if (
+      fact.providerReference !== null &&
+      payout.providerPayoutReference !== null &&
+      fact.providerReference !== payout.providerPayoutReference
+    ) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
+    }
+    return move(payout, operation, fact);
+  });
 }
 
 /** A confirmed provider fact: the payout is released (its provider reference written once). */

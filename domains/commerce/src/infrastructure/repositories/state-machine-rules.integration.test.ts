@@ -1,4 +1,4 @@
-import { basisPoints } from '@fixora/money';
+import { type Money, basisPoints } from '@fixora/money';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
@@ -15,6 +15,7 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmCapture,
+  openDispute,
   prepareAuthorizationAdjustment,
   preparePayment,
   prepareRefund,
@@ -49,7 +50,8 @@ import { payoutRepository as payouts } from './payout-repository.js';
  * version (section 13): of two racing confirmations exactly one commits.
  */
 
-const fact = (minute: number, providerReference?: string): ProviderFact =>
+/** A confirmed provider fact reporting `amount` (review M1: a money confirmation names its amount). */
+const fact = (minute: number, amount?: Money, providerReference?: string): ProviderFact =>
   Object.freeze({
     outcome: 'CONFIRMED',
     source: Object.freeze({
@@ -57,6 +59,7 @@ const fact = (minute: number, providerReference?: string): ProviderFact =>
       providerReference: `pr_TEST_${String(minute)}`,
     }),
     occurredAt: later(minute),
+    ...(amount === undefined ? {} : { amount }),
     ...(providerReference === undefined ? {} : { providerReference }),
   });
 
@@ -90,7 +93,10 @@ describe('FIX-COM-003: the rules with the repositories', () => {
     const { payment, payer } = await newPayment(tx);
     const asked = requestAuthorization(payment, { actor: payer, approvedPrice: price });
     const pending = await payments.savePayment(tx, asked.change);
-    const done = confirmAuthorization(pending, { approvedPrice: price, fact: fact(1) });
+    const done = confirmAuthorization(pending, {
+      approvedPrice: price,
+      fact: fact(1, price.amount),
+    });
     const saved = await payments.savePayment(tx, done.change);
     const held = await payments.appendAuthorization(
       tx,
@@ -120,12 +126,14 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       const raise = confirmAuthorizationAdjustment(payment, {
         authorizations,
         approvedPrice: v2,
-        fact: fact(2),
+        fact: fact(2, v2.amount),
       });
+      // a child-only operation still saves the root first under the version read (review M4)
+      const kept = await payments.savePayment(tx, raise.change);
       const raised = await payments.appendAuthorization(
         tx,
-        payment.id,
-        payment.version,
+        kept.id,
+        kept.version,
         raise.authorization,
       );
       expect(raised.authorization.sequenceNumber).toBe(2);
@@ -144,7 +152,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       const captured = confirmCapture(current, {
         authorizations: holds,
         captures: [],
-        fact: fact(3),
+        fact: fact(3, v2.amount),
       });
       current = await payments.savePayment(tx, captured.change);
       const recorded = await payments.recordCapture(
@@ -180,20 +188,15 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           amount: usd(minor),
           requestedAt: later(minute),
         });
-        const requested = await payments.requestRefund(
-          tx,
-          current.id,
-          current.version,
-          asked.refund,
-        );
-        current = { ...current, version: requested.rootVersion };
+        const root = await payments.savePayment(tx, asked.change);
+        const requested = await payments.requestRefund(tx, root.id, root.version, asked.refund);
+        current = await reload(tx, current.id);
         const done = completeRefund(current, {
           captures,
           refunds: await payments.listRefunds(tx, current.id),
           refundId: requested.refund.id,
-          fact: fact(minute),
+          fact: fact(minute, usd(minor)),
         });
-        if (done.change === null) throw new Error('expected a move');
         current = await payments.savePayment(tx, done.change);
         await payments.completeRefund(tx, current.id, current.version, done.completion);
         current = await reload(tx, current.id);
@@ -222,7 +225,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       const captured = confirmCapture(payment, {
         authorizations: holds,
         captures: [],
-        fact: fact(2),
+        fact: fact(2, price.amount),
       });
       payment = await payments.savePayment(tx, captured.change);
       const recorded = await payments.recordCapture(
@@ -301,9 +304,12 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       );
       payout = await payouts.savePayout(
         tx,
-        confirmPayoutRelease(payout, { fact: fact(6, 'po_TEST_1') }).change,
+        confirmPayoutRelease(payout, { fact: fact(6, usd(8_700n), 'po_TEST_1') }).change,
       );
-      payout = await payouts.savePayout(tx, confirmPayoutPaid(payout, { fact: fact(7) }).change);
+      payout = await payouts.savePayout(
+        tx,
+        confirmPayoutPaid(payout, { fact: fact(7, usd(8_700n), 'po_TEST_1') }).change,
+      );
       return payout;
     });
     expect(result.state).toBe('PAID');
@@ -335,7 +341,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
             const done = confirmCapture(seen.payment, {
               authorizations: seen.holds,
               captures: [],
-              fact: fact(minute),
+              fact: fact(minute, price.amount),
             });
             const saved = await payments.savePayment(tx, done.change);
             return payments.recordCapture(tx, saved.id, saved.version, done.capture);
@@ -382,5 +388,129 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       }),
     );
     expect(error.code).toBe('COMMERCE_LIVE_PAYMENT_EXISTS');
+  });
+
+  /** A payment captured for `price` (10,000), committed, through the rules. */
+  async function captured(): Promise<string> {
+    const price = { scopeVersionId: newId(), amount: usd(10_000n) };
+    return inTx(async (tx) => {
+      const { payment } = await authorized(tx, price);
+      const holds = await payments.listAuthorizations(tx, payment.id);
+      const pending = await payments.savePayment(
+        tx,
+        requestCapture(payment, {
+          actor: staff,
+          authorizations: holds,
+          currentApprovedPrice: price,
+          amount: price.amount,
+        }).change,
+      );
+      const done = confirmCapture(pending, {
+        authorizations: holds,
+        captures: [],
+        fact: fact(2, price.amount),
+      });
+      const saved = await payments.savePayment(tx, done.change);
+      await payments.recordCapture(tx, saved.id, saved.version, done.capture);
+      return saved.id;
+    });
+  }
+
+  /** The root, then its children, read in one transaction (review M4 write order). */
+  const readCaptured = (id: string) =>
+    inTx(async (tx) => ({
+      payment: await reload(tx, id),
+      captures: await payments.listCaptures(tx, id),
+      refunds: await payments.listRefunds(tx, id),
+    }));
+
+  test('two partial refunds whose sum exceeds the capture race: exactly one commits (review M4)', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const id = await captured();
+      const seen = await readCaptured(id);
+      const outcomes = await Promise.allSettled(
+        [4, 5].map((minute) =>
+          db().transaction(async (tx) => {
+            const asked = prepareRefund(seen.payment, {
+              actor: staff,
+              captures: seen.captures,
+              refunds: seen.refunds,
+              amount: usd(6_000n),
+              requestedAt: later(minute),
+            });
+            const root = await payments.savePayment(tx, asked.change);
+            return payments.requestRefund(tx, root.id, root.version, asked.refund);
+          }),
+        ),
+      );
+      expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+      const loser = outcomes.find((o) => o.status === 'rejected');
+      expect(isAppError(loser?.reason) && loser.reason.code).toBe('VERSION_CONFLICT');
+      const after = await readCaptured(id);
+      expect(after.refunds).toHaveLength(1);
+      expect(after.refunds[0]?.amount).toEqual(usd(6_000n));
+    }
+  });
+
+  test('a refund request racing a dispute: exactly one commits, the other writes nothing (review M4)', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const id = await captured();
+      const seen = await readCaptured(id);
+      const refundRun = db().transaction(async (tx) => {
+        const asked = prepareRefund(seen.payment, {
+          actor: staff,
+          captures: seen.captures,
+          refunds: seen.refunds,
+          amount: usd(3_000n),
+          requestedAt: later(4),
+        });
+        const root = await payments.savePayment(tx, asked.change);
+        return payments.requestRefund(tx, root.id, root.version, asked.refund);
+      });
+      const disputeRun = db().transaction(async (tx) => {
+        const opened = openDispute(seen.payment, {
+          captures: seen.captures,
+          amount: usd(10_000n),
+          providerReference: `dp_RACE_${newId()}`,
+          fact: fact(4, usd(10_000n)),
+        });
+        const root = await payments.savePayment(tx, opened.change);
+        return payments.openDispute(tx, root.id, root.version, opened.dispute);
+      });
+      const outcomes = await Promise.allSettled([refundRun, disputeRun]);
+      expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+      const loser = outcomes.find((o) => o.status === 'rejected');
+      expect(isAppError(loser?.reason) && loser.reason.code).toBe('VERSION_CONFLICT');
+      const after = await inTx(async (tx) => ({
+        payment: await reload(tx, id),
+        refunds: await payments.listRefunds(tx, id),
+        disputes: await payments.listDisputes(tx, id),
+      }));
+      const refundWon = outcomes[0].status === 'fulfilled';
+      expect(after.payment.state).toBe(refundWon ? 'CAPTURED' : 'DISPUTED');
+      expect(after.refunds).toHaveLength(refundWon ? 1 : 0);
+      expect(after.disputes).toHaveLength(refundWon ? 0 : 1);
+    }
+  });
+
+  test('a minted change is applied only to a row still in its from-state (review M3)', async () => {
+    const id = await captured();
+    const seen = await readCaptured(id);
+    // a change minted from a payment object whose state was misread: same id and version, other state
+    const misread = prepareRefund(
+      { ...seen.payment, state: 'PARTIALLY_REFUNDED' },
+      {
+        actor: staff,
+        captures: seen.captures,
+        refunds: [],
+        amount: usd(1_000n),
+        requestedAt: later(4),
+      },
+    );
+    const error = await appRejection(inTx((tx) => payments.savePayment(tx, misread.change)));
+    expect(error.code).toBe('COMMERCE_WRITE_CONFLICT');
+    const after = await readCaptured(id);
+    expect(after.payment.state).toBe('CAPTURED');
+    expect(after.payment.version).toBe(seen.payment.version);
   });
 });

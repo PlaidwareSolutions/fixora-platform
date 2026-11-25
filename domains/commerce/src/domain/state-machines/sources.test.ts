@@ -65,6 +65,47 @@ describe('the rules are the only code that picks a payment or payout state', () 
   });
 });
 
+/** Review M3 (decision D-21): only the operations mint a change; the test helper never ships. */
+const MINT = /\bmintChange\b/;
+const TEST_MINT = /minted\.test-support|\btestChange\b/;
+
+describe('only the operations mint a change, and the saves take only a minted one (D-21)', () => {
+  const production = [...sources('domain'), ...sources('contracts'), ...sources('infrastructure')];
+
+  test('no production source names mintChange except the operations and changes.ts', () => {
+    const allowed = /\/state-machines\/(changes|payment-operations|payout-operations)\.ts$/;
+    expect(production.filter((p) => allowed.test(p))).toHaveLength(3);
+    for (const path of production) {
+      if (allowed.test(path)) continue;
+      expect(text(path), path).not.toMatch(MINT);
+    }
+  });
+
+  test('no production source names the test-only minting helper, by any import syntax', () => {
+    for (const path of production) expect(code(path), path).not.toMatch(TEST_MINT);
+  });
+
+  test('savePayment and savePayout check the minted change and the from-state', () => {
+    for (const name of ['payment-repository.ts', 'payout-repository.ts']) {
+      const repository = text(`${root}infrastructure/repositories/${name}`);
+      expect(repository, name).toMatch(/isMintedChange\(next\)/);
+      expect(repository, name).toMatch(/AND version = \$4 AND state = \$5 RETURNING version/);
+    }
+  });
+
+  test('the scans catch their plants', () => {
+    for (const plant of [
+      "import { testChange } from '../minted.test-support.js';",
+      "const m = await import('./minted.test-support.js');",
+      "export * from './minted.test-support.js';",
+      'testChange({})',
+    ]) {
+      expect(plant).toMatch(TEST_MINT);
+    }
+    expect("import { mintChange } from './changes.js';").toMatch(MINT);
+  });
+});
+
 describe('the rules stay inside the domain', () => {
   test('they import only own modules, @fixora/money and @fixora/platform-errors', () => {
     for (const path of machineSources) {

@@ -111,6 +111,7 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 - **Options.** (A) Eligibility = the conditions above; release by a person in the alpha; no automatic release. (B) A founder-named window after which eligible payouts release automatically on a founder-named schedule. (C) Payout only after sign-off (needs FIX-HO-014, Wave 7).
 - **Recommendation.** A for the alpha; B before the paid pilot with the founder's numbers.
 - **Placeholder until decided (fails closed).** No window is assumed; nothing releases automatically; an open claim, dispute or hold always blocks.
+- **Built by FIX-COM-003 (2026-11-25), provisional.** The payout eligibility rule takes a release rule version shaped `{ policyName, policyVersion, requireCustomerSignoff, reviewPeriodSeconds }`, the period read from the completion instant. The shape is provisional: what the review period runs from (completion, sign-off or something else) is part of this decision and is not decided; the shape is replaced when it is. With no rule version nothing is eligible.
 
 ### OD-W6-08 Interim fallback for payment and payout exceptions, and who may move money (founder (sequence; money); precedent OD-W5-02)
 
@@ -329,7 +330,7 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-COM-003-03 States the specification gives no exit or no source (founder, with counsel for disputes; raised by the FIX-COM-003 plan; links OD-W6-06, OD-W6-07, OD-W6-13, FD-11 F-6)
 
-- **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
+- **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a refund the provider completes after the payment became `DISPUTED` (no arrow leaves `DISPUTED`; the completion is refused and reaches reconciliation), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
 - **Why.** Outline A-1 and A-2: FIX-COM-003 builds the specification's machines exactly and invents no state or arrow.
 - **Blocks.** Automated handling of each case; live money. Not FIX-COM-002's happy paths.
 - **Options.** Per case, a dated amendment adding the arrow its decided rule needs (for example `CAPTURE_PENDING -> AUTHORIZED` after a declined capture, `FAILED -> RELEASE_PENDING` for a retry), or leaving the case to a person.

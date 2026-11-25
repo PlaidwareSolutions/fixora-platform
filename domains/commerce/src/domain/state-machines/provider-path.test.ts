@@ -1,0 +1,307 @@
+import { isAppError } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import {
+  PRICE_1,
+  REFUND_2,
+  T0,
+  V2,
+  authorization,
+  capture,
+  confirmed,
+  declined,
+  dispute,
+  payment,
+  payout,
+  refund,
+  usd,
+} from './fixtures.test-support.js';
+import {
+  completeRefund,
+  confirmAuthorization,
+  confirmAuthorizationAdjustment,
+  confirmCapture,
+  failAuthorization,
+  openDispute,
+  resolveDispute,
+} from './payment-operations.js';
+import { confirmPayoutPaid, confirmPayoutRelease, failPayoutRelease } from './payout-operations.js';
+
+/**
+ * The provider path after review (FIX-COM-003 review M1, M2, m1, m3): a confirmation that writes a
+ * money row must report the provider's amount, and every refusal of an operation that applies a
+ * provider fact asks for reconciliation, because the provider has acted and Fixora has not followed.
+ */
+
+function refusal(run: () => unknown): { readonly code: string; readonly details: unknown } {
+  try {
+    run();
+  } catch (error) {
+    if (isAppError(error)) return { code: error.code, details: error.details };
+    throw error;
+  }
+  throw new Error('expected a refusal');
+}
+
+/** Every confirmation that writes or settles a money row, with the amount the provider must report. */
+const MONEY_CONFIRMATIONS: readonly (readonly [string, (amount: unknown) => unknown])[] = [
+  [
+    'confirmAuthorization',
+    (amount) =>
+      confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+        approvedPrice: PRICE_1,
+        fact: confirmed({ amount }),
+      }),
+  ],
+  [
+    'confirmAuthorizationAdjustment',
+    (amount) =>
+      confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
+        authorizations: [authorization(1)],
+        approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
+        fact: confirmed({ amount }),
+      }),
+  ],
+  [
+    'confirmCapture',
+    (amount) =>
+      confirmCapture(payment('CAPTURE_PENDING'), {
+        authorizations: [authorization(1)],
+        captures: [],
+        fact: confirmed({ amount }),
+      }),
+  ],
+  [
+    'completeRefund',
+    (amount) =>
+      completeRefund(payment('CAPTURED'), {
+        captures: [capture()],
+        refunds: [refund(usd(4_000n))],
+        refundId: refund(usd(4_000n)).id,
+        fact: confirmed({ amount }),
+      }),
+  ],
+  [
+    'openDispute',
+    (amount) =>
+      openDispute(payment('CAPTURED'), {
+        captures: [capture()],
+        amount: usd(5_000n),
+        providerReference: 'dp_TEST_1',
+        fact: confirmed({ amount }),
+      }),
+  ],
+  [
+    'confirmPayoutRelease',
+    (amount) => confirmPayoutRelease(payout('RELEASE_PENDING'), { fact: confirmed({ amount }) }),
+  ],
+  [
+    'confirmPayoutPaid',
+    (amount) => confirmPayoutPaid(payout('RELEASED'), { fact: confirmed({ amount }) }),
+  ],
+];
+
+describe('review M1: a confirmation that writes a money row must report the provider amount', () => {
+  test.each(MONEY_CONFIRMATIONS)(
+    '%s: a fact with no amount is not established, and asks for reconciliation',
+    (_name, run) => {
+      for (const amount of [undefined, null]) {
+        expect(refusal(() => run(amount))).toEqual({
+          code: 'COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED',
+          details: {
+            required: 'CONFIRMED',
+            outcome: 'CONFIRMED',
+            missing: 'AMOUNT',
+            reconciliation_required: true,
+          },
+        });
+      }
+    },
+  );
+
+  test.each(MONEY_CONFIRMATIONS)('%s: another amount is PROVIDER_AMOUNT_MISMATCH', (_name, run) => {
+    expect(refusal(() => run(usd(1n)))).toEqual({
+      code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
+      details: { rule: 'PROVIDER_AMOUNT_MISMATCH', reconciliation_required: true },
+    });
+  });
+
+  test('the rows record the amount the provider reported', () => {
+    const held = confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+      approvedPrice: PRICE_1,
+      fact: confirmed({ amount: usd(10_000n) }),
+    });
+    expect(held.authorization.amount).toEqual(usd(10_000n));
+    const captured = confirmCapture(payment('CAPTURE_PENDING'), {
+      authorizations: [authorization(1)],
+      captures: [],
+      fact: confirmed({ amount: usd(10_000n) }),
+    });
+    expect(captured.capture.amount).toEqual(usd(10_000n));
+  });
+
+  test('a declined fact needs no amount (nothing is written but the state)', () => {
+    expect(
+      failAuthorization(payment('AUTHORIZATION_PENDING'), { fact: declined() }).change.state,
+    ).toBe('AUTH_FAILED');
+    expect(failPayoutRelease(payout('RELEASE_PENDING'), { fact: declined() }).change.state).toBe(
+      'FAILED',
+    );
+  });
+});
+
+/** Refusals on provider paths that are not about the fact itself (review M2). */
+const PROVIDER_PATH_REFUSALS: readonly (readonly [string, () => unknown])[] = [
+  [
+    'a dispute above the captured amount',
+    () =>
+      openDispute(payment('CAPTURED'), {
+        captures: [capture()],
+        amount: usd(10_001n),
+        providerReference: 'dp_TEST_1',
+        fact: confirmed({ amount: usd(10_001n) }),
+      }),
+  ],
+  [
+    'a dispute on a partially refunded payment',
+    () =>
+      openDispute(payment('PARTIALLY_REFUNDED'), {
+        captures: [capture()],
+        amount: usd(1_000n),
+        providerReference: 'dp_TEST_1',
+        fact: confirmed({ amount: usd(1_000n) }),
+      }),
+  ],
+  [
+    'a refund completing on a disputed payment (OD-COM-003-03)',
+    () =>
+      completeRefund(payment('DISPUTED'), {
+        captures: [capture()],
+        refunds: [refund(usd(4_000n))],
+        refundId: refund(usd(4_000n)).id,
+        fact: confirmed({ amount: usd(4_000n) }),
+      }),
+  ],
+  [
+    'a refund completion for an unknown refund',
+    () =>
+      completeRefund(payment('CAPTURED'), {
+        captures: [capture()],
+        refunds: [],
+        refundId: REFUND_2,
+        fact: confirmed({ amount: usd(4_000n) }),
+      }),
+  ],
+  [
+    'a capture confirmation replayed after the capture',
+    () =>
+      confirmCapture(payment('CAPTURED'), {
+        authorizations: [authorization(1)],
+        captures: [capture()],
+        fact: confirmed({ amount: usd(10_000n) }),
+      }),
+  ],
+  [
+    'a second capture recorded',
+    () =>
+      confirmCapture(payment('CAPTURE_PENDING'), {
+        authorizations: [authorization(1)],
+        captures: [capture()],
+        fact: confirmed({ amount: usd(10_000n) }),
+      }),
+  ],
+  [
+    'a raised hold that does not rise',
+    () =>
+      confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
+        authorizations: [authorization(1)],
+        approvedPrice: { scopeVersionId: V2, amount: usd(10_000n) },
+        fact: confirmed({ amount: usd(10_000n) }),
+      }),
+  ],
+  [
+    'an authorization confirmed after it failed',
+    () =>
+      confirmAuthorization(payment('AUTH_FAILED'), {
+        approvedPrice: PRICE_1,
+        fact: confirmed({ amount: usd(10_000n) }),
+      }),
+  ],
+  [
+    'a resolution of a resolved dispute',
+    () =>
+      resolveDispute(payment('DISPUTED'), {
+        disputes: [dispute('RESOLVED')],
+        disputeId: dispute().id,
+        fact: confirmed(),
+      }),
+  ],
+  [
+    'a refund the provider completes before it was requested (m1)',
+    () =>
+      completeRefund(payment('CAPTURED'), {
+        captures: [capture()],
+        refunds: [refund(usd(4_000n))],
+        refundId: refund(usd(4_000n)).id,
+        fact: confirmed({ amount: usd(4_000n), occurredAt: new Date(T0.getTime() - 1) }),
+      }),
+  ],
+  [
+    'a paid fact naming another payout object (m3)',
+    () =>
+      confirmPayoutPaid(payout('RELEASED', { providerPayoutReference: 'po_RECORDED' }), {
+        fact: confirmed({ amount: usd(8_700n), providerReference: 'po_OTHER' }),
+      }),
+  ],
+  [
+    'a payout paid before it was released',
+    () =>
+      confirmPayoutPaid(payout('RELEASE_PENDING'), { fact: confirmed({ amount: usd(8_700n) }) }),
+  ],
+  [
+    'a declined release on a paid payout',
+    () => failPayoutRelease(payout('PAID'), { fact: declined() }),
+  ],
+];
+
+describe('review M2: every refusal on a provider path asks for reconciliation', () => {
+  test.each(PROVIDER_PATH_REFUSALS)('%s', (_name, run) => {
+    const { details } = refusal(run);
+    expect(details).toMatchObject({ reconciliation_required: true });
+  });
+
+  test('the codes stay the stable ones of the rule', () => {
+    const codes = PROVIDER_PATH_REFUSALS.map(([, run]) => refusal(run).code);
+    expect(codes).toEqual([
+      'COMMERCE_AMOUNT_NOT_ALLOWED',
+      'COMMERCE_INVALID_STATE_TRANSITION',
+      'COMMERCE_INVALID_STATE_TRANSITION',
+      'COMMERCE_PRECONDITION_NOT_MET',
+      'COMMERCE_INVALID_STATE_TRANSITION',
+      'COMMERCE_PRECONDITION_NOT_MET',
+      'COMMERCE_AMOUNT_NOT_ALLOWED',
+      'COMMERCE_INVALID_STATE_TRANSITION',
+      'COMMERCE_PRECONDITION_NOT_MET',
+      'COMMERCE_PRECONDITION_NOT_MET',
+      'COMMERCE_PRECONDITION_NOT_MET',
+      'COMMERCE_INVALID_STATE_TRANSITION',
+      'COMMERCE_INVALID_STATE_TRANSITION',
+    ]);
+    expect(refusal(PROVIDER_PATH_REFUSALS[9]?.[1] ?? (() => 0)).details).toMatchObject({
+      precondition: 'PROVIDER_TIME_BEFORE_REQUEST',
+    });
+    expect(refusal(PROVIDER_PATH_REFUSALS[10]?.[1] ?? (() => 0)).details).toMatchObject({
+      precondition: 'PROVIDER_REFERENCE_MISMATCH',
+    });
+  });
+
+  test('a paid fact naming the recorded payout object, or none, is applied (m3)', () => {
+    const recorded = payout('RELEASED', { providerPayoutReference: 'po_RECORDED' });
+    for (const providerReference of ['po_RECORDED', null]) {
+      expect(
+        confirmPayoutPaid(recorded, { fact: confirmed({ amount: usd(8_700n), providerReference }) })
+          .change.state,
+      ).toBe('PAID');
+    }
+  });
+});

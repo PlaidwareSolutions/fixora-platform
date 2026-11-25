@@ -27,7 +27,10 @@ needs a confirmed or declined provider fact; an unknown outcome moves nothing. T
 hold and its rise; a person, never a job, charges, refunds and releases (OD-W6-03, OD-W6-06 and
 OD-W6-07 placeholders). A payout is eligible only when every input of invariant 5 is known and
 favourable under a release rule version, and none exists yet, so nothing is eligible (OD-W6-07). No
-rule reads a work-order state (invariant 4). No migration.
+rule reads a work-order state (invariant 4). Since the review, `savePayment` and `savePayout` save
+only a change an operation minted, and only onto a row still in the change's `from` state; a
+money confirmation must carry the provider's amount, and every refusal on a provider path asks for
+reconciliation. No migration.
 
 Every amount is the `Money` value of `@fixora/money` (ADR-0018): a `bigint` count of minor units
 with a currency code, read from the database as text (M-8). The payee is the contractor company

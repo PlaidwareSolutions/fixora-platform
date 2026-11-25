@@ -91,7 +91,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   requestCapture: Object.freeze(['CapturePayment']),
   confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
-  openDispute: Object.freeze(['OpenDispute']),
+  openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
 } satisfies Readonly<Record<PaymentOperation, readonly string[]>>);
 
 export const PAYOUT_ENTRY_POINTS = Object.freeze({

@@ -231,7 +231,10 @@ describe('every machine is well formed', () => {
 const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
   requestAuthorization: (p) => requestAuthorization(p, { actor: PAYER, approvedPrice: PRICE_1 }),
   confirmAuthorization: (p) =>
-    confirmAuthorization(p, { approvedPrice: PRICE_1, fact: confirmed() }),
+    confirmAuthorization(p, {
+      approvedPrice: PRICE_1,
+      fact: confirmed({ amount: PRICE_1.amount }),
+    }),
   failAuthorization: (p) => failAuthorization(p, { fact: declined() }),
   requestCapture: (p) =>
     requestCapture(p, {
@@ -241,7 +244,11 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       amount: PRICE_1.amount,
     }),
   confirmCapture: (p) =>
-    confirmCapture(p, { authorizations: [authorization(1)], captures: [], fact: confirmed() }),
+    confirmCapture(p, {
+      authorizations: [authorization(1)],
+      captures: [],
+      fact: confirmed({ amount: usd(10_000n) }),
+    }),
   completeRefund: (p) =>
     p.state === 'PARTIALLY_REFUNDED'
       ? // the refund that brings the completed total to the captured amount
@@ -249,20 +256,20 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
           captures: [capture()],
           refunds: [refund(usd(6_000n), 'COMPLETED', REFUND_2), refund(usd(4_000n))],
           refundId: refund(usd(4_000n)).id,
-          fact: confirmed(),
+          fact: confirmed({ amount: usd(4_000n) }),
         })
       : completeRefund(p, {
           captures: [capture()],
           refunds: [refund(usd(4_000n))],
           refundId: refund(usd(4_000n)).id,
-          fact: confirmed(),
+          fact: confirmed({ amount: usd(4_000n) }),
         }),
   openDispute: (p) =>
     openDispute(p, {
       captures: [capture()],
       amount: usd(5_000n),
       providerReference: 'dp_TEST_1',
-      fact: confirmed(),
+      fact: confirmed({ amount: usd(5_000n) }),
     }),
 };
 
@@ -271,9 +278,10 @@ const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
   placePayoutHold: (p) => placePayoutHold(p),
   requestPayoutRelease: (p) =>
     requestPayoutRelease(p, { actor: STAFF, facts: favourable(), rule: RULE, now: NOW }),
-  confirmPayoutRelease: (p) => confirmPayoutRelease(p, { fact: confirmed() }),
+  confirmPayoutRelease: (p) =>
+    confirmPayoutRelease(p, { fact: confirmed({ amount: usd(8_700n) }) }),
   failPayoutRelease: (p) => failPayoutRelease(p, { fact: declined() }),
-  confirmPayoutPaid: (p) => confirmPayoutPaid(p, { fact: confirmed() }),
+  confirmPayoutPaid: (p) => confirmPayoutPaid(p, { fact: confirmed({ amount: usd(8_700n) }) }),
 };
 
 function expectMove(
@@ -321,7 +329,7 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
     },
   );
 
-  test('the refusal names the machine, the state and the operation, and nothing else', () => {
+  test('the refusal names the machine, the state and the operation; on a provider path it asks for reconciliation (review M2)', () => {
     try {
       PAYMENT_RUNS.confirmCapture(payment('AUTHORIZED'));
       expect.unreachable();
@@ -330,6 +338,7 @@ describe('every (state, operation) pair through the real operation (AC-1)', () =
         aggregate: 'Payment',
         from: 'AUTHORIZED',
         operation: 'confirmCapture',
+        reconciliation_required: true,
       });
     }
   });
@@ -358,7 +367,7 @@ describe('operations that move no state run only in their states', () => {
       confirmAuthorizationAdjustment(p, {
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
-        fact: confirmed(),
+        fact: confirmed({ amount: PRICE_2.amount }),
       }),
     prepareRefund: (p) =>
       prepareRefund(p, {
@@ -384,8 +393,8 @@ describe('operations that move no state run only in their states', () => {
             readonly change?: unknown;
             readonly transitions?: unknown;
           };
-          expect(value.change ?? null).toBeNull();
-          expect(value.transitions ?? []).toEqual([]);
+          expect(value.change).toMatchObject({ from: state, state });
+          expect(value.transitions).toEqual([]);
         }
       } else {
         expect(result).toEqual({ code: 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE' });
@@ -398,9 +407,12 @@ describe('operations that move no state run only in their states', () => {
       captures: [capture()],
       refunds: [refund(usd(2_000n), 'COMPLETED', REFUND_2), refund(usd(3_000n))],
       refundId: refund(usd(3_000n)).id,
-      fact: confirmed(),
+      fact: confirmed({ amount: usd(3_000n) }),
     });
-    expect(result.change).toBeNull();
+    expect(result.change).toMatchObject({
+      from: 'PARTIALLY_REFUNDED',
+      state: 'PARTIALLY_REFUNDED',
+    });
     expect(result.transitions).toEqual([]);
     expect(result.completion.refundId).toBe(refund(usd(3_000n)).id);
   });

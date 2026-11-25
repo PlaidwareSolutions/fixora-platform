@@ -77,6 +77,12 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 - [ ] Each exception kind is resolved by the fallback through commands only.
 - [ ] No log line, event or audit row contains a card number, payment credential or provider secret (a scan test).
 
+## Hand-off from FIX-COM-003 (2026-11-25)
+
+Acceptance item added by the FIX-COM-003 review (`docs/implementation/FIX-COM-003-plan.md`, D-14). It adds to the criteria above.
+
+- [ ] The person who captures, refunds or releases a payout is staff with the money-action sign-in (two factors, within 15 minutes, OD-W6-08). The FIX-COM-003 rules already refuse a job and the payment's payer; the staff check is this requirement's. Whether a second person confirms stays open.
+
 ## Tests
 
 Set by the plan: the battery is the acceptance criteria. Each key rule is broken by hand once and the named test must fail.

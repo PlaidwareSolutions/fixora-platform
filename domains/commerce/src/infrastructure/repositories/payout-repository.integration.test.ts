@@ -18,6 +18,7 @@ import {
   useTestDatabase,
 } from './commerce.test-support.js';
 import { paymentRepository } from './payment-repository.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import { payoutRepository as repo } from './payout-repository.js';
 
 /**
@@ -181,30 +182,43 @@ describe('FIX-COM-001: the Payout repository', () => {
     const recorded = await inTx((tx) => payeeShare(tx));
     const payout = await newPayout(recorded);
     const saved = await inTx((tx) =>
-      repo.savePayout(tx, {
-        id: payout.id,
-        version: 1,
-        state: 'ELIGIBLE',
-        providerPayoutReference: 'po_1',
-      }),
+      repo.savePayout(
+        tx,
+        testChange({
+          from: 'NOT_ELIGIBLE',
+          id: payout.id,
+          version: 1,
+          state: 'ELIGIBLE',
+          providerPayoutReference: 'po_1',
+        }),
+      ),
     );
     expect(saved).toMatchObject({ state: 'ELIGIBLE', version: 2, providerPayoutReference: 'po_1' });
     expect(
       (
         await appRejection(
-          inTx((tx) => repo.savePayout(tx, { id: payout.id, version: 1, state: 'HOLD' })),
+          inTx((tx) =>
+            repo.savePayout(
+              tx,
+              testChange({ from: 'NOT_ELIGIBLE', id: payout.id, version: 1, state: 'HOLD' }),
+            ),
+          ),
         )
       ).code,
     ).toBe('VERSION_CONFLICT');
     expect(
       await refusal(
         inTx((tx) =>
-          repo.savePayout(tx, {
-            id: payout.id,
-            version: 2,
-            state: 'ELIGIBLE',
-            providerPayoutReference: 'po_2',
-          }),
+          repo.savePayout(
+            tx,
+            testChange({
+              from: 'ELIGIBLE',
+              id: payout.id,
+              version: 2,
+              state: 'ELIGIBLE',
+              providerPayoutReference: 'po_2',
+            }),
+          ),
         ),
       ),
     ).toEqual({ code: 'COMMERCE_WRITE_CONFLICT', constraint: 'payouts_provider_reference_fixed' });
@@ -224,12 +238,22 @@ describe('FIX-COM-001: the Payout repository', () => {
     expect(
       (
         await appRejection(
-          inTx((tx) => repo.savePayout(tx, { id: newId(), version: 1, state: 'PAID' })),
+          inTx((tx) =>
+            repo.savePayout(
+              tx,
+              testChange({ from: 'NOT_ELIGIBLE', id: newId(), version: 1, state: 'PAID' }),
+            ),
+          ),
         )
       ).code,
     ).toBe('COMMERCE_PAYOUT_NOT_FOUND');
     await expect(
-      inTx((tx) => repo.savePayout(tx, { id: payout.id, version: 2, state: 'REVERSED' as never })),
+      inTx((tx) =>
+        repo.savePayout(
+          tx,
+          testChange({ from: 'ELIGIBLE', id: payout.id, version: 2, state: 'REVERSED' as never }),
+        ),
+      ),
     ).rejects.toThrow(TypeError);
   });
 

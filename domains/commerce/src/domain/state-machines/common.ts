@@ -148,6 +148,10 @@ export const PRECONDITIONS = Object.freeze([
   'FULL_REFUND_FROM_CAPTURED',
   'DISPUTE_UNKNOWN',
   'DISPUTE_NOT_OPEN',
+  // review m1: the provider reports a completion before the request it completes (clock skew)
+  'PROVIDER_TIME_BEFORE_REQUEST',
+  // review m3: the provider names another payout object than the one recorded
+  'PROVIDER_REFERENCE_MISMATCH',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 
@@ -285,11 +289,45 @@ function factSource(value: unknown, operation: string): FactSource {
   });
 }
 
-/** A fact that reports an amount must report exactly the amount the move records. */
-export function requireFactAmount(fact: EstablishedFact, recorded: Money): void {
-  if (fact.amount === null) return;
-  if (fact.amount.currency !== recorded.currency || !equals(fact.amount, recorded)) {
+/**
+ * Review M1: a confirmation that writes or settles a money row must report the provider's amount, and
+ * that amount must equal the amount asked for. A fact without one is not established (the record
+ * stays pending; reconciliation); another amount is `PROVIDER_AMOUNT_MISMATCH`. Returns the
+ * provider's amount, which is what the row records.
+ */
+export function requireFactAmount(fact: EstablishedFact, asked: Money): Money {
+  if (fact.amount === null) {
+    throw new AppError(COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED, {
+      details: {
+        required: fact.outcome,
+        outcome: fact.outcome,
+        missing: 'AMOUNT',
+        reconciliation_required: true,
+      },
+    });
+  }
+  if (fact.amount.currency !== asked.currency || !equals(fact.amount, asked)) {
     throw amountRefused('PROVIDER_AMOUNT_MISMATCH');
+  }
+  return fact.amount;
+}
+
+/**
+ * Review M2: every refusal on a provider path (an operation that applies a provider fact) carries
+ * `reconciliation_required: true`, because the provider has acted and Fixora has not followed: the
+ * caller opens a reconciliation item. A `TypeError` (the caller's bug) passes through unchanged.
+ */
+export function onProviderPath<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw new AppError(error.definition, {
+        details: { ...(error.details ?? {}), reconciliation_required: true },
+        cause: error,
+      });
+    }
+    throw error;
   }
 }
 
@@ -331,6 +369,17 @@ export function requirePerson(actor: unknown, operation: string): string {
   const a = assertActor(actor, operation);
   if (a.kind === 'PERSON') return a.userId;
   throw new AppError(COMMERCE_ACTOR_NOT_PERMITTED);
+}
+
+/**
+ * A person who is not the payer (review m4; OD-W6-03 option D names a staff member, OD-W6-06 a staff
+ * person): fail closed on the payer charging or refunding their own payment. That the person is staff
+ * with a recent sign-in is FIX-COM-005's authorization.
+ */
+export function requireOperator(payment: Payment, actor: unknown, operation: string): string {
+  const userId = requirePerson(actor, operation);
+  if (userId === payment.payerUserId) throw new AppError(COMMERCE_ACTOR_NOT_PERMITTED);
+  return userId;
 }
 
 /** The payment's payer (OD-W6-18 option A), or `COMMERCE_ACTOR_NOT_PERMITTED`. */

@@ -28,16 +28,18 @@ import {
   assertOwnRows,
   assertPayment,
   moveTarget,
+  onProviderPath,
   precondition,
   record,
   requireAmount,
   requireApprovedPrice,
   requireFact,
   requireFactAmount,
+  requireOperator,
   requirePayer,
-  requirePerson,
   requireState,
 } from './common.js';
+import { mintChange } from './changes.js';
 import {
   PAYMENT_CHILD_OPERATION_STATES,
   PAYMENT_MACHINE,
@@ -47,17 +49,22 @@ import {
 
 /**
  * COMMERCE-ONLY. The `Payment` operations of FIX-COM-003 (plan section 3). Each is a pure function of
- * the loaded payment, its children and explicit inputs: it returns the change to save under the
- * version it read (the FIX-COM-001 compare-and-set; `null` when the payment does not move), one
- * transition record per move, and the child input to write; or it throws and nothing is written.
- * No controller, job or consumer sets a payment state: this is the only code that picks a target.
+ * the loaded payment, its children and explicit inputs: it returns a minted root change to save
+ * under the version it read (`expectedVersion`, the FIX-COM-001 compare-and-set; the state kept when
+ * the payment does not move), one transition record per move, and the child input to write; or it
+ * throws and nothing is written. No controller, job or consumer sets a payment state: this is the
+ * only code that picks a target, and the repository saves only a change minted here (D-21).
  *
- * Write order (decision D-1): save `change` first under the version read; then write the child under
- * the version the save returned. When `change` is `null` the child is written under the version read.
+ * Write order (decision D-1, review M4): read the root, then its children, in one transaction; save
+ * `change` first under `expectedVersion` (the root version read), so every decision taken from the
+ * children read is a compare-and-set on the root; then write the child under the version the save
+ * returned.
  */
 
 export interface PaymentResult {
-  readonly change: PaymentChange | null;
+  readonly change: PaymentChange;
+  /** The root version the operation read: the save compares it. */
+  readonly expectedVersion: number;
   readonly transitions: readonly TransitionRecord[];
 }
 
@@ -65,13 +72,33 @@ function move(
   payment: Payment,
   operation: PaymentOperation,
   fact?: EstablishedFact,
-): { readonly change: PaymentChange; readonly transitions: readonly TransitionRecord[] } {
+): PaymentResult {
   const to = moveTarget(PAYMENT_MACHINE, payment.state, operation);
   return Object.freeze({
-    change: Object.freeze({ id: payment.id, version: payment.version, state: to }),
+    change: mintChange({
+      id: payment.id,
+      version: payment.version,
+      from: payment.state,
+      state: to,
+    }),
+    expectedVersion: payment.version,
     transitions: Object.freeze([
       record(PAYMENT_MACHINE, operation, payment, payment.state, to, fact),
     ]),
+  });
+}
+
+/** An operation that moves no state still saves the root under the version read (review M4). */
+function keep(payment: Payment): PaymentResult {
+  return Object.freeze({
+    change: mintChange({
+      id: payment.id,
+      version: payment.version,
+      from: payment.state,
+      state: payment.state,
+    }),
+    expectedVersion: payment.version,
+    transitions: Object.freeze([]),
   });
 }
 
@@ -147,7 +174,7 @@ export interface RequestAuthorizationInput {
 export function requestAuthorization(
   payment: Payment,
   input: RequestAuthorizationInput,
-): PaymentResult & { readonly change: PaymentChange; readonly hold: ApprovedPrice } {
+): PaymentResult & { readonly hold: ApprovedPrice } {
   const operation = 'requestAuthorization';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -172,25 +199,24 @@ export interface ConfirmAuthorizationInput {
 export function confirmAuthorization(
   payment: Payment,
   input: ConfirmAuthorizationInput,
-): PaymentResult & {
-  readonly change: PaymentChange;
-  readonly authorization: NewPaymentAuthorization;
-} {
+): PaymentResult & { readonly authorization: NewPaymentAuthorization } {
   const operation = 'confirmAuthorization';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  assertMove(payment, operation);
-  const price = requireApprovedPrice(
-    input.approvedPrice,
-    payment.currency,
-    operation,
-    'approvedPrice',
-  );
-  const fact = requireFact(input.fact, 'CONFIRMED', operation);
-  requireFactAmount(fact, price.amount);
-  return Object.freeze({
-    ...move(payment, operation, fact),
-    authorization: heldAuthorization(price, fact),
+  return onProviderPath(() => {
+    assertMove(payment, operation);
+    const price = requireApprovedPrice(
+      input.approvedPrice,
+      payment.currency,
+      operation,
+      'approvedPrice',
+    );
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const held = requireFactAmount(fact, price.amount);
+    return Object.freeze({
+      ...move(payment, operation, fact),
+      authorization: heldAuthorization(price.scopeVersionId, held, fact),
+    });
   });
 }
 
@@ -198,19 +224,26 @@ export function confirmAuthorization(
 export function failAuthorization(
   payment: Payment,
   input: { readonly fact: unknown },
-): PaymentResult & { readonly change: PaymentChange } {
+): PaymentResult {
   const operation = 'failAuthorization';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  assertMove(payment, operation);
-  const fact = requireFact(input.fact, 'DECLINED', operation);
-  return move(payment, operation, fact);
+  return onProviderPath(() => {
+    assertMove(payment, operation);
+    const fact = requireFact(input.fact, 'DECLINED', operation);
+    return move(payment, operation, fact);
+  });
 }
 
-const heldAuthorization = (price: ApprovedPrice, fact: EstablishedFact): NewPaymentAuthorization =>
+/** The hold row records the provider's amount, which equals the amount asked (review M1). */
+const heldAuthorization = (
+  scopeVersionId: string,
+  amount: Money,
+  fact: EstablishedFact,
+): NewPaymentAuthorization =>
   Object.freeze({
-    scopeVersionId: price.scopeVersionId,
-    amount: price.amount,
+    scopeVersionId,
+    amount,
     providerReference: fact.providerReference,
     authorizedAt: fact.occurredAt,
   });
@@ -253,12 +286,12 @@ function raisedHold(
 export function prepareAuthorizationAdjustment(
   payment: Payment,
   input: AdjustmentInput & { readonly actor: unknown },
-): { readonly hold: ApprovedPrice } {
+): PaymentResult & { readonly hold: ApprovedPrice } {
   const operation = 'prepareAuthorizationAdjustment';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   requirePayer(payment, input.actor, operation);
-  return Object.freeze({ hold: raisedHold(payment, input, operation) });
+  return Object.freeze({ ...keep(payment), hold: raisedHold(payment, input, operation) });
 }
 
 /**
@@ -268,20 +301,18 @@ export function prepareAuthorizationAdjustment(
 export function confirmAuthorizationAdjustment(
   payment: Payment,
   input: AdjustmentInput & { readonly fact: unknown },
-): PaymentResult & {
-  readonly change: null;
-  readonly authorization: NewPaymentAuthorization;
-} {
+): PaymentResult & { readonly authorization: NewPaymentAuthorization } {
   const operation = 'confirmAuthorizationAdjustment';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  const price = raisedHold(payment, input, operation);
-  const fact = requireFact(input.fact, 'CONFIRMED', operation);
-  requireFactAmount(fact, price.amount);
-  return Object.freeze({
-    change: null,
-    transitions: Object.freeze([]),
-    authorization: heldAuthorization(price, fact),
+  return onProviderPath(() => {
+    const price = raisedHold(payment, input, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const held = requireFactAmount(fact, price.amount);
+    return Object.freeze({
+      ...keep(payment),
+      authorization: heldAuthorization(price.scopeVersionId, held, fact),
+    });
   });
 }
 
@@ -322,11 +353,11 @@ function currentHold(
 export function requestCapture(
   payment: Payment,
   input: RequestCaptureInput,
-): PaymentResult & { readonly change: PaymentChange; readonly capture: CapturedHold } {
+): PaymentResult & { readonly capture: CapturedHold } {
   const operation = 'requestCapture';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  requirePerson(input.actor, operation);
+  requireOperator(payment, input.actor, operation);
   const result = move(payment, operation);
   const latest = currentHold(payment, input.authorizations, operation);
   const price = requireApprovedPrice(
@@ -361,28 +392,26 @@ export function confirmCapture(
     readonly captures: readonly PaymentCapture[];
     readonly fact: unknown;
   },
-): PaymentResult & {
-  readonly change: PaymentChange;
-  readonly capture: NewPaymentCapture;
-  readonly hold: CapturedHold;
-} {
+): PaymentResult & { readonly capture: NewPaymentCapture; readonly hold: CapturedHold } {
   const operation = 'confirmCapture';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  assertMove(payment, operation);
-  assertOwnRows(input.captures, payment, operation, 'captures');
-  if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
-  const latest = currentHold(payment, input.authorizations, operation);
-  const fact = requireFact(input.fact, 'CONFIRMED', operation);
-  requireFactAmount(fact, latest.amount);
-  return Object.freeze({
-    ...move(payment, operation, fact),
-    capture: Object.freeze({
-      amount: latest.amount,
-      providerReference: fact.providerReference,
-      capturedAt: fact.occurredAt,
-    }),
-    hold: capturedHold(latest),
+  return onProviderPath(() => {
+    assertMove(payment, operation);
+    assertOwnRows(input.captures, payment, operation, 'captures');
+    if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
+    const latest = currentHold(payment, input.authorizations, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const captured = requireFactAmount(fact, latest.amount);
+    return Object.freeze({
+      ...move(payment, operation, fact),
+      capture: Object.freeze({
+        amount: captured,
+        providerReference: fact.providerReference,
+        capturedAt: fact.occurredAt,
+      }),
+      hold: capturedHold(latest),
+    });
   });
 }
 
@@ -404,11 +433,11 @@ export interface PrepareRefundInput {
 export function prepareRefund(
   payment: Payment,
   input: PrepareRefundInput,
-): { readonly refund: NewRefund } {
+): PaymentResult & { readonly refund: NewRefund } {
   const operation = 'prepareRefund';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  requirePerson(input.actor, operation);
+  requireOperator(payment, input.actor, operation);
   requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.prepareRefund, operation);
   assertOwnRows(input.captures, payment, operation, 'captures');
   assertOwnRows(input.refunds, payment, operation, 'refunds');
@@ -421,7 +450,10 @@ export function prepareRefund(
   if (payment.state === 'CAPTURED' && equals(amount, captured)) {
     throw precondition('FULL_REFUND_FROM_CAPTURED');
   }
-  return Object.freeze({ refund: Object.freeze({ amount, requestedAt: input.requestedAt }) });
+  return Object.freeze({
+    ...keep(payment),
+    refund: Object.freeze({ amount, requestedAt: input.requestedAt }),
+  });
 }
 
 /**
@@ -441,33 +473,39 @@ export function completeRefund(
   const operation = 'completeRefund';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  assertMove(payment, operation);
-  assertOwnRows(input.captures, payment, operation, 'captures');
-  assertOwnRows(input.refunds, payment, operation, 'refunds');
-  assertThat(isUuid(input.refundId), operation, 'refundId', 'a uuid');
-  const refund = input.refunds.find((r) => r.id === input.refundId);
-  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
-  if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
-  const fact = requireFact(input.fact, 'CONFIRMED', operation);
-  requireFactAmount(fact, refund.amount);
-  const completedAfter = add(
-    refundTotal(
-      payment,
-      input.refunds.filter((r) => r.status === 'COMPLETED'),
-    ),
-    refund.amount,
-  );
-  const full = equals(completedAfter, capturedAmount(payment, input.captures));
-  const completion: RefundCompletion = Object.freeze({
-    refundId: refund.id,
-    completedAt: fact.occurredAt,
-    providerReference: fact.providerReference,
+  return onProviderPath(() => {
+    assertMove(payment, operation);
+    assertOwnRows(input.captures, payment, operation, 'captures');
+    assertOwnRows(input.refunds, payment, operation, 'refunds');
+    assertThat(isUuid(input.refundId), operation, 'refundId', 'a uuid');
+    const refund = input.refunds.find((r) => r.id === input.refundId);
+    if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+    if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const refunded = requireFactAmount(fact, refund.amount);
+    // review m1: a completion the provider dates before the request is clock skew, not a fact to apply
+    if (fact.occurredAt.getTime() < refund.requestedAt.getTime()) {
+      throw precondition('PROVIDER_TIME_BEFORE_REQUEST');
+    }
+    const completedAfter = add(
+      refundTotal(
+        payment,
+        input.refunds.filter((r) => r.status === 'COMPLETED'),
+      ),
+      refunded,
+    );
+    const full = equals(completedAfter, capturedAmount(payment, input.captures));
+    const completion: RefundCompletion = Object.freeze({
+      refundId: refund.id,
+      completedAt: fact.occurredAt,
+      providerReference: fact.providerReference,
+    });
+    if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
+    if (payment.state === 'PARTIALLY_REFUNDED' && !full) {
+      return Object.freeze({ ...keep(payment), completion });
+    }
+    return Object.freeze({ ...move(payment, operation, fact), completion });
   });
-  if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
-  if (payment.state === 'PARTIALLY_REFUNDED' && !full) {
-    return Object.freeze({ change: null, transitions: Object.freeze([]), completion });
-  }
-  return Object.freeze({ ...move(payment, operation, fact), completion });
 }
 
 // OpenDispute / ResolveDispute ------------------------------------------------------------------
@@ -484,32 +522,34 @@ export function openDispute(
     readonly providerReference: string;
     readonly fact: unknown;
   },
-): PaymentResult & { readonly change: PaymentChange; readonly dispute: NewDispute } {
+): PaymentResult & { readonly dispute: NewDispute } {
   const operation = 'openDispute';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  assertMove(payment, operation);
-  assertOwnRows(input.captures, payment, operation, 'captures');
-  assertThat(
-    isProviderReference(input.providerReference),
-    operation,
-    'providerReference',
-    'an opaque provider reference',
-  );
-  if (input.captures.length === 0) throw precondition('NO_CAPTURE');
-  const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
-  if (compare(amount, capturedAmount(payment, input.captures)) > 0) {
-    throw amountRefused('DISPUTE_EXCEEDS_CAPTURED');
-  }
-  const fact = requireFact(input.fact, 'CONFIRMED', operation);
-  requireFactAmount(fact, amount);
-  return Object.freeze({
-    ...move(payment, operation, fact),
-    dispute: Object.freeze({
-      amount,
-      providerReference: input.providerReference,
-      openedAt: fact.occurredAt,
-    }),
+  return onProviderPath(() => {
+    assertMove(payment, operation);
+    assertOwnRows(input.captures, payment, operation, 'captures');
+    assertThat(
+      isProviderReference(input.providerReference),
+      operation,
+      'providerReference',
+      'an opaque provider reference',
+    );
+    if (input.captures.length === 0) throw precondition('NO_CAPTURE');
+    const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
+    if (compare(amount, capturedAmount(payment, input.captures)) > 0) {
+      throw amountRefused('DISPUTE_EXCEEDS_CAPTURED');
+    }
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const disputed = requireFactAmount(fact, amount);
+    return Object.freeze({
+      ...move(payment, operation, fact),
+      dispute: Object.freeze({
+        amount: disputed,
+        providerReference: input.providerReference,
+        openedAt: fact.occurredAt,
+      }),
+    });
   });
 }
 
@@ -524,20 +564,21 @@ export function resolveDispute(
     readonly disputeId: string;
     readonly fact: unknown;
   },
-): PaymentResult & { readonly change: null; readonly resolution: DisputeResolution } {
+): PaymentResult & { readonly resolution: DisputeResolution } {
   const operation = 'resolveDispute';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
-  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.resolveDispute, operation);
-  assertOwnRows(input.disputes, payment, operation, 'disputes');
-  assertThat(isUuid(input.disputeId), operation, 'disputeId', 'a uuid');
-  const dispute = input.disputes.find((d) => d.id === input.disputeId);
-  if (dispute === undefined) throw precondition('DISPUTE_UNKNOWN');
-  if (dispute.status !== 'OPENED') throw precondition('DISPUTE_NOT_OPEN');
-  const fact = requireFact(input.fact, 'CONFIRMED', operation);
-  return Object.freeze({
-    change: null,
-    transitions: Object.freeze([]),
-    resolution: Object.freeze({ disputeId: dispute.id, resolvedAt: fact.occurredAt }),
+  return onProviderPath(() => {
+    requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.resolveDispute, operation);
+    assertOwnRows(input.disputes, payment, operation, 'disputes');
+    assertThat(isUuid(input.disputeId), operation, 'disputeId', 'a uuid');
+    const dispute = input.disputes.find((d) => d.id === input.disputeId);
+    if (dispute === undefined) throw precondition('DISPUTE_UNKNOWN');
+    if (dispute.status !== 'OPENED') throw precondition('DISPUTE_NOT_OPEN');
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    return Object.freeze({
+      ...keep(payment),
+      resolution: Object.freeze({ disputeId: dispute.id, resolvedAt: fact.occurredAt }),
+    });
   });
 }
