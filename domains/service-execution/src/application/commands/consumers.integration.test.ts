@@ -86,6 +86,20 @@ const arrived = (party: Party, appointmentId = randomUUID()) =>
     arrived_at: '2026-11-24T12:00:00.000Z',
   });
 
+/** Holds the first `parties` callers until all have arrived (the FIX-SVC-002 race suites' barrier). */
+function barrier(parties: number): () => Promise<void> {
+  let waiting: (() => void)[] = [];
+  return () =>
+    new Promise<void>((resolve) => {
+      waiting.push(resolve);
+      if (waiting.length === parties) {
+        const all = waiting;
+        waiting = [];
+        for (const release of all) release();
+      }
+    });
+}
+
 describe('FIX-SVC-004: the Service Execution consumers', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
@@ -238,6 +252,61 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
           second.assignmentId,
         ),
       ).toHaveLength(1);
+      // review item 1: and with the platform marker gone, the operation key holds: still one record
+      expect(await redeliverWithoutMarker(consumer, event)).toBe('skipped');
+      expect(
+        await auditRows(
+          TECHNICIAN_ASSIGNED_CONSUMER,
+          NEEDS_PERSON_ACTIONS.creation,
+          second.assignmentId,
+        ),
+      ).toHaveLength(1);
+    });
+
+    test('review item 2: two assignments of one request race; the loser is retried (its transaction is aborted), never acknowledged in it, then recorded once', async () => {
+      for (let round = 0; round < 5; round += 1) {
+        fresh();
+        const a = seedAssignment(world);
+        const b = seedAssignment(world, { requestId: a.requestId });
+        const consumer = byName(TECHNICIAN_ASSIGNED_CONSUMER);
+        const eventA = assigned(a);
+        const eventB = assigned(b);
+        // both read Fulfillment before either inserts: both pass the pure check, one loses on the index
+        world.beforeFulfillmentRead = barrier(2);
+        const results = await Promise.allSettled([
+          deliver(consumer, eventA),
+          deliver(consumer, eventB),
+        ]);
+        world.beforeFulfillmentRead = undefined;
+        const won = results.filter((r) => r.status === 'fulfilled');
+        const lost = results.filter((r) => r.status === 'rejected');
+        expect(
+          won.map((r) => r.value),
+          `round ${String(round)}`,
+        ).toEqual([{ outcome: 'applied', result: 'applied' }]);
+        // the loser is the translated constraint refusal, never a 25P02 from writing in an aborted
+        // transaction
+        expect(lost).toHaveLength(1);
+        expect(lost[0]?.reason).toMatchObject({ code: 'SERVICE_OPEN_WORK_ORDER_EXISTS' });
+        expect((lost[0]?.reason as { cause?: unknown }).cause).toBeDefined();
+        const loser =
+          results[0].status === 'rejected'
+            ? { party: a, event: eventA }
+            : { party: b, event: eventB };
+        // the retry: now a pure refusal, acknowledged and recorded once
+        expect(await deliver(consumer, loser.event)).toEqual({
+          outcome: 'applied',
+          result: 'skipped',
+        });
+        expect(
+          await auditRows(
+            TECHNICIAN_ASSIGNED_CONSUMER,
+            NEEDS_PERSON_ACTIONS.creation,
+            loser.party.assignmentId,
+          ),
+        ).toHaveLength(1);
+        expect(await workOrdersOf(a.requestId)).toHaveLength(1);
+      }
     });
 
     test('D-6: CreateWorkOrder admits the user or exactly this consumer actor, never another system actor', async () => {

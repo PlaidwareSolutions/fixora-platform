@@ -95,3 +95,10 @@ Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 and Wave 4 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Acceptance note 2026-11-25 (handed on by the FIX-SVC-004 review)
+
+Recorded by FIX-SVC-004 (`docs/implementation/FIX-SVC-004-plan.md`, D-11 and hand-off H-7). Founder round 17 decided OD-W5-06 option A: "no expiry and no automatic outcome: a pending change stays pending and surfaces to a person". FIX-SVC-004 builds no `StaleScopeChangeReminder` (option A has no staleness window to act on), so the decided half "surfaces to a person" has no carrier yet. This requirement carries it with the OD-W5-02 path it already tests:
+
+- [ ] A person running the OD-W5-02 path can find every work order whose scope change is pending (`SCOPE_CHANGE_PENDING`) through the existing staff reads or one staff list added for it, and the forced-failure test includes a pending change that reaches that person. No time limit or reminder is applied (none is decided).
+- [ ] The section 16 jobs this file's "Background Jobs" names do not exist in Wave 5 (FIX-SVC-004 D-11); what is proved instead is the runtime contract of the two consumers (FIX-SVC-004 plan section 5). Their escalation target, the minimal Operations action surface of OD-W5-02 option B, does not exist yet and is due before invited users.

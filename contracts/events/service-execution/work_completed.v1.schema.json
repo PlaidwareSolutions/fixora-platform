@@ -46,8 +46,7 @@
         "type": "string",
         "format": "uuid"
       },
-      "uniqueItems": true,
-      "maxItems": 1000
+      "uniqueItems": true
     },
     "completed_at": {
       "type": "string",

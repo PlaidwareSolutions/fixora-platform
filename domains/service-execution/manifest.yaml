@@ -93,6 +93,32 @@ sync_dependencies:
   - Trust & Risk for service/scope policy.
   - Commerce for payment authorization prerequisites where required.
   - Storage for evidence upload.
+# ADR-0011 S2 and Verification ("Declared ports"; FIX-SVC-004 review): the synchronous cross-domain
+# calls this domain makes, each through a port under src/application/ports/ that the composition
+# roots (apps/api, apps/worker) implement over the provider's own entry on the decision pool
+# (FIX-SVC-002 D-12, D-13, D-14). Declared here for the first time; none of the providers declares a
+# port on Service Execution.
+ports:
+  - port: FulfillmentAssignment
+    provider: marketplace-fulfillment
+    operation: GetAssignment
+    kind: query
+  - port: FulfillmentRequestParties
+    provider: marketplace-fulfillment
+    operation: GetServiceRequest
+    kind: query
+  - port: TechnicianIdentity
+    provider: marketplace-supply
+    operation: GetMyTechnician
+    kind: query
+  - port: CompletionEvidencePolicy
+    provider: trust-risk
+    operation: EvaluatePolicy
+    kind: command
+  - port: DecidedPolicyValues
+    provider: trust-risk
+    operation: GetPolicyVersion
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

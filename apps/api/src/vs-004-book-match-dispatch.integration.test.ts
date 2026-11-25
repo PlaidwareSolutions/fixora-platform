@@ -1951,6 +1951,33 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
   test('7a. every successful hop of the journey names its actor: its correlation id leads to exactly the events it left, by that actor', async () => {
     const hops = evidence.filter((e) => e.scenario === '2 journey' && e.status < 300);
     expect(hops.length).toBeGreaterThanOrEqual(15);
+    // FIX-SVC-004 D-7 (review item 5): the real worker's TECHNICIAN_ASSIGNED consumer created the
+    // journey's work order, continuing the accept's correlation with the accepted event as cause:
+    // exactly one WORK_ORDER_CREATED by the consumer's registered actor under the accept hop
+    const accept = hops.find((hop) => hop.step === 'technician accepts');
+    const acceptCorrelation = accept?.correlation_id;
+    if (acceptCorrelation === undefined || acceptCorrelation === null)
+      throw new Error('no accept hop');
+    const consumerEvents = () =>
+      sql<{ event_type: string; actor_id: string | null; causation_id: string | null }>(
+        "SELECT event_type, actor_id, causation_id FROM platform.outbox_events WHERE correlation_id = $1 AND actor_type = 'system'",
+        [acceptCorrelation],
+      );
+    await until(
+      "the TECHNICIAN_ASSIGNED consumer's WORK_ORDER_CREATED under the accept's correlation",
+      async () => (await consumerEvents()).length > 0,
+    );
+    const [assignedEvent] = await sql<{ id: string }>(
+      "SELECT id FROM platform.outbox_events WHERE correlation_id = $1 AND event_type = 'fixora.marketplace_fulfillment.technician_assigned'",
+      [acceptCorrelation],
+    );
+    expect(await consumerEvents()).toEqual([
+      {
+        event_type: 'fixora.service_execution.work_order_created',
+        actor_id: systemActorId('service-execution.technician-assigned'),
+        causation_id: assignedEvent?.id,
+      },
+    ]);
     const seen = new Set<string>();
     for (const hop of hops) {
       expect(hop.correlation_id).not.toBeNull();
@@ -1959,9 +1986,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         [hop.correlation_id],
       );
       const expected = EVENTS_OF_STEP[hop.step] ?? [];
-      // FIX-SVC-004 D-7: the worker's TECHNICIAN_ASSIGNED consumer continues the accept's correlation
-      // and may already have created the work order: that event is the consumer's, under its own
-      // registered actor, and follows only the hop that assigned
+      // FIX-SVC-004 D-7: the consumer's event (asserted above) is the only system event of any hop
       const caused = events.filter((e) => e.actor_type === 'system');
       for (const e of caused) {
         expect([hop.step, e.event_type, e.actor_id]).toEqual([

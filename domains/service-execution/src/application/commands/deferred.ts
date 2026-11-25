@@ -8,9 +8,12 @@ import { type UnresolvedValue, unresolved } from '@fixora/platform-policy';
  */
 
 /**
- * When a pending scope change counts as stale and who is reminded: OD-W5-06 option A sets no expiry
- * and no reminder (a pending change stays pending and surfaces to a person); the window of option B
- * is the founder's. `StaleScopeChangeReminder` is not built.
+ * OD-W5-06 option A (decided): "no expiry and no automatic outcome: a pending change stays pending
+ * and surfaces to a person". Nothing is undecided about option A: it sets no staleness window, so a
+ * reminder job has nothing to act on and `StaleScopeChangeReminder` is not built. The placeholder
+ * names the option that would bring a window (option B, the founder's numbers, revisited with pilot
+ * data). The decided half "surfaces to a person" has no job: it is carried by FIX-SVC-005 (the
+ * OD-W5-02 path; acceptance note of 2026-11-25 in its requirement file).
  */
 export const STALE_SCOPE_CHANGE_AFTER: UnresolvedValue = unresolved('OD-W5-06');
 
@@ -27,7 +30,8 @@ export const SIGNOFF_REMINDER_AFTER: UnresolvedValue = unresolved('OD-W5-09');
 export const SERVICE_JOBS_NOT_BUILT = Object.freeze({
   CompletionEvidenceValidation:
     'attach verifies the stored object before UPLOADED; no source lets a job reject a verified object or abandon a pending upload',
-  StaleScopeChangeReminder: 'OD-W5-06 option A: no expiry and no reminder',
+  StaleScopeChangeReminder:
+    'OD-W5-06 option A: no expiry and no automatic outcome, so there is no staleness window to act on; a pending change surfacing to a person is FIX-SVC-005 (OD-W5-02 path)',
   CustomerSignoffReminder: 'OD-W5-09 option C: the reminder job does not run',
   HomeIntelligenceProjection:
     'Home Intelligence consumes PART_INSTALLED and SERVICE_OUTCOME_RECORDED itself (FIX-VS-008, Wave 7)',

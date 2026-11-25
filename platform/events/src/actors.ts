@@ -431,7 +431,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-SVC-004',
       since: 21,
       description:
-        'The Service Execution consumer of TECHNICIAN_ASSIGNED (FIX-SVC-004 D-7, ADR-0012 R4): runs CreateWorkOrder for the assignment, the one system actor that command accepts; a refusal that needs a person is acknowledged and recorded as an audit row; writes only service rows.',
+        'The Service Execution consumer of TECHNICIAN_ASSIGNED (FIX-SVC-004 D-7, ADR-0012 R4): runs CreateWorkOrder for the assignment, the one system actor that command accepts; a refusal that needs a person is acknowledged and recorded as an audit row; writes only service rows, its audit rows and the outbox events of the commands it runs.',
     }),
     Object.freeze({
       key: 'service-execution.technician-arrived',
@@ -440,7 +440,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-SVC-004',
       since: 21,
       description:
-        'The Service Execution consumer of TECHNICIAN_ARRIVED (FIX-SVC-004 D-8, ADR-0012 R4): applies the visit moves still due for the work order from the live appointment read through the Fulfillment port; writes only service rows.',
+        'The Service Execution consumer of TECHNICIAN_ARRIVED (FIX-SVC-004 D-8, ADR-0012 R4): applies the visit moves still due for the work order from the live appointment read through the Fulfillment port; writes only service rows, its audit rows and the outbox events of the moves it applies.',
     }),
     Object.freeze({
       key: 'fulfillment.work-completed',
@@ -449,7 +449,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-SVC-004',
       since: 21,
       description:
-        "The Marketplace Fulfillment consumer of WORK_COMPLETED (FIX-SVC-004 D-10, OD-W5-11 option A, ADR-0012 R4): ends the work order's live assignment with the end reason WORK_COMPLETED, so the technician's access to customer data ends with the work; writes only fulfillment rows.",
+        "The Marketplace Fulfillment consumer of WORK_COMPLETED (FIX-SVC-004 D-10, OD-W5-11 option A, ADR-0012 R4): ends the work order's live assignment with the end reason WORK_COMPLETED, so the technician's access to customer data ends with the work; writes only fulfillment rows (the end publishes no event).",
     }),
   ]),
 });

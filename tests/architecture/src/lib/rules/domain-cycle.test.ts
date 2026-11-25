@@ -159,6 +159,12 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
+      // FIX-SVC-004 review: Service Execution's ports (FIX-SVC-002's), in manifest order
+      'domains/service-execution FulfillmentAssignment marketplace-fulfillment',
+      'domains/service-execution FulfillmentRequestParties marketplace-fulfillment',
+      'domains/service-execution TechnicianIdentity marketplace-supply',
+      'domains/service-execution CompletionEvidencePolicy trust-risk',
+      'domains/service-execution DecidedPolicyValues trust-risk',
     ]);
     expect(domainCycleRule(workspace)).toEqual([]);
   });

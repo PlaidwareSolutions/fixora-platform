@@ -132,13 +132,30 @@ async function onTechnicianAssigned(
     logged(runtime, name, created.outcome, { work_order_id: created.aggregateId });
     return created.outcome === 'created' ? 'applied' : 'skipped';
   } catch (error) {
-    // decided before the command's first write (D-7), so acknowledging commits nothing of it
     if (!isAppError(error)) throw error;
+    // Review item 2: only a PURE refusal is acknowledged, one the command decided from what it read
+    // before its first write (D-7). A refusal translated from a database constraint (a racing
+    // creation lost on the one-open-work-order index, sql.ts) carries the database error as its
+    // cause: the transaction is already aborted, so nothing more can be written in it. It is
+    // rethrown and the delivery retries in a fresh transaction, where the same refusal is then pure.
+    if (error.cause !== undefined) throw error;
     if (nothingToDo(error)) {
       logged(runtime, name, 'skipped', { assignment_id: assignmentId, error_code: error.code });
       return 'skipped';
     }
     if (!NEEDS_PERSON.has(error.code)) throw error;
+    // Review item 1: one record per event, even when the platform marker is gone. No work order
+    // exists for the assignment, so the key is claimed in the WorkOrder key space under the
+    // assignment's id (a uuid no work order holds; a separate aggregate type would need a service
+    // migration of the aggregate_operations CHECK), with an id derived from the event.
+    const first = await claimOperation(
+      runtime,
+      tx,
+      { type: 'WorkOrder', id: assignmentId },
+      derivedOperationId(name, eventId),
+      'RecordCreationNeedsPerson',
+    );
+    if (!first) return 'skipped';
     await runtime.audit(tx, {
       actor: auditActorOf(actor),
       action: NEEDS_PERSON_ACTIONS.creation,

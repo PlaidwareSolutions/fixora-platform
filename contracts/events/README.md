@@ -129,9 +129,14 @@ Fifteen v1 events under `service-execution/` (producer `service-execution`; aggr
 `COMPLETION_EVIDENCE_ATTACHED`, `WORK_COMPLETED`, `CUSTOMER_SIGNED_OFF`, `SERVICE_OUTCOME_RECORDED` and
 `WORK_ORDER_CLOSED`. Payload types are in `@fixora/event-types` (`service-execution.ts`) and re-exported
 by the domain's `./events` entry. All fifteen have `retention_class` `delivered-outbox-event`;
-`SCOPE_CHANGE_APPROVED`, `SCOPE_CHANGE_REJECTED` and `CUSTOMER_SIGNED_OFF` are `CONFIDENTIAL` (they
-name the homeowner who decided or signed off by reference, the approval actor of Catalog section 17),
-the other twelve `INTERNAL`. No payload carries a work description, finding text, part description,
+`SCOPE_CHANGE_APPROVED`, `SCOPE_CHANGE_REJECTED` and `CUSTOMER_SIGNED_OFF` are `CONFIDENTIAL`, the
+other twelve `INTERNAL`. The rule is the Marketplace Fulfillment precedent (FIX-FUL-004 D-5, above): a
+payload that holds a homeowner's Customer & Identity user id by reference is `CONFIDENTIAL`, as
+`SERVICE_REQUESTED` holds `requester_user_id`; these three hold the homeowner who decided or signed
+off, the approval actor Catalog section 17 asks scope events to carry. A technician id alone stays
+`INTERNAL`, as in every Fulfillment event. `WORK_COMPLETED.evidence_ids` carries no `maxItems`: no
+platform event rule requires an array bound, and the number of evidence files per work order is
+undecided (OD-SVC-002-01: no total is applied and none is invented). No payload carries a work description, finding text, part description,
 make, model or serial number, a summary, an object key or bucket, a price or an address. Each event is
 appended in the transaction of its state change by the outbox transition sink. Marketplace Fulfillment
 consumes `WORK_COMPLETED` (it ends the assignment); Service Execution consumes `TECHNICIAN_ASSIGNED`
