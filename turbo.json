@@ -82,6 +82,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/docs/04-domains/09-engagement.md",
         "$TURBO_ROOT$/docs/01-business/founder-decisions/founder-round-19.md",
+        "$TURBO_ROOT$/docs/implementation/FIX-ENG-003-plan.md",
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },

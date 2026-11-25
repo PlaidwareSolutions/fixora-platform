@@ -333,6 +333,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Any lift or opt-back-in path (FIX-ENG-003 transition, FIX-ENG-002 command); an address-scoped suppression (FIX-ENG-006 with FIX-ID-008).
 - **Placeholder until decided (fails closed).** No lift operation exists: a suppression stays in force. Added to the counsel annex (`counsel-annex-messaging-2026-11.md`, M-5 item 4).
 
+### OD-ENG-003-01 What a notice withheld at its first send becomes (lead; product mechanics; raised by the FIX-ENG-003 plan)
+
+- **Question.** Before the first send, the recheck of suppression, consent and preference (invariant 2) can refuse: the recipient suppressed the channel, withdrew consent or turned the topic off after the notice was created. Specification section 5 draws only `QUEUED -> SENT`. What does such a notice become?
+- **Why.** FIX-ENG-003 adds no arrow no source draws, so a withheld notice stays `QUEUED` with nothing sent. Left there it is a silent backlog; sent later, once consent returns, it may be stale.
+- **Blocks.** Nothing (FIX-ENG-003 ships on the placeholder). FIX-ENG-004's send job must not loop on the refusal (`ENGAGEMENT_DELIVERY_NOT_PERMITTED` is not retryable).
+- **Options.** (A) A `QUEUED -> FAILED_FINAL` arrow with the reason `NOT_ELIGIBLE`, flagged for a person like every final failure (OD-W7-19), by a dated specification amendment. (B) Held `QUEUED` and rechecked when the recipient's consent or preference changes. (C) The placeholder.
+- **Engineering recommendation.** A for the alpha: nothing waits silently and a person sees it; B needs a freshness rule nobody has named.
+- **Placeholder until decided (fails closed).** C: the notice stays `QUEUED`; nothing is sent; no arrow is added.
+
+### OD-ENG-003-02 Does private feedback pass abuse moderation before staff read it (founder with OD-ENG-001-01; raised by the FIX-ENG-003 plan)
+
+- **Question.** Specification section 5 draws `SUBMITTED -> MODERATED/PUBLISHED where applicable`; round 19 rules out publishing. Section 11 names Trust & Risk moderation for complaints and abuse. Must private feedback be moderated before Fixora staff read it, and by whom?
+- **Why.** FIX-ENG-001 handed the question to FIX-ENG-003. It depends on the form: if every answer is a fixed choice (OD-ENG-001-01), nothing can carry abuse and moderation is moot; free text can.
+- **Blocks.** Nothing now: no review can be submitted while OD-ENG-001-01 is open. Decide it with OD-ENG-001-01.
+- **Options.** (A) No moderation; `SUBMITTED` is final. (B) Free-text answers pass Trust & Risk moderation (`SUBMITTED -> MODERATED`) before staff see them. (C) Fixed-choice answers only, so no moderation is needed.
+- **Engineering recommendation.** Decide with OD-ENG-001-01; C keeps the review machine at one arrow.
+- **Placeholder until decided (fails closed).** No `MODERATED` state and no moderation; `SUBMITTED` is terminal; no submission exists anyway.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.

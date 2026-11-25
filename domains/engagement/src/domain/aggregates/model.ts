@@ -119,7 +119,10 @@ export interface NewNotification {
   readonly sourceEventId?: string | null;
 }
 
-/** A save compares `version` and bumps it. Only the state moves; which moves are legal is FIX-ENG-003's. */
+/**
+ * A save compares `version` and bumps it. Only the state moves; which moves are legal is
+ * FIX-ENG-003's, and a save takes only a change one of its operations returned (decision D-2).
+ */
 export interface NotificationChange {
   readonly id: string;
   readonly state: NotificationState;
@@ -220,7 +223,10 @@ export interface NewReview {
   readonly requestedAt: Date;
 }
 
-/** `submittedAt` is present exactly when the state is `SUBMITTED` and is written once. */
+/**
+ * `submittedAt` is present exactly when the state is `SUBMITTED` and is written once. A save takes
+ * only a change a FIX-ENG-003 operation returned (decision D-2).
+ */
 export interface ReviewChange {
   readonly id: string;
   readonly state: ReviewState;

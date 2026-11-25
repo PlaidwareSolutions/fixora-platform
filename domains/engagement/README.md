@@ -11,9 +11,21 @@ Engagement domain module. Owning PostgreSQL schema: `engagement`. Specification:
 `docs/implementation/FIX-ENG-001-plan.md`). Migration `0059_engagement-foundation.sql` creates the
 seven entities Wave 7 uses and the idempotency-key table; the repositories inside this package are
 the only code that writes them. There is no command, query, route, policy, event, consumer, job or
-provider adapter yet: the state machines and invariants are FIX-ENG-003, the commands, queries and
-the in-app channel FIX-ENG-002, the events and consumers FIX-ENG-004, the provider adapters
-FIX-ENG-006. Contact addresses are Customer & Identity's (FIX-ID-008): Engagement stores recipients
+provider adapter yet: the commands, queries and the in-app channel are FIX-ENG-002, the events and
+consumers FIX-ENG-004, the provider adapters FIX-ENG-006.
+
+**FIX-ENG-003: the state machines and invariants** (implementation record
+`docs/implementation/FIX-ENG-003-plan.md`), as pure rules in `src/domain/state-machines/`: the
+transition tables (`transitions.ts`, held equal to specification section 5 and its dated amendment
+of 2026-11-24), one operation per row (`notification-operations.ts`, `review-operations.ts`) and the
+delivery rules (`delivery-rules.ts`: the outcome vocabulary, the recheck before delivery, the
+template version of a send, the retry step). Each operation returns a **minted** change and a
+transition record; `saveNotification` and `saveReview` save only a minted change, so no status is
+written except through an operation. An ambiguous delivery outcome leaves a notification `SENT`;
+every notice needs granted consent and an enabled preference read live from Customer & Identity
+(no notice is essential yet); email is refused while no quiet-hours configuration exists
+(OD-W7-10); every final failure is flagged for a person; `submitReview` refuses until the founder
+names the feedback questions (OD-ENG-001-01). No migration. Contact addresses are Customer & Identity's (FIX-ID-008): Engagement stores recipients
 by user reference only.
 
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
@@ -72,8 +84,12 @@ export** has no Engagement section yet; who builds it is OD-ENG-001-02 (recommen
 
 - `pnpm test`: unit tests (vocabularies against specification section 5 and founder round 19, input
   checks, errors, the public contract, the boundary scan, the transaction check of every repository
-  method, the retention registration of every table).
+  method, the retention registration of every table; and for FIX-ENG-003 the machines against the
+  specification, every (state, operation) pair, the plan tables, each invariant, the source scans and
+  the minted-change check of the repositories).
 - `pnpm test:integration` with `DATABASE_URL` naming the dedicated test database: the schema suite
   (exact tables and columns, vocabularies equal their CHECKs, no cross-schema key, no key on the
   provider reference, comments, no-delete triggers) and the four repository suites, each guard
-  broken once. Fails closed without the variable.
+  broken once; and `state-machine-rules.integration.test.ts`, the FIX-ENG-003 operations composed
+  with the repositories (the full paths, an ambiguous answer, a refused resend, a hand-made change,
+  a race). Fails closed without the variable.

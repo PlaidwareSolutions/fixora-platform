@@ -4,6 +4,7 @@ import { isAppError } from '@fixora/platform-errors';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import type { Review } from '../../domain/aggregates/model.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import { constraintOf, later, newId, refusal, useTestDatabase } from './engagement.test-support.js';
 import { reviewRepository as repo } from './review-repository.js';
 
@@ -83,12 +84,15 @@ describe('FIX-ENG-001: the Review aggregate', () => {
     const review = await request();
     const submitted = await refusal(
       inTx((tx) =>
-        repo.saveReview(tx, {
-          id: review.id,
-          state: 'SUBMITTED',
-          submittedAt: later(5),
-          version: 1,
-        }),
+        repo.saveReview(
+          tx,
+          testChange({
+            id: review.id,
+            state: 'SUBMITTED',
+            submittedAt: later(5),
+            version: 1,
+          }),
+        ),
       ),
     );
     expect(submitted).toEqual({
@@ -108,21 +112,30 @@ describe('FIX-ENG-001: the Review aggregate', () => {
   test('a save is a compare-and-set: a stale save is VERSION_CONFLICT and writes nothing; an unknown review is not found', async () => {
     const review = await request();
     const saved = await inTx((tx) =>
-      repo.saveReview(tx, { id: review.id, state: 'REQUESTED', submittedAt: null, version: 1 }),
+      repo.saveReview(
+        tx,
+        testChange({ id: review.id, state: 'REQUESTED', submittedAt: null, version: 1 }),
+      ),
     );
     expect(saved).toMatchObject({ state: 'REQUESTED', version: 2 });
     // the state did not move, so its time did not either
     expect(saved.stateChangedAt).toEqual(review.stateChangedAt);
     const stale = await refusal(
       inTx((tx) =>
-        repo.saveReview(tx, { id: review.id, state: 'REQUESTED', submittedAt: null, version: 1 }),
+        repo.saveReview(
+          tx,
+          testChange({ id: review.id, state: 'REQUESTED', submittedAt: null, version: 1 }),
+        ),
       ),
     );
     expect(stale.code).toBe('VERSION_CONFLICT');
     expect(await inTx((tx) => repo.loadReview(tx, review.id))).toEqual(saved);
     const unknown = await refusal(
       inTx((tx) =>
-        repo.saveReview(tx, { id: newId(), state: 'REQUESTED', submittedAt: null, version: 1 }),
+        repo.saveReview(
+          tx,
+          testChange({ id: newId(), state: 'REQUESTED', submittedAt: null, version: 1 }),
+        ),
       ),
     );
     expect(unknown.code).toBe('ENGAGEMENT_REVIEW_NOT_FOUND');
@@ -133,12 +146,15 @@ describe('FIX-ENG-001: the Review aggregate', () => {
     const results = await Promise.allSettled(
       [0, 1].map(() =>
         inTx((tx) =>
-          repo.saveReview(tx, {
-            id: review.id,
-            state: 'REQUESTED',
-            submittedAt: null,
-            version: 1,
-          }),
+          repo.saveReview(
+            tx,
+            testChange({
+              id: review.id,
+              state: 'REQUESTED',
+              submittedAt: null,
+              version: 1,
+            }),
+          ),
         ),
       ),
     );
@@ -149,18 +165,24 @@ describe('FIX-ENG-001: the Review aggregate', () => {
     let submitted: Review | undefined;
     const outcome = await withoutSubmissionGuard(async (tx) => {
       const review = await newReview(tx);
-      submitted = await repo.saveReview(tx, {
-        id: review.id,
-        state: 'SUBMITTED',
-        submittedAt: later(5),
-        version: 1,
-      });
-      return repo.saveReview(tx, {
-        id: review.id,
-        state: 'SUBMITTED',
-        submittedAt: later(6),
-        version: 1,
-      });
+      submitted = await repo.saveReview(
+        tx,
+        testChange({
+          id: review.id,
+          state: 'SUBMITTED',
+          submittedAt: later(5),
+          version: 1,
+        }),
+      );
+      return repo.saveReview(
+        tx,
+        testChange({
+          id: review.id,
+          state: 'SUBMITTED',
+          submittedAt: later(6),
+          version: 1,
+        }),
+      );
     });
     expect(submitted).toMatchObject({ state: 'SUBMITTED', submittedAt: later(5), version: 2 });
     expect(outcome.code).toBe('VERSION_CONFLICT');
@@ -170,7 +192,7 @@ describe('FIX-ENG-001: the Review aggregate', () => {
     const submitWith = (state: 'REQUESTED' | 'SUBMITTED', submittedAt: Date | null) =>
       withoutSubmissionGuard(async (tx) => {
         const review = await newReview(tx);
-        return repo.saveReview(tx, { id: review.id, state, submittedAt, version: 1 });
+        return repo.saveReview(tx, testChange({ id: review.id, state, submittedAt, version: 1 }));
       });
     expect(await submitWith('SUBMITTED', null)).toEqual({
       code: 'ENGAGEMENT_WRITE_REJECTED',
@@ -182,13 +204,16 @@ describe('FIX-ENG-001: the Review aggregate', () => {
     const afterSubmission = (state: 'REQUESTED' | 'SUBMITTED', submittedAt: Date | null) =>
       withoutSubmissionGuard(async (tx) => {
         const review = await newReview(tx);
-        await repo.saveReview(tx, {
-          id: review.id,
-          state: 'SUBMITTED',
-          submittedAt: later(5),
-          version: 1,
-        });
-        return repo.saveReview(tx, { id: review.id, state, submittedAt, version: 2 });
+        await repo.saveReview(
+          tx,
+          testChange({
+            id: review.id,
+            state: 'SUBMITTED',
+            submittedAt: later(5),
+            version: 1,
+          }),
+        );
+        return repo.saveReview(tx, testChange({ id: review.id, state, submittedAt, version: 2 }));
       });
     expect(await afterSubmission('REQUESTED', null)).toEqual({
       code: 'ENGAGEMENT_WRITE_CONFLICT',
@@ -222,12 +247,15 @@ describe('FIX-ENG-001: the Review aggregate', () => {
     }
     await expect(
       inTx((tx) =>
-        repo.saveReview(tx, {
-          id: review.id,
-          state: 'PUBLISHED' as never,
-          submittedAt: null,
-          version: 1,
-        }),
+        repo.saveReview(
+          tx,
+          testChange({
+            id: review.id,
+            state: 'PUBLISHED' as never,
+            submittedAt: null,
+            version: 1,
+          }),
+        ),
       ),
     ).rejects.toThrow(/state must be REQUESTED or SUBMITTED/);
     const deleted = await direct(`DELETE FROM engagement.reviews WHERE id = $1`, [review.id]);
