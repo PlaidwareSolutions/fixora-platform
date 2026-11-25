@@ -1,3 +1,4 @@
+import { money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
 import { WORK_ORDER_STATES, type WorkOrderState } from '../value-objects/vocabulary.js';
@@ -11,6 +12,7 @@ import {
   prepareScopeVersion,
   prepareServiceOutcome,
   prepareWorkTask,
+  scopeCommandOptions,
 } from './child-writes.js';
 import {
   CHANGE_ID,
@@ -29,14 +31,20 @@ import {
   WORK_ORDER_ID,
   codeOf,
   completion,
+  confirmation,
   confirmedScope,
   draftScope,
   finding,
+  history,
   signoff,
   task,
+  version,
   withChange,
   workOrder,
 } from './fixtures.test-support.js';
+import { scopePrice } from '../value-objects/price.js';
+import { type ScopeHistory, latestScopeVersion } from './scope.js';
+import { confirmScope, startWork } from './work-order-operations.js';
 import { CHILD_WRITE_STATES, type ChildRecord } from './transitions.js';
 
 /**
@@ -410,5 +418,110 @@ describe('FIX-TECH-007 D-3: the read states what RecordTechnicianFinding accepts
         { ...finding(41), workOrderId: OTHER_WORK_ORDER_ID },
       ]),
     ).toThrow(TypeError);
+  });
+});
+
+describe('FIX-TECH-008 D-3: the read states what ConfirmScope and StartWork accept, by their own steps', () => {
+  /** The command's own steps, run here exactly as `confirmScopeCommand` runs them (no price). */
+  const confirmAccepted = (state: WorkOrderState, scope: ScopeHistory): boolean => {
+    try {
+      const latest = latestScopeVersion(scope.versions);
+      prepareScopeVersion(workOrder(state), {
+        actor: TECH,
+        basedOnScopeVersionId: latest?.id ?? null,
+        workDescription: 'x',
+        price: null,
+        scope,
+      });
+      const appended = version(V3, (latest?.versionNumber ?? 0) + 1, latest?.id ?? null);
+      confirmScope(workOrder(state), {
+        actor: TECH,
+        scopeVersionId: V3,
+        scope: { ...scope, versions: [...scope.versions, appended] },
+        confirmedAt: T1,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const priced = (() => {
+    const outcome = scopePrice(
+      [{ kind: 'LABOR', amount: money(12550n, 'USD') }],
+      money(12550n, 'USD'),
+    );
+    if (!outcome.ok) throw new Error('fixture');
+    return outcome.price;
+  })();
+  const empty = history([]);
+
+  test('canConfirm is exactly the states in which the command steps accept an unpriced scope', () => {
+    for (const scope of [empty, confirmedScope(), withChange('PENDING'), withChange('APPROVED')]) {
+      for (const state of WORK_ORDER_STATES) {
+        expect(scopeCommandOptions(workOrder(state), scope).canConfirm, state).toBe(
+          confirmAccepted(state, scope),
+        );
+      }
+    }
+    // on a work order with no version yet: only the technician's review accepts a confirmation
+    expect(
+      WORK_ORDER_STATES.filter((s) => scopeCommandOptions(workOrder(s), empty).canConfirm),
+    ).toEqual(['TECH_REVIEW']);
+  });
+
+  test('canStart is exactly the states in which startWork accepts', () => {
+    for (const state of WORK_ORDER_STATES) {
+      let accepted = true;
+      try {
+        startWork(workOrder(state), { actor: TECH });
+      } catch {
+        accepted = false;
+      }
+      expect(scopeCommandOptions(workOrder(state), confirmedScope()).canStart, state).toBe(
+        accepted,
+      );
+    }
+    expect(
+      WORK_ORDER_STATES.filter((s) => scopeCommandOptions(workOrder(s), confirmedScope()).canStart),
+    ).toEqual(['ARRIVED']);
+    // no state before a confirmed scope may start work
+    for (const state of ['CREATED', 'ACCEPTED', 'TECH_REVIEW'] as const) {
+      expect(scopeCommandOptions(workOrder(state), empty).canStart, state).toBe(false);
+    }
+  });
+
+  test('a priced history is never offered an unpriced confirmation (PRICE_REQUIRED answers false)', () => {
+    // not reachable through the commands today (a version exists only after the review ends), held
+    // here so the read can never offer what the command refuses
+    const pricedScope = history([version(V1, 1, null, { price: priced })], [confirmation(V1)]);
+    const unpricedScope = history([version(V1, 1, null)], [confirmation(V1)]);
+    expect(scopeCommandOptions(workOrder('TECH_REVIEW'), unpricedScope).canConfirm).toBe(true);
+    expect(scopeCommandOptions(workOrder('TECH_REVIEW'), pricedScope).canConfirm).toBe(false);
+    expect(
+      codeOf(() =>
+        prepareScopeVersion(workOrder('TECH_REVIEW'), {
+          actor: TECH,
+          basedOnScopeVersionId: V1,
+          workDescription: 'x',
+          price: null,
+          scope: pricedScope,
+        }),
+      ),
+    ).toEqual({
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'PRICE_REQUIRED' },
+    });
+  });
+
+  test('rows of another work order, or a malformed work order, are a defect, not an answer', () => {
+    expect(() =>
+      scopeCommandOptions(
+        workOrder('TECH_REVIEW'),
+        history([{ ...version(V1, 1, null), workOrderId: OTHER_WORK_ORDER_ID }]),
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      scopeCommandOptions({ ...workOrder('TECH_REVIEW'), technicianId: 'x' }, empty),
+    ).toThrow();
   });
 });

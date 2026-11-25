@@ -12,6 +12,7 @@ import { JOB_OPERATIONS } from './jobs';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
 import { PROFILE_ACTION_OPERATIONS } from './profile-onboarding';
+import { SCOPE_OPERATIONS } from './scope';
 import { VISIT_TIME_OPERATIONS } from './visit-time';
 
 /**
@@ -79,6 +80,8 @@ describe('FIX-TECH-001 source scans', () => {
         ...VISIT_TIME_OPERATIONS,
         // FIX-TECH-007: the technician's own work orders, their findings and recording one
         ...FINDINGS_OPERATIONS,
+        // FIX-TECH-008: the job's scope, confirming it and starting work
+        ...SCOPE_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -109,11 +112,13 @@ describe('FIX-TECH-001 source scans', () => {
   });
 
   it('writes the profile to no storage; only the three intent stores touch localStorage', () => {
-    // FIX-TECH-007 D-6 adds the third, deliberately: the unresolved send of a finding (cleared at sign-out)
+    // FIX-TECH-007 D-6 adds the third, deliberately: the unresolved send of a finding (cleared at
+    // sign-out). FIX-TECH-008 D-6 moves its storage access, unchanged, into the shared job intent
+    // store (`job-intents.ts`), which the finding and scope stores both use; still three files
     const stores = [
       join('lib', 'pending-intents.ts'),
       join('lib', 'action-intents.ts'),
-      join('lib', 'finding-intents.ts'),
+      join('lib', 'job-intents.ts'),
     ];
     for (const file of files.filter((f) => !stores.some((s) => f.endsWith(s)))) {
       expect(code(file), file).not.toMatch(/localStorage|indexedDB|document\.cookie/);
@@ -207,6 +212,11 @@ describe('FIX-TECH-001 source scans', () => {
       'components/appointments.tsx',
       'components/appointment-detail.tsx',
       'components/availability.tsx',
+      // FIX-TECH-008 joins the same scans
+      'lib/scope.ts',
+      'lib/scope-intents.ts',
+      'lib/job-intents.ts',
+      'components/scope.tsx',
       // FIX-TECH-020 joins the same scans (no rule restated, no request id on screen)
       'lib/jobs.ts',
       'lib/visit-time.ts',
@@ -217,7 +227,12 @@ describe('FIX-TECH-001 source scans', () => {
       expect(names, required).toContain(required);
     }
     for (const name of names) {
-      const text = code(join(SRC, name));
+      // FIX-TECH-008 D-10 narrows the money ban DELIBERATELY for one file: the settle table of
+      // `lib/scope.ts` reads the server's precondition PRICE_REQUIRED by name, once, to say truthfully
+      // that the version cannot be confirmed from this screen; it reads, shows and sends no money field
+      const raw = code(join(SRC, name));
+      if (name === 'lib/scope.ts') expect(raw.match(/'PRICE_REQUIRED'/g), name).toHaveLength(1);
+      const text = name === 'lib/scope.ts' ? raw.replace("'PRICE_REQUIRED'", "''") : raw;
       expect(text, name).not.toMatch(/console\./);
       // no rule of the server is restated: lead time, allowance, overlap, window length.
       // FIX-TECH-020 (lead ruling, review 4) narrows this DELIBERATELY for one file: the settle
@@ -483,5 +498,109 @@ describe('FIX-TECH-007 findings source scans', () => {
     for (const span of callSpans(screen, 'store.get')) {
       expect(span).toBe('store.get(requestId, owner)');
     }
+  });
+});
+
+describe('FIX-TECH-008 scope source scans', () => {
+  const scopeFiles = [
+    'lib/scope.ts',
+    'lib/scope-intents.ts',
+    'components/scope.tsx',
+    'app/jobs/[requestId]/scope/page.tsx',
+  ];
+
+  it('the scope files exist and are scanned', () => {
+    for (const name of [...scopeFiles, 'lib/job-intents.ts'])
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('restates no rule of the server: no work-order state is named, no state word is read', () => {
+    for (const name of [...scopeFiles, 'lib/job-intents.ts']) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /\b(CREATED|ACCEPTED|TECH_REVIEW|SCOPE_CONFIRMED|SCHEDULED|EN_ROUTE|ARRIVED|IN_PROGRESS|COMPLETED|CUSTOMER_REVIEW|CLOSED|CANCELLED|SCOPE_CHANGE_PENDING|PENDING|APPROVED|REJECTED)\b/,
+      );
+      // the work order's state word, a change's status and their instants are never read
+      expect(text, name).not.toMatch(
+        /work_order_state|'state'|'status'|\.status\b|state_changed_at/,
+      );
+    }
+  });
+
+  it('OD-W5-04 (D-10): no money field of the scope is read, shown, stored or sent', () => {
+    for (const name of [...scopeFiles, 'lib/job-intents.ts']) {
+      const text = code(join(SRC, name)).replace("'PRICE_REQUIRED'", "''");
+      expect(text, name).not.toMatch(/price|amount|total|currency|\$\{?\s*\d|money|lines/i);
+    }
+    // the confirmation body is the version and the words, nothing else
+    const lib = code(join(SRC, 'lib/scope.ts'));
+    const confirm = /api\.call\('confirmScope', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    expect(confirm).not.toBe('');
+    expect(confirm).toMatch(
+      /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*\}/,
+    );
+  });
+
+  it('only the shared job intent store touches device storage; the scope files persist and log nothing', () => {
+    for (const name of scopeFiles) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\./,
+      );
+    }
+  });
+
+  it('the store is fed only the draft words and the server version; nothing is sent while offline; reports carry no text', () => {
+    const screen = code(join(SRC, 'components/scope.tsx'));
+    for (const span of callSpans(screen, 'store.begin')) {
+      expect(span).toBe('store.begin(requestId, owner, view.workOrderId, action, body)');
+    }
+    expect(screen.match(/\bbegin\('(confirm|start)', body\)/g)).toEqual([
+      "begin('confirm', body)",
+      "begin('start', body)",
+    ]);
+    expect(screen).toMatch(
+      /const body: ConfirmBody = \{\s*expected_version: view\.version,\s*work_description: draft\.text,\s*\};/,
+    );
+    expect(screen).toMatch(/const body: StartBody = \{ expected_version: view\.version \};/);
+    // D-7: the online check comes before every begin, so an offline tap stores and sends nothing
+    for (const handler of ['confirm', 'start']) {
+      const body =
+        new RegExp(`\\n {4}${handler}: \\(\\) => \\{[\\s\\S]*?\\n {4}\\},`).exec(screen)?.[0] ?? '';
+      expect(body, handler).not.toBe('');
+      expect(body.indexOf('isOnline()'), handler).toBeGreaterThan(-1);
+      expect(body.indexOf('isOnline()'), handler).toBeLessThan(body.indexOf('begin('));
+    }
+    for (const span of callSpans(screen, 'reporter.report')) {
+      expect(span).not.toMatch(/text|description|draft|body/i);
+    }
+  });
+
+  it("the sign-out clears the scope data of this device; every read is the owner's and through the latest-read gate", () => {
+    const context = code(join(SRC, 'lib/app-context.tsx'));
+    expect(context).toMatch(
+      /clearFindingIntentsOnSignOut\(session\);\s*clearScopeIntentsOnSignOut\(session\);/,
+    );
+    const screen = code(join(SRC, 'components/scope.tsx'));
+    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(screen).toMatch(
+      /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
+    );
+    for (const span of callSpans(screen, 'store.get')) {
+      expect(span).toBe('store.get(requestId, owner)');
+    }
+  });
+
+  it('links only to routes of this app: My jobs and the findings of the same job; the findings link to the scope', () => {
+    const screen = code(join(SRC, 'components/scope.tsx'));
+    for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.jobs|findings)$/);
+    }
+    expect(screen).toMatch(/const findings = findingsPath\(requestId\);/);
+    const findings = code(join(SRC, 'components/findings.tsx'));
+    expect(findings).toMatch(/const scopeHref = scopePath\(requestId\);/);
   });
 });

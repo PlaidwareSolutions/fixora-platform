@@ -20,6 +20,7 @@ import {
 } from 'react';
 
 import { clearFindingIntentsOnSignOut } from './finding-intents';
+import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
@@ -64,6 +65,8 @@ function build(settings: ClientSettings): AppServices {
   const session = createSessionController({ provider, destinations });
   // FIX-TECH-007 review M1 (OD-W5-12 option A): this device's finding sends clear at every sign-out
   clearFindingIntentsOnSignOut(session);
+  // FIX-TECH-008 D-6 (OD-W5-12 option A): and so do its scope sends
+  clearScopeIntentsOnSignOut(session);
   const api = createApiClient({
     baseUrl: settings.apiBaseUrl,
     client: settings.client,

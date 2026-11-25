@@ -22819,9 +22819,18 @@ components:
         rejection_path:
           $ref: '#/components/schemas/RejectionPathChoiceResponse'
     CurrentScopeResponse:
-      description: 'The current authorised scope version and the pending proposal, if any.'
+      description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price) and StartWork accept now (FIX-TECH-008 D-3: read in the same transaction and computed by the commands' own steps)."
       type: object
-      required: [work_order_id, work_order_state, current, pending_change]
+      required:
+        [
+          work_order_id,
+          work_order_state,
+          current,
+          pending_change,
+          work_order_version,
+          can_confirm_scope,
+          can_start_work,
+        ]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
@@ -22883,6 +22892,16 @@ components:
             requested_at: { type: string, format: date-time }
             decided_at: { type: [string, 'null'], format: date-time }
             version: { type: integer, minimum: 1 }
+        work_order_version:
+          description: 'The work-order version ConfirmScope and StartWork compare (their expected_version).'
+          type: integer
+          minimum: 1
+        can_confirm_scope:
+          description: "True only for the work order's technician while ConfirmScope without a price would be accepted now, by the command's own steps (false once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
+          type: boolean
+        can_start_work:
+          description: "True only for the work order's technician while StartWork would be accepted now, by the command's own step; the command's answer stays final."
+          type: boolean
     ScopeHistoryResponse:
       description: 'Every scope version and change of a work order, oldest first, and which version is current.'
       type: object

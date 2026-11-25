@@ -82,6 +82,13 @@ Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-0
 - [ ] Send both the lines (`LABOR`, `MATERIALS`, at most one each) and the total the technician saw on `confirmScope` and `requestScopeChange`; the server refuses a total that is not the exact sum (`price.total`).
 - [ ] Always send a price (OD-SVC-006-02 recommends requiring it once this screen exists); never send `price: null`.
 
+## Hand-off from FIX-TECH-008 (2026-11-25)
+
+Acceptance items added by FIX-TECH-008 (`docs/implementation/FIX-TECH-008-plan.md`, hand-off H-1). They add to the criteria above; nothing above is changed. Which requirement builds the technician's price entry stays the lead's call (FIX-SVC-006 named this one).
+
+- [ ] The Wave 5 scope screen (`/jobs/:id/scope`) sends `confirmScope` with no price and shows none (OD-W5-04). Price entry either extends that screen or replaces its confirmation; either way the screen's own rules stay: the confirmation is offered only on the server's `can_confirm_scope`, which is false once any version is priced because it is computed for a confirmation **without** a price. A price screen needs its own server statement (for example "a confirmation with a price would be accepted now"), computed by `ConfirmScope`'s own steps as `scopeCommandOptions` does, never a client rule.
+- [ ] Until then a priced work order shows its versions without any amount on the Wave 5 screen, and a confirmation refused with `PRICE_REQUIRED` says only that the version cannot be confirmed from that screen.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

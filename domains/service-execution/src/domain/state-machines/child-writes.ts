@@ -12,6 +12,7 @@ import type {
   NewServiceOutcome,
   NewTechnicianFinding,
   NewWorkTask,
+  ScopeVersion,
   ServiceOutcome,
   TechnicianCompletion,
   TechnicianFinding,
@@ -19,6 +20,7 @@ import type {
   WorkTask,
 } from '../aggregates/model.js';
 import {
+  SERVICE_INVALID_STATE_TRANSITION,
   SERVICE_PRECONDITION_NOT_MET,
   SERVICE_SCOPE_APPROVAL_REQUIRED,
   SERVICE_SCOPE_VERSION_STALE,
@@ -42,6 +44,7 @@ import {
   authorisedScopeVersion,
   latestScopeVersion,
 } from './scope.js';
+import { confirmScope, startWork } from './work-order-operations.js';
 
 /**
  * The child-record rules of FIX-SVC-003 (decision D-12; invariants 1, 2, 3 and 6). Each `prepare*`
@@ -209,6 +212,89 @@ export function prepareScopeVersion(
     authoredByTechnicianId: technicianId,
     price: input.price,
   });
+}
+
+/** What `ConfirmScope` and `StartWork` would accept now, for the work order's own technician (FIX-TECH-008 D-3). */
+export interface ScopeCommandOptions {
+  /** `ConfirmScope` with no price (the Wave 5 screen sends none, OD-W5-04) would be accepted now. */
+  readonly canConfirm: boolean;
+  /** `StartWork` would be accepted now. */
+  readonly canStart: boolean;
+}
+
+/**
+ * The id the would-be version takes in `scopeCommandOptions`: never written, never returned. A
+ * lowercase uuid because `confirmScope` checks the shape of the id it is given.
+ */
+const WOULD_BE_VERSION_ID = '00000000-0000-4000-8000-000000000000';
+
+/** The refusals that mean "not now" to `scopeCommandOptions`; anything else is a defect. */
+const SCOPE_COMMAND_REFUSALS: readonly string[] = Object.freeze([
+  SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code,
+  SERVICE_PRECONDITION_NOT_MET.code,
+  SERVICE_SCOPE_VERSION_STALE.code,
+  SERVICE_INVALID_STATE_TRANSITION.code,
+]);
+
+function answers(check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (failure instanceof AppError && SCOPE_COMMAND_REFUSALS.includes(failure.code)) return false;
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-008 D-3: the read states what `ConfirmScope` and `StartWork` accept, by running THEIR
+ * OWN pure steps (review lesson 7), so the screen offers exactly what the commands accept and the
+ * two cannot drift. `ConfirmScope` runs `prepareScopeVersion` (based on the latest version, as the
+ * command computes it, with no price) and then `confirmScope` on the history with that version
+ * appended, exactly as the command does inside its transaction; `StartWork` runs `startWork`. A
+ * state refusal, a stale base, a missing authorised scope and `PRICE_REQUIRED` (a work order whose
+ * scope is priced: the Wave 5 screen sends no price, FIX-SVC-006 D-4) all answer false; any other
+ * failure is a defect and propagates. The actor checks (an ACTIVE own row, a live assignment) stay
+ * the caller's: the technician read that uses this has already applied the commands' own.
+ */
+export function scopeCommandOptions(
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+): ScopeCommandOptions {
+  const operation = 'scopeCommandOptions';
+  assertWorkOrder(workOrder, operation);
+  assertScopeHistory(scope, workOrder.id, operation);
+  const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
+  const canConfirm = answers(() => {
+    const latest = latestScopeVersion(scope.versions);
+    const draft = prepareScopeVersion(workOrder, {
+      actor,
+      basedOnScopeVersionId: latest?.id ?? null,
+      workDescription: 'would-be',
+      price: null,
+      scope,
+    });
+    const appended: ScopeVersion = {
+      id: WOULD_BE_VERSION_ID,
+      workOrderId: workOrder.id,
+      versionNumber: (latest?.versionNumber ?? 0) + 1,
+      basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
+      workDescription: draft.input.workDescription,
+      authoredByTechnicianId: draft.input.authoredByTechnicianId,
+      createdAt: workOrder.stateChangedAt,
+      price: null,
+    };
+    confirmScope(workOrder, {
+      actor,
+      scopeVersionId: appended.id,
+      scope: { ...scope, versions: [...scope.versions, appended] },
+      confirmedAt: workOrder.stateChangedAt,
+    });
+  });
+  const canStart = answers(() => {
+    startWork(workOrder, { actor });
+  });
+  return Object.freeze({ canConfirm, canStart });
 }
 
 /**

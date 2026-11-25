@@ -211,6 +211,15 @@ export interface CurrentScopeDto {
   readonly work_order_state: WorkOrderState;
   readonly current: ScopeVersionDto | null;
   readonly pending_change: ScopeChangeDto | null;
+  /**
+   * FIX-TECH-008 D-3: what `ConfirmScope` (with no price) and `StartWork` accept now, read in the
+   * same transaction as the scope and computed by the commands' own steps (`scopeCommandOptions`).
+   * The version is the one both commands compare; both flags are true only for the work order's
+   * technician (false for every other viewer); the commands' answers stay final.
+   */
+  readonly work_order_version: number;
+  readonly can_confirm_scope: boolean;
+  readonly can_start_work: boolean;
 }
 
 /** `GetScopeHistory`: every version and change, oldest first, and which version is current. */

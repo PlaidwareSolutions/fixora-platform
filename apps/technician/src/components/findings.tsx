@@ -32,7 +32,7 @@ import {
   settleFinding,
 } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { ROUTES, briefPath } from '../lib/routes';
+import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -723,6 +723,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const focusRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/findings';
+  const scopeHref = scopePath(requestId);
 
   // the brief, in component memory only, read on every visit (FIX-TECH-006 D6); it never blocks the findings
   const brief = useLoad(
@@ -988,6 +989,14 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         inputRef={inputRef}
         refreshing={refreshing}
       />
+      {screen.phase === 'ready' && scopeHref !== undefined ? (
+        <p>
+          {/* FIX-TECH-008 D-1: from the findings to the job's scope */}
+          <Link href={scopeHref} data-testid="findings-scope-link">
+            Go to the scope of work
+          </Link>
+        </p>
+      ) : null}
       <AiHypothesis
         answer={brief.result.phase === 'success' ? brief.result.data : undefined}
         failed={brief.result.phase === 'error'}
