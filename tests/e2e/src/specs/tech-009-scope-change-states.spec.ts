@@ -442,7 +442,11 @@ test.describe('Scope change (mocked states)', () => {
     // the person at Fixora confirmed the stop (the mocked read): shown, and nothing is offered
     await expect(page.getByTestId('path-recorded-choice')).toHaveText('Stop the job');
     await expect(page.getByTestId('path-confirmed')).toContainText('Fixora confirmed it');
-    await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'not-now');
+    // review m5: a confirmed stop is said as such (display only, from the recorded path)
+    await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'stopped');
+    await expect(page.getByTestId('change-closed')).toContainText(
+      'confirmed your choice to stop this job',
+    );
     await expect(page.getByTestId('path-form')).toHaveCount(0);
     await expect(page.getByTestId('change-form')).toHaveCount(0);
     await checkAccessibility();
