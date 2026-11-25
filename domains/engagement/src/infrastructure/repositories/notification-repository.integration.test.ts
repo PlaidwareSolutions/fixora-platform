@@ -2,6 +2,7 @@ import { createMemorySink } from '@fixora/platform-observability';
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import {
   NEEDLE_PROVIDER,
   NEEDLE_TEXT,
@@ -156,17 +157,21 @@ describe('FIX-ENG-001: the Notification aggregate', () => {
   test('a save is a compare-and-set: the state moves once, a stale save is VERSION_CONFLICT and writes nothing', async () => {
     const notification = await inTx((tx) => createNotification(tx));
     const queued = await inTx((tx) =>
-      repo.saveNotification(tx, { id: notification.id, state: 'QUEUED', version: 1 }),
+      repo.saveNotification(tx, testChange({ id: notification.id, state: 'QUEUED', version: 1 })),
     );
     expect(queued).toMatchObject({ state: 'QUEUED', version: 2 });
     expect(queued.stateChangedAt.getTime()).toBeGreaterThan(notification.stateChangedAt.getTime());
     const stale = await refusal(
-      inTx((tx) => repo.saveNotification(tx, { id: notification.id, state: 'SENT', version: 1 })),
+      inTx((tx) =>
+        repo.saveNotification(tx, testChange({ id: notification.id, state: 'SENT', version: 1 })),
+      ),
     );
     expect(stale.code).toBe('VERSION_CONFLICT');
     expect(await inTx((tx) => repo.loadNotification(tx, notification.id))).toEqual(queued);
     const unknown = await refusal(
-      inTx((tx) => repo.saveNotification(tx, { id: newId(), state: 'SENT', version: 1 })),
+      inTx((tx) =>
+        repo.saveNotification(tx, testChange({ id: newId(), state: 'SENT', version: 1 })),
+      ),
     );
     expect(unknown.code).toBe('ENGAGEMENT_NOTIFICATION_NOT_FOUND');
     const outside = await direct(
@@ -223,7 +228,7 @@ describe('FIX-ENG-001: the Notification aggregate', () => {
   test('an attempt at a stale notification version is VERSION_CONFLICT and writes nothing; an unknown notification is not found', async () => {
     const notification = await inTx((tx) => createNotification(tx));
     await inTx((tx) =>
-      repo.saveNotification(tx, { id: notification.id, state: 'QUEUED', version: 1 }),
+      repo.saveNotification(tx, testChange({ id: notification.id, state: 'QUEUED', version: 1 })),
     );
     const stale = await refusal(
       inTx((tx) => repo.appendDeliveryAttempt(tx, notification.id, 1, { attemptedAt: at })),
@@ -241,7 +246,10 @@ describe('FIX-ENG-001: the Notification aggregate', () => {
     const results = await Promise.allSettled([
       inTx((tx) => repo.appendDeliveryAttempt(tx, notification.id, 1, { attemptedAt: at })),
       inTx((tx) =>
-        repo.saveNotification(tx, { id: notification.id, state: 'FAILED_FINAL', version: 1 }),
+        repo.saveNotification(
+          tx,
+          testChange({ id: notification.id, state: 'FAILED_FINAL', version: 1 }),
+        ),
       ),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);

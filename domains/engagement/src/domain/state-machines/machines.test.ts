@@ -1,0 +1,327 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  NOTIFICATION_STATES,
+  REVIEW_STATES,
+  REVIEW_STATES_NOT_APPLICABLE,
+  type NotificationState,
+} from '../value-objects/vocabulary.js';
+import {
+  RETRY_POLICY,
+  attempts,
+  eligibleFacts,
+  ineligibleFacts,
+  notification,
+  outcome,
+  review,
+  templateVersion,
+} from './fixtures.test-support.js';
+import {
+  abandonRetry,
+  dispatchNotification,
+  failNotification,
+  queueNotification,
+  recordDelivered,
+  recordDeliveryFailed,
+  resendNotification,
+  scheduleRetry,
+} from './notification-operations.js';
+import { submitReview } from './review-operations.js';
+import {
+  amendedSpecificationEdges,
+  amendmentEdges,
+  edgesOf,
+  specificationEdges,
+} from './spec-states.test-support.js';
+import {
+  MACHINES,
+  type MachineDefinition,
+  NOTIFICATION_MACHINE,
+  NOTIFICATION_OPERATIONS,
+  type NotificationOperation,
+  REVIEW_MACHINE,
+  isLegalMove,
+} from './transitions.js';
+
+/**
+ * The mechanical guards of FIX-ENG-003 (plan section 6, AC-1). Derived from specification section 5
+ * and its dated amendments, not from a list in this file:
+ *  - the notification table's (from, to) pairs EQUAL the arrows of section 5 plus the amendment of
+ *    2026-11-24; the review table's equal section 5's minus exactly the arrows into the states
+ *    OD-W7-06 option A makes not applicable;
+ *  - every (state, operation) pair is driven through the REAL operation, with context that satisfies
+ *    every other rule, so a refusal can only be the table's: it moves exactly where the table has a
+ *    row and refuses with `ENGAGEMENT_INVALID_STATE_TRANSITION` everywhere else;
+ *  - every (from, to) state pair is asserted legal or refused.
+ */
+
+const NOTIFICATION_EDGES = amendedSpecificationEdges('Notification');
+
+describe('the notification machine is exactly specification section 5 as amended', () => {
+  test('section 5 draws six arrows; the failure branch starts at SENT (the requirement reading)', () => {
+    expect([...specificationEdges('Notification')].sort()).toEqual(
+      [
+        'CREATED>QUEUED',
+        'QUEUED>SENT',
+        'SENT>DELIVERED',
+        'SENT>FAILED',
+        'FAILED>RETRYING',
+        'RETRYING>FAILED_FINAL',
+      ].sort(),
+    );
+  });
+
+  test('the 2026-11-24 amendment adds exactly RETRYING>SENT and FAILED>FAILED_FINAL (D-3)', () => {
+    expect([...amendmentEdges('Notification')].sort()).toEqual(
+      ['FAILED>FAILED_FINAL', 'RETRYING>SENT'].sort(),
+    );
+    expect(amendmentEdges('Review')).toEqual([]);
+    expect(NOTIFICATION_EDGES).toHaveLength(8);
+  });
+
+  test('the table moves along exactly the amended arrows, one operation per arrow', () => {
+    const table = NOTIFICATION_MACHINE.transitions.map((t) => `${t.from}>${t.to}`);
+    expect(new Set(table).size).toBe(table.length);
+    expect([...table].sort()).toEqual([...NOTIFICATION_EDGES].sort());
+  });
+
+  test('the states are the specification states; nothing leaves DELIVERED or FAILED_FINAL; QUEUED leads only to SENT (OD-ENG-003-01)', () => {
+    const states = new Set(NOTIFICATION_EDGES.flatMap((e) => e.split('>')));
+    expect([...NOTIFICATION_MACHINE.states].sort()).toEqual([...states].sort());
+    for (const terminal of ['DELIVERED', 'FAILED_FINAL']) {
+      expect(NOTIFICATION_EDGES.filter((e) => e.startsWith(`${terminal}>`))).toEqual([]);
+    }
+    expect(NOTIFICATION_EDGES.filter((e) => e.startsWith('QUEUED>'))).toEqual(['QUEUED>SENT']);
+    // DELIVERED is entered only from SENT (section 17)
+    expect(NOTIFICATION_EDGES.filter((e) => e.endsWith('>DELIVERED'))).toEqual(['SENT>DELIVERED']);
+  });
+
+  test('the parser reads a branch drawn one column left of its state, and fails on one under no state', () => {
+    expect([...edgesOf('A_A -> BB_B\n      \\-> CC')]).toEqual(['A_A>BB_B', 'BB_B>CC']);
+    expect(() => edgesOf('AA -> BB\n         \\-> CC')).toThrow(/no state above/);
+  });
+});
+
+describe('the review machine is section 5 minus MODERATED and PUBLISHED (OD-W7-06 option A, D-11)', () => {
+  test('section 5 draws REQUESTED>SUBMITTED and SUBMITTED>MODERATED/PUBLISHED; only the first is built', () => {
+    const drawn = specificationEdges('Review');
+    expect([...drawn].sort()).toEqual(
+      ['REQUESTED>SUBMITTED', 'SUBMITTED>MODERATED', 'SUBMITTED>PUBLISHED'].sort(),
+    );
+    const applicable = drawn.filter((e) =>
+      e.split('>').every((s) => (REVIEW_STATES as readonly string[]).includes(s)),
+    );
+    const removed = drawn.filter((e) => !applicable.includes(e));
+    expect(removed.map((e) => e.split('>')[1]).sort()).toEqual(
+      [...REVIEW_STATES_NOT_APPLICABLE].sort(),
+    );
+    expect(REVIEW_MACHINE.transitions.map((t) => `${t.from}>${t.to}`)).toEqual(applicable);
+  });
+
+  test('no Referral machine exists (Wave 9)', () => {
+    expect(MACHINES.map((m) => m.aggregate)).toEqual(['Notification', 'Review']);
+  });
+});
+
+describe('every machine is well formed', () => {
+  const machines = MACHINES.map(
+    (m) => [m.aggregate, m] as [string, MachineDefinition<string, string>],
+  );
+
+  test.each(machines)(
+    '%s: every state is initial or entered; the initial state is entered by none',
+    (_name, machine) => {
+      for (const state of machine.states) {
+        const entered = machine.transitions.some((t) => t.to === state);
+        expect(entered || state === machine.initial, state).toBe(true);
+      }
+      expect(machine.transitions.filter((t) => t.to === machine.initial)).toEqual([]);
+    },
+  );
+
+  test.each(machines)(
+    '%s: every state is exactly one of left-by-a-row and terminal',
+    (_name, machine) => {
+      for (const state of machine.states) {
+        const left = machine.transitions.some((t) => t.from === state);
+        expect(left !== machine.terminal.includes(state), state).toBe(true);
+      }
+    },
+  );
+
+  test.each(machines)(
+    '%s: no row repeats a (state, operation) pair, none loops, every state is known',
+    (_name, machine) => {
+      const pairs = machine.transitions.map((t) => `${t.from}|${t.operation}`);
+      expect(new Set(pairs).size).toBe(pairs.length);
+      for (const t of machine.transitions) {
+        expect(machine.states).toContain(t.from);
+        expect(machine.states).toContain(t.to);
+        expect(t.from).not.toBe(t.to);
+      }
+    },
+  );
+
+  test('the machines hold the FIX-ENG-001 vocabularies; terminal sets and initial states are as planned', () => {
+    expect(NOTIFICATION_MACHINE.states).toBe(NOTIFICATION_STATES);
+    expect(REVIEW_MACHINE.states).toBe(REVIEW_STATES);
+    expect([...NOTIFICATION_MACHINE.terminal]).toEqual(['DELIVERED', 'FAILED_FINAL']);
+    expect([...REVIEW_MACHINE.terminal]).toEqual(['SUBMITTED']);
+    expect([NOTIFICATION_MACHINE.initial, REVIEW_MACHINE.initial]).toEqual([
+      'CREATED',
+      'REQUESTED',
+    ]);
+  });
+});
+
+// Drivers: every operation with context that satisfies every other rule. A Record keyed by the
+// operation union fails to compile when an operation is added without a driver.
+const send = (outcomes: (string | null)[]) => ({
+  templateVersion: templateVersion(),
+  attempts: attempts(...outcomes),
+  facts: eligibleFacts(),
+  retryPolicy: RETRY_POLICY,
+});
+const driveNotification: Record<NotificationOperation, (s: NotificationState) => unknown> = {
+  queueNotification: (s) => queueNotification(notification(s)),
+  dispatchNotification: (s) => dispatchNotification(notification(s), send([null])),
+  recordDelivered: (s) => recordDelivered(notification(s), { attempts: attempts('DELIVERED') }),
+  recordDeliveryFailed: (s) =>
+    recordDeliveryFailed(notification(s), { attempts: attempts('FAILED_TRANSIENT') }),
+  scheduleRetry: (s) =>
+    scheduleRetry(notification(s), {
+      attempts: attempts('FAILED_TRANSIENT'),
+      retryPolicy: RETRY_POLICY,
+    }),
+  resendNotification: (s) => resendNotification(notification(s), send(['FAILED_TRANSIENT', null])),
+  abandonRetry: (s) => abandonRetry(notification(s), { facts: ineligibleFacts() }),
+  failNotification: (s) =>
+    failNotification(notification(s), {
+      attempts: attempts('FAILED_PERMANENT'),
+      retryPolicy: RETRY_POLICY,
+    }),
+};
+
+describe('every (state, operation) pair is driven through the real operation', () => {
+  test('Notification: 7 states x 8 operations, 8 legal, 48 refused', () => {
+    expect(Object.keys(driveNotification).sort()).toEqual([...NOTIFICATION_OPERATIONS].sort());
+    let legal = 0;
+    let refused = 0;
+    for (const state of NOTIFICATION_MACHINE.states) {
+      for (const operation of NOTIFICATION_OPERATIONS) {
+        const row = NOTIFICATION_MACHINE.transitions.find(
+          (t) => t.from === state && t.operation === operation,
+        );
+        const result = outcome(() => driveNotification[operation](state));
+        if (row === undefined) {
+          expect(result, `${state} x ${operation} must be refused`).toBe(
+            'ENGAGEMENT_INVALID_STATE_TRANSITION',
+          );
+          refused += 1;
+        } else {
+          expect(result, `${state} x ${operation} must move to ${row.to}`).toBe(row.to);
+          legal += 1;
+        }
+      }
+    }
+    expect({ legal, refused }).toEqual({ legal: 8, refused: 48 });
+  });
+
+  test('Review: 2 states x 1 operation; the one row is checked, then refused until OD-ENG-001-01', () => {
+    expect(outcome(() => submitReview(review('REQUESTED')))).toBe(
+      'ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED',
+    );
+    expect(outcome(() => submitReview(review('SUBMITTED')))).toBe(
+      'ENGAGEMENT_INVALID_STATE_TRANSITION',
+    );
+  });
+
+  test('every state pair of both machines is legal exactly where an independent source says', () => {
+    const expected: Record<string, ReadonlySet<string>> = {
+      Notification: new Set(NOTIFICATION_EDGES),
+      // plan section 3, written out
+      Review: new Set(['REQUESTED>SUBMITTED']),
+    };
+    let seen = 0;
+    let legal = 0;
+    for (const machine of MACHINES as readonly MachineDefinition<string, string>[]) {
+      const pairs = expected[machine.aggregate];
+      if (pairs === undefined) throw new Error(`no source for ${machine.aggregate}`);
+      for (const from of machine.states) {
+        for (const to of machine.states) {
+          const isExpected = pairs.has(`${from}>${to}`);
+          expect(isLegalMove(machine, from, to), `${machine.aggregate} ${from}>${to}`).toBe(
+            isExpected,
+          );
+          seen += 1;
+          if (isExpected) legal += 1;
+        }
+      }
+    }
+    expect(seen).toBe(7 ** 2 + 2 ** 2);
+    expect(legal).toBe(8 + 1);
+  });
+
+  test('the state is checked first: a pair the table does not hold is refused as such whatever the other inputs', () => {
+    // inputs that would also fail every guard: no attempt, ineligible facts, no policy
+    const failing = {
+      templateVersion: templateVersion({ id: notification().id }),
+      attempts: [],
+      facts: ineligibleFacts(),
+      retryPolicy: null,
+    };
+    const ops: Record<NotificationOperation, (s: NotificationState) => unknown> = {
+      queueNotification: (s) => queueNotification(notification(s)),
+      dispatchNotification: (s) => dispatchNotification(notification(s), failing),
+      recordDelivered: (s) => recordDelivered(notification(s), failing),
+      recordDeliveryFailed: (s) => recordDeliveryFailed(notification(s), failing),
+      scheduleRetry: (s) => scheduleRetry(notification(s), failing),
+      resendNotification: (s) => resendNotification(notification(s), failing),
+      abandonRetry: (s) => abandonRetry(notification(s), { facts: eligibleFacts() }),
+      failNotification: (s) => failNotification(notification(s), failing),
+    };
+    let refused = 0;
+    for (const state of NOTIFICATION_MACHINE.states) {
+      for (const operation of NOTIFICATION_OPERATIONS) {
+        const legal = NOTIFICATION_MACHINE.transitions.some(
+          (t) => t.from === state && t.operation === operation,
+        );
+        if (legal) continue;
+        expect(
+          outcome(() => ops[operation](state)),
+          `${state} x ${operation}`,
+        ).toBe('ENGAGEMENT_INVALID_STATE_TRANSITION');
+        refused += 1;
+      }
+    }
+    expect(refused).toBe(48);
+  });
+
+  test('a refusal names the machine, the state and the operation, and nothing else', () => {
+    try {
+      queueNotification(notification('DELIVERED'));
+      expect.unreachable();
+    } catch (error) {
+      expect((error as { details?: unknown }).details).toEqual({
+        aggregate: 'Notification',
+        from: 'DELIVERED',
+        operation: 'queueNotification',
+      });
+    }
+  });
+
+  test('a legal move returns the change under the version read and one record', () => {
+    const n = notification('CREATED');
+    const { change, transition } = queueNotification(n);
+    expect(change).toEqual({ id: n.id, state: 'QUEUED', version: 4 });
+    expect(Object.isFrozen(change)).toBe(true);
+    expect(transition).toEqual({
+      aggregate: 'Notification',
+      operation: 'queueNotification',
+      aggregateId: n.id,
+      versionRead: 4,
+      from: 'CREATED',
+      to: 'QUEUED',
+    });
+  });
+});

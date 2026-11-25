@@ -13,6 +13,7 @@ import {
   ENGAGEMENT_DELIVERY_ATTEMPT_NOT_FOUND,
   ENGAGEMENT_NOTIFICATION_NOT_FOUND,
 } from '../../domain/errors/engagement-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
   assertThat,
   isCode,
@@ -37,7 +38,8 @@ import { assertTransaction, bumpRoot, insertOne, saveVersioned, write } from './
  * an attempt cannot land after a concurrent state move the command did not read. Attempts are
  * numbered in the insert; each result column is written once. The provider reference is opaque
  * adapter metadata (invariant 5), never a key. The recipient is a user reference: no address exists
- * here (outline G-5). Which state moves are legal is FIX-ENG-003's.
+ * here (outline G-5). Which state moves are legal is FIX-ENG-003's: a save takes only a change one of
+ * its operations returned (decision D-2).
  */
 
 const NOTIFICATION_COLUMNS = `id, recipient_user_id, notification_type, channel, template_version_id,
@@ -220,6 +222,13 @@ export function createNotificationRepository(): NotificationRepository {
       const operation = 'saveNotification';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      // FIX-ENG-003 D-2 (AC-3): only a change a state-machine operation returned is saved
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change a state-machine operation returned',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(isNotificationState(change.state), operation, 'state', 'a notification state');
       assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');
