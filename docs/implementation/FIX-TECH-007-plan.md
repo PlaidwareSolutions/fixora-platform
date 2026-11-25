@@ -92,4 +92,53 @@ Carried, unchanged: OD-W4-10 (the rest), OD-W4-15, OD-W4-16.
 
 ## 7. Completion record
 
-Filled at the end of the build (section 7.1 onward).
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`.
+
+**Server (D-3, additive read only).** `findingWriteOptions` (`domains/service-execution/src/domain/state-machines/child-writes.ts`) beside `prepareFinding`, calling its `requireChildWriteState` and `requireSupersedable` (the corrected-row accessor is now one shared `findingSupersedes`); `getTechnicianFindings` returns `work_order_version`, `can_record_finding` (false for any non-technician viewer) and `correctable_finding_ids` from its existing transaction (no new statement, no outside call); `TechnicianFindingsResponse` in `contracts/api/openapi.yaml` (three required fields), regenerated `contracts/generated/api/openapi.json` and `packages/api-client/src/generated/types.ts`. No route, operation, permission, policy, event, migration or state.
+
+**Client.** New: `lib/findings.ts`, `lib/finding-intents.ts`, `components/findings.tsx`, `app/jobs/[requestId]/findings/page.tsx`, their unit tests. Changed: `lib/routes.ts` (`findingsPath`), `components/my-jobs.tsx` (the "Findings" link), `components/brief.tsx` (the "Record findings" link on a ready or not-ready brief), `components/app-shell.tsx` (sign-out clears the finding intents), `app/globals.css`, `lib/source-scan.test.ts` (operations list; the third `localStorage` store; the brief's findings link; new FIX-TECH-007 scans). Browser: `tests/e2e/src/specs/tech-007-findings.spec.ts` (unmocked), `tech-007-findings-states.spec.ts` (mocked, contract-guarded); `tech-006-brief.spec.ts` deliberately narrowed (the ready brief's links are now the findings and the schedule). Docs: Service Execution and Technician App specification amendments of 2026-11-25; register G-TECH-007-1 and 2; requirement status.
+
+**Pins.** No route, published operation (221, unchanged), staff route, permission, declared policy, retention class or matrix count moved. Moved only inside the technician app's own scans: the operation allowlist gains `listMyWorkOrders`, `getTechnicianFindings`, `recordTechnicianFinding` (client calls of existing operations); the `localStorage` allowlist 2 -> 3 files; the brief screen's allowed hrefs 1 -> 2 (`ROUTES.` and `findingsHref`). The architecture library's tests are unchanged and pass.
+
+### 7.1 Test evidence
+
+| Suite | Result |
+| --- | --- |
+| Battery: `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `contracts:validate` (221 operations), `test:contract`, `events:validate`, `bundles:check`, `check-planning-docs` (152 files), `workspace:test` (1445 passed, 0 failed) | all exit 0 |
+| Whole unit step `pnpm exec turbo run test --concurrency=1` | 79 of 79 tasks |
+| Service Execution unit (whole package) / contract | 23 files, 272 passed (`child-writes.test.ts` 24, 4 new) / 54 passed |
+| Service Execution integration (whole package) | 15 files, 202 passed |
+| API integration `service-routes.integration.test.ts` (the three fields over HTTP through CREATED, TECH_REVIEW, a finding and a correction) | 8 passed |
+| Technician app unit (whole package) | 36 files, 569 passed, 1 todo (new: `findings.test.ts`, `finding-intents.test.ts`, `findings.test.tsx`; extended: `source-scan`, `routes`, `my-jobs`, `brief`) |
+| Browser, **unmocked** `tech-007-findings.spec.ts` (real E2E composition, no `page.route`; the work order created by the real staff route and accepted by the real technician route) | 3 passed, three consecutive runs |
+| Browser, mocked `tech-007-findings-states.spec.ts` (every 2xx held to the contract) | 13 passed, three consecutive runs (16 per run with the unmocked spec) |
+| Browser, whole technician project (`--no-deps`, database `fixora_test_tech007_e2e`, ports 5450 to 5456) | 151 passed (after the 7.3 fix) |
+
+### 7.2 Break-by-hand (each reverted; tree clean)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | `canRecord` ignores the state rule | unit "canRecord is exactly the states in which prepareFinding accepts a finding", "nothing is correctable when no finding may be recorded" |
+| S2 | a corrected finding offered for correction | unit "a finding is correctable exactly when prepareFinding would accept it ..." |
+| S3 | the read states `can_record_finding: true` whatever the state | API integration "the technician path through the routes ..." (`can_record_finding` expected false at CREATED) |
+| C1 | a truthy non-boolean opens the form | unit "only the exact boolean true, with a usable version, opens the form ..." |
+| C2 | a retry gets a new key | unit "calls recordTechnicianFinding with the stored body and key ..." |
+| C3 | an unknown outcome resolves the key | unit "only a definitive answer resolves the key ..." |
+| C4 | a row that is not `TECHNICIAN_CONFIRMED` is shown as a finding | unit "invariant 1: a row that is not the technician's own record ..." |
+| C5 | a 503 read as "may or may not" | unit settle row "unavailable SERVICE_PORT_UNAVAILABLE -> not_delivered" |
+| C6 | the form offered whatever the server says | component "can_record_finding false: no form ..." and "where no form is offered ... the unsaved text is still shown" |
+| C7 | the 403 copy claims a reason | component "the forbidden refusal claims no reason" |
+| C8 | sign-out does not clear the device | source scan "the sign-out clears the findings data of this device" |
+| C9 | a work-order state word read in the client | source scan "restates no rule of the server ..." |
+| B1 | a refusal clears the draft | browser mocked: the four refusal rows and the stale correction (5 failed); unmocked AC-2 |
+| B2 | a stored send resent by itself on load | browser mocked "a reload with an unresolved send ... sends nothing by itself ..." |
+| B3 | double-tap protection | with only the ref guard removed, and with the form also kept while sending, every test still passed: a second tap carries a new `observed_at`, so the store answers "blocked". With all three layers removed, the new mocked test "two submits in one task send ONE request ..." failed (2 requests). The ref guard alone is not reachable from the screen (React replaces the form within the same event) and stays as defence in depth |
+| G1 | a mocked findings body without `can_record_finding` | the contract guard: "response /data/can_record_finding: is required and missing" |
+
+B1 and B2 were broken in one build (different code paths), and each named browser test failed on its own assertion.
+
+### 7.3 Whole technician project and not run
+
+The first whole-project run (149 passed, 1 failed) found `tech-006-brief.spec.ts` "ready: ... no link" expecting only `/schedule`: the findings link is deliberate (D-1), so that assertion now lists both links (9 passed). The final whole-project run: 151 passed, 0 failed.
+
+Not run: the repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the chromium project (no homeowner file changed); `platform/database` integration (no migration); the other apps/api integration suites (the shared harness is unchanged); anything deployed. `apps/api/dist/e2e` was rebuilt by hand (`tsc -p tsconfig.e2e.json`).

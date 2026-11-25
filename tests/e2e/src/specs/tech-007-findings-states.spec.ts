@@ -402,6 +402,22 @@ test.describe('Findings (mocked states)', () => {
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
   });
 
+  test('two submits in one task send ONE request (the form is replaced at once; the in-flight guard backs it)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page);
+    await openAndWrite(page);
+    await page.getByTestId('finding-form').evaluate((form) => {
+      (form as HTMLFormElement).requestSubmit();
+      (form as HTMLFormElement).requestSubmit();
+    });
+    await expect(page.getByTestId('finding-result')).toContainText('Finding saved.');
+    expect(posts).toHaveLength(1);
+  });
+
   test('an empty finding is not sent: the problem is said and the text area takes focus', async ({
     page,
     signInAs,
