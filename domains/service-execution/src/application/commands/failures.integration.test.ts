@@ -7,6 +7,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { AppError, defineError } from '@fixora/platform-errors';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -14,6 +15,7 @@ import { LIST_LIMIT, type ServiceApplication } from '../../contracts/application
 import { useTestDatabase } from '../../infrastructure/repositories/service.test-support.js';
 import { completionEvidenceRepository } from '../../infrastructure/repositories/completion-evidence-repository.js';
 import {
+  CONDITIONS,
   OUTCOME_CODES,
   type Party,
   type TestStore,
@@ -53,21 +55,41 @@ const T = 'SERVICE_ACTOR_NOT_PERMITTED';
 const PORT = 'SERVICE_PORT_UNAVAILABLE';
 
 /** A memory store whose provider calls can be made to fail (a provider outage). */
-function faultyStore(): TestStore & { failSign: boolean; failInspect: boolean } {
+type StoreFault = false | 'provider' | 'other';
+
+/**
+ * The provider failure the real R2 store throws (`providerFailure(PROVIDER_UNAVAILABLE, ...)` of
+ * `@fixora/platform-adapters`, `platform/storage/src/r2.ts`), rebuilt here with the same definition
+ * (the package is not a dependency of this domain): code, status 503, retryable, PROVIDER category.
+ */
+const PROVIDER_UNAVAILABLE = defineError({
+  code: 'PROVIDER_UNAVAILABLE',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: true,
+  message: 'The external provider is temporarily unavailable.',
+  owner: 'FIX-PLAT-008',
+});
+const fault = (kind: StoreFault): Error =>
+  kind === 'provider' ? new AppError(PROVIDER_UNAVAILABLE) : new Error('provider down');
+
+function faultyStore(): TestStore & { failSign: StoreFault; failInspect: StoreFault } {
   const inner = createMemoryObjectStore({ ttlSeconds: 900 });
   const store = {
-    failSign: false,
-    failInspect: false,
+    failSign: false as StoreFault,
+    failInspect: false as StoreFault,
     get bucket() {
       return inner.bucket;
     },
     signUpload: (input: Parameters<TestStore['signUpload']>[0]) => {
-      if (store.failSign) throw new Error('provider down');
+      if (store.failSign !== false) throw fault(store.failSign);
       return inner.signUpload(input);
     },
     signRead: (input: Parameters<TestStore['signRead']>[0]) => inner.signRead(input),
     inspect: (key: string, context: Parameters<TestStore['inspect']>[1]) =>
-      store.failInspect ? Promise.reject(new Error('provider down')) : inner.inspect(key, context),
+      store.failInspect !== false
+        ? Promise.reject(fault(store.failInspect))
+        : inner.inspect(key, context),
     delete: (key: string, context: Parameters<TestStore['delete']>[1]) =>
       inner.delete(key, context),
     put: (key: string, object: { contentType: string; sizeBytes: number }) => {
@@ -225,11 +247,17 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
     'Supply answers no row for the user': (p) => {
       world.technicians.delete(p.technicianUserId);
     },
-    'the store cannot sign': () => {
-      store.failSign = true;
+    'the store cannot sign (a provider failure)': () => {
+      store.failSign = 'provider';
     },
-    'the store cannot be inspected': () => {
-      store.failInspect = true;
+    'the store cannot sign (any other failure)': () => {
+      store.failSign = 'other';
+    },
+    'the store cannot be inspected (any other failure)': () => {
+      store.failInspect = 'other';
+    },
+    'the store cannot be inspected (a provider failure)': () => {
+      store.failInspect = 'provider';
     },
     'the outcome list is not set (OD-SVC-002-02)': () => {
       world.outcomeCodes = null;
@@ -262,8 +290,15 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
     ['Supply rejects', 'signoff', PORT],
     ['Supply answers no row for the user', 'accept', T],
     ['Supply answers no row for the user', 'evidenceRequest', T],
-    ['the store cannot sign', 'evidenceRequest', 'NOT_OK'],
-    ['the store cannot be inspected', 'attach', 'NOT_OK'],
+    // review m1: every store failure is the typed retryable 503, never a 500 and never verified
+    [
+      'the store cannot sign (a provider failure)',
+      'evidenceRequest',
+      'SERVICE_STORAGE_UNAVAILABLE',
+    ],
+    ['the store cannot sign (any other failure)', 'evidenceRequest', 'SERVICE_STORAGE_UNAVAILABLE'],
+    ['the store cannot be inspected (a provider failure)', 'attach', 'SERVICE_STORAGE_UNAVAILABLE'],
+    ['the store cannot be inspected (any other failure)', 'attach', 'SERVICE_STORAGE_UNAVAILABLE'],
     [
       'the outcome list is not set (OD-SVC-002-02)',
       'outcome',
@@ -272,7 +307,7 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
   ];
 
   for (const [shape, command, code] of TABLE) {
-    test(`${shape} -> ${command}: ${code === 'NOT_OK' ? 'refused, never verified' : code}, nothing written`, async () => {
+    test(`${shape} -> ${command}: ${code}, nothing written`, async () => {
       fresh();
       const p = seedAssignment(world, { appointmentState: 'ARRIVED' });
       const runner = RUNS[command];
@@ -283,8 +318,7 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
       const got = await codeOf(runner.run(s));
       world.failFulfillment = false;
       world.failTechnicians = false;
-      if (code === 'NOT_OK') expect(got).not.toBe('OK');
-      else expect(got).toBe(code);
+      expect(got).toBe(code);
       expect(await print(s)).toBe(before);
     });
   }
@@ -453,6 +487,69 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
       });
     }
 
+    test('review m3: completeWork, closeWorkOrder and requestCompletionEvidenceUpload replayed change nothing; the upload request and the attach are held by the evidence row, not by an operation key', async () => {
+      fresh();
+      world.policyValues = CONDITIONS;
+      const s = await stage(seedAssignment(world, { appointmentState: 'ARRIVED' }), 'IN_PROGRESS');
+      // the upload request: the operation id IS the evidence id (FIX-SVC-002 D-6), a replay returns it
+      const evidenceId = randomUUID();
+      const ask = () =>
+        inTx((tx) =>
+          app.commands.requestCompletionEvidenceUpload(tx, {
+            ...techInput(s.party, s.workOrderId, {
+              evidenceKind: 'AFTER',
+              contentType: 'image/jpeg',
+              sizeBytes: 10,
+            }),
+            operationId: evidenceId,
+          } as never),
+        );
+      expect((await ask()).outcome).toBe('created');
+      let after = await print(s);
+      expect((await ask()).outcome).toBe('unchanged');
+      expect(await print(s)).toBe(after);
+      store.put(`work-orders/${s.workOrderId}/after/${evidenceId}`, {
+        contentType: 'image/jpeg',
+        sizeBytes: 10,
+      });
+      await inTx((tx) =>
+        app.commands.attachCompletionEvidence(
+          tx,
+          techInput(s.party, s.workOrderId, { evidenceId }) as never,
+        ),
+      );
+      // completeWork under one operation id, twice: one completion, one event, one audit row
+      const completion = randomUUID();
+      const complete = () =>
+        inTx((tx) =>
+          app.commands.completeWork(tx, {
+            ...techInput(s.party, s.workOrderId),
+            operationId: completion,
+          } as never),
+        );
+      expect((await complete()).outcome).toBe('changed');
+      after = await print(s);
+      expect((await complete()).outcome).toBe('unchanged');
+      expect(await print(s)).toBe(after);
+      // the sign-off, then closeWorkOrder under one operation id, twice
+      await inTx((tx) =>
+        app.commands.recordCustomerSignoff(
+          tx,
+          person(s, {
+            instructionReference: 'By phone.',
+            instructionReceivedAt: new Date(),
+          }) as never,
+        ),
+      );
+      const closing = randomUUID();
+      const close = () =>
+        inTx((tx) => app.commands.closeWorkOrder(tx, { ...person(s), operationId: closing }));
+      expect((await close()).outcome).toBe('changed');
+      after = await print(s);
+      expect((await close()).outcome).toBe('unchanged');
+      expect(await print(s)).toBe(after);
+    });
+
     test('createWorkOrder: a second creation for the same assignment returns the same work order and writes nothing', async () => {
       fresh();
       const p = seedAssignment(world, { appointmentState: 'ARRIVED' });
@@ -519,7 +616,17 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
         seedAssignment(world, { appointmentState: 'ARRIVED' }),
         'SCOPE_CHANGE_PENDING',
       );
-      const listed = async () => (await app.queries.listPendingScopeChanges()).pending;
+      /** Every page, through the keyset cursor (review m4). */
+      const listed = async () => {
+        const rows = [];
+        let after: string | undefined;
+        for (;;) {
+          const page = await app.queries.listPendingScopeChanges(after);
+          rows.push(...page.pending);
+          if (page.next_after === null) return rows;
+          after = page.next_after;
+        }
+      };
       const mine = (rows: Awaited<ReturnType<typeof listed>>) =>
         rows.filter((r) => [a, b, c].some((x) => x.workOrderId === r.work_order.id));
       const first = mine(await listed());
@@ -531,30 +638,74 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
       for (const row of first) {
         expect(row.work_order.state).toBe('SCOPE_CHANGE_PENDING');
         expect(row.scope_change.status).toBe('PENDING');
-        expect(Object.keys(row).sort()).toEqual(['scope_change', 'work_order']);
+        expect(row.liveness).toBe('AWAITING_HOMEOWNER');
+        expect(Object.keys(row).sort()).toEqual(['liveness', 'scope_change', 'work_order']);
       }
       expect(JSON.stringify(first)).not.toMatch(/Clear the drain|replace the trap/);
       // the homeowner decides b: it leaves the list; a's assignment ends: frozen, still listed
       await inTx((tx) => app.commands.approveScopeChange(tx, homeowner(b)));
       endAssignment(world, a.party.assignmentId, new Date(), 'STAFF_TAKEOVER');
-      expect(mine(await listed()).map((r) => r.work_order.id)).toEqual([
-        a.workOrderId,
-        c.workOrderId,
+      expect(mine(await listed()).map((r) => [r.work_order.id, r.liveness])).toEqual([
+        [a.workOrderId, 'FROZEN_ASSIGNMENT_ENDED'],
+        [c.workOrderId, 'AWAITING_HOMEOWNER'],
       ]);
+      // a fact that cannot be read now is UNKNOWN, never a guess; the list itself still answers
+      world.failFulfillment = true;
+      try {
+        expect(mine(await listed()).map((r) => r.liveness)).toEqual(['UNKNOWN', 'UNKNOWN']);
+      } finally {
+        world.failFulfillment = false;
+      }
     });
 
-    test(`the list is bounded at ${String(LIST_LIMIT)} and says when more are waiting (truncated), never hiding them silently`, async () => {
+    test('review m4: a creator who is the technician (OD-SVC-005-01) is listed as FROZEN_CREATOR_IS_TECHNICIAN', async () => {
       fresh();
-      let total = (await app.queries.listPendingScopeChanges()).pending.length;
+      const shared = randomUUID();
+      const s = await stage(
+        seedAssignment(world, {
+          appointmentState: 'ARRIVED',
+          technicianUserId: shared,
+          homeownerUserId: shared,
+        }),
+        'SCOPE_CHANGE_PENDING',
+      );
+      let after: string | undefined;
+      let found;
+      for (;;) {
+        const page = await app.queries.listPendingScopeChanges(after);
+        found ??= page.pending.find((r) => r.work_order.id === s.workOrderId);
+        if (page.next_after === null) break;
+        after = page.next_after;
+      }
+      expect(found?.liveness).toBe('FROZEN_CREATOR_IS_TECHNICIAN');
+    });
+
+    test(`review m4: pages of at most ${String(LIST_LIMIT)}, oldest first, with a keyset cursor that reaches every pending change; an unknown or malformed cursor is refused or empty`, async () => {
+      fresh();
+      let total = 0;
+      for (let after: string | undefined, more = true; more;) {
+        const page = await app.queries.listPendingScopeChanges(after);
+        total += page.pending.length;
+        more = page.next_after !== null;
+        after = page.next_after ?? undefined;
+      }
       while (total <= LIST_LIMIT) {
         await stage(seedAssignment(world, { appointmentState: 'ARRIVED' }), 'SCOPE_CHANGE_PENDING');
         total += 1;
       }
-      const page = await app.queries.listPendingScopeChanges();
-      expect(page.pending).toHaveLength(LIST_LIMIT);
-      expect(page.truncated).toBe(true);
-      const times = page.pending.map((r) => r.scope_change.requested_at);
+      const first = await app.queries.listPendingScopeChanges();
+      expect(first.pending).toHaveLength(LIST_LIMIT);
+      expect(first.next_after).toBe(first.pending.at(-1)?.scope_change.id);
+      const second = await app.queries.listPendingScopeChanges(first.next_after ?? undefined);
+      const seen = [...first.pending, ...second.pending].map((r) => r.scope_change.id);
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen.length).toBeGreaterThanOrEqual(LIST_LIMIT + 1);
+      const times = [...first.pending, ...second.pending].map((r) => r.scope_change.requested_at);
       expect([...times].sort()).toEqual(times);
+      expect((await app.queries.listPendingScopeChanges(randomUUID())).pending).toEqual([]);
+      expect(await codeOf(app.queries.listPendingScopeChanges('not-a-uuid'))).toBe(
+        'SERVICE_REQUEST_INVALID',
+      );
     }, 180_000);
   });
 });

@@ -27,7 +27,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * it (no completion policy and no outcome list are composed, as in production today), or answers the
  * SPECIFIED refusal after authorization passed. The inventory test holds the rows equal to the route
  * table, so a route without a row fails the build. Beyond the cross product: suspended accounts,
- * ended memberships, suspended and displaced assignees (OD-W4-10's built interim, D-12), the
+ * ended memberships, suspended and displaced assignees (founder round 17 GAP-1, D-12), the
  * independence rows (F-1, F-2), recent sign-in and the power action, the idempotent replay, the leak
  * scan, and the OD-W5-02 forced-failure path that ends with a person (D-10).
  */
@@ -129,7 +129,18 @@ interface Row {
 }
 
 /** Status and the error block without the request ids of `meta`: what a caller can compare. */
-const answer = (r: CallResult) => JSON.stringify([r.status, (r.body as { error?: unknown }).error]);
+/**
+ * Status, the error block (without the request ids of `meta`) and the headers a caller can read the
+ * difference in (review m5): content type, cache policy, and whether the answer was a replay.
+ */
+const answer = (r: CallResult) =>
+  JSON.stringify([
+    r.status,
+    (r.body as { error?: unknown }).error,
+    r.headers.get('content-type'),
+    r.headers.get('cache-control'),
+    r.headers.get('idempotency-replayed'),
+  ]);
 
 describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14 actor kinds)', () => {
   let api: IdentityApi | undefined;
@@ -144,7 +155,20 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
   let ownerUserId = '';
   let propertyId = '';
   let ownerHousehold = '';
-  const store = createMemoryObjectStore({ ttlSeconds: 900 });
+  const memory = createMemoryObjectStore({ ttlSeconds: 900 });
+  /** Review m1: the store's provider calls fail while set (an R2 outage). */
+  let storeDown = false;
+  const outage = () => new Error('the object store is unreachable');
+  const store: typeof memory = {
+    ...memory,
+    bucket: memory.bucket,
+    signUpload: (input) => {
+      if (storeDown) throw outage();
+      return memory.signUpload(input);
+    },
+    inspect: (key, context) =>
+      storeDown ? Promise.reject(outage()) : memory.inspect(key, context),
+  };
   const executed = { allow: 0, deny: 0 };
   let day = 0;
 
@@ -755,9 +779,13 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
         forbidden.add(answer(await call(row, unknown, who)));
       }
       expect([...forbidden]).toHaveLength(1);
+      expect([...forbidden][0]).toBe(await forbiddenAnswer());
       expect(JSON.parse([...forbidden][0] ?? '[]')).toEqual([
         403,
         expect.objectContaining({ code: 'AUTH_FORBIDDEN' }),
+        'application/json; charset=utf-8',
+        'no-store',
+        null,
       ]);
       // then each allowed kind, on a fresh fixture of its own
       for (const kind of row.allow.who) {
@@ -780,6 +808,15 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
   });
 
+  /** The one non-participant answer: a stranger asking for a work order that does not exist. */
+  let forbiddenReference: string | undefined;
+  const forbiddenAnswer = async (): Promise<string> => {
+    forbiddenReference ??= answer(
+      await get('getWorkOrder', `/work-orders/${randomUUID()}`, person('stranger').principal),
+    );
+    return forbiddenReference;
+  };
+
   // ---- beyond the cross product ------------------------------------------------------------------
   const technicianRows = () =>
     ROWS.filter((r) => r.allow.who.includes('tech') && r.operationId !== 'listMyWorkOrders');
@@ -794,8 +831,9 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
       await sql("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [who.userId]);
       try {
         const got = await call(row, s, kind);
-        if (got.status !== 403 && got.status !== 401)
-          mismatches.push(`${row.operationId}: ${String(got.status)}`);
+        // review m5: exact, the one non-participant answer (status, error block and headers)
+        if (answer(got) !== (await forbiddenAnswer()))
+          mismatches.push(`${row.operationId}: ${answer(got)}`);
       } finally {
         await sql("UPDATE identity.users SET status = 'ACTIVE' WHERE id = $1", [who.userId]);
       }
@@ -804,7 +842,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     expect(mismatches).toEqual([]);
   });
 
-  test('OD-W4-10 (built interim, D-12) and review M1: a SUSPENDED assignee row and a DISPLACED assignee (the assignment ended) each meet the one refusal on every technician route, and nothing is written', async () => {
+  test('founder round 17 GAP-1 applied by FIX-SVC-002 D-13, and review M1: a SUSPENDED assignee row and a DISPLACED assignee (the assignment ended) each meet the one refusal on every technician route, and nothing is written', async () => {
     const mismatches: string[] = [];
     const reference = answer(
       await get(
@@ -868,8 +906,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
         principal: removed.principal,
         ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(s) ?? {} } : {}),
       });
-      if (got.status !== 403)
-        mismatches.push(`${row.operationId}: ${String(got.status)} ${String(got.code)}`);
+      if (answer(got) !== (await forbiddenAnswer()))
+        mismatches.push(`${row.operationId}: ${answer(got)}`);
       if ((await fingerprint(s)) !== before) mismatches.push(`${row.operationId} wrote`);
     }
     expect(mismatches).toEqual([]);
@@ -888,24 +926,28 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     const deny = answer(
       await get('getWorkOrder', `/work-orders/${s.workOrderId}`, person('stranger').principal),
     );
-    const confirm = await post(
-      'confirmRejectionPath',
-      `/manage/work-orders/${s.workOrderId}/rejection-path/confirm`,
-      staffTech.principal,
-      { expected_version: s.version },
-    );
-    expect(answer(confirm)).toBe(deny);
-    const signoff = await post(
-      'recordCustomerSignoff',
-      `/manage/work-orders/${s.workOrderId}/customer-signoff`,
-      staffTech.principal,
-      {
-        expected_version: s.version,
-        instruction_reference: 'By phone.',
-        instruction_received_at: new Date().toISOString(),
-      },
-    );
-    expect(answer(signoff)).toBe(deny);
+    // review M1: the work order's own row decides, whatever its status (INACTIVE is not another person)
+    for (const status of ['ACTIVE', 'SUSPENDED', 'INACTIVE'] as const) {
+      await sql('UPDATE supply.technicians SET status = $2 WHERE id = $1', [ownRow, status]);
+      const confirm = await post(
+        'confirmRejectionPath',
+        `/manage/work-orders/${s.workOrderId}/rejection-path/confirm`,
+        staffTech.principal,
+        { expected_version: s.version },
+      );
+      expect(answer(confirm), status).toBe(deny);
+      const signoff = await post(
+        'recordCustomerSignoff',
+        `/manage/work-orders/${s.workOrderId}/customer-signoff`,
+        staffTech.principal,
+        {
+          expected_version: s.version,
+          instruction_reference: 'By phone.',
+          instruction_received_at: new Date().toISOString(),
+        },
+      );
+      expect(answer(signoff), status).toBe(deny);
+    }
     expect(await fingerprint(s)).toBe(before);
     const other = await post(
       'confirmRejectionPath',
@@ -941,14 +983,17 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     const deny = answer(
       await get('getWorkOrder', `/work-orders/${s.workOrderId}`, person('stranger').principal),
     );
-    for (const verb of ['approve', 'reject'] as const) {
-      const got = await post(
-        `${verb}ScopeChange`,
-        `/work-orders/${s.workOrderId}/scope-changes/${String(s.changeId)}/${verb}`,
-        both.principal,
-        decision(s),
-      );
-      expect(answer(got), verb).toBe(deny);
+    for (const status of ['ACTIVE', 'INACTIVE'] as const) {
+      await sql('UPDATE supply.technicians SET status = $2 WHERE id = $1', [row, status]);
+      for (const verb of ['approve', 'reject'] as const) {
+        const got = await post(
+          `${verb}ScopeChange`,
+          `/work-orders/${s.workOrderId}/scope-changes/${String(s.changeId)}/${verb}`,
+          both.principal,
+          decision(s),
+        );
+        expect(answer(got), `${verb} ${status}`).toBe(deny);
+      }
     }
     expect(await fingerprint(s)).toBe(before);
   });
@@ -1055,23 +1100,57 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     expect(leaks).toEqual([]);
   });
 
+  test('review m1: an object store that cannot sign or answer is the published, retryable 503 SERVICE_STORAGE_UNAVAILABLE on the upload request and the attach; nothing is written', async () => {
+    const s = await seed('EVIDENCE_REQUESTED');
+    const before = await fingerprint(s);
+    storeDown = true;
+    try {
+      const asked = await post(
+        'requestCompletionEvidenceUpload',
+        `${wo(s)}/evidence`,
+        person('tech').principal,
+        { evidence_kind: 'AFTER', content_type: 'image/jpeg', size_bytes: 10 },
+      );
+      const attach = await post(
+        'attachCompletionEvidence',
+        `${wo(s)}/evidence/${String(s.evidenceId)}/attach`,
+        person('tech').principal,
+      );
+      for (const got of [asked, attach]) {
+        expect([
+          got.status,
+          got.code,
+          (got.body as { error: { retryable: boolean } }).error.retryable,
+        ]).toEqual([503, 'SERVICE_STORAGE_UNAVAILABLE', true]);
+      }
+    } finally {
+      storeDown = false;
+    }
+    expect(await fingerprint(s)).toBe(before);
+  });
+
   describe('D-10: the OD-W5-02 fallback (founder round 17, option A): forced failures reach a person, who acts only through the same commands', () => {
-    const pending = async () =>
-      (
-        (
-          await get(
-            'listPendingScopeChanges',
-            '/manage/pending-scope-changes',
-            person('staff').principal,
-          )
-        ).data as {
-          pending: {
-            work_order: { id: string; service_request_id: string; state: string };
-            scope_change: { id: string };
-          }[];
-          truncated: boolean;
-        }
-      ).pending;
+    /** Every page of the staff list, through its keyset cursor (review m4). */
+    const pending = async () => {
+      interface Item {
+        work_order: { id: string; service_request_id: string; state: string };
+        scope_change: { id: string };
+        liveness: string;
+      }
+      const rows: Item[] = [];
+      let after: string | null = null;
+      do {
+        const got = await get(
+          'listPendingScopeChanges',
+          `/manage/pending-scope-changes${after === null ? '' : `?after=${after}`}`,
+          person('staff').principal,
+        );
+        const data = got.data as { pending: Item[]; next_after: string | null };
+        rows.push(...data.pending);
+        after = data.next_after;
+      } while (after !== null);
+      return rows;
+    };
     const staffRead = async (s: Seed) =>
       (
         await get(
@@ -1087,6 +1166,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
       expect(listed).toMatchObject({
         work_order: { service_request_id: s.requestId, state: 'SCOPE_CHANGE_PENDING' },
         scope_change: { id: s.changeId },
+        liveness: 'AWAITING_HOMEOWNER',
       });
       // nothing moves on its own: still pending when read again
       expect((await staffRead(s)).state).toBe('SCOPE_CHANGE_PENDING');

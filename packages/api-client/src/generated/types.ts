@@ -2058,8 +2058,9 @@ export type PendingScopeChangeListResponse = {
   readonly pending: ReadonlyArray<{
     readonly work_order: WorkOrderResponse;
     readonly scope_change: ScopeChangeResponse;
+    readonly liveness: "AWAITING_HOMEOWNER" | "FROZEN_ASSIGNMENT_ENDED" | "FROZEN_CREATOR_IS_TECHNICIAN" | "UNKNOWN";
   }>;
-  readonly truncated: boolean;
+  readonly next_after: string | null;
 };
 
 /** A technician-confirmed finding (invariant 1). */
@@ -2597,7 +2598,7 @@ export interface OperationTypes {
   };
   readonly listPendingScopeChanges: {
     readonly params: undefined;
-    readonly query: undefined;
+    readonly query: { readonly after?: string; };
     readonly body: undefined;
     readonly data: PendingScopeChangeListResponse;
   };

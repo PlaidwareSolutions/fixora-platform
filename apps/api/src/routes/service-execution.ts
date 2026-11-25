@@ -625,7 +625,12 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       permission: WORK_ORDER_STAFF_READ,
       audience: 'staff',
       errors: [REQUEST_INVALID],
-      handle: async () => ok(await queries.listPendingScopeChanges()),
+      // review m4: one keyset page; `after` is the `next_after` of the previous page
+      handle: async (request) => {
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(await queries.listPendingScopeChanges(after));
+      },
     }),
     route({
       method: 'POST',

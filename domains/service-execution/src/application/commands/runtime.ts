@@ -192,13 +192,15 @@ export async function requireRequestCreator(
 }
 
 /**
- * FIX-SVC-005 F-1 and F-2 (FIX-SVC-002 hand-offs H-2, H-3; plan D-11): the second person a rule
- * relies on may not be the work order's own technician. A user any of whose Supply rows is the work
- * order's technician, whatever that row's status (a suspended or removed row is still the same
- * person), is refused with the non-participant answer: as the person confirming the path after a
- * rejection, recording the homeowner's sign-off, outcome or closure, and as the homeowner deciding a
- * change to work they will do themselves (OD-SVC-005-01, fail closed). The Fulfillment self-dispatch
- * rule is the precedent. A failed read is the retryable port error, never a pass (S6).
+ * FIX-SVC-005 F-1 and F-2 (FIX-SVC-002 hand-offs H-2, H-3; plan D-11; review M1): the second person
+ * a rule relies on may not be the work order's own technician. The decision reads the work order's
+ * OWN technician row (Supply's affiliation, whatever its status: an INACTIVE, SUSPENDED or REJECTED
+ * row is still the same person) and refuses with the non-participant answer when its user is the
+ * actor: as the person confirming the path after a rejection, recording the homeowner's sign-off,
+ * outcome or closure, and as the homeowner deciding a change to work they will do themselves
+ * (OD-SVC-005-01, fail closed). A row Supply does not know cannot be proved independent: refused.
+ * The Fulfillment self-dispatch rule is the precedent. A failed read is the retryable port error,
+ * never a pass (S6).
  */
 export async function requireIndependentOf(
   runtime: ServiceRuntime,
@@ -206,13 +208,13 @@ export async function requireIndependentOf(
   workOrder: WorkOrder,
 ): Promise<void> {
   if (runtime.technicians === undefined) throw portUnavailable();
-  let rows;
+  let owner;
   try {
-    rows = await runtime.technicians.techniciansOfUser(userId);
+    owner = await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
   } catch {
     throw portUnavailable();
   }
-  if (rows.some((row) => row.technicianId === workOrder.technicianId)) throw notParticipant();
+  if (owner === null || owner.userId === userId) throw notParticipant();
 }
 
 /**

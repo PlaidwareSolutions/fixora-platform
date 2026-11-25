@@ -102,3 +102,7 @@ Recorded by FIX-SVC-004 (`docs/implementation/FIX-SVC-004-plan.md`, D-11 and han
 
 - [ ] A person running the OD-W5-02 path can find every work order whose scope change is pending (`SCOPE_CHANGE_PENDING`) through the existing staff reads or one staff list added for it, and the forced-failure test includes a pending change that reaches that person. No time limit or reminder is applied (none is decided).
 - [ ] The section 16 jobs this file's "Background Jobs" names do not exist in Wave 5 (FIX-SVC-004 D-11); what is proved instead is the runtime contract of the two consumers (FIX-SVC-004 plan section 5). Their escalation target, the minimal Operations action surface of OD-W5-02 option B, does not exist yet and is due before invited users.
+
+## Scope note 2026-11-25 (FIX-SVC-005 review)
+
+"API Contracts: No new routes" is read together with the acceptance note above, which allows "one staff list added for it": this requirement adds exactly one route, `GET /api/v1/manage/pending-scope-changes` (`listPendingScopeChanges`, `work-order.staff-read`), and no other (`docs/implementation/FIX-SVC-005-plan.md` F-4).

@@ -76,7 +76,10 @@ const DECIDE_SQL = `UPDATE service.scope_changes SET
 const SELECT_VERSION_SQL = 'SELECT version FROM service.scope_changes WHERE id = $1';
 // FIX-SVC-005 F-4: only PENDING rows are read (at most one per work order, the partial unique index)
 // (the status is a bind parameter: no source outside the state machines spells a state literal)
+// review m4: a keyset page after the change `$3` names (none: from the start; an unknown id: empty)
 const SELECT_PENDING_SQL = `SELECT ${COLUMNS} FROM service.scope_changes WHERE status = $2
+  AND ($3::uuid IS NULL OR (requested_at, id) >
+    (SELECT c.requested_at, c.id FROM service.scope_changes c WHERE c.id = $3::uuid))
   ORDER BY requested_at, id LIMIT $1`;
 const SELECT_WORK_ORDERS_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
   WHERE id = ANY($1::uuid[])`;
@@ -168,12 +171,13 @@ export function createScopeChangeRepository(): ScopeChangeRepository {
       return toScopeChange(row);
     },
 
-    async listPendingScopeChanges(tx: Transaction, limit) {
+    async listPendingScopeChanges(tx: Transaction, limit, after) {
       const operation = 'listPendingScopeChanges';
       assertTransaction(tx, operation);
       assertThat(isPositiveInteger(limit), operation, 'limit', 'a positive integer');
+      assertThat(after === undefined || isUuid(after), operation, 'after', 'a lowercase uuid');
       const changes = (
-        await tx.query<ScopeChangeRow>(SELECT_PENDING_SQL, [limit, 'PENDING'])
+        await tx.query<ScopeChangeRow>(SELECT_PENDING_SQL, [limit, 'PENDING', after ?? null])
       ).rows.map(toScopeChange);
       if (changes.length === 0) return Object.freeze([]);
       const workOrders = new Map(

@@ -78,6 +78,22 @@ interface Row {
 }
 
 const T = 'SERVICE_ACTOR_NOT_PERMITTED';
+/** Marketplace Supply's technician statuses (its vocabulary; another domain's module is not imported). */
+const SUPPLY_STATUSES = [
+  'INVITED',
+  'PROFILE_STARTED',
+  'IDENTITY_PENDING',
+  'DOCUMENTS_PENDING',
+  'PAYMENT_PENDING',
+  'TRAINING_PENDING',
+  'SANDBOX_TEST',
+  'REVIEW',
+  'APPROVED',
+  'ACTIVE',
+  'REJECTED',
+  'SUSPENDED',
+  'INACTIVE',
+] as const;
 
 describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 queries + 1, 9 actor kinds)', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
@@ -406,9 +422,10 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
   });
 
   describe('D-11 independence (FIX-SVC-002 H-2, H-3)', () => {
-    test("F-1: the work order's own technician, signed in as a person, can neither confirm the path nor record the sign-off, outcome or closure, whatever their row status; nothing is written", async () => {
+    test("F-1 (review M1: every Supply status): the work order's own technician, signed in as a person, can neither confirm the path nor record the sign-off, outcome or closure, whatever their row status; nothing is written", async () => {
       fresh();
-      for (const status of ['ACTIVE', 'SUSPENDED'] as const) {
+      // review M1: every Supply status (the row is the same person whatever its status)
+      for (const status of SUPPLY_STATUSES) {
         for (const [command, target, input] of [
           ['confirmRejectionPath', 'REJECTED_WITH_CHOICE', {}],
           ['recordCustomerSignoff', 'COMPLETED', instruction()],
@@ -442,11 +459,17 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
           );
         }
       }
-    });
+    }, 180_000);
 
     test("F-2 (OD-SVC-005-01, fail closed): the request's creator who is also the work order's technician can neither approve nor reject its scope change", async () => {
       fresh();
-      for (const command of ['approveScopeChange', 'rejectScopeChange'] as const) {
+      for (const [command, status] of [
+        ['approveScopeChange', 'ACTIVE'],
+        ['rejectScopeChange', 'ACTIVE'],
+        // review M1: the row's status does not make the creator another person
+        ['approveScopeChange', 'INACTIVE'],
+        ['rejectScopeChange', 'SUSPENDED'],
+      ] as const) {
         const shared = randomUUID();
         const p = seedAssignment(world, {
           appointmentState: 'ARRIVED',
@@ -454,6 +477,10 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
           homeownerUserId: shared,
         });
         const s = await stage(p, 'SCOPE_CHANGE_PENDING');
+        world.technicians.set(
+          shared,
+          (world.technicians.get(shared) ?? []).map((r) => ({ ...r, status })),
+        );
         const before = await fingerprint(db, readers, s.workOrderId, [shared]);
         expect(
           await codeOf(
@@ -466,10 +493,33 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
               }),
             ),
           ),
-          command,
+          `${command} ${status}`,
         ).toBe(T);
         expect(await fingerprint(db, readers, s.workOrderId, [shared])).toBe(before);
       }
+    });
+
+    test('review M1: a technician row Supply does not know cannot be proved independent (refused); a row no user claimed is nobody (another person may act)', async () => {
+      fresh();
+      const s = await stage(party(), 'REJECTED_WITH_CHOICE');
+      const rows = world.technicians.get(s.party.technicianUserId) ?? [];
+      world.technicians.delete(s.party.technicianUserId);
+      const confirm = () =>
+        codeOf(
+          inTx((tx) =>
+            app.commands.confirmRejectionPath(tx, {
+              actor: user(STAFF),
+              operationId: op(),
+              workOrderId: s.workOrderId,
+            }),
+          ),
+        );
+      const before = await fingerprint(db, readers, s.workOrderId, [STAFF]);
+      expect(await confirm()).toBe(T);
+      expect(await fingerprint(db, readers, s.workOrderId, [STAFF])).toBe(before);
+      world.unclaimedTechnicians.add(s.party.technicianId);
+      expect(await confirm()).toBe('OK');
+      world.technicians.set(s.party.technicianUserId, rows);
     });
 
     test('a Supply read that fails during the independence check is the retryable port error, never a pass', async () => {

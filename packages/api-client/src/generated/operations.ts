@@ -834,7 +834,7 @@ export const OPERATIONS = {
     method: "GET",
     path: "/api/v1/manage/pending-scope-changes",
     pathParams: [],
-    queryParams: [],
+    queryParams: ["after"],
     security: ["bearerAuth"],
     idempotent: false,
     versioned: false,

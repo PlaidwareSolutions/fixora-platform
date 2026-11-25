@@ -5,6 +5,7 @@ import {
   type CompletionEvidenceListDto,
   type CurrentScopeDto,
   type CustomerApprovalStatusDto,
+  type PendingLiveness,
   type PendingScopeChangeListDto,
   type ScopeHistoryDto,
   type ServiceOutcomeViewDto,
@@ -20,7 +21,7 @@ import {
   toTechnicianFindingDto,
   toWorkOrderDto,
 } from '../../domain/aggregates/dto.js';
-import type { WorkOrder } from '../../domain/aggregates/model.js';
+import type { PendingScopeChange, WorkOrder } from '../../domain/aggregates/model.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
 import { rejectedChange } from '../../domain/state-machines/child-writes.js';
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
@@ -285,24 +286,67 @@ export async function listWorkOrdersForServiceRequest(
  * FIX-SVC-005 F-4 (the FIX-SVC-004 hand-off H-7; OD-W5-06 option A, "a pending change stays pending
  * and surfaces to a person"; OD-W5-02 option A): every work order whose scope change is pending,
  * oldest request first, for the person running the audited path, who reaches the homeowner
- * (OD-W5-07 option B). Staff only (the route's `work-order.staff-read`). Bounded at `LIST_LIMIT`
- * (input hygiene, the FIX-FUL-002 bound) with `truncated` when more wait, so nothing is hidden
- * silently. No time limit, no reminder and no age is computed: none is decided.
+ * (OD-W5-07 option B). Staff only (the route's `work-order.staff-read`). One keyset page of at most
+ * `LIST_LIMIT` (input hygiene, the FIX-FUL-002 bound) with `next_after` while more wait (review m4),
+ * so a person can page past older frozen rows. No time limit, reminder or age: none is decided.
+ * This is the read inside the transaction; each row's liveness is asked after it closed.
  */
 export async function listPendingScopeChanges(
   runtime: ServiceRuntime,
   tx: Transaction,
-): Promise<PendingScopeChangeListDto> {
-  const rows = await runtime.scopeChanges.listPendingScopeChanges(tx, LIST_LIMIT + 1);
+  after?: string,
+): Promise<{ readonly rows: readonly PendingScopeChange[]; readonly nextAfter: string | null }> {
+  if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
+  const rows = await runtime.scopeChanges.listPendingScopeChanges(tx, LIST_LIMIT + 1, after);
+  const page = rows.slice(0, LIST_LIMIT);
   return Object.freeze({
-    pending: Object.freeze(
-      rows.slice(0, LIST_LIMIT).map((row) =>
-        Object.freeze({
-          work_order: toWorkOrderDto(row.workOrder),
-          scope_change: toScopeChangeDto(row.change),
-        }),
-      ),
-    ),
-    truncated: rows.length > LIST_LIMIT,
+    rows: page,
+    nextAfter: rows.length > LIST_LIMIT ? (page.at(-1)?.change.id ?? null) : null,
   });
+}
+
+/**
+ * Review m4: whether each pending change can be decided today, read through the ports AFTER the
+ * transaction closed (never a read transaction held across another domain's call). A failed or
+ * missing read is `UNKNOWN`, never a guess. Per row: the assignment, then, while it is live, the
+ * request's creator and the technician row's user. A person's list, not polled by a screen.
+ */
+export async function withLiveness(
+  runtime: ServiceRuntime,
+  page: { readonly rows: readonly PendingScopeChange[]; readonly nextAfter: string | null },
+): Promise<PendingScopeChangeListDto> {
+  const liveness = async (row: PendingScopeChange): Promise<PendingLiveness> => {
+    const { workOrder } = row;
+    if (runtime.fulfillment === undefined || runtime.technicians === undefined) return 'UNKNOWN';
+    try {
+      const assignment = await runtime.fulfillment.assignment(workOrder.assignmentId);
+      if (assignment === null) return 'UNKNOWN';
+      if (
+        assignment.endedAt !== null ||
+        assignment.technicianId !== workOrder.technicianId ||
+        assignment.serviceRequestId !== workOrder.serviceRequestId
+      ) {
+        return 'FROZEN_ASSIGNMENT_ENDED';
+      }
+      const parties = await runtime.fulfillment.request(workOrder.serviceRequestId);
+      const owner = await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
+      if (parties === null || owner === null) return 'UNKNOWN';
+      return owner.userId === parties.requesterUserId
+        ? 'FROZEN_CREATOR_IS_TECHNICIAN'
+        : 'AWAITING_HOMEOWNER';
+    } catch {
+      return 'UNKNOWN';
+    }
+  };
+  const pending = [];
+  for (const row of page.rows) {
+    pending.push(
+      Object.freeze({
+        work_order: toWorkOrderDto(row.workOrder),
+        scope_change: toScopeChangeDto(row.change),
+        liveness: await liveness(row),
+      }),
+    );
+  }
+  return Object.freeze({ pending: Object.freeze(pending), next_after: page.nextAfter });
 }

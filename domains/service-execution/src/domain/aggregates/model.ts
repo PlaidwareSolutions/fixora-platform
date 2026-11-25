@@ -436,7 +436,12 @@ export interface ScopeChangeRepository {
    * FIX-SVC-005 F-4 (OD-W5-06 option A: a pending change "surfaces to a person"): every PENDING
    * change, oldest request first, at most `limit`, each with its work order; two set reads.
    */
-  listPendingScopeChanges(tx: Transaction, limit: number): Promise<readonly PendingScopeChange[]>;
+  listPendingScopeChanges(
+    tx: Transaction,
+    limit: number,
+    /** Review m4: the keyset cursor, the id of the last change of the previous page. */
+    after?: string,
+  ): Promise<readonly PendingScopeChange[]>;
 }
 
 // completion evidence aggregate -----------------------------------------------------------------

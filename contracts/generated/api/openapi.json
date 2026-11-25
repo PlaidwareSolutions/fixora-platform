@@ -22298,10 +22298,22 @@
       "get": {
         "operationId": "listPendingScopeChanges",
         "summary": "List the pending scope changes (staff)",
-        "description": "Every work order whose scope change is pending, oldest request first, so a person running the interim fallback can reach the homeowner (OD-W5-06 option A: a pending change stays pending and surfaces to a person; OD-W5-02; OD-W5-07 option B). Ids, states, versions and instants only, no work text. Bounded; truncated is true when more are waiting. No time limit or reminder applies. Permission work-order.staff-read.",
+        "description": "Every work order whose scope change is pending, oldest request first, so a person running the interim fallback can reach the homeowner (OD-W5-06 option A: a pending change stays pending and surfaces to a person; OD-W5-02; OD-W5-07 option B). Ids, states, versions and instants only, no work text. One keyset page; each row says whether the homeowner can decide it today. No time limit or reminder applies. Permission work-order.staff-read.",
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page. An id that names no scope change yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -31300,7 +31312,7 @@
         "type": "object",
         "required": [
           "pending",
-          "truncated"
+          "next_after"
         ],
         "additionalProperties": false,
         "properties": {
@@ -31310,7 +31322,8 @@
               "type": "object",
               "required": [
                 "work_order",
-                "scope_change"
+                "scope_change",
+                "liveness"
               ],
               "additionalProperties": false,
               "properties": {
@@ -31319,12 +31332,27 @@
                 },
                 "scope_change": {
                   "$ref": "#/components/schemas/ScopeChangeResponse"
+                },
+                "liveness": {
+                  "description": "AWAITING_HOMEOWNER: the homeowner can decide it now. FROZEN_ASSIGNMENT_ENDED: the assignment ended, nobody can decide it. FROZEN_CREATOR_IS_TECHNICIAN: the creator is the technician (OD-SVC-005-01), nobody can decide it. UNKNOWN: a fact could not be read now.",
+                  "type": "string",
+                  "enum": [
+                    "AWAITING_HOMEOWNER",
+                    "FROZEN_ASSIGNMENT_ENDED",
+                    "FROZEN_CREATOR_IS_TECHNICIAN",
+                    "UNKNOWN"
+                  ]
                 }
               }
             }
           },
-          "truncated": {
-            "type": "boolean"
+          "next_after": {
+            "description": "The id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },

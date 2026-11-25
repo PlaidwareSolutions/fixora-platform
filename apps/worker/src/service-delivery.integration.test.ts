@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import {
   type AssignmentContext,
   TECHNICIAN_ASSIGNED_CONSUMER,
+  composeServiceApplication,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
 import { SecretValue } from '@fixora/platform-config';
-import { type Database, createDatabase } from '@fixora/platform-database';
+import { type Database, type Transaction, createDatabase } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
@@ -41,7 +42,9 @@ import { createConsumerRouter } from './consumers.js';
  * job (the queue forgot it) and a third time with its processed marker gone: one work order, one
  * `WORK_ORDER_CREATED`. A second assignment whose Fulfillment read keeps failing is retried, never
  * acknowledged, creates nothing, and once the attempts are spent is recorded for an operator in
- * `platform.job_failures` (FIX-EVT-004). The Fulfillment port is a stand-in (the assignment facts);
+ * `platform.job_failures` (FIX-EVT-004). The third, marker-less delivery calls the handler directly,
+ * not through the queue. Review m2: `TECHNICIAN_ARRIVED` through the same queue applies the visit
+ * moves still due once, and its re-enqueued copy is a duplicate. The Fulfillment port is a stand-in;
  * everything Redis-side lives under a run prefix and is removed afterwards.
  */
 function required(name: string): string {
@@ -306,10 +309,115 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
             (r.outcome === 'applied' || r.outcome === 'duplicate'),
         ),
       ).toBe(false);
+
+      // review m2: TECHNICIAN_ARRIVED through the same queue. A work order confirmed while the visit
+      // was SCHEDULED; the visit then reaches ARRIVED and the arrival event applies the moves still
+      // due (EN_ROUTE, ARRIVED), once; a re-enqueued copy is a duplicate and moves nothing
+      const visit = { assignment: randomUUID(), request: randomUUID(), technician: randomUUID() };
+      const technicianUser = randomUUID();
+      assignments.set(visit.assignment, fact(visit.assignment, visit.request, visit.technician));
+      const app = composeServiceApplication({
+        database: db(),
+        logger,
+        outbox,
+        fulfillment: {
+          assignment: (id) => Promise.resolve(assignments.get(id) ?? null),
+          request: () => Promise.resolve(null),
+        },
+        technicians: {
+          techniciansOfUser: (userId) =>
+            Promise.resolve(
+              userId === technicianUser
+                ? [{ technicianId: visit.technician, contractorId: randomUUID(), status: 'ACTIVE' }]
+                : [],
+            ),
+          ownerOfTechnician: () => Promise.resolve(null),
+        },
+      });
+      const inTx = <T>(work: (tx: Transaction) => Promise<T>) =>
+        runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+          db().transaction(work),
+        );
+      const made = await inTx((tx) =>
+        app.commands.createWorkOrder(tx, {
+          actor: { type: 'user', userId: randomUUID() },
+          operationId: randomUUID(),
+          assignmentId: visit.assignment,
+        }),
+      );
+      const asTech = () => ({
+        actor: { type: 'user' as const, userId: technicianUser },
+        operationId: randomUUID(),
+        workOrderId: made.aggregateId,
+      });
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech()));
+      await inTx((tx) =>
+        app.commands.confirmScope(tx, { ...asTech(), workDescription: 'Clear the line.' }),
+      );
+      const stateOf = async () =>
+        (
+          await ta().rows<{ state: string }>(
+            'SELECT state FROM service.work_orders WHERE id = $1',
+            [made.aggregateId],
+          )
+        )[0]?.state;
+      expect(await stateOf()).toBe('SCHEDULED');
+      const appointmentId = randomUUID();
+      assignments.set(visit.assignment, {
+        ...fact(visit.assignment, visit.request, visit.technician),
+        liveAppointment: { appointmentId, state: 'ARRIVED' },
+      });
+      const arrival = await runWithContext({ correlation_id: randomUUID() }, () =>
+        db().transaction((tx) =>
+          outbox.append(tx, {
+            event_type: 'fixora.marketplace_fulfillment.technician_arrived',
+            event_version: 1,
+            producer: 'marketplace-fulfillment',
+            aggregate_type: 'Appointment',
+            aggregate_id: appointmentId,
+            occurred_at: new Date(),
+            actor_type: 'user',
+            actor_id: technicianUser,
+            market_id: null,
+            causation_id: null,
+            payload: {
+              appointment_id: appointmentId,
+              service_request_id: visit.request,
+              technician_id: visit.technician,
+              arrived_at: new Date().toISOString(),
+            },
+          }),
+        ),
+      );
+      expect((await dispatcher.tick()).published).toBeGreaterThanOrEqual(1);
+      await until(async () => (await stateOf()) === 'ARRIVED');
+      const versionAfter = await ta().rows<{ version: number }>(
+        'SELECT version FROM service.work_orders WHERE id = $1',
+        [made.aggregateId],
+      );
+      const leftover = await harness.remainingKeys();
+      if (leftover.length > 0) await connection.client.del(...leftover);
+      await publisher.publish(arrival);
+      await until(() =>
+        Promise.resolve(
+          sink.records.some(
+            (r) =>
+              r.message === 'event consumer' &&
+              r.event_id === arrival.event_id &&
+              r.outcome === 'duplicate',
+          ),
+        ),
+      );
+      expect(
+        await ta().rows<{ version: number }>(
+          'SELECT version FROM service.work_orders WHERE id = $1',
+          [made.aggregateId],
+        ),
+      ).toEqual(versionAfter);
     } finally {
       controller.abort();
       await running;
       await publisher.close();
     }
-  }, 60_000);
+  }, 90_000);
 });

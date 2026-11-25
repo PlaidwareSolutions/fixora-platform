@@ -55,6 +55,8 @@ export interface World {
   outcomeCodes: ServiceOutcomeCodes | null;
   failFulfillment: boolean;
   failTechnicians: boolean;
+  /** FIX-SVC-005 review M1: technician rows Supply knows that no user has claimed. */
+  readonly unclaimedTechnicians: Set<string>;
   /** A hook run before every Fulfillment read: the race suites hold racers here (a barrier). */
   beforeFulfillmentRead: (() => Promise<void>) | undefined;
 }
@@ -97,6 +99,7 @@ export function newWorld(store: TestStore): World {
     outcomeCodes: null,
     failFulfillment: false,
     failTechnicians: false,
+    unclaimedTechnicians: new Set(),
     beforeFulfillmentRead: undefined,
   };
 }
@@ -160,6 +163,16 @@ export function composeFor(
         world.failTechnicians
           ? Promise.reject(new Error('supply down'))
           : Promise.resolve(world.technicians.get(userId) ?? []),
+      // FIX-SVC-005 review M1: the owner of a row whatever its status, as Supply's affiliation
+      ownerOfTechnician: (technicianId) => {
+        if (world.failTechnicians) return Promise.reject(new Error('supply down'));
+        for (const [userId, rows] of world.technicians) {
+          if (rows.some((r) => r.technicianId === technicianId)) return Promise.resolve({ userId });
+        }
+        return Promise.resolve(
+          world.unclaimedTechnicians.has(technicianId) ? { userId: null } : null,
+        );
+      },
     },
     policy: options.policy ?? {
       evaluate: (request) => {

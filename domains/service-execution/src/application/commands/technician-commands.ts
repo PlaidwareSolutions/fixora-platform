@@ -542,8 +542,22 @@ async function completionGate(
     }
     throw portUnavailable();
   }
-  // FIX-SVC-005 F-3: an answer about another policy is no answer about this one (never a pass)
-  if (decision.policyName !== COMPLETION_EVIDENCE_POLICY_NAME) throw portUnavailable();
+  // FIX-SVC-005 F-3: an answer about another policy is no answer about this one (never a pass).
+  // A deterministic wiring fault no retry can cure: logged at error level for an operator (review)
+  if (decision.policyName !== COMPLETION_EVIDENCE_POLICY_NAME) {
+    try {
+      runtime.logger.error('service completion policy answered for another policy', {
+        operation: 'CompleteWork',
+        aggregate_type: 'WorkOrder',
+        aggregate_id: context.workOrderId,
+        error_code: 'SERVICE_PORT_UNAVAILABLE',
+        ops_review: true,
+      });
+    } catch {
+      // telemetry never fails the work
+    }
+    throw portUnavailable();
+  }
   if (decision.outcome === 'deny') {
     const missing = EVIDENCE_KINDS.filter((kind) =>
       decision.reasonCodes.some((reason) => SHORT_REASONS[reason] === kind),
