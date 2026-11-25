@@ -1,4 +1,4 @@
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import { type PaymentWebhookFact, readPaymentWebhook } from '@fixora/platform-payments';
 import { type WebhookVerifier, isWebhookVerifier, webhookPath } from '@fixora/platform-webhooks';
 import { isRecord } from '@fixora/shared-types';
@@ -22,6 +22,11 @@ export interface PaymentWebhookComposition {
   /** The provider adapter's verifier (`signaturesEqual`, its own scheme and secret). */
   readonly verifier: WebhookVerifier;
   readonly recorder: PaymentWebhookRecorder;
+  /**
+   * The database the payments package joins the fact to its provider-call record with, in a
+   * transaction of its own (ADR-0019 PC-4, PC-7; review A1, A5): never the receipt's transaction.
+   */
+  readonly database: Database;
 }
 
 /**
@@ -29,8 +34,9 @@ export interface PaymentWebhookComposition {
  * `signature` route at `/webhooks/payments/<provider>`, authenticated by the provider's verifier
  * only; the pipeline verifies the delivery before any statement and deduplicates it by the provider's
  * event id (`receiveOnce`); this handler turns the verified event into a provider fact
- * (`readPaymentWebhook`, its only production caller) and hands it to the owning domain's record in
- * the receipt's transaction. **Without a composition there is no route**: with no payment provider
+ * (`readPaymentWebhook`, its only production caller, which joins it to its provider-call record in a
+ * transaction of the payments package's own) and hands it to the owning domain's record in the
+ * receipt's transaction. **Without a composition there is no route**: with no payment provider
  * configured, every delivery under `/webhooks/payments/` is refused as not found before any statement
  * (fail closed). A composition without a recorder is refused, because a receipt marked without a
  * business record would drop the provider's event for good.
@@ -43,13 +49,15 @@ export function paymentWebhookRoutes(
     !isRecord(composition) ||
     !isWebhookVerifier(composition.verifier) ||
     !isRecord(composition.recorder) ||
-    typeof composition.recorder.record !== 'function'
+    typeof composition.recorder.record !== 'function' ||
+    !isRecord(composition.database) ||
+    typeof composition.database.transaction !== 'function'
   ) {
     throw new TypeError(
-      'paymentWebhookRoutes: a composition needs { provider, verifier, recorder } with a WebhookVerifier and a recorder',
+      'paymentWebhookRoutes: a composition needs { provider, verifier, recorder, database } with a WebhookVerifier, a recorder and a database',
     );
   }
-  const { provider, verifier, recorder } = composition;
+  const { provider, verifier, recorder, database } = composition;
   return [
     defineRoute({
       method: 'POST',
@@ -65,7 +73,8 @@ export function paymentWebhookRoutes(
             'a payment webhook was reached without its verified event or transaction',
           );
         }
-        const delivery = readPaymentWebhook(webhook, provider);
+        // the event is the one the pipeline's verifyDelivery registered (review C2)
+        const delivery = await readPaymentWebhook(database, webhook, provider);
         await recorder.record(transaction, delivery);
         return { status: 202, data: { event_id: delivery.eventId, duplicate: false } };
       },

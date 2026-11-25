@@ -51,40 +51,41 @@ export type {
   StatusQuery,
 } from './ports.js';
 export { PROVIDER_REFERENCE_PATTERN, isProviderReference } from './answers.js';
+export { FIXORA_INITIATED_SUBJECT_OPERATION, isFixoraInitiatedSubject } from './ports.js';
+export type { FixoraInitiatedSubject } from './ports.js';
 export { FACT_OUTCOMES, isPaymentProviderFact } from './facts.js';
 export type {
+  PaymentFactAsk,
   PaymentFactOrigin,
   PaymentFactOriginKind,
   PaymentFactOutcome,
   PaymentProviderFact,
 } from './facts.js';
+/*
+ * Review C2: composed ports are registered once, by a deployable's composition root; every function
+ * that calls a provider takes only registered ports.
+ */
+export { isRegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
+export type { RegisteredPaymentProviders } from './providers.js';
+/*
+ * Review C5: the one way to call the provider is the orchestrator, whose claim, dispatch and completion
+ * commit in transactions of their own (ADR-0019 PC-3, PC-4); the step functions are not exported.
+ */
 export {
   PAYMENT_CALL_LEASE_SECONDS,
-  claimPaymentCall,
-  completePaymentCall,
-  dispatchPaymentCall,
+  callPaymentProvider,
   paymentCallFingerprint,
   readPaymentCall,
   resolvePaymentCall,
 } from './calls.js';
 export type {
-  ClaimOutcome,
-  ClaimPaymentCallInput,
-  DispatchedPaymentCall,
-  PaymentCallClaim,
+  CallOutcome,
   PaymentCallRequest,
   PaymentCallResult,
   PaymentCallState,
   ResolveOutcome,
 } from './calls.js';
-export {
-  isPaymentStatusRead,
-  paymentFactFromRead,
-  readPayeeStatus,
-  readPaymentStatus,
-  readPayoutStatus,
-} from './reads.js';
-export type { PaymentStatusRead } from './reads.js';
+export { observeProviderFact, readPayeeStatus } from './reads.js';
 export { PAYMENT_WEBHOOK_OUTCOMES, readPaymentWebhook } from './webhook-facts.js';
 export type { PaymentWebhookFact } from './webhook-facts.js';
 export { PAYMENT_CALLS_TABLE, PAYMENT_CALL_AMOUNTS_TABLE } from './sql.js';

@@ -2,9 +2,10 @@ import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
 import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
-  migrationSql,
 } from '@fixora/platform-database/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { type PaymentWebhookFact, isPaymentProviderFact } from '@fixora/platform-payments';
@@ -62,21 +63,18 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });
+    // the bundled set: the receipt table and the provider-call record the fact is joined to (A1)
     admin = createDatabaseTestAdmin(database, {
-      migrations: [
-        migrationSql('0003_outbox-events.sql'),
-        migrationSql('0004_idempotency-records.sql'),
-        migrationSql('0005_outbox-dispatch.sql'),
-      ],
+      applyBundledMigrations: true,
       probeTables: [
         {
           name: PROBE,
           columns:
-            'event_id text PRIMARY KEY, subject text NOT NULL, outcome text NOT NULL, provider_occurred_at timestamptz',
+            'event_id text PRIMARY KEY, subject text NOT NULL, outcome text NOT NULL, ask text NOT NULL, provider_occurred_at timestamptz',
         },
       ],
-      tables: ['platform.job_failures', 'platform.outbox_events', 'platform.idempotency_records'],
-      functions: ['platform.outbox_events_event_immutable()'],
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
     });
     await admin.assertDedicated();
     await admin.tearDown();
@@ -86,16 +84,18 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
         paymentWebhookRoutes({
           provider: 'acme',
           verifier: createTestWebhookVerifier({ secret: SECRET }),
+          database,
           // the owning domain's record, in the receipt's transaction (FIX-COM-004 builds Commerce's)
           recorder: {
             record: async (transaction, delivery) => {
               delivered.push(delivery);
               await transaction.query(
-                `INSERT INTO ${PROBE} (event_id, subject, outcome, provider_occurred_at) VALUES ($1, $2, $3, $4)`,
+                `INSERT INTO ${PROBE} (event_id, subject, outcome, ask, provider_occurred_at) VALUES ($1, $2, $3, $4, $5)`,
                 [
                   delivery.eventId,
                   delivery.fact.subject,
                   delivery.fact.outcome,
+                  delivery.fact.ask.kind,
                   delivery.fact.occurredAt,
                 ],
               );
@@ -140,10 +140,14 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
       body: text,
     });
   const rows = (id: string) =>
-    adm().rows<{ subject: string; outcome: string; provider_occurred_at: Date | null }>(
-      `SELECT subject, outcome, provider_occurred_at FROM ${PROBE} WHERE event_id = $1`,
-      [id],
-    );
+    adm().rows<{
+      subject: string;
+      outcome: string;
+      ask: string;
+      provider_occurred_at: Date | null;
+    }>(`SELECT subject, outcome, ask, provider_occurred_at FROM ${PROBE} WHERE event_id = $1`, [
+      id,
+    ]);
   const receipts = (id: string) =>
     adm().rows(
       "SELECT idempotency_key FROM platform.idempotency_records WHERE operation = 'webhook:payments.acme' AND idempotency_key = $1",
@@ -172,8 +176,9 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
     expect(await again.json()).toMatchObject({
       data: { event_id: 'evt_capture_1', duplicate: true },
     });
+    // no call record holds ch_1 here: the fact is UNJOINED, so Commerce will not apply it (A1)
     expect(await rows('evt_capture_1')).toEqual([
-      { subject: 'CAPTURE', outcome: 'CONFIRMED', provider_occurred_at: AT },
+      { subject: 'CAPTURE', outcome: 'CONFIRMED', ask: 'UNJOINED', provider_occurred_at: AT },
     ]);
     const facts = delivered.filter((d) => d.eventId === 'evt_capture_1');
     expect(facts).toHaveLength(1);
@@ -196,10 +201,7 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
   });
 
   test('a confirmed payload without the amount reaches the record as an UNKNOWN fact', async () => {
-    const { amount: _amount, ...withoutAmount } = capture;
-    expect((await deliver(body('evt_ambiguous', { ...withoutAmount, amount: null }))).status).toBe(
-      202,
-    );
+    expect((await deliver(body('evt_ambiguous', { ...capture, amount: null }))).status).toBe(202);
     expect((await rows('evt_ambiguous'))[0]?.outcome).toBe('UNKNOWN');
   });
 });

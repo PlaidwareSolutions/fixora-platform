@@ -49,7 +49,7 @@ export function boundaryFindings(source: string): string[] {
  */
 export function importFindings(source: string): string[] {
   const allowed =
-    /^@fixora\/(money|platform-database|platform-errors|platform-payments|shared-types)$/;
+    /^@fixora\/(money|platform-database|platform-errors|platform-payments|platform-payments\/facts|shared-types)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

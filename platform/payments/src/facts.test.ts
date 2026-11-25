@@ -12,7 +12,11 @@ const minted = () =>
     outcome: 'CONFIRMED',
     providerReference: 'ch_1',
     amount: money(100n, 'USD'),
-    askedAmount: money(100n, 'USD'),
+    ask: {
+      kind: 'RECORDED',
+      operationId: '6b1f8a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b',
+      amount: money(100n, 'USD'),
+    },
     occurredAt: AT,
     origin: { kind: 'PROVIDER_RESPONSE', operationId: '6b1f8a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b' },
   });
@@ -48,6 +52,19 @@ describe('minted provider facts', () => {
     expect(
       mintPaymentFact({ ...minted(), outcome: 'UNKNOWN', amount: null, occurredAt: null }).outcome,
     ).toBe('UNKNOWN');
+  });
+
+  test('review A1: a Fixora-initiated subject carries an ask or is unjoined; a dispute carries none', () => {
+    expect(() => mintPaymentFact({ ...minted(), ask: { kind: 'NONE' } })).toThrow(TypeError);
+    expect(mintPaymentFact({ ...minted(), ask: { kind: 'UNJOINED' } }).ask).toEqual({
+      kind: 'UNJOINED',
+    });
+    expect(() => mintPaymentFact({ ...minted(), subject: 'DISPUTE' })).toThrow(TypeError);
+    expect(mintPaymentFact({ ...minted(), subject: 'DISPUTE', ask: { kind: 'NONE' } }).ask).toEqual(
+      {
+        kind: 'NONE',
+      },
+    );
   });
 
   test('the test-only builder mints facts the rules recognise', () => {

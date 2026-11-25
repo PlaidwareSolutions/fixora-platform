@@ -25,6 +25,7 @@ import {
   reportedAmount,
   requireFact,
   requireFactAmount,
+  requireRecordedAsk,
   requirePerson,
   sameAsRecorded,
 } from './common.js';
@@ -334,6 +335,8 @@ function providerMove(
       operation,
       operation === 'confirmPayoutPaid' ? 'PAYOUT_PAID' : 'PAYOUT_RELEASE',
     );
+    // review A1: every fact here is joined to its ask (requireFact); a confirmation's ask is the payout's
+    if (required === 'CONFIRMED') requireRecordedAsk(fact, payout.amount);
     if (APPLIED_IN[operation].includes(payout.state)) {
       const same =
         required === 'DECLINED' ||

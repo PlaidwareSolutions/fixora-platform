@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import type { Database } from '@fixora/platform-database';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
@@ -24,6 +26,9 @@ const identity = {
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
 const verifier = createTestWebhookVerifier({ secret: 'payments-route-secret' });
 const recorder = { record: () => Promise.resolve() };
+const joinDatabase = {
+  transaction: () => Promise.reject(new Error('not reached')),
+} as unknown as Database;
 const open: ApiServer[] = [];
 afterEach(async () => {
   await Promise.all(open.splice(0).map((server) => server.close(500)));
@@ -32,7 +37,12 @@ afterEach(async () => {
 describe('paymentWebhookRoutes', () => {
   test('without a composition there is no route; with one, exactly the provider path as a signature route', () => {
     expect(paymentWebhookRoutes(undefined)).toEqual([]);
-    const routes = paymentWebhookRoutes({ provider: 'acme', verifier, recorder });
+    const routes = paymentWebhookRoutes({
+      provider: 'acme',
+      verifier,
+      recorder,
+      database: joinDatabase,
+    });
     expect(routes.map((r) => [r.method, r.path, r.auth, r.body, r.operationId])).toEqual([
       ['POST', '/webhooks/payments/acme', 'signature', 'raw', 'receivePaymentWebhook'],
     ]);
@@ -41,19 +51,29 @@ describe('paymentWebhookRoutes', () => {
 
   test('a composition without a verifier or a recorder, or with a bad provider label, is refused', () => {
     for (const composition of [
-      { provider: 'acme', verifier, recorder: undefined },
-      { provider: 'acme', verifier, recorder: {} },
-      { provider: 'acme', verifier: {}, recorder },
+      { provider: 'acme', verifier, recorder: undefined, database: joinDatabase },
+      { provider: 'acme', verifier, recorder: {}, database: joinDatabase },
+      { provider: 'acme', verifier: {}, recorder, database: joinDatabase },
+      { provider: 'acme', verifier, recorder },
       null,
     ]) {
       expect(() => paymentWebhookRoutes(composition as never)).toThrow(TypeError);
     }
-    expect(() => paymentWebhookRoutes({ provider: 'Acme', verifier, recorder })).toThrow(TypeError);
+    expect(() =>
+      paymentWebhookRoutes({ provider: 'Acme', verifier, recorder, database: joinDatabase }),
+    ).toThrow(TypeError);
   });
 
   test('the composed API (no provider configured) has no payments webhook route', () => {
     const routes = apiRoutes(identity, HEALTH, stubApiDomains());
     expect(routes.filter((route) => route.path.startsWith('/webhooks/'))).toEqual([]);
+  });
+
+  test('the bootstrap composes no payments composition (review minor: the fail-closed ingress)', () => {
+    const bootstrap = readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8');
+    expect(bootstrap).toMatch(/apiRoutes\(/);
+    expect(bootstrap).not.toMatch(/\bpayments\s*:/);
+    expect(bootstrap).not.toMatch(/paymentWebhookRoutes|registerPaymentProviders/);
   });
 
   test('a delivery under /webhooks/payments/ is then refused as not found, before any statement', async () => {

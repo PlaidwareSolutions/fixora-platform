@@ -40,7 +40,7 @@ import {
   type RateLimitDecision,
   type RateLimiter,
 } from '@fixora/platform-security';
-import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
+import { bodyFingerprint, verifyDelivery } from '@fixora/platform-webhooks';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
 import { type ActorResolver, type ResolvedActor, readResolvedActor } from './actor.js';
@@ -807,14 +807,13 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         // The fingerprint is taken before the verifier sees the bytes, so nothing it does can change it.
         const fingerprint = bodyFingerprint(rawBody);
         // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
-        const event = readVerifiedWebhook(
-          await underDeadline(
-            webhook.verifier.verify(Object.freeze({ rawBody, header }), {
-              correlationId: context.correlation_id,
-              cancellation: controller.signal,
-            }),
-            controller.signal,
-          ),
+        // FIX-COM-006 review C2: verifyDelivery registers the event as verified, for its consumers
+        const event = await underDeadline(
+          verifyDelivery(webhook.verifier, Object.freeze({ rawBody, header }), {
+            correlationId: context.correlation_id,
+            cancellation: controller.signal,
+          }),
+          controller.signal,
         );
         const handle = route.handle;
         const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };

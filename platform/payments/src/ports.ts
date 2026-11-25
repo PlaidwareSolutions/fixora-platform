@@ -110,6 +110,8 @@ export type StatusQuery =
 /** The subjects a provider fact can be about (ADR-0019 PC-7). */
 export const PAYMENT_FACT_SUBJECTS = Object.freeze([
   'AUTHORIZATION',
+  // review C3: a raised hold is its own subject, so it can never be offered as a first hold
+  'AUTHORIZATION_ADJUSTMENT',
   'CAPTURE',
   'REFUND',
   'DISPUTE',
@@ -118,8 +120,27 @@ export const PAYMENT_FACT_SUBJECTS = Object.freeze([
 ] as const);
 export type PaymentFactSubject = (typeof PAYMENT_FACT_SUBJECTS)[number];
 
+/**
+ * The subjects about an object Fixora itself asked the provider for (ADR-0019 PC-7, review A1): a fact
+ * about one of them is applicable only once joined to the provider-call record of that ask, with the
+ * mutating operation whose record it joins. A dispute is the provider's own initiative: it has no ask.
+ */
+export const FIXORA_INITIATED_SUBJECT_OPERATION = Object.freeze({
+  AUTHORIZATION: 'authorize',
+  AUTHORIZATION_ADJUSTMENT: 'adjustAuthorization',
+  CAPTURE: 'capture',
+  REFUND: 'refund',
+  PAYOUT_RELEASE: 'createPayout',
+  PAYOUT_PAID: 'createPayout',
+} as const);
+export type FixoraInitiatedSubject = keyof typeof FIXORA_INITIATED_SUBJECT_OPERATION;
+
+export function isFixoraInitiatedSubject(value: unknown): value is FixoraInitiatedSubject {
+  return typeof value === 'string' && Object.hasOwn(FIXORA_INITIATED_SUBJECT_OPERATION, value);
+}
+
 export type PaymentStatusQuery = StatusQuery & {
-  readonly subject: 'AUTHORIZATION' | 'CAPTURE' | 'REFUND' | 'DISPUTE';
+  readonly subject: 'AUTHORIZATION' | 'AUTHORIZATION_ADJUSTMENT' | 'CAPTURE' | 'REFUND' | 'DISPUTE';
 };
 
 /**
@@ -244,7 +265,7 @@ export const MONEY_OPERATION_SUBJECT: Readonly<
   >
 > = Object.freeze({
   authorize: 'AUTHORIZATION',
-  adjustAuthorization: 'AUTHORIZATION',
+  adjustAuthorization: 'AUTHORIZATION_ADJUSTMENT',
   capture: 'CAPTURE',
   refund: 'REFUND',
   createPayout: 'PAYOUT_RELEASE',

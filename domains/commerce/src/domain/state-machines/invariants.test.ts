@@ -7,8 +7,11 @@ import { PAYMENT_STATES, PAYOUT_STATES } from '../value-objects/vocabulary.js';
 import {
   APPLIED_AT,
   applied,
+  CONFIRMER_ID,
   EVENT_ID,
+  EVENT_SOURCE,
   ITEM_ID,
+  OPERATION_ID,
   NOW,
   PRICE_1,
   REFUND_2,
@@ -95,6 +98,7 @@ const withAmount =
     subject: PaymentFactSubject,
     amount: ReturnType<typeof usd> | null,
     run: (f: unknown) => unknown,
+    asked: ReturnType<typeof usd> | null = amount,
   ) =>
   (fact: unknown): unknown => {
     const given = unwrap(fact);
@@ -116,6 +120,8 @@ const withAmount =
         subject,
         outcome,
         ...(outcome === 'CONFIRMED' && amount !== null && !('amount' in spec) ? { amount } : {}),
+        // review A1: the recorded ask is the amount the move records
+        ...(asked !== null && !('askedAmount' in spec) ? { askedAmount: asked } : {}),
       }),
     );
   };
@@ -147,7 +153,7 @@ const PROVIDER_MOVES: readonly (readonly [
   [
     'confirmAuthorizationAdjustment (raised hold)',
     'CONFIRMED',
-    withAmount('AUTHORIZATION', usd(12_000n), (fact) =>
+    withAmount('AUTHORIZATION_ADJUSTMENT', usd(12_000n), (fact) =>
       confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
@@ -230,8 +236,11 @@ const PROVIDER_MOVES: readonly (readonly [
   [
     'failPayoutRelease -> FAILED',
     'DECLINED',
-    withAmount('PAYOUT_RELEASE', null, (fact) =>
-      failPayoutRelease(payout('RELEASE_PENDING'), { fact }),
+    withAmount(
+      'PAYOUT_RELEASE',
+      null,
+      (fact) => failPayoutRelease(payout('RELEASE_PENDING'), { fact }),
+      usd(8_700n),
     ),
   ],
   [
@@ -259,11 +268,9 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
     '%s: the opposite outcome does not establish the move',
     (_name, required, run) => {
       const opposite = required === 'CONFIRMED' ? 'DECLINED' : 'CONFIRMED';
-      expect(
-        codeOf(() =>
-          run({ outcome: opposite, source: { kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID } }),
-        ),
-      ).toBe('COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED');
+      expect(codeOf(() => run({ outcome: opposite, source: EVENT_SOURCE }))).toBe(
+        'COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED',
+      );
     },
   );
 
@@ -289,9 +296,10 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
     '%s: each provider-backed source establishes it',
     (_name, required, run) => {
       const sources = [
-        { kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID },
-        { kind: 'PROVIDER_RESPONSE', providerReference: 'ch_TEST_1' },
-        { kind: 'RECONCILIATION', reconciliationItemId: ITEM_ID },
+        EVENT_SOURCE,
+        { kind: 'PROVIDER_RESPONSE', operationId: OPERATION_ID },
+        // ADR-0019 A4 placeholder: a read-resolved fact with the person who confirmed it
+        { kind: 'RECONCILIATION', reconciliationItemId: ITEM_ID, confirmedByUserId: CONFIRMER_ID },
       ];
       for (const source of sources) {
         expect(
@@ -308,7 +316,12 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
       for (const fact of [
         null,
         'CONFIRMED',
-        { outcome: required, source: { kind: 'PROVIDER_EVENT', providerEventId: 'x' } },
+        {
+          outcome: required,
+          source: { kind: 'PROVIDER_EVENT', providerEventId: 'x', eventId: 'e' },
+        },
+        { outcome: required, source: { kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID } },
+        { outcome: required, source: { kind: 'PROVIDER_RESPONSE', operationId: 'x' } },
         { outcome: required, source: { kind: 'RECONCILIATION', reconciliationItemId: 'x' } },
       ]) {
         expect(
@@ -323,7 +336,7 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
   test.each(PROVIDER_MOVES)(
     '%s: a hand-built, copied, foreign-subject or mismatched-origin fact is refused',
     (_name, required, run) => {
-      const source = { kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID };
+      const source = EVENT_SOURCE;
       const genuine = confirmed({
         subject: 'CAPTURE',
         outcome: required,
@@ -354,7 +367,7 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
                 amount: usd(1n),
                 origin: { kind: 'PROVIDER_EVENT', source: 'payments.test', eventId: 'e1' },
               }),
-              source: { kind: 'PROVIDER_RESPONSE', providerReference: 'ch_TEST_1' },
+              source: { kind: 'PROVIDER_RESPONSE', operationId: OPERATION_ID },
             }),
           ),
         ),
@@ -435,7 +448,7 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
         captures: [],
         fact: confirmed({
           subject: 'CAPTURE',
-          source: { kind: 'PROVIDER_RESPONSE', providerReference: 'ch_SECRET_2' },
+          source: { kind: 'PROVIDER_RESPONSE', operationId: OPERATION_ID },
           amount: usd(10_000n),
         }),
       }),
@@ -443,6 +456,7 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
     expect(viaResponse.transitions[0]?.fact).toEqual({
       source: 'PROVIDER_RESPONSE',
       occurredAt: T1,
+      operationId: OPERATION_ID,
     });
     expect(JSON.stringify(viaResponse.transitions)).not.toContain('ch_SECRET_2');
   });
@@ -456,14 +470,18 @@ describe('invariant 1: the provider is authoritative for its facts', () => {
           appliedAt: APPLIED_AT,
           authorizations: [],
           approvedPrice: PRICE_1,
-          fact: confirmed({ subject: 'AUTHORIZATION', amount: usd(9_999n) }),
+          fact: confirmed({
+            subject: 'AUTHORIZATION',
+            amount: usd(9_999n),
+            askedAmount: usd(10_000n),
+          }),
         }),
       () =>
         confirmCapture(payment('CAPTURE_PENDING'), {
           appliedAt: APPLIED_AT,
           authorizations: [authorization(1)],
           captures: [],
-          fact: confirmed({ subject: 'CAPTURE', amount: usd(10_001n) }),
+          fact: confirmed({ subject: 'CAPTURE', amount: usd(10_001n), askedAmount: usd(10_000n) }),
         }),
       () =>
         completeRefund(payment('CAPTURED'), {
@@ -471,11 +489,15 @@ describe('invariant 1: the provider is authoritative for its facts', () => {
           captures: [capture()],
           refunds: [refund(usd(4_000n))],
           refundId: refund(usd(4_000n)).id,
-          fact: confirmed({ subject: 'REFUND', amount: usd(4_001n) }),
+          fact: confirmed({ subject: 'REFUND', amount: usd(4_001n), askedAmount: usd(4_000n) }),
         }),
       () =>
         confirmPayoutPaid(payout('RELEASED'), {
-          fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_701n) }),
+          fact: confirmed({
+            subject: 'PAYOUT_PAID',
+            amount: usd(8_701n),
+            askedAmount: usd(8_700n),
+          }),
         }),
     ];
     for (const run of cases) {

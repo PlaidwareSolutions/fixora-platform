@@ -6,6 +6,9 @@
 -- operation id: a call to the payment provider is claimed here, in a transaction that commits before
 -- the call, completed from the provider's answer afterwards by compare-and-set on its state and
 -- attempt, and an unknown outcome is resolved only from a provider status read, never by a retry.
+-- Since the review (A1, A5) a webhook or status read about an object Fixora asked for is joined to
+-- its row by the provider reference the row holds (or the operation id), and the row commits in a
+-- transaction of the payments package's own, never in a domain's (ADR-0011 T1 unchanged).
 -- The child table keeps the amount Fixora asked for and the amount the provider answered (ADR-0018
 -- M-4 and M-5), so a confirmation is checked against the recorded ask (FIX-COM-003 D-23 hand-off).
 -- provider_occurred_at is the provider's own time of its answer, kept apart from Fixora's
@@ -35,14 +38,26 @@ CREATE TABLE platform.payment_provider_calls (
     CHECK (isfinite(provider_occurred_at)),
   answered_at timestamptz CONSTRAINT payment_provider_calls_answered_at_check
     CHECK (isfinite(answered_at)),
-  -- how a settled row was settled: the answer to the call, or a later provider status read (PC-5)
+  -- how a settled row was settled: the answer to the call, a later provider status read bound to
+  -- this operation (PC-5), or a verified webhook joined to it (PC-7)
   settled_by text CONSTRAINT payment_provider_calls_settled_by_check
-    CHECK (settled_by IN ('ANSWER', 'READ')),
+    CHECK (settled_by IN ('ANSWER', 'READ', 'EVENT')),
+  -- the receipt source and the provider's event id of the webhook that settled the row
+  settled_event_source text CONSTRAINT payment_provider_calls_settled_event_source_check
+    CHECK (settled_event_source ~ '^payments\.[a-z0-9][a-z0-9-]{0,63}$'),
+  settled_event_id text CONSTRAINT payment_provider_calls_settled_event_id_check
+    CHECK (settled_event_id ~ '^[\x21-\x7e]{1,255}$'),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   -- a failure code exactly on a row the provider did not settle (NOT_APPLIED, or UNKNOWN from a call)
   CONSTRAINT payment_provider_calls_failure_state_check
     CHECK (failure_code IS NULL OR state IN ('NOT_APPLIED', 'UNKNOWN')),
+  -- a settled success or a pending answer names the provider's object (review minor)
+  CONSTRAINT payment_provider_calls_reference_check
+    CHECK (state NOT IN ('SUCCEEDED', 'PENDING') OR provider_reference IS NOT NULL),
+  CONSTRAINT payment_provider_calls_settled_event_check
+    CHECK (COALESCE(settled_by = 'EVENT', false) = (settled_event_source IS NOT NULL)
+      AND (settled_event_source IS NULL) = (settled_event_id IS NULL)),
   CONSTRAINT payment_provider_calls_not_applied_code_check
     CHECK (state <> 'NOT_APPLIED' OR failure_code IN ('PROVIDER_UNAVAILABLE', 'PROVIDER_REJECTED')),
   -- a settled row says how it was settled and when Fixora recorded it; every settled answer except a
@@ -56,6 +71,10 @@ CREATE TABLE platform.payment_provider_calls (
       OR (state IN ('NOT_APPLIED', 'UNKNOWN') AND settled_by IS NULL)
     )
 );
+
+-- the join of a webhook or a read to the call that created the object (ADR-0019 PC-7, review A1)
+CREATE INDEX payment_provider_calls_reference_idx ON platform.payment_provider_calls (provider, provider_reference)
+  WHERE provider_reference IS NOT NULL;
 
 CREATE INDEX payment_provider_calls_open_idx ON platform.payment_provider_calls (lease_expires_at)
   WHERE state IN ('IN_FLIGHT', 'UNKNOWN');
@@ -78,6 +97,8 @@ CREATE TABLE platform.payment_provider_call_amounts (
   CONSTRAINT payment_provider_call_amounts_currency_supported CHECK (currency IN ('USD')),
   CONSTRAINT payment_provider_call_amounts_asked_positive_check
     CHECK (role <> 'ASKED' OR amount_minor >= 1),
+  -- that every money call has its ASKED row spans two tables, which no CHECK can hold: the claim
+  -- writes both in one transaction and the integration suite asserts it
   PRIMARY KEY (operation_id, role)
 );
 

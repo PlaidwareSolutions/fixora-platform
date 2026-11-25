@@ -27,43 +27,46 @@ account, tax identifier or secret (a scan holds it). A concrete adapter arrives 
 ## The provider-call record (ADR-0019)
 
 ```ts
-// 1. claim, in a transaction that commits before the call
-const claimed = await db.transaction((tx) => claimPaymentCall(tx, { provider, call }));
-if (claimed.kind !== 'DISPATCH') return claimed; // RECORDED, MISMATCH, IN_PROGRESS or RECONCILE
-// 2. dispatch, with no transaction open
-const dispatched = await dispatchPaymentCall(providers, claimed.claim, context);
-// 3. complete, in the transaction that applies the owning domain's effect
-await db.transaction(async (tx) => {
-  const result = await completePaymentCall(tx, dispatched);
-  // result.fact: the provider fact the domain's rules accept
-});
+// once, in a deployable's composition root (review C2)
+const providers = registerPaymentProviders({ gateway, payouts });
+
+// the one way to call the provider: claim, send, complete, each committing in a transaction of
+// this package's own, in that order (PC-3, PC-4)
+const outcome = await callPaymentProvider(database, providers, call, context);
+// RESULT (with replayed), MISMATCH, IN_PROGRESS or RECONCILE
+
+// the domain applies outcome.result.fact in its OWN later transaction; after a crash it reads the
+// same result back (PC-8). ADR-0011 T1 is unchanged.
+await database.transaction(async (tx) => readPaymentCall(tx, call.input.operationId));
 ```
 
 - Every answer is validated against the port contract; a success without the provider's reference
   or amount is `PROVIDER_INVALID_RESPONSE`, so **an ambiguous answer is unknown**. A thrown value that
   is not one of the four provider failures is `PROVIDER_OUTCOME_UNKNOWN`.
 - The record stores the amount asked, the amount answered and **the provider's own time** of the
-  answer beside Fixora's time; the two are never compared.
-- A replay of the same request answers from the record without calling (PC-8); a retry is allowed
-  only after `PROVIDER_UNAVAILABLE`; an unknown call, or one in flight past its 120-second lease, is
-  resolved only by `resolvePaymentCall` from a status read (`readPaymentStatus`, `readPayoutStatus`),
-  never re-dispatched (PC-5).
+  answer beside Fixora's time; the two are never compared. The lease (120 s) is measured with
+  `clock_timestamp()`; a lapsed lease never re-sends.
+- A replay answers from the record without calling (PC-8); a retry is allowed only after
+  `PROVIDER_UNAVAILABLE`; an unknown money call is settled only by `resolvePaymentCall`, from a read
+  bound to that operation (its recorded reference, else its operation id) of its own subject and
+  exactly the asked amount, or by a joined verified webhook; never re-sent (PC-5).
 
 ## Provider facts
 
-`PaymentProviderFact` is created only by this package (from a completed or resolved record, a
-verified webhook through `readPaymentWebhook`, or a status read through `paymentFactFromRead`) and
-recognised by `isPaymentProviderFact`. A confirmed fact always carries the provider's amount and time.
-Commerce's rules accept nothing else. `src/sources.test.ts` holds that no production source outside
-this package mints a fact, that no production source names the testing entry, and that the API's
-payments webhook route is the one production caller of `readPaymentWebhook`.
+`PaymentProviderFact` is created only by this package and recognised by `isPaymentProviderFact`
+(also on the pure `@fixora/platform-payments/facts` entry, which pulls in no SQL). A confirmed fact
+always carries the provider's amount and time. A fact about an object Fixora asked for is joined to
+its call record and carries the ask (`RECORDED`), or is `UNJOINED` and not applicable; a dispute
+carries none (review A1). Facts come from the record, from `readPaymentWebhook` (an event the API
+pipeline's `verifyDelivery` registered) and from `observeProviderFact` (a read through registered
+ports). `src/sources.test.ts` holds the callers of each.
 
 ## Webhooks
 
 A payment adapter's `WebhookVerifier` normalises its payload into
-`{ subject, outcome, provider_reference, amount, occurred_at }`; the API's
-`/webhooks/payments/<provider>` route (composed only when a provider and the owning domain's recorder
-exist; none in Part 1) turns it into a fact in the receipt's transaction. A malformed payload is
+`{ subject, outcome, provider_reference, amount, occurred_at, operation_id }`; the API's
+`/webhooks/payments/<provider>` route (composed only when a provider, the owning domain's recorder
+and the database exist; none in Part 1) turns it into a fact. A malformed payload is
 `WEBHOOK_PAYLOAD_INVALID`; a confirmed payload without an amount becomes an `UNKNOWN` fact.
 
 ## Commands

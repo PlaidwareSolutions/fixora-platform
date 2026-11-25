@@ -50,7 +50,7 @@ const MINT = /\bmintPaymentFact\b/;
 const TEST_ONLY =
   /\btestPaymentFact\b|\bcreateScriptedPaymentProvider\b|platform-payments\/testing/;
 const WEBHOOK_READER = /\breadPaymentWebhook\b/;
-const MINTING_MODULES = ['facts', 'calls', 'reads', 'webhook-facts', 'testing'].map(
+const MINTING_MODULES = ['facts', 'record', 'reads', 'webhook-facts', 'testing'].map(
   (name) => `platform/payments/src/${name}.ts`,
 );
 
@@ -85,6 +85,73 @@ describe('provider facts are created only by the payments package (PC-7)', () =>
         !path.startsWith('platform/payments/src/'),
     );
     expect(callers).toEqual(['apps/api/src/routes/payments-webhook.ts']);
+  });
+});
+
+/** Review C2 and C5: who may register providers, call them, read them and normalise their webhooks. */
+const callersOf = (pattern: RegExp): string[] =>
+  sources.filter(
+    (path) => pattern.test(stripComments(text(path))) && !path.startsWith('platform/payments/src/'),
+  );
+const COMPOSITION = /^apps\/[a-z-]+\/src\/(composition\/[^/]+\.ts|bootstrap\.ts|main\.ts)$/;
+const REGISTER = /\bregisterPaymentProviders\b/;
+const PROVIDER_CALLS =
+  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readPayeeStatus|readPaymentCall)\b/;
+const STEPS =
+  /\b(claimPaymentCall|dispatchPaymentCall|completePaymentCall|readBoundStatus|joinAsk)\b/;
+const VERIFY = /\bverifyDelivery\b/;
+
+describe('registered providers, structural calls and verified webhooks (review C2, C5)', () => {
+  test('only a deployable composition root registers providers', () => {
+    for (const path of callersOf(REGISTER)) expect(path, path).toMatch(COMPOSITION);
+  });
+
+  test('only Commerce application code or a composition root calls or reads the provider', () => {
+    for (const path of callersOf(PROVIDER_CALLS)) {
+      expect(
+        COMPOSITION.test(path) || path.startsWith('domains/commerce/src/application/'),
+        path,
+      ).toBe(true);
+    }
+  });
+
+  test('the protocol steps are named nowhere outside the package, and not exported from its entries', () => {
+    expect(callersOf(STEPS)).toEqual([]);
+    for (const entry of ['index.ts', 'facts-entry.ts']) {
+      expect(stripComments(readFileSync(`${own}${entry}`, 'utf8')), entry).not.toMatch(STEPS);
+      expect(readFileSync(`${own}${entry}`, 'utf8'), entry).not.toMatch(MINT);
+    }
+  });
+
+  test('the API pipeline is the one production caller of verifyDelivery outside the webhooks package', () => {
+    expect(callersOf(VERIFY).filter((path) => !path.startsWith('platform/webhooks/src/'))).toEqual([
+      'apps/api/src/http/pipeline.ts',
+    ]);
+  });
+
+  test('the facts entry imports no SQL, no database and no node built-in', () => {
+    // the closure of the entry: only these two modules, and from outside only type-only imports
+    const allowedRelative = new Set(['./facts.js', './ports.js']);
+    for (const name of ['facts-entry.ts', 'facts.ts', 'ports.ts']) {
+      const source = readFileSync(`${own}${name}`, 'utf8');
+      for (const m of source.matchAll(/^(import|export)(\s+type)?[^;]*?from\s+'([^']+)'/gms)) {
+        const specifier = m[3] ?? '';
+        const typeOnly = m[2] !== undefined;
+        expect(
+          allowedRelative.has(specifier) || (typeOnly && specifier.startsWith('@fixora/')),
+          `${name}: ${specifier}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  test('the scans catch their plants', () => {
+    expect('registerPaymentProviders({ gateway, payouts })').toMatch(REGISTER);
+    expect('apps/api/src/routes/payments.ts').not.toMatch(COMPOSITION);
+    expect('apps/api/src/composition/payments.ts').toMatch(COMPOSITION);
+    expect('await callPaymentProvider(db, p, c, x)').toMatch(PROVIDER_CALLS);
+    expect('dispatchPaymentCall(p, c, x)').toMatch(STEPS);
+    expect('verifyDelivery(v, d, c)').toMatch(VERIFY);
   });
 });
 

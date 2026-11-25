@@ -40,7 +40,7 @@ import {
   usd,
   useTestDatabase,
 } from './commerce.test-support.js';
-import type { PaymentFactSubject } from '@fixora/platform-payments';
+import type { PaymentFactSubject } from '@fixora/platform-payments/facts';
 import { testPaymentFact } from '@fixora/platform-payments/testing';
 
 import { applied } from '../../domain/state-machines/fixtures.test-support.js';
@@ -63,20 +63,20 @@ const fact = (
   minute: number,
   amount?: Money,
   providerReference?: string,
-): ProviderFact =>
-  Object.freeze({
+): ProviderFact => {
+  const operationId = `00000000-0000-4000-8000-${String(minute).padStart(12, '0')}`;
+  return Object.freeze({
     evidence: testPaymentFact({
       subject,
       providerReference: providerReference ?? null,
       amount: amount ?? null,
       occurredAt: later(minute),
-      origin: { kind: 'PROVIDER_RESPONSE', operationId: '00000000-0000-4000-8000-000000000703' },
+      origin: { kind: 'PROVIDER_RESPONSE', operationId },
     }),
-    source: Object.freeze({
-      kind: 'PROVIDER_RESPONSE',
-      providerReference: `pr_TEST_${String(minute)}`,
-    }),
+    // FIX-COM-006 review C6: the source names the answer's own operation id
+    source: Object.freeze({ kind: 'PROVIDER_RESPONSE', operationId }),
   });
+};
 
 /** Fixora's clock when the facts are applied (D-26), after every request of the suite. */
 const APPLIED_AT = later(30);
@@ -150,7 +150,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           appliedAt: APPLIED_AT,
           authorizations,
           approvedPrice: v2,
-          fact: fact('AUTHORIZATION', 2, v2.amount),
+          fact: fact('AUTHORIZATION_ADJUSTMENT', 2, v2.amount),
         }),
       );
       // a child-only operation still saves the root first under the version read (review M4)

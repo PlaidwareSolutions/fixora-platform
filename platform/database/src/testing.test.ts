@@ -389,13 +389,10 @@ describe('recordTransactionWrites and assertSingleDomainWrites (ADR-0011 T1, FIX
     expect(() => {
       assertSingleDomainWrites(one, { domain: 'nowhere' });
     }).toThrow(TypeError);
-    // FIX-COM-006 (ADR-0019 PC-2): the provider-call record is idempotency rows of the caller's transaction
     expect([...T1_PLATFORM_TABLES]).toEqual([
       'platform.audit_events',
       'platform.idempotency_records',
       'platform.outbox_events',
-      'platform.payment_provider_call_amounts',
-      'platform.payment_provider_calls',
     ]);
   });
 });

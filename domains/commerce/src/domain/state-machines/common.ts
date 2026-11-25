@@ -1,11 +1,12 @@
 import { type Money, equals, isMoney, isPositive } from '@fixora/money';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import {
-  type PaymentFactOriginKind,
+  type PaymentFactAsk,
   type PaymentFactSubject,
   type PaymentProviderFact,
+  isFixoraInitiatedSubject,
   isPaymentProviderFact,
-} from '@fixora/platform-payments';
+} from '@fixora/platform-payments/facts';
 
 import type { Payment, Payout } from '../aggregates/model.js';
 import {
@@ -17,13 +18,7 @@ import {
   COMMERCE_PROVIDER_FACT_REQUIRED,
   COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED,
 } from '../errors/commerce-rule-errors.js';
-import {
-  assertThat,
-  isDate,
-  isProviderReference,
-  isRecord,
-  isUuid,
-} from '../value-objects/checks.js';
+import { assertThat, isDate, isRecord, isUuid } from '../value-objects/checks.js';
 import { isPaymentState, isPayoutState } from '../value-objects/vocabulary.js';
 import { type MachineDefinition, targetOf } from './transitions.js';
 
@@ -44,15 +39,26 @@ export const PROVIDER_OUTCOMES = Object.freeze(['CONFIRMED', 'DECLINED', 'UNKNOW
 export type ProviderOutcome = (typeof PROVIDER_OUTCOMES)[number];
 
 /**
- * Where a confirmed or declined outcome came from (decision D-5): a recorded provider event (the
- * webhook, deduplicated by invariant 3), the port's answer to Fixora's own call (with the provider's
- * reference), or a reconciliation item whose provider read established it. A person's or a client's
- * say-so is none of these.
+ * Where a confirmed or declined outcome came from (decision D-5), bound to its evidence since the
+ * FIX-COM-006 review (C6): a recorded provider event (Commerce's `provider_events` row, and the
+ * provider's own event id, which must be the evidence's), the answer to Fixora's own call (the
+ * operation id, which must be the evidence's), or a reconciliation item whose provider read
+ * established it, with the person who confirmed that read (ADR-0019 A4 placeholder: a read-resolved
+ * fact is applied only after a person confirms it). A person's or a client's say-so is none of these.
  */
 export type FactSource =
-  | { readonly kind: 'PROVIDER_EVENT'; readonly providerEventId: string }
-  | { readonly kind: 'PROVIDER_RESPONSE'; readonly providerReference: string }
-  | { readonly kind: 'RECONCILIATION'; readonly reconciliationItemId: string };
+  | {
+      readonly kind: 'PROVIDER_EVENT';
+      readonly providerEventId: string;
+      readonly eventId: string;
+    }
+  | { readonly kind: 'PROVIDER_RESPONSE'; readonly operationId: string }
+  | {
+      readonly kind: 'RECONCILIATION';
+      readonly reconciliationItemId: string;
+      /** The person who confirmed the read-resolved fact; without one it is not established. */
+      readonly confirmedByUserId?: string;
+    };
 
 /**
  * A provider outcome as the caller hands it to a rule (FIX-COM-006 plan D-8). `UNKNOWN` (a timeout,
@@ -72,16 +78,12 @@ export interface EstablishedFact {
   readonly occurredAt: Date;
   readonly providerReference: string | null;
   readonly amount: Money | null;
-  /** The amount Fixora asked the provider for, from the provider-call record; `null` otherwise. */
-  readonly askedAmount: Money | null;
+  /**
+   * What Fixora asked for (review A1): `RECORDED` with the provider-call record's ask for an object
+   * Fixora asked for (an unjoined fact never gets here), `NONE` for a dispute.
+   */
+  readonly ask: PaymentFactAsk;
 }
-
-/** The evidence origin each source kind must come with (plan D-8). */
-const ORIGIN_OF_SOURCE: Readonly<Record<FactSourceKind, PaymentFactOriginKind>> = Object.freeze({
-  PROVIDER_EVENT: 'PROVIDER_EVENT',
-  PROVIDER_RESPONSE: 'PROVIDER_RESPONSE',
-  RECONCILIATION: 'PROVIDER_READ',
-});
 
 /** What a transition record says about the fact that caused it: closed values and ids only. */
 export interface FactCause {
@@ -93,6 +95,10 @@ export interface FactCause {
   readonly occurredAt: Date;
   readonly providerEventId?: string;
   readonly reconciliationItemId?: string;
+  /** FIX-COM-006 (A4): the person who confirmed a read-resolved fact. */
+  readonly confirmedByUserId?: string;
+  /** FIX-COM-006 (C6): the Fixora operation id of the call whose answer this is. */
+  readonly operationId?: string;
 }
 
 /** What an operation did, for FIX-COM-002's audit and FIX-COM-004's events. */
@@ -237,10 +243,21 @@ export function requireFact(
   if (!isPaymentProviderFact(evidence)) throw new AppError(COMMERCE_PROVIDER_FACT_REQUIRED);
   if (evidence.outcome === 'UNKNOWN') throw notEstablished(required, 'UNKNOWN');
   const source = factSource(fact.source, operation);
-  if (ORIGIN_OF_SOURCE[source.kind] !== evidence.origin.kind || evidence.subject !== subject) {
+  if (evidence.subject !== subject || !boundToEvidence(source, evidence)) {
     throw new AppError(COMMERCE_PROVIDER_FACT_REQUIRED);
   }
   if (evidence.outcome !== required) throw notEstablished(required, evidence.outcome);
+  // review A1: a fact about an object Fixora asked for applies only once joined to the recorded ask
+  if (isFixoraInitiatedSubject(subject) && evidence.ask.kind !== 'RECORDED') {
+    throw notEstablished(required, evidence.outcome, 'RECORDED_ASK');
+  }
+  // ADR-0019 A4 placeholder (option B): a read-resolved fact needs a person's confirmation
+  if (
+    evidence.origin.kind === 'PROVIDER_READ' &&
+    (source.kind !== 'RECONCILIATION' || source.confirmedByUserId === undefined)
+  ) {
+    throw notEstablished(required, evidence.outcome, 'PERSON_CONFIRMATION');
+  }
   const occurredAt = evidence.occurredAt;
   if (occurredAt === null) throw notEstablished(required, 'UNKNOWN'); // unreachable: minted facts carry it
   return Object.freeze({
@@ -249,15 +266,38 @@ export function requireFact(
     occurredAt,
     providerReference: evidence.providerReference,
     amount: evidence.amount,
-    askedAmount: evidence.askedAmount,
+    ask: evidence.ask,
   });
 }
 
-function notEstablished(required: string, outcome: ProviderOutcome): AppError {
+/** Review C6: the Commerce source names the same origin the evidence came from. */
+function boundToEvidence(source: FactSource, evidence: PaymentProviderFact): boolean {
+  const origin = evidence.origin;
+  if (source.kind === 'PROVIDER_RESPONSE') {
+    return origin.kind === 'PROVIDER_RESPONSE' && origin.operationId === source.operationId;
+  }
+  if (source.kind === 'PROVIDER_EVENT') {
+    return origin.kind === 'PROVIDER_EVENT' && origin.eventId === source.eventId;
+  }
+  return origin.kind === 'PROVIDER_READ';
+}
+
+function notEstablished(
+  required: string,
+  outcome: ProviderOutcome,
+  missing?: 'RECORDED_ASK' | 'PERSON_CONFIRMATION',
+): AppError {
   return new AppError(COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED, {
-    details: { required, outcome, reconciliation_required: true },
+    details: {
+      required,
+      outcome,
+      ...(missing === undefined ? {} : { missing }),
+      reconciliation_required: true,
+    },
   });
 }
+
+const EVENT_ID = /^[\x21-\x7e]{1,255}$/;
 
 function factSource(value: unknown, operation: string): FactSource {
   if (!isRecord(value) || !(FACT_SOURCE_KINDS as readonly unknown[]).includes(value.kind)) {
@@ -265,9 +305,16 @@ function factSource(value: unknown, operation: string): FactSource {
   }
   if (value.kind === 'PROVIDER_EVENT') {
     assertThat(isUuid(value.providerEventId), operation, 'fact.source.providerEventId', 'a uuid');
+    assertThat(
+      typeof value.eventId === 'string' && EVENT_ID.test(value.eventId),
+      operation,
+      'fact.source.eventId',
+      "the provider's event id",
+    );
     return Object.freeze({
       kind: 'PROVIDER_EVENT',
       providerEventId: value.providerEventId as string,
+      eventId: value.eventId as string,
     });
   }
   if (value.kind === 'RECONCILIATION') {
@@ -277,21 +324,35 @@ function factSource(value: unknown, operation: string): FactSource {
       'fact.source.reconciliationItemId',
       'a uuid',
     );
+    const by = value.confirmedByUserId;
+    assertThat(
+      by === undefined || isUuid(by),
+      operation,
+      'fact.source.confirmedByUserId',
+      'a uuid',
+    );
     return Object.freeze({
       kind: 'RECONCILIATION',
       reconciliationItemId: value.reconciliationItemId as string,
+      ...(by === undefined ? {} : { confirmedByUserId: by as string }),
     });
   }
-  assertThat(
-    isProviderReference(value.providerReference),
-    operation,
-    'fact.source.providerReference',
-    'an opaque provider reference',
-  );
-  return Object.freeze({
-    kind: 'PROVIDER_RESPONSE',
-    providerReference: value.providerReference as string,
-  });
+  assertThat(isUuid(value.operationId), operation, 'fact.source.operationId', 'a uuid');
+  return Object.freeze({ kind: 'PROVIDER_RESPONSE', operationId: value.operationId as string });
+}
+
+/**
+ * FIX-COM-006 (FIX-COM-003 D-23 hand-off; review minor): the ask the provider-call record holds must
+ * be the ask the move expects, so a confirmation is checked against what was really asked, never a
+ * re-supplied value. Checked before any already-applied answer, so a fact about another ask is never
+ * acknowledged as applied. A dispute carries no ask and passes.
+ */
+export function requireRecordedAsk(fact: EstablishedFact, expected: Money): void {
+  if (fact.ask.kind !== 'RECORDED') return;
+  const recorded = fact.ask.amount;
+  if (recorded.currency !== expected.currency || !equals(recorded, expected)) {
+    throw amountRefused('RECORDED_ASK_MISMATCH');
+  }
 }
 
 /**
@@ -301,13 +362,8 @@ function factSource(value: unknown, operation: string): FactSource {
  * provider's amount, which is what the row records.
  */
 export function requireFactAmount(fact: EstablishedFact, asked: Money): Money {
+  requireRecordedAsk(fact, asked);
   const reported = reportedAmount(fact);
-  // FIX-COM-006 (FIX-COM-003 D-23 hand-off): the ask the provider-call record holds must be the ask
-  // the move expects, so a confirmation is checked against what was really asked, not a re-supplied value
-  const recorded = fact.askedAmount;
-  if (recorded !== null && (recorded.currency !== asked.currency || !equals(recorded, asked))) {
-    throw amountRefused('RECORDED_ASK_MISMATCH');
-  }
   if (reported.currency !== asked.currency || !equals(reported, asked)) {
     throw amountRefused('PROVIDER_AMOUNT_MISMATCH');
   }
@@ -385,9 +441,16 @@ export function factCause(fact: EstablishedFact): FactCause {
       source: source.kind,
       occurredAt: fact.occurredAt,
       reconciliationItemId: source.reconciliationItemId,
+      ...(source.confirmedByUserId === undefined
+        ? {}
+        : { confirmedByUserId: source.confirmedByUserId }),
     });
   }
-  return Object.freeze({ source: source.kind, occurredAt: fact.occurredAt });
+  return Object.freeze({
+    source: source.kind,
+    occurredAt: fact.occurredAt,
+    operationId: source.operationId,
+  });
 }
 
 function assertActor(actor: unknown, operation: string): CommerceActor {

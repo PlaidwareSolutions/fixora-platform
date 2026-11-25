@@ -192,7 +192,7 @@ describe('D-7: the hold rises when extra work is approved (OD-W6-03)', () => {
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
-        fact: confirmed({ subject: 'AUTHORIZATION', amount: PRICE_2.amount }),
+        fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: PRICE_2.amount }),
       }),
     );
     expect(confirmedRaise.change).toMatchObject({ from: 'AUTHORIZED', state: 'AUTHORIZED' });
@@ -417,7 +417,7 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
           captures: [capture()],
           refunds,
           refundId,
-          fact: confirmed({ subject: 'REFUND', amount: usd(2_000n) }),
+          fact: confirmed({ subject: 'REFUND', amount: usd(2_000n), askedAmount: usd(1_000n) }),
         }),
       );
     expect(run([], REFUND_1)).toEqual({

@@ -38,6 +38,7 @@ import {
   requireApprovedPrice,
   requireFact,
   requireFactAmount,
+  requireRecordedAsk,
   requireOperator,
   requirePayer,
   requireState,
@@ -241,6 +242,7 @@ export function confirmAuthorization(
     assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     const appliedAt = appliedTime(input.appliedAt, operation);
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION');
+    requireRecordedAsk(fact, price.amount);
     if (heldAlready(input.authorizations, price.scopeVersionId, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -345,7 +347,8 @@ export function confirmAuthorizationAdjustment(
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION');
+    // review C3: a raised hold is its own subject, never a first hold's fact
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_ADJUSTMENT');
     assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     const asked = requireApprovedPrice(
       input.approvedPrice,
@@ -353,6 +356,7 @@ export function confirmAuthorizationAdjustment(
       operation,
       'approvedPrice',
     );
+    requireRecordedAsk(fact, asked.amount);
     if (heldAlready(input.authorizations, asked.scopeVersionId, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -452,6 +456,8 @@ export function confirmCapture(
     assertOwnRows(input.captures, payment, operation, 'captures');
     const appliedAt = appliedTime(input.appliedAt, operation);
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE');
+    const held = latestHold(input.authorizations);
+    if (held !== undefined) requireRecordedAsk(fact, held.amount);
     const reported = reportedAmount(fact);
     if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
     assertMove(payment, operation);
@@ -536,6 +542,7 @@ export function completeRefund(
     const appliedAt = appliedTime(input.appliedAt, operation);
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'REFUND');
     const refund = input.refunds.find((r) => r.id === input.refundId);
+    if (refund !== undefined) requireRecordedAsk(fact, refund.amount);
     if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }

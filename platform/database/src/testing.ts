@@ -510,15 +510,13 @@ export function createDatabaseTestAdmin(
 /**
  * The `platform` tables a domain transaction may also write (ADR-0011 T1): the audit, outbox and
  * idempotency rows; processed-event markers live in `platform.idempotency_records` (FIX-EVT-004).
- * Since FIX-COM-006 the provider-call record of ADR-0019 (PC-2) is idempotency rows too: a domain's
- * transaction completes its provider call and applies the fact together (PC-4).
+ * The provider-call record of ADR-0019 is not among them: it commits only in transactions of the
+ * payments package's own (FIX-COM-006 review A5; ADR-0011 unchanged).
  */
 export const T1_PLATFORM_TABLES: readonly string[] = Object.freeze([
   'platform.audit_events',
   'platform.idempotency_records',
   'platform.outbox_events',
-  'platform.payment_provider_call_amounts',
-  'platform.payment_provider_calls',
 ]);
 
 /** What one committed transaction wrote: every table with an inserted, updated or deleted tuple. */

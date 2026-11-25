@@ -1,8 +1,14 @@
 import { isAppError } from '@fixora/platform-errors';
+import { testPaymentFact } from '@fixora/platform-payments/testing';
 import { describe, expect, test } from 'vitest';
 
 import {
   APPLIED_AT,
+  CONFIRMER_ID,
+  EVENT_SOURCE,
+  ITEM_ID,
+  OPERATION_ID,
+  PRICE_1 as FIRST_PRICE,
   applied,
   PRICE_1,
   REFUND_2,
@@ -75,7 +81,7 @@ const MONEY_CONFIRMATIONS: readonly (readonly [
         authorizations: [authorization(1)],
         approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
         fact: confirmed({
-          subject: 'AUTHORIZATION',
+          subject: 'AUTHORIZATION_ADJUSTMENT',
           amount,
           askedAmount,
           ...(outcome === undefined ? {} : { outcome }),
@@ -177,7 +183,8 @@ describe('review M1: a confirmation that writes a money row must report the prov
   );
 
   // FIX-COM-006 (FIX-COM-003 D-23 hand-off): the confirmation is checked against the recorded ask
-  test.each(MONEY_CONFIRMATIONS)(
+  // a dispute is the provider's own initiative: it has no ask (review A1)
+  test.each(MONEY_CONFIRMATIONS.filter(([name]) => name !== 'openDispute'))(
     '%s: a recorded ask other than the amount the move expects is RECORDED_ASK_MISMATCH',
     (_name, run, expected) => {
       expect(refusal(() => run(expected, usd(2n)))).toEqual({
@@ -188,12 +195,15 @@ describe('review M1: a confirmation that writes a money row must report the prov
     },
   );
 
-  test.each(MONEY_CONFIRMATIONS)('%s: another amount is PROVIDER_AMOUNT_MISMATCH', (_name, run) => {
-    expect(refusal(() => run(usd(1n)))).toEqual({
-      code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
-      details: { rule: 'PROVIDER_AMOUNT_MISMATCH', reconciliation_required: true },
-    });
-  });
+  test.each(MONEY_CONFIRMATIONS)(
+    '%s: another amount is PROVIDER_AMOUNT_MISMATCH',
+    (_name, run, expected) => {
+      expect(refusal(() => run(usd(1n), expected))).toEqual({
+        code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
+        details: { rule: 'PROVIDER_AMOUNT_MISMATCH', reconciliation_required: true },
+      });
+    },
+  );
 
   test('the rows record the amount the provider reported', () => {
     const held = applied(
@@ -313,7 +323,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [capture()],
-        fact: confirmed({ subject: 'CAPTURE', amount: usd(9_000n) }),
+        fact: confirmed({ subject: 'CAPTURE', amount: usd(9_000n), askedAmount: usd(10_000n) }),
       }),
   ],
   [
@@ -324,7 +334,7 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: { scopeVersionId: V2, amount: usd(10_000n) },
-        fact: confirmed({ subject: 'AUTHORIZATION', amount: usd(10_000n) }),
+        fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: usd(10_000n) }),
       }),
   ],
   [
@@ -440,6 +450,7 @@ describe('review M2: every refusal on a provider path asks for reconciliation', 
 const OTHER_EVENT = {
   kind: 'PROVIDER_EVENT',
   providerEventId: '00000000-0000-4000-8000-000000000799',
+  eventId: 'evt_TEST_other',
 };
 
 describe('second review m-2: a fact already applied is not a mismatch', () => {
@@ -464,7 +475,11 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
             authorization(2, { scopeVersionId: V2, amount: usd(12_000n) }),
           ],
           approvedPrice: { scopeVersionId: V2, amount: usd(12_000n) },
-          fact: confirmed({ subject: 'AUTHORIZATION', source: OTHER_EVENT, amount: usd(12_000n) }),
+          fact: confirmed({
+            subject: 'AUTHORIZATION_ADJUSTMENT',
+            source: OTHER_EVENT,
+            amount: usd(12_000n),
+          }),
         }),
     ],
     [
@@ -657,5 +672,143 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
         fact: confirmed({ subject: 'DISPUTE' }),
       }),
     ).toThrow(TypeError);
+  });
+});
+
+/**
+ * FIX-COM-006 review round one: the ask join (A1), the person's confirmation of a read-resolved fact
+ * (A4 placeholder, option B), the source bound to its evidence (C6), the adjustment's own subject (C3)
+ * and the recorded ask checked before an already-applied answer.
+ */
+describe('FIX-COM-006 review: what a provider fact must carry before it is applied', () => {
+  const capturePending = (fact: unknown) =>
+    confirmCapture(payment('CAPTURE_PENDING'), {
+      appliedAt: APPLIED_AT,
+      authorizations: [authorization(1)],
+      captures: [],
+      fact,
+    });
+
+  test('A1: a fact about an object Fixora asked for that joined no record is not applicable', () => {
+    for (const ask of [{ kind: 'UNJOINED' }] as const) {
+      expect(
+        refusal(() => capturePending(confirmed({ subject: 'CAPTURE', amount: usd(10_000n), ask }))),
+      ).toEqual({
+        code: 'COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED',
+        details: {
+          required: 'CONFIRMED',
+          outcome: 'CONFIRMED',
+          missing: 'RECORDED_ASK',
+          reconciliation_required: true,
+        },
+      });
+    }
+  });
+
+  test('A4 placeholder: a read-resolved fact is applied only with the person who confirmed it', () => {
+    const read = (source: unknown) =>
+      Object.freeze({
+        evidence: testPaymentFact({
+          subject: 'CAPTURE',
+          amount: usd(10_000n),
+          origin: { kind: 'PROVIDER_READ', operationId: OPERATION_ID },
+        }),
+        source,
+      });
+    expect(
+      refusal(() => capturePending(read({ kind: 'RECONCILIATION', reconciliationItemId: ITEM_ID })))
+        .details,
+    ).toMatchObject({ missing: 'PERSON_CONFIRMATION', reconciliation_required: true });
+    const done = applied(
+      capturePending(
+        read({
+          kind: 'RECONCILIATION',
+          reconciliationItemId: ITEM_ID,
+          confirmedByUserId: CONFIRMER_ID,
+        }),
+      ),
+    );
+    expect(done.transitions[0]?.fact).toMatchObject({
+      source: 'RECONCILIATION',
+      confirmedByUserId: CONFIRMER_ID,
+    });
+  });
+
+  test('C6: the source names the evidence it came with: the operation id, the provider event id', () => {
+    const answer = testPaymentFact({
+      subject: 'CAPTURE',
+      amount: usd(10_000n),
+      origin: { kind: 'PROVIDER_RESPONSE', operationId: OPERATION_ID },
+    });
+    expect(
+      refusal(() =>
+        capturePending({
+          evidence: answer,
+          source: {
+            kind: 'PROVIDER_RESPONSE',
+            operationId: '00000000-0000-4000-8000-000000000999',
+          },
+        }),
+      ).code,
+    ).toBe('COMMERCE_PROVIDER_FACT_REQUIRED');
+    expect(
+      refusal(() =>
+        capturePending(
+          Object.freeze({
+            evidence: testPaymentFact({ subject: 'CAPTURE', amount: usd(10_000n) }),
+            source: { ...EVENT_SOURCE, eventId: 'evt_TEST_someone_else' },
+          }),
+        ),
+      ).code,
+    ).toBe('COMMERCE_PROVIDER_FACT_REQUIRED');
+    // a decline answer needs no invented provider reference
+    expect(
+      applied(
+        failAuthorization(payment('AUTHORIZATION_PENDING'), {
+          fact: Object.freeze({
+            evidence: testPaymentFact({
+              subject: 'AUTHORIZATION',
+              outcome: 'DECLINED',
+              providerReference: null,
+              ask: { kind: 'RECORDED', operationId: OPERATION_ID, amount: FIRST_PRICE.amount },
+              origin: { kind: 'PROVIDER_RESPONSE', operationId: OPERATION_ID },
+            }),
+            source: { kind: 'PROVIDER_RESPONSE', operationId: OPERATION_ID },
+          }),
+        }),
+      ).change.state,
+    ).toBe('AUTH_FAILED');
+  });
+
+  test("C3: a raised hold's fact can never be offered as a first hold", () => {
+    expect(
+      refusal(() =>
+        confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+          appliedAt: APPLIED_AT,
+          authorizations: [],
+          approvedPrice: FIRST_PRICE,
+          fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: FIRST_PRICE.amount }),
+        }),
+      ).code,
+    ).toBe('COMMERCE_PROVIDER_FACT_REQUIRED');
+  });
+
+  test('the recorded ask is checked before an already-applied answer', () => {
+    const recorded = { ...capture(usd(10_000n)), providerReference: 'ch_TEST_dup' };
+    expect(
+      refusal(() =>
+        confirmCapture(payment('CAPTURED'), {
+          appliedAt: APPLIED_AT,
+          authorizations: [authorization(1)],
+          captures: [recorded],
+          fact: confirmed({
+            subject: 'CAPTURE',
+            amount: usd(10_000n),
+            providerReference: 'ch_TEST_dup',
+            askedAmount: usd(9_000n),
+          }),
+        }),
+      ).details,
+    ).toEqual({ rule: 'RECORDED_ASK_MISMATCH', reconciliation_required: true });
   });
 });

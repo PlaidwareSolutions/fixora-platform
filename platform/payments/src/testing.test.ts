@@ -12,13 +12,7 @@ import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import { PAYMENT_GATEWAY_METHODS, PAYOUT_PROVIDER_METHODS } from './ports.js';
-import { isPaymentProviderFact } from './facts.js';
-import {
-  paymentFactFromRead,
-  readPayeeStatus,
-  readPaymentStatus,
-  readPayoutStatus,
-} from './reads.js';
+import { readBoundStatus, readPayeeStatus } from './reads.js';
 import {
   PAYMENT_PORT_METHODS,
   SCRIPTED_PROVIDER,
@@ -84,8 +78,8 @@ describe('the scripted fake of both ports', () => {
   });
 });
 
-describe('status reads through the port (ADR-0019 PC-5)', () => {
-  test('a found success becomes a read fact; nothing found or pending is no fact', async () => {
+describe('status reads through registered ports, bound to an operation (ADR-0019 PC-5; review C3)', () => {
+  test('the query reaches the provider as given, with the subject; an answer about another subject is invalid', async () => {
     const fake = createScriptedPaymentProvider();
     fake.scripts.getPaymentStatus.script(
       succeed({
@@ -96,49 +90,34 @@ describe('status reads through the port (ADR-0019 PC-5)', () => {
         amount: money(100n, 'USD'),
         occurredAt: AT,
       }),
-      succeed({ found: false }),
       succeed({
         found: true,
-        subject: 'REFUND',
-        status: 'PENDING',
-        providerReference: 're_1',
-        amount: null,
+        subject: 'AUTHORIZATION',
+        status: 'SUCCEEDED',
+        providerReference: 'pi_1',
+        amount: money(100n, 'USD'),
         occurredAt: AT,
       }),
     );
-    const read = await readPaymentStatus(
-      fake.gateway,
-      { subject: 'CAPTURE', providerReference: 'ch_1' },
+    const id = randomUUID();
+    const read = await readBoundStatus(fake.providers, 'CAPTURE', { operationId: id }, CONTEXT);
+    expect(read).toMatchObject({ found: true, subject: 'CAPTURE' });
+    expect(fake.sentInputs('getPaymentStatus')).toEqual([{ operationId: id, subject: 'CAPTURE' }]);
+    const other = await readBoundStatus(
+      fake.providers,
+      'AUTHORIZATION_ADJUSTMENT',
+      { operationId: id },
       CONTEXT,
-    );
-    const fact = paymentFactFromRead(read);
-    expect(isPaymentProviderFact(fact)).toBe(true);
-    expect(fact).toMatchObject({
-      subject: 'CAPTURE',
-      outcome: 'CONFIRMED',
-      origin: { kind: 'PROVIDER_READ', operationId: null },
-    });
-    expect(
-      paymentFactFromRead(
-        await readPaymentStatus(
-          fake.gateway,
-          { subject: 'CAPTURE', operationId: randomUUID() },
-          CONTEXT,
-        ),
-      ),
-    ).toBeNull();
-    expect(
-      paymentFactFromRead(
-        await readPaymentStatus(
-          fake.gateway,
-          { subject: 'REFUND', providerReference: 're_1' },
-          CONTEXT,
-        ),
-      ),
-    ).toBeNull();
-    expect(() => paymentFactFromRead({ provider: 'scripted', answer: { found: false } })).toThrow(
+    ).catch((e: unknown) => e);
+    expect((other as { code?: string }).code).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test('a read is bound to an operation id or a reference; anything else is refused before any call', () => {
+    const fake = createScriptedPaymentProvider();
+    expect(() => readBoundStatus(fake.providers, 'CAPTURE', {} as never, CONTEXT)).toThrow(
       TypeError,
     );
+    expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
   });
 
   test('a read failure is the provider failure; a stray throw is unknown; a bad answer is invalid', async () => {
@@ -157,9 +136,12 @@ describe('status reads through the port (ADR-0019 PC-5)', () => {
     );
     const code = async () =>
       (
-        (await readPayoutStatus(fake.payouts, { providerReference: 'po_1' }, CONTEXT).catch(
-          (e: unknown) => e,
-        )) as { code?: string }
+        (await readBoundStatus(
+          fake.providers,
+          'PAYOUT_PAID',
+          { providerReference: 'po_1' },
+          CONTEXT,
+        ).catch((e: unknown) => e)) as { code?: string }
       ).code;
     expect(await code()).toBe('PROVIDER_UNAVAILABLE');
     expect(await code()).toBe('PROVIDER_OUTCOME_UNKNOWN');
@@ -167,7 +149,7 @@ describe('status reads through the port (ADR-0019 PC-5)', () => {
     expect(await code()).toBe('PROVIDER_INVALID_RESPONSE');
     fake.scripts.getPayeeStatus.script(succeed({ status: 'ACTIVE', occurredAt: AT }));
     expect(
-      (await readPayeeStatus(fake.payouts, { payeeReference: 'acct_1' }, CONTEXT)).status,
+      (await readPayeeStatus(fake.providers, { payeeReference: 'acct_1' }, CONTEXT)).status,
     ).toBe('ACTIVE');
   });
 });

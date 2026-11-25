@@ -108,7 +108,7 @@ describe('only the operations mint a change, and the saves take only a minted on
 
 describe('the rules stay inside the domain', () => {
   // FIX-COM-006 (plan D-8): and the payments port's root entry, whose minted facts the rules accept
-  test('they import only own modules, @fixora/money, @fixora/platform-errors and @fixora/platform-payments', () => {
+  test('they import only own modules, @fixora/money, @fixora/platform-errors and the pure @fixora/platform-payments/facts entry', () => {
     for (const path of machineSources) {
       for (const match of text(path).matchAll(/from\s+'([^']+)'/g)) {
         const specifier = match[1] ?? '';
@@ -116,7 +116,7 @@ describe('the rules stay inside the domain', () => {
           specifier.startsWith('.') ||
             specifier === '@fixora/money' ||
             specifier === '@fixora/platform-errors' ||
-            specifier === '@fixora/platform-payments',
+            specifier === '@fixora/platform-payments/facts',
           `${path}: ${specifier}`,
         ).toBe(true);
       }

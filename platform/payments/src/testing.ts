@@ -1,19 +1,22 @@
 /**
  * @fixora/platform-payments/testing (FIX-COM-006 Part 1, plan D-7). TEST-ONLY by contract, like every
  * `@fixora/<package>/testing` entry: `@fixora/eslint-config` refuses the import outside test code,
- * `ARCH_DEPLOYABLE_TESTING_IMPORT` refuses it under `apps/<app>/src`, and `src/sources.test.ts` holds that
- * no production source in `apps/`, `domains/` or `platform/` names it or `testPaymentFact`. No
+ * `ARCH_DEPLOYABLE_TESTING_IMPORT` refuses it under `apps/<app>/src`, and `src/sources.test.ts` holds
+ * that no production source in `apps/`, `domains/` or `platform/` names it or `testPaymentFact`. No
  * network, environment, clock, randomness or persistence.
  *
  * - `createScriptedPaymentProvider()`: both ports over `createScriptedFake` of
- *   `@fixora/platform-adapters/testing`, one script per method, so a test scripts every outcome,
- *   including each of the four provider failure codes, for every method.
+ *   `@fixora/platform-adapters/testing`, one script per method, registered as composed providers
+ *   (review C2), so a test scripts every outcome, including each of the four provider failure codes,
+ *   for every method.
  * - `testPaymentFact(...)`: a provider fact for rule tests, minted as the port mints one.
- * - `paymentWebhookData(...)`: the normalised payload a payment adapter's verifier returns.
+ * - `paymentWebhookData(...)` and `verifiedPaymentWebhook(...)`: the normalised payload a payment
+ *   adapter's verifier returns, and that payload as a verified event (through the test verifier of
+ *   `@fixora/platform-webhooks/testing`).
  */
 import { type Money, toWire } from '@fixora/money';
 import type { ErrorDefinition } from '@fixora/platform-errors';
-import { providerFailure } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, providerFailure } from '@fixora/platform-adapters';
 import {
   type ScriptedFake,
   type ScriptedOutcome,
@@ -21,9 +24,12 @@ import {
   fail,
   succeed,
 } from '@fixora/platform-adapters/testing';
+import { type VerifiedWebhook, verifyDelivery } from '@fixora/platform-webhooks';
+import { createTestWebhookVerifier, signTestWebhook } from '@fixora/platform-webhooks/testing';
 import type { JsonObject } from '@fixora/shared-types';
 
 import {
+  type PaymentFactAsk,
   type PaymentFactOrigin,
   type PaymentFactOutcome,
   type PaymentProviderFact,
@@ -36,9 +42,10 @@ import {
   type PaymentFactSubject,
   type PaymentGateway,
   type PaymentGatewayMethod,
-  type PaymentProviders,
   type PayoutProviderMethod,
+  isFixoraInitiatedSubject,
 } from './ports.js';
+import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
 
 export { fail, succeed };
 export type { ScriptedOutcome };
@@ -53,13 +60,17 @@ export const PAYMENT_PORT_METHODS: readonly PaymentPortMethod[] = Object.freeze(
 /** The provider label of the scripted fake; never a real provider's. */
 export const SCRIPTED_PROVIDER = 'scripted';
 
-export interface ScriptedPaymentProvider extends PaymentProviders {
+export interface ScriptedPaymentProvider {
+  /** The ports, registered as a composition root would register them. */
+  readonly providers: RegisteredPaymentProviders;
   readonly gateway: PaymentGateway;
   readonly payouts: MarketplacePayoutProvider;
   /** One script per method: `scripts.capture.script(succeed(...))`. */
   readonly scripts: Readonly<Record<PaymentPortMethod, ScriptedFake<unknown, unknown>>>;
   /** The operation ids a method received, in call order (the provider's idempotency keys). */
   sentOperationIds(method: PaymentPortMethod): readonly string[];
+  /** The inputs a method received, in call order (to assert what a read was bound to). */
+  sentInputs(method: PaymentPortMethod): readonly unknown[];
 }
 
 export function createScriptedPaymentProvider(
@@ -69,12 +80,11 @@ export function createScriptedPaymentProvider(
   const scripts = Object.fromEntries(
     PAYMENT_PORT_METHODS.map((method) => [method, createScriptedFake()]),
   ) as Record<PaymentPortMethod, ScriptedFake<unknown, unknown>>;
-  const sent = new Map<PaymentPortMethod, string[]>(PAYMENT_PORT_METHODS.map((m) => [m, []]));
+  const sent = new Map<PaymentPortMethod, unknown[]>(PAYMENT_PORT_METHODS.map((m) => [m, []]));
   const method =
     (name: PaymentPortMethod) =>
     (input: unknown, context: Parameters<ScriptedFake<unknown, unknown>['invoke']>[1]) => {
-      const operationId = (input as { readonly operationId?: unknown } | null)?.operationId;
-      if (typeof operationId === 'string') sent.get(name)?.push(operationId);
+      sent.get(name)?.push(input);
       return scripts[name].invoke(input, context);
     };
   const gateway = Object.freeze(
@@ -89,11 +99,19 @@ export function createScriptedPaymentProvider(
       ...PAYOUT_PROVIDER_METHODS.map((name) => [name, method(name)]),
     ]),
   ) as unknown as MarketplacePayoutProvider;
+  const inputs = (name: PaymentPortMethod): unknown[] => sent.get(name) ?? [];
   return Object.freeze({
+    providers: registerPaymentProviders({ gateway, payouts }),
     gateway,
     payouts,
     scripts: Object.freeze(scripts),
-    sentOperationIds: (name: PaymentPortMethod) => Object.freeze([...(sent.get(name) ?? [])]),
+    sentOperationIds: (name: PaymentPortMethod) =>
+      Object.freeze(
+        inputs(name)
+          .map((input) => (input as { readonly operationId?: unknown } | null)?.operationId)
+          .filter((id): id is string => typeof id === 'string'),
+      ),
+    sentInputs: (name: PaymentPortMethod) => Object.freeze([...inputs(name)]),
   });
 }
 
@@ -111,24 +129,36 @@ export interface TestPaymentFactInput {
   readonly outcome?: PaymentFactOutcome;
   readonly providerReference?: string | null;
   readonly amount?: Money | null;
-  readonly askedAmount?: Money | null;
+  /** Defaults to an ask of the fact's amount for a Fixora-initiated subject, none for a dispute. */
+  readonly ask?: PaymentFactAsk;
   readonly occurredAt?: Date | null;
   readonly origin?: PaymentFactOrigin;
 }
 
+const TEST_OPERATION_ID = '00000000-0000-4000-8000-0000000007a0';
+
 /**
  * TEST-ONLY: a provider fact as the port would mint it, for rule tests. Defaults: a confirmed capture
- * from a webhook, no amount (a test of a money confirmation passes the amount it expects).
+ * from a webhook, joined to a recorded ask of the fact's own amount; no amount unless given.
  */
 export function testPaymentFact(input: TestPaymentFactInput = {}): PaymentProviderFact {
   const outcome = input.outcome ?? 'CONFIRMED';
+  const subject = input.subject ?? 'CAPTURE';
+  const amount = input.amount ?? null;
+  const ask: PaymentFactAsk =
+    input.ask ??
+    (!isFixoraInitiatedSubject(subject)
+      ? { kind: 'NONE' }
+      : amount === null
+        ? { kind: 'UNJOINED' }
+        : { kind: 'RECORDED', operationId: TEST_OPERATION_ID, amount });
   return mintPaymentFact({
-    subject: input.subject ?? 'CAPTURE',
+    subject,
     outcome,
     providerReference:
       input.providerReference === undefined ? 'ch_TEST_1' : input.providerReference,
-    amount: input.amount ?? null,
-    askedAmount: input.askedAmount ?? null,
+    amount,
+    ask,
     occurredAt:
       input.occurredAt === undefined
         ? outcome === 'UNKNOWN'
@@ -150,6 +180,7 @@ export function paymentWebhookData(input: {
   readonly providerReference?: string | null;
   readonly amount?: Money | null;
   readonly occurredAt: Date;
+  readonly operationId?: string | null;
 }): JsonObject {
   return {
     subject: input.subject,
@@ -158,5 +189,22 @@ export function paymentWebhookData(input: {
     amount:
       input.amount === undefined || input.amount === null ? null : { ...toWire(input.amount) },
     occurred_at: input.occurredAt.toISOString(),
+    operation_id: input.operationId ?? null,
   };
+}
+
+const TEST_SECRET = 'payments-testing-secret';
+
+/** TEST-ONLY: a payload as a verified event, through `verifyDelivery` and the test verifier. */
+export function verifiedPaymentWebhook(eventId: string, data: unknown): Promise<VerifiedWebhook> {
+  const body = JSON.stringify({ id: eventId, type: 'payment.fact', data });
+  const signature = signTestWebhook(TEST_SECRET, body);
+  return verifyDelivery(
+    createTestWebhookVerifier({ secret: TEST_SECRET }),
+    {
+      rawBody: new TextEncoder().encode(body),
+      header: (name) => (name === 'x-test-signature' ? signature : undefined),
+    },
+    { correlationId: 'payments-testing', cancellation: NEVER_CANCELLED },
+  );
 }

@@ -1,6 +1,6 @@
 import type { Money } from '@fixora/money';
 
-import type { PaymentFactSubject } from './ports.js';
+import { type PaymentFactSubject, isFixoraInitiatedSubject } from './ports.js';
 
 /**
  * Provider facts (FIX-COM-006 plan D-6; ADR-0019 PC-7). A fact is the provider's statement about one
@@ -8,9 +8,13 @@ import type { PaymentFactSubject } from './ports.js';
  * only registered values, so a fact cannot be built by hand, copied (a spread is a new object) or
  * altered (it is frozen). The owning domain's rules accept only such facts.
  *
- * `mintPaymentFact` is internal: it is not exported from the package entry, and
+ * Pure on purpose (review minor): this module imports nothing at run time but the port constants, so
+ * the `@fixora/platform-payments/facts` entry the pure Commerce rules read pulls in no SQL and no
+ * `node:crypto`.
+ *
+ * `mintPaymentFact` is internal: it is not exported from any package entry, and
  * `src/sources.test.ts` holds that no production source outside this package's own minting modules
- * (`calls.ts`, `reads.ts`, `webhook-facts.ts`) and the test-only entry (`testing.ts`) names it.
+ * (`record.ts`, `reads.ts`, `webhook-facts.ts`) and the test-only entry (`testing.ts`) names it.
  */
 
 export const FACT_OUTCOMES = Object.freeze(['CONFIRMED', 'DECLINED', 'UNKNOWN'] as const);
@@ -23,6 +27,17 @@ export type PaymentFactOrigin =
   | { readonly kind: 'PROVIDER_READ'; readonly operationId: string | null };
 export type PaymentFactOriginKind = PaymentFactOrigin['kind'];
 
+/**
+ * What Fixora asked for (ADR-0019 PC-7, review A1). A fact about an object Fixora asked for is joined
+ * to the provider-call record of that ask, whatever its origin, and carries the ask (`RECORDED`); one
+ * that could not be joined is `UNJOINED` and is not applicable (it becomes a reconciliation item); a
+ * fact about the provider's own initiative (a dispute) has no ask (`NONE`).
+ */
+export type PaymentFactAsk =
+  | { readonly kind: 'RECORDED'; readonly operationId: string; readonly amount: Money }
+  | { readonly kind: 'UNJOINED' }
+  | { readonly kind: 'NONE' };
+
 export interface PaymentProviderFact {
   readonly subject: PaymentFactSubject;
   readonly outcome: PaymentFactOutcome;
@@ -30,8 +45,7 @@ export interface PaymentProviderFact {
   readonly providerReference: string | null;
   /** The provider's amount; always present on a `CONFIRMED` fact. */
   readonly amount: Money | null;
-  /** The amount Fixora asked for, from the provider-call record; `null` for a webhook or a read. */
-  readonly askedAmount: Money | null;
+  readonly ask: PaymentFactAsk;
   /** The provider's own time of the fact; `null` only on an `UNKNOWN` fact. */
   readonly occurredAt: Date | null;
   readonly origin: PaymentFactOrigin;
@@ -47,6 +61,10 @@ export function mintPaymentFact(fact: PaymentProviderFact): PaymentProviderFact 
   if (fact.outcome !== 'UNKNOWN' && fact.occurredAt === null) {
     throw new TypeError('mintPaymentFact: a confirmed or declined fact needs the provider time');
   }
+  // review A1: a Fixora-initiated subject is joined to its ask or marked unjoined; a dispute has none
+  if (isFixoraInitiatedSubject(fact.subject) === (fact.ask.kind === 'NONE')) {
+    throw new TypeError('mintPaymentFact: the ask does not fit the subject');
+  }
   // a Date is mutable even when the object holding it is frozen: each read gets a fresh copy
   const time = fact.occurredAt === null ? null : fact.occurredAt.getTime();
   const frozen: PaymentProviderFact = Object.freeze(
@@ -56,7 +74,7 @@ export function mintPaymentFact(fact: PaymentProviderFact): PaymentProviderFact 
         outcome: fact.outcome,
         providerReference: fact.providerReference,
         amount: fact.amount,
-        askedAmount: fact.askedAmount,
+        ask: Object.freeze({ ...fact.ask }),
         origin: Object.freeze({ ...fact.origin }),
       },
       {

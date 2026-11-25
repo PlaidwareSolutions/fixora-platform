@@ -14,11 +14,15 @@ import { describe, expect, test } from 'vitest';
 
 import {
   type PaymentCallRequest,
+  callPaymentProvider,
   claimPaymentCall,
   completePaymentCall,
   dispatchPaymentCall,
   paymentCallFingerprint,
+  resolvePaymentCall,
 } from './calls.js';
+import { registerPaymentProviders } from './providers.js';
+import { observeProviderFact, readPayeeStatus } from './reads.js';
 import { MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
 import { INSERT_CLAIM_SQL, LOCK_CALL_SQL } from './sql.js';
 import {
@@ -61,6 +65,8 @@ function stubTransaction(): Transaction {
               provider_reference: null,
               provider_occurred_at: null,
               settled_by: null,
+              settled_event_source: null,
+              settled_event_id: null,
               lease_lapsed: false,
             },
           ],
@@ -152,16 +158,32 @@ describe('dispatch classifies every outcome of every mutating method (PC-4)', ()
         fail(new TypeError('adapter defect after sending')),
         succeed({ status: 'SUCCEEDED' }),
       );
-      const first = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+      const first = await dispatchPaymentCall(
+        fake.providers,
+        await claimed(fake, operation),
+        CONTEXT,
+      );
       expect(first.kind).toBe('ANSWER');
       for (const [, code] of FAILURES) {
-        const next = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+        const next = await dispatchPaymentCall(
+          fake.providers,
+          await claimed(fake, operation),
+          CONTEXT,
+        );
         expect(next).toMatchObject({ kind: 'FAILURE', code });
       }
       // a throw that is not a provider failure may have followed the send: unknown, never not-applied
-      const stray = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+      const stray = await dispatchPaymentCall(
+        fake.providers,
+        await claimed(fake, operation),
+        CONTEXT,
+      );
       expect(stray).toMatchObject({ kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' });
-      const malformed = await dispatchPaymentCall(fake, await claimed(fake, operation), CONTEXT);
+      const malformed = await dispatchPaymentCall(
+        fake.providers,
+        await claimed(fake, operation),
+        CONTEXT,
+      );
       expect(malformed).toMatchObject({ kind: 'FAILURE', code: 'PROVIDER_INVALID_RESPONSE' });
       expect(fake.scripts[operation].remaining).toBe(0);
       // the operation id reached the provider as sent: its idempotency key (PC-1)
@@ -175,18 +197,20 @@ describe('a claim is the only way to dispatch, once', () => {
     const fake = createScriptedPaymentProvider();
     fake.scripts.capture.script(succeed(goodAnswer('capture')));
     const claim = await claimed(fake, 'capture');
-    await expect(dispatchPaymentCall(fake, { ...claim }, CONTEXT)).rejects.toThrow(TypeError);
+    await expect(dispatchPaymentCall(fake.providers, { ...claim }, CONTEXT)).rejects.toThrow(
+      TypeError,
+    );
     const other = createScriptedPaymentProvider({ provider: 'other' });
-    await expect(dispatchPaymentCall(other, claim, CONTEXT)).rejects.toThrow(TypeError);
-    await dispatchPaymentCall(fake, claim, CONTEXT);
-    await expect(dispatchPaymentCall(fake, claim, CONTEXT)).rejects.toThrow(TypeError);
+    await expect(dispatchPaymentCall(other.providers, claim, CONTEXT)).rejects.toThrow(TypeError);
+    await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+    await expect(dispatchPaymentCall(fake.providers, claim, CONTEXT)).rejects.toThrow(TypeError);
     expect(fake.scripts.capture.callCount).toBe(1);
   });
 
   test('a cancellation signalled before dispatch sends nothing and is not applied', async () => {
     const fake = createScriptedPaymentProvider();
     const claim = await claimed(fake, 'authorize');
-    const outcome = await dispatchPaymentCall(fake, claim, {
+    const outcome = await dispatchPaymentCall(fake.providers, claim, {
       correlationId: 'c',
       cancellation: { aborted: true },
     });
@@ -251,5 +275,51 @@ describe('claim input', () => {
       }),
     ).not.toBe(same);
     expect(same).toMatch(/^[0-9a-f]{64}$/);
+    // review minor: a property whose value is undefined is left out, as JSON leaves it out
+    expect(
+      paymentCallFingerprint('scripted', {
+        ...call,
+        input: { ...call.input, note: undefined },
+      } as unknown as PaymentCallRequest),
+    ).toBe(same);
+  });
+});
+
+describe('only registered providers are ever called (review C2)', () => {
+  test('an arbitrary object shaped like a provider yields no call, no read and no fact', async () => {
+    const shaped = {
+      provider: 'scripted',
+      getPaymentStatus: () => Promise.resolve({ found: true }),
+      getPayoutStatus: () => Promise.resolve({ found: true }),
+      getPayeeStatus: () => Promise.resolve({ status: 'ACTIVE', occurredAt: AT }),
+    };
+    const database = { transaction: () => Promise.reject(new Error('no statement')) } as never;
+    const pair = { provider: 'scripted', gateway: shaped, payouts: shaped } as never;
+    await expect(callPaymentProvider(database, pair, request('capture'), CONTEXT)).rejects.toThrow(
+      TypeError,
+    );
+    await expect(resolvePaymentCall(database, pair, randomUUID(), CONTEXT)).rejects.toThrow(
+      TypeError,
+    );
+    await expect(
+      observeProviderFact(
+        database,
+        pair,
+        { subject: 'DISPUTE', providerReference: 'dp_1' },
+        CONTEXT,
+      ),
+    ).rejects.toThrow(TypeError);
+    await expect(readPayeeStatus(pair, { payeeReference: 'acct_1' }, CONTEXT)).rejects.toThrow(
+      TypeError,
+    );
+    // a copy of registered providers is not registered
+    const fake = createScriptedPaymentProvider();
+    const claim = await claimed(fake, 'capture');
+    await expect(dispatchPaymentCall({ ...fake.providers }, claim, CONTEXT)).rejects.toThrow(
+      TypeError,
+    );
+    expect(() => registerPaymentProviders({ gateway: shaped, payouts: shaped } as never)).toThrow(
+      TypeError,
+    );
   });
 });

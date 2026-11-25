@@ -397,7 +397,7 @@ describe('operations that move no state run only in their states', () => {
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
-        fact: confirmed({ subject: 'AUTHORIZATION', amount: PRICE_2.amount }),
+        fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: PRICE_2.amount }),
       }),
     prepareRefund: (p) =>
       prepareRefund(p, {

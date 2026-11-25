@@ -4,15 +4,14 @@ import { money } from '@fixora/money';
 import * as testing from '@fixora/platform-database/testing';
 import {
   type PaymentProviderFact,
-  claimPaymentCall,
-  completePaymentCall,
-  dispatchPaymentCall,
+  callPaymentProvider,
   readPaymentWebhook,
 } from '@fixora/platform-payments';
 import {
   createScriptedPaymentProvider,
   paymentWebhookData,
   succeed,
+  verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { isAppError } from '@fixora/platform-errors';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -42,9 +41,12 @@ const CONTEXT = {
 };
 const USD = (minor: bigint) => money(minor, 'USD');
 const PROVIDER_TIME = new Date('2026-11-24T11:30:00.000Z');
+/** The operation id of the call whose answer a fact is (review C6: the source names it). */
+const answeredOperation = (fact: PaymentProviderFact): string =>
+  fact.origin.kind === 'PROVIDER_RESPONSE' ? fact.origin.operationId : 'not-an-answer';
 
 describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact', () => {
-  const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
+  const { db } = useTestDatabase(testing, { beforeAll, afterAll });
 
   async function answeredCapture(
     fake: ReturnType<typeof createScriptedPaymentProvider>,
@@ -57,14 +59,11 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
         amount: USD(10_000n),
       },
     };
-    const claimed = await inTx((tx) =>
-      claimPaymentCall(tx, { provider: fake.gateway.provider, call }),
-    );
-    if (claimed.kind !== 'DISPATCH') throw new Error('expected a new claim');
-    const dispatched = await dispatchPaymentCall(fake, claimed.claim, CONTEXT);
-    const result = await inTx((tx) => completePaymentCall(tx, dispatched));
-    if (result.status !== 'SUCCEEDED' || result.fact === null)
+    const outcome = await callPaymentProvider(db(), fake.providers, call, CONTEXT);
+    const result = outcome.kind === 'RESULT' ? outcome.result : undefined;
+    if (result?.status !== 'SUCCEEDED' || result.fact === null) {
       throw new Error('expected a confirmed capture');
+    }
     return result.fact;
   }
 
@@ -80,7 +79,7 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
     );
     const answered = await answeredCapture(fake);
     expect(answered).toMatchObject({
-      askedAmount: USD(10_000n),
+      ask: { kind: 'RECORDED', amount: USD(10_000n) },
       amount: USD(10_000n),
       providerReference: 'ch_TEST_9',
     });
@@ -92,7 +91,7 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
         captures: [],
         fact: {
           evidence: answered,
-          source: { kind: 'PROVIDER_RESPONSE', providerReference: 'ch_TEST_9' },
+          source: { kind: 'PROVIDER_RESPONSE', operationId: answeredOperation(answered) },
         },
       }),
     );
@@ -109,20 +108,22 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
       createdAt: APPLIED_AT,
     });
 
-    const { fact: delivered } = readPaymentWebhook(
-      {
-        eventId: 'evt_TEST_capture_9',
-        eventType: 'charge.captured',
-        payload: paymentWebhookData({
+    const { fact: delivered } = await readPaymentWebhook(
+      db(),
+      await verifiedPaymentWebhook(
+        'evt_TEST_capture_9',
+        paymentWebhookData({
           subject: 'CAPTURE',
           outcome: 'CONFIRMED',
           providerReference: 'ch_TEST_9',
           amount: USD(10_000n),
           occurredAt: PROVIDER_TIME,
         }),
-      },
+      ),
       'test-provider',
     );
+    // review A1: the webhook joined the capture's call record and carries its ask
+    expect(delivered.ask).toMatchObject({ kind: 'RECORDED', amount: USD(10_000n) });
     expect(
       confirmCapture(payment('CAPTURED', { version: 5 }), {
         appliedAt: APPLIED_AT,
@@ -130,7 +131,11 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
         captures: [recorded],
         fact: {
           evidence: delivered,
-          source: { kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID },
+          source: {
+            kind: 'PROVIDER_EVENT',
+            providerEventId: EVENT_ID,
+            eventId: 'evt_TEST_capture_9',
+          },
         },
       }),
     ).toEqual({ outcome: 'ALREADY_APPLIED' });
@@ -156,7 +161,7 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
         captures: [],
         fact: {
           evidence: answered,
-          source: { kind: 'PROVIDER_RESPONSE', providerReference: 'ch_TEST_10' },
+          source: { kind: 'PROVIDER_RESPONSE', operationId: answeredOperation(answered) },
         },
       });
     } catch (caught) {

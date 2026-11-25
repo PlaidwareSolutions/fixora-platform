@@ -1,66 +1,77 @@
 import { createHash } from 'node:crypto';
 
-import { type Money, isMoney, money, toWire } from '@fixora/money';
+import { type Money, isMoney, toWire } from '@fixora/money';
 import {
-  PROVIDER_OUTCOME_UNKNOWN,
   type ProviderCallContext,
   type ProviderFailureCode,
   isProviderFailure,
   isProviderLabel,
 } from '@fixora/platform-adapters';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import { isWebhookProvider } from '@fixora/platform-webhooks';
 import { isRecord } from '@fixora/shared-types';
 
 import {
-  InvalidAnswer,
   isProviderReference,
   readCustomerReferenceAnswer,
   readMoneyCallAnswer,
   readPayeeOnboardingAnswer,
   readPaymentEntry,
 } from './answers.js';
-import { type PaymentProviderFact, mintPaymentFact } from './facts.js';
 import {
   MONEY_OPERATION_SUBJECT,
   type MoneyCallAnswer,
-  type MoneyOperation,
   type MutatingAnswers,
   type MutatingInputs,
   type MutatingOperation,
-  type PaymentProviders,
   isMoneyOperation,
   isMutatingOperation,
 } from './ports.js';
-import { type PaymentStatusRead, isPaymentStatusRead } from './reads.js';
+import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
+import { readBoundStatus } from './reads.js';
+import {
+  type CallRow,
+  type PaymentCallResult,
+  type PaymentCallState,
+  amountsOf,
+  isOpen,
+  recordAmount,
+  resultOf,
+  sameMoney,
+} from './record.js';
 import {
   COMPLETE_CALL_SQL,
-  INSERT_AMOUNT_SQL,
   INSERT_CLAIM_SQL,
   LOCK_CALL_SQL,
-  READ_AMOUNTS_SQL,
   READ_CALL_SQL,
   RECLAIM_SQL,
-  RESOLVE_CALL_SQL,
+  SETTLE_OPEN_CALL_SQL,
 } from './sql.js';
 
+export type { PaymentCallResult, PaymentCallState } from './record.js';
+
 /**
- * The provider-call record of ADR-0019 (Proposed; OD-W6-24), FIX-COM-006 plan D-5:
+ * The provider-call protocol of ADR-0019 (Proposed; OD-W6-24), FIX-COM-006 plan D-5, made structural
+ * by the review (C5): `callPaymentProvider(database, providers, call, context)` is the one exported
+ * way to call a provider. It runs, in this order and in transactions of its own,
  *
- * 1. `claimPaymentCall(tx, request)` in a transaction that commits BEFORE the call (PC-3);
- * 2. `dispatchPaymentCall(providers, claim, context)` with no transaction open (PC-4);
- * 3. `completePaymentCall(tx, dispatched)` in the transaction that may also apply the owning domain's
- *    effect (PC-4);
- * 4. for an unknown outcome, `resolvePaymentCall(tx, operationId, read)` from a provider status read,
- *    never a retry (PC-5).
+ * 1. the claim, committed before anything is sent (PC-3);
+ * 2. the dispatch, with no transaction open (PC-4);
+ * 3. the completion, committed whatever the owning domain later decides (PC-4, review A5/A6).
  *
- * Every statement runs in the caller's transaction; nothing here opens one, logs, or holds a handle.
- * A claim and a dispatched call are values this module registers, so a call cannot be dispatched
- * without a claim nor completed without having been dispatched. Programming errors are `TypeError`s
- * before any statement; outcomes the record decides are values, never new error codes.
+ * The owning domain never shares these transactions (ADR-0011 T1 unchanged): it applies the fact the
+ * result carries in its own later transaction, and after a crash it reads the same result back with
+ * `readPaymentCall` (PC-8). An unknown outcome is settled only by `resolvePaymentCall`, from a status
+ * read bound to that operation (PC-5). The step functions below are exported for this package's own
+ * tests only; the package entry does not export them.
  */
 
-/** ADR-0019 PC-6: the claim's lease on the database clock; an adapter's deadline must be shorter. */
+/**
+ * ADR-0019 PC-6: the claim's lease on the database clock, an engineering margin over the longest
+ * adapter deadline (Part 2 asserts the deadline is shorter) and below the reconciliation cadence.
+ * Safety never depends on it: a lapsed lease never re-sends anything; it only sends the call to
+ * reconciliation.
+ */
 export const PAYMENT_CALL_LEASE_SECONDS = 120;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -68,12 +79,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export type PaymentCallRequest = {
   [O in MutatingOperation]: { readonly operation: O; readonly input: MutatingInputs[O] };
 }[MutatingOperation];
-
-export interface ClaimPaymentCallInput {
-  /** The provider label of the composed port (`PaymentGateway.provider`). */
-  readonly provider: string;
-  readonly call: PaymentCallRequest;
-}
 
 /** A claimed call, ready to dispatch. Only `claimPaymentCall` creates one. */
 export interface PaymentCallClaim {
@@ -83,54 +88,6 @@ export interface PaymentCallClaim {
   readonly attempt: number;
   readonly call: PaymentCallRequest;
 }
-
-export type PaymentCallState =
-  'IN_FLIGHT' | 'SUCCEEDED' | 'DECLINED' | 'PENDING' | 'NOT_APPLIED' | 'UNKNOWN';
-
-/** What a recorded call says (PC-4, PC-8). Built from the record, so a replay returns the same. */
-export type PaymentCallResult =
-  | {
-      readonly status: 'SUCCEEDED';
-      readonly operationId: string;
-      readonly operation: MutatingOperation;
-      readonly providerReference: string;
-      /** The confirmed fact of a money call; `null` for a call that moves no money. */
-      readonly fact: PaymentProviderFact | null;
-      /**
-       * The validated answer, on the completion only. A replay returns `null`: the record keeps no
-       * address or token (PC-8), so a caller needing them starts a new operation.
-       */
-      readonly answer: MutatingAnswers[MutatingOperation] | null;
-    }
-  | {
-      readonly status: 'DECLINED';
-      readonly operationId: string;
-      readonly operation: MutatingOperation;
-      readonly fact: PaymentProviderFact;
-    }
-  | {
-      readonly status: 'PENDING';
-      readonly operationId: string;
-      readonly operation: MutatingOperation;
-      readonly providerReference: string;
-    }
-  | {
-      readonly status: 'NOT_APPLIED';
-      readonly operationId: string;
-      readonly operation: MutatingOperation;
-      readonly code: 'PROVIDER_UNAVAILABLE' | 'PROVIDER_REJECTED';
-      /** True for `PROVIDER_UNAVAILABLE`: the same operation id may be claimed again. */
-      readonly retryable: boolean;
-    }
-  | {
-      readonly status: 'UNKNOWN';
-      readonly operationId: string;
-      readonly operation: MutatingOperation;
-      /** Why it is unknown; `null` for a row in flight past its lease (the caller never completed). */
-      readonly code: 'PROVIDER_OUTCOME_UNKNOWN' | 'PROVIDER_INVALID_RESPONSE' | null;
-      /** The unknown fact of a money call, for the owning domain's reconciliation; `null` otherwise. */
-      readonly fact: PaymentProviderFact | null;
-    };
 
 export type ClaimOutcome =
   | { readonly kind: 'DISPATCH'; readonly claim: PaymentCallClaim }
@@ -143,30 +100,15 @@ export type ClaimOutcome =
   /** Unknown, or in flight past its lease: read the provider first, never retry (PC-5). */
   | { readonly kind: 'RECONCILE'; readonly result: PaymentCallResult };
 
+/** What `callPaymentProvider` returns: the recorded result, or why nothing was sent. */
+export type CallOutcome =
+  | { readonly kind: 'RESULT'; readonly result: PaymentCallResult; readonly replayed: boolean }
+  | { readonly kind: 'MISMATCH' }
+  | { readonly kind: 'IN_PROGRESS' }
+  | { readonly kind: 'RECONCILE'; readonly result: PaymentCallResult };
+
 const CLAIMS = new WeakSet<object>();
 const DISPATCHED = new WeakSet<object>();
-
-interface CallRow {
-  readonly operation_id: string;
-  readonly operation: string;
-  readonly provider: string;
-  readonly request_fingerprint: string;
-  readonly state: PaymentCallState;
-  readonly attempt: number;
-  readonly failure_code: ProviderFailureCode | null;
-  readonly provider_reference: string | null;
-  readonly provider_occurred_at: Date | null;
-  readonly settled_by: 'ANSWER' | 'READ' | null;
-  readonly lease_lapsed: boolean;
-  readonly [column: string]: unknown;
-}
-
-interface AmountRow {
-  readonly role: 'ASKED' | 'ANSWERED';
-  readonly currency: string;
-  readonly amount_minor: string;
-  readonly [column: string]: unknown;
-}
 
 function isTransaction(value: unknown): value is Transaction {
   return isRecord(value) && typeof value.query === 'function';
@@ -176,13 +118,24 @@ function assertTransaction(tx: unknown, where: string): asserts tx is Transactio
   if (!isTransaction(tx)) throw new TypeError(`${where}: tx must be a Transaction`);
 }
 
-/** Canonical JSON of a request: keys sorted, `Money` as its wire object, `Date` as ISO text. */
+function assertDatabase(database: unknown, where: string): asserts database is Database {
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError(`${where}: database must be a Database`);
+  }
+}
+
+/**
+ * Canonical JSON of a request: keys sorted, properties whose value is `undefined` left out (as JSON
+ * leaves them out; review minor), `Money` as its wire object, `Date` as ISO text.
+ */
 function canonical(value: unknown): string {
   if (isMoney(value)) return canonical(toWire(value));
   if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`;
   if (isRecord(value)) {
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
+      .sort();
     return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
   }
   return JSON.stringify(value);
@@ -201,12 +154,10 @@ function askedAmount(call: PaymentCallRequest): Money | null {
     : null;
 }
 
-function checkRequest(input: unknown, where: string): ClaimPaymentCallInput {
-  if (!isRecord(input)) throw new TypeError(`${where}: input must be an object`);
-  if (!isWebhookProvider(input.provider) || !isProviderLabel(input.provider)) {
+function checkRequest(provider: unknown, call: unknown, where: string): PaymentCallRequest {
+  if (!isWebhookProvider(provider) || !isProviderLabel(provider)) {
     throw new TypeError(`${where}: provider must be a lower-case provider label`);
   }
-  const call = input.call;
   if (!isRecord(call) || !isMutatingOperation(call.operation) || !isRecord(call.input)) {
     throw new TypeError(`${where}: call must be { operation, input } of a mutating operation`);
   }
@@ -219,161 +170,63 @@ function checkRequest(input: unknown, where: string): ClaimPaymentCallInput {
       throw new TypeError(`${where}: a money call asks for a positive Money amount`);
     }
   }
-  return input as unknown as ClaimPaymentCallInput;
+  return call as unknown as PaymentCallRequest;
 }
 
-async function amountsOf(
-  tx: Transaction,
-  operationId: string,
-): Promise<{ asked: Money | null; answered: Money | null }> {
-  const rows = (await tx.query<AmountRow>(READ_AMOUNTS_SQL, [operationId])).rows;
-  const find = (role: AmountRow['role']): Money | null => {
-    const row = rows.find((r) => r.role === role);
-    return row === undefined ? null : money(BigInt(row.amount_minor), row.currency);
-  };
-  return { asked: find('ASKED'), answered: find('ANSWERED') };
-}
-
-function factOf(
-  row: CallRow,
-  operation: MoneyOperation,
-  outcome: 'CONFIRMED' | 'DECLINED' | 'UNKNOWN',
-  amounts: { asked: Money | null; answered: Money | null },
-): PaymentProviderFact {
-  return mintPaymentFact({
-    subject: MONEY_OPERATION_SUBJECT[operation],
-    outcome,
-    providerReference: outcome === 'UNKNOWN' ? null : row.provider_reference,
-    amount: outcome === 'UNKNOWN' ? null : amounts.answered,
-    askedAmount: amounts.asked,
-    occurredAt: outcome === 'UNKNOWN' ? null : row.provider_occurred_at,
-    origin:
-      row.settled_by === 'READ'
-        ? { kind: 'PROVIDER_READ', operationId: row.operation_id }
-        : { kind: 'PROVIDER_RESPONSE', operationId: row.operation_id },
-  });
-}
-
-/** The result a row records; `answer` is the validated answer on a completion, `null` on a replay. */
-async function resultOf(
-  tx: Transaction,
-  row: CallRow,
-  answer: MutatingAnswers[MutatingOperation] | null,
-): Promise<PaymentCallResult> {
-  const operation = row.operation as MutatingOperation;
-  const base = { operationId: row.operation_id, operation };
-  const money = isMoneyOperation(operation);
-  const amounts = money ? await amountsOf(tx, row.operation_id) : { asked: null, answered: null };
-  const frozen = (value: PaymentCallResult): PaymentCallResult => Object.freeze(value);
-  switch (row.state) {
-    case 'SUCCEEDED':
-      return frozen({
-        status: 'SUCCEEDED',
-        ...base,
-        providerReference: row.provider_reference ?? '',
-        fact: money ? factOf(row, operation, 'CONFIRMED', amounts) : null,
-        answer,
-      });
-    case 'DECLINED':
-      if (!money) throw new Error('resultOf: only a money call can be declined');
-      return frozen({
-        status: 'DECLINED',
-        ...base,
-        fact: factOf(row, operation, 'DECLINED', amounts),
-      });
-    case 'PENDING':
-      return frozen({
-        status: 'PENDING',
-        ...base,
-        providerReference: row.provider_reference ?? '',
-      });
-    case 'NOT_APPLIED': {
-      const code =
-        row.failure_code === 'PROVIDER_REJECTED' ? 'PROVIDER_REJECTED' : 'PROVIDER_UNAVAILABLE';
-      return frozen({
-        status: 'NOT_APPLIED',
-        ...base,
-        code,
-        retryable: code === 'PROVIDER_UNAVAILABLE',
-      });
-    }
-    case 'UNKNOWN':
-    case 'IN_FLIGHT': {
-      const code =
-        row.failure_code === 'PROVIDER_OUTCOME_UNKNOWN' ||
-        row.failure_code === 'PROVIDER_INVALID_RESPONSE'
-          ? row.failure_code
-          : null;
-      return frozen({
-        status: 'UNKNOWN',
-        ...base,
-        code,
-        fact: money ? factOf(row, operation, 'UNKNOWN', amounts) : null,
-      });
-    }
-  }
-}
-
-function mintClaim(row: CallRow, input: ClaimPaymentCallInput): PaymentCallClaim {
+function mintClaim(row: CallRow, provider: string, call: PaymentCallRequest): PaymentCallClaim {
   const claim = Object.freeze({
     operationId: row.operation_id,
-    operation: input.call.operation,
-    provider: input.provider,
+    operation: call.operation,
+    provider,
     attempt: row.attempt,
-    call: input.call,
+    call,
   });
   CLAIMS.add(claim);
   return claim;
 }
 
+const MISMATCH = Object.freeze({ kind: 'MISMATCH' as const });
+const IN_PROGRESS = Object.freeze({ kind: 'IN_PROGRESS' as const });
+
 /**
- * PC-3. Claims an operation id before the call, in the caller's transaction, which must commit before
- * `dispatchPaymentCall`. A new id is inserted `IN_FLIGHT` with its lease and the asked amount; an
- * existing id is answered from its row without dispatching, except a `PROVIDER_UNAVAILABLE` row,
- * which is claimed again as the next attempt.
+ * PC-3 (internal step). Claims an operation id in the given transaction, which must commit before the
+ * dispatch. A new id is inserted `IN_FLIGHT` with its lease and the asked amount; an existing id is
+ * answered from its row without dispatching, except a `PROVIDER_UNAVAILABLE` row, which is claimed
+ * again as the next attempt.
  */
 export async function claimPaymentCall(
   tx: Transaction,
-  input: ClaimPaymentCallInput,
+  input: { readonly provider: string; readonly call: PaymentCallRequest },
 ): Promise<ClaimOutcome> {
   assertTransaction(tx, 'claimPaymentCall');
-  const request = checkRequest(input, 'claimPaymentCall');
-  const { operationId } = request.call.input;
-  const fingerprint = paymentCallFingerprint(request.provider, request.call);
+  if (!isRecord(input)) throw new TypeError('claimPaymentCall: input must be an object');
+  const call = checkRequest(input.provider, input.call, 'claimPaymentCall');
+  const provider = input.provider;
+  const { operationId } = call.input;
+  const fingerprint = paymentCallFingerprint(provider, call);
   const inserted = await tx.query(INSERT_CLAIM_SQL, [
     operationId,
-    request.call.operation,
-    request.provider,
+    call.operation,
+    provider,
     fingerprint,
     PAYMENT_CALL_LEASE_SECONDS,
   ]);
   const row = (await tx.query<CallRow>(LOCK_CALL_SQL, [operationId])).rows[0];
   if (row === undefined) throw new Error('claimPaymentCall: the claimed row is not readable');
   if (inserted.rowCount === 1) {
-    const asked = askedAmount(request.call);
-    if (asked !== null) {
-      await tx.query(INSERT_AMOUNT_SQL, [
-        operationId,
-        'ASKED',
-        asked.currency,
-        asked.amountMinor.toString(),
-      ]);
-    }
-    return Object.freeze({ kind: 'DISPATCH', claim: mintClaim(row, request) });
+    const asked = askedAmount(call);
+    if (asked !== null) await recordAmount(tx, operationId, 'ASKED', asked);
+    return Object.freeze({ kind: 'DISPATCH', claim: mintClaim(row, provider, call) });
   }
   if (
     row.request_fingerprint !== fingerprint ||
-    row.operation !== request.call.operation ||
-    row.provider !== request.provider
+    row.operation !== call.operation ||
+    row.provider !== provider
   ) {
     return MISMATCH;
   }
-  if (row.state === 'IN_FLIGHT') {
-    return row.lease_lapsed
-      ? Object.freeze({ kind: 'RECONCILE', result: await resultOf(tx, row, null) })
-      : IN_PROGRESS;
-  }
-  if (row.state === 'UNKNOWN') {
+  if (row.state === 'IN_FLIGHT' && !row.lease_lapsed) return IN_PROGRESS;
+  if (isOpen(row)) {
     return Object.freeze({ kind: 'RECONCILE', result: await resultOf(tx, row, null) });
   }
   if (row.state === 'NOT_APPLIED' && row.failure_code === 'PROVIDER_UNAVAILABLE') {
@@ -384,13 +237,13 @@ export async function claimPaymentCall(
     ]);
     const attempt = again.rows[0]?.attempt;
     if (attempt === undefined) throw new Error('claimPaymentCall: the locked row did not move');
-    return Object.freeze({ kind: 'DISPATCH', claim: mintClaim({ ...row, attempt }, request) });
+    return Object.freeze({
+      kind: 'DISPATCH',
+      claim: mintClaim({ ...row, attempt }, provider, call),
+    });
   }
   return Object.freeze({ kind: 'RECORDED', result: await resultOf(tx, row, null) });
 }
-
-const MISMATCH: ClaimOutcome = Object.freeze({ kind: 'MISMATCH' });
-const IN_PROGRESS: ClaimOutcome = Object.freeze({ kind: 'IN_PROGRESS' });
 
 /** A dispatched call: the validated answer, or the provider failure code. Only dispatch creates one. */
 export type DispatchedPaymentCall =
@@ -406,7 +259,7 @@ export type DispatchedPaymentCall =
     };
 
 function invoke(
-  providers: PaymentProviders,
+  providers: RegisteredPaymentProviders,
   call: PaymentCallRequest,
   context: ProviderCallContext,
 ): Promise<unknown> {
@@ -453,31 +306,25 @@ function mintDispatched(value: DispatchedPaymentCall): DispatchedPaymentCall {
 }
 
 /**
- * PC-4. Calls the provider for a claim, with no transaction open, and validates the answer. Never
- * throws for the provider's sake: a provider failure is returned as its code; an answer that does not
- * satisfy the port contract is `PROVIDER_INVALID_RESPONSE`; any other thrown value is
+ * PC-4 (internal step). Calls the provider for a claim and validates the answer. Never throws for the
+ * provider's sake (review minor): a provider failure is returned as its code; any answer that does
+ * not pass validation, for whatever reason, is `PROVIDER_INVALID_RESPONSE`; any other thrown value is
  * `PROVIDER_OUTCOME_UNKNOWN`, because the call may have been sent. A cancellation already signalled
- * before dispatch sends nothing and is returned as `PROVIDER_UNAVAILABLE` (not reached), so the same
- * operation id may be claimed again.
+ * before dispatch sends nothing and is `PROVIDER_UNAVAILABLE` (not sent), so the same operation id may
+ * be claimed again. One claim is dispatched once.
  */
 export async function dispatchPaymentCall(
-  providers: PaymentProviders,
+  providers: RegisteredPaymentProviders,
   claim: PaymentCallClaim,
   context: ProviderCallContext,
 ): Promise<DispatchedPaymentCall> {
   if (!CLAIMS.has(claim)) {
     throw new TypeError('dispatchPaymentCall: claim must be one claimPaymentCall returned');
   }
-  if (
-    !isRecord(providers) ||
-    !isRecord(providers.gateway) ||
-    !isRecord(providers.payouts) ||
-    providers.gateway.provider !== claim.provider ||
-    providers.payouts.provider !== claim.provider
-  ) {
+  assertRegistered(providers, 'dispatchPaymentCall');
+  if (providers.provider !== claim.provider) {
     throw new TypeError('dispatchPaymentCall: providers must be the ports of the claimed provider');
   }
-  // one claim, one dispatch: a claim cannot send a second request under its attempt
   CLAIMS.delete(claim);
   if (context.cancellation.aborted) {
     return mintDispatched({ claim, kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' });
@@ -488,13 +335,12 @@ export async function dispatchPaymentCall(
   } catch (error) {
     const code: ProviderFailureCode = isProviderFailure(error)
       ? (error.code as ProviderFailureCode)
-      : (PROVIDER_OUTCOME_UNKNOWN.code as ProviderFailureCode);
+      : 'PROVIDER_OUTCOME_UNKNOWN';
     return mintDispatched({ claim, kind: 'FAILURE', code });
   }
   try {
     return mintDispatched({ claim, kind: 'ANSWER', answer: readAnswer(claim.operation, raw) });
-  } catch (error) {
-    if (!(error instanceof InvalidAnswer)) throw error;
+  } catch {
     return mintDispatched({ claim, kind: 'FAILURE', code: 'PROVIDER_INVALID_RESPONSE' });
   }
 }
@@ -557,11 +403,10 @@ function settledState(dispatched: DispatchedPaymentCall): {
 }
 
 /**
- * PC-4. Records a dispatched call's answer by compare-and-set on the row's state and attempt, in the
- * caller's transaction (which may also apply the owning domain's effect), and returns what the record
- * now says. A completion whose row has moved (resolved meanwhile) writes nothing and returns the
- * recorded result. The provider's own time and amount are stored; the answered amount of a money
- * call is the provider's, compared with the ask by the owning domain's rules, not here.
+ * PC-4 (internal step). Records a dispatched call's answer by compare-and-set on the row's state and
+ * attempt and returns what the record now says. A repeated completion (a retry after the completing
+ * transaction failed: review A6) and a completion whose row has moved meanwhile write nothing and
+ * return the recorded result; so the dispatched answer is never consumed here.
  */
 export async function completePaymentCall(
   tx: Transaction,
@@ -581,16 +426,8 @@ export async function completePaymentCall(
     settled.reference,
     settled.occurredAt,
   ]);
-  if (updated.rowCount === 1) {
-    DISPATCHED.delete(dispatched);
-    if (settled.answered !== null) {
-      await tx.query(INSERT_AMOUNT_SQL, [
-        claim.operationId,
-        'ANSWERED',
-        settled.answered.currency,
-        settled.answered.amountMinor.toString(),
-      ]);
-    }
+  if (updated.rowCount === 1 && settled.answered !== null) {
+    await recordAmount(tx, claim.operationId, 'ANSWERED', settled.answered);
   }
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [claim.operationId])).rows[0];
   if (row === undefined) throw new Error('completePaymentCall: the claimed row is missing');
@@ -598,79 +435,128 @@ export async function completePaymentCall(
   return resultOf(tx, row, answer);
 }
 
+/**
+ * The one exported way to call the payment provider (ADR-0019 PC-3, PC-4; review C5): claim in a
+ * committed transaction of its own, dispatch with no transaction open, complete in another committed
+ * transaction of its own, in that order. A repeated call of an answered operation answers from the
+ * record without sending (`replayed`). The owning domain applies the result's fact in its own later
+ * transaction; if that fails, `readPaymentCall` returns the same result.
+ */
+export async function callPaymentProvider(
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  call: PaymentCallRequest,
+  context: ProviderCallContext,
+): Promise<CallOutcome> {
+  assertDatabase(database, 'callPaymentProvider');
+  assertRegistered(providers, 'callPaymentProvider');
+  const claimed = await database.transaction((tx) =>
+    claimPaymentCall(tx, { provider: providers.provider, call }),
+  );
+  if (claimed.kind === 'RECORDED') {
+    return Object.freeze({ kind: 'RESULT', result: claimed.result, replayed: true });
+  }
+  if (claimed.kind !== 'DISPATCH') return claimed;
+  const dispatched = await dispatchPaymentCall(providers, claimed.claim, context);
+  const result = await database.transaction((tx) => completePaymentCall(tx, dispatched));
+  return Object.freeze({ kind: 'RESULT', result, replayed: false });
+}
+
 export type ResolveOutcome =
-  /** The read settled the call; the result carries the fact (origin `PROVIDER_READ`). */
+  /** A bound read settled the call; the fact's origin is `PROVIDER_READ` (ADR-0019 PC-5, A4). */
   | { readonly kind: 'RESOLVED'; readonly result: PaymentCallResult }
-  /** The read did not settle it (not found, pending, another subject or reference): still unknown. */
+  /** The read did not settle it (not found, pending, another subject, reference or amount). */
   | { readonly kind: 'UNRESOLVED' }
+  /** Only a money call can be resolved by a read; another stays with a person (PC-5). */
+  | { readonly kind: 'NOT_RESOLVABLE' }
   /** The row is not open to resolution (settled, or in flight within its lease): its result. */
   | { readonly kind: 'NOT_OPEN'; readonly result: PaymentCallResult };
 
+const UNRESOLVED = Object.freeze({ kind: 'UNRESOLVED' as const });
+
 /**
- * PC-5. Resolves an unknown money call (a row `UNKNOWN`, or `IN_FLIGHT` past its lease) from a status
- * read of that operation, in the caller's transaction. Only a read that finds the operation's own
- * subject `SUCCEEDED` (with its amount) or `DECLINED` resolves it; absence and `PENDING` leave it
- * unknown for a person (OD-W6-25). A read naming another provider reference than one already recorded
- * does not resolve it either.
+ * PC-5 (review C3). Resolves an unknown money call from a status read BOUND to that operation: by the
+ * provider reference the record already holds, or else by the operation id. Only a read that finds
+ * the operation's own subject `SUCCEEDED` with exactly the asked amount, or `DECLINED`, settles the
+ * record (in a transaction of its own, by compare-and-set); absence, `PENDING`, another subject,
+ * another reference or another amount leave it unknown for a person (OD-W6-25). A read-resolved fact
+ * carries origin `PROVIDER_READ`, which the owning domain applies only after a person confirms it
+ * (ADR-0019 A4 placeholder).
  */
 export async function resolvePaymentCall(
-  tx: Transaction,
+  database: Database,
+  providers: RegisteredPaymentProviders,
   operationId: string,
-  read: PaymentStatusRead,
+  context: ProviderCallContext,
 ): Promise<ResolveOutcome> {
-  assertTransaction(tx, 'resolvePaymentCall');
+  assertDatabase(database, 'resolvePaymentCall');
+  assertRegistered(providers, 'resolvePaymentCall');
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError('resolvePaymentCall: operationId must be a lower-case uuid');
   }
-  if (!isPaymentStatusRead(read)) {
-    throw new TypeError(
-      'resolvePaymentCall: read must be one readPaymentStatus or readPayoutStatus returned',
-    );
+  const row = await database.transaction(async (tx) => {
+    const found = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (found === undefined) {
+      throw new TypeError('resolvePaymentCall: no call is recorded under this id');
+    }
+    return found;
+  });
+  if (row.provider !== providers.provider) {
+    throw new TypeError('resolvePaymentCall: the providers are not those of the call');
   }
-  const row = (await tx.query<CallRow>(LOCK_CALL_SQL, [operationId])).rows[0];
-  if (row === undefined)
-    throw new TypeError('resolvePaymentCall: no call is recorded under this id');
-  if (!isMoneyOperation(row.operation)) {
-    throw new TypeError('resolvePaymentCall: only a money call is resolved by a status read');
+  if (!isOpen(row)) {
+    return Object.freeze({
+      kind: 'NOT_OPEN',
+      result: await database.transaction((tx) => resultOf(tx, row, null)),
+    });
   }
-  const open = row.state === 'UNKNOWN' || (row.state === 'IN_FLIGHT' && row.lease_lapsed);
-  if (!open) return Object.freeze({ kind: 'NOT_OPEN', result: await resultOf(tx, row, null) });
-  if (row.provider !== read.provider) {
-    throw new TypeError('resolvePaymentCall: the read must come from the provider of the call');
-  }
-  const answer = read.answer;
+  if (!isMoneyOperation(row.operation)) return Object.freeze({ kind: 'NOT_RESOLVABLE' });
   const subject = MONEY_OPERATION_SUBJECT[row.operation];
-  if (
-    !answer.found ||
-    answer.subject !== subject ||
-    answer.status === 'PENDING' ||
-    (row.provider_reference !== null && row.provider_reference !== answer.providerReference) ||
-    !isProviderReference(answer.providerReference)
-  ) {
-    return UNRESOLVED;
-  }
-  await tx.query(RESOLVE_CALL_SQL, [
-    operationId,
-    answer.status,
-    answer.providerReference,
-    answer.occurredAt,
-  ]);
-  if (answer.amount !== null) {
-    await tx.query(INSERT_AMOUNT_SQL, [
+  const answer = await readBoundStatus(
+    providers,
+    subject,
+    row.provider_reference === null
+      ? { operationId }
+      : { providerReference: row.provider_reference },
+    context,
+  );
+  return database.transaction(async (tx) => {
+    const asked = (await amountsOf(tx, operationId)).asked;
+    if (
+      !answer.found ||
+      answer.subject !== subject ||
+      answer.status === 'PENDING' ||
+      !isProviderReference(answer.providerReference) ||
+      (row.provider_reference !== null && row.provider_reference !== answer.providerReference) ||
+      (answer.status === 'SUCCEEDED' && (asked === null || !sameMoney(answer.amount, asked)))
+    ) {
+      return UNRESOLVED;
+    }
+    const settled = await tx.query(SETTLE_OPEN_CALL_SQL, [
       operationId,
-      'ANSWERED',
-      answer.amount.currency,
-      answer.amount.amountMinor.toString(),
+      answer.status,
+      answer.providerReference,
+      answer.occurredAt,
+      'READ',
+      null,
+      null,
     ]);
-  }
-  const resolved = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
-  if (resolved === undefined) throw new Error('resolvePaymentCall: the row is missing');
-  return Object.freeze({ kind: 'RESOLVED', result: await resultOf(tx, resolved, null) });
+    if (settled.rowCount === 1 && answer.amount !== null) {
+      await recordAmount(tx, operationId, 'ANSWERED', answer.amount);
+    }
+    const now = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (now === undefined) throw new Error('resolvePaymentCall: the row is missing');
+    if (settled.rowCount !== 1) {
+      return Object.freeze({ kind: 'NOT_OPEN', result: await resultOf(tx, now, null) });
+    }
+    return Object.freeze({ kind: 'RESOLVED', result: await resultOf(tx, now, null) });
+  });
 }
 
-const UNRESOLVED: ResolveOutcome = Object.freeze({ kind: 'UNRESOLVED' });
-
-/** The recorded result of an operation id, or `undefined` when none is recorded. */
+/**
+ * The recorded result of an operation id, or `undefined` when none is recorded (PC-8): what the owning
+ * domain reads back, in its own transaction, to apply a completed call's fact after a crash.
+ */
 export async function readPaymentCall(
   tx: Transaction,
   operationId: string,

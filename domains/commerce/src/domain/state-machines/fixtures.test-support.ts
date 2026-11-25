@@ -1,5 +1,9 @@
 import { type Money, money } from '@fixora/money';
-import type { PaymentFactOrigin, PaymentFactSubject } from '@fixora/platform-payments';
+import type {
+  PaymentFactAsk,
+  PaymentFactOrigin,
+  PaymentFactSubject,
+} from '@fixora/platform-payments/facts';
 import { testPaymentFact } from '@fixora/platform-payments/testing';
 
 import type {
@@ -146,43 +150,70 @@ export const payout = (state: PayoutState, overrides: Partial<Payout> = {}): Pay
     ...overrides,
   });
 
-/** The evidence origin a Commerce source kind comes with (FIX-COM-006 plan D-8). */
+/** The provider's event id and the operation id the default sources name. */
+export const PROVIDER_EVENT_ID = 'evt_TEST_1';
+export const OPERATION_ID = '00000000-0000-4000-8000-000000000703';
+/** A person who confirmed a read-resolved fact (ADR-0019 A4 placeholder). */
+export const CONFIRMER_ID = '00000000-0000-4000-8000-000000000704';
+
+/** The evidence origin a Commerce source names (FIX-COM-006 review C6: the two are bound). */
 function originOf(source: unknown): PaymentFactOrigin {
-  const kind = (source as { readonly kind?: unknown } | null)?.kind;
-  if (kind === 'PROVIDER_RESPONSE') {
-    return { kind: 'PROVIDER_RESPONSE', operationId: '00000000-0000-4000-8000-000000000703' };
+  const s = (source ?? {}) as Record<string, unknown>;
+  if (s.kind === 'PROVIDER_RESPONSE') {
+    return {
+      kind: 'PROVIDER_RESPONSE',
+      operationId: typeof s.operationId === 'string' ? s.operationId : OPERATION_ID,
+    };
   }
-  if (kind === 'RECONCILIATION') return { kind: 'PROVIDER_READ', operationId: null };
-  return { kind: 'PROVIDER_EVENT', source: 'payments.test-provider', eventId: 'evt_TEST_1' };
+  if (s.kind === 'RECONCILIATION') return { kind: 'PROVIDER_READ', operationId: null };
+  return {
+    kind: 'PROVIDER_EVENT',
+    source: 'payments.test-provider',
+    eventId: typeof s.eventId === 'string' ? s.eventId : PROVIDER_EVENT_ID,
+  };
 }
+
+/** The Commerce source of a recorded provider event, bound to the provider's event id. */
+export const EVENT_SOURCE = Object.freeze({
+  kind: 'PROVIDER_EVENT',
+  providerEventId: EVENT_ID,
+  eventId: PROVIDER_EVENT_ID,
+});
 
 /**
  * A provider-backed fact (decision D-5), since FIX-COM-006 (plan D-8) minted evidence from the
  * payments port's test-only builder with the Commerce source beside it. `subject` names what the
- * evidence is about and must match the operation; `askedAmount` is the provider-call record's ask.
+ * evidence is about and must match the operation; the evidence carries the recorded ask (review A1),
+ * by default the fact's own amount (`askedAmount` overrides it; `ask` sets it outright); a dispute
+ * carries none.
  */
 export const confirmed = (
   overrides: Record<string, unknown> & { readonly subject?: PaymentFactSubject } = {},
 ): ProviderFact => {
-  const source =
-    'source' in overrides
-      ? overrides.source
-      : Object.freeze({ kind: 'PROVIDER_EVENT', providerEventId: EVENT_ID });
+  const source = 'source' in overrides ? overrides.source : EVENT_SOURCE;
   const outcome = (overrides.outcome ?? 'CONFIRMED') as 'CONFIRMED' | 'DECLINED' | 'UNKNOWN';
+  const subject = overrides.subject ?? 'CAPTURE';
+  // the port never mints a confirmation without the provider's amount (ADR-0019 PC-7): a test that
+  // names none gets one minor unit, which no move records, so a money move refuses it
+  const amount =
+    'amount' in overrides
+      ? (overrides.amount as Money | null)
+      : outcome === 'CONFIRMED'
+        ? money(1n, 'USD')
+        : null;
+  const asked = (overrides.askedAmount as Money | undefined) ?? amount ?? money(1n, 'USD');
+  const ask: PaymentFactAsk =
+    (overrides.ask as PaymentFactAsk | undefined) ??
+    (subject === 'DISPUTE'
+      ? { kind: 'NONE' }
+      : { kind: 'RECORDED', operationId: OPERATION_ID, amount: asked });
   return Object.freeze({
     evidence: testPaymentFact({
-      subject: overrides.subject ?? 'CAPTURE',
+      subject,
       outcome,
       providerReference: (overrides.providerReference as string | null | undefined) ?? null,
-      // the port never mints a confirmation without the provider's amount (ADR-0019 PC-7): a test that
-      // names none gets one minor unit, which no move records, so a money move refuses it
-      amount:
-        'amount' in overrides
-          ? (overrides.amount as Money | null)
-          : outcome === 'CONFIRMED'
-            ? money(1n, 'USD')
-            : null,
-      askedAmount: (overrides.askedAmount as Money | null | undefined) ?? null,
+      amount,
+      ask,
       occurredAt: outcome === 'UNKNOWN' ? null : ((overrides.occurredAt as Date | undefined) ?? T1),
       origin: originOf(source),
     }),
