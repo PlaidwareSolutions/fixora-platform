@@ -1,4 +1,4 @@
--- 00XX_identity-engagement-permissions.sql (FIX-ENG-002)
+-- 0063_identity-engagement-permissions.sql (FIX-ENG-002)
 -- owner: customer-identity
 --
 -- The permissions Engagement declares for its routes (FIX-ENG-002 plan section 6; ADR-0012 R11,

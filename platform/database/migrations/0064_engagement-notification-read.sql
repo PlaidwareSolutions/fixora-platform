@@ -1,4 +1,4 @@
--- 00XX_engagement-notification-read.sql (FIX-ENG-002)
+-- 0064_engagement-notification-read.sql (FIX-ENG-002)
 -- owner: engagement
 --
 -- The read state of the in-app inbox (FIX-ENG-002 plan D-9; outline A-3; the FIX-ENG-001 D-6
