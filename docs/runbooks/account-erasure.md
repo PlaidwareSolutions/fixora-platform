@@ -19,7 +19,7 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 3. Create, approve and activate a `trust-risk.deletion-veto-window` policy version. **Until a version is ACTIVE no intent can clear.**
 4. Only then give the workflow its delay rule. The value is decided: **14 days** (founder round 15, 2026-11-14, `docs/01-business/founder-decisions/founder-round-15.md`), but it is applied only at this step, after steps 2 and 3. Before this step nothing is due, in any environment.
 
-**Before step 4 for real users (FIX-ENG-001, 2026-11-24):** Engagement holds rows by user id from FIX-ENG-001; do not activate erasure for real users before FIX-ENG-004's erasure participant is merged. Its tables refuse DELETE until that participant's expand migration relaxes them (ADR-0017), and `engagement.preference_projections` copies the preferences Identity erases with the account.
+**Before step 4 for real users (FIX-ENG-001, 2026-11-24; FIX-ENG-004, 2026-11-25):** Engagement holds rows by user id. Since FIX-ENG-004 it is an erasure participant that follows the account's own intent (plan D-12; OD-ENG-004-02): `engagement.deletion-due` (`USER_DELETION_DUE`) and `engagement.erasure-requested` (`ACCOUNT_ERASURE_REQUESTED`) record its tombstone in `engagement.erasure_intents`; `engagement.deletion-cleared` and `engagement.deletion-vetoed` store Trust & Risk's answer for the account intent (all four are composed in `fixora-worker` and inert until something is due). Its erasure pass `runErasureHardDeletePass` (actor `engagement.erasure-hard-delete`, exposed on the Engagement worker object, **not scheduled**) deletes the user's notifications, delivery attempts, preference projections and review requests for a CLEARED tombstone past its window; the database refuses those deletes in every other case. Suppressions and audit rows are kept (OD-W7-14). **At step 2, also schedule the Engagement pass** beside Identity's; until it runs, a cleared person's engagement records stay (watch `engagement.erasure_intents` rows in `CLEARED` past their `erasable_from`).
 
 **Recovering a stranded intent** (it was recorded before step 2 was done): do not edit the tables. With the consumer composed, republish the intent through the outbox mechanisms of the Diagnosis runbook ("Recovering a stuck delivery"): the row either was parked (`retryParked`) or settled without a consumer owed, in which case ask engineering to re-publish the stored `ACCOUNT_ERASURE_REQUESTED` envelope to the new consumer. Nothing was erased in the meantime.
 
@@ -38,7 +38,7 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 
 - Intents by state (`identity.deletion_intents`), requests by state (`identity.deletion_requests`), decisions by state (`risk.deletion_decisions`).
 - The retained count of the erasure pass summary; a `REQUESTED` intent older than the veto window with no decision row (the stranded symptom above, or an unreadable veto-window policy).
-- `platform.job_failures` rows `event-consumer:customer-identity.*` and `event-consumer:trust-risk.identity-deletion-requested`.
+- `platform.job_failures` rows `event-consumer:customer-identity.*`, `event-consumer:trust-risk.identity-deletion-requested` and `event-consumer:engagement.deletion-*` / `engagement.erasure-requested` (a decision that arrived before its request retries as `ENGAGEMENT_ERASURE_OUT_OF_ORDER` until the request lands).
 
 ## What not to do
 
@@ -51,7 +51,7 @@ Status: built; **composed for Development and Staging by configuration (owner cu
 ## What happens, in order
 
 1. **Request (Customer & Identity).** `RequestDataExport` records an `identity.export_requests` row (one open per user) and publishes `PRIVACY_EXPORT_REQUESTED` (ids only). It needs a sign-in within 15 minutes; a closed account may still ask.
-2. **Sections (the contributing domains).** `home-intelligence.privacy-export` and `diagnosis-ai.privacy-export` each build the requester's own section from their own tables and write a private object `exports/privacy/<export-id>/<domain>.json` through the storage port. No media bytes or links, no other member's record.
+2. **Sections (the contributing domains).** `home-intelligence.privacy-export`, `diagnosis-ai.privacy-export` and (since FIX-ENG-004, OD-ENG-001-02 option A) `engagement.privacy-export` each build the requester's own section from their own tables and write a private object `exports/privacy/<export-id>/<domain>.json` through the storage port. No media bytes or links, no other member's record.
 3. **Assembly (Customer & Identity).** `PrivacyExportPreparation` writes Identity's own section, checks that every other section exists and only then builds `bundle.zip` (the sections plus `index.json`), marks the request `READY` and publishes `PRIVACY_EXPORT_READY`. **An export is COMPLETE or FAILED, never partial:** a request still missing a section after the job's `failAfterMs` setting becomes `FAILED` and nothing is downloadable.
 4. **Download.** `IssueExportDownloadLink` hands the requester a short-lived signed read after a recent sign-in; the audit row never holds the link; the route is not idempotent so no stored response keeps the link.
 5. **Expiry.** The retention class `identity-privacy-export` (7 days after ready; active since 2026-11-23, see below) marks `READY` requests `EXPIRED`; `runExportObjectCleanupPass` (actor `customer-identity.export-cleanup`) deletes the section and bundle objects through the store's confirmed delete and records `objects_deleted_at`. A failed export's objects are cleaned the same way.
@@ -89,8 +89,8 @@ Erasing a user marks every open export request of that user FAILED in the erase 
 
 ## Watching it
 
-Requests by state (`identity.export_requests`), the age of `PREPARING` requests, the retained count of the cleanup pass, `platform.job_failures` rows `event-consumer:home-intelligence.privacy-export` and `event-consumer:diagnosis-ai.privacy-export` (a failing section means the export stays `PREPARING` and later `FAILED`).
+Requests by state (`identity.export_requests`), the age of `PREPARING` requests, the retained count of the cleanup pass, `platform.job_failures` rows `event-consumer:home-intelligence.privacy-export`, `event-consumer:diagnosis-ai.privacy-export` and (since FIX-ENG-004) `event-consumer:engagement.privacy-export` (a failing section means the export stays `PREPARING` and later `FAILED`).
 
 ## Not done here
 
-The notification when the copy is ready (Wave 7 Engagement consumes `PRIVACY_EXPORT_READY`); the screen tells the person to return to the page.
+The notification when the copy is ready is Engagement's since FIX-ENG-004 (`engagement.privacy-export-ready`, an in-app notice once a template version exists and the person can read in-app notices); the screen still tells the person to return to the page.

@@ -5,27 +5,31 @@ import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import { describe, expect, test } from 'vitest';
 
 /**
- * FIX-ENG-001 decision D-13 (OD-W7-14, FD-14 statement 8): every table the engagement migration
- * creates has exactly one retention class, owned by this package and deferred, so nothing in the
- * schema is ever expired by the job until a reviewed registry change activates its class. The
- * idempotency key's 30 days are decided but dark until FIX-ENG-004 binds its operation. HONEST
- * LIMIT: this test cannot detect FIX-ENG-004 never activating that class; the obligation is the
- * FIX-ENG-004 hand-off of the plan (section 7).
+ * FIX-ENG-001 decision D-13 (OD-W7-14, FD-14 statement 8), with FIX-ENG-004 D-12 and D-13: every
+ * table the engagement migrations create has exactly one retention class, owned by this package.
+ * The records are deferred, blocked by OD-W7-14: nothing in them is expired by the job until a
+ * reviewed registry change activates its class (account erasure is not a retention period, ADR-0017).
+ * The idempotency key's 30 days are active since FIX-ENG-004, which exports its expiry operation and
+ * binds it in the worker.
  */
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-const file = readdirSync(migrations).find((name) => name.endsWith('_engagement-foundation.sql'));
-const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+const sql = readdirSync(migrations)
+  .filter((name) => name.includes('_engagement-'))
+  .sort()
+  .map((name) => readFileSync(`${migrations}${name}`, 'utf8'))
+  .join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (engagement\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const engagement = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('engagement.'));
 
-describe('FIX-ENG-001 D-13: one deferred retention class per engagement table', () => {
-  test('the migration creates the eight tables', () => {
-    expect(tables).toHaveLength(8);
+describe('FIX-ENG-001 D-13, FIX-ENG-004 D-13: one retention class per engagement table', () => {
+  test('the migrations create the nine tables (eight of FIX-ENG-001, the erasure tombstones of FIX-ENG-004)', () => {
+    expect(tables).toHaveLength(9);
+    expect(tables).toContain('engagement.erasure_intents');
   });
 
-  test('every table has exactly one class, and every engagement class names a table of the migration', () => {
+  test('every table has exactly one class, and every engagement class names a table of the migrations', () => {
     for (const table of tables) {
       expect(
         engagement.filter((entry) => entry.table === table),
@@ -35,15 +39,20 @@ describe('FIX-ENG-001 D-13: one deferred retention class per engagement table', 
     expect(engagement.map((entry) => entry.table).sort()).toEqual([...tables].sort());
   });
 
-  test('every engagement class is deferred, owned by this package and blocked by its decision', () => {
+  test('every record class is deferred and blocked by OD-W7-14; the key class is active with 30 days', () => {
     for (const entry of engagement) {
-      expect(entry.status, entry.id).toBe('deferred');
       expect(entry.owner, entry.id).toBe('@fixora/domain-engagement');
       expect(entry.id, entry.id).toMatch(/^engagement-/);
-      if (entry.status !== 'deferred') continue;
-      expect(entry.blockedBy, entry.id).toMatch(
-        entry.table === 'engagement.aggregate_operations' ? /FIX-ENG-004/ : /OD-W7-14/,
-      );
+      if (entry.table === 'engagement.aggregate_operations') {
+        expect(entry.status, entry.id).toBe('active');
+        if (entry.status === 'active') {
+          expect(entry.window).toEqual({ days: 30 });
+          expect(entry.operation).toBe('ENGAGEMENT_AGGREGATE_OPERATION_RETENTION');
+        }
+        continue;
+      }
+      expect(entry.status, entry.id).toBe('deferred');
+      if (entry.status === 'deferred') expect(entry.blockedBy, entry.id).toMatch(/OD-W7-14/);
     }
   });
 

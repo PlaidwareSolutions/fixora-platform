@@ -1,0 +1,30 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000007103",
+    "event_type": "fixora.engagement.notification_failed",
+    "event_version": 1,
+    "aggregate_type": "Notification",
+    "aggregate_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+    "occurred_at": "2026-11-25T11:00:00.000Z",
+    "recorded_at": "2026-11-25T12:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "c940df5c-1b20-4225-9044-5b4a1e08c5ff",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000007103",
+    "causation_id": null,
+    "payload": {
+      "notification_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+      "delivery_attempt_id": null,
+      "channel": "IN_APP",
+      "final": true,
+      "outcome_code": null,
+      "final_reason": "RETRY_BUDGET_EXHAUSTED",
+      "escalate": true,
+      "failed_at": "2026-11-25T11:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "engagement",
+      "schema": "fixora.engagement.notification_failed.v1"
+    }
+  }
+]

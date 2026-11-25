@@ -1,9 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { PENDING_TRANSITION_SINK } from '@fixora/domain-engagement/application';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
-import { IDENTITY_CHANNEL_KEYS, createEngagementContactFactsAdapter } from './engagement.js';
+import {
+  IDENTITY_CHANNEL_KEYS,
+  composeEngagementApplication,
+  createEngagementContactFactsAdapter,
+} from './engagement.js';
 
 /**
  * FIX-ENG-002 plan D-5 and D-18: the composition adapter of Engagement's `ContactFacts` port reads
@@ -57,5 +63,19 @@ describe('the ContactFacts adapter', () => {
         topic: 'service_updates',
       }),
     ).rejects.toThrow('the decision pool refused');
+  });
+
+  test('FIX-ENG-004 D-3: the composed application writes its transitions through the outbox, and refuses to compose without one', () => {
+    const logger = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    });
+    const app = composeEngagementApplication({
+      logger,
+      outbox: { append: () => Promise.resolve() } as never,
+    });
+    expect(app.transitionSink.kind).toBe('OUTBOX');
+    expect(app.transitionSink).not.toBe(PENDING_TRANSITION_SINK);
+    expect(() => composeEngagementApplication({ logger })).toThrow(/outbox is required/);
   });
 });

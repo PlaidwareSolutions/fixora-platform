@@ -53,8 +53,16 @@ import { type CommandRuntime, audit } from './command-support.js';
  *   `objects_deleted_at`. The export is a derived copy of data the domains keep, so it needs no veto.
  */
 
-/** The contributing domains other than Identity, and the file each writes (`<domain>.json`). */
-export const EXPORT_SECTION_DOMAINS = Object.freeze(['home-intelligence', 'diagnosis-ai'] as const);
+/**
+ * The contributing domains other than Identity, and the file each writes (`<domain>.json`). Since
+ * FIX-ENG-004 (OD-ENG-001-02 option A, lead-adopted) Engagement writes its section too, in the same
+ * change as its `engagement.privacy-export` consumer: without it every export would fail.
+ */
+export const EXPORT_SECTION_DOMAINS = Object.freeze([
+  'home-intelligence',
+  'diagnosis-ai',
+  'engagement',
+] as const);
 export const IDENTITY_SECTION = 'customer-identity';
 export const EXPORT_FORMAT = 'fixora-privacy-export';
 export const EXPORT_FORMAT_VERSION = 1;

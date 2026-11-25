@@ -41,6 +41,8 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
+  // engagement-events-and-erasure.sql (FIX-ENG-004; number allotted at merge)
+  'engagement.erasure_intents',
   // 0059_engagement-foundation.sql (FIX-ENG-001), referencing tables before the tables they reference
   'engagement.aggregate_operations',
   'engagement.reviews',
@@ -219,6 +221,11 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  // engagement-events-and-erasure.sql (FIX-ENG-004; number allotted at merge)
+  'engagement.reject_delete_unless_erased()',
+  'engagement.is_erasable_user(uuid)',
+  'engagement.erasure_intents_guard()',
+  'engagement.notifications_withheld_guard()',
   // engagement-notification-read.sql (FIX-ENG-002; number allotted at merge)
   'engagement.notifications_read_guard()',
   // 0060 (FIX-DIAG-010)

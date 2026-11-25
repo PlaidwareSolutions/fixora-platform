@@ -463,11 +463,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
     // current consent and preference at decision time; the quiet-hours configuration is the empty
-    // default (OD-W7-10 open: no email is sent); the pending sink stands until FIX-ENG-004's outbox
+    // default (OD-W7-10 open: no email is sent). FIX-ENG-004 D-3: the bootstrap's one outbox, so
+    // every command's canonical events are written in the transaction of its state change
     const engagement = composeEngagementApplication({
       database,
       logger,
       telemetry,
+      outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
     });
     const router = createRouter(

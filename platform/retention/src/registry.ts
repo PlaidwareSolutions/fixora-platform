@@ -147,7 +147,7 @@ const engagementRecord = (
 
 /** The OD-W7-14 placeholder, as the Wave 7 register states it, closing every engagement reason. */
 const OD_W7_14_PLACEHOLDER =
-  'Until then (OD-W7-14 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a job, and the schema refuses DELETE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+  'Until then (OD-W7-14 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the schema refuses DELETE outside the ADR-0017 account-erasure path (FIX-ENG-004 D-12). Activated, with a window, by one reviewed registry change.';
 
 /**
  * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
@@ -501,18 +501,25 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'Requests for private feedback to Fixora about one job and their submission (OD-W7-06; never published, no score).',
     `How long a feedback request and its submission are kept is OD-W7-14 (founder with counsel; the review records are named in its question). ${OD_W7_14_PLACEHOLDER}`,
   ),
+  engagementRecord(
+    'engagement-erasure-intent',
+    'engagement.erasure_intents',
+    'CONFIDENTIAL',
+    "Tombstones of a user's account erasure as Engagement follows it (ADR-0017; FIX-ENG-004 D-12): the user reference, the account intent followed, the phase and its instants.",
+    `A tombstone is the record that the user's engagement records were erased; it is kept, like Customer & Identity's deletion intents, and how long is OD-W7-14 (founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
+  ),
   Object.freeze({
     id: 'engagement-aggregate-operation',
     owner: ENGAGEMENT_OWNER,
     table: 'engagement.aggregate_operations',
     classification: 'INTERNAL',
     description:
-      'Stored idempotency keys of the Engagement commands (engagement.aggregate_operations: aggregate, operation id, command name).',
-    status: 'deferred',
-    reason:
-      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
-    blockedBy:
-      'FIX-ENG-004 (the expiry operation and its worker binding; FIX-ENG-001 plan section 7)',
+      'Stored idempotency keys of the Engagement commands, consumers and jobs (engagement.aggregate_operations: aggregate, operation id, command name); expire 30 days after recorded_at. Activated by FIX-ENG-004 (D-13) as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read FD-14 statement 8: a domain operation key is a stored idempotency key.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText: 'stored HTTP idempotency keys 30 days',
+    operation: 'ENGAGEMENT_AGGREGATE_OPERATION_RETENTION',
   }),
 ] satisfies readonly RetentionClass[]);
 

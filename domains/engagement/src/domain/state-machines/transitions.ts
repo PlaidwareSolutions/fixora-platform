@@ -113,3 +113,21 @@ export function isLegalMove<State extends string, Operation extends string>(
 ): boolean {
   return machine.transitions.some((t) => t.from === from && t.to === to);
 }
+
+/**
+ * The one state an operation leaves (FIX-ENG-004: the jobs select their notices by it, so no job
+ * names a state). An operation leaving several states, or none, is a programming error.
+ */
+export function sourceOf<State extends string, Operation extends string>(
+  machine: MachineDefinition<State, Operation>,
+  operation: Operation,
+): State {
+  const sources = [
+    ...new Set(machine.transitions.filter((t) => t.operation === operation).map((t) => t.from)),
+  ];
+  const [only] = sources;
+  if (sources.length !== 1 || only === undefined) {
+    throw new TypeError(`sourceOf: ${operation} must leave exactly one state`);
+  }
+  return only;
+}

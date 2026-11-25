@@ -147,6 +147,10 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/diagnosis-ai TradeCatalog marketplace-supply',
       // FIX-ENG-002 D-5: Engagement's ContactFacts query port on Customer & Identity
       'domains/engagement ContactFacts customer-identity',
+      // FIX-ENG-004 D-7: the one person a notice is for, from the record's owner
+      'domains/engagement DiagnosticCaseOwner diagnosis-ai',
+      'domains/engagement ServiceRequestParties marketplace-fulfillment',
+      'domains/engagement WorkOrderRequest service-execution',
       'domains/home-intelligence WaitlistConsent customer-identity',
       // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), in manifest order
       'domains/marketplace-fulfillment TradeCandidates marketplace-supply',

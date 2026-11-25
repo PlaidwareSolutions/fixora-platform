@@ -12,7 +12,10 @@ import { randomUUID } from 'node:crypto';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import type { EventConsumer } from '@fixora/platform-idempotency';
 import { NOOP_TELEMETRY, type Logger, type Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
+import type { ScheduledJob } from '@fixora/platform-scheduler';
 
 import type {
   DeliveryStatusDto,
@@ -20,18 +23,38 @@ import type {
   SuppressionDto,
   TemplateVersionDto,
 } from '../domain/aggregates/dto.js';
+import { createEngagementConsumers } from '../application/commands/consumers.js';
+import {
+  type ErasurePassResult,
+  createErasureConsumers,
+  runErasureHardDeletePass,
+} from '../application/commands/erasure.js';
+import {
+  type DeliveryRetrySettings,
+  type EngagementJobSettings,
+  createRetryDeliveryJob,
+  createSendNotificationJob,
+} from '../application/commands/jobs.js';
 import {
   type CreateNotificationInput,
   type DeliveryStatusInput,
   type MarkReadData,
   type NotificationCommandData,
   type NotificationCommandInput,
+  type RetryStepInput,
   createNotificationCommand,
+  decideFailedNotificationCommand,
   markNotificationReadCommand,
   queueNotificationCommand,
   recordDeliveryStatusCommand,
+  retryNotificationCommand,
   sendMessageCommand,
 } from '../application/commands/notification-commands.js';
+import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
+import {
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+} from '../application/commands/privacy-export-section.js';
 import {
   type RequestReviewInput,
   type SubmitReviewInput,
@@ -50,6 +73,7 @@ import {
   createTemplateVersionCommand,
 } from '../application/commands/staff-commands.js';
 import type { ContactFactsPort } from '../application/ports/contact-facts.js';
+import type { NoticeRecipientsPort } from '../application/ports/recipients.js';
 import {
   NO_QUIET_HOURS_CONFIGURATION,
   type QuietHoursConfigurationPort,
@@ -65,8 +89,10 @@ import {
   getReview,
   getUnreadNotificationCount,
 } from '../application/queries/queries.js';
+import { erasureRepository } from '../infrastructure/repositories/erasure-repository.js';
 import { notificationRepository } from '../infrastructure/repositories/notification-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
+import { preferenceProjectionRepository } from '../infrastructure/repositories/preference-projection-repository.js';
 import { reviewRepository } from '../infrastructure/repositories/review-repository.js';
 import { suppressionRepository } from '../infrastructure/repositories/suppression-repository.js';
 import { templateRepository } from '../infrastructure/repositories/template-repository.js';
@@ -83,6 +109,53 @@ export {
 export { ENGAGEMENT_APPLICATION_ERRORS } from '../domain/errors/engagement-application-errors.js';
 export { ENGAGEMENT_ERRORS } from '../domain/errors/engagement-errors.js';
 export { ENGAGEMENT_RULE_ERRORS } from '../domain/errors/engagement-rule-errors.js';
+export { ENGAGEMENT_EVENT_ERRORS } from '../domain/errors/engagement-event-errors.js';
+export {
+  ENGAGEMENT_AGGREGATE_OPERATION_CLASS_ID,
+  ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
+  createEngagementAggregateOperationRetention,
+} from '../application/commands/retention.js';
+export {
+  ENGAGEMENT_CONSUMERS_NOT_BUILT,
+  ENGAGEMENT_JOBS_BUILT,
+  ENGAGEMENT_JOBS_NOT_BUILT,
+} from '../application/commands/deferred.js';
+export {
+  CONSUMER_NEEDS_PERSON_ACTION,
+  NOTICE_CONSUMERS,
+  PREFERENCE_CHANGED_CONSUMER,
+} from '../application/commands/consumers.js';
+export {
+  ACCOUNT_SOURCE_DOMAIN,
+  ERASURE_CONSUMERS,
+  ERASURE_HARD_DELETE_ACTOR,
+  type ErasurePassResult,
+} from '../application/commands/erasure.js';
+export {
+  MAX_RETRY_ATTEMPTS,
+  RETRY_DELIVERY_JOB,
+  RETRY_DELIVERY_JOB_NAME,
+  SEND_NOTIFICATION_JOB,
+  SEND_NOTIFICATION_JOB_NAME,
+  STALE_SENT_ACTION,
+  backoffMs,
+  validateDeliverySettings,
+  type DeliveryRetrySettings,
+  type EngagementJobSettings,
+} from '../application/commands/jobs.js';
+export {
+  EVENT_OF_RECORD,
+  NEEDS_PERSON_ACTION,
+  NO_EVENT,
+  UNDECIDED,
+} from '../application/commands/outbox-sink.js';
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+} from '../application/commands/privacy-export-section.js';
+export type { NoticeRecipientsPort } from '../application/ports/recipients.js';
 export { LIST_LIMIT, type InboxPage } from '../application/queries/queries.js';
 export { NO_QUIET_HOURS_CONFIGURATION, PENDING_TRANSITION_SINK };
 export {
@@ -125,8 +198,15 @@ export interface EngagementApplicationDeps {
   readonly contactFacts?: ContactFactsPort;
   /** Absent: `NO_QUIET_HOURS_CONFIGURATION` (OD-W7-10 open: every email send refused). */
   readonly quietHours?: QuietHoursConfigurationPort;
-  /** The pending sink until FIX-ENG-004 (D-14); a test may pass a recording one. */
+  /**
+   * Required (FIX-ENG-004 D-3): the events of every command go through it, in the transaction of
+   * the state change; a `TypeError` without it unless a test passes its own `transitions`.
+   */
+  readonly outbox?: Outbox;
+  /** Test-only: a sink replacing the outbox writer. */
   readonly transitions?: TransitionSink;
+  /** FIX-ENG-004 D-7: who a notice is for (the worker composes it on the decision pool). */
+  readonly recipients?: NoticeRecipientsPort;
   readonly clock?: () => Date;
   readonly newId?: () => string;
   /** Test-only: the system-actor registry; `SYSTEM_ACTORS` by default. */
@@ -168,34 +248,65 @@ export interface EngagementApplication {
   readonly deliverInApp: (
     input: Pick<NotificationCommandInput, 'actor' | 'operationId' | 'notificationId'>,
   ) => Promise<CommandResult<NotificationCommandData>>;
-  /** The sink in use, so a composition test can pin it (D-14). */
+  /** The sink in use, so a composition test can pin it (D-14; OUTBOX since FIX-ENG-004 D-3). */
   readonly transitionSink: TransitionSink;
+  /** FIX-ENG-004 D-10: RetryDelivery's two steps, the resend followed by the in-app answer. */
+  readonly retryDelivery: {
+    readonly decideFailed: (
+      input: Pick<RetryStepInput, 'actor' | 'operationId' | 'notificationId' | 'retryPolicy'>,
+    ) => Promise<CommandResult<NotificationCommandData>>;
+    readonly resendInApp: (
+      input: Pick<RetryStepInput, 'actor' | 'operationId' | 'notificationId' | 'retryPolicy'>,
+    ) => Promise<CommandResult<NotificationCommandData>>;
+  };
+  /** The runtime the worker's consumers and jobs run over (`createEngagementWorker`). */
+  readonly runtime: EngagementRuntime;
+}
+
+function failMissingOutbox(): never {
+  throw new TypeError(
+    'composeEngagementApplication: outbox is required (FIX-ENG-004 D-3): events are written in the transaction of their state change',
+  );
 }
 
 export function composeEngagementApplication(
   deps: EngagementApplicationDeps,
 ): EngagementApplication {
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
-  const sink = deps.transitions ?? PENDING_TRANSITION_SINK;
   const newId = deps.newId ?? randomUUID;
+  // a test registry also reaches the audit writer, so a suite's system actor is a registered one
+  const audit = (tx: Transaction, input: AuditEventInput) =>
+    recordAuditEvent(
+      tx,
+      input,
+      deps.systemActors === undefined ? {} : { registry: deps.systemActors },
+    );
+  const sink =
+    deps.transitions ??
+    createOutboxTransitionSink({
+      outbox: deps.outbox ?? failMissingOutbox(),
+      readers: {
+        notifications: notificationRepository,
+        suppressions: suppressionRepository,
+        reviews: reviewRepository,
+      },
+      audit,
+    });
   const runtime: EngagementRuntime = Object.freeze({
     notifications: notificationRepository,
     templates: templateRepository,
     suppressions: suppressionRepository,
     reviews: reviewRepository,
     operations: operationRepository,
+    projection: preferenceProjectionRepository,
+    erasures: erasureRepository,
+    recipients: deps.recipients,
     contactFacts: deps.contactFacts,
     quietHours: deps.quietHours ?? NO_QUIET_HOURS_CONFIGURATION,
     transitions: sink,
     logger: deps.logger.child({ domain: 'engagement' }),
     counter: telemetry.counter(ENGAGEMENT_COMMANDS_COUNTER),
-    // a test registry also reaches the audit writer, so a suite's system actor is a registered one
-    audit: (tx: Transaction, input: AuditEventInput) =>
-      recordAuditEvent(
-        tx,
-        input,
-        deps.systemActors === undefined ? {} : { registry: deps.systemActors },
-      ),
+    audit,
     clock: deps.clock ?? (() => new Date()),
     systemActors: deps.systemActors ?? SYSTEM_ACTORS,
   });
@@ -223,12 +334,15 @@ export function composeEngagementApplication(
     getDeliveryStatus: (id) => read((tx) => getDeliveryStatus(runtime, tx, id)),
     getReview: (userId, reviewId) => read((tx) => getReview(runtime, tx, userId, reviewId)),
   });
-  const deliverInApp: EngagementApplication['deliverInApp'] = async (input) => {
-    const sent = await read((tx) => sendMessageCommand(runtime, tx, input));
+  // the in-app channel's answer follows the commit of the move into SENT (FIX-ENG-003 m1): the inbox
+  // now holds the notice; a failure here leaves SENT with an open attempt (the stale-SENT check)
+  const answerInApp = async (
+    input: { readonly actor: unknown; readonly notificationId: unknown },
+    sent: CommandResult<NotificationCommandData>,
+  ): Promise<CommandResult<NotificationCommandData>> => {
     const attemptId = sent.data.delivery_attempt_id;
     if (sent.outcome !== 'changed' || attemptId === undefined) return sent;
     if (sent.data.notification.channel !== 'IN_APP') return sent;
-    // the channel's answer follows the commit (FIX-ENG-003 m1): the inbox now holds the notice
     return read((tx) =>
       recordDeliveryStatusCommand(runtime, tx, {
         actor: input.actor,
@@ -239,5 +353,93 @@ export function composeEngagementApplication(
       }),
     );
   };
-  return Object.freeze({ commands, queries, deliverInApp, transitionSink: sink });
+  const deliverInApp: EngagementApplication['deliverInApp'] = async (input) =>
+    answerInApp(input, await read((tx) => sendMessageCommand(runtime, tx, input)));
+  const retryDelivery: EngagementApplication['retryDelivery'] = Object.freeze({
+    decideFailed: (input) => read((tx) => decideFailedNotificationCommand(runtime, tx, input)),
+    resendInApp: async (input) =>
+      answerInApp(input, await read((tx) => retryNotificationCommand(runtime, tx, input))),
+  });
+  return Object.freeze({
+    commands,
+    queries,
+    deliverInApp,
+    transitionSink: sink,
+    retryDelivery,
+    runtime,
+  });
+}
+
+/**
+ * Customer & Identity's contact facts in Engagement's vocabulary (FIX-ENG-002 D-5, moved here by
+ * FIX-ENG-004 D-16 so `fixora-api` and `fixora-worker` use one mapping): the reader is Customer &
+ * Identity's `getContactFacts`, typed structurally (no domain imports another domain's package).
+ * Engagement's channels are its own (`IN_APP`, `EMAIL`); Customer & Identity keys a preference by a
+ * free channel key (`0006`): the mapping is fixed here and nowhere else.
+ */
+export const IDENTITY_CHANNEL_KEYS = Object.freeze({ IN_APP: 'in_app', EMAIL: 'email' } as const);
+
+export interface ContactFactsReader {
+  getContactFacts(
+    userId: string,
+    request: { readonly channel: string; readonly topic: string },
+  ): Promise<{ readonly consent: string; readonly preference: string }>;
+}
+
+export function createContactFactsAdapter(reader: ContactFactsReader): ContactFactsPort {
+  return Object.freeze({
+    async contactFacts(request: Parameters<ContactFactsPort['contactFacts']>[0]) {
+      const channel = IDENTITY_CHANNEL_KEYS[request.channel];
+      const view = await reader.getContactFacts(request.userId, { channel, topic: request.topic });
+      return Object.freeze({ consent: view.consent, preference: view.preference });
+    },
+  });
+}
+
+export interface EngagementWorkerOptions extends Omit<EngagementApplicationDeps, 'database'> {
+  /** The worker's database: the jobs' transactions. */
+  readonly database: Pick<Database, 'transaction'>;
+  /** Validated engineering settings of the two jobs (`validateDeliverySettings`). */
+  readonly jobs: EngagementJobSettings;
+  readonly retry: DeliveryRetrySettings;
+}
+
+export interface EngagementWorker {
+  /** The six notice consumers and the preference projection's (D-6, D-7). */
+  readonly consumers: readonly EventConsumer[];
+  /** The four erasure consumers (D-12). */
+  readonly erasureConsumers: readonly EventConsumer[];
+  /** The export section's consumer, composed where the export runs (D-11). */
+  readonly privacyExportConsumer: (deps: PrivacyExportSectionDeps) => EventConsumer;
+  readonly sendNotificationJob: ScheduledJob;
+  readonly retryDeliveryJob: ScheduledJob;
+  /** ADR-0017 phase 3, exposed and not scheduled (D-12; the runbook's step 2). */
+  readonly runErasureHardDeletePass: (options: {
+    readonly batchSize: number;
+  }) => Promise<ErasurePassResult>;
+}
+
+/** The Engagement side of `fixora-worker` (FIX-ENG-004 D-16) over one application composition. */
+export function createEngagementWorker(options: EngagementWorkerOptions): EngagementWorker {
+  const application = composeEngagementApplication(options);
+  const { runtime } = application;
+  const jobDeps = {
+    runtime,
+    database: options.database,
+    settings: options.jobs,
+    retry: options.retry,
+    deliverInApp: application.deliverInApp,
+    resendInApp: application.retryDelivery.resendInApp,
+    decideFailed: application.retryDelivery.decideFailed,
+  };
+  return Object.freeze({
+    consumers: createEngagementConsumers(runtime),
+    erasureConsumers: createErasureConsumers(runtime),
+    privacyExportConsumer: (deps: PrivacyExportSectionDeps) =>
+      createPrivacyExportConsumer(runtime, deps),
+    sendNotificationJob: createSendNotificationJob(jobDeps),
+    retryDeliveryJob: createRetryDeliveryJob(jobDeps),
+    runErasureHardDeletePass: (pass: { readonly batchSize: number }) =>
+      runErasureHardDeletePass(runtime, options.database, pass),
+  });
 }

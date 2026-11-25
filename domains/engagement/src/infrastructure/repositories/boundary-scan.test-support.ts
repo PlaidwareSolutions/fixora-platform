@@ -45,12 +45,15 @@ export function boundaryFindings(source: string): string[] {
 /**
  * Import specifiers that are not an own module, node:crypto or an allowed platform package. FIX-ENG-002
  * (plan D-1, the FIX-SVC-002 D-22 pattern) adds the platform packages the application layer needs:
- * audit, auth (permission definitions), events (the system-actor registry) and observability. No
- * other domain's package is ever allowed: Customer & Identity is reached only through the port.
+ * audit, auth (permission definitions), events (the system-actor registry) and observability.
+ * FIX-ENG-004 (plan D-2, D-9 to D-13, the FIX-SVC-004 pattern) adds the event payload types, the
+ * consumer marker (idempotency), the outbox, the retention contract, the scheduler's job contract and
+ * the export storage port. No other domain's package is ever allowed: every other domain is reached
+ * only through a port the composition root implements.
  */
 export function importFindings(source: string): string[] {
   const allowed =
-    /^@fixora\/(platform-database|platform-errors|shared-types|platform-audit|platform-auth|platform-events|platform-observability)$/;
+    /^@fixora\/(platform-database|platform-errors|shared-types|platform-audit|platform-auth|platform-events|platform-observability|event-types|platform-idempotency|platform-outbox|platform-retention|platform-scheduler|platform-storage)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

@@ -17,9 +17,11 @@ import {
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   SERVICE_AGGREGATE_OPERATION_RETENTION,
+  composeServiceApplication,
   createServiceFulfillmentPort,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
+import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
 import {
   SUPPLY_AGGREGATE_OPERATION_RETENTION,
   UNKNOWN_SERVICE_AREA,
@@ -31,7 +33,10 @@ import {
   type RetentionHoldPort,
   createCustomerIdentityWorker,
 } from '@fixora/domain-customer-identity/application';
-import { createPrivacyExportConsumer as createDiagnosisPrivacyExportConsumer } from '@fixora/domain-diagnosis-ai/application';
+import {
+  createDiagnosisCaseOwnerReader,
+  createPrivacyExportConsumer as createDiagnosisPrivacyExportConsumer,
+} from '@fixora/domain-diagnosis-ai/application';
 import { createPrivacyExportConsumer as createHomePrivacyExportConsumer } from '@fixora/domain-home-intelligence/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
@@ -126,6 +131,7 @@ import {
   fulfillmentMatchingSection,
 } from './fulfillment-config.js';
 import { composeFulfillmentPorts } from './fulfillment-composition.js';
+import { composeEngagementWorker } from './engagement-composition.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
@@ -142,7 +148,8 @@ import {
  * (FIX-DATA-007 D2, D4): the platform classes of `retention.ts` and, composed here because only a
  * composition module may reach two domains' application entries, the operation keys of Marketplace
  * Supply (FIX-SUP-004 D-12), Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
- * and Service Execution (FIX-SVC-004 D-12; the same 30 days) and Customer & Identity's finished
+ * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Engagement (FIX-ENG-004 D-13; the same
+ * 30 days) and Customer & Identity's finished
  * privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
  * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
  */
@@ -151,6 +158,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
   'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   'service-aggregate-operation': SERVICE_AGGREGATE_OPERATION_RETENTION,
+  // FIX-ENG-004 D-13: the Engagement operation keys, 30 days (FD-14 statement 8)
+  'engagement-aggregate-operation': ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   // FIX-ID-006 Part C: READY exports past 7 days become EXPIRED; the cleanup job deletes their objects
   'identity-privacy-export': PRIVACY_EXPORT_RETENTION,
 });
@@ -513,14 +522,40 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         // Fulfillment port reads the lookups of a Fulfillment instance on the DECISION pool (a consumer
         // reads them while the runner's transaction is open, ADR-0011 P1), the one mapping the API
         // composes too. No Service Execution job runs in Wave 5 (D-11)
+        const decisionFulfillment = composeFulfillmentApplication({
+          database: decisionDatabase,
+          logger,
+          telemetry,
+          outbox, // never used: only the lookups of this instance are read
+        });
         const serviceExecution = createServiceWorker({
           logger,
           telemetry,
           outbox,
-          fulfillment: createServiceFulfillmentPort(
-            composeFulfillmentApplication({ database: decisionDatabase, logger, telemetry, outbox })
-              .lookups,
-          ),
+          fulfillment: createServiceFulfillmentPort(decisionFulfillment.lookups),
+        });
+        // FIX-ENG-004 D-6, D-7, D-9, D-10, D-16: the Engagement consumers and jobs over the same
+        // command runtime as the API with the outbox sink; every read of another domain (contact
+        // facts, the case owner, the request's requester, the work order's request) runs on the
+        // DECISION pool (ADR-0011 P1). The erasure pass is exposed and not scheduled (D-12)
+        const decisionService = composeServiceApplication({
+          database: decisionDatabase,
+          logger,
+          telemetry,
+          outbox, // never used: only the lookups of this instance are read
+        });
+        const caseOwners = createDiagnosisCaseOwnerReader({ database: decisionDatabase });
+        const engagement = composeEngagementWorker({
+          database,
+          decisionDatabase,
+          logger,
+          telemetry,
+          outbox,
+          lookups: {
+            caseOwner: (id: string) => caseOwners.caseOwner(id),
+            requestFacts: decisionFulfillment.lookups.requestFacts,
+            workOrderFacts: decisionService.lookups.workOrderFacts,
+          },
         });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
@@ -537,11 +572,15 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             : [
                 createHomePrivacyExportConsumer(exportSection),
                 createDiagnosisPrivacyExportConsumer(exportSection),
+                // FIX-ENG-004 D-11 (OD-ENG-001-02 A): Identity now expects the engagement section
+                engagement.privacyExportConsumer(exportSection),
               ]),
           ...trustRisk.consumers,
           ...supply.consumers,
           ...fulfillment.consumers,
           ...serviceExecution.consumers,
+          ...engagement.consumers,
+          ...engagement.erasureConsumers,
         ];
         const router = createConsumerRouter({
           database,
@@ -601,6 +640,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           fulfillment.matchServiceRequest,
           fulfillment.dispatchRetry,
           fulfillment.unfulfilledRequestEscalation,
+          // FIX-ENG-004 D-9, D-10: the first in-app send (and the stale-SENT check), and the retry
+          engagement.sendNotificationJob,
+          engagement.retryDeliveryJob,
           redispatchJob,
         ];
         const scheduler = createScheduler({

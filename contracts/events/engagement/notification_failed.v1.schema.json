@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:notification_failed:v1",
+  "title": "fixora.engagement.notification_failed payload, version 1",
+  "description": "A delivery failed. final false: an attempt failed (outcome_code FAILED_TRANSIENT or FAILED_PERMANENT) and the retry rule decides next. final true: the notification ended FAILED_FINAL with final_reason, escalated for a person (invariant 6; OD-W7-19 option A); the business fact that triggered it is untouched (invariant 3). Registered by FIX-ENG-004 (plan section 3). Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "notification_id",
+    "delivery_attempt_id",
+    "channel",
+    "final",
+    "outcome_code",
+    "final_reason",
+    "escalate",
+    "failed_at"
+  ],
+  "properties": {
+    "notification_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "delivery_attempt_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["IN_APP", "EMAIL"]
+    },
+    "final": {
+      "type": "boolean"
+    },
+    "outcome_code": {
+      "type": ["string", "null"],
+      "enum": ["FAILED_TRANSIENT", "FAILED_PERMANENT", null]
+    },
+    "final_reason": {
+      "type": ["string", "null"],
+      "enum": [
+        "FAILURE_PERMANENT",
+        "RETRY_POLICY_UNCONFIGURED",
+        "RETRY_BUDGET_EXHAUSTED",
+        "NOT_ELIGIBLE",
+        null
+      ]
+    },
+    "escalate": {
+      "type": "boolean"
+    },
+    "failed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -5,8 +5,10 @@ import type { SystemActorRegistry } from '@fixora/platform-events';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
 
 import type {
+  ErasureRepository,
   NotificationRepository,
   OperationRepository,
+  PreferenceChange,
   ReviewRepository,
   SuppressionRepository,
   TemplateRepository,
@@ -25,6 +27,7 @@ import {
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
 import type { ContactFactsPort } from '../ports/contact-facts.js';
 import type { QuietHoursConfigurationPort } from '../ports/quiet-hours.js';
+import type { NoticeRecipientsPort } from '../ports/recipients.js';
 import type { NeedsPersonFlag, TransitionSink } from '../ports/transition-sink.js';
 
 /**
@@ -59,12 +62,29 @@ export interface SystemActor {
 
 export type CommandActor = UserActor | SystemActor;
 
+/** Writes one projected preference if it is strictly newer; says whether it applied. */
+export interface ProjectionWriter {
+  projectPreference(
+    tx: Transaction,
+    change: PreferenceChange,
+  ): Promise<{ readonly applied: boolean }>;
+}
+
 export interface EngagementRuntime {
   readonly notifications: NotificationRepository;
   readonly templates: TemplateRepository;
   readonly suppressions: SuppressionRepository;
   readonly reviews: ReviewRepository;
   readonly operations: OperationRepository;
+  /**
+   * FIX-ENG-004: the projection consumer's writer, and nothing that reads the projection: no send
+   * ever decides from it (invariant 1; `sources.test.ts`).
+   */
+  readonly projection: ProjectionWriter;
+  /** FIX-ENG-004 D-11, D-12: the erasure tombstones and the user's records. */
+  readonly erasures: ErasureRepository;
+  /** FIX-ENG-004 D-7: who a notice is for; absent, every notice consumer fails and retries (S6). */
+  readonly recipients: NoticeRecipientsPort | undefined;
   /** Customer & Identity on the decision pool; absent, every send fails closed (S6). */
   readonly contactFacts: ContactFactsPort | undefined;
   readonly quietHours: QuietHoursConfigurationPort;
@@ -167,6 +187,19 @@ export async function handOver(
   if (present.length > 0) {
     await runtime.transitions.record(tx, present, { operation, actor: auditActorOf(actor) });
   }
+}
+
+/**
+ * The record a creation command hands to the sink (FIX-ENG-004 D-2): a creation is not a move of a
+ * section 5 machine, so `from` and `to` are empty and the version read is 0; the sink reads the saved
+ * row and announces the event the record names.
+ */
+export function creationRecord(
+  aggregate: 'Notification' | 'Suppression' | 'Review',
+  operation: 'createNotification' | 'createSuppression' | 'requestReview',
+  aggregateId: string,
+): TransitionRecord {
+  return Object.freeze({ aggregate, operation, aggregateId, versionRead: 0, from: '', to: '' });
 }
 
 export async function handOverFlag(

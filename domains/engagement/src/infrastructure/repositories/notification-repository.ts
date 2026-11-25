@@ -44,8 +44,8 @@ import { assertTransaction, bumpRoot, insertOne, saveVersioned, write } from './
  */
 
 const NOTIFICATION_COLUMNS = `id, recipient_user_id, notification_type, channel, template_version_id,
-  related_record_type, related_record_id, source_event_id, state, state_changed_at, read_at, version,
-  created_at, updated_at`;
+  related_record_type, related_record_id, source_event_id, state, state_changed_at, read_at,
+  withheld_at, withheld_reason, version, created_at, updated_at`;
 const ATTEMPT_COLUMNS = `id, notification_id, attempt_number, attempted_at, provider_reference,
   outcome_code, outcome_recorded_at, created_at`;
 
@@ -61,6 +61,8 @@ interface NotificationRow extends QueryRow {
   readonly state: NotificationState;
   readonly state_changed_at: Date;
   readonly read_at: Date | null;
+  readonly withheld_at: Date | null;
+  readonly withheld_reason: string | null;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -95,6 +97,8 @@ const toNotification = (row: NotificationRow): Notification =>
     state: row.state,
     stateChangedAt: row.state_changed_at,
     readAt: row.read_at,
+    withheldAt: row.withheld_at,
+    withheldReason: row.withheld_reason,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -166,6 +170,27 @@ const UNREAD_SQL = `SELECT count(*)::integer AS unread FROM engagement.notificat
   WHERE ${INBOX_FILTER} AND n.read_at IS NULL`;
 const MARK_READ_SQL = `UPDATE engagement.notifications SET read_at = $3, updated_at = now(),
   version = version + 1 WHERE id = $1 AND version = $2 RETURNING version`;
+
+// FIX-ENG-004 D-8: the withheld mark is written once, under the version (the guard holds it)
+const MARK_WITHHELD_SQL = `UPDATE engagement.notifications SET withheld_at = $3,
+  withheld_reason = $4, updated_at = now(), version = version + 1
+  WHERE id = $1 AND version = $2 RETURNING version`;
+// FIX-ENG-004 D-9, D-10: what the jobs read; a withheld notice is never listed (D-8)
+const IN_STATE_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notifications
+  WHERE state = $1 AND withheld_at IS NULL ORDER BY state_changed_at, id LIMIT $2`;
+const ATTEMPT_COLUMNS_OF_A = ATTEMPT_COLUMNS.split(',')
+  .map((column) => `a.${column.trim()}`)
+  .join(', ');
+const NOTIFICATION_COLUMNS_OF_N = NOTIFICATION_COLUMNS.split(',')
+  .map((column) => `n.${column.trim()}`)
+  .join(', ');
+const STALE_SQL = `SELECT ${NOTIFICATION_COLUMNS_OF_N}, ${ATTEMPT_COLUMNS_OF_A.replace(/a\.(\w+)/g, 'a.$1 AS attempt_$1')}
+  FROM engagement.notifications n
+  JOIN engagement.delivery_attempts a ON a.notification_id = n.id
+   AND a.attempt_number = (SELECT max(b.attempt_number) FROM engagement.delivery_attempts b
+                            WHERE b.notification_id = n.id)
+  WHERE n.state = $1 AND a.outcome_code IS NULL AND a.attempted_at <= $2
+  ORDER BY a.attempted_at, n.id LIMIT $3`;
 
 const ATTEMPT_OF_SQL = `SELECT 1 AS found FROM engagement.delivery_attempts
   WHERE id = $1 AND notification_id = $2`;
@@ -424,6 +449,75 @@ export function createNotificationRepository(): NotificationRepository {
       const row = (await tx.query<NotificationRow>(SELECT_SQL, [id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
       return toNotification(row);
+    },
+
+    async markNotificationWithheld(tx: Transaction, id, expectedVersion, input) {
+      const operation = 'markNotificationWithheld';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isCode(input.reason), operation, 'reason', 'an upper-case code');
+      assertThat(isDate(input.withheldAt), operation, 'withheldAt', 'a valid Date');
+      await saveVersioned(tx, {
+        id,
+        updateSql: MARK_WITHHELD_SQL,
+        updateParams: [id, expectedVersion, input.withheldAt, input.reason],
+        currentVersionSql: SELECT_VERSION_SQL,
+        notFound: ENGAGEMENT_NOTIFICATION_NOT_FOUND,
+      });
+      const row = (await tx.query<NotificationRow>(SELECT_SQL, [id])).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return toNotification(row);
+    },
+
+    async listNotificationsInState(tx: Transaction, state, limit) {
+      const operation = 'listNotificationsInState';
+      assertTransaction(tx, operation);
+      assertThat(isNotificationState(state), operation, 'state', 'a notification state');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      const { rows } = await tx.query<NotificationRow>(IN_STATE_SQL, [state, limit]);
+      return Object.freeze(rows.map(toNotification));
+    },
+
+    async listStaleOpenAttempts(tx: Transaction, state, before, limit) {
+      const operation = 'listStaleOpenAttempts';
+      assertTransaction(tx, operation);
+      assertThat(isNotificationState(state), operation, 'state', 'a notification state');
+      assertThat(isDate(before), operation, 'before', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      const { rows } = await tx.query<NotificationRow & Record<string, unknown>>(STALE_SQL, [
+        state,
+        before,
+        limit,
+      ]);
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            notification: toNotification(row),
+            attempt: toAttempt({
+              id: row.attempt_id,
+              notification_id: row.attempt_notification_id,
+              attempt_number: row.attempt_attempt_number,
+              attempted_at: row.attempt_attempted_at,
+              provider_reference: row.attempt_provider_reference,
+              outcome_code: row.attempt_outcome_code,
+              outcome_recorded_at: row.attempt_outcome_recorded_at,
+              created_at: row.attempt_created_at,
+            } as AttemptRow),
+          }),
+        ),
+      );
     },
   });
 }

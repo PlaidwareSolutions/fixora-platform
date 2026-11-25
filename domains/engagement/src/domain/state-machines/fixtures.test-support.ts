@@ -42,6 +42,8 @@ export function notification(
     state,
     stateChangedAt: T0,
     readAt: null,
+    withheldAt: null,
+    withheldReason: null,
     version: 4,
     createdAt: T0,
     updatedAt: T0,

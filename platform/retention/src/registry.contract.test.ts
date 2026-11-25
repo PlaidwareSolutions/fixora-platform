@@ -342,9 +342,17 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement.reviews',
         'CONFIDENTIAL',
       ],
+      // FIX-ENG-004 D-12, D-13: the erasure tombstones, deferred; the key class active
+      [
+        'engagement-erasure-intent',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.erasure_intents',
+        'CONFIDENTIAL',
+      ],
       [
         'engagement-aggregate-operation',
-        'deferred',
+        'active',
         '@fixora/domain-engagement',
         'engagement.aggregate_operations',
         'INTERNAL',
@@ -385,6 +393,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         { days: 30 },
         'FD-14 statement 8',
         'SERVICE_AGGREGATE_OPERATION_RETENTION',
+      ],
+      // FIX-ENG-004 D-13 (FIX-ENG-001 section 7): activated with its expiry operation
+      [
+        'engagement-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'ENGAGEMENT_AGGREGATE_OPERATION_RETENTION',
       ],
     ]);
     expect(exportDecision).not.toBe('');
@@ -435,7 +450,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-customer-payment-profile-reference',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
-      // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period; the key for FIX-ENG-004
+      // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[
         'engagement-message-template',
         'engagement-template-version',
@@ -444,15 +459,15 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-preference-projection',
         'engagement-suppression',
         'engagement-review',
+        // FIX-ENG-004 D-12: the erasure tombstones
+        'engagement-erasure-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
-      ['engagement-aggregate-operation', expect.stringContaining('FIX-ENG-004')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'commerce-aggregate-operation' ||
-              entry.id === 'engagement-aggregate-operation'
+          : entry.id === 'commerce-aggregate-operation'
             ? /FD-14 statement 8/
             : entry.id.startsWith('service-')
               ? /OD-W5-11/

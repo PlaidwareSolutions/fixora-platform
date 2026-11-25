@@ -203,6 +203,11 @@ export {
   type StaticMediaConsent,
   createStaticMediaConsent,
 } from '../application/ports/media-consent.js';
+// FIX-ENG-004 D-7: the case owner Engagement's DiagnosticCaseOwner port reads on the decision pool
+export {
+  type DiagnosisCaseOwnerReader,
+  createDiagnosisCaseOwnerReader,
+} from '../application/queries/case-owner.js';
 // FIX-DIAG-010 review items 2, 3: the booking read the API composes on the decision pool
 export {
   type BookingFacts,
