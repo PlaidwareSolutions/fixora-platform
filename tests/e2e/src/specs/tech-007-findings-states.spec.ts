@@ -83,6 +83,8 @@ const recorded = {
 
 type Handler = (route: Route) => Promise<void>;
 interface Mocks {
+  /** Review M1: the person the server names for this tab (memberships `user_id`). */
+  readonly userId?: string;
   readonly findings?: Handler;
   readonly record?: Handler;
   readonly accept?: Handler;
@@ -98,7 +100,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (path === '/me/organization-memberships') {
       return answer(route, 200, {
         data: {
-          user_id: '44444444-4444-4444-8444-444444444444',
+          user_id: mocks.userId ?? '44444444-4444-4444-8444-444444444444',
           memberships: [
             {
               organization_membership_id: '55555555-5555-4555-8555-555555555555',
@@ -297,7 +299,7 @@ test.describe('Findings (mocked states)', () => {
       'a stale version',
       409,
       error('VERSION_CONFLICT'),
-      'The job changed before your finding was saved',
+      'The job changed, so this request saved nothing',
     ],
     [
       'the body',
@@ -332,7 +334,7 @@ test.describe('Findings (mocked states)', () => {
       await page.getByTestId('save-finding').click();
       const result = page.getByTestId('finding-result');
       await expect(result).toContainText(title);
-      await expect(result).toContainText('Nothing was saved.');
+      await expect(result).toContainText(/Nothing was saved( by this request)?\./);
       await expect(result).toBeFocused();
       if (name === 'the state rule') {
         await expect(page.getByTestId('finding-form')).toHaveCount(0);
@@ -486,7 +488,7 @@ test.describe('Findings (mocked states)', () => {
     await checkAccessibility();
   });
 
-  test('accept refused because the job changed: "not accepted", the job read again', async ({
+  test('accept refused because the job changed: "this request changed nothing", the job read again', async ({
     page,
     signInAs,
   }) => {
@@ -506,8 +508,12 @@ test.describe('Findings (mocked states)', () => {
     await page.goto(`/jobs/${REQUEST}/findings`);
     await page.getByTestId('accept-work-order').click();
     const result = page.getByTestId('finding-result');
-    await expect(result).toContainText('The job changed before it could be accepted');
-    await expect(result).toContainText('The job was not accepted.');
+    // review M2: what THIS request did (nothing), never a claim about the job's state
+    await expect(result).toContainText('This request changed nothing');
+    await expect(result).toContainText(
+      'Nothing was changed by this request. The job is shown below as Fixora holds it now.',
+    );
+    await expect(result).not.toContainText('not accepted');
     await expect(page.getByTestId('findings-closed')).toBeVisible();
     await expect(page.getByTestId('accept-work-order')).toHaveCount(0);
     expect(reads).toBe(2);
@@ -536,6 +542,77 @@ test.describe('Findings (mocked states)', () => {
     await expect(page.getByTestId('finding-result')).toContainText('Finding saved.');
     await expect(page.getByTestId('findings-refresh')).toBeVisible();
     await expect(page.getByTestId('finding-result')).not.toContainText('may or may not');
+  });
+
+  test('review M1: a second person signing in over the first person’s stored send sees and sends nothing of it', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toContain(WORDS);
+    const sentByA = posts.length;
+    // person B signs in on the same tab (the session is replaced without the Sign out button)
+    const b = await mintPrincipal('homeowner');
+    await page.evaluate(
+      ([key, value]) => {
+        sessionStorage.setItem(key, value);
+      },
+      [FIXTURE_SESSION_KEY, b.token] as const,
+    );
+    await page.unrouteAll();
+    await mock(page, { userId: '45555555-4444-4444-8444-444444444444' });
+    await page.reload();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('finding-input')).toHaveValue('');
+    await expect(page.getByTestId('finding-sent-text')).toHaveCount(0);
+    await expect(page.getByTestId('finding-result')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(posts.length).toBe(sentByA);
+    // and A's text is gone from the device, not only hidden
+    expect(
+      (await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)) ?? '',
+    ).not.toContain(WORDS);
+  });
+
+  test('review M2: while the job is read again after an accept, no second accept can be pressed', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let accepted = false;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await mock(page, {
+      findings: async (route) => {
+        if (accepted) await held;
+        await answer(
+          route,
+          200,
+          accepted
+            ? findingsBody({ work_order_version: 5 })
+            : findingsBody({ can_record_finding: false, can_accept_work_order: true }),
+        );
+      },
+      accept: async (route) => {
+        accepted = true;
+        await answer(route, 200, { data: { work_order: workOrder(5) } });
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await page.getByTestId('accept-work-order').click();
+    await expect(page.getByTestId('finding-result')).toContainText('Job accepted');
+    // the re-read is held: the old view offered the accept; now nothing is offered
+    await expect(page.getByTestId('accept-work-order')).toHaveCount(0);
+    await expect(page.getByTestId('findings-refresh')).toHaveCount(0);
+    release();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
   });
 
   test('an empty finding is not sent: the problem is said and the text area takes focus', async ({

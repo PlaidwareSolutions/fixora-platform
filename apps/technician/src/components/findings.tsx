@@ -16,6 +16,8 @@ import {
 import {
   type AcceptSettled,
   type FindingSettled,
+  type NamedField,
+  MAX_DESCRIPTION,
   type FindingView,
   type FindingsView,
   correctedIds,
@@ -29,6 +31,7 @@ import {
   settleAccept,
   settleFinding,
 } from '../lib/findings';
+import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, briefPath } from '../lib/routes';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
@@ -107,11 +110,17 @@ const BACK = (
   </p>
 );
 
+/**
+ * Review M2: a refusal says what THIS request did (nothing), never what the job's state is: another
+ * tab, device or person may already have accepted the job or recorded a finding, and the job is read
+ * again and shown as Fixora holds it.
+ */
 export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.freeze({
   accept_started: 'Job accepted and your review started. Fixora confirmed it.',
   accept_forbidden: 'Fixora did not let you accept this job',
-  accept_changed: 'The job changed before it could be accepted',
+  accept_changed: 'This request changed nothing',
   accept_invalid: 'Fixora did not accept this request',
+  accept_key_reused: 'This request changed nothing',
   accept_not_delivered: 'Fixora could not take your request right now',
   accept_unconfirmed: 'We could not confirm whether the job was accepted',
   accept_failed: 'Your request could not be sent',
@@ -119,8 +128,9 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   forbidden: 'Fixora did not let you record this finding',
   not_now: 'Findings cannot be recorded on this job right now',
   correction_stale: 'The finding you were correcting has already been corrected',
-  changed: 'The job changed before your finding was saved',
+  changed: 'The job changed, so this request saved nothing',
   invalid: 'Fixora did not accept this finding as written',
+  key_reused: 'This request saved nothing',
   not_delivered: 'Fixora could not take your finding right now',
   unconfirmed: 'We could not confirm whether your finding was saved',
   failed: 'Your finding could not be sent',
@@ -129,13 +139,17 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
 const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze({
   accept_started: 'You can now record your findings on this job.',
   accept_forbidden:
-    'The job was not accepted. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
-  accept_changed: 'The job was not accepted. It is shown again as Fixora holds it now.',
-  accept_invalid: 'The job was not accepted.',
-  accept_not_delivered: 'The job was not accepted. Try again in a moment.',
+    'This request changed nothing. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
+  accept_changed:
+    'Nothing was changed by this request. The job is shown below as Fixora holds it now.',
+  accept_invalid: 'Nothing was changed by this request.',
+  accept_key_reused:
+    'Nothing was changed by this request. The job is shown below as Fixora holds it now.',
+  accept_not_delivered: 'Nothing was changed by this request. Try again in a moment.',
   accept_unconfirmed:
     'It may or may not have been accepted. Checking with Fixora sends the same request again and cannot accept it twice.',
-  accept_failed: 'The job was not accepted as far as this app knows.',
+  accept_failed:
+    'This app does not know whether anything changed. The job is shown below as Fixora holds it.',
   saved: 'It is listed under Your findings as Fixora holds it.',
   forbidden:
     'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
@@ -143,12 +157,21 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   correction_stale:
     'Nothing was saved. The findings are shown again as Fixora holds them; your text is kept below.',
   changed:
-    'Nothing was saved. The findings are shown again as Fixora holds them; your text is kept below. Save it again when you are ready.',
+    'Nothing was saved by this request. The findings are shown again as Fixora holds them; your text is kept below. If your finding is not listed, save it again.',
   invalid: 'Nothing was saved. Your text is kept below.',
+  key_reused:
+    'Nothing was saved by this request. The findings are shown again as Fixora holds them; your text is kept below. If your finding is not listed, save it again.',
   not_delivered: 'It was not saved. Try again in a moment; your text is kept.',
   unconfirmed:
     'It may or may not have been saved. Checking with Fixora sends the same finding again and cannot record it twice.',
   failed: 'Your text is kept below.',
+});
+
+/** The fields a 400 named, in plain words (review m3). */
+const FIELD_WORDS: Readonly<Record<NamedField, string>> = Object.freeze({
+  description: 'what you found (the text)',
+  observed_at: 'the time it was observed',
+  supersedes_finding_id: 'the finding you were correcting',
 });
 
 /** What the persistent live region says; empty while nothing has changed yet. */
@@ -164,7 +187,7 @@ export function announcementOf(outcome: Outcome | undefined): string {
     const accept = outcome.intent.action === 'accept';
     if (outcome.notTaken === true) {
       return accept
-        ? 'Fixora could not take your request right now. The job was not accepted.'
+        ? 'Fixora could not take your request right now. Nothing was changed by this request.'
         : 'Fixora could not take your finding right now. It was not saved.';
     }
     return accept
@@ -262,6 +285,12 @@ function OutcomeView({
   return (
     <Result kind={settled.kind} title={SETTLED_TITLES[settled.kind]} focusRef={focusRef}>
       <p>{SETTLED_BODIES[settled.kind]}</p>
+      {settled.kind === 'invalid' && settled.fields.length > 0 ? (
+        <p data-testid="finding-invalid-fields">
+          Fixora named what it did not accept:{' '}
+          {settled.fields.map((f) => FIELD_WORDS[f]).join(', ')}.
+        </p>
+      ) : null}
       {settled.kind === 'failed' || settled.kind === 'accept_failed' ? (
         <p>
           Support reference: <code data-testid="support-reference">{settled.reference}</code>
@@ -358,12 +387,13 @@ function FindingForm({
       <label htmlFor="finding-input">What you found</label>
       <p id="finding-input-help" className="notice">
         Your own observation on site. It is recorded as observed at the time you save it. Text that
-        is not saved is lost if you leave this page.
+        is not saved is lost if you leave this page. Up to {String(MAX_DESCRIPTION)} characters.
       </p>
       <textarea
         id="finding-input"
         data-testid="finding-input"
         rows={6}
+        maxLength={MAX_DESCRIPTION}
         value={draft.text}
         aria-describedby={problem ? 'finding-input-help finding-problem' : 'finding-input-help'}
         aria-invalid={problem ? true : undefined}
@@ -394,6 +424,7 @@ export function FindingsRegion({
   handlers,
   problem = false,
   inputRef,
+  refreshing = false,
 }: {
   readonly view: FindingsView;
   readonly draft: Draft;
@@ -401,9 +432,11 @@ export function FindingsRegion({
   readonly handlers: FindingsHandlers;
   readonly problem?: boolean;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
+  /** Review M2: the job is being read again after an answer; no action is offered from the old view. */
+  readonly refreshing?: boolean;
 }) {
   const corrected = correctedIds(view.findings);
-  const busy = outcome?.kind === 'sending' || outcome?.kind === 'pending';
+  const busy = outcome?.kind === 'sending' || outcome?.kind === 'pending' || refreshing;
   return (
     <section className="profile" aria-labelledby="findings-heading" data-testid="findings">
       <h2 id="findings-heading">Your findings</h2>
@@ -554,6 +587,7 @@ export function FindingsBody({
   problem = false,
   focusRef,
   inputRef,
+  refreshing = false,
 }: {
   readonly screen: Screen;
   readonly draft: Draft;
@@ -562,7 +596,17 @@ export function FindingsBody({
   readonly problem?: boolean;
   readonly focusRef?: Ref<HTMLElement> | undefined;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
+  /** Review M2: a re-read after an answer is in flight; no action control is offered meanwhile. */
+  readonly refreshing?: boolean;
 }) {
+  const busy = outcome?.kind === 'sending' || refreshing;
+  const reread = busy ? null : (
+    <p>
+      <button type="button" onClick={handlers.reload} data-testid="findings-refresh">
+        Read the findings again
+      </button>
+    </p>
+  );
   const result =
     outcome === undefined ? null : (
       <OutcomeView outcome={outcome} handlers={handlers} focusRef={focusRef} />
@@ -609,13 +653,8 @@ export function FindingsBody({
                   ? 'Fixora is not showing the findings of this job to you.'
                   : 'Fixora sent an answer this app cannot show safely. Nothing from it is displayed.'}
             </p>
-            {screen.phase === 'unreadable' ? (
-              <p>
-                <button type="button" onClick={handlers.reload} data-testid="findings-retry">
-                  Try again
-                </button>
-              </p>
-            ) : null}
+            {/* review m2: a missing work order is normal before the assignment consumer has run */}
+            {reread}
           </section>
           <UnsavedText draft={draft} />
         </>
@@ -631,15 +670,10 @@ export function FindingsBody({
             outcome={outcome}
             handlers={handlers}
             problem={problem}
+            refreshing={refreshing}
             {...(inputRef === undefined ? {} : { inputRef })}
           />
-          {outcome?.kind === 'sending' ? null : (
-            <p>
-              <button type="button" onClick={handlers.reload} data-testid="findings-refresh">
-                Read the findings again
-              </button>
-            </p>
-          )}
+          {reread}
         </>
       );
       break;
@@ -676,10 +710,16 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const [problem, setProblem] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
+  /** Review M2: a re-read after an answer is in flight; no action is offered from the old view. */
+  const [refreshing, setRefreshing] = useState(false);
   const [store] = useState<FindingIntentStore>(() => deviceFindingIntentStore());
-  const live = useRef(true);
+  /** Review M3: only the latest read applies its answer. */
+  const [gate] = useState<ReadGate>(() => createReadGate());
+  const mounted = useRef(true);
   const sendingRef = useRef(false);
   const viewRef = useRef<FindingsView | undefined>(undefined);
+  /** Review M1: the signed-in person as the server names them; the owner of this device's sends. */
+  const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/findings';
@@ -699,15 +739,36 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     `findings-brief:${requestId}`,
   );
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      gate.close();
+    };
+  }, [gate]);
+
+  /** The owner's unresolved send of this job; nothing while the owner is not known (review M1). */
+  const held = useCallback((): FindingIntent | undefined => {
+    const owner = ownerRef.current;
+    return owner === undefined ? undefined : store.get(requestId, owner);
+  }, [store, requestId]);
+
   const announce = useCallback((next: Outcome | undefined) => {
-    if (!live.current) return;
+    if (!mounted.current) return;
     setOutcome(next);
     setFocusTick((n) => n + 1);
   }, []);
 
+  /** After any answer: read again, offering no action until the new read has applied (review M2). */
+  const reread = useCallback(() => {
+    if (!mounted.current) return;
+    setRefreshing(true);
+    setAttempt((n) => n + 1);
+  }, []);
+
   /** Sends the stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(async () => {
-    const intent = store.get(requestId);
+    const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
     announce({ kind: 'sending', action: intent.action });
@@ -715,7 +776,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (intent.action === 'accept') {
         // the lead ruling on G-TECH-007-1: the same discipline as a finding (stored key and body)
         const accepted = settleAccept(await sendAccept(api, session, intent));
-        if (resolvesAccept(accepted)) store.resolve(requestId);
+        if (resolvesAccept(accepted)) store.resolve(requestId, intent.idempotencyKey);
         if (accepted.kind === 'accept_unconfirmed' || accepted.kind === 'accept_not_delivered') {
           announce({
             kind: 'pending',
@@ -729,11 +790,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         }
         announce({ kind: 'settled', settled: accepted });
         // read again: the server now says whether a finding may be recorded (the form appears)
-        setAttempt((n) => n + 1);
+        reread();
         return;
       }
       const settled = settleFinding(await sendFinding(api, session, intent));
-      if (resolvesFinding(settled)) store.resolve(requestId);
+      if (resolvesFinding(settled)) store.resolve(requestId, intent.idempotencyKey);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
         announce({
           kind: 'pending',
@@ -744,55 +805,69 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       }
       if (settled.kind === 'saved') {
         reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
-        if (live.current) setDraft(EMPTY_DRAFT);
-      } else if (isRefusal(settled) && live.current) {
-        // a refusal loses no draft: the text sent is the text kept (also after a reload)
+        if (mounted.current) setDraft(EMPTY_DRAFT);
+      } else if (isRefusal(settled) && mounted.current) {
+        // a refusal loses no draft: the text sent is the text kept (the intent is the owner's own)
         const sent = intent.body as FindingBody;
         setDraft({ text: sent.description, correcting: sent.supersedes_finding_id });
       }
       announce({ kind: 'settled', settled });
       // the findings are read again so the page shows the server's record and what it accepts now
-      setAttempt((n) => n + 1);
+      reread();
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, requestId, store, announce]);
+  }, [api, session, reporter, requestId, store, announce, held, reread]);
 
   useEffect(() => {
-    live.current = true;
-    const isLive = (): boolean => live.current;
+    const token = gate.begin();
+    const latest = (): boolean => gate.isLatest(token);
     const { correlationId } = createCorrelation();
+    /** The new screen, only if this is still the latest read; the re-read is then over. */
+    const apply = (next: Screen): void => {
+      if (!latest()) return;
+      setScreen(next);
+      setRefreshing(false);
+    };
     void (async () => {
       if (!valid) {
-        setScreen({ phase: 'absent' });
+        apply({ phase: 'absent' });
         return;
       }
       const found = await session.withRenewal(
         () => findWorkOrder(api, requestId, correlationId),
         isExpiredAnswer,
       );
-      if (!isLive()) return;
+      if (!latest()) return;
       if (!found.ok) {
         const state = classifyFailure(found.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-        setScreen({ phase: 'error', state, reference: found.failure.correlationId });
-        const held = store.get(requestId);
-        if (held !== undefined && !sendingRef.current) {
-          setOutcome({ kind: 'pending', intent: held, initial: true });
-        }
+        apply({ phase: 'error', state, reference: found.failure.correlationId });
         return;
       }
+      const owner = found.data.userId;
+      if (owner === undefined) {
+        // the server named no person: this device's sends cannot be tied to anyone, none is shown
+        apply({ phase: 'unreadable' });
+        return;
+      }
+      if (ownerRef.current !== undefined && ownerRef.current !== owner) {
+        // another person now (review M1): nothing of the earlier person stays on the screen
+        setDraft(EMPTY_DRAFT);
+        setOutcome(undefined);
+      }
+      ownerRef.current = owner;
       // a stored send is shown first (never resent by itself), even when the job is gone; read
-      // the store again NOW: a send that settled while this read ran is no longer pending, and a
-      // send still in flight keeps its own outcome (never a stale "may or may not" over "saved")
-      const still = store.get(requestId);
+      // the store NOW and only the owner's: a send that settled while this read ran is no longer
+      // pending, and a send still in flight keeps its own outcome
+      const still = store.get(requestId, owner);
       if (still !== undefined && !sendingRef.current) {
         setOutcome((current) =>
           current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
         );
       }
       if (found.data.kind === 'absent') {
-        setScreen({ phase: 'absent' });
+        apply({ phase: 'absent' });
         return;
       }
       const { workOrderId } = found.data;
@@ -800,15 +875,15 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         () => loadFindings(api, workOrderId, correlationId),
         isExpiredAnswer,
       );
-      if (!isLive()) return;
+      if (!latest()) return;
       if (!read.ok) {
         const state = classifyFailure(read.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-        setScreen({ phase: 'error', state, reference: read.failure.correlationId });
+        apply({ phase: 'error', state, reference: read.failure.correlationId });
         return;
       }
       if (read.data.kind !== 'findings') {
-        setScreen({ phase: read.data.kind });
+        apply({ phase: read.data.kind });
         return;
       }
       const { view } = read.data;
@@ -820,12 +895,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           : current,
       );
       reporter.report({ kind: 'funnel', name: 'findings_viewed', route });
-      setScreen({ phase: 'ready', view });
+      apply({ phase: 'ready', view });
     })();
-    return () => {
-      live.current = false;
-    };
-  }, [api, session, reporter, requestId, attempt, store, valid]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate]);
 
   // the controls that had focus are gone once a result replaces them: focus moves to the result
   const focusKey = takesFocus(outcome)
@@ -842,7 +914,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     },
     save: () => {
       const view = viewRef.current;
-      if (view === undefined || !view.canRecord || sendingRef.current) return;
+      const owner = ownerRef.current;
+      if (view === undefined || owner === undefined || refreshing) return;
+      if (!view.canRecord || sendingRef.current) return;
       if (draft.text.trim() === '') {
         setProblem(true);
         inputRef.current?.focus();
@@ -858,42 +932,43 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
             ? draft.correcting
             : null,
       };
-      const begun = store.begin(requestId, view.workOrderId, 'record', body);
+      const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
       if (begun.kind === 'blocked') {
-        // another finding of this job is unresolved on this device: show it, send nothing new
-        const held = store.get(requestId);
-        if (held !== undefined) announce({ kind: 'pending', intent: held });
+        // another send of this job is unresolved on this device: show it, send nothing new
+        const other = held();
+        if (other !== undefined) announce({ kind: 'pending', intent: other });
         return;
       }
       void run();
     },
     accept: () => {
       const view = viewRef.current;
-      if (view === undefined || !view.canAccept || sendingRef.current) return;
+      const owner = ownerRef.current;
+      if (view === undefined || owner === undefined || refreshing) return;
+      if (!view.canAccept || sendingRef.current) return;
       const body: AcceptBody = { expected_version: view.version };
-      const begun = store.begin(requestId, view.workOrderId, 'accept', body);
+      const begun = store.begin(requestId, owner, view.workOrderId, 'accept', body);
       if (begun.kind === 'blocked') {
-        // another send of this job is unresolved on this device: show it, send nothing new
-        const held = store.get(requestId);
-        if (held !== undefined) announce({ kind: 'pending', intent: held });
+        const other = held();
+        if (other !== undefined) announce({ kind: 'pending', intent: other });
         return;
       }
       void run();
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (store.get(requestId) !== undefined) void run();
-      else setAttempt((n) => n + 1);
+      if (held() !== undefined) void run();
+      else reread();
     },
-    // the person may drop a stored send; it undoes nothing on the server
+    // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
-      const held = store.get(requestId);
-      store.resolve(requestId);
-      if (held?.action === 'record' && draft.text.trim() === '') {
-        setDraft({ text: (held.body as FindingBody).description, correcting: null });
+      const mine = held();
+      if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
+      if (mine?.action === 'record' && draft.text.trim() === '') {
+        setDraft({ text: (mine.body as FindingBody).description, correcting: null });
       }
       announce(undefined);
-      setAttempt((n) => n + 1);
+      reread();
     },
     reload: () => {
       setScreen({ phase: 'loading' });
@@ -911,6 +986,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         problem={problem}
         focusRef={focusRef}
         inputRef={inputRef}
+        refreshing={refreshing}
       />
       <AiHypothesis
         answer={brief.result.phase === 'success' ? brief.result.data : undefined}

@@ -1,9 +1,13 @@
 import type { ApiFailure, ApiResult, WorkOrderCommandResponse } from '@fixora/api-client';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { createFindingIntentStore, type FindingIntent } from './finding-intents';
 import {
   FINDINGS_OPERATIONS,
+  MAX_DESCRIPTION,
   correctedIds,
   findWorkOrder,
   findingText,
@@ -24,6 +28,7 @@ const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
 const OLD_WORK_ORDER = '65555555-6666-4666-8666-666666666666';
 const F1 = '11111111-1111-4111-8111-111111111111';
 const F2 = '22222222-2222-4222-8222-222222222222';
+const OWNER = '44444444-4444-4444-8444-444444444444';
 const COMPANY_A = '33333333-3333-4333-8333-333333333333';
 const COMPANY_B = '34444444-3333-4333-8333-333333333333';
 
@@ -225,7 +230,7 @@ describe('finding the work order (D-2): the callerâ€™s own lists, in the serverâ
       }),
     );
     const found = await findWorkOrder(api, REQUEST, 'c');
-    expect(found.ok && found.data).toEqual({ kind: 'found', workOrderId: WORK_ORDER });
+    expect(found.ok && found.data).toEqual({ kind: 'found', workOrderId: WORK_ORDER, userId: 'u' });
     expect(seen.map((s) => s.operation)).toEqual([
       'getOrganizationMemberships',
       'getMyTechnician',
@@ -246,7 +251,7 @@ describe('finding the work order (D-2): the callerâ€™s own lists, in the serverâ
       ok({ work_orders: [order(F1, OTHER_REQUEST)] }),
     );
     const found = await findWorkOrder(api, REQUEST, 'c');
-    expect(found.ok && found.data).toEqual({ kind: 'absent' });
+    expect(found.ok && found.data).toEqual({ kind: 'absent', userId: 'u' });
     expect(seen.filter((s) => s.operation === 'listMyWorkOrders')).toHaveLength(2);
   });
 
@@ -256,7 +261,7 @@ describe('finding the work order (D-2): the callerâ€™s own lists, in the serverâ
       REQUEST,
       'c',
     );
-    expect(none.ok && none.data).toEqual({ kind: 'absent' });
+    expect(none.ok && none.data).toEqual({ kind: 'absent', userId: 'u' });
     const down = await findWorkOrder(
       scripted(memberships(COMPANY_A), me(COMPANY_A), company, failure(503, 'DATABASE_UNAVAILABLE'))
         .api,
@@ -314,7 +319,8 @@ describe('the settle table (plan section 3)', () => {
     ['conflict', 'SERVICE_PRECONDITION_NOT_MET', { precondition: 'OTHER' }, 'changed'],
     ['conflict', 'VERSION_CONFLICT', {}, 'changed'],
     ['conflict', 'SERVICE_WRITE_CONFLICT', {}, 'changed'],
-    ['key_reused', 'IDEMPOTENCY_KEY_REUSED', {}, 'changed'],
+    ['key_reused', 'IDEMPOTENCY_KEY_REUSED', {}, 'key_reused'],
+    ['conflict', 'SERVICE_IDEMPOTENCY_MISMATCH', {}, 'key_reused'],
     ['validation', 'SERVICE_REQUEST_INVALID', {}, 'invalid'],
     ['unavailable', 'SERVICE_PORT_UNAVAILABLE', {}, 'not_delivered'],
     ['rate_limited', 'RATE_LIMITED', {}, 'not_delivered'],
@@ -349,10 +355,11 @@ describe('the settle table (plan section 3)', () => {
       'not_now',
       'correction_stale',
       'changed',
-      'invalid',
+      'key_reused',
     ] as const) {
       expect(resolvesFinding({ kind }), kind).toBe(true);
     }
+    expect(resolvesFinding({ kind: 'invalid', fields: [] })).toBe(true);
     expect(isRefusal({ kind: 'saved' })).toBe(false);
     expect(isRefusal({ kind: 'forbidden' })).toBe(true);
     expect(isRefusal({ kind: 'unconfirmed' })).toBe(false);
@@ -361,7 +368,7 @@ describe('the settle table (plan section 3)', () => {
 
 describe('the send (D-6): one key per intent, the stored body unchanged on every retry', () => {
   const store = createFindingIntentStore(undefined);
-  const begun = store.begin(REQUEST, WORK_ORDER, 'record', {
+  const begun = store.begin(REQUEST, OWNER, WORK_ORDER, 'record', {
     expected_version: 5,
     description: 'Corroded valve',
     observed_at: '2030-01-05T15:00:00.000Z',
@@ -421,7 +428,7 @@ describe('accepting the work order (lead ruling on G-TECH-007-1)', () => {
 
   it('sends acceptWorkOrder with the stored version and key on every retry', async () => {
     const store = createFindingIntentStore(undefined);
-    const begun = store.begin(REQUEST, WORK_ORDER, 'accept', { expected_version: 2 });
+    const begun = store.begin(REQUEST, OWNER, WORK_ORDER, 'accept', { expected_version: 2 });
     const intent = (begun as { intent: FindingIntent }).intent;
     const { api, seen } = scripted(
       { ok: false, failure: { kind: 'timeout', correlationId: 'x' } },
@@ -468,5 +475,53 @@ describe('accepting the work order (lead ruling on G-TECH-007-1)', () => {
     expect(resolvesAccept({ kind: 'accept_unconfirmed' })).toBe(false);
     expect(resolvesAccept({ kind: 'accept_not_delivered' })).toBe(false);
     expect(resolvesAccept({ kind: 'accept_changed' })).toBe(true);
+  });
+});
+
+describe('review m3 and m4: the named fields, the text limit, a reused key', () => {
+  it('a 400 names the fields the server named that a person can act on (own field only)', () => {
+    expect(
+      settleFinding(
+        answerOf('validation', 'SERVICE_REQUEST_INVALID', {
+          fields: ['description', 'expected_version', 'description', 7],
+        }),
+      ),
+    ).toEqual({ kind: 'invalid', fields: ['description'] });
+    expect(settleFinding(answerOf('validation', 'SERVICE_REQUEST_INVALID', {}))).toEqual({
+      kind: 'invalid',
+      fields: [],
+    });
+    expect(
+      settleFinding(
+        answerOf(
+          'validation',
+          'SERVICE_REQUEST_INVALID',
+          JSON.parse('{"__proto__": {"fields": ["description"]}}') as object,
+        ),
+      ),
+    ).toEqual({ kind: 'invalid', fields: [] });
+  });
+
+  it('the text limit EQUALS the request bound of the published contract, so it cannot drift', () => {
+    const contract = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../../../../contracts/generated/api/openapi.json'),
+        'utf8',
+      ),
+    ) as {
+      components: {
+        schemas: Record<string, { properties: Record<string, { maxLength?: number }> }>;
+      };
+    };
+    const { schemas } = contract.components;
+    expect(schemas.TechnicianFindingRequest?.properties.description?.maxLength).toBe(
+      MAX_DESCRIPTION,
+    );
+  });
+
+  it('an accept with a reused key is its own neutral answer', () => {
+    expect(settleAccept(answerOf('key_reused', 'IDEMPOTENCY_KEY_REUSED')).kind).toBe(
+      'accept_key_reused',
+    );
   });
 });

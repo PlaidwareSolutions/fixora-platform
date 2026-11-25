@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
-import { clearFindingIntents } from '../lib/finding-intents';
 import { ROUTES } from '../lib/routes';
 
 /**
@@ -59,8 +58,6 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 <button
                   type="button"
                   onClick={() => {
-                    // OD-W5-12 option A: the job data this device holds clears on sign-out
-                    clearFindingIntents();
                     void session.signOut().then(() => {
                       router.replace(ROUTES.entry);
                     });

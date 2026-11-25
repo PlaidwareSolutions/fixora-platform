@@ -170,14 +170,15 @@ describe('a refused save shows its reason and loses no draft (AC-2)', () => {
     'correction_stale',
     'changed',
     'invalid',
+    'key_reused',
   ];
   it.each(refusals)('%s: "Nothing was saved", the text kept in the form', (kind) => {
     const html = render({ phase: 'ready', view: view() }, draft, {
       kind: 'settled',
-      settled: { kind },
+      settled: kind === 'invalid' ? { kind, fields: [] } : { kind },
     } as Outcome);
     expect(html).toContain(SETTLED_TITLES[kind]);
-    expect(html).toContain('Nothing was saved.');
+    expect(html).toMatch(/Nothing was saved( by this request)?\./);
     expect(html).toContain('My unsaved words');
   });
 
@@ -209,6 +210,7 @@ describe('a refused save shows its reason and loses no draft (AC-2)', () => {
 describe('unknown outcomes are told apart from "not saved"', () => {
   const intent: FindingIntent = {
     subjectId: REQUEST,
+    ownerId: 'u1',
     workOrderId: WORK_ORDER,
     action: 'record',
     idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
@@ -287,9 +289,10 @@ describe('accepting the work order (lead ruling on G-TECH-007-1)', () => {
     expect(html).not.toContain('accept-work-order');
   });
 
-  it('an unknown accept says "may or may not have been accepted"; not taken says "not accepted"', () => {
+  it('an unknown accept says "may or may not have been accepted"; not taken says it changed nothing', () => {
     const intent: FindingIntent = {
       subjectId: REQUEST,
+      ownerId: 'u1',
       workOrderId: WORK_ORDER,
       action: 'accept',
       idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
@@ -306,22 +309,100 @@ describe('accepting the work order (lead ruling on G-TECH-007-1)', () => {
       intent,
       notTaken: true,
     });
-    expect(notTaken).toContain('The job was not accepted.');
+    expect(notTaken).toContain('Nothing was changed by this request.');
     expect(notTaken).not.toContain('may or may not');
     expect(announcementOf({ kind: 'sending', action: 'accept' })).toBe(
       'Accepting the job. It is not accepted yet.',
     );
   });
 
-  it.each(['accept_forbidden', 'accept_changed', 'accept_invalid'] as const)(
-    '%s says the job was not accepted and claims no reason',
+  it.each(['accept_forbidden', 'accept_changed', 'accept_invalid', 'accept_key_reused'] as const)(
+    'review M2: %s says this request changed nothing, never that the job was not accepted, and claims no reason',
     (kind) => {
       const html = render({ phase: 'ready', view: closed }, EMPTY, {
         kind: 'settled',
         settled: { kind },
       });
-      expect(html).toContain('The job was not accepted.');
-      expect(html).not.toMatch(/suspend|ended|status/i);
+      expect(html).toMatch(/This request changed nothing|Nothing was changed by this request/);
+      expect(html).not.toMatch(/not accepted|suspend|ended|status/i);
     },
   );
+});
+
+describe('review M2, m2, m3, m4', () => {
+  it('M2: while the job is read again after an answer, no action control is offered', () => {
+    const html = renderToStaticMarkup(
+      <FindingsBody
+        screen={{ phase: 'ready', view: view({ canAccept: false }) }}
+        draft={EMPTY}
+        outcome={{ kind: 'settled', settled: { kind: 'saved' } }}
+        handlers={handlers}
+        refreshing
+      />,
+    );
+    for (const id of ['finding-form', 'correct-finding', 'accept-work-order', 'findings-refresh']) {
+      expect(html, id).not.toContain(`data-testid="${id}"`);
+    }
+    const accept = renderToStaticMarkup(
+      <FindingsBody
+        screen={{
+          phase: 'ready',
+          view: view({ canRecord: false, correctable: [], canAccept: true }),
+        }}
+        draft={EMPTY}
+        outcome={{ kind: 'settled', settled: { kind: 'accept_started' } }}
+        handlers={handlers}
+        refreshing
+      />,
+    );
+    expect(accept).not.toContain('accept-work-order');
+  });
+
+  it('M2: a save conflict says this request saved nothing, not that the finding is missing', () => {
+    const html = render(
+      { phase: 'ready', view: view() },
+      { text: 'x', correcting: null },
+      {
+        kind: 'settled',
+        settled: { kind: 'changed' },
+      },
+    );
+    expect(html).toContain('this request saved nothing');
+    expect(html).toContain('If your finding is not listed, save it again.');
+  });
+
+  it('m2: absent and refused offer to read the findings again', () => {
+    for (const phase of ['absent', 'refused', 'unreadable'] as const) {
+      expect(render({ phase }), phase).toContain('data-testid="findings-refresh"');
+    }
+  });
+
+  it('m3: a 400 names the fields in plain words; the text area carries the contract limit', () => {
+    const html = render(
+      { phase: 'ready', view: view() },
+      { text: 'x', correcting: null },
+      {
+        kind: 'settled',
+        settled: { kind: 'invalid', fields: ['description', 'observed_at'] },
+      },
+    );
+    expect(html).toContain(
+      'Fixora named what it did not accept: what you found (the text), the time it was observed.',
+    );
+    expect(html).toContain('maxLength="4000"');
+    const none = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'settled',
+      settled: { kind: 'invalid', fields: [] },
+    });
+    expect(none).not.toContain('finding-invalid-fields');
+  });
+
+  it('m4: a reused key is its own neutral "saved nothing"', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'settled',
+      settled: { kind: 'key_reused' },
+    });
+    expect(html).toContain('This request saved nothing');
+    expect(html).not.toContain('The job changed');
+  });
 });

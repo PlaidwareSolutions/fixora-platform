@@ -454,8 +454,8 @@ describe('FIX-TECH-007 findings source scans', () => {
     // (and, for the accept of the lead ruling on G-TECH-007-1, the server's version alone)
     for (const span of callSpans(screen, 'store.begin')) {
       expect([
-        "store.begin(requestId, view.workOrderId, 'record', body)",
-        "store.begin(requestId, view.workOrderId, 'accept', body)",
+        "store.begin(requestId, owner, view.workOrderId, 'record', body)",
+        "store.begin(requestId, owner, view.workOrderId, 'accept', body)",
       ]).toContain(span);
     }
     expect(screen).toMatch(/const body: AcceptBody = \{ expected_version: view\.version \};/);
@@ -467,8 +467,21 @@ describe('FIX-TECH-007 findings source scans', () => {
     }
   });
 
-  it('the sign-out clears the findings data of this device (OD-W5-12 option A)', () => {
-    const shell = code(join(SRC, 'components/app-shell.tsx'));
-    expect(shell).toMatch(/clearFindingIntents\(\);\s*void session\.signOut\(\)/);
+  it('the sign-out clears the findings data of this device (OD-W5-12 option A; review M1: through the session)', () => {
+    // registered once as a session cleanup, so EVERY sign-out the session runs clears it
+    const context = code(join(SRC, 'lib/app-context.tsx'));
+    expect(context).toMatch(
+      /createSessionController\(\{ provider, destinations \}\);\s*clearFindingIntentsOnSignOut\(session\);/,
+    );
+    // every store read is the signed-in person's own (review M1)
+    const screen = code(join(SRC, 'components/findings.tsx'));
+    // review M3: a read's screen is applied only through the latest-read gate (and the reload)
+    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(screen).toMatch(
+      /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
+    );
+    for (const span of callSpans(screen, 'store.get')) {
+      expect(span).toBe('store.get(requestId, owner)');
+    }
   });
 });

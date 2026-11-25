@@ -1,5 +1,6 @@
 import {
   type ApiClient,
+  type ApiFailure,
   type ApiResult,
   type CommandOutcome,
   type Intent,
@@ -33,8 +34,15 @@ type Caller = Pick<ApiClient, 'call'>;
 type Renewal = Pick<SessionController, 'withRenewal'>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** The contract's bound of a finding's text (`TechnicianFindingRequest.description`), used only to read a body safely. */
-const MAX_DESCRIPTION = 4000;
+/**
+ * The contract's bound of a finding's text (`TechnicianFindingRequest.description`, `maxLength`):
+ * the text area's limit. The read uses the same value as its defensive bound (the response schema
+ * states none; a finding is only ever written through that request).
+ * The generated client types carry no length bounds and the contract document is not shipped to the
+ * browser, so the value is held here once and `findings.test.ts` checks it EQUALS the published
+ * contract (`contracts/generated/api/openapi.json`): it cannot drift (review m3).
+ */
+export const MAX_DESCRIPTION = 4000;
 
 /** Control and format characters (bidirectional overrides, zero-width marks), except a line break or a tab. */
 const UNSAFE_CHARS = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
@@ -154,9 +162,14 @@ export function correctedIds(findings: readonly FindingView[]): ReadonlySet<stri
 }
 
 export type WorkOrderFound =
-  | { readonly kind: 'found'; readonly workOrderId: string }
+  | {
+      readonly kind: 'found';
+      readonly workOrderId: string;
+      /** The signed-in person as the server names them: the owner of this device's sends (review M1). */
+      readonly userId: string | undefined;
+    }
   /** The person's own lists name no work order of this job (not theirs, none yet, a refused record, ended: one answer). */
-  | { readonly kind: 'absent' };
+  | { readonly kind: 'absent'; readonly userId: string | undefined };
 
 /**
  * The job's work order (D-2): the technician context, then the caller's own work-order list in each
@@ -172,7 +185,8 @@ export async function findWorkOrder(
   const base = { ok: true as const, status: 200, replayed: false, correlationId };
   const context = await loadTechnicianContext(api, correlationId);
   if (!context.ok) return context;
-  if (context.data.kind === 'none') return { ...base, data: { kind: 'absent' } };
+  const { userId } = context.data;
+  if (context.data.kind === 'none') return { ...base, data: { kind: 'absent', userId } };
   const companies = [...new Set(context.data.profiles.map((p) => p.technician.contractor_id))];
   for (const contractorId of companies) {
     const listed = await api.call('listMyWorkOrders', { params: { contractorId }, correlationId });
@@ -183,9 +197,11 @@ export async function findWorkOrder(
     const first = listed.data.work_orders.find(
       (w) => w.service_request_id.toLowerCase() === requestId.toLowerCase() && isId(w.id),
     );
-    if (first !== undefined) return { ...base, data: { kind: 'found', workOrderId: first.id } };
+    if (first !== undefined) {
+      return { ...base, data: { kind: 'found', workOrderId: first.id, userId } };
+    }
   }
-  return { ...base, data: { kind: 'absent' } };
+  return { ...base, data: { kind: 'absent', userId } };
 }
 
 /** One read of the findings. Any 403 or 404 is the neutral refusal; every other failure stays a failure. */
@@ -253,12 +269,31 @@ export type FindingSettled =
   | { readonly kind: 'correction_stale' }
   /** A version or other conflict: the job changed. Nothing was saved. */
   | { readonly kind: 'changed' }
-  | { readonly kind: 'invalid' }
+  /** A 400: the fields the server named, when it named any this app can put in words (review m3). */
+  | { readonly kind: 'invalid'; readonly fields: readonly NamedField[] }
+  /** The key was already used for another body (review m4): this request saved nothing. */
+  | { readonly kind: 'key_reused' }
   /** Fixora answered that it could not take the request now (503, rate limited, signed out): NOT saved, the key is kept. */
   | { readonly kind: 'not_delivered' }
   /** No answer could be had: it may or may not have been saved, the key is kept. */
   | { readonly kind: 'unconfirmed' }
   | { readonly kind: 'failed'; readonly state: string; readonly reference: string };
+
+/** The request fields a person can act on, in plain words (review m3); any other name is not shown. */
+export type NamedField = 'description' | 'observed_at' | 'supersedes_finding_id';
+const NAMED: readonly string[] = ['description', 'observed_at', 'supersedes_finding_id'];
+
+/** The fields a 400 named (`details.fields`, read as untrusted, own field only). */
+function namedFields(failure: ApiFailure): readonly NamedField[] {
+  if (failure.kind !== 'api' || !Object.hasOwn(failure.details, 'fields')) return [];
+  const listed = failure.details.fields;
+  if (!Array.isArray(listed)) return [];
+  return Object.freeze(
+    [...new Set(listed as unknown[])].filter(
+      (f): f is NamedField => typeof f === 'string' && NAMED.includes(f),
+    ),
+  );
+}
 
 /** Only these leave the outcome unknown (the request may have been taken). */
 const UNKNOWN: ReadonlySet<string> = new Set([
@@ -294,8 +329,10 @@ export function settleFinding(outcome: CommandOutcome<WorkOrderCommandResponse>)
     return { kind: 'changed' };
   }
   if (state === 'forbidden' || state === 'not_found') return { kind: 'forbidden' };
-  if (state === 'conflict' || state === 'key_reused') return { kind: 'changed' };
-  if (state === 'validation') return { kind: 'invalid' };
+  if (state === 'key_reused' || code === 'SERVICE_IDEMPOTENCY_MISMATCH')
+    return { kind: 'key_reused' };
+  if (state === 'conflict') return { kind: 'changed' };
+  if (state === 'validation') return { kind: 'invalid', fields: namedFields(failure) };
   if (NOT_TAKEN.has(state)) return { kind: 'not_delivered' };
   return { kind: 'failed', state, reference: failure.correlationId };
 }
@@ -348,6 +385,8 @@ export type AcceptSettled =
   /** A state or version conflict: the job changed. Not accepted. */
   | { readonly kind: 'accept_changed' }
   | { readonly kind: 'accept_invalid' }
+  /** The key was already used for another body (review m4): this request changed nothing. */
+  | { readonly kind: 'accept_key_reused' }
   /** Fixora answered that it could not take the request now: NOT accepted, the key is kept. */
   | { readonly kind: 'accept_not_delivered' }
   /** No answer could be had: it may or may not have been accepted, the key is kept. */
@@ -361,7 +400,10 @@ export function settleAccept(outcome: CommandOutcome<WorkOrderCommandResponse>):
   if (code === 'DATABASE_COMMIT_UNKNOWN' || UNKNOWN.has(state))
     return { kind: 'accept_unconfirmed' };
   if (state === 'forbidden' || state === 'not_found') return { kind: 'accept_forbidden' };
-  if (state === 'conflict' || state === 'key_reused') return { kind: 'accept_changed' };
+  if (state === 'key_reused' || code === 'SERVICE_IDEMPOTENCY_MISMATCH') {
+    return { kind: 'accept_key_reused' };
+  }
+  if (state === 'conflict') return { kind: 'accept_changed' };
   if (state === 'validation') return { kind: 'accept_invalid' };
   if (NOT_TAKEN.has(state)) return { kind: 'accept_not_delivered' };
   return { kind: 'accept_failed', state, reference: failure.correlationId };
