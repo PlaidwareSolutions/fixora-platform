@@ -163,6 +163,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/service-execution FulfillmentAssignment marketplace-fulfillment',
       'domains/service-execution FulfillmentRequestParties marketplace-fulfillment',
       'domains/service-execution TechnicianIdentity marketplace-supply',
+      // FIX-SVC-005 review M1: the independence rule reads the work order's own technician row
+      'domains/service-execution TechnicianAffiliation marketplace-supply',
       'domains/service-execution CompletionEvidencePolicy trust-risk',
       'domains/service-execution DecidedPolicyValues trust-risk',
     ]);

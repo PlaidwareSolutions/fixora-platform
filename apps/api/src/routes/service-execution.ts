@@ -617,6 +617,21 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
           await queries.listWorkOrdersForServiceRequest(pathId(request, 'requestId', 'request_id')),
         ),
     }),
+    // FIX-SVC-005 F-4 (FIX-SVC-004 H-7; OD-W5-06 option A): a pending change surfaces to a person
+    route({
+      method: 'GET',
+      path: '/manage/pending-scope-changes',
+      operationId: 'listPendingScopeChanges',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      // review m4: one keyset page; `after` is the `next_after` of the previous page
+      handle: async (request) => {
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(await queries.listPendingScopeChanges(after));
+      },
+    }),
     route({
       method: 'POST',
       path: '/manage/work-orders/:workOrderId/customer-signoff',
