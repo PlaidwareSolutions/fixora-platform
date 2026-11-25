@@ -59,7 +59,8 @@ describe('the part intent store (D-6): one persisted key and exact body per job,
     });
     const tab2 = createPartIntentStore(storage, { generateId: ids() });
     expect(tab2.get(REQUEST, A)).toEqual(intent);
-    // a double tap sends one request: the same body begins the same intent (same key)
+    // the same stored body (another tab, a reload) begins the same intent with the same key; a
+    // double tap on the screen is held by its in-flight guard (installed_at is fresh per tap)
     expect(tab2.begin(REQUEST, A, WORK_ORDER, 'record', BODY)).toEqual({ kind: 'intent', intent });
   });
 

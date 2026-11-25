@@ -213,3 +213,43 @@ B1 and B2 were broken in one technician build (different code paths in `componen
 - Anything deployed. No network use (no fetch, pull or push), no pull request.
 - `apps/api/dist/e2e` was rebuilt by hand (`pnpm run build:e2e`), and the technician app rebuilt after the browser break and again at the end.
 - A break of `acceptsUnless`'s precondition name is not caught: with valid data only `ROW_ALREADY_SUPERSEDED` can arise on a listed part, so no input distinguishes it. It is recorded, not tested.
+
+## 9. Review record (tier STANDARD, with a HIGH look at the server read; one independent reviewer, 2026-11-25)
+
+Draft PR #433 at `18b45515`. Verdict: no Blocker, no Major, five Minors and notes; all Minors fixed on the branch in `4c2e5232` and the commit after it. The server code was not changed in this round (one API integration assertion was added).
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| m1 | "Fixora records the part as installed at the time you record it" was not true: the time is this device's clock at the tap, and the server accepts any finite instant | The note now says "The installed time sent is this device's clock when you tap Record; Fixora keeps the time it is sent" (`part-time-note`). Lead gap G-TECH-011-5 is registered: no server bound or stamp on `installed_at`, and the list ordered by it can put a skewed correction above the part it corrects (the marks stay right: they come from the link). No bound is invented |
+| m2 | D-6 and section 8 said a double tap sends one request because the same body begins the same intent; `installed_at` is fresh at each tap | D-6 now says `sendingRef` is the guard, and the store refuses (`blocked`) a second tab or a different send while one is unresolved |
+| m3 | "Forget it on this device" restored the words as a new part (`correcting: null`), so re-recording a forgotten correction would add a second first record | `draftOfSent` (pure, unit-tested) refills the form from the stored body with `correcting` kept. Forget and a refusal both use it (source scan: three uses, forget through `setDraft(draftOfSent(mine.body))`). The re-read still drops a target the server no longer offers. Mocked browser test: a lost correction, a reload, then Forget gives back the correction form |
+| m4 | "Parts are recorded while work on the job is in progress" restated the command's state rule in copy | The sentence is removed. The closed state says "Fixora does not offer recording a part on this job right now. The scope screen shows where the job stands." A component test pins that no "in progress" wording appears |
+| m5 | The HTTP refusal comparison checked the status and the `error` block only | The shared `answer` helper of `service-routes.integration.test.ts` now also compares the body's top-level keys, and the parts test asserts they are exactly `['error', 'meta']`, so a 403 carrying `data` fails. Section 5 states what is compared (status, keys, the whole `error` block; `meta` request ids are not compared) |
+| N1 | Reviewer note N1 | Recorded as the reviewer describes it in the PR #433 review; its text was not in this lane's instructions, so no change was made for it here |
+| N5 | The read transaction spans the Supply and Fulfillment calls in `visibleWorkOrder`, inherited from every sibling read | Registered as a lead follow-up for the shared path: G-TECH-011-7 |
+| N6 | No bound on parts per work order; the options are quadratic | Registered as gap G-TECH-011-6; no value is invented |
+| N10 | "Used/planned" is only partly delivered | G-TECH-011-3 stays open; the reconciliation must say "used parts only" (section 6) |
+
+### 9.1 Break-by-hand of the review (committed tree first; each restored with `git checkout -- <the one file>`)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| R1 | the time note claims a server time again | component "can_record_part true: labelled controls, each described ..." |
+| R2 | "Forget it" refills the form as a new part (`correcting: null`) | source scan "the store is fed only the typed words ..." (the `draftOfSent` pin); browser mocked "review m3: a lost correction that is forgotten comes back as the correction ..." |
+| R3 | `draftOfSent` drops the corrected part | component "a forgotten or refused correction comes back as the correction, not as a new part" |
+| R4 | the state rule back in the closed-state copy | component "can_record_part false: no form, no Correct, a sentence that points to the scope screen ..." |
+| R5 | a 403 body carries `data` (`toErrorResponse` in `platform/errors`, rebuilt for the run and rebuilt again after the restore) | API integration "FIX-TECH-011 D-3: the parts read over HTTP ... every non-participant answers exactly like the Authorizer deny" |
+
+The first version of the m3 browser test did not catch R2: the words typed before the lost send were still in the form, so Forget did not need to refill it. The test now reloads first, so only the stored send can bring the words back, and it fails under R2.
+
+### 9.2 Evidence of the review round
+
+| Suite | Result |
+| --- | --- |
+| lint (90 tasks), format:check, typecheck (88), check-planning-docs (156 files), workspace:test (1446 passed, 0 failed) | all exit 0 |
+| Technician app unit | 47 files, 876 passed, 1 todo (one new test) |
+| API integration `service-routes.integration.test.ts` | 10 passed |
+| Browser, `tech-011-parts.spec.ts` (unmocked) and `tech-011-parts-states.spec.ts` (mocked, contract-guarded) | 16 passed (3 + 13; one new) |
+| Browser, whole technician project (`--no-deps`, database `fixora_tech011_e2e`, ports 5510 to 5516) | 199 passed, 0 failed (198 at the first record; one test added) |
+
+Not run in this round: the Service Execution suites, `service-matrix` and the other apps/api integration suites, contracts:validate, test:contract and events:validate (no server, contract or event change in this round), the chromium and pwa projects, anything deployed.
