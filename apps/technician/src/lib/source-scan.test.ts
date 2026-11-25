@@ -886,6 +886,10 @@ describe('FIX-TECH-011 parts source scans', () => {
     }
     // never polled: no timer drives a read
     expect(screen).not.toMatch(/setInterval\(|setTimeout\(/);
+    // review m3: "Forget it" and a refusal refill the form only through draftOfSent (a correction stays one)
+    const forget = /\n {4}forget: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    expect(forget).toMatch(/setDraft\(draftOfSent\(mine\.body\)\);/);
+    expect(screen.match(/draftOfSent\(/g)).toHaveLength(3);
   });
 
   it('the sign-out clears the part data of this device; every read applies through the latest-read gate', () => {

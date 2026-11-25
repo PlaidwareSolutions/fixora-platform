@@ -349,6 +349,30 @@ test.describe('Parts (mocked states)', () => {
     await expect(page.getByTestId('part-correcting')).toHaveCount(0);
   });
 
+  test('review m3: a lost correction that is forgotten comes back as the correction, not as a new part', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = partPosts(page);
+    await mock(page, {
+      parts: (route) =>
+        answer(route, 200, partsBody({ parts: [part(P1)], correctable_part_ids: [P1] })),
+      record: (route) => route.abort('connectionreset'),
+    });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await page.getByTestId('correct-part').click();
+    await page.getByTestId('part-description').fill('My correction');
+    await page.getByTestId('record-part').click();
+    await expect(page.getByTestId('part-result')).toContainText('may or may not have been saved');
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toMatchObject({ supersedes_installed_part_id: P1 });
+    await page.getByTestId('part-forget').click();
+    await expect(page.getByTestId('part-form')).toBeVisible();
+    await expect(page.getByTestId('part-correcting')).toBeVisible();
+    await expect(page.getByTestId('part-description')).toHaveValue('My correction');
+    expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+  });
+
   test('rule 6: a failed background re-read keeps the last view with a small notice', async ({
     page,
     signInAs,

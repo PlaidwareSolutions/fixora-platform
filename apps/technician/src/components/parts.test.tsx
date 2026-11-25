@@ -13,6 +13,7 @@ import {
   SETTLED_TITLES,
   type Screen,
   announcementOf,
+  draftOfSent,
   firstProblemField,
   isEmptyDraft,
   problemsOf,
@@ -169,7 +170,10 @@ describe('the form (D-4, D-11): ARIA, problems and the server bounds', () => {
     expect(html).toContain('inputMode="numeric"');
     expect(html).not.toContain('maxLength');
     expect(html).toContain('<legend>Optional details</legend>');
-    expect(html).toContain('Fixora records the part as installed at the time you record it.');
+    // review m1: the time is this device's clock at the tap; nothing claims a server time
+    expect(html).toContain('data-testid="part-time-note"');
+    expect(html).toContain('this device&#x27;s clock when you tap Record');
+    expect(html).not.toMatch(/Fixora records the part as installed/);
     expect(html).not.toContain('aria-invalid');
   });
 
@@ -261,6 +265,8 @@ describe('truthful copy (rule 4) and completability (rule 7)', () => {
     expect(html).not.toContain('data-testid="part-form"');
     expect(html).not.toContain('data-testid="correct-part"');
     expect(html).toContain('Fixora does not offer recording a part on this job right now.');
+    // review m4: no copy restates the command's state rule
+    expect(html).not.toMatch(/in progress/i);
     // the typed words are not lost where no form is offered
     expect(html).toContain('data-testid="part-unsaved"');
     expect(html).toContain(`href="/jobs/${REQUEST}/scope"`);
@@ -319,5 +325,20 @@ describe('truthful copy (rule 4) and completability (rule 7)', () => {
     expect(html).toContain(
       'Fixora named what it did not accept: the time it was recorded, the quantity.',
     );
+  });
+});
+
+describe('review m3: a stored send refills the form as it was sent', () => {
+  it('a forgotten or refused correction comes back as the correction, not as a new part', () => {
+    const correction = { ...intent.body, supersedes_installed_part_id: P2, serial_number: 'SN-9' };
+    expect(draftOfSent(correction)).toEqual({
+      description: 'Shut-off valve',
+      quantity: '1',
+      manufacturer: '',
+      modelNumber: '',
+      serialNumber: 'SN-9',
+      correcting: P2,
+    });
+    expect(draftOfSent(intent.body).correcting).toBeNull();
   });
 });

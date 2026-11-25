@@ -198,9 +198,13 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     });
   const codeOf = (response: { body: unknown }): unknown =>
     (response.body as { error?: { code?: unknown } }).error?.code;
-  /** Status and the error block, without the request ids of `meta`: what a caller can compare. */
+  /**
+   * Status, the error block and the body's top-level keys (FIX-TECH-011 review m5: a refusal that also
+   * carried `data` would differ), without the request ids of `meta`: what a caller can compare.
+   */
   const answer = (response: { status: number; body: unknown }) => ({
     status: response.status,
+    keys: Object.keys(response.body as object).sort(),
     error: (response.body as { error?: unknown }).error,
   });
   const workOrder = (response: { body: unknown }) =>
@@ -1096,6 +1100,8 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     // lesson 1: one byte-identical refusal for every non-participant
     const deny = answer(await partsRead(rival.principal));
     expect(deny.status).toBe(403);
+    // review m5: a refusal carries the error and the request ids only, never data
+    expect(deny.keys).toEqual(['error', 'meta']);
     expect((deny.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
     const answers = [
       answer(await partsRead(technician.principal, randomUUID())),

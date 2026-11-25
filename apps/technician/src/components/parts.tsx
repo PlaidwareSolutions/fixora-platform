@@ -68,6 +68,18 @@ export const EMPTY_DRAFT: Draft = Object.freeze({
   correcting: null,
 });
 
+/** The form refilled from a stored send (a refusal or "Forget it"): a correction stays a correction. */
+export function draftOfSent(body: PartBody): Draft {
+  return Object.freeze({
+    description: body.description,
+    quantity: String(body.quantity),
+    manufacturer: body.manufacturer ?? '',
+    modelNumber: body.model_number ?? '',
+    serialNumber: body.serial_number ?? '',
+    correcting: body.supersedes_installed_part_id,
+  });
+}
+
 /** Nothing typed in any field: only then may a tap fill the form (rule 5: typed words are never replaced). */
 export const isEmptyDraft = (draft: Draft): boolean =>
   [
@@ -549,7 +561,10 @@ function PartForm({
           }}
         />
       </fieldset>
-      <p className="notice">Fixora records the part as installed at the time you record it.</p>
+      <p className="notice" data-testid="part-time-note">
+        The installed time sent is this device&apos;s clock when you tap Record; Fixora keeps the
+        time it is sent.
+      </p>
       <p>
         <button type="submit" data-testid="record-part">
           {correcting === undefined ? 'Record the part' : 'Record the correction'}
@@ -642,8 +657,8 @@ export function PartsRegion({
       ) : (
         <>
           <p data-testid="parts-closed">
-            Fixora does not offer recording a part on this job right now. Parts are recorded while
-            work on the job is in progress; the scope screen shows where the job stands.
+            Fixora does not offer recording a part on this job right now. The scope screen shows
+            where the job stands.
           </p>
           <UnsavedPart draft={draft} />
         </>
@@ -894,18 +909,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       } else if (isRefusal(settled) && mounted.current) {
         // a refusal loses no words: what was sent is what is kept, unless the person typed since
         const sent = intent.body;
-        setDraft((current) =>
-          isEmptyDraft(current)
-            ? {
-                description: sent.description,
-                quantity: String(sent.quantity),
-                manufacturer: sent.manufacturer ?? '',
-                modelNumber: sent.model_number ?? '',
-                serialNumber: sent.serial_number ?? '',
-                correcting: sent.supersedes_installed_part_id,
-              }
-            : current,
-        );
+        setDraft((current) => (isEmptyDraft(current) ? draftOfSent(sent) : current));
       }
       announce({ kind: 'settled', settled });
       reread();
@@ -1068,14 +1072,9 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       const mine = held();
       if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
       if (mine !== undefined && isEmptyDraft(draft)) {
-        setDraft({
-          description: mine.body.description,
-          quantity: String(mine.body.quantity),
-          manufacturer: mine.body.manufacturer ?? '',
-          modelNumber: mine.body.model_number ?? '',
-          serialNumber: mine.body.serial_number ?? '',
-          correcting: null,
-        });
+        // review m3: a forgotten correction comes back as the correction (the re-read drops the
+        // target if the server no longer offers it)
+        setDraft(draftOfSent(mine.body));
       }
       announce(undefined);
       reread();
