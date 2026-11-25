@@ -2198,7 +2198,7 @@ export type WorkOrderCommandResponse = {
   readonly rejection_path?: RejectionPathChoiceResponse;
 };
 
-/** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price) and StartWork accept now (FIX-TECH-008 D-3: read in the same transaction and computed by the commands' own steps). */
+/** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps). */
 export type CurrentScopeResponse = {
   readonly work_order_id: string;
   readonly work_order_state: string;
@@ -2227,6 +2227,16 @@ export type CurrentScopeResponse = {
   readonly work_order_version: number;
   readonly can_confirm_scope: boolean;
   readonly can_start_work: boolean;
+  readonly can_request_scope_change: boolean;
+  readonly can_record_rejection_path: boolean;
+  readonly rejection_path: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly scope_change_id: string;
+    readonly choice: string;
+    readonly chosen_at: string;
+    readonly confirmed_at: string | null;
+  } | null;
 };
 
 /** Every scope version and change of a work order, oldest first, and which version is current. */

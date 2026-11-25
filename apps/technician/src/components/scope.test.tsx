@@ -337,3 +337,24 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(takesFocus({ kind: 'settled', settled: { kind: 'started' } })).toBe(true);
   });
 });
+
+describe('FIX-TECH-009 D-1: the scope screen links to the changes of the same job', () => {
+  it('offers the link on a ready read, never while a send or a re-read is in flight', () => {
+    const html = render(ready({ current: v1, history: [v1] }));
+    expect(html).toContain(`href="/jobs/${REQUEST}/scope-change"`);
+    expect(html).toContain('data-testid="scope-change-link"');
+    const sending = render(ready({ current: v1, history: [v1] }), EMPTY, {
+      kind: 'sending',
+      action: 'start',
+    });
+    expect(sending).not.toContain('data-testid="scope-change-link"');
+    const rereading = render(
+      ready({ current: v1, history: [v1] }),
+      EMPTY,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(rereading).not.toContain('data-testid="scope-change-link"');
+  });
+});

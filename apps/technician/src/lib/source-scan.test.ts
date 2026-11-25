@@ -13,6 +13,7 @@ import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
 import { PROFILE_ACTION_OPERATIONS } from './profile-onboarding';
 import { SCOPE_OPERATIONS } from './scope';
+import { SCOPE_CHANGE_OPERATIONS } from './scope-change';
 import { VISIT_TIME_OPERATIONS } from './visit-time';
 
 /**
@@ -82,6 +83,8 @@ describe('FIX-TECH-001 source scans', () => {
         ...FINDINGS_OPERATIONS,
         // FIX-TECH-008: the job's scope, confirming it and starting work
         ...SCOPE_OPERATIONS,
+        // FIX-TECH-009: requesting a scope change and recording the path after a rejection
+        ...SCOPE_CHANGE_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -217,6 +220,10 @@ describe('FIX-TECH-001 source scans', () => {
       'lib/scope-intents.ts',
       'lib/job-intents.ts',
       'components/scope.tsx',
+      // FIX-TECH-009 joins the same scans
+      'lib/scope-change.ts',
+      'lib/scope-change-intents.ts',
+      'components/scope-change.tsx',
       // FIX-TECH-020 joins the same scans (no rule restated, no request id on screen)
       'lib/jobs.ts',
       'lib/visit-time.ts',
@@ -230,9 +237,11 @@ describe('FIX-TECH-001 source scans', () => {
       // FIX-TECH-008 D-10 narrows the money ban DELIBERATELY for one file: the settle table of
       // `lib/scope.ts` reads the server's precondition PRICE_REQUIRED by name, once, to say truthfully
       // that the version cannot be confirmed from this screen; it reads, shows and sends no money field
+      // FIX-TECH-009 D-10 narrows it the same way, once, for the settle table of `lib/scope-change.ts`
       const raw = code(join(SRC, name));
-      if (name === 'lib/scope.ts') expect(raw.match(/'PRICE_REQUIRED'/g), name).toHaveLength(1);
-      const text = name === 'lib/scope.ts' ? raw.replace("'PRICE_REQUIRED'", "''") : raw;
+      const priceNamed = name === 'lib/scope.ts' || name === 'lib/scope-change.ts';
+      if (priceNamed) expect(raw.match(/'PRICE_REQUIRED'/g), name).toHaveLength(1);
+      const text = priceNamed ? raw.replace("'PRICE_REQUIRED'", "''") : raw;
       expect(text, name).not.toMatch(/console\./);
       // no rule of the server is restated: lead time, allowance, overlap, window length.
       // FIX-TECH-020 (lead ruling, review 4) narrows this DELIBERATELY for one file: the settle
@@ -630,13 +639,167 @@ describe('FIX-TECH-008 scope source scans', () => {
 
   it('links only to routes of this app: My jobs and the findings of the same job; the findings link to the scope', () => {
     const screen = code(join(SRC, 'components/scope.tsx'));
+    // FIX-TECH-009 D-1 adds the scope-change screen of the same job
     for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
       expect(attribute[1] ?? '', attribute[0]).toMatch(
-        /^(ROUTES\.jobs|ROUTES\.schedule|findings)$/,
+        /^(ROUTES\.jobs|ROUTES\.schedule|findings|changes)$/,
       );
     }
     expect(screen).toMatch(/const findings = findingsPath\(requestId\);/);
     const findings = code(join(SRC, 'components/findings.tsx'));
     expect(findings).toMatch(/const scopeHref = scopePath\(requestId\);/);
+  });
+});
+
+describe('FIX-TECH-009 scope-change source scans', () => {
+  const changeFiles = [
+    'lib/scope-change.ts',
+    'lib/scope-change-intents.ts',
+    'components/scope-change.tsx',
+    'app/jobs/[requestId]/scope-change/page.tsx',
+  ];
+
+  it('the scope-change files exist and are scanned', () => {
+    for (const name of changeFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it("D-4: the server's change word is read in one allowlist, for display; no control is derived from it or from a state word", () => {
+    // the DELIBERATE narrowing of FIX-TECH-008 D-4 for this screen: `lib/scope-change.ts` names the
+    // server's three change words once each, in the STATUS_WORDS allowlist, and reads `status` once
+    const lib = code(join(SRC, 'lib/scope-change.ts'));
+    expect(lib.match(/'status'/g), 'status read').toHaveLength(1);
+    for (const word of ['PENDING', 'APPROVED', 'REJECTED']) {
+      expect(lib.match(new RegExp(`\\b${word}\\b`, 'g')), word).toHaveLength(1);
+    }
+    expect(lib).toMatch(
+      /STATUS_WORDS: Readonly<Record<string, ChangeStatus>> = Object\.freeze\(\{\s*PENDING: 'waiting',\s*APPROVED: 'approved',\s*REJECTED: 'rejected',\s*\}\);/,
+    );
+    const stripped = lib
+      .replace(/\bPENDING\b|\bAPPROVED\b|\bREJECTED\b/g, '')
+      .replace("own(value, 'status')", '');
+    for (const name of changeFiles) {
+      const text = name === 'lib/scope-change.ts' ? stripped : code(join(SRC, name));
+      // no work-order state word, no state field, no change status read anywhere else
+      expect(text, name).not.toMatch(
+        /\b(CREATED|ACCEPTED|TECH_REVIEW|SCOPE_CONFIRMED|SCHEDULED|EN_ROUTE|ARRIVED|IN_PROGRESS|COMPLETED|CUSTOMER_REVIEW|CUSTOMER_APPROVED|CUSTOMER_REJECTED|CLOSED|CANCELLED|SCOPE_CHANGE_PENDING|PENDING|APPROVED|REJECTED)\b/,
+      );
+      expect(text, name).not.toMatch(/work_order_state|'state'|'status'|state_changed_at/);
+    }
+    // the handlers send only on the server's own answers; the change word and the in-progress word
+    // (display only, FIX-TECH-008 m5 reused through the allowlist) are never conditions of a send
+    const screen = code(join(SRC, 'components/scope-change.tsx'));
+    const handlers = /const handlers: ChangeHandlers = \{[\s\S]*?\n {2}\};/.exec(screen)?.[0] ?? '';
+    expect(handlers).not.toBe('');
+    expect(handlers).not.toMatch(/\.status\b|workInProgress|proposedId|recordedPath/);
+    expect(handlers).toMatch(/!current\.canRequest/);
+    expect(handlers).toMatch(/!current\.canRecordPath/);
+    expect(screen.match(/\bworkInProgress\b/g)).toHaveLength(1);
+    expect(screen).toMatch(/if \(view\.scope\.workInProgress\) \{/);
+  });
+
+  it('OD-W5-04 (D-10): no money field is read, shown, stored or sent; the request body is the version and the words', () => {
+    for (const name of changeFiles) {
+      const text = code(join(SRC, name)).replace("'PRICE_REQUIRED'", "''");
+      expect(text, name).not.toMatch(/price|amount|total|currency|\$\{?\s*\d|money|lines/i);
+    }
+    const lib = code(join(SRC, 'lib/scope-change.ts'));
+    const request = /api\.call\('requestScopeChange', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    expect(request).not.toBe('');
+    expect(request).toMatch(
+      /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*\}/,
+    );
+    const path =
+      /api\.call\('recordRejectionPathChoice', \{[\s\S]*?\n {10}\}\);/.exec(lib)?.[0] ?? '';
+    expect(path).not.toBe('');
+    expect(path).toMatch(
+      /body: \{ expected_version: body\.expected_version, choice: body\.choice \}/,
+    );
+  });
+
+  it('only the shared job intent store touches device storage; the files log nothing', () => {
+    for (const name of changeFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\./,
+      );
+    }
+  });
+
+  it('the store is fed only the draft words, the choice and the server version; nothing is sent while offline; reports carry no text', () => {
+    const screen = code(join(SRC, 'components/scope-change.tsx'));
+    for (const span of callSpans(screen, 'store.begin')) {
+      expect(span).toBe('store.begin(requestId, owner, current.scope.workOrderId, action, body)');
+    }
+    expect(screen.match(/\bbegin\('(request|path)', body\)/g)).toEqual([
+      "begin('request', body)",
+      "begin('path', body)",
+    ]);
+    expect(screen).toMatch(
+      /const body: RequestBody = \{\s*expected_version: current\.scope\.version,\s*work_description: draft\.text,\s*\};/,
+    );
+    expect(screen).toMatch(
+      /const body: PathBody = \{ expected_version: current\.scope\.version, choice \};/,
+    );
+    for (const handler of ['request', 'record']) {
+      const body =
+        new RegExp(`\\n {4}${handler}: \\(\\) => \\{[\\s\\S]*?\\n {4}\\},`).exec(screen)?.[0] ?? '';
+      expect(body, handler).not.toBe('');
+      expect(body.indexOf('isOnline()'), handler).toBeGreaterThan(-1);
+      expect(body.indexOf('isOnline()'), handler).toBeLessThan(body.indexOf('begin('));
+    }
+    // the server's own count before any send; no text area counts UTF-16 units
+    expect(screen).not.toMatch(/maxLength=/);
+    const request = /\n {4}request: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const check = request.indexOf('textProblem(draft.text, MAX_WORK_DESCRIPTION)');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(request.indexOf("begin('request'"));
+    for (const span of callSpans(screen, 'reporter.report')) {
+      expect(span).not.toMatch(/text|description|draft|body|choice/i);
+    }
+  });
+
+  it("the sign-out clears the scope-change data of this device; every read is the owner's and through the latest-read gate; the poll is the inbox interval", () => {
+    const context = code(join(SRC, 'lib/app-context.tsx'));
+    expect(context).toMatch(
+      /clearScopeIntentsOnSignOut\(session\);\s*clearScopeChangeIntentsOnSignOut\(session\);/,
+    );
+    expect(context.match(/clearScopeChangeIntentsOnSignOut\(session\)/g)).toHaveLength(1);
+    const screen = code(join(SRC, 'components/scope-change.tsx'));
+    // review m1/m2/m8: every read applies through `applyRead` (one setScreen) after its gate check:
+    // the load through `apply` (latest), the poll only after `gate.isLatest(token)`; the reload sets loading
+    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(screen.match(/\bapplyRead\(/g)).toHaveLength(2);
+    expect(screen).toMatch(
+      /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;\s*applyRead\(next\);/,
+    );
+    expect(screen).toMatch(/token = gate\.begin\(\);/);
+    expect(screen).toMatch(
+      /if \(!gate\.isLatest\(token\) \|\| !mounted\.current\) return;[\s\S]*?applyRead\(screenOf\(read\.data\)\);/,
+    );
+    // a failed tick keeps the view, is reported, and the poll goes on (no error screen from the poll)
+    const pollEffect = /return startChangePoll\(\{[\s\S]*?\n {4}\}\);/.exec(screen)?.[0] ?? '';
+    expect(pollEffect).not.toBe('');
+    expect(pollEffect).toMatch(/reporter\.report\(\{\s*kind: 'error',\s*name: 'load_failed'/);
+    expect(pollEffect).toMatch(/setPollFailed\(true\);/);
+    expect(pollEffect).not.toMatch(/phase: 'error'/);
+    expect(pollEffect).toMatch(/intervalMs: CHANGE_POLL_INTERVAL_MS,/);
+    expect(screen).not.toMatch(/setInterval\(/);
+    expect(screen).toMatch(/const polling = pollsNow\(view, busy\);/);
+    for (const span of callSpans(screen, 'store.get')) {
+      expect(span).toBe('store.get(requestId, owner)');
+    }
+  });
+
+  it('links only to routes of this app: My jobs and the scope of the same job; the scope links here', () => {
+    const screen = code(join(SRC, 'components/scope-change.tsx'));
+    for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.jobs|scope)$/);
+    }
+    expect(screen.match(/const scope = scopePath\(requestId\);/g)).toHaveLength(2);
+    const scope = code(join(SRC, 'components/scope.tsx'));
+    expect(scope).toMatch(/const changes = scopeChangePath\(requestId\);/);
   });
 });

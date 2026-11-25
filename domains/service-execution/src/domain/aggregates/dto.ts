@@ -220,6 +220,15 @@ export interface CurrentScopeDto {
   readonly work_order_version: number;
   readonly can_confirm_scope: boolean;
   readonly can_start_work: boolean;
+  /**
+   * FIX-TECH-009 D-3: what `RequestScopeChange` (with no price) and `RecordRejectionPathChoice`
+   * accept now, computed by the commands' own steps (`scopeChangeOptions`), and the path recorded
+   * after the latest rejection with whether a person confirmed it (OD-W5-06 option A). True or set
+   * only for the work order's technician: false and null for every other viewer.
+   */
+  readonly can_request_scope_change: boolean;
+  readonly can_record_rejection_path: boolean;
+  readonly rejection_path: RejectionPathChoiceDto | null;
 }
 
 /** `GetScopeHistory`: every version and change, oldest first, and which version is current. */
