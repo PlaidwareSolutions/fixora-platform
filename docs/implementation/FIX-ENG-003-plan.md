@@ -144,12 +144,79 @@ Nothing is invented.
 
 ## 9. Validation (real numbers)
 
-Filled in at the end of the build (section 11).
+Run on the branch head with local PostgreSQL 16 (`fixora_test_eng003`, created fresh), one test process at a time. No migration, so no numbering stand-in was needed.
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | lockfile up to date (no dependency change) |
+| `pnpm build` | 54 of 54 tasks successful |
+| `pnpm lint` | 89 of 89 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
+| `pnpm format:check` | all files pass |
+| `pnpm typecheck` | 87 of 87 tasks successful |
+| `pnpm test:architecture` | 1 file, 31 tests passed |
+| `pnpm run contracts:validate` | OK, 214 operations, unchanged |
+| `pnpm run test:contract` | 46 of 46 tasks successful |
+| `pnpm run events:validate` | OK, 180 catalogued event types, 88 registered contracts, unchanged |
+| `pnpm run db:validate` | OK, 61 migrations (0001..0061), unchanged |
+| `check-planning-docs.mjs` | OK, 147 files (146 on `origin/main`: this plan) |
+| `pnpm run workspace:test` | 1424 passed, 0 failed |
+| The whole unit step (`pnpm exec turbo run test --concurrency=1`) | 78 of 78 tasks successful (74 replayed from the cache by input hash), 7441 tests passed, 0 failed (rerun on the head after the break-by-hand round) |
+| Domain unit / contract | 17 files, 136 tests (9 files, 54 tests on `origin/main`) / 1 file, 5 tests |
+| Domain integration (real PostgreSQL) | 6 files, 67 tests (5 files, 60 on `origin/main`; the new `state-machine-rules.integration.test.ts`: 7 tests, the race run 5 rounds) |
+| Pins moved | None of the repository-wide pins (routes, published operations, staff routes, permission census, declared policies, retention classes, events, migrations). Domain-local: a new rule-error list of 5 (`engagement-rule-errors.test.ts`); the FIX-ENG-001 error list (7) and repository-method walk (23) unchanged; `turbo.json` gains one test input |
+| Not run | the repository-wide `pnpm test:integration` and `pnpm test:e2e` (CI runs them); `platform/database` integration (no migration or bundled-list change); PostgreSQL 18 (CI); no browser proof (no client) |
 
 ## 10. Break-by-hand record
 
-Filled in at the end of the build.
+Each rule was broken once by a scripted one-edit mutation of the named file, the named suites were run (integration on local PostgreSQL 16 against `fixora_test_eng003`), and the file was restored; `git status` showed the tree unchanged afterwards. **42 of 42 caught.** The first round caught 40: row 35 did not apply (its target line was not the file's first import; re-pointed, caught) and row 42 was missed: no test drove a refused (state, operation) pair with inputs that would also fail a guard, so moving the state check after a guard went unseen. `machines.test.ts` gained "the state is checked first" (all 48 refused pairs with failing inputs), and row 42 is now caught.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | Row `RETRYING -> SENT` removed (D-3) | `machines`, `plan-table` |
+| 2 | Invented row `QUEUED -> FAILED_FINAL` (OD-ENG-003-01) | `machines` |
+| 3 | `DELIVERED` no longer terminal | `machines` |
+| 4 | Review row removed | `machines`, `plan-table` |
+| 5 | `UNKNOWN` classified as delivered (section 17, AC-2) | `invariants`, `notification-operations` |
+| 6 | A code outside the vocabulary classified as delivered (AC-2) | `invariants` |
+| 7 | `recordDelivered`: ambiguity check removed | `notification-operations` |
+| 8 | Suppression check removed (invariant 2) | `invariants` |
+| 9 | Unknown consent passes (invariant 2) | `invariants` |
+| 10 | Unknown preference passes (OD-W7-12 placeholder) | `invariants` |
+| 11 | Email no longer held without quiet hours (OD-W7-10) | `invariants` |
+| 12 | A projection accepted as the consent source (invariant 1) | `invariants` |
+| 13 | A fact of another user accepted (never broaden) | `invariants` |
+| 14 | A suppression of another user accepted | `invariants` |
+| 15 | Essential bypass added (OD-W7-12, OD-W7-18) | `invariants`, `sources` |
+| 16 | First send: template version not checked (invariant 4) | `invariants`, `notification-operations` |
+| 17 | Resend: template version not checked (invariant 4) | `invariants`, `notification-operations` |
+| 18 | Resend: no recheck (invariant 2) | `invariants`, `notification-operations`, `state-machine-rules.integration` |
+| 19 | First send with an earlier attempt allowed | `notification-operations` |
+| 20 | A send with a closed latest attempt allowed (D-4) | `notification-operations` |
+| 21 | Resend after an attempt that did not fail | `notification-operations` |
+| 22 | A permanent failure retried (D-7) | `notification-operations` |
+| 23 | Retry budget ignored (D-7) | `notification-operations`, `invariants`, `state-machine-rules.integration` |
+| 24 | A zero budget accepted as configured | `notification-operations` |
+| 25 | `failNotification` while a retry is due | `notification-operations` |
+| 26 | Final failure not flagged (invariant 6) | `invariants`, `notification-operations` |
+| 27 | Abandoned retry not flagged (invariant 6) | `invariants` |
+| 28 | `abandonRetry` while still eligible | `notification-operations` |
+| 29 | `submitReview` returns instead of refusing (OD-ENG-001-01) | `review-operations`, `machines` |
+| 30 | `saveNotification`: minted check removed (AC-3) | `repository-minting`, `sources` |
+| 31 | `saveReview`: minted check removed (AC-3) | `repository-minting`, `sources` |
+| 32 | Minted changes no longer frozen | `repository-minting`, `machines` |
+| 33 | A state literal in a repository source | `sources` |
+| 34 | A rule reads a provider reference (invariant 5) | `sources` |
+| 35 | `mintChange` imported by a repository | `sources` |
+| 36 | A plan row changed | `plan-table` |
+| 37 | An amendment arrow removed from the specification | `machines` |
+| 38 | `deliveryOutcomeStep` names `recordDelivered` for an ambiguous outcome | `invariants`, `notification-operations` |
+| 39 | The earliest attempt read as the latest | `notification-operations` |
+| 40 | A hole in the attempt numbers accepted | `notification-operations` |
+| 41 | Attempts of another notification accepted | `notification-operations` |
+| 42 | The state checked after a guard in `recordDelivered` | `machines` (after the added test) |
+
+Not broken by hand: the race test (compare-and-set is FIX-ENG-001's, broken there, row 36); the totality tests of invariant 3 (they assert the absence of a throw, which every mutation above that throws instead is caught by the operation suites).
 
 ## 11. Completion
 
-Filled in at the end of the build.
+Built in the Wave 7 lane A sequence-02 slot under the founder's early start (round 19, OD-W7-02). Review tier HIGH is next; the reviewer reads section 3 and D-3 (the two amendment arrows: the one place this record adds to the specification), D-2 (minted changes in place of a database guard), D-5 (the outcome vocabulary), D-8 and D-9 (the recheck and the email hold) and section 7 (OD-ENG-003-01 and 02). DONE only by the reconciliation after merge to `main`. After merge: nothing to apply on Development or Staging (no migration, no route, no Railway variable, no permission, no event, no contract change).

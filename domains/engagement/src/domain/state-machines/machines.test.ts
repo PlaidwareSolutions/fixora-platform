@@ -261,6 +261,41 @@ describe('every (state, operation) pair is driven through the real operation', (
     expect(legal).toBe(8 + 1);
   });
 
+  test('the state is checked first: a pair the table does not hold is refused as such whatever the other inputs', () => {
+    // inputs that would also fail every guard: no attempt, ineligible facts, no policy
+    const failing = {
+      templateVersion: templateVersion({ id: notification().id }),
+      attempts: [],
+      facts: ineligibleFacts(),
+      retryPolicy: null,
+    };
+    const ops: Record<NotificationOperation, (s: NotificationState) => unknown> = {
+      queueNotification: (s) => queueNotification(notification(s)),
+      dispatchNotification: (s) => dispatchNotification(notification(s), failing),
+      recordDelivered: (s) => recordDelivered(notification(s), failing),
+      recordDeliveryFailed: (s) => recordDeliveryFailed(notification(s), failing),
+      scheduleRetry: (s) => scheduleRetry(notification(s), failing),
+      resendNotification: (s) => resendNotification(notification(s), failing),
+      abandonRetry: (s) => abandonRetry(notification(s), { facts: eligibleFacts() }),
+      failNotification: (s) => failNotification(notification(s), failing),
+    };
+    let refused = 0;
+    for (const state of NOTIFICATION_MACHINE.states) {
+      for (const operation of NOTIFICATION_OPERATIONS) {
+        const legal = NOTIFICATION_MACHINE.transitions.some(
+          (t) => t.from === state && t.operation === operation,
+        );
+        if (legal) continue;
+        expect(
+          outcome(() => ops[operation](state)),
+          `${state} x ${operation}`,
+        ).toBe('ENGAGEMENT_INVALID_STATE_TRANSITION');
+        refused += 1;
+      }
+    }
+    expect(refused).toBe(48);
+  });
+
   test('a refusal names the machine, the state and the operation, and nothing else', () => {
     try {
       queueNotification(notification('DELIVERED'));
